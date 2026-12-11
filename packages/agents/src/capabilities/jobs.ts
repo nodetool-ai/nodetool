@@ -44,13 +44,16 @@ const listJobs: CapabilityExport = {
   impl: async (run, params) => {
     const listJobsFn = await requireCapabilityMethod(run, "listJobs");
     const workflowId = params["workflow_id"];
+    const listQuery: NonNullable<Parameters<typeof listJobsFn>[0]["query"]> = {
+      limit: Number(params["limit"] ?? 100),
+      include_outputs: true
+    };
+    if (isString(workflowId) && workflowId) {
+      listQuery.workflow_id = workflowId;
+    }
     const { rows, next } = await listJobsFn({
       userId: userIdOf(run.context),
-      query: {
-        limit: Number(params["limit"] ?? 100),
-        include_outputs: true,
-        ...(isString(workflowId) && workflowId ? { workflow_id: workflowId } : {})
-      }
+      query: listQuery
     });
     // Summaries, not full records: a listing reports which jobs exist and how
     // they settled. `get_job` reads one job's outputs.

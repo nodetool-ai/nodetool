@@ -11,7 +11,7 @@ import type { ProcessingContextModelInterfaces } from "@nodetool-ai/runtime-core
 
 import type { DaemonStoreFiles } from "./assets.js";
 import { createDaemonStore, type DaemonStoreOptions } from "./store.js";
-import type { DaemonCall, DaemonCallOptions } from "./wire.js";
+import { codeOf, type DaemonCall, type DaemonCallOptions } from "./wire.js";
 
 /** The request method of a `DaemonClient` that the store needs. */
 export interface DaemonClientLike {
@@ -54,7 +54,7 @@ export function nodeStoreFiles(): DaemonStoreFiles {
       try {
         return await readdir(dirPath);
       } catch (error) {
-        if ((error as NodeJS.ErrnoException)?.code === "ENOENT") return [];
+        if (codeOf(error) === "ENOENT") return [];
         throw error;
       }
     }
@@ -80,12 +80,15 @@ export function daemonStoreOf(
 ): ProcessingContextModelInterfaces {
   const hasExplicitCapabilities =
     options.supports !== undefined || options.capabilities !== undefined;
+  const defaults: DaemonStoreOptions = { files: nodeStoreFiles() };
+  if (client.instance) {
+    defaults.writerInstance = client.instance;
+  }
+  if (!hasExplicitCapabilities) {
+    defaults.supports = (capability: string) => client.capabilities?.has(capability) ?? false;
+  }
   return createDaemonStore(daemonClientCall(client), ownerId, {
-    files: nodeStoreFiles(),
-    ...(client.instance ? { writerInstance: client.instance } : {}),
-    ...(!hasExplicitCapabilities
-      ? { supports: (capability: string) => client.capabilities?.has(capability) ?? false }
-      : {}),
+    ...defaults,
     ...options
   });
 }

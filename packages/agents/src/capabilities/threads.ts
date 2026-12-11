@@ -195,13 +195,16 @@ const listThreads: CapabilityExport = {
     const listThreadsFn = await requireCapabilityMethod(run, "listThreads");
     const limit = clamp(params["limit"], 20, MAX_THREADS_PER_CALL);
     const workflowId = params["workflow_id"];
+    const listQuery: NonNullable<Parameters<typeof listThreadsFn>[0]["query"]> = {
+      limit,
+      reverse: true
+    };
+    if (isString(workflowId)) {
+      listQuery.workflow_id = workflowId;
+    }
     const { rows, next } = await listThreadsFn({
       userId,
-      query: {
-        limit,
-        reverse: true,
-        ...(isString(workflowId) ? { workflow_id: workflowId } : {})
-      },
+      query: listQuery,
       cursor: isString(params["cursor"]) ? params["cursor"] : null
     });
 

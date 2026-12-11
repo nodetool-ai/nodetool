@@ -20,13 +20,9 @@
  */
 
 import { Buffer } from "node:buffer";
-import { z, type ZodType } from "zod";
 import {
   extractImageRegion,
-  parseWithTypeCoercion,
-  zodToJsonSchema,
   type ImageRegion,
-  type JsonSchema,
   type ProcessingContext
 } from "@nodetool-ai/runtime";
 import type { AssetRow } from "@nodetool-ai/protocol/api-schemas/host.js";
@@ -63,9 +59,7 @@ import {
   viewImageSpec,
   updateAssetSpec,
   DEFAULT_LIMIT,
-  MAX_LIMIT,
-  LIST_IMAGES_SCHEMA,
-  VIEW_IMAGE_SCHEMA
+  MAX_LIMIT
 } from "./assets.specs.js";
 import {
   isNumber,
@@ -147,13 +141,6 @@ function resolveLimit(raw: unknown): number {
   return Number.isFinite(n) && n > 0
     ? Math.min(Math.floor(n), MAX_LIMIT)
     : DEFAULT_LIMIT;
-}
-
-/** The paging/filter bag `Asset.paginate` and `searchAssets` take. */
-interface AssetQueryOptions {
-  contentType?: string;
-  projectId?: string;
-  limit: number;
 }
 
 async function findRunAsset(
@@ -324,26 +311,31 @@ const listAssets: CapabilityExport = {
       if (!result.ok) {
         return { error: result.error };
       }
-      return {
+      const response = {
         assets: result.assets.map(assetRecord),
-        next: null,
-        ...(result.truncated
-          ? {
-              truncated: true,
-              warning: result.warning
-            }
-          : {})
+        next: null
       };
+      if (result.truncated) {
+        return {
+          ...response,
+          truncated: true,
+          warning: result.warning
+        };
+      }
+      return response;
     }
 
     const listAssetsFn = await requireCapabilityMethod(run, "listAssets");
+    const listQuery: NonNullable<Parameters<typeof listAssetsFn>[0]["query"]> = {
+      page_size: limit
+    };
+    if (contentType) {
+      listQuery.content_type = contentType;
+    }
     const listed = await listAssetsFn({
       userId,
       projectId,
-      query: {
-        page_size: limit,
-        ...(contentType ? { content_type: contentType } : {})
-      }
+      query: listQuery
     });
     return { assets: listed.rows.map(assetRecord), next: listed.next };
   }
@@ -933,15 +925,16 @@ const assetSearch: CapabilityExport = {
         const field = result.matchedFields[asset.id];
         return field ? { ...toHandle(asset), matched: field } : toHandle(asset);
       });
-      return {
+      const response = {
         success: true,
         count: assets.length,
         total: result.total,
-        assets,
-        ...(result.truncated
-          ? { truncated: true, warning: result.warning }
-          : {})
+        assets
       };
+      if (result.truncated) {
+        return { ...response, truncated: true, warning: result.warning };
+      }
+      return response;
     } catch (e) {
       return {
         success: false,
@@ -976,14 +969,15 @@ const assetList: CapabilityExport = {
         return { success: false, error: result.error };
       }
       const assets = result.assets.map((a) => toHandle(a));
-      return {
+      const response = {
         success: true,
         count: assets.length,
-        assets,
-        ...(result.truncated
-          ? { truncated: true, warning: result.warning }
-          : {})
+        assets
       };
+      if (result.truncated) {
+        return { ...response, truncated: true, warning: result.warning };
+      }
+      return response;
     } catch (e) {
       return {
         success: false,
@@ -1035,14 +1029,15 @@ const listImagesImpl: CapabilityImpl = async (run, params) => {
         };
       });
 
-    return {
+    const response = {
       images,
       count: images.length,
-      hint: "Call view_image({ image_id }) to load the pixels of one.",
-      ...(result.truncated
-        ? { truncated: true, warning: result.warning }
-        : {})
+      hint: "Call view_image({ image_id }) to load the pixels of one."
     };
+    if (result.truncated) {
+      return { ...response, truncated: true, warning: result.warning };
+    }
+    return response;
   } catch (e) {
     return {
       error: `Could not list image assets: ${e instanceof Error ? e.message : String(e)}`

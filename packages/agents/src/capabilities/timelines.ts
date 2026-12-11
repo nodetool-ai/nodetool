@@ -23,8 +23,7 @@ import { libraryMatchIds, ownedRowsInOrder } from "./library-matches.js";
 import { timelineColorSpaceError } from "@nodetool-ai/timeline";
 import type {
   TimelineDocument,
-  TimelineSequence,
-  TimelineSequenceVersion
+  TimelineSequence
 } from "@nodetool-ai/models";
 import type { TimelineValidation } from "@nodetool-ai/execution/timeline-debug";
 import type { TimelineBridgeFinalState } from "./timeline-bridge.js";
@@ -149,21 +148,6 @@ async function loadTimeline(
     return { error: `Timeline ${timelineId} was not found.` };
   }
   return seq;
-}
-
-/** The list-item shape the tRPC router returns for a snapshot. */
-function toVersionListItem(version: TimelineSequenceVersion) {
-  return {
-    id: version.id,
-    version: version.version,
-    name: version.name,
-    saveType: version.save_type,
-    fps: version.fps,
-    width: version.width,
-    height: version.height,
-    durationMs: version.duration_ms,
-    createdAt: version.created_at
-  };
 }
 
 /**
@@ -562,10 +546,13 @@ const restoreTimelineVersion: CapabilityExport = {
     });
     if (!restored.ok) {
       const undoVersion = (restored as { undoVersion?: number }).undoVersion;
-      return {
-        error: restored.error,
-        ...(undoVersion !== undefined ? { undo_version: undoVersion } : {})
-      };
+      if (undoVersion !== undefined) {
+        return {
+          error: restored.error,
+          undo_version: undoVersion
+        };
+      }
+      return { error: restored.error };
     }
 
     const { validateTimelineSequence } =

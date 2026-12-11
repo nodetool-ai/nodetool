@@ -124,11 +124,14 @@ export async function loadEntities(
   const userId = userIdOf(run.context);
   if (!userId) return { error: "No user is bound to this session." };
   const listEntitiesFn = await requireCapabilityMethod(run, "listEntities");
-  return listEntitiesFn({
+  const listArgs: Parameters<typeof listEntitiesFn>[0] = {
     userId,
-    ...(projectId !== undefined ? { projectId } : {}),
     limit: ENTITY_ASSET_LIMIT
-  });
+  };
+  if (projectId !== undefined) {
+    listArgs.projectId = projectId;
+  }
+  return listEntitiesFn(listArgs);
 }
 
 const isError = (value: unknown): value is ToolError =>

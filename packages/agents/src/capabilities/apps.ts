@@ -28,7 +28,10 @@
  */
 
 import { noRegistryError, userIdOf } from "../tools/mcp-tool-support.js";
-import { requireCapabilityMethod } from "./store-port.js";
+import {
+  requireCapabilityMethod,
+  type StorePortMethod
+} from "./store-port.js";
 import type { CapabilityExport, CapabilityModule, CapabilityRun } from "./types.js";
 import {
   debugAppSpec,
@@ -84,8 +87,12 @@ interface StoredAppRecord {
   document: unknown;
 }
 
-function asStoredApp(raw: object): StoredAppRecord {
-  const row = raw as Record<string, unknown>;
+type StoredApplicationRow = NonNullable<
+  Awaited<ReturnType<StorePortMethod<"getApplication">>>
+>;
+
+function asStoredApp(raw: StoredApplicationRow): StoredAppRecord {
+  const row: Record<string, unknown> = isRecord(raw) ? raw : { id: raw.id };
   return {
     id: String(row["id"] ?? ""),
     name: String(row["name"] ?? ""),
@@ -404,18 +411,21 @@ const editApp: CapabilityExport = {
     };
 
     const updateAppFn = await requireCapabilityMethod(run, "updateApplication");
-    const updatedRaw = await updateAppFn({
+    const updateArgs: Parameters<typeof updateAppFn>[0] = {
       userId,
       id: app.id,
-      document: next as unknown as Record<string, unknown>,
-      ...(isString(params["name"]) && params["name"].trim()
-        ? { name: params["name"].trim() }
-        : {}),
-      ...(isString(params["description"])
-        ? { description: params["description"] }
-        : {}),
-      ...(app.updated_at ? { baseUpdatedAt: app.updated_at } : {})
-    });
+      document: next as unknown as Record<string, unknown>
+    };
+    if (isString(params["name"]) && params["name"].trim()) {
+      updateArgs.name = params["name"].trim();
+    }
+    if (isString(params["description"])) {
+      updateArgs.description = params["description"];
+    }
+    if (app.updated_at) {
+      updateArgs.baseUpdatedAt = app.updated_at;
+    }
+    const updatedRaw = await updateAppFn(updateArgs);
     if (!updatedRaw) {
       return {
         error:

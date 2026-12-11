@@ -19,11 +19,13 @@ import {
   type DaemonSqlDatabase,
   type DaemonSqlSavepointAction,
   type DaemonSqlValue,
-  type DaemonSqliteDatabase
+  type DaemonSqliteDatabase,
+  type DaemonSqliteError
 } from "@nodetool-ai/models-core/daemon-sqlite";
 import * as schema from "./schema/index.js";
 import {
   dbState,
+  portableDbOf,
   type DaemonRuntimeAdapter,
   type DaemonWriteEvent,
   type RawWriteResult
@@ -128,16 +130,10 @@ function createDaemonRuntimeAdapter(
     return undefined;
   };
 
-  return {
+  const adapter: DaemonRuntimeAdapter = {
     client,
     database,
     ownsClient,
-    ...(typeof client.call === "function"
-      ? {
-          call: (method: string, params?: Record<string, unknown>) =>
-            client.call!(method, params)
-        }
-      : {}),
 
     async runTransaction<T>(
       body: (tx: {
@@ -224,7 +220,7 @@ function createDaemonRuntimeAdapter(
         return body({
           connection: {
             dialect: "sqlite",
-            db: tx as unknown as NodeSqliteDatabase<typeof schema>,
+            db: portableDbOf(tx),
             schema
           },
           txId: capturedTxId,
@@ -244,7 +240,7 @@ function createDaemonRuntimeAdapter(
       try {
         await client.sqlTxSavepoint(txId, action, name);
       } catch (error) {
-        const mapped = mapDaemonSqlError(error);
+        const mapped = mapDaemonSqlError(error) ?? error;
         if (isDaemonTransactionClosedError(mapped)) {
           onClosed();
         }
@@ -256,7 +252,7 @@ function createDaemonRuntimeAdapter(
       return isDaemonTransactionClosedError(error);
     },
 
-    mapSqlError(error: unknown): unknown {
+    mapSqlError(error: unknown): DaemonSqliteError | null {
       return mapDaemonSqlError(error);
     },
 
@@ -271,7 +267,7 @@ function createDaemonRuntimeAdapter(
         const res = await client.sqlQuery(statement, normalized, callOptions(txId));
         return { rows: rowsToObjects(res.columns, res.rows) };
       } catch (error) {
-        const mapped = mapDaemonSqlError(error);
+        const mapped = mapDaemonSqlError(error) ?? error;
         if (isDaemonTransactionClosedError(mapped)) {
           onClosed?.();
         }
@@ -294,7 +290,7 @@ function createDaemonRuntimeAdapter(
           lastInsertRowid: res.lastInsertRowid
         };
       } catch (error) {
-        const mapped = mapDaemonSqlError(error);
+        const mapped = mapDaemonSqlError(error) ?? error;
         if (isDaemonTransactionClosedError(mapped)) {
           onClosed?.();
         }
@@ -308,6 +304,12 @@ function createDaemonRuntimeAdapter(
       }
     }
   };
+  if (typeof client.call === "function") {
+    const invoke = client.call.bind(client);
+    adapter.call = (method: string, params?: Record<string, unknown>) =>
+      invoke(method, params);
+  }
+  return adapter;
 }
 
 /**
@@ -338,7 +340,7 @@ export function initDaemonDb<
   dbState.daemon = createDaemonRuntimeAdapter(client, options);
   dbState.connection = {
     dialect: "sqlite",
-    db: db as unknown as NodeSqliteDatabase<typeof schema>,
+    db: portableDbOf(db),
     schema
   };
   return db;

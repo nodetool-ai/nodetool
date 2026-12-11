@@ -84,18 +84,27 @@ async function listDaemonSecretNames(): Promise<string[]> {
   return [];
 }
 
-function makeDaemonSecret(
+function makeDaemonSecretInstance<T extends DBModel>(
+  ctor: ModelConstructor<T>,
   userId: string,
   key: string,
   description = ""
-): Secret {
-  return new Secret({
+): T {
+  return new ctor({
     id: key,
     user_id: userId,
     key,
     encrypted_value: "",
     description
   });
+}
+
+function makeDaemonSecret(
+  userId: string,
+  key: string,
+  description = ""
+): Secret {
+  return makeDaemonSecretInstance(Secret, userId, key, description);
 }
 
 export class Secret extends DBModel {
@@ -142,7 +151,10 @@ export class Secret extends DBModel {
       if (typeof key !== "string" || key.length === 0) {
         return null;
       }
-      return (await Secret.find(DAEMON_LOCAL_USER_ID, key)) as unknown as T | null;
+      const names = await listDaemonSecretNames();
+      return names.includes(key)
+        ? makeDaemonSecretInstance(this, DAEMON_LOCAL_USER_ID, key)
+        : null;
     }
     return super.get<T>(key);
   }
@@ -152,7 +164,14 @@ export class Secret extends DBModel {
     keys: readonly string[]
   ): Promise<T[]> {
     if (isDaemonDb()) {
-      return (await Secret.findByKeys(DAEMON_LOCAL_USER_ID, keys)) as unknown as T[];
+      if (keys.length === 0) {
+        return [];
+      }
+      const wanted = new Set(keys);
+      const names = await listDaemonSecretNames();
+      return names
+        .filter((name) => wanted.has(name))
+        .map((name) => makeDaemonSecretInstance(this, DAEMON_LOCAL_USER_ID, name));
     }
     return super.getMany<T>(keys);
   }
@@ -163,7 +182,13 @@ export class Secret extends DBModel {
     key: string
   ): Promise<T | null> {
     if (isDaemonDb()) {
-      return (await Secret.find(userId, key)) as unknown as T | null;
+      if (userId !== DAEMON_LOCAL_USER_ID) {
+        return null;
+      }
+      const names = await listDaemonSecretNames();
+      return names.includes(key)
+        ? makeDaemonSecretInstance(this, userId, key)
+        : null;
     }
     return super.getForUser<T>(userId, key);
   }

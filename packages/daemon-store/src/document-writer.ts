@@ -11,6 +11,7 @@
 import { isRecord, refsOf, type RefDocumentKind } from "@nodetool-ai/protocol";
 import type { WorkflowCreate, WorkflowPatch, WorkflowRow } from "@nodetool-ai/protocol/api-schemas/host.js";
 import { unknownFieldPaths } from "@nodetool-ai/protocol/api-schemas/strict-schema.js";
+import type { TimelineDocument } from "@nodetool-ai/protocol/api-schemas/timeline.js";
 import { scriptUpdateInput } from "@nodetool-ai/protocol/schema-checks/scripts.js";
 import { imageDocumentData, imageDocumentUpdateInput } from "@nodetool-ai/protocol/schema-checks/sketch.js";
 import { storyboardDocument, storyboardUpdateInput } from "@nodetool-ai/protocol/schema-checks/storyboards.js";
@@ -155,7 +156,11 @@ function unavailableFolderError(message: string): Error {
 }
 
 function validationError(message: string, details?: Row): Error {
-  return Object.assign(new Error(message), { code: "validation", ...(details ? { details } : {}) });
+  const props: { code: string; details?: Row } = { code: "validation" };
+  if (details) {
+    props.details = details;
+  }
+  return Object.assign(new Error(message), props);
 }
 
 function fileChangedConflictError(message: string, details: Row): Error {
@@ -191,10 +196,41 @@ function acceptedSchemaVersion(kindName: string, storedRaw: unknown, requestedRa
   return requested;
 }
 
+interface IssueLikeShape {
+  code: string;
+  path: readonly PropertyKey[];
+  keys?: readonly string[];
+  errors?: readonly (readonly IssueLikeShape[])[];
+}
+
+function toIssueLike(issue: Record<string, unknown>): IssueLikeShape {
+  const path: PropertyKey[] = [];
+  if (Array.isArray(issue.path)) {
+    for (const part of issue.path) {
+      if (typeof part === "string" || typeof part === "number" || typeof part === "symbol") {
+        path.push(part);
+      }
+    }
+  }
+  const out: IssueLikeShape = {
+    code: typeof issue.code === "string" ? issue.code : "",
+    path
+  };
+  if (Array.isArray(issue.keys) && issue.keys.every((k): k is string => typeof k === "string")) {
+    out.keys = issue.keys;
+  }
+  if (Array.isArray(issue.errors)) {
+    out.errors = issue.errors
+      .filter((branch): branch is unknown[] => Array.isArray(branch))
+      .map((branch) => branch.filter(isRecord).map(toIssueLike));
+  }
+  return out;
+}
+
 function formatValidationIssues(
-  issues: readonly { path: readonly PropertyKey[]; message: string; code?: string; keys?: readonly string[] }[]
+  issues: readonly ({ path: readonly PropertyKey[]; message: string; code?: string } & Record<string, unknown>)[]
 ): Error {
-  const unknown = unknownFieldPaths(issues as never);
+  const unknown = unknownFieldPaths(issues.map(toIssueLike));
   const message = unknown
     ? `UNKNOWN_FIELDS: ${unknown.join(" ")}`
     : `INVALID_INPUT: ${issues
@@ -241,8 +277,8 @@ function parseJsonArray(value: unknown): unknown[] | null {
   return Array.isArray(value) ? value : null;
 }
 
-function validateEventOps(ops: readonly DocumentChangeOp[] | undefined): DocumentChangeOp[] | undefined {
-  if (!ops || ops.length === 0) return undefined;
+function validateEventOps(ops: unknown): DocumentChangeOp[] | undefined {
+  if (!Array.isArray(ops) || ops.length === 0) return undefined;
   const normalized: DocumentChangeOp[] = [];
   for (const op of ops) {
     if (!isRecord(op) || typeof op.tool !== "string" || op.tool.length === 0 || !isRecord(op.input)) {
@@ -506,17 +542,15 @@ function mergeField3Way<T>(
   field: string,
   conflicts: string[]
 ): T {
-  const hasDisk = diskVal !== undefined;
-  const hasIncoming = incomingVal !== undefined;
-  const diskChanged = hasDisk && !sameJsonValue(diskVal, baseVal);
-  const incomingChanged = hasIncoming && !sameJsonValue(incomingVal, baseVal);
+  const diskChanged = diskVal !== undefined && !sameJsonValue(diskVal, baseVal);
+  const incomingChanged = incomingVal !== undefined && !sameJsonValue(incomingVal, baseVal);
   if (diskChanged && incomingChanged && !sameJsonValue(diskVal, incomingVal)) {
     conflicts.push(field);
     return baseVal;
   }
-  if (incomingChanged) return incomingVal as T;
-  if (diskChanged) return diskVal as T;
-  return hasIncoming ? (incomingVal as T) : baseVal;
+  if (incomingChanged && incomingVal !== undefined) return incomingVal;
+  if (diskChanged && diskVal !== undefined) return diskVal;
+  return incomingVal !== undefined ? incomingVal : baseVal;
 }
 
 function mergeDocuments(
@@ -757,7 +791,7 @@ export interface GenericDocumentWriters {
   saveTimelineDocument: (args: {
     id: string;
     baseUpdatedAt: string;
-    document: Record<string, unknown>;
+    document: TimelineDocument | Record<string, unknown>;
     ops?: readonly DocumentChangeOp[];
   }) => Promise<TimelineSaveResult>;
   createWorkflow: (args: { projectId?: string | null; input: WorkflowCreate }) => Promise<WorkflowRow>;
@@ -984,7 +1018,7 @@ export function createDocumentWriters(ctx: DocumentWriterContext): GenericDocume
 
     const baseDoc = parseJsonObject(currentRow.document);
     let workingDoc: Record<string, unknown> | null =
-      validated.document !== undefined ? (validated.document as Record<string, unknown>) : baseDoc;
+      validated.document !== undefined ? validated.document : baseDoc;
 
     const baseSetFields: Row = { updated_at: nextIso };
     if (validated.name !== undefined) baseSetFields.name = validated.name;
@@ -1122,7 +1156,7 @@ export function createDocumentWriters(ctx: DocumentWriterContext): GenericDocume
         const merged = mergeScriptDocuments(
           baseDoc ?? { cast: [], sections: [] },
           parsedDisk.document,
-          validated.document as Record<string, unknown> | undefined
+          validated.document
         );
         if (!merged.ok) {
           throw fileChangedConflictError(
@@ -1154,7 +1188,7 @@ export function createDocumentWriters(ctx: DocumentWriterContext): GenericDocume
     if (!canUseGenericWrite()) return updateStoryboardLegacy(args);
 
     const { userId: _owner, id, baseUpdatedAt, expectedUpdatedAt, ops: rawOps, ...body } = args;
-    const eventOps = validateEventOps(rawOps as readonly DocumentChangeOp[] | undefined);
+    const eventOps = validateEventOps(rawOps);
     const base =
       typeof baseUpdatedAt === "string"
         ? baseUpdatedAt
@@ -1187,7 +1221,7 @@ export function createDocumentWriters(ctx: DocumentWriterContext): GenericDocume
 
     const baseDoc = parseJsonObject(currentRow.document);
     let workingDoc: Record<string, unknown> | null =
-      validated.document !== undefined ? (validated.document as Record<string, unknown>) : baseDoc;
+      validated.document !== undefined ? validated.document : baseDoc;
 
     const baseSetFields: Row = { updated_at: nextIso };
     if (validated.name !== undefined) baseSetFields.name = validated.name;
@@ -1326,8 +1360,8 @@ export function createDocumentWriters(ctx: DocumentWriterContext): GenericDocume
         }
         const merged = mergeDocuments(
           baseDoc ?? {},
-          checkedDisk.data as Record<string, unknown>,
-          validated.document as Record<string, unknown> | undefined,
+          checkedDisk.data,
+          validated.document,
           STORYBOARD_ID_ARRAY_KEYS
         );
         if (!merged.ok) {
@@ -1343,7 +1377,7 @@ export function createDocumentWriters(ctx: DocumentWriterContext): GenericDocume
             actualHash: observedHash
           });
         }
-        workingDoc = rechecked.data as Record<string, unknown>;
+        workingDoc = rechecked.data;
         expectedFileHash = observedHash;
       }
     }
@@ -1356,7 +1390,7 @@ export function createDocumentWriters(ctx: DocumentWriterContext): GenericDocume
     id: string,
     rawBody: Record<string, unknown>,
     baseUpdatedAt: string | undefined,
-    opsInput: readonly DocumentChangeOp[] | undefined,
+    opsInput: readonly unknown[] | undefined,
     onResolvedId?: (fullId: string) => void
   ): Promise<{ row: Row; updatedAt: string } | null> => {
     const eventOps = validateEventOps(opsInput);
@@ -1365,7 +1399,7 @@ export function createDocumentWriters(ctx: DocumentWriterContext): GenericDocume
     if (baseUpdatedAt !== undefined) candidate.baseUpdatedAt = baseUpdatedAt;
     const parsed = timelineUpdateInput.safeParse(candidate);
     if (!parsed.success) throw formatValidationIssues(parsed.error.issues);
-    const validated = parsed.data as Record<string, unknown>;
+    const validated: Record<string, unknown> = parsed.data;
 
     const currentRow = await loadGenericRowById("timeline", id, [
       "id",
@@ -1632,7 +1666,7 @@ export function createDocumentWriters(ctx: DocumentWriterContext): GenericDocume
 
         const merged = mergeDocuments(
           baseDoc,
-          checkedDisk.data as Record<string, unknown>,
+          checkedDisk.data,
           sentDoc ? initialMergedDoc : undefined,
           TIMELINE_ID_ARRAY_KEYS
         );
@@ -1649,7 +1683,7 @@ export function createDocumentWriters(ctx: DocumentWriterContext): GenericDocume
             actualHash: observedHash
           });
         }
-        workingDoc = rechecked.data as Record<string, unknown>;
+        workingDoc = rechecked.data;
         expectedFileHash = observedHash;
       }
     }
@@ -1675,7 +1709,7 @@ export function createDocumentWriters(ctx: DocumentWriterContext): GenericDocume
         id,
         body,
         baseUpdatedAt,
-        Array.isArray(body.ops) ? (body.ops as readonly DocumentChangeOp[]) : undefined,
+        Array.isArray(body.ops) ? body.ops : undefined,
         (fullId) => {
           resolvedId = fullId;
         }
@@ -1698,7 +1732,7 @@ export function createDocumentWriters(ctx: DocumentWriterContext): GenericDocume
   }: {
     id: string;
     baseUpdatedAt: string;
-    document: Record<string, unknown>;
+    document: TimelineDocument | Record<string, unknown>;
     ops?: readonly DocumentChangeOp[];
   }): Promise<TimelineSaveResult> => {
     let resolvedId = id;
@@ -1771,7 +1805,7 @@ export function createDocumentWriters(ctx: DocumentWriterContext): GenericDocume
   }): Promise<WorkflowRow | null> => {
     if (!canUseGenericWrite()) return updateWorkflowLegacy({ id, patch });
 
-    const patchObj = patch as unknown as Record<string, unknown>;
+    const patchObj: Record<string, unknown> = { ...patch };
     if (patchObj.graph !== undefined && patchObj.graph !== null) {
       if (
         !isRecord(patchObj.graph) ||
@@ -1935,7 +1969,7 @@ export function createDocumentWriters(ctx: DocumentWriterContext): GenericDocume
       }
       const merged = mergeDocuments(
         baseGraph,
-        checkedDiskGraph.data as Record<string, unknown>,
+        checkedDiskGraph.data,
         isRecord(patchObj.graph) ? patchObj.graph : undefined,
         WORKFLOW_ID_ARRAY_KEYS,
         "graph"
@@ -2002,7 +2036,7 @@ export function createDocumentWriters(ctx: DocumentWriterContext): GenericDocume
           { path: diskPath, actualHash: observedHash, conflicts: metadataConflicts }
         );
       }
-      workingGraph = rechecked.data as Record<string, unknown>;
+      workingGraph = rechecked.data;
       description = mergedDescription;
       tags = mergedTags;
       runMode = mergedRunMode;
@@ -2293,7 +2327,7 @@ export function createDocumentWriters(ctx: DocumentWriterContext): GenericDocume
 
     const baseDoc = parseJsonObject(currentRow.document);
     let workingDoc: Record<string, unknown> | null =
-      validated.document !== undefined ? (validated.document as Record<string, unknown>) : baseDoc;
+      validated.document !== undefined ? validated.document : baseDoc;
 
     let width = validated.width ?? (integer(currentRow, "width") || 1024);
     let height = validated.height ?? (integer(currentRow, "height") || 1024);
@@ -2469,8 +2503,8 @@ export function createDocumentWriters(ctx: DocumentWriterContext): GenericDocume
         }
         const merged = mergeDocuments(
           baseDoc ?? {},
-          checkedDisk.data as Record<string, unknown>,
-          validated.document as Record<string, unknown> | undefined,
+          checkedDisk.data,
+          validated.document,
           SKETCH_ID_ARRAY_KEYS
         );
         if (!merged.ok) {
@@ -2486,7 +2520,7 @@ export function createDocumentWriters(ctx: DocumentWriterContext): GenericDocume
             actualHash: observedHash
           });
         }
-        workingDoc = rechecked.data as Record<string, unknown>;
+        workingDoc = rechecked.data;
         if (validated.width === undefined && typeof env.envelope.width === "number" && env.envelope.width > 0) {
           width = env.envelope.width;
         }
@@ -3191,7 +3225,11 @@ export function createDocumentWriters(ctx: DocumentWriterContext): GenericDocume
           events: [{ kind: spec.kind, id: fullId, projectId, change: "deleted" }]
         };
         if (includeFile && removeFilePath) {
-          body.files = [{ remove: removeFilePath, ...(removeExpectHash ? { expectHash: removeExpectHash } : {}) }];
+          const removeOp: Row = { remove: removeFilePath };
+          if (removeExpectHash) {
+            removeOp.expectHash = removeExpectHash;
+          }
+          body.files = [removeOp];
         }
         await call("rows.write", { mutationId }, body, {
           requireCapabilities: [STORE_GENERIC_CAPABILITY]
@@ -3629,9 +3667,8 @@ export function createDocumentWriters(ctx: DocumentWriterContext): GenericDocume
       const answeredProj = answeredProject(ownerId, targetProject);
 
       let doc: Record<string, unknown>;
-      const sentDocument = isRecord(body.document);
-      if (sentDocument) {
-        doc = { ...(body.document as Record<string, unknown>) };
+      if (isRecord(body.document)) {
+        doc = { ...body.document };
       } else if (Array.isArray(body.tracks) || Array.isArray(body.clips) || Array.isArray(body.markers)) {
         const extracted: Record<string, unknown> = {
           tracks: Array.isArray(body.tracks) ? body.tracks : [],

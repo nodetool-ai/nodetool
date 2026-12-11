@@ -39,10 +39,13 @@ const listDeletedDocuments: CapabilityExport = {
       };
     }
     const projectId = params["project_id"];
-    const rows = await listDeletedFn({
-      userId: userIdOf(run.context),
-      ...(isNonBlankString(projectId) ? { projectId: projectId.trim() } : {})
-    });
+    const listArgs: Parameters<typeof listDeletedFn>[0] = {
+      userId: userIdOf(run.context)
+    };
+    if (isNonBlankString(projectId)) {
+      listArgs.projectId = projectId.trim();
+    }
+    const rows = await listDeletedFn(listArgs);
     return {
       documents: rows.map((row) => ({
         kind: row.kind,

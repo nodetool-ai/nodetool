@@ -320,12 +320,18 @@ const memoryList: CapabilityExport = {
       const limit = boundedLimit(params.limit, 100, 200);
       const { threadId } = threadFilter(params.thread, scope.threadId);
       const { kinds } = kindsFilter(params.kinds);
-      const rawRows = await listMemoriesFn({
+      const listArgs: Parameters<typeof listMemoriesFn>[0] = {
         userId: scope.userId,
-        limit: kinds && kinds.length > 1 ? Math.max(limit, 200) : limit,
-        ...(threadId !== undefined && { threadId }),
-        ...(kinds && kinds.length === 1 ? { kind: kinds[0] } : {})
-      });
+        limit: kinds && kinds.length > 1 ? Math.max(limit, 200) : limit
+      };
+      if (threadId !== undefined) {
+        listArgs.threadId = threadId;
+      }
+      const singleKind = kinds && kinds.length === 1 ? kinds[0] : undefined;
+      if (singleKind !== undefined) {
+        listArgs.kind = singleKind;
+      }
+      const rawRows = await listMemoriesFn(listArgs);
       const rows =
         kinds && kinds.length > 1
           ? rawRows.filter((row) => kinds.includes(row.kind)).slice(0, limit)
@@ -427,13 +433,19 @@ const memorySearch: CapabilityExport = {
       const limit = boundedLimit(params.limit, 25, 200);
       const { threadId } = threadFilter(params.thread, scope.threadId);
       const { kinds } = kindsFilter(params.kinds);
-      const rawRows = await searchMemoriesFn({
+      const searchArgs: Parameters<typeof searchMemoriesFn>[0] = {
         userId: scope.userId,
         query,
-        limit: kinds && kinds.length > 1 ? Math.max(limit, 200) : limit,
-        ...(threadId !== undefined && { threadId }),
-        ...(kinds && kinds.length === 1 ? { kind: kinds[0] } : {})
-      });
+        limit: kinds && kinds.length > 1 ? Math.max(limit, 200) : limit
+      };
+      if (threadId !== undefined) {
+        searchArgs.threadId = threadId;
+      }
+      const singleKind = kinds && kinds.length === 1 ? kinds[0] : undefined;
+      if (singleKind !== undefined) {
+        searchArgs.kind = singleKind;
+      }
+      const rawRows = await searchMemoriesFn(searchArgs);
       const rows =
         kinds && kinds.length > 1
           ? rawRows.filter((row) => kinds.includes(row.kind)).slice(0, limit)

@@ -666,9 +666,8 @@ export async function encodeSketchOra(jsonText: string): Promise<Uint8Array> {
 
   const history = sketchRecordsOf(file, "history");
   for (let entryIndex = 0; entryIndex < history.length; entryIndex += 1) {
-    const snapshots = isRecord(history[entryIndex]?.layerSnapshots)
-      ? (history[entryIndex]!.layerSnapshots as Record<string, unknown>)
-      : null;
+    const rawSnapshots = history[entryIndex]?.layerSnapshots;
+    const snapshots = isRecord(rawSnapshots) ? rawSnapshots : null;
     if (!snapshots) continue;
     const keys = Object.keys(snapshots);
     const snapshotStems = stemsOf(keys);
@@ -879,9 +878,8 @@ export async function decodeSketchOra(
     }
   }
   for (const entry of sketchRecordsOf(parsed, "history")) {
-    const snapshots = isRecord(entry.layerSnapshots)
-      ? (entry.layerSnapshots as Record<string, unknown>)
-      : null;
+    const rawSnapshots = entry.layerSnapshots;
+    const snapshots = isRecord(rawSnapshots) ? rawSnapshots : null;
     if (!snapshots) continue;
     for (const key of Object.keys(snapshots)) {
       internalizeLayerData(snapshots, key, archive, docBudget);

@@ -66,7 +66,7 @@ function toGenerationRecordRow(
   row: Prediction,
   includeParameters = false
 ): GenerationRecordRow {
-  return {
+  const record: GenerationRecordRow = {
     id: row.id,
     user_id: row.user_id,
     provider: row.provider,
@@ -82,7 +82,6 @@ function toGenerationRecordRow(
     request_id: row.request_id ?? null,
     job_id: row.job_id ?? null,
     metadata: row.metadata ?? null,
-    ...(includeParameters ? { parameters: row.parameters ?? null } : {}),
     status: row.status,
     error: row.error ?? null,
     asset_ids: row.asset_ids ?? null,
@@ -113,6 +112,10 @@ function toGenerationRecordRow(
     reconciled_at: row.reconciled_at ?? null,
     reconcile_attempts: row.reconcile_attempts ?? 0
   };
+  if (includeParameters) {
+    record.parameters = row.parameters ?? null;
+  }
+  return record;
 }
 
 const JS_SCRIPT_DIFF_FIELDS = [
@@ -167,19 +170,7 @@ function toTimelineVersionRow(
   version: TimelineSequenceVersion,
   includeDocument = false
 ) {
-  let parsedDoc: unknown = undefined;
-  if (includeDocument) {
-    if (typeof version.document === "string") {
-      try {
-        parsedDoc = JSON.parse(version.document);
-      } catch {
-        parsedDoc = version.document;
-      }
-    } else {
-      parsedDoc = version.document;
-    }
-  }
-  return {
+  const base = {
     id: version.id,
     version: version.version,
     name: version.name,
@@ -188,18 +179,38 @@ function toTimelineVersionRow(
     fps: version.fps,
     width: version.width,
     height: version.height,
-    durationMs: version.duration_ms,
-    ...(includeDocument ? { document: parsedDoc } : {})
+    durationMs: version.duration_ms
   };
+  if (!includeDocument) {
+    return base;
+  }
+  let parsedDoc: unknown;
+  if (typeof version.document === "string") {
+    try {
+      parsedDoc = JSON.parse(version.document);
+    } catch {
+      parsedDoc = version.document;
+    }
+  } else {
+    parsedDoc = version.document;
+  }
+  return { ...base, document: parsedDoc };
 }
 
 function toWorkflowRow(wf: Workflow): WorkflowRow {
   const rawGraph = wf.getGraph();
-  const graph = {
+  const graphObj: {
+    nodes: unknown[];
+    edges: unknown[];
+    links?: unknown;
+  } = {
     nodes: Array.isArray(rawGraph.nodes) ? rawGraph.nodes : [],
-    edges: Array.isArray(rawGraph.edges) ? rawGraph.edges : [],
-    ...(rawGraph.links ? { links: rawGraph.links } : {})
-  } as unknown as NonNullable<WorkflowRow["graph"]>;
+    edges: Array.isArray(rawGraph.edges) ? rawGraph.edges : []
+  };
+  if (rawGraph.links) {
+    graphObj.links = rawGraph.links;
+  }
+  const graph = graphObj as unknown as NonNullable<WorkflowRow["graph"]>;
   return {
     id: wf.id,
     project_id: wf.project_id ?? "default",
@@ -369,14 +380,26 @@ export function drizzleFallbackStore(): ProcessingContextModelInterfaces {
       return asset ? toAssetRow(asset) : null;
     },
     listAssets: async ({ userId, projectId, query, cursor }) => {
-      const [rows, next] = await Asset.paginate(userId, {
-        ...(projectId && projectId !== "default" ? { projectId } : {}),
-        ...(query?.content_type ? { contentType: query.content_type } : {}),
-        ...(query?.parent_id ? { parentId: query.parent_id } : {}),
-        ...(query?.workflow_id ? { workflowId: query.workflow_id } : {}),
-        ...(query?.page_size !== undefined ? { limit: query.page_size } : {}),
-        ...(cursor ? { startKey: cursor } : {})
-      });
+      const paginateOpts: NonNullable<Parameters<typeof Asset.paginate>[1]> = {};
+      if (projectId && projectId !== "default") {
+        paginateOpts.projectId = projectId;
+      }
+      if (query?.content_type) {
+        paginateOpts.contentType = query.content_type;
+      }
+      if (query?.parent_id) {
+        paginateOpts.parentId = query.parent_id;
+      }
+      if (query?.workflow_id) {
+        paginateOpts.workflowId = query.workflow_id;
+      }
+      if (query?.page_size !== undefined) {
+        paginateOpts.limit = query.page_size;
+      }
+      if (cursor) {
+        paginateOpts.startKey = cursor;
+      }
+      const [rows, next] = await Asset.paginate(userId, paginateOpts);
       return { rows: rows.map(toAssetRow), next: next || null };
     },
     updateAsset: async ({ userId, id, name, metadata, parentId, projectId }) => {
@@ -411,13 +434,16 @@ export function drizzleFallbackStore(): ProcessingContextModelInterfaces {
       return toAssetRow(asset);
     },
     listThreads: async ({ userId, projectId, query, cursor }) => {
-      const [rows, next] = await Thread.paginate(userId, {
+      const paginateOpts: NonNullable<Parameters<typeof Thread.paginate>[1]> = {
         limit: query?.limit ?? 50,
         reverse: query?.reverse,
         workflowId: query?.workflow_id,
-        startKey: cursor ?? undefined,
-        ...(projectId && projectId !== "default" ? { projectId } : {})
-      });
+        startKey: cursor ?? undefined
+      };
+      if (projectId && projectId !== "default") {
+        paginateOpts.projectId = projectId;
+      }
+      const [rows, next] = await Thread.paginate(userId, paginateOpts);
       return { rows: rows.map(toThreadRow), next: next || null };
     },
     getThread: async ({ userId, id }) => {
@@ -687,12 +713,15 @@ export function drizzleFallbackStore(): ProcessingContextModelInterfaces {
       return true;
     },
     listJobs: async ({ userId, projectId, query, cursor }) => {
-      const [items, nextCursor] = await Job.paginate(userId, {
+      const paginateOpts: NonNullable<Parameters<typeof Job.paginate>[1]> = {
         limit: query?.limit ?? 50,
         workflowId: query?.workflow_id,
-        startKey: cursor ?? undefined,
-        ...(projectId && projectId !== "default" ? { projectId } : {})
-      });
+        startKey: cursor ?? undefined
+      };
+      if (projectId && projectId !== "default") {
+        paginateOpts.projectId = projectId;
+      }
+      const [items, nextCursor] = await Job.paginate(userId, paginateOpts);
       const includeOutputs = Boolean(query?.include_outputs);
       return {
         rows: items.map((job) => toJobRow(job, includeOutputs)),

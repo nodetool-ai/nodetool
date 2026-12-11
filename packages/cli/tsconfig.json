@@ -46,6 +46,9 @@
     },
     {
       "path": "../server-features"
+    },
+    {
+      "path": "../daemon-client"
     }
   ]
 }

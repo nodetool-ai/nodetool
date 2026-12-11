@@ -1431,12 +1431,16 @@ export class DaemonClient {
     for (const entry of this.pending.values()) {
       if (!entry.finished) {
         if (entry.everSent && entry.repeat !== "read" && error.code === ClientErrorCode.missingCapability) {
+          const details: Record<string, unknown> = { subject: "outcome_unknown" };
+          if (error.details && typeof error.details === "object") {
+            Object.assign(details, error.details);
+          }
           this.settle(
             entry,
             new DaemonError(
               ClientErrorCode.offline,
               `the reconnected daemon lacks a required capability after the request was already sent: ${error.message}`,
-              { subject: "outcome_unknown", ...(error.details && typeof error.details === "object" ? error.details : {}) }
+              details
             )
           );
         } else {

@@ -36,6 +36,23 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+function parseDocumentFileLocation(value: unknown): DocumentFileLocation | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  if (typeof value.project_id !== "string" || typeof value.file_path !== "string") {
+    return null;
+  }
+  const location: DocumentFileLocation = {
+    project_id: value.project_id,
+    file_path: value.file_path
+  };
+  if (typeof value.file_hash === "string" || value.file_hash === null) {
+    location.file_hash = value.file_hash;
+  }
+  return location;
+}
+
 function ofDocument(kind: string, documentId: string) {
   return and(
     eq(documentMutations.kind, kind),
@@ -64,10 +81,7 @@ export const DocumentMutations = {
       if (body.found !== true) {
         return null;
       }
-      const leftFile =
-        isRecord(body.leftFile)
-          ? (body.leftFile as unknown as DocumentFileLocation)
-          : null;
+      const leftFile = parseDocumentFileLocation(body.leftFile);
       return {
         updatedAt: typeof body.updatedAt === "string" ? body.updatedAt : "",
         schemaVersion:

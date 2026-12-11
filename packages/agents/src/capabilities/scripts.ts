@@ -19,7 +19,7 @@
  * Design: docs/tool-class-retirement-design.md § "Migration".
  */
 
-import type { JsonSchema, ProcessingContext } from "@nodetool-ai/runtime";
+import type { ProcessingContext } from "@nodetool-ai/runtime";
 import type {
   ScriptDocumentSchema as ScriptDocument,
   ScriptSetup,
@@ -158,20 +158,18 @@ function toScriptHandle(raw: unknown): ScriptHandle {
       : typeof rec["updatedAt"] === "string"
         ? rec["updatedAt"]
         : "";
-  return {
-    row: {
-      id: String(rec["id"] ?? ""),
-      ...(typeof rec["user_id"] === "string"
-        ? { user_id: rec["user_id"] }
-        : {}),
-      project_id: projectId,
-      name: String(rec["name"] ?? ""),
-      timeline_id: timelineId,
-      storyboard_id: storyboardId,
-      updated_at: updatedAt
-    },
-    doc
+  const row: StoredScriptRow = {
+    id: String(rec["id"] ?? ""),
+    project_id: projectId,
+    name: String(rec["name"] ?? ""),
+    timeline_id: timelineId,
+    storyboard_id: storyboardId,
+    updated_at: updatedAt
   };
+  if (typeof rec["user_id"] === "string") {
+    row.user_id = rec["user_id"];
+  }
+  return { row, doc };
 }
 
 async function loadScript(

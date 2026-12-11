@@ -131,14 +131,17 @@ function toStoredJsScript(raw: unknown): StoredJsScript {
       : typeof rec["updatedAt"] === "string"
         ? rec["updatedAt"]
         : "";
-  return {
+  const stored: StoredJsScript = {
     id: String(rec["id"] ?? ""),
-    ...(typeof rec["user_id"] === "string" ? { user_id: rec["user_id"] } : {}),
     project_id: projectId,
     name: String(rec["name"] ?? ""),
     updated_at: updatedAt,
     document: doc
   };
+  if (typeof rec["user_id"] === "string") {
+    stored.user_id = rec["user_id"];
+  }
+  return stored;
 }
 
 /**

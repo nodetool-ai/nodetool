@@ -301,7 +301,8 @@ export function createProgram(options: CliOptions = {}): Command {
       const userId = owner();
       const value = await withSecretStore(async repository => {
         const row = await repository.get("secrets", userId, key);
-        return row && typeof row.value === "string" ? row.value : undefined;
+        const parsed = z.string().safeParse(row?.value);
+        return parsed.success ? parsed.data : undefined;
       }, false);
       return value ?? undefined;
     }

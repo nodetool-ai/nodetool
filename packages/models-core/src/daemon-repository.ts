@@ -1,61 +1,128 @@
-import { randomBytes } from "node:crypto";
+function randomHex16(): string {
+  const bytes = new Uint8Array(16);
+  globalThis.crypto.getRandomValues(bytes);
+  let out = "";
+  for (const b of bytes) {
+    out += b.toString(16).padStart(2, "0");
+  }
+  return out;
+}
 import { and, eq, getTableColumns, sql } from "drizzle-orm";
 import { getTableConfig } from "drizzle-orm/sqlite-core";
+import { assets } from "./schema/assets.js";
+import { jobs } from "./schema/jobs.js";
+import { workflows } from "./schema/workflows.js";
 import {
-  assets,
-  jobs,
   resolveResourceId,
-  workflows,
   type Repository,
   type ResourceDocument,
   type ResourceKind
-} from "./index.js";
+} from "./repository.js";
 import {
   drizzleDaemon,
   normalizeDaemonSqlParams,
   type DaemonSqlClient,
   type DaemonSqlWriteEvent
-} from "./daemon-sqlite.js";
+} from "./daemon-sqlite-driver.js";
 
 /** Non-secret SQL fallback tables (`nodetool_secrets` is NEVER accessed over SQL). */
 const sqlTables = { workflows, assets, jobs } as const;
 type NonSecretResourceKind = keyof typeof sqlTables;
+type GenericWriteKind = "workflow" | "asset";
+type DaemonRowKind = "workflow" | "asset" | "job";
 
-const GENERIC_WRITE_KINDS: Readonly<Partial<Record<NonSecretResourceKind, "workflow" | "asset">>> = {
-  workflows: "workflow",
-  assets: "asset"
-};
+function genericWriteKindFor(kind: NonSecretResourceKind): GenericWriteKind | undefined {
+  if (kind === "workflows") {
+    return "workflow";
+  }
+  if (kind === "assets") {
+    return "asset";
+  }
+  return undefined;
+}
 
-const REVISIONED_GENERIC_KINDS = new Set<"workflow" | "asset">(["workflow"]);
+const REVISIONED_GENERIC_KINDS = new Set<GenericWriteKind>(["workflow"]);
 
-const DAEMON_ROW_KINDS: Readonly<Record<NonSecretResourceKind, "workflow" | "asset" | "job">> = {
+const DAEMON_ROW_KINDS = {
   workflows: "workflow",
   assets: "asset",
   jobs: "job"
-};
+} as const satisfies Readonly<Record<NonSecretResourceKind, DaemonRowKind>>;
 
 const GENERIC_FIXED_COLUMNS = new Set(["id", "user_id"]);
-const GENERIC_JSON_COLUMNS: Readonly<Record<"workflow" | "asset", ReadonlySet<string>>> = {
+const GENERIC_JSON_COLUMNS = {
   workflow: new Set(["tags", "graph", "settings", "app_doc"]),
   asset: new Set(["metadata"])
-};
-const GENERIC_BOOLEAN_COLUMNS: Readonly<Record<"workflow" | "asset", ReadonlySet<string>>> = {
+} satisfies Readonly<Record<GenericWriteKind, ReadonlySet<string>>>;
+const GENERIC_BOOLEAN_COLUMNS = {
   workflow: new Set(["receive_clipboard"]),
   asset: new Set(["favorite"])
-};
+} satisfies Readonly<Record<GenericWriteKind, ReadonlySet<string>>>;
 
 const STORE_GENERIC_CAPABILITY = "store.generic.v1";
 const ROWS_READ_CAPABILITY = "rows.read.v1";
 const GENERIC_PAGE_LIMIT = 1000;
 const utf8Decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
+interface DaemonRpcReply {
+  result: unknown;
+  payload?: Uint8Array;
+}
+
+type DecodedRpcBody = Record<string, unknown> | unknown[];
+
+interface EncodedGenericWriteValues {
+  [column: string]: unknown;
+}
+
+interface RowsListDescriptorParams extends Record<string, unknown> {
+  kind: DaemonRowKind;
+  where: unknown[];
+  limit: number;
+  cursor?: string;
+}
+
+interface RowsListLegacyQuery {
+  limit: number;
+  cursor?: string;
+}
+
+interface RowsListLegacyParams extends Record<string, unknown> {
+  kind: DaemonRowKind;
+  query: RowsListLegacyQuery;
+}
+
+interface GenericRevisionExpectation {
+  updated_at: string;
+}
+
+interface GenericPatchOp {
+  patch: GenericWriteKind;
+  id: string;
+  expect?: GenericRevisionExpectation;
+  set: EncodedGenericWriteValues;
+}
+
+interface GenericPutOp {
+  put: GenericWriteKind;
+  values: EncodedGenericWriteValues;
+}
+
+interface GenericDeleteOp {
+  delete: GenericWriteKind;
+  id: string;
+  expect?: GenericRevisionExpectation;
+}
+
+export type RepositoryConflictDetails = Record<string, unknown>;
+
 export interface DaemonRepositoryClient extends DaemonSqlClient {
   /** Required RPC bridge used for `secrets.*` and generic `rows.*` operations. */
   call(
     method: string,
-    params?: unknown,
+    params?: Record<string, unknown>,
     payload?: Uint8Array
-  ): Promise<{ result: unknown; payload?: Uint8Array }>;
+  ): Promise<DaemonRpcReply>;
   /** Capabilities advertised by the connected daemon (e.g. `store.generic.v1`, `rows.read.v1`). */
   readonly capabilities?: ReadonlySet<string>;
   close?(): Promise<void> | void;
@@ -68,16 +135,28 @@ export interface DaemonRepositoryOptions {
   readonly secretUserId?: string;
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
+function isString(cause: unknown): cause is string {
+  return typeof cause === "string";
 }
 
-function errorCodeOf(error: unknown): string | null {
-  return isRecord(error) && typeof error.code === "string" ? error.code : null;
+function isBoolean(cause: unknown): cause is boolean {
+  return typeof cause === "boolean";
 }
 
-function isNotFoundError(error: unknown): boolean {
-  return errorCodeOf(error) === "not_found";
+function isFunction(cause: unknown): cause is (...args: never[]) => void {
+  return typeof cause === "function";
+}
+
+function isRecord(cause: unknown): cause is Record<string, unknown> {
+  return cause !== null && typeof cause === "object" && !Array.isArray(cause);
+}
+
+function errorCodeOf(cause: unknown): string | null {
+  return isRecord(cause) && isString(cause.code) ? cause.code : null;
+}
+
+function isNotFoundError(cause: unknown): boolean {
+  return errorCodeOf(cause) === "not_found";
 }
 
 /**
@@ -119,10 +198,10 @@ export class RepositoryNotFoundError extends Error {
 export class RepositoryConflictError extends Error {
   readonly statusCode = 409;
   readonly code = "CONFLICT";
-  readonly data?: unknown;
-  readonly details?: unknown;
+  readonly data?: RepositoryConflictDetails;
+  readonly details?: RepositoryConflictDetails;
 
-  constructor(message: string, data?: unknown) {
+  constructor(message: string, data?: RepositoryConflictDetails) {
     super(message);
     this.name = "RepositoryConflictError";
     if (data !== undefined) {
@@ -132,36 +211,43 @@ export class RepositoryConflictError extends Error {
   }
 }
 
-function conflictDetailsOf(error: unknown): unknown {
-  if (!isRecord(error)) {
+function conflictDetailsOf(cause: unknown): RepositoryConflictDetails | undefined {
+  if (!isRecord(cause)) {
     return undefined;
   }
-  if (error.details !== undefined) {
-    return error.details;
+  if (isRecord(cause.details)) {
+    return cause.details;
   }
-  if (error.data !== undefined) {
-    return error.data;
+  if (isRecord(cause.data)) {
+    return cause.data;
   }
   return undefined;
 }
 
-function toRepositoryConflictError(error: unknown): RepositoryConflictError {
+function toRepositoryConflictError(cause: unknown): RepositoryConflictError {
   const message =
-    error instanceof Error && error.message.length > 0
-      ? error.message
+    cause instanceof Error && cause.message.length > 0
+      ? cause.message
       : "Resource revision conflict";
-  return new RepositoryConflictError(message, conflictDetailsOf(error));
+  return new RepositoryConflictError(message, conflictDetailsOf(cause));
 }
 
-function isConflictError(error: unknown): boolean {
-  return errorCodeOf(error) === "conflict";
+function isConflictError(cause: unknown): boolean {
+  return errorCodeOf(cause) === "conflict";
 }
 
-function decodePayload(reply: { result: unknown; payload?: Uint8Array }): unknown {
+function decodeReplyBody(reply: DaemonRpcReply): DecodedRpcBody | null {
   if (reply.payload !== undefined && reply.payload.byteLength > 0) {
-    return JSON.parse(utf8Decoder.decode(reply.payload));
+    const parsed: unknown = JSON.parse(utf8Decoder.decode(reply.payload));
+    if (Array.isArray(parsed) || isRecord(parsed)) {
+      return parsed;
+    }
+    return null;
   }
-  return undefined;
+  if (Array.isArray(reply.result) || isRecord(reply.result)) {
+    return reply.result;
+  }
+  return null;
 }
 
 function normalizeGenericRow(
@@ -170,8 +256,8 @@ function normalizeGenericRow(
 ): ResourceDocument {
   const table = sqlTables[kind];
   const columns = getTableColumns(table);
-  const out: Record<string, unknown> = { ...raw };
-  const daemonKind = GENERIC_WRITE_KINDS[kind];
+  const out = { ...raw };
+  const daemonKind = genericWriteKindFor(kind);
   const jsonCols = daemonKind ? GENERIC_JSON_COLUMNS[daemonKind] : undefined;
   const boolCols = daemonKind ? GENERIC_BOOLEAN_COLUMNS[daemonKind] : undefined;
 
@@ -186,7 +272,7 @@ function normalizeGenericRow(
       continue;
     }
     if (jsonCols?.has(colName)) {
-      if (typeof value === "string") {
+      if (isString(value)) {
         try {
           out[key] = JSON.parse(value);
         } catch {
@@ -198,7 +284,7 @@ function normalizeGenericRow(
       continue;
     }
     if (boolCols?.has(colName)) {
-      out[key] = typeof value === "boolean" ? value : Boolean(value);
+      out[key] = isBoolean(value) ? value : Boolean(value);
       continue;
     }
     out[key] = value;
@@ -208,15 +294,15 @@ function normalizeGenericRow(
 
 function encodeGenericWriteValues(
   kind: "workflows" | "assets",
-  daemonKind: "workflow" | "asset",
+  daemonKind: GenericWriteKind,
   data: ResourceDocument,
   mode: "put" | "patch"
-): Record<string, unknown> {
+): EncodedGenericWriteValues {
   const table = sqlTables[kind];
   const columns = getTableColumns(table);
   const jsonCols = GENERIC_JSON_COLUMNS[daemonKind];
   const boolCols = GENERIC_BOOLEAN_COLUMNS[daemonKind];
-  const out: Record<string, unknown> = {};
+  const out: EncodedGenericWriteValues = {};
 
   for (const [key, column] of Object.entries(columns)) {
     const colName = column.name;
@@ -235,7 +321,7 @@ function encodeGenericWriteValues(
       continue;
     }
     if (jsonCols.has(colName)) {
-      if (typeof value === "string") {
+      if (isString(value)) {
         try {
           out[colName] = JSON.parse(value);
         } catch {
@@ -327,7 +413,7 @@ function nextMonotonicRevision(...previousValues: unknown[]): string {
     if (previous === undefined || previous === null || previous === "") {
       continue;
     }
-    if (typeof previous !== "string") {
+    if (!isString(previous)) {
       throw new RepositoryValidationError("updated_at must be a valid ISO-8601 timestamp string");
     }
     const prevMs = parseBoundedIsoMs(previous);
@@ -357,18 +443,26 @@ function nextMonotonicRevision(...previousValues: unknown[]): string {
   return iso;
 }
 
+function readProjectId(document: ResourceDocument): string | undefined {
+  const projectId = document.project_id;
+  if (isString(projectId) && projectId.length > 0 && projectId !== "default") {
+    return projectId;
+  }
+  return undefined;
+}
+
 function buildWriteEvent(
-  daemonKind: "workflow" | "asset" | "job",
+  daemonKind: DaemonRowKind,
   id: string,
   change: "created" | "updated" | "deleted",
-  projectId: unknown,
+  projectId?: string,
   updatedAt?: string
 ): DaemonSqlWriteEvent {
   const event: DaemonSqlWriteEvent = { kind: daemonKind, id, change };
-  if (typeof projectId === "string" && projectId.length > 0 && projectId !== "default") {
+  if (projectId !== undefined && projectId.length > 0 && projectId !== "default") {
     event.projectId = projectId;
   }
-  if (change !== "deleted" && typeof updatedAt === "string" && updatedAt.length > 0) {
+  if (change !== "deleted" && updatedAt !== undefined && updatedAt.length > 0) {
     event.revision = { updatedAt };
   }
   return event;
@@ -392,7 +486,7 @@ export function createDaemonRepository(
   client: DaemonRepositoryClient,
   options?: DaemonRepositoryOptions
 ): Repository {
-  if (typeof client?.call !== "function") {
+  if (!isFunction(client?.call)) {
     throw new TypeError("createDaemonRepository requires a daemon client with call()");
   }
 
@@ -413,7 +507,7 @@ export function createDaemonRepository(
     const entries = Array.isArray(body.secrets) ? body.secrets : [];
     const out: ResourceDocument[] = [];
     for (const entry of entries) {
-      if (!isRecord(entry) || typeof entry.name !== "string") {
+      if (!isRecord(entry) || !isString(entry.name)) {
         continue;
       }
       out.push({
@@ -462,18 +556,18 @@ export function createDaemonRepository(
       throw new Error("Daemon secrets are only available for the local owner");
     }
     const name =
-      typeof document.key === "string" && document.key.length > 0
+      isString(document.key) && document.key.length > 0
         ? document.key
-        : typeof document.id === "string" && document.id.length > 0
+        : isString(document.id) && document.id.length > 0
           ? document.id
           : "";
     if (!name) {
       throw new Error("Secret key is required");
     }
     const value =
-      typeof document.value === "string"
+      isString(document.value)
         ? document.value
-        : typeof document.encrypted_value === "string"
+        : isString(document.encrypted_value)
           ? document.encrypted_value
           : "";
     await client.call("secrets.set", { name, value });
@@ -484,7 +578,7 @@ export function createDaemonRepository(
       key: name,
       value,
       encrypted_value: "",
-      description: typeof document.description === "string" ? document.description : "",
+      description: isString(document.description) ? document.description : "",
       created_at: now,
       updated_at: now
     };
@@ -511,17 +605,31 @@ export function createDaemonRepository(
     const out: ResourceDocument[] = [];
     let cursor: string | null = null;
     do {
-      const params: Record<string, unknown> = useDescriptorList
-        ? { kind: daemonKind, where: [], limit: GENERIC_PAGE_LIMIT, ...(cursor ? { cursor } : {}) }
-        : { kind: daemonKind, query: { limit: GENERIC_PAGE_LIMIT, ...(cursor ? { cursor } : {}) } };
+      let params: RowsListDescriptorParams | RowsListLegacyParams;
+      if (useDescriptorList) {
+        const descriptorParams: RowsListDescriptorParams = {
+          kind: daemonKind,
+          where: [],
+          limit: GENERIC_PAGE_LIMIT
+        };
+        if (cursor) {
+          descriptorParams.cursor = cursor;
+        }
+        params = descriptorParams;
+      } else {
+        const query: RowsListLegacyQuery = { limit: GENERIC_PAGE_LIMIT };
+        if (cursor) {
+          query.cursor = cursor;
+        }
+        params = { kind: daemonKind, query };
+      }
       const reply = await client.call("rows.list", params);
-      const payload = decodePayload(reply);
-      const body = payload !== undefined ? payload : reply.result;
+      const body = decodeReplyBody(reply);
       let pageRows: unknown[] = [];
       let next: string | null = null;
       if (Array.isArray(body)) {
         pageRows = body;
-      } else if (isRecord(body)) {
+      } else if (body !== null) {
         const candidate = Array.isArray(body.rows)
           ? body.rows
           : Object.values(body).find((v) => Array.isArray(v));
@@ -532,7 +640,7 @@ export function createDaemonRepository(
           (isRecord(reply.result) ? reply.result.nextCursor : undefined) ??
           body.next ??
           body.next_cursor;
-        next = typeof rawNext === "string" && rawNext.length > 0 ? rawNext : null;
+        next = isString(rawNext) && rawNext.length > 0 ? rawNext : null;
       }
       for (const entry of pageRows) {
         if (isRecord(entry)) {
@@ -563,8 +671,7 @@ export function createDaemonRepository(
       }
       throw error;
     }
-    const payload = decodePayload(reply);
-    const body = payload !== undefined ? payload : reply.result;
+    const body = decodeReplyBody(reply);
     if (!isRecord(body)) {
       return null;
     }
@@ -572,7 +679,7 @@ export function createDaemonRepository(
       kind === "workflows" && isRecord(body.workflow)
         ? body.workflow
         : body;
-    if (typeof unwrapped.id !== "string") {
+    if (!isString(unwrapped.id)) {
       return null;
     }
     return normalizeGenericRow(kind, unwrapped);
@@ -620,21 +727,21 @@ export function createDaemonRepository(
         throw new Error("A resource owner is required");
       }
       const existing = document.id ? await get(kind, userId, document.id) : null;
-      const id = existing?.id ?? document.id ?? randomBytes(16).toString("hex");
+      const id = existing?.id ?? document.id ?? randomHex16();
       if (
         document.updated_at !== undefined &&
         document.updated_at !== null &&
         document.updated_at !== "" &&
-        typeof document.updated_at !== "string"
+        !isString(document.updated_at)
       ) {
         throw new RepositoryValidationError("updated_at must be a valid ISO-8601 timestamp string");
       }
       const callerUpdatedAt =
-        typeof document.updated_at === "string" && document.updated_at.length > 0
+        isString(document.updated_at) && document.updated_at.length > 0
           ? document.updated_at
           : undefined;
       const expectedUpdatedAt =
-        callerUpdatedAt ?? (typeof existing?.updated_at === "string" ? existing.updated_at : undefined);
+        callerUpdatedAt ?? (isString(existing?.updated_at) ? existing.updated_at : undefined);
       const now = nextMonotonicRevision(callerUpdatedAt, existing?.updated_at);
       // An explicit workflow base revision (from PUT's read snapshot) is strictly an update:
       // if the workflow was concurrently deleted, return 404 rather than resurrecting it.
@@ -650,9 +757,9 @@ export function createDaemonRepository(
         updated_at: now
       };
 
-      const genericKind = GENERIC_WRITE_KINDS[kind];
+      const genericKind = genericWriteKindFor(kind);
       if (userId === localUserId && genericKind && hasGenericWrite()) {
-        const mutationId = randomBytes(16).toString("hex");
+        const mutationId = randomHex16();
         const mode = existing ? "patch" : "put";
         const encoded = encodeGenericWriteValues(kind as "workflows" | "assets", genericKind, data, mode);
         const expectRevision =
@@ -661,23 +768,28 @@ export function createDaemonRepository(
           expectedUpdatedAt !== undefined
             ? { updated_at: expectedUpdatedAt }
             : undefined;
-        const op =
-          mode === "patch"
-            ? {
-                patch: genericKind,
-                id,
-                ...(expectRevision ? { expect: expectRevision } : {}),
-                set: encoded
-              }
-            : { put: genericKind, values: encoded };
+        let op: GenericPatchOp | GenericPutOp;
+        if (mode === "patch") {
+          const patchOp: GenericPatchOp = {
+            patch: genericKind,
+            id,
+            set: encoded
+          };
+          if (expectRevision) {
+            patchOp.expect = expectRevision;
+          }
+          op = patchOp;
+        } else {
+          op = { put: genericKind, values: encoded };
+        }
         const event = buildWriteEvent(
           genericKind,
           id,
           existing ? "updated" : "created",
-          data.project_id,
+          readProjectId(data),
           now
         );
-        let reply: { result: unknown; payload?: Uint8Array };
+        let reply: DaemonRpcReply;
         try {
           reply = await client.call("rows.write", {
             mutationId,
@@ -700,11 +812,10 @@ export function createDaemonRepository(
           }
           throw error;
         }
-        const payload = decodePayload(reply);
-        const body = payload !== undefined ? payload : reply.result;
+        const body = decodeReplyBody(reply);
         const results = isRecord(body) && Array.isArray(body.results) ? body.results : null;
         const written = results && isRecord(results[0]) ? results[0] : null;
-        if (written && typeof written.id === "string") {
+        if (written && isString(written.id)) {
           return normalizeGenericRow(kind, written);
         }
         const saved = await get(kind, userId, id);
@@ -755,11 +866,11 @@ export function createDaemonRepository(
             DAEMON_ROW_KINDS[kind],
             id,
             "updated",
-            data.project_id,
+            readProjectId(data),
             now
           );
           const tx = await client.sqlTxBegin();
-          let updatedChanges = 0;
+          let updatedChanges: number;
           try {
             const res = await client.sqlExec(statement, params, { txId: tx.txId });
             updatedChanges = res.changes;
@@ -798,7 +909,7 @@ export function createDaemonRepository(
             DAEMON_ROW_KINDS[kind],
             id,
             existing ? "updated" : "created",
-            data.project_id,
+            readProjectId(data),
             now
           );
           await client.sqlExec(statement, params, { events: [event] });
@@ -856,24 +967,25 @@ export function createDaemonRepository(
       if (!existing) {
         return false;
       }
-      const genericKind = GENERIC_WRITE_KINDS[kind];
+      const genericKind = genericWriteKindFor(kind);
       if (userId === localUserId && genericKind && hasGenericWrite()) {
-        const mutationId = randomBytes(16).toString("hex");
-        const event = buildWriteEvent(genericKind, existing.id, "deleted", existing.project_id);
+        const mutationId = randomHex16();
+        const event = buildWriteEvent(genericKind, existing.id, "deleted", readProjectId(existing));
         const expectRevision =
-          REVISIONED_GENERIC_KINDS.has(genericKind) && typeof existing.updated_at === "string"
+          REVISIONED_GENERIC_KINDS.has(genericKind) && isString(existing.updated_at)
             ? { updated_at: existing.updated_at }
             : undefined;
+        const deleteOp: GenericDeleteOp = {
+          delete: genericKind,
+          id: existing.id
+        };
+        if (expectRevision) {
+          deleteOp.expect = expectRevision;
+        }
         try {
           await client.call("rows.write", {
             mutationId,
-            ops: [
-              {
-                delete: genericKind,
-                id: existing.id,
-                ...(expectRevision ? { expect: expectRevision } : {})
-              }
-            ],
+            ops: [deleteOp],
             events: [event]
           });
           return true;
@@ -888,13 +1000,18 @@ export function createDaemonRepository(
         }
       }
       const table = sqlTables[kind];
-      const isRevisionedSqlDelete = kind === "workflows" && typeof existing.updated_at === "string";
+      const isRevisionedSqlDelete = kind === "workflows" && isString(existing.updated_at);
       if (userId === localUserId) {
         const tableName = quoteSqliteIdentifier(getTableConfig(table).name);
-        const event = buildWriteEvent(DAEMON_ROW_KINDS[kind], existing.id, "deleted", existing.project_id);
+        const event = buildWriteEvent(
+          DAEMON_ROW_KINDS[kind],
+          existing.id,
+          "deleted",
+          readProjectId(existing)
+        );
         if (isRevisionedSqlDelete) {
           const tx = await client.sqlTxBegin();
-          let deletedChanges = 0;
+          let deletedChanges: number;
           try {
             const res = await client.sqlExec(
               `DELETE FROM ${tableName} WHERE id = ? AND user_id = ? AND updated_at = ?`,

@@ -17,11 +17,12 @@ const SAFE_INT_MAX = BigInt(Number.MAX_SAFE_INTEGER);
 const INTEGER_LITERAL = /^-?\d+$/;
 
 interface JsonRawSupport {
+  parse: typeof JSON.parse;
   rawJSON?: (text: string) => { rawJSON: string };
   isRawJSON?: (value: unknown) => value is { rawJSON: string };
 }
 
-const jsonRaw = JSON as unknown as JsonRawSupport;
+const jsonRaw: JsonRawSupport = JSON;
 
 export interface SqlStatement {
   sql: string;

@@ -55,7 +55,7 @@ export function timelineMethods(
         return writers.saveTimelineDocument({
           id,
           baseUpdatedAt,
-          document: document as unknown as Record<string, unknown>,
+          document,
           ops
         });
       }

@@ -10,9 +10,9 @@ import { printCommandError } from "@nodetool-ai/pack-manager/command-errors";
 import { registerRecommendedCommand } from "./commands/models-recommended.js";
 import { registerHfCommands } from "./commands/models-hf.js";
 import { createApiClient } from "./api-client.js";
-async function failCommand(error: unknown, json?: boolean): Promise<never> {
+async function failCommand(cause: unknown, json?: boolean): Promise<never> {
   await closeLocalDb().catch(() => undefined);
-  process.exit(printCommandError(error, json));
+  process.exit(printCommandError(cause, json));
 }
 
 export function createProgram(): Command {

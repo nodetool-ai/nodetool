@@ -25,6 +25,14 @@ import { stopped } from "./launch.js";
 
 const VERIFY_TIMEOUT_MS = 5_000;
 
+function hasRef(stream: Readable | Writable): stream is (Readable | Writable) & { ref(): void } {
+  return "ref" in stream && typeof stream.ref === "function";
+}
+
+function hasUnref(stream: Readable | Writable): stream is (Readable | Writable) & { unref(): void } {
+  return "unref" in stream && typeof stream.unref === "function";
+}
+
 /**
  * Minimal bidirectional stream contract shared by `net.Socket` (POSIX) and
  * {@link VerifiedWindowsPipeSocket} (Windows verified named pipes).
@@ -258,17 +266,21 @@ class VerifiedWindowsPipeSocket extends EventEmitter implements DaemonSocket {
 
   ref(): this {
     this.child.ref();
-    (this.child.stdin as unknown as { ref?: () => void }).ref?.();
-    (this.child.stdout as unknown as { ref?: () => void }).ref?.();
-    (this.child.stderr as unknown as { ref?: () => void }).ref?.();
+    for (const stream of [this.child.stdin, this.child.stdout, this.child.stderr]) {
+      if (hasRef(stream)) {
+        stream.ref();
+      }
+    }
     return this;
   }
 
   unref(): this {
     this.child.unref();
-    (this.child.stdin as unknown as { unref?: () => void }).unref?.();
-    (this.child.stdout as unknown as { unref?: () => void }).unref?.();
-    (this.child.stderr as unknown as { unref?: () => void }).unref?.();
+    for (const stream of [this.child.stdin, this.child.stdout, this.child.stderr]) {
+      if (hasUnref(stream)) {
+        stream.unref();
+      }
+    }
     return this;
   }
 

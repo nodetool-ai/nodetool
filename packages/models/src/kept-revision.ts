@@ -24,16 +24,16 @@ export interface KeepRevision {
 }
 
 /**
- * A Drizzle statement built on the transaction. Awaited on both SQLite
- * (`node:sqlite` and `daemon-sqlite`) and PostgreSQL.
- */
-export type SaveStatement = PromiseLike<unknown>;
-
-/**
  * What a statement returns: a row or a run result, or on PostgreSQL the
  * rows of a select.
  */
 export type StatementResult = object;
+
+/**
+ * A Drizzle statement built on the transaction. Awaited on both SQLite
+ * (`node:sqlite` and `daemon-sqlite`) and PostgreSQL.
+ */
+export type SaveStatement = PromiseLike<StatementResult>;
 
 /** The answer of the `highestVersion` select. */
 interface HighestVersion {

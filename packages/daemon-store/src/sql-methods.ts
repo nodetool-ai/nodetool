@@ -97,20 +97,20 @@ function sqlChangesOf(reply: { result?: unknown; payload?: unknown }): number {
   return typeof res.changes === "number" && Number.isFinite(res.changes) ? res.changes : 0;
 }
 
-function parseJsonOrNull<T>(value: unknown): T | null {
+function parseJsonOrNull(value: unknown): unknown {
   if (value === null || value === undefined) return null;
   if (typeof value === "string") {
     try {
-      return JSON.parse(value) as T;
+      return JSON.parse(value);
     } catch {
       return null;
     }
   }
-  return value as T;
+  return value;
 }
 
 function memoryOf(row: Row): MemoryRecord {
-  const rawResources = parseJsonOrNull<unknown>(row.resources);
+  const rawResources = parseJsonOrNull(row.resources);
   const resources = Array.isArray(rawResources)
     ? rawResources.filter(
         (item): item is MemoryResourceRecord =>
@@ -139,7 +139,7 @@ function skillOf(row: Row): SkillRecord {
 }
 
 function runTraceOf(row: Row): RunTraceRegistration {
-  const rawParents = parseJsonOrNull<unknown>(row.parents);
+  const rawParents = parseJsonOrNull(row.parents);
   const parents: RunTraceParent[] = Array.isArray(rawParents)
     ? rawParents.filter(
         (entry): entry is RunTraceParent =>

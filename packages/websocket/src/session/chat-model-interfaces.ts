@@ -49,6 +49,9 @@ type MemoryRecord = Awaited<
 type SkillRecord = Awaited<
   ReturnType<NonNullable<ProcessingContextModelInterfaces["listSkills"]>>
 >[number];
+type TimelineVersionRow = Awaited<
+  ReturnType<NonNullable<ProcessingContextModelInterfaces["listTimelineVersions"]>>
+>[number];
 
 type ChatModelInterfaces = Pick<
   ProcessingContextModelInterfaces,
@@ -162,20 +165,8 @@ function computeJsScriptDiffOps(
 function toTimelineVersionRow(
   version: TimelineSequenceVersion,
   includeDocument = false
-) {
-  let parsedDoc: unknown = undefined;
-  if (includeDocument) {
-    if (typeof version.document === "string") {
-      try {
-        parsedDoc = JSON.parse(version.document);
-      } catch {
-        parsedDoc = version.document;
-      }
-    } else {
-      parsedDoc = version.document;
-    }
-  }
-  return {
+): TimelineVersionRow {
+  const row: TimelineVersionRow = {
     id: version.id,
     version: version.version,
     name: version.name,
@@ -184,9 +175,20 @@ function toTimelineVersionRow(
     fps: version.fps,
     width: version.width,
     height: version.height,
-    durationMs: version.duration_ms,
-    ...(includeDocument ? { document: parsedDoc } : {})
+    durationMs: version.duration_ms
   };
+  if (includeDocument) {
+    if (typeof version.document === "string") {
+      try {
+        row.document = JSON.parse(version.document);
+      } catch {
+        row.document = version.document;
+      }
+    } else {
+      row.document = version.document;
+    }
+  }
+  return row;
 }
 
 /**

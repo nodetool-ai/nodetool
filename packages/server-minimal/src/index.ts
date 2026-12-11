@@ -118,7 +118,13 @@ function wrapDaemonRepository(raw: Repository): Repository {
       const saved = await raw.put(kind, userId, document);
       if (kind === "secrets" && "value" in saved) {
         const { value: _secretValue, ...metadata } = saved;
-        return metadata as typeof saved;
+        return {
+          ...metadata,
+          id: saved.id,
+          user_id: saved.user_id,
+          created_at: saved.created_at,
+          updated_at: saved.updated_at
+        };
       }
       return saved;
     },
@@ -199,11 +205,13 @@ export async function createMinimalServer(options: MinimalServerOptions): Promis
           }
           try {
             const reply = await daemonForSecrets.call("secrets.get", { name: key });
-            const body =
-              typeof reply.result === "object" && reply.result !== null
-                ? (reply.result as Record<string, unknown>)
-                : {};
-            return typeof body.value === "string" ? body.value : undefined;
+            const result = reply.result;
+            return typeof result === "object" &&
+              result !== null &&
+              "value" in result &&
+              typeof result.value === "string"
+              ? result.value
+              : undefined;
           } catch (error) {
             if (isDaemonNotFoundError(error)) {
               return undefined;
@@ -346,16 +354,19 @@ export async function createMinimalServer(options: MinimalServerOptions): Promis
         })();
         return shutdownPromise;
       };
-      app.close = ((cb?: (err?: Error) => void): Promise<void> | void => {
+      function closeServer(): Promise<undefined>;
+      function closeServer(cb: (err?: Error) => void): undefined;
+      function closeServer(cb?: (err?: Error) => void): Promise<undefined> | undefined {
         if (typeof cb === "function") {
           void closeInOrder().then(
             () => cb(),
             (error: unknown) => cb(error instanceof Error ? error : new Error(String(error)))
           );
-          return;
+          return undefined;
         }
-        return closeInOrder();
-      }) as typeof app.close;
+        return closeInOrder().then(() => undefined);
+      }
+      app.close = closeServer;
       return app;
     } catch (error) {
       await features.close();

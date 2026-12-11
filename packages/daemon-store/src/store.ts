@@ -299,8 +299,6 @@ export function createDaemonStore(
     ...assetMethods(call, options.files, options.localPath ?? daemonLocalPath(call)),
     ...timelineMethods(call, newId, writers),
     ...chatMethods(call, ownerId, { supports, newId, now }),
-    ...(supports("store.generic.v1") ? messageGenericMethods(call, ownerId, newId, now) : {}),
-    ...(supports("sql.v1") ? sqlBackedMethods(call, ownerId, newId, now) : {}),
     async getSecret({ key }) {
       // secrets.get reads the stored row only. The environment of the
       // caller is the caller's own fallback.
@@ -319,5 +317,11 @@ export function createDaemonStore(
         .sort();
     }
   };
+  if (supports("store.generic.v1")) {
+    Object.assign(methods, messageGenericMethods(call, ownerId, newId, now));
+  }
+  if (supports("sql.v1")) {
+    Object.assign(methods, sqlBackedMethods(call, ownerId, newId, now));
+  }
   return ownerOnly(methods, ownerId);
 }

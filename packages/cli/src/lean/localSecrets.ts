@@ -330,12 +330,37 @@ export interface LocalSecretStoreOptions {
   readonly beforeMarkerCommit?: () => Promise<void> | void;
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return isNonNullObject(value) && !Array.isArray(value);
-}
+const legacySecretRowSchema = z.object({
+  key: z.string(),
+  encrypted_value: z.string()
+});
+
+const daemonSecretsListResultSchema = z.object({
+  secrets: z.array(z.unknown())
+});
+
+const daemonSecretNameEntrySchema = z.object({
+  name: z.string()
+});
+
+const daemonSecretGetResultSchema = z.object({
+  value: z.string()
+});
+
+const daemonSecretSetResultSchema = z.object({
+  created: z.boolean()
+});
+
+const secretPutDocumentSchema = z.object({
+  key: z.string().min(1).optional().catch(undefined),
+  id: z.string().min(1).optional().catch(undefined),
+  value: z.string().optional().catch(undefined),
+  encrypted_value: z.string().optional().catch(undefined),
+  description: z.string().optional().catch(undefined)
+});
 
 function isNotFoundDaemonError(error: unknown): boolean {
-  return isRecord(error) && error.code === "not_found";
+  return isNonNullObject(error) && "code" in error && error.code === "not_found";
 }
 
 function readLegacySecretsReadOnly(
@@ -355,12 +380,9 @@ function readLegacySecretsReadOnly(
       .all(userId);
     const out: Array<{ readonly key: string; readonly encrypted_value: string }> = [];
     for (const row of rows) {
-      if (
-        isRecord(row) &&
-        typeof row.key === "string" &&
-        typeof row.encrypted_value === "string"
-      ) {
-        out.push({ key: row.key, encrypted_value: row.encrypted_value });
+      const parsed = legacySecretRowSchema.safeParse(row);
+      if (parsed.success) {
+        out.push({ key: parsed.data.key, encrypted_value: parsed.data.encrypted_value });
       }
     }
     return out;
@@ -371,12 +393,15 @@ function readLegacySecretsReadOnly(
 
 async function listDaemonSecretNames(client: DaemonClient): Promise<string[]> {
   const reply = await client.call("secrets.list", {});
-  const body = isRecord(reply.result) ? reply.result : {};
-  const entries = Array.isArray(body.secrets) ? body.secrets : [];
+  const parsed = daemonSecretsListResultSchema.safeParse(reply.result);
+  if (!parsed.success) {
+    return [];
+  }
   const names: string[] = [];
-  for (const entry of entries) {
-    if (isRecord(entry) && typeof entry.name === "string") {
-      names.push(entry.name);
+  for (const entry of parsed.data.secrets) {
+    const parsedEntry = daemonSecretNameEntrySchema.safeParse(entry);
+    if (parsedEntry.success) {
+      names.push(parsedEntry.data.name);
     }
   }
   return names;
@@ -414,15 +439,15 @@ function createDaemonSecretRepository(client: DaemonClient, localUserId: string)
       }
       try {
         const reply = await client.call("secrets.get", { name: id });
-        const body = isRecord(reply.result) ? reply.result : {};
-        if (typeof body.value !== "string") {
+        const parsed = daemonSecretGetResultSchema.safeParse(reply.result);
+        if (!parsed.success) {
           return null;
         }
         return {
           id,
           user_id: userId,
           key: id,
-          value: body.value,
+          value: parsed.data.value,
           encrypted_value: "",
           description: "",
           created_at: "",
@@ -442,21 +467,13 @@ function createDaemonSecretRepository(client: DaemonClient, localUserId: string)
       if (userId !== localUserId) {
         throw new Error("Daemon secrets are only available for the local owner");
       }
-      const name =
-        typeof document.key === "string" && document.key.length > 0
-          ? document.key
-          : typeof document.id === "string" && document.id.length > 0
-            ? document.id
-            : "";
+      const parsed = secretPutDocumentSchema.safeParse(document);
+      const fields = parsed.success ? parsed.data : {};
+      const name = fields.key ?? fields.id ?? "";
       if (!name) {
         throw new Error("Secret key is required");
       }
-      const value =
-        typeof document.value === "string"
-          ? document.value
-          : typeof document.encrypted_value === "string"
-            ? document.encrypted_value
-            : "";
+      const value = fields.value ?? fields.encrypted_value ?? "";
       await client.call("secrets.set", { name, value });
       const now = new Date().toISOString();
       return {
@@ -464,7 +481,7 @@ function createDaemonSecretRepository(client: DaemonClient, localUserId: string)
         user_id: userId,
         key: name,
         encrypted_value: "",
-        description: typeof document.description === "string" ? document.description : "",
+        description: fields.description ?? "",
         created_at: now,
         updated_at: now
       };
@@ -597,12 +614,8 @@ async function migrateLegacySecretsToDaemon(
       throw error;
     }
     present.add(row.key);
-    const created =
-      isNonNullObject(reply.result) &&
-      "created" in reply.result &&
-      typeof reply.result.created === "boolean"
-        ? reply.result.created
-        : true;
+    const parsedSetResult = daemonSecretSetResultSchema.safeParse(reply.result);
+    const created = parsedSetResult.success ? parsedSetResult.data.created : true;
     if (created) {
       copied.push(row.key);
     }

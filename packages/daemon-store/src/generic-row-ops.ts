@@ -1940,11 +1940,16 @@ export function createGenericRowOps(ctx: GenericRowOpsContext): GenericRowOpsMet
     message: string,
     details?: Record<string, unknown>,
     cause?: unknown
-  ): Error =>
-    Object.assign(
+  ): Error => {
+    const props: { code: string; details?: Record<string, unknown> } = { code: "incomplete" };
+    if (details) {
+      props.details = details;
+    }
+    return Object.assign(
       new Error(message, cause !== undefined ? { cause } : undefined),
-      { code: "incomplete", ...(details ? { details } : {}) }
+      props
     );
+  };
 
   const listAllProjectAssetsLegacy = async (
     projectId: string | undefined,

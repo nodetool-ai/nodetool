@@ -118,7 +118,7 @@ export function parseAndValidateScriptProjectFile(
     const suffix = first ? `: ${path} ${first.message}` : "";
     return { ok: false, error: `"document" on disk is not a valid script document${suffix}` };
   }
-  return { ok: true, id: fileId, document: checked.data as Record<string, unknown> };
+  return { ok: true, id: fileId, document: checked.data };
 }
 
 function sameJsonValue(a: unknown, b: unknown): boolean {
@@ -338,5 +338,5 @@ export function mergeScriptDocuments(
   if (!checked.success) {
     return { ok: false, conflicts: ["document"] };
   }
-  return { ok: true, document: checked.data as Record<string, unknown> };
+  return { ok: true, document: checked.data };
 }

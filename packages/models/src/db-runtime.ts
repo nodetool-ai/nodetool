@@ -11,11 +11,15 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import { sql as drizzleSql } from "drizzle-orm";
+import type { ExtractTablesWithRelations } from "drizzle-orm/relations";
 import type { NodeSqliteDatabase } from "@nodetool-ai/models-core/node-sqlite";
 import type {
   DaemonSqlClient,
   DaemonSqlDatabase,
-  DaemonSqlSavepointAction
+  DaemonSqlSavepointAction,
+  DaemonSqliteDatabase,
+  DaemonSqliteError,
+  DaemonSqliteTransaction
 } from "@nodetool-ai/models-core/daemon-sqlite";
 import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 import type { Sql } from "postgres";
@@ -33,6 +37,8 @@ export type DbDialect = "sqlite" | "postgres";
  */
 export type NodetoolDatabase =
   | NodeSqliteDatabase<typeof schema>
+  | DaemonSqliteDatabase<typeof schema>
+  | DaemonSqliteTransaction<typeof schema, ExtractTablesWithRelations<typeof schema>>
   | PgDatabase<PgQueryResultHKT, typeof pgSchema>;
 
 export type DatabaseConnection =
@@ -102,7 +108,7 @@ export interface DaemonRuntimeAdapter {
     onClosed: () => void
   ): Promise<void>;
   isTransactionClosedError(error: unknown): boolean;
-  mapSqlError?(error: unknown): unknown;
+  mapSqlError?(error: unknown): DaemonSqliteError | null;
   executeQuery(
     statement: string,
     params?: readonly unknown[],
@@ -736,7 +742,7 @@ export async function callDaemonInTx(
   try {
     return await daemon.call(method, effectiveParams);
   } catch (error) {
-    const mapped = daemon.mapSqlError ? daemon.mapSqlError(error) : error;
+    const mapped = daemon.mapSqlError?.(error) ?? error;
     if (daemonTx !== undefined && daemon.isTransactionClosedError(mapped)) {
       daemonTx.markClosed();
     }
