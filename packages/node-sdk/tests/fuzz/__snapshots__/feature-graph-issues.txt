@@ -930,3 +930,121 @@ error dangling_edge node=- type=- edge=s10 pack=- bytes=- cmd=- Edge "s10" sourc
 error dangling_edge node=- type=- edge=s11 pack=- bytes=- cmd=- Edge "s11" target node "" does not exist
 info stream_into_output node=direct type=nodetool.output.Output edge=- pack=- bytes=- cmd=- Output "direct" receives one value per item of the nodetool.control.ForEach stream from "each" and keeps only the last one. Put a nodetool.control.Collect node before it to return every item as a list.
 info stream_into_output node=viaRelay type=nodetool.output.Output edge=- pack=- bytes=- cmd=- Output "viaRelay" receives one value per item of the nodetool.control.ForEach stream from "each" and keeps only the last one. Put a nodetool.control.Collect node before it to return every item as a list.
+# stream-single-path full lookup=none Workflow is valid — 2 node(s), 1 edge(s).
+info stream_into_output node=loneOut type=nodetool.output.Output edge=- pack=- bytes=- cmd=- Output "loneOut" receives one value per item of the nodetool.control.ForEach stream from "lone" and keeps only the last one. Put a nodetool.control.Collect node before it to return every item as a list.
+# stream-single-path full lookup=null Workflow is valid — 2 node(s), 1 edge(s).
+info stream_into_output node=loneOut type=nodetool.output.Output edge=- pack=- bytes=- cmd=- Output "loneOut" receives one value per item of the nodetool.control.ForEach stream from "lone" and keeps only the last one. Put a nodetool.control.Collect node before it to return every item as a list.
+# stream-single-path full lookup=set Workflow is valid — 2 node(s), 1 edge(s).
+info stream_into_output node=loneOut type=nodetool.output.Output edge=- pack=- bytes=- cmd=- Output "loneOut" receives one value per item of the nodetool.control.ForEach stream from "lone" and keeps only the last one. Put a nodetool.control.Collect node before it to return every item as a list.
+# stream-single-path bare lookup=none Workflow is valid — 2 node(s), 1 edge(s).
+info stream_into_output node=loneOut type=nodetool.output.Output edge=- pack=- bytes=- cmd=- Output "loneOut" receives one value per item of the nodetool.control.ForEach stream from "lone" and keeps only the last one. Put a nodetool.control.Collect node before it to return every item as a list.
+# stream-single-path bare lookup=null Workflow is valid — 2 node(s), 1 edge(s).
+info stream_into_output node=loneOut type=nodetool.output.Output edge=- pack=- bytes=- cmd=- Output "loneOut" receives one value per item of the nodetool.control.ForEach stream from "lone" and keeps only the last one. Put a nodetool.control.Collect node before it to return every item as a list.
+# stream-single-path bare lookup=set Workflow is valid — 2 node(s), 1 edge(s).
+info stream_into_output node=loneOut type=nodetool.output.Output edge=- pack=- bytes=- cmd=- Output "loneOut" receives one value per item of the nodetool.control.ForEach stream from "lone" and keeps only the last one. Put a nodetool.control.Collect node before it to return every item as a list.
+# stream-single-path noProviders lookup=none Workflow is valid — 2 node(s), 1 edge(s).
+info stream_into_output node=loneOut type=nodetool.output.Output edge=- pack=- bytes=- cmd=- Output "loneOut" receives one value per item of the nodetool.control.ForEach stream from "lone" and keeps only the last one. Put a nodetool.control.Collect node before it to return every item as a list.
+# stream-single-path noProviders lookup=null Workflow is valid — 2 node(s), 1 edge(s).
+info stream_into_output node=loneOut type=nodetool.output.Output edge=- pack=- bytes=- cmd=- Output "loneOut" receives one value per item of the nodetool.control.ForEach stream from "lone" and keeps only the last one. Put a nodetool.control.Collect node before it to return every item as a list.
+# stream-single-path noProviders lookup=set Workflow is valid — 2 node(s), 1 edge(s).
+info stream_into_output node=loneOut type=nodetool.output.Output edge=- pack=- bytes=- cmd=- Output "loneOut" receives one value per item of the nodetool.control.ForEach stream from "lone" and keeps only the last one. Put a nodetool.control.Collect node before it to return every item as a list.
+# stream-single-path noRequiredInputs lookup=none Workflow is valid — 2 node(s), 1 edge(s).
+info stream_into_output node=loneOut type=nodetool.output.Output edge=- pack=- bytes=- cmd=- Output "loneOut" receives one value per item of the nodetool.control.ForEach stream from "lone" and keeps only the last one. Put a nodetool.control.Collect node before it to return every item as a list.
+# stream-single-path noRequiredInputs lookup=null Workflow is valid — 2 node(s), 1 edge(s).
+info stream_into_output node=loneOut type=nodetool.output.Output edge=- pack=- bytes=- cmd=- Output "loneOut" receives one value per item of the nodetool.control.ForEach stream from "lone" and keeps only the last one. Put a nodetool.control.Collect node before it to return every item as a list.
+# stream-single-path noRequiredInputs lookup=set Workflow is valid — 2 node(s), 1 edge(s).
+info stream_into_output node=loneOut type=nodetool.output.Output edge=- pack=- bytes=- cmd=- Output "loneOut" receives one value per item of the nodetool.control.ForEach stream from "lone" and keeps only the last one. Put a nodetool.control.Collect node before it to return every item as a list.
+# falsy-ids-and-types full lookup=none Workflow has 4 error(s).
+error unknown_node node=selfZero type=0 edge=- pack=- bytes=- cmd=- Unknown node type "0" (not in the registry; Python-only nodes are not validated statically)
+error unknown_node node=cycleA type=false edge=- pack=- bytes=- cmd=- Unknown node type "false" (not in the registry; Python-only nodes are not validated statically)
+error cycle node=selfZero type=0 edge=z2 pack=- bytes=- cmd=- Node "selfZero" is connected to itself by edge "z2"; self-loop edges are not supported and deadlock the run
+error cycle node=cycleA type=false edge=- pack=- bytes=- cmd=- Cycle detected in graph; a cycle may only close on the "next" or "condition" input of a Loop node. Involved nodes: cycleA, cycleB
+info stream_into_output node=zeroOut type=nodetool.output.Output edge=- pack=- bytes=- cmd=- Output "zeroOut" receives one value per item of the nodetool.control.ForEach stream from "0" and keeps only the last one. Put a nodetool.control.Collect node before it to return every item as a list.
+# falsy-ids-and-types full lookup=null Workflow has 4 error(s) and 2 warning(s).
+error unknown_node node=selfZero type=0 edge=- pack=- bytes=- cmd=- Unknown node type "0" (not in the registry; Python-only nodes are not validated statically)
+error unknown_node node=cycleA type=false edge=- pack=- bytes=- cmd=- Unknown node type "false" (not in the registry; Python-only nodes are not validated statically)
+warning missing_secret node=cycleB type=feat.Media edge=- pack=- bytes=- cmd=- Node "cycleB" (feat.Media) needs "FEAT_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=cycleB type=feat.Media edge=- pack=- bytes=- cmd=- Node "cycleB" (feat.Media) needs "OTHER_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+error cycle node=selfZero type=0 edge=z2 pack=- bytes=- cmd=- Node "selfZero" is connected to itself by edge "z2"; self-loop edges are not supported and deadlock the run
+error cycle node=cycleA type=false edge=- pack=- bytes=- cmd=- Cycle detected in graph; a cycle may only close on the "next" or "condition" input of a Loop node. Involved nodes: cycleA, cycleB
+info stream_into_output node=zeroOut type=nodetool.output.Output edge=- pack=- bytes=- cmd=- Output "zeroOut" receives one value per item of the nodetool.control.ForEach stream from "0" and keeps only the last one. Put a nodetool.control.Collect node before it to return every item as a list.
+# falsy-ids-and-types full lookup=set Workflow has 4 error(s) and 2 warning(s).
+error unknown_node node=selfZero type=0 edge=- pack=- bytes=- cmd=- Unknown node type "0" (not in the registry; Python-only nodes are not validated statically)
+error unknown_node node=cycleA type=false edge=- pack=- bytes=- cmd=- Unknown node type "false" (not in the registry; Python-only nodes are not validated statically)
+warning missing_secret node=cycleB type=feat.Media edge=- pack=- bytes=- cmd=- Node "cycleB" (feat.Media) needs "FEAT_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=cycleB type=feat.Media edge=- pack=- bytes=- cmd=- Node "cycleB" (feat.Media) needs "OTHER_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+error cycle node=selfZero type=0 edge=z2 pack=- bytes=- cmd=- Node "selfZero" is connected to itself by edge "z2"; self-loop edges are not supported and deadlock the run
+error cycle node=cycleA type=false edge=- pack=- bytes=- cmd=- Cycle detected in graph; a cycle may only close on the "next" or "condition" input of a Loop node. Involved nodes: cycleA, cycleB
+info stream_into_output node=zeroOut type=nodetool.output.Output edge=- pack=- bytes=- cmd=- Output "zeroOut" receives one value per item of the nodetool.control.ForEach stream from "0" and keeps only the last one. Put a nodetool.control.Collect node before it to return every item as a list.
+# falsy-ids-and-types bare lookup=none Workflow has 4 error(s) and 2 warning(s).
+error unknown_node node=selfZero type=0 edge=- pack=- bytes=- cmd=- Unknown node type "0" (not in the registry; Python-only nodes are not validated statically)
+error unknown_node node=cycleA type=false edge=- pack=- bytes=- cmd=- Unknown node type "false" (not in the registry; Python-only nodes are not validated statically)
+warning missing_secret node=cycleB type=feat.Media edge=- pack=- bytes=- cmd=- Node "cycleB" (feat.Media) needs "FEAT_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=cycleB type=feat.Media edge=- pack=- bytes=- cmd=- Node "cycleB" (feat.Media) needs "OTHER_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+error cycle node=selfZero type=0 edge=z2 pack=- bytes=- cmd=- Node "selfZero" is connected to itself by edge "z2"; self-loop edges are not supported and deadlock the run
+error cycle node=cycleA type=false edge=- pack=- bytes=- cmd=- Cycle detected in graph; a cycle may only close on the "next" or "condition" input of a Loop node. Involved nodes: cycleA, cycleB
+info stream_into_output node=zeroOut type=nodetool.output.Output edge=- pack=- bytes=- cmd=- Output "zeroOut" receives one value per item of the nodetool.control.ForEach stream from "0" and keeps only the last one. Put a nodetool.control.Collect node before it to return every item as a list.
+# falsy-ids-and-types bare lookup=null Workflow has 4 error(s) and 2 warning(s).
+error unknown_node node=selfZero type=0 edge=- pack=- bytes=- cmd=- Unknown node type "0" (not in the registry; Python-only nodes are not validated statically)
+error unknown_node node=cycleA type=false edge=- pack=- bytes=- cmd=- Unknown node type "false" (not in the registry; Python-only nodes are not validated statically)
+warning missing_secret node=cycleB type=feat.Media edge=- pack=- bytes=- cmd=- Node "cycleB" (feat.Media) needs "FEAT_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=cycleB type=feat.Media edge=- pack=- bytes=- cmd=- Node "cycleB" (feat.Media) needs "OTHER_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+error cycle node=selfZero type=0 edge=z2 pack=- bytes=- cmd=- Node "selfZero" is connected to itself by edge "z2"; self-loop edges are not supported and deadlock the run
+error cycle node=cycleA type=false edge=- pack=- bytes=- cmd=- Cycle detected in graph; a cycle may only close on the "next" or "condition" input of a Loop node. Involved nodes: cycleA, cycleB
+info stream_into_output node=zeroOut type=nodetool.output.Output edge=- pack=- bytes=- cmd=- Output "zeroOut" receives one value per item of the nodetool.control.ForEach stream from "0" and keeps only the last one. Put a nodetool.control.Collect node before it to return every item as a list.
+# falsy-ids-and-types bare lookup=set Workflow has 4 error(s) and 2 warning(s).
+error unknown_node node=selfZero type=0 edge=- pack=- bytes=- cmd=- Unknown node type "0" (not in the registry; Python-only nodes are not validated statically)
+error unknown_node node=cycleA type=false edge=- pack=- bytes=- cmd=- Unknown node type "false" (not in the registry; Python-only nodes are not validated statically)
+warning missing_secret node=cycleB type=feat.Media edge=- pack=- bytes=- cmd=- Node "cycleB" (feat.Media) needs "FEAT_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=cycleB type=feat.Media edge=- pack=- bytes=- cmd=- Node "cycleB" (feat.Media) needs "OTHER_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+error cycle node=selfZero type=0 edge=z2 pack=- bytes=- cmd=- Node "selfZero" is connected to itself by edge "z2"; self-loop edges are not supported and deadlock the run
+error cycle node=cycleA type=false edge=- pack=- bytes=- cmd=- Cycle detected in graph; a cycle may only close on the "next" or "condition" input of a Loop node. Involved nodes: cycleA, cycleB
+info stream_into_output node=zeroOut type=nodetool.output.Output edge=- pack=- bytes=- cmd=- Output "zeroOut" receives one value per item of the nodetool.control.ForEach stream from "0" and keeps only the last one. Put a nodetool.control.Collect node before it to return every item as a list.
+# falsy-ids-and-types noProviders lookup=none Workflow has 4 error(s) and 2 warning(s).
+error unknown_node node=selfZero type=0 edge=- pack=- bytes=- cmd=- Unknown node type "0" (not in the registry; Python-only nodes are not validated statically)
+error unknown_node node=cycleA type=false edge=- pack=- bytes=- cmd=- Unknown node type "false" (not in the registry; Python-only nodes are not validated statically)
+warning missing_secret node=cycleB type=feat.Media edge=- pack=- bytes=- cmd=- Node "cycleB" (feat.Media) needs "FEAT_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=cycleB type=feat.Media edge=- pack=- bytes=- cmd=- Node "cycleB" (feat.Media) needs "OTHER_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+error cycle node=selfZero type=0 edge=z2 pack=- bytes=- cmd=- Node "selfZero" is connected to itself by edge "z2"; self-loop edges are not supported and deadlock the run
+error cycle node=cycleA type=false edge=- pack=- bytes=- cmd=- Cycle detected in graph; a cycle may only close on the "next" or "condition" input of a Loop node. Involved nodes: cycleA, cycleB
+info stream_into_output node=zeroOut type=nodetool.output.Output edge=- pack=- bytes=- cmd=- Output "zeroOut" receives one value per item of the nodetool.control.ForEach stream from "0" and keeps only the last one. Put a nodetool.control.Collect node before it to return every item as a list.
+# falsy-ids-and-types noProviders lookup=null Workflow has 4 error(s) and 2 warning(s).
+error unknown_node node=selfZero type=0 edge=- pack=- bytes=- cmd=- Unknown node type "0" (not in the registry; Python-only nodes are not validated statically)
+error unknown_node node=cycleA type=false edge=- pack=- bytes=- cmd=- Unknown node type "false" (not in the registry; Python-only nodes are not validated statically)
+warning missing_secret node=cycleB type=feat.Media edge=- pack=- bytes=- cmd=- Node "cycleB" (feat.Media) needs "FEAT_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=cycleB type=feat.Media edge=- pack=- bytes=- cmd=- Node "cycleB" (feat.Media) needs "OTHER_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+error cycle node=selfZero type=0 edge=z2 pack=- bytes=- cmd=- Node "selfZero" is connected to itself by edge "z2"; self-loop edges are not supported and deadlock the run
+error cycle node=cycleA type=false edge=- pack=- bytes=- cmd=- Cycle detected in graph; a cycle may only close on the "next" or "condition" input of a Loop node. Involved nodes: cycleA, cycleB
+info stream_into_output node=zeroOut type=nodetool.output.Output edge=- pack=- bytes=- cmd=- Output "zeroOut" receives one value per item of the nodetool.control.ForEach stream from "0" and keeps only the last one. Put a nodetool.control.Collect node before it to return every item as a list.
+# falsy-ids-and-types noProviders lookup=set Workflow has 4 error(s) and 2 warning(s).
+error unknown_node node=selfZero type=0 edge=- pack=- bytes=- cmd=- Unknown node type "0" (not in the registry; Python-only nodes are not validated statically)
+error unknown_node node=cycleA type=false edge=- pack=- bytes=- cmd=- Unknown node type "false" (not in the registry; Python-only nodes are not validated statically)
+warning missing_secret node=cycleB type=feat.Media edge=- pack=- bytes=- cmd=- Node "cycleB" (feat.Media) needs "FEAT_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=cycleB type=feat.Media edge=- pack=- bytes=- cmd=- Node "cycleB" (feat.Media) needs "OTHER_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+error cycle node=selfZero type=0 edge=z2 pack=- bytes=- cmd=- Node "selfZero" is connected to itself by edge "z2"; self-loop edges are not supported and deadlock the run
+error cycle node=cycleA type=false edge=- pack=- bytes=- cmd=- Cycle detected in graph; a cycle may only close on the "next" or "condition" input of a Loop node. Involved nodes: cycleA, cycleB
+info stream_into_output node=zeroOut type=nodetool.output.Output edge=- pack=- bytes=- cmd=- Output "zeroOut" receives one value per item of the nodetool.control.ForEach stream from "0" and keeps only the last one. Put a nodetool.control.Collect node before it to return every item as a list.
+# falsy-ids-and-types noRequiredInputs lookup=none Workflow has 4 error(s) and 2 warning(s).
+error unknown_node node=selfZero type=0 edge=- pack=- bytes=- cmd=- Unknown node type "0" (not in the registry; Python-only nodes are not validated statically)
+error unknown_node node=cycleA type=false edge=- pack=- bytes=- cmd=- Unknown node type "false" (not in the registry; Python-only nodes are not validated statically)
+warning missing_secret node=cycleB type=feat.Media edge=- pack=- bytes=- cmd=- Node "cycleB" (feat.Media) needs "FEAT_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=cycleB type=feat.Media edge=- pack=- bytes=- cmd=- Node "cycleB" (feat.Media) needs "OTHER_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+error cycle node=selfZero type=0 edge=z2 pack=- bytes=- cmd=- Node "selfZero" is connected to itself by edge "z2"; self-loop edges are not supported and deadlock the run
+error cycle node=cycleA type=false edge=- pack=- bytes=- cmd=- Cycle detected in graph; a cycle may only close on the "next" or "condition" input of a Loop node. Involved nodes: cycleA, cycleB
+info stream_into_output node=zeroOut type=nodetool.output.Output edge=- pack=- bytes=- cmd=- Output "zeroOut" receives one value per item of the nodetool.control.ForEach stream from "0" and keeps only the last one. Put a nodetool.control.Collect node before it to return every item as a list.
+# falsy-ids-and-types noRequiredInputs lookup=null Workflow has 4 error(s) and 2 warning(s).
+error unknown_node node=selfZero type=0 edge=- pack=- bytes=- cmd=- Unknown node type "0" (not in the registry; Python-only nodes are not validated statically)
+error unknown_node node=cycleA type=false edge=- pack=- bytes=- cmd=- Unknown node type "false" (not in the registry; Python-only nodes are not validated statically)
+warning missing_secret node=cycleB type=feat.Media edge=- pack=- bytes=- cmd=- Node "cycleB" (feat.Media) needs "FEAT_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=cycleB type=feat.Media edge=- pack=- bytes=- cmd=- Node "cycleB" (feat.Media) needs "OTHER_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+error cycle node=selfZero type=0 edge=z2 pack=- bytes=- cmd=- Node "selfZero" is connected to itself by edge "z2"; self-loop edges are not supported and deadlock the run
+error cycle node=cycleA type=false edge=- pack=- bytes=- cmd=- Cycle detected in graph; a cycle may only close on the "next" or "condition" input of a Loop node. Involved nodes: cycleA, cycleB
+info stream_into_output node=zeroOut type=nodetool.output.Output edge=- pack=- bytes=- cmd=- Output "zeroOut" receives one value per item of the nodetool.control.ForEach stream from "0" and keeps only the last one. Put a nodetool.control.Collect node before it to return every item as a list.
+# falsy-ids-and-types noRequiredInputs lookup=set Workflow has 4 error(s) and 2 warning(s).
+error unknown_node node=selfZero type=0 edge=- pack=- bytes=- cmd=- Unknown node type "0" (not in the registry; Python-only nodes are not validated statically)
+error unknown_node node=cycleA type=false edge=- pack=- bytes=- cmd=- Unknown node type "false" (not in the registry; Python-only nodes are not validated statically)
+warning missing_secret node=cycleB type=feat.Media edge=- pack=- bytes=- cmd=- Node "cycleB" (feat.Media) needs "FEAT_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=cycleB type=feat.Media edge=- pack=- bytes=- cmd=- Node "cycleB" (feat.Media) needs "OTHER_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+error cycle node=selfZero type=0 edge=z2 pack=- bytes=- cmd=- Node "selfZero" is connected to itself by edge "z2"; self-loop edges are not supported and deadlock the run
+error cycle node=cycleA type=false edge=- pack=- bytes=- cmd=- Cycle detected in graph; a cycle may only close on the "next" or "condition" input of a Loop node. Involved nodes: cycleA, cycleB
+info stream_into_output node=zeroOut type=nodetool.output.Output edge=- pack=- bytes=- cmd=- Output "zeroOut" receives one value per item of the nodetool.control.ForEach stream from "0" and keeps only the last one. Put a nodetool.control.Collect node before it to return every item as a list.

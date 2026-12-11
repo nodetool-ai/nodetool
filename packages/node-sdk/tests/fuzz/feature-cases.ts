@@ -512,6 +512,34 @@ export const FEATURE_GRAPHS: readonly SeedGraph[] = [
         edge("s11", "each", "output", "", "value")
       ]
     }
+  },
+  {
+    id: "stream-single-path",
+    graph: {
+      nodes: [
+        node("lone", "nodetool.control.ForEach"),
+        node("loneOut", "nodetool.output.Output")
+      ],
+      edges: [edge("p1", "lone", "output", "loneOut", "value")]
+    }
+  },
+  {
+    id: "falsy-ids-and-types",
+    graph: {
+      nodes: [
+        { id: 0, type: "nodetool.control.ForEach", data: {}, properties: {} },
+        { id: "zeroOut", type: "nodetool.output.Output", data: {} },
+        { id: "selfZero", type: 0, data: {} },
+        { id: "cycleA", type: false, data: {} },
+        { id: "cycleB", type: "feat.Media", data: {} }
+      ],
+      edges: [
+        edge("z1", "0", "output", "zeroOut", "value"),
+        edge("z2", "selfZero", "output", "selfZero", "prompt"),
+        edge("z3", "cycleA", "output", "cycleB", "prompt"),
+        edge("z4", "cycleB", "output", "cycleA", "prompt")
+      ]
+    }
   }
 ];
 
