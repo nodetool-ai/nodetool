@@ -716,6 +716,7 @@
         "packages/nodes-utils/src/**",
         "packages/pack-core/src/**",
         "packages/pack-host/src/**",
+        "packages/presets/src/**",
         "packages/provider-anthropic/src/**",
         "packages/realtime-compiler/src/**",
         "packages/replicate-nodes/src/**",

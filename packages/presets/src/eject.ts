@@ -3,10 +3,13 @@ import { createCatalog } from "./catalog.js";
 import { compilePresets } from "./compile.js";
 import type { Preset, PresetMode } from "./schema.js";
 
+/** Graph-compatible settings a render records, which become node properties. */
+export type PresetNodeData = NonNullable<RenderInputs["generation"]>["params"];
+
 export interface PresetWorkflowNode {
   id: string;
   type: string;
-  data: Record<string, unknown>;
+  data: PresetNodeData;
   position: { x: number; y: number };
 }
 
@@ -79,7 +82,7 @@ export function presetToWorkflow(preset: Preset, options: EjectOptions): PresetW
 export function renderedWorkflow(
   options: EjectOptions,
   prompt: string,
-  params: Record<string, unknown> = {}
+  params: PresetNodeData = {}
 ): PresetWorkflowGraph {
   const preset: Preset = {
     id: "look.render",
