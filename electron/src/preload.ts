@@ -485,10 +485,6 @@ const api = {
   // Backwards-compatible (flat) API surface
   // ============================================================================
 
-  /** Run a workflow as an app */
-  runApp: (workflowId: string) =>
-    ipcRenderer.invoke(IpcChannels.RUN_APP, workflowId),
-
   /** OS integration (legacy names) */
   openLogFile: () => ipcRenderer.invoke(IpcChannels.OPEN_LOG_FILE),
   showItemInFolder: (fullPath: string) =>
@@ -592,10 +588,6 @@ const api = {
     /** Notify main process of workflow deletion */
     delete: (workflow: Workflow) =>
       ipcRenderer.invoke(IpcChannels.ON_DELETE_WORKFLOW, workflow),
-
-    /** Run a workflow as an app */
-    run: (workflowId: string) =>
-      ipcRenderer.invoke(IpcChannels.RUN_APP, workflowId),
   },
 
   // ============================================================================

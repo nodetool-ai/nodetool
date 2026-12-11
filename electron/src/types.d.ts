@@ -24,9 +24,6 @@ declare global {
     api: {
       platform: string;
 
-      // Backwards-compatible (flat) API surface (used by some legacy pages)
-      runApp: (workflowId: string) => Promise<void>;
-
       openLogFile: () => Promise<void>;
       showItemInFolder: (fullPath: string) => Promise<void>;
       openModelDirectory: (
@@ -70,7 +67,6 @@ declare global {
         create: (workflow: Workflow) => Promise<void>;
         update: (workflow: Workflow) => Promise<void>;
         delete: (workflow: Workflow) => Promise<void>;
-        run: (workflowId: string) => Promise<void>;
       };
 
       // Package management
@@ -455,7 +451,6 @@ export enum IpcChannels {
   SELECT_CUSTOM_LOCATION = "select-custom-location",
   START_SERVER = "start-server",
   RESTART_SERVER = "restart-server",
-  RUN_APP = "run-app",
   BOOT_MESSAGE = "boot-message",
   SERVER_STARTED = "server-started",
   SERVER_LOG = "server-log",
@@ -906,7 +901,6 @@ export interface IpcRequest {
   [IpcChannels.SELECT_CUSTOM_LOCATION]: void;
   [IpcChannels.START_SERVER]: void;
   [IpcChannels.RESTART_SERVER]: void;
-  [IpcChannels.RUN_APP]: string;
   [IpcChannels.INSTALL_UPDATE]: void;
   [IpcChannels.WINDOW_CLOSE]: void;
   [IpcChannels.WINDOW_MINIMIZE]: void;
@@ -1041,7 +1035,6 @@ export interface IpcResponse {
   [IpcChannels.SELECT_CUSTOM_LOCATION]: string | null;
   [IpcChannels.START_SERVER]: void;
   [IpcChannels.RESTART_SERVER]: void;
-  [IpcChannels.RUN_APP]: void;
   [IpcChannels.INSTALL_UPDATE]: void;
   [IpcChannels.WINDOW_CLOSE]: void;
   [IpcChannels.WINDOW_MINIMIZE]: void;

@@ -45,7 +45,6 @@ import { emitServerStateChanged } from "./tray";
 import { getLocalClientToken } from "./localClientToken";
 import { getServerProofSecret, probeServerProof, setTrustedServerPort } from "./serverProof";
 import { LOG_FILE } from "./logger";
-import { createWorkflowWindow } from "./workflowWindow";
 import { Watchdog } from "./watchdog";
 import { runExclusive } from "./exclusive";
 import { probeHttpOk, waitForHttpOk } from "./httpProbe";
@@ -931,15 +930,6 @@ export function openLogFile(): void {
  */
 export function showItemInFolder(fullPath: string): void {
   shell.showItemInFolder(fullPath);
-}
-
-/**
- * Creates a new workflow window for a specific workflow
- * @param workflowId - ID of the workflow to run
- */
-export async function runApp(workflowId: string) {
-  logMessage(`Running app with workflow ID: ${workflowId}`);
-  createWorkflowWindow(workflowId);
 }
 
 /**

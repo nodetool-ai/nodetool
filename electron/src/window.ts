@@ -288,9 +288,9 @@ function forceQuit(errorMessage: string): never {
  */
 function handleActivation(): void {
   // Reuse the main window whenever one exists. On Windows and Linux a
-  // minimized window still reports isVisible(), and a chat or mini-app window
-  // can be open while the main window is closed, so counting visible windows
-  // left the tray's "Show NodeTool" doing nothing.
+  // minimized window still reports isVisible(), and a workflow window can be
+  // open while the main window is closed, so counting visible windows left
+  // the tray's "Show NodeTool" doing nothing.
   const mainWindow = getMainWindow();
   if (!mainWindow || mainWindow.isDestroyed()) {
     createWindow();

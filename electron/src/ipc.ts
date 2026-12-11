@@ -14,7 +14,6 @@ import {
   getServerState,
   openLogFile,
   showItemInFolder,
-  runApp,
   initializeBackendServer,
   restartServer,
 } from "./server";
@@ -55,7 +54,7 @@ import {
   setupWorkflowShortcuts,
   unregisterWorkflowShortcut,
 } from "./shortcuts";
-import { emitWorkflowsChanged, emitServerStateChanged } from "./tray";
+import { emitServerStateChanged } from "./tray";
 import {
   fetchAvailablePackages,
   listInstalledPackages,
@@ -689,12 +688,6 @@ export function initializeIpcHandlers(): void {
     await setupWorkflowShortcuts();
   });
 
-  // App control handlers
-  createIpcMainHandler(IpcChannels.RUN_APP, async (_event, workflowId) => {
-    logMessage(`Running app with workflow ID: ${workflowId}`);
-    await runApp(workflowId);
-  });
-
   createIpcMainHandler(IpcChannels.INSTALL_UPDATE, async () => {
     const { quitAndInstallUpdate } = await import("./updater");
     logMessage("User requested to install update and restart");
@@ -765,7 +758,6 @@ export function initializeIpcHandlers(): void {
     async (_event, workflow) => {
       logMessage(`Creating workflow: ${workflow.name}`);
       registerWorkflowShortcut(workflow);
-      emitWorkflowsChanged();
     },
   );
 
@@ -774,7 +766,6 @@ export function initializeIpcHandlers(): void {
     async (_event, workflow) => {
       logMessage(`Updating workflow: ${workflow.name}`);
       registerWorkflowShortcut(workflow);
-      emitWorkflowsChanged();
     },
   );
 
@@ -783,7 +774,6 @@ export function initializeIpcHandlers(): void {
     async (_event, workflow) => {
       logMessage(`Deleting workflow: ${workflow.name}`);
       unregisterWorkflowShortcut(workflow.id);
-      emitWorkflowsChanged();
     },
   );
 

@@ -8,7 +8,6 @@
   "scripts": {
     "start": "electron .",
     "start:devmode": "electron .",
-    "chat": "electron . --chat",
     "prepare-backend": "node ../scripts/bundle-backend.mjs",
     "prepare-mcpb": "node ../scripts/build-mcpb.mjs --out mcpb/nodetool.mcpb",
     "prepare-chrome-extension": "npm --prefix ../chrome-extension ci && npm --prefix ../chrome-extension run build",
