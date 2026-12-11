@@ -3,7 +3,7 @@
  * examples directory or the installed Python packages, and the agent-facing
  * catalog the MCP tools read.
  */
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import nodePath from "node:path";
 import { createLogger } from "@nodetool-ai/config";
 import {
@@ -43,6 +43,99 @@ interface ExampleMetadata {
   run_mode?: string;
 }
 
+/** A list entry as read from one file, without the per-call timestamps. */
+type ExampleEntry = Record<string, unknown>;
+
+interface CachedExampleEntry {
+  mtimeMs: number;
+  size: number;
+  assetsDir: string;
+  registry: NodeRegistry | undefined;
+  entry: ExampleEntry | null;
+}
+
+/**
+ * Parsed list entries by file path. Every list used to read and parse all
+ * 682 shipped files (11 MB) synchronously, about 0.7 s with the event loop
+ * blocked, on each MCP `list_workflows` and each examples page load. A file
+ * is read again only when its mtime or size changes.
+ */
+const entryCache = new Map<string, CachedExampleEntry>();
+
+/** Drop the parsed entries. Tests only. */
+export function clearExampleCatalogCache(): void {
+  entryCache.clear();
+}
+
+function readExampleEntry(
+  examplesDir: string,
+  file: string,
+  assetsDir: string,
+  registry?: NodeRegistry
+): ExampleEntry | null {
+  const path = nodePath.join(examplesDir, file);
+  let mtimeMs: number;
+  let size: number;
+  try {
+    const stat = statSync(path);
+    mtimeMs = stat.mtimeMs;
+    size = stat.size;
+  } catch {
+    return null;
+  }
+  const cached = entryCache.get(path);
+  if (
+    cached &&
+    cached.mtimeMs === mtimeMs &&
+    cached.size === size &&
+    cached.assetsDir === assetsDir &&
+    cached.registry === registry
+  ) {
+    return cached.entry;
+  }
+  let entry: ExampleEntry | null = null;
+  try {
+    const raw = readFileSync(path, "utf8");
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    const name = isString(parsed.name)
+      ? parsed.name
+      : file.replace(/\.json$/i, "");
+    entry = {
+      id: file,
+      access: "public",
+      name,
+      tool_name: null,
+      description: isString(parsed.description) ? parsed.description : "",
+      tags: Array.isArray(parsed.tags) ? parsed.tags.filter(isString) : [],
+      graph: { nodes: [], edges: [] },
+      input_schema: null,
+      output_schema: null,
+      settings: null,
+      package_name: isString(parsed.package_name)
+        ? parsed.package_name
+        : null,
+      path: null,
+      run_mode: isString(parsed.run_mode) ? parsed.run_mode : null,
+      workspace_id: null,
+      required_providers: null,
+      required_models: null,
+      needs: scanExampleNeeds(
+        parsed.graph,
+        (nodeType) => isComfyNodeType(nodeType)
+          ? ["COMFY_API_KEY"]
+          : registry?.getMetadata(nodeType)?.required_settings
+      ),
+      html_app: null,
+      app_doc: isObjectLike(parsed.app_doc) ? parsed.app_doc : null,
+      etag: null
+    };
+  } catch (err) {
+    log.debug(`Skipping invalid example workflow file ${file}: ${err}`);
+  }
+  entryCache.set(path, { mtimeMs, size, assetsDir, registry, entry });
+  return entry;
+}
+
 /**
  * Read example workflow metadata from a directory of JSON files.
  * Returns lightweight objects (no graph data) suitable for the /examples list.
@@ -74,59 +167,26 @@ function buildExamplesFromDir(
     return [];
   }
   for (const file of files) {
-    try {
-      const raw = readFileSync(nodePath.join(examplesDir, file), "utf8");
-      const parsed = JSON.parse(raw) as Record<string, unknown>;
-      const name = isString(parsed.name)
-        ? parsed.name
-        : file.replace(/\.json$/i, "");
-      // Point thumbnail_url to the served JPG when the file exists in
-      // assets. withCacheBuster() appends ?v=<md5-8> so the browser cache
-      // invalidates whenever the JPG is regenerated.
-      const jpgFile = `${name}.jpg`;
-      const jpgPath = nodePath.join(assetsDir, jpgFile);
-      const thumbnailUrl = existsSync(jpgPath)
-        ? withCacheBuster(
-            `${EXAMPLES_THUMBNAILS_PREFIX}${encodeURIComponent(jpgFile)}`,
-            jpgPath
-          )
-        : null;
-      workflows.push({
-        id: file,
-        access: "public",
-        created_at: now,
-        updated_at: now,
-        name,
-        tool_name: null,
-        description: isString(parsed.description) ? parsed.description : "",
-        tags: Array.isArray(parsed.tags) ? parsed.tags.filter(isString) : [],
-        thumbnail: thumbnailUrl ? jpgFile : null,
-        thumbnail_url: thumbnailUrl,
-        graph: { nodes: [], edges: [] },
-        input_schema: null,
-        output_schema: null,
-        settings: null,
-        package_name: isString(parsed.package_name)
-          ? parsed.package_name
-          : null,
-        path: null,
-        run_mode: isString(parsed.run_mode) ? parsed.run_mode : null,
-        workspace_id: null,
-        required_providers: null,
-        required_models: null,
-        needs: scanExampleNeeds(
-          parsed.graph,
-          (nodeType) => isComfyNodeType(nodeType)
-            ? ["COMFY_API_KEY"]
-            : registry?.getMetadata(nodeType)?.required_settings
-        ),
-        html_app: null,
-        app_doc: isObjectLike(parsed.app_doc) ? parsed.app_doc : null,
-        etag: null
-      });
-    } catch (err) {
-      log.debug(`Skipping invalid example workflow file ${file}: ${err}`);
-    }
+    const entry = readExampleEntry(examplesDir, file, assetsDir, registry);
+    if (!entry) continue;
+    // Point thumbnail_url to the served JPG when the file exists in
+    // assets. withCacheBuster() appends ?v=<md5-8> so the browser cache
+    // invalidates whenever the JPG is regenerated.
+    const jpgFile = `${String(entry["name"])}.jpg`;
+    const jpgPath = nodePath.join(assetsDir, jpgFile);
+    const thumbnailUrl = existsSync(jpgPath)
+      ? withCacheBuster(
+          `${EXAMPLES_THUMBNAILS_PREFIX}${encodeURIComponent(jpgFile)}`,
+          jpgPath
+        )
+      : null;
+    workflows.push({
+      ...entry,
+      created_at: now,
+      updated_at: now,
+      thumbnail: thumbnailUrl ? jpgFile : null,
+      thumbnail_url: thumbnailUrl
+    });
   }
   return workflows;
 }
