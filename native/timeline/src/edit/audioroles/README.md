@@ -64,6 +64,16 @@ with no readable sound is cut at its word times, as before. The edit takes the m
 undo entry. The default `assist.removeFillers` payload, which the web conformance suite compares, still cuts at the
 word times.
 
+The same measuring cuts chosen words. `deleteWords` runs it for
+`assist.deleteTranscriptRange`, and the Text panel's Lift and Extract run it through `measureWordCut` before
+`removeRange`. `aiassist::typed::wordCut` finds the removed caption words and the spoken words beside them in their
+own clips, and `planWordCut` resolves the edges like a filler run.
+
+Each of these cuts sends `joinFadeMs` and `joinFadeTrackIds` with its edit. `edit/SpeechJoins.h` then gives the
+audio clips that carry the speech a 5 ms equal-power fade on each side of the join, 10 ms across it, so a join on
+quiet that is not exactly zero does not click. Video clips with their own sound get no fade, because the fade
+fields also fade the picture. A payload without those keys, as the web sends, adds no fade.
+
 ## The live meter
 
 `LiveLoudness` (`audio/loudness/`) runs in the device callback after the mix, only while playing, not for scrub

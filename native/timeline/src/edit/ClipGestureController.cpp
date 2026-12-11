@@ -2139,6 +2139,12 @@ bool ClipGestureController::runBuiltinAction(const QString& action, bool autoRep
         payload.insert("startMs", start);
         payload.insert("endMs", end);
         payload.insert("ripple", action != u"liftRange");
+        if (range) {
+            // The Text panel's cut of words adds short fades at the speech edges (edit/SpeechJoins.h).
+            for (const char* key : {"joinFadeMs", "joinFadeTrackIds"}) {
+                if (context.contains(key)) { payload.insert(key, QJsonValue::fromVariant(context.value(key))); }
+            }
+        }
         m_timeline->applyEdit("removeRange", payload);
         if (range) { m_view->clearRange(); }
         if (m_clock && (range || action == u"rippleTrimPrevToPlayhead")) { m_clock->seek(start); }
