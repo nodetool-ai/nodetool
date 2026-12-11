@@ -5,6 +5,10 @@ import { pathToFileURL } from "node:url";
 // the current drive (file:///C:/var/...). Build expectations the same way.
 const fileUri = (name: string) => pathToFileURL(`/var/assets/${name}`).href;
 
+vi.mock("@nodetool-ai/models", () => ({
+  Asset: { getMany: vi.fn(async () => []) }
+}));
+
 vi.mock("@nodetool-ai/config", () => ({
   buildAssetUrl: (name: string) => `https://assets.test/${name}`,
   getAssetFilePath: (name: string) => `/var/assets/${name}`,

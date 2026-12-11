@@ -2,8 +2,7 @@
  * tRPC router for the storage domain — JSON ops only.
  * Binary PUT/GET stay as REST (/api/storage/*).
  */
-import { loadAssetStorageConfig } from "@nodetool-ai/config";
-import { createAssetUrlBuilder } from "@nodetool-ai/storage";
+import { sharedAssetUrlBuilder } from "../../lib/asset-url-builder.js";
 
 import { router } from "../index.js";
 import { protectedProcedure } from "../middleware.js";
@@ -48,20 +47,6 @@ import { effectiveAccess, loadAccessDocument } from "../../lib/document-access.j
 import { externalAssetsAvailable } from "../../lib/external-assets.js";
 import { projectFileLists, ProjectFileListsNotFound } from "../../lib/project-file-lists.js";
 import { ApiErrorCode } from "@nodetool-ai/protocol/api-schemas/api-error-code.js";
-
-// ── URL builder (lazy, cached per backend kind) ───────────────────────────────
-
-let _urlBuilder: ((key: string) => Promise<string>) | null = null;
-let _urlBuilderKind: string | null = null;
-
-function getUrlBuilder(): (key: string) => Promise<string> {
-  const config = loadAssetStorageConfig();
-  if (!_urlBuilder || _urlBuilderKind !== config.kind) {
-    _urlBuilderKind = config.kind;
-    _urlBuilder = createAssetUrlBuilder(config);
-  }
-  return _urlBuilder;
-}
 
 // ── Storage view ─────────────────────────────────────────────────────────────
 
@@ -137,7 +122,7 @@ export const storageRouter = router({
       if (key === null) {
         throwApiError(ApiErrorCode.NOT_FOUND, "Object not found");
       }
-      const url = await getUrlBuilder()(key);
+      const url = await sharedAssetUrlBuilder()(key);
       return { url };
     }),
 

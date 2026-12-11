@@ -229,6 +229,11 @@ describe("SupabaseStorageAdapter", () => {
               error: null
             };
           }),
+          info: vi.fn(async (key: string) => {
+            const data = store.get(`${bucket}/${key}`);
+            if (!data) return { data: null, error: { message: "not found", status: 404 } };
+            return { data: { size: data.byteLength }, error: null };
+          }),
           list: vi.fn(async (dir: string, opts: { search?: string }) => {
             const prefix = dir ? `${bucket}/${dir}/` : `${bucket}/`;
             const matches = [...store.keys()]

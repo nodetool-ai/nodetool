@@ -131,9 +131,13 @@ export type S3PresignPutObjectInput = S3PresignGetObjectInput;
  */
 export interface S3Api {
   putObject(input: S3PutObjectInput): Promise<S3PutObjectResult>;
-  getObject(input: S3ObjectRef): Promise<S3GetObjectResult>;
+  getObject(
+    input: S3ObjectRef & { range?: { start: number; end: number } }
+  ): Promise<S3GetObjectResult>;
   headObject(input: S3ObjectRef): Promise<S3HeadObjectResult>;
   deleteObject(input: S3ObjectRef): Promise<void>;
+  /** Copy inside the store. A client without it has no server-side copy. */
+  copyObject?(input: S3CopyObjectInput): Promise<void>;
   listObjectsV2(input: S3ListObjectsV2Input): Promise<S3ListObjectsV2Result>;
   /**
    * Optional so test fakes need not implement it. Callers that offer
@@ -504,11 +508,23 @@ export class S3Client implements S3Api {
     return etag ? { etag } : {};
   }
 
-  async getObject(input: S3ObjectRef): Promise<S3GetObjectResult> {
+  /**
+   * `range` is an inclusive byte range. The store answers 206 with just those
+   * bytes (fewer when the object ends sooner), and a start past the end of
+   * the object is a 416 error.
+   */
+  async getObject(
+    input: S3ObjectRef & { range?: { start: number; end: number } }
+  ): Promise<S3GetObjectResult> {
+    const headers: Record<string, string> = {};
+    if (input.range) {
+      headers["range"] = `bytes=${input.range.start}-${input.range.end}`;
+    }
     const response = await this.request({
       method: "GET",
       bucket: input.bucket,
       key: input.key,
+      headers,
       retryable: true
     });
     const body = new Uint8Array(await response.arrayBuffer());

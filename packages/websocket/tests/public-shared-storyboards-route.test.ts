@@ -14,13 +14,19 @@ vi.mock("../src/routes/storyboards.js", () => ({
   resolveShotMedia: vi.fn()
 }));
 
+vi.mock("../src/lib/shot-media-redirect.js", () => ({
+  signedShotMedia: vi.fn(async () => null)
+}));
+
 import { appRouter } from "../src/trpc/router.js";
 import { createCallerFactory } from "../src/trpc/index.js";
 import type { Context } from "../src/trpc/context.js";
 import publicSharedStoryboardRoutes from "../src/routes/public-shared-storyboards.js";
 import { resolveShotMedia } from "../src/routes/storyboards.js";
+import { signedShotMedia } from "../src/lib/shot-media-redirect.js";
 
 const resolver = resolveShotMedia as unknown as ReturnType<typeof vi.fn>;
+const signed = signedShotMedia as unknown as ReturnType<typeof vi.fn>;
 
 const createCaller = createCallerFactory(appRouter);
 const caller = (userId: string) =>
@@ -97,6 +103,8 @@ describe("storyboard review link", () => {
   beforeEach(async () => {
     initTestDb();
     resolver.mockReset();
+    signed.mockReset();
+    signed.mockResolvedValue(null);
     app = Fastify({ logger: false });
     await app.register(publicSharedStoryboardRoutes);
     await app.ready();
@@ -233,6 +241,35 @@ describe("storyboard review link", () => {
       headers: { range: "bytes=999-" }
     });
     expect(beyond.statusCode).toBe(416);
+  });
+
+  it("sends the viewer to a signed storage URL and never loads the clip", async () => {
+    const { link } = await sharedBoard("public");
+    signed.mockResolvedValue({
+      url: "https://store.test/o/clip.mp4?sig=1",
+      head: MP4
+    });
+    const res = await app.inject({
+      method: "GET",
+      url: `/api/shared-storyboards/${link.token}/shots/s2/clip`,
+      headers: { range: "bytes=4-7" }
+    });
+    expect(res.statusCode).toBe(302);
+    expect(res.headers.location).toBe("https://store.test/o/clip.mp4?sig=1");
+    expect(res.headers["cache-control"]).toBe("private, max-age=60");
+    expect(signed).toHaveBeenCalledWith("asset://cccc3333", OWNER, expect.any(Number));
+    expect(resolver).not.toHaveBeenCalled();
+  });
+
+  it("refuses a signed target whose bytes are not the slot's type", async () => {
+    const { link } = await sharedBoard("public");
+    signed.mockResolvedValue({ url: "https://store.test/o/x", head: PNG });
+    const res = await app.inject({
+      method: "GET",
+      url: `/api/shared-storyboards/${link.token}/shots/s2/clip`
+    });
+    expect(res.statusCode).not.toBe(302);
+    expect(res.headers.location).toBeUndefined();
   });
 
   it("reaches no shot, slot or take the board does not show", async () => {

@@ -80,6 +80,7 @@ export {
 
 // URL builder
 export { createAssetUrlBuilder, type AssetUrlBuilder } from "./url-builder.js";
+export { retrieveByteRange } from "./byte-range.js";
 
 // Caches
 export { MemoryUriCache } from "./memory-uri-cache.js";

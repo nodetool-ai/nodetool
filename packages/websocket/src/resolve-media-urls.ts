@@ -24,7 +24,9 @@ import {
   getAssetFilePath,
   loadAssetStorageConfig
 } from "@nodetool-ai/config";
-import { assetObjectKey, createAssetUrlBuilder } from "@nodetool-ai/storage";
+import { assetObjectKey } from "@nodetool-ai/storage";
+import { Asset } from "@nodetool-ai/models";
+import { sharedAssetUrlBuilder } from "./lib/asset-url-builder.js";
 import { existsSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import {
@@ -88,26 +90,21 @@ function assetKeyFor(
 }
 
 /**
- * The configured backend's URL builder, rebuilt when the backend kind changes
- * (tests switch backends in-process). The `file` backend is served by this
+ * The URL a browser loads `key` from. The `file` backend is served by this
  * server's own `/api/storage` route, so it keeps going through
  * `buildAssetUrl`, which percent-encodes each key segment; the cloud backends
- * mint a signed URL to their own origin.
+ * mint a signed URL to their own origin through the builder every asset URL
+ * shares. `version` is the asset row's `updated_at`, which gives the same URL
+ * the asset list gives, so the browser keeps one copy of the bytes.
  */
-let cachedBuilderKind: string | null = null;
-let cachedBuilder: ((key: string) => Promise<string>) | null = null;
-
-async function assetUrlForKey(key: string): Promise<string> {
+async function assetUrlForKey(key: string, version?: string): Promise<string> {
   const config = loadAssetStorageConfig();
   if (config.kind === "file") {
     return buildAssetUrl(key);
   }
-  if (!cachedBuilder || cachedBuilderKind !== config.kind) {
-    cachedBuilderKind = config.kind;
-    cachedBuilder = createAssetUrlBuilder(config);
-  }
   try {
-    return await cachedBuilder(key);
+    const build = sharedAssetUrlBuilder();
+    return await (version === undefined ? build(key) : build(key, version));
   } catch {
     // Signing failed (network, expired credentials). The server-side route is
     // no worse than emitting nothing, and it still works for a caller that can
@@ -124,7 +121,8 @@ async function assetUrlForKey(key: string): Promise<string> {
 export async function resolveMediaRefUrl(
   ref: Record<string, unknown>,
   fallbackMime?: string,
-  userId?: string
+  userId?: string,
+  versions?: ReadonlyMap<string, string>
 ): Promise<Record<string, unknown>> {
   const resolved = { ...ref };
   const mime = (resolved.mimeType ?? resolved.mime_type ?? resolved.content_type ?? fallbackMime) as string | undefined;
@@ -134,7 +132,8 @@ export async function resolveMediaRefUrl(
     isSafeAssetId(resolved.asset_id)
   ) {
     resolved.uri = await assetUrlForKey(
-      assetKeyFor(resolved.asset_id, mime, userId)
+      assetKeyFor(resolved.asset_id, mime, userId),
+      versions?.get(resolved.asset_id)
     );
   }
 
@@ -206,6 +205,42 @@ export function resolveContentForProvider(
   });
 }
 
+const MEDIA_BLOCK_KEYS = ["image", "video", "audio"] as const;
+
+/**
+ * The `updated_at` of each asset a message's media blocks name, in one query.
+ * A signed URL is reused only when it was signed for a version, so a message
+ * list that signed without one handed the browser new URLs on every load and
+ * it downloaded every picture again. Only cloud backends sign, and an asset
+ * that has no row just gets no version.
+ */
+async function assetVersions(
+  content: readonly unknown[]
+): Promise<Map<string, string>> {
+  const versions = new Map<string, string>();
+  if (loadAssetStorageConfig().kind === "file") return versions;
+  const ids = new Set<string>();
+  for (const block of content) {
+    if (!isObjectLike(block)) continue;
+    for (const key of MEDIA_BLOCK_KEYS) {
+      const ref = (block as Record<string, unknown>)[key];
+      if (isObjectLike(ref)) {
+        const id = (ref as Record<string, unknown>).asset_id;
+        if (isString(id) && isSafeAssetId(id)) ids.add(id);
+      }
+    }
+  }
+  if (ids.size === 0) return versions;
+  try {
+    for (const row of await Asset.getMany<Asset>([...ids])) {
+      versions.set(row.id, row.updated_at);
+    }
+  } catch {
+    // No versions means unversioned URLs, as before.
+  }
+  return versions;
+}
+
 /**
  * Walk a message content array and resolve asset_id refs to URLs.
  *
@@ -217,6 +252,7 @@ export async function resolveContentUrls(
   userId?: string
 ): Promise<string | unknown[] | Record<string, unknown> | null> {
   if (!Array.isArray(content)) return content;
+  const versions = await assetVersions(content);
 
   return Promise.all(
     content.map(async (block) => {
@@ -232,7 +268,8 @@ export async function resolveContentUrls(
           image: await resolveMediaRefUrl(
             b.image as Record<string, unknown>,
             "image/png",
-            userId
+            userId,
+            versions
           )
         };
       }
@@ -243,7 +280,8 @@ export async function resolveContentUrls(
           video: await resolveMediaRefUrl(
             b.video as Record<string, unknown>,
             "video/mp4",
-            userId
+            userId,
+            versions
           )
         };
       }
@@ -254,7 +292,8 @@ export async function resolveContentUrls(
           audio: await resolveMediaRefUrl(
             b.audio as Record<string, unknown>,
             "audio/wav",
-            userId
+            userId,
+            versions
           )
         };
       }
