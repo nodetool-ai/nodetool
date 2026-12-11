@@ -155,8 +155,9 @@ export class DocumentFileBinding<R extends Row> {
     projectIds: readonly string[]
   ): Promise<R[]> {
     if (projectIds.length === 0) return [];
-    const rows = await getPortableDb()
-      .select()
+    const db = getPortableDb();
+    const idRows = await db
+      .select({ id: this.table.id })
       .from(this.table)
       .where(
         and(
@@ -164,7 +165,54 @@ export class DocumentFileBinding<R extends Row> {
           inArray(this.table.project_id, [...projectIds])
         )
       );
-    return rows.map((row) => this.make(row as Record<string, unknown>));
+    if (idRows.length === 0) return [];
+
+    // Load rows in bounded chunks and bisect if a chunk hits the daemon's
+    // per-reply payload limit (e.g. a project with many multi-MB sketches).
+    const INITIAL_BATCH_SIZE = 16;
+    const isPayloadTooLarge = (error: unknown): boolean => {
+      if (!error || typeof error !== "object") return false;
+      const err = error as { code?: unknown; message?: unknown; cause?: unknown };
+      if (err.code === "too_large") return true;
+      if (
+        typeof err.message === "string" &&
+        err.message.toLowerCase().includes("payload limit")
+      ) {
+        return true;
+      }
+      return err.cause !== undefined && isPayloadTooLarge(err.cause);
+    };
+
+    const fetchChunk = async (ids: readonly string[]): Promise<R[]> => {
+      try {
+        const rows = await db
+          .select()
+          .from(this.table)
+          .where(
+            and(
+              eq(this.table.user_id, userId),
+              inArray(this.table.id, [...ids])
+            )
+          );
+        return rows.map((row) => this.make(row as Record<string, unknown>));
+      } catch (error) {
+        if (ids.length > 1 && isPayloadTooLarge(error)) {
+          const mid = Math.ceil(ids.length / 2);
+          const left = await fetchChunk(ids.slice(0, mid));
+          const right = await fetchChunk(ids.slice(mid));
+          return [...left, ...right];
+        }
+        throw error;
+      }
+    };
+
+    const ids = idRows.map((row) => String(row.id));
+    const result: R[] = [];
+    for (let offset = 0; offset < ids.length; offset += INITIAL_BATCH_SIZE) {
+      const batch = await fetchChunk(ids.slice(offset, offset + INITIAL_BATCH_SIZE));
+      result.push(...batch);
+    }
+    return result;
   }
 
   /**

@@ -11,6 +11,8 @@
 export {
   closeDb,
   executeRaw,
+  executeRawQuery,
+  executeRawWrite,
   forUpdate,
   getDatabase,
   getDb,
@@ -21,6 +23,7 @@ export {
   inTransaction,
   initReadOnlyDb,
   initWritableDb,
+  isDaemonDb,
   isSqliteBusyError,
   isSqliteUniqueError,
   openSqliteFile,
@@ -35,7 +38,8 @@ export type {
   DbDialect,
   DbTransaction,
   HeldNotification,
-  NodetoolDatabase
+  NodetoolDatabase,
+  RawWriteResult
 } from "./db-sqlite.js";
 
 export {

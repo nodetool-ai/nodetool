@@ -11,53 +11,39 @@ add_library(nodetool_daemon_server STATIC
     scheduler.cpp
     feed.cpp
     schema_check.cpp
+    descriptor_registry.cpp
+    file_batch.cpp
+    folder_lock.cpp
+    generic_write.cpp
+    generic_write_store.cpp
+    sql_store.cpp
     start.cpp
     migrate_helper.cpp
     ${_daemon_server_platform}
     daemon.cpp
     asset_directories.cpp
     asset_manage.cpp
-    examples_store.cpp
     gap_store.cpp
     grants.cpp
-    lifecycle_store.cpp
     read_store.cpp
     row_generic.cpp
-    row_write_entities.cpp
-    row_write_projects.cpp
-    row_write_store.cpp
-    rows_write.cpp
-    run_trace_reads.cpp
-    save_files.cpp
     save_json.cpp
-    save_kinds.cpp
-    save_store.cpp
-    settings_store.cpp
     store_common.cpp
-    text_versions.cpp
-    version_store.cpp
     secrets_store.cpp
     secrets_service.cpp
-    trigger_cron.cpp
     trigger_store.cpp
-    trigger_service.cpp
+    scheduler_supervisor.cpp
     cli.cpp)
 target_include_directories(nodetool_daemon_server PUBLIC ${CMAKE_CURRENT_LIST_DIR})
 target_compile_features(nodetool_daemon_server PUBLIC cxx_std_20)
 # nodetool_writer_lock is WriterLock alone. The daemon links no Datastore, no
-# graph runner and no JavaScript engine (Q24).
+# graph runner, no libvips and no JavaScript engine (Q24, T13).
 target_link_libraries(nodetool_daemon_server
-    PUBLIC nodetool_daemon_wire nodetool_daemon_client nodetool_writer_lock nodetool_core
+    PUBLIC nodetool_daemon_wire nodetool_daemon_client_core nodetool_writer_lock nodetool_core nodetool_trigger_cron
     PRIVATE gr_sqlite nodetool_secret_crypto nodetool_protocol Threads::Threads)
-# The sketch project file (sketch_file.h). libvips decodes the layer images,
-# rasterizes an SVG and encodes the PNG, and zlib packs the zip. gr_host_image
-# of the graph runner has the one libvips start of the process
-# (host/image_vips.h), and no JavaScript engine.
-target_sources(nodetool_daemon_server PRIVATE sketch_file.cpp sketch_render.cpp sketch_zip.cpp)
-find_package(PkgConfig REQUIRED)
-pkg_check_modules(NODETOOL_DAEMON_VIPS REQUIRED IMPORTED_TARGET vips>=8.18.7)
-find_package(ZLIB REQUIRED)
-target_link_libraries(nodetool_daemon_server PRIVATE gr_host_image PkgConfig::NODETOOL_DAEMON_VIPS ZLIB::ZLIB)
+if(APPLE)
+    target_link_libraries(nodetool_daemon_server PRIVATE "-framework CoreFoundation")
+endif()
 if(NODETOOL_DAEMON_TEST_HOOKS)
     target_compile_definitions(nodetool_daemon_server PUBLIC NODETOOL_DAEMON_TEST_HOOKS=1)
 endif()
@@ -69,6 +55,27 @@ add_executable(nodetool-daemon main.cpp)
 target_link_libraries(nodetool-daemon PRIVATE nodetool_daemon_server)
 if(NOT MSVC)
     target_compile_options(nodetool-daemon PRIVATE -Wall -Wextra)
+endif()
+
+# Runtime table descriptors and migration list (T1): staged beside migrate.bin
+# without relinking the daemon.
+add_custom_target(nodetool_daemon_descriptors
+    COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:nodetool-daemon>/modules"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${CMAKE_CURRENT_LIST_DIR}/descriptors.json" "$<TARGET_FILE_DIR:nodetool-daemon>/modules/descriptors.json"
+    VERBATIM)
+add_dependencies(nodetool-daemon nodetool_daemon_descriptors)
+
+# nodetool-scheduler (T7): standalone trigger scheduler placed beside nodetool-daemon
+# so any host that builds or packages nodetool-daemon automatically ships it.
+if(TARGET nodetool-scheduler)
+    add_custom_target(nodetool_daemon_scheduler_binary
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "$<TARGET_FILE:nodetool-scheduler>"
+                "$<TARGET_FILE_DIR:nodetool-daemon>/$<TARGET_FILE_NAME:nodetool-scheduler>"
+        VERBATIM)
+    add_dependencies(nodetool_daemon_scheduler_binary nodetool-scheduler)
+    add_dependencies(nodetool-daemon nodetool_daemon_scheduler_binary)
 endif()
 
 # nodetool-migrate and its migrate.bin (daemon.md section 8). The daemon starts

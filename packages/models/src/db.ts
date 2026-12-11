@@ -40,6 +40,8 @@ export {
   allowLegacyProjectWritesForTests,
   closeDb,
   executeRaw,
+  executeRawQuery,
+  executeRawWrite,
   forUpdate,
   getDatabase,
   getDb,
@@ -50,6 +52,7 @@ export {
   inTransaction,
   initReadOnlyDb,
   initWritableDb,
+  isDaemonDb,
   isSqliteBusyError,
   isSqliteUniqueError,
   normalizeSqliteTargetPath,
@@ -67,8 +70,30 @@ export type {
   DbTransaction,
   HeldNotification,
   NodetoolDatabase,
-  NormalizeSqlitePathDeps
+  NormalizeSqlitePathDeps,
+  RawWriteResult
 } from "./db-sqlite.js";
+
+export {
+  callDaemon,
+  consumeCommittedDaemonTxEvent,
+  enqueueDaemonTxEvent,
+  initDaemonDb,
+  isHeldNotificationCommittedOnDaemon,
+  modelChangeToDaemonWriteEvent
+} from "./db-daemon.js";
+export type {
+  DaemonCloseableSqlClient,
+  DaemonSqlClient,
+  DaemonSqlDatabase,
+  DaemonSqlSavepointAction,
+  DaemonSqlValue,
+  DaemonSqliteDatabase,
+  DaemonWriteEvent,
+  DaemonWriteEventRevision,
+  InitDaemonDbOptions,
+  TransactionOptions
+} from "./db-daemon.js";
 
 export {
   getPostgresClient,
@@ -114,6 +139,11 @@ function assertCompatibleActiveSqliteTarget(
   if (dbState.connection?.dialect === "postgres") {
     throw new Error(
       "A PostgreSQL connection is already active. Call closeDb() before switching to SQLite."
+    );
+  }
+  if (dbState.daemon !== null) {
+    throw new Error(
+      "A daemon SQLite connection is already active. Call closeDb() before opening a local SQLite database."
     );
   }
   const pending = dbState.pendingSqliteInit;
@@ -196,6 +226,7 @@ export function initTestDb(
     dbState.pendingSqliteInit.aborted = true;
     dbState.pendingSqliteInit = null;
   }
+  dbState.daemon = null;
   dbState.allowLegacyProjectWritesForTests = options.strictProjects !== true;
   if (dbState.sqlite) {
     try {

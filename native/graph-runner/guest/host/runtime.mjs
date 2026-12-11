@@ -127,6 +127,12 @@ export { loadSharp as loadSharpOrThrow } from "./sharp.mjs";
 export { loadCanvas } from "./canvas.mjs";
 export { getTracer } from "guest-real:@nodetool-ai/runtime/telemetry.js";
 export { suppressRunTraceContent } from "guest-real:@nodetool-ai/runtime/run-trace-context.js";
+
+// The native guest supplies model interfaces per run on GuestContext rather
+// than through a process-wide server global, so host defaults are always null.
+export function getDefaultModelInterfaces() {
+  return null;
+}
 export {
   APPROVAL_DECISIONS,
   decidePermission,

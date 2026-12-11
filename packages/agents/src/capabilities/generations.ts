@@ -18,13 +18,14 @@
  * Design: docs/media-generation-tracking-design.md § 10.
  */
 
-import { deriveGenerationStatus, type Prediction } from "@nodetool-ai/models";
+import { deriveGenerationStatus } from "@nodetool-ai/protocol";
 import {
   generationRegistry,
   generationDeliveryOf,
   type GenerationDelivery,
   isProviderGenerationsUnsupported,
   type BaseProvider,
+  type ProcessingContextModelInterfaces,
   type ProviderGenerationQuery,
   type ProviderGenerationStatus
 } from "@nodetool-ai/runtime";
@@ -33,6 +34,7 @@ import type {
   CapabilityModule,
   CapabilityRun
 } from "./types.js";
+import { resolveCapabilityMethod } from "./store-port.js";
 import { userIdOf } from "../tools/mcp-tool-support.js";
 import {
   listGenerationsSpec,
@@ -116,7 +118,12 @@ function lifecycleError(
 }
 
 /** Derive the public state without treating a provider success as saved output. */
-export function publicGenerationStatus(row: Prediction): string {
+export function publicGenerationStatus(
+  row: Parameters<typeof deriveGenerationStatus>[0] & {
+    status: string;
+    lifecycle_owner?: string | null;
+  }
+): string {
   if (row.status === "interrupted") return "interrupted";
   if (row.lifecycle_owner !== "durable") {
     return PUBLIC_STATUSES.has(row.status) ? row.status : "pending";
@@ -132,7 +139,15 @@ function metaString(
   return isString(value) ? value : null;
 }
 
-export function generationRecord(row: Prediction): GenerationRecord {
+type StoreGenerationRow = NonNullable<
+  Awaited<
+    ReturnType<NonNullable<ProcessingContextModelInterfaces["getGeneration"]>>
+  >
+>;
+
+export function generationRecord(
+  row: StoreGenerationRow
+): GenerationRecord {
   const delivery = generationDeliveryOf(row.metadata?.delivery);
   const assetIds = Array.isArray(row.asset_ids)
     ? row.asset_ids.filter(isString)
@@ -147,17 +162,17 @@ export function generationRecord(row: Prediction): GenerationRecord {
     provider: row.provider,
     model: row.model,
     capability: row.capability ?? null,
-    cost: row.cost,
-    currency: row.currency,
-    billing_unit: row.billing_unit,
-    quantity: row.quantity,
-    unit_price: row.unit_price,
+    cost: row.cost ?? null,
+    currency: row.currency ?? null,
+    billing_unit: row.billing_unit ?? null,
+    quantity: row.quantity ?? null,
+    unit_price: row.unit_price ?? null,
     price_source: metaString(row.metadata, "price_source"),
     asset_ids: assetIds,
     asset_uris: assetIds.map((id) => `asset://${id}`),
-    started_at: row.started_at,
+    started_at: row.started_at ?? null,
     completed_at: row.completed_at,
-    duration_seconds: row.duration,
+    duration_seconds: row.duration ?? null,
     generation_error: row.error,
     submission_error: lifecycleError(row.metadata, "submission_error"),
     provider_error: lifecycleError(row.metadata, "provider_error"),
@@ -195,33 +210,90 @@ function bounded(value: unknown, fallback: number, max: number): number {
   return Math.min(n, max);
 }
 
+async function findGenerationRow(
+  run: CapabilityRun,
+  userId: string,
+  id: string,
+  includeParameters = false
+): Promise<
+  | { ok: true; row: StoreGenerationRow | null }
+  | { ok: false; error: string }
+> {
+  const getGenerationFn = await resolveCapabilityMethod(run, "getGeneration");
+  if (!getGenerationFn) {
+    return {
+      ok: false,
+      error: "Store does not implement 'getGeneration' for this capability."
+    };
+  }
+  return {
+    ok: true,
+    row: await getGenerationFn({ userId, id, includeParameters })
+  };
+}
+
 const listGenerations: CapabilityExport = {
   spec: listGenerationsSpec,
   impl: async (run, params) => {
-    const { Prediction } = await import("@nodetool-ai/models");
-    const [rows, next] = await Prediction.listGenerations(
-      userIdOf(run.context),
-      {
-        status: optionalString(params["status"]),
-        provider: optionalString(params["provider"]),
-        capability: optionalString(params["capability"]),
-        threadId: optionalString(params["thread_id"]),
-        jobId: optionalString(params["job_id"]),
-        since: optionalString(params["since"]),
-        limit: bounded(params["limit"], 50, 500),
-        startKey: optionalString(params["start_key"])
-      }
+    const userId = userIdOf(run.context);
+    const status = optionalString(params["status"]);
+    const provider = optionalString(params["provider"]);
+    const capability = optionalString(params["capability"]);
+    const threadId = optionalString(params["thread_id"]);
+    const jobId = optionalString(params["job_id"]);
+    const since = optionalString(params["since"]);
+    const limit = bounded(params["limit"], 50, 500);
+    const startKey = optionalString(params["start_key"]);
+
+    const listGenerationsFn = await resolveCapabilityMethod(
+      run,
+      "listGenerations"
     );
-    return { generations: rows.map(generationRecord), next: next || null };
+    if (listGenerationsFn) {
+      const result = await listGenerationsFn({
+        userId,
+        ...(status !== undefined && { status }),
+        ...(provider !== undefined && { provider }),
+        ...(capability !== undefined && { capability }),
+        ...(threadId !== undefined && { threadId }),
+        ...(jobId !== undefined && { jobId }),
+        ...(since !== undefined && { since }),
+        limit,
+        ...(startKey !== undefined && { cursor: startKey })
+      });
+      return {
+        generations: result.generations.map(generationRecord),
+        next: result.next
+      };
+    }
+    const hasOtherFilters = Boolean(
+      status || provider || capability || jobId || since || startKey
+    );
+    const listThreadGenerationsFn = await resolveCapabilityMethod(
+      run,
+      "listThreadGenerations"
+    );
+    if (threadId && !hasOtherFilters && listThreadGenerationsFn) {
+      const { generations } = await listThreadGenerationsFn({
+        userId,
+        threadId,
+        limit
+      });
+      return { generations, next: null };
+    }
+    return {
+      error: "list_generations is not available on this store."
+    };
   }
 };
 
 const getGeneration: CapabilityExport = {
   spec: getGenerationSpec,
   impl: async (run, params) => {
-    const { Prediction } = await import("@nodetool-ai/models");
     const id = String(params["generation_id"] ?? "");
-    const row = await Prediction.findForUser(userIdOf(run.context), id);
+    const found = await findGenerationRow(run, userIdOf(run.context), id, true);
+    if (!found.ok) return { error: found.error };
+    const row = found.row;
     if (!row) return { error: `Generation ${id} was not found.` };
     return {
       ...generationRecord(row),
@@ -242,7 +314,6 @@ const TERMINAL = new Set([
 const awaitGeneration: CapabilityExport = {
   spec: awaitGenerationSpec,
   impl: async (run, params) => {
-    const { Prediction } = await import("@nodetool-ai/models");
     const userId = userIdOf(run.context);
     const id = String(params["generation_id"] ?? "");
     const timeoutMs =
@@ -252,7 +323,25 @@ const awaitGeneration: CapabilityExport = {
         MAX_AWAIT_SECONDS
       ) * 1000;
     const startedAt = Date.now();
-    let row = await Prediction.findForUser(userId, id);
+    const initial = await findGenerationRow(run, userId, id);
+    if (!initial.ok) return { error: initial.error };
+    let row = initial.row;
+    if (!row && generationRegistry.isRunning(id)) {
+      // A background generation registers in `generationRegistry` synchronously
+      // while its start row lands asynchronously through the cost-ledger
+      // listener. Give that initial insert a brief window to land before
+      // declaring the id missing.
+      const appearDeadline = Math.min(Date.now() + 500, startedAt + timeoutMs);
+      while (!row && Date.now() < appearDeadline) {
+        const waitMs = Math.min(25, appearDeadline - Date.now());
+        if (waitMs > 0) {
+          await new Promise((resolve) => setTimeout(resolve, waitMs));
+        }
+        const retry = await findGenerationRow(run, userId, id);
+        if (!retry.ok) return { error: retry.error };
+        row = retry.row;
+      }
+    }
     if (!row) return { error: `Generation ${id} was not found.` };
     if (TERMINAL.has(publicGenerationStatus(row))) return generationRecord(row);
 
@@ -271,7 +360,9 @@ const awaitGeneration: CapabilityExport = {
         // Give the tracker's write a moment to land, then read the row.
         await new Promise((resolve) => setTimeout(resolve, 50));
       }
-      row = await Prediction.findForUser(userId, id);
+      const next = await findGenerationRow(run, userId, id);
+      if (!next.ok) return { error: next.error };
+      row = next.row;
       if (!row) return { error: `Generation ${id} was not found.` };
       if (TERMINAL.has(publicGenerationStatus(row)))
         return generationRecord(row);
@@ -289,7 +380,14 @@ const cancelGeneration: CapabilityExport = {
   impl: async (run, params) => {
     const userId = userIdOf(run.context);
     const id = String(params["generation_id"] ?? "");
-    const outcome = await cancelGenerationForUser(id, userId);
+    if (run.store !== undefined && !run.store.getGeneration) {
+      return {
+        generation_id: id,
+        cancelled: false,
+        error: "Store does not implement 'getGeneration' for this capability."
+      };
+    }
+    const outcome = await cancelGenerationForUser(id, userId, run.store);
     if (outcome.status === "cancellation_requested") {
       return {
         generation_id: id,
@@ -322,6 +420,11 @@ const cancelGeneration: CapabilityExport = {
 const reconcileGenerationCapability: CapabilityExport = {
   spec: reconcileGenerationSpec,
   impl: async (run, params) => {
+    if (run.store !== undefined) {
+      return {
+        error: "reconcile_generation is not available on this store."
+      };
+    }
     const { reconcileGeneration } = await import("@nodetool-ai/execution");
     const id = String(params["generation_id"] ?? "");
     const outcome = await reconcileGeneration(

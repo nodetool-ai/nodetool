@@ -306,20 +306,21 @@ void messages() {
     hello.instance = "5b1e0c9a7d2f4e6a8c3b1d0f9e8a7b6c";
     hello.userId = "1";
     hello.app = {AppIdentity::Kind::Trusted, "nodetool-timeline", {}, {}, {}};
-    hello.want = {std::string(capability::kDocumentsCore), std::string(capability::kChanges)};
+    hello.want = {std::string(capability::kStoreGeneric), std::string(capability::kChanges)};
     auto parsedHello = parseHello(toJson(hello));
     require(parsedHello.has_value() && toJson(parsedHello.value()) == toJson(hello), "hello round trip");
+    require(parsedHello.value().protocol.min == 2U && parsedHello.value().protocol.max == 2U, "v2 default protocol range");
     auto badHello = toJson(hello);
     badHello["instance"] = "XYZ";
     require(!parseHello(badHello).has_value() && parseHello(badHello).error().code == Errc::Invalid, "bad instance refused");
     require(!parseHello(json::array()).has_value(), "array hello refused");
 
-    // The welcome of 4.11, as written there.
-    const auto welcomeJson = json::parse(R"({"protocol":1,
+    // The welcome of 4.11, updated for protocol v2.
+    const auto welcomeJson = json::parse(R"({"protocol":2,
         "daemon":{"version":"0.9.0","pid":4188,"instanceId":"c0ffee00c0ffee00c0ffee00c0ffee00"},
         "database":"/Users/me/.local/share/nodetool/nodetool.sqlite3","dataDir":"/Users/me/.local/share/nodetool",
         "session":3,"schemaVersion":"20261210_000001",
-        "capabilities":["documents.core.v1","rows.read.v1","settings.v1","changes.v1"],
+        "capabilities":["store.generic.v1","rows.read.v1","sql.v1","changes.v1"],
         "grants":{"trusted":true},
         "limits":{"maxPayloadBytes":67108864,"maxRequests":64,"maxInboundBytes":100663296,
                   "maxOutboundBytes":100663296,"eventQueue":1024},
@@ -364,14 +365,48 @@ void messages() {
         require(parseErrorCode(toString(code)) == code, "error code spelling round trip");
     }
     require(toErrc(ErrorCode::Protocol) == Errc::Internal && toErrc(ErrorCode::InUse) == Errc::Conflict, "Errc column");
+    require(toErrc(ErrorCode::FileChanged) == Errc::Conflict && toString(ErrorCode::FileChanged) == "file_changed"
+            && !defaultRetryable(ErrorCode::FileChanged), "file_changed error code");
+    require(toErrc(ErrorCode::SqlError) == Errc::Invalid && toString(ErrorCode::SqlError) == "sql_error"
+            && !defaultRetryable(ErrorCode::SqlError), "sql_error error code");
+    require(capability::kStoreGeneric == "store.generic.v1" && capability::kSql == "sql.v1", "new capability constants");
     require(defaultRetryable(ErrorCode::ShuttingDown) && defaultRetryable(ErrorCode::Busy)
             && defaultRetryable(ErrorCode::ManifestMismatch) && !defaultRetryable(ErrorCode::Conflict), "retryable column");
+
+    // Shared write-event envelope (T1): validates event arrays and ignores session-stamped fields.
+    const auto writeEventsJson = json::parse(R"([
+        {"kind":"timeline","id":"doc-1","projectId":"proj-1","change":"updated",
+         "revision":{"updatedAt":"2026-12-10T00:00:00.000Z","schemaVersion":2},
+         "ops":[{"tool":"add_clip"}]},
+        {"kind":"asset","id":"asset-1","projectId":null,"change":"created"}
+    ])");
+    auto parsedWriteEvents = parseWriteEvents(writeEventsJson);
+    require(parsedWriteEvents.has_value() && parsedWriteEvents.value().size() == 2, "valid write events parse");
+    require(parsedWriteEvents.value()[0].kind == "timeline" && parsedWriteEvents.value()[0].id == "doc-1"
+            && parsedWriteEvents.value()[0].projectId == "proj-1" && parsedWriteEvents.value()[0].change == Change::Updated
+            && parsedWriteEvents.value()[0].revision.has_value() && parsedWriteEvents.value()[0].revision->schemaVersion == 2
+            && parsedWriteEvents.value()[0].ops.has_value() && parsedWriteEvents.value()[0].ops->is_array()
+            && parsedWriteEvents.value()[0].ownerId.empty() && parsedWriteEvents.value()[0].writerInstance.empty(),
+            "first write event fields");
+    require(parsedWriteEvents.value()[1].kind == "asset" && !parsedWriteEvents.value()[1].projectId.has_value()
+            && parsedWriteEvents.value()[1].change == Change::Created && !parsedWriteEvents.value()[1].ops.has_value(),
+            "second write event fields");
+    require(!parseWriteEvents(json::object()).has_value(), "non-array write events refused");
+    require(!parseWriteEvent(json{{"kind", ""}, {"id", "a"}, {"change", "updated"}}).has_value(), "empty kind refused");
+    require(!parseWriteEvent(json{{"kind", "script"}, {"id", "a"}, {"change", "bogus"}}).has_value(), "unknown change refused");
+    require(!parseWriteEvent(json{{"kind", "script"}, {"id", "a"}, {"change", "updated"}, {"ops", "not-array"}}).has_value(), "non-array ops refused");
+    require(!parseWriteEvent(json{{"kind", "script"}, {"change", "updated"}}).has_value(), "missing id refused");
 
     auto goodbye = parseGoodbye(json{{"code", "protocol"}});
     require(goodbye.has_value() && goodbye.value().error.value_or(WireError{}).code == ErrorCode::Protocol
             && goodbye.value().error.has_value(), "goodbye protocol");
     auto bye = parseGoodbye(json{{"reason", "client_exit"}});
-    require(bye.has_value() && bye.value().reason == "client_exit" && !bye.value().error, "goodbye reason");
+    require(bye.has_value() && bye.value().reason == "client_exit" && !bye.value().error && !bye.value().successorVersion,
+            "goodbye reason");
+    auto upgradeBye = parseGoodbye(toJson(Goodbye{std::string("upgrade"), std::nullopt, std::string("0.3.0")}));
+    require(upgradeBye.has_value() && upgradeBye.value().reason == std::optional<std::string>("upgrade") &&
+                upgradeBye.value().successorVersion == std::optional<std::string>("0.3.0") && !upgradeBye.value().error,
+            "goodbye upgrade successorVersion round-trip");
 
     const auto eventJson = json::parse(R"({"sub":1,"seq":42,"prev":41,
         "event":{"kind":"timeline","id":"9f3c2a1b4d5e6f708192a3b4c5d6e7f8","projectId":"personal:1",
@@ -456,7 +491,7 @@ void paths() {
     std::filesystem::remove_all(dir.parent_path());
 
     DaemonRecord record{1, 4188, 1796464800000, "c0ffee00c0ffee00c0ffee00c0ffee00",
-                        "/var/folders/ab/x1/T/nodetool-daemon/3fa9c1d2e4b5a697.sock", {1, 1}, "0.9.0",
+                        "/var/folders/ab/x1/T/nodetool-daemon/3fa9c1d2e4b5a697.sock", {2, 2}, "0.9.0",
                         "/Users/me/.local/share/nodetool", "/Users/me/.local/share/nodetool/nodetool.sqlite3"};
     auto parsed = parseDaemonRecord(toJson(record));
     require(parsed.has_value() && toJson(parsed.value()) == toJson(record), "daemon.json round trip");
@@ -551,16 +586,19 @@ json errorCase(const std::string& name, const std::string& bounds, const std::ve
 // transport violations of 4.2 with the error the C++ decoder gives.
 json cppFixture() {
     json frames = json::array();
-    const auto welcome = json::parse(R"({"protocol":1,
+    const auto welcome = json::parse(R"({"protocol":2,
         "daemon":{"version":"0.9.0","pid":4188,"instanceId":"c0ffee00c0ffee00c0ffee00c0ffee00"},
         "database":"/Users/me/.local/share/nodetool/nodetool.sqlite3","dataDir":"/Users/me/.local/share/nodetool",
         "session":3,"schemaVersion":"20261210_000001",
-        "capabilities":["documents.core.v1","rows.read.v1","settings.v1","changes.v1"],
+        "capabilities":["store.generic.v1","rows.read.v1","sql.v1","changes.v1"],
         "grants":{"trusted":true},
         "limits":{"maxPayloadBytes":67108864,"maxRequests":64,"maxInboundBytes":100663296,
                   "maxOutboundBytes":100663296,"eventQueue":1024},
         "idleTimeoutMs":30000})");
     frames.push_back(frameCase("welcome", "before_welcome", {FrameType::Welcome, welcome, {}}));
+    frames.push_back(frameCase("goodbye-incompatible", "before_welcome",
+        {FrameType::Goodbye, toJson(Goodbye{std::nullopt, WireError::make(ErrorCode::Incompatible, "wire protocol 1..1 is not supported",
+                                                                    json{{"protocol", {{"min", 2}, {"max", 2}}}})}), {}}));
     frames.push_back(frameCase("goodbye-wrong-database", "before_welcome",
         {FrameType::Goodbye, toJson(Goodbye{std::nullopt, WireError::make(ErrorCode::WrongDatabase, "this daemon serves another database",
                                                                     json{{"database", "/Users/me/data/other.sqlite3"}})}), {}}));

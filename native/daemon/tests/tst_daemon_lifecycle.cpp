@@ -2,6 +2,7 @@
 // on-demand start, the schema check, the idle exit and the drain.
 #include "daemon_test.h"
 
+#include "descriptor_registry.h"
 #include "schema_check.h"
 
 #include <array>
@@ -14,6 +15,12 @@
 using namespace dt;
 
 namespace {
+
+server::SchemaReport checkSchemaRuntime(const fs::path& database) {
+    const auto loaded = server::DescriptorRegistry::loadFromFile(NODETOOL_DAEMON_DESCRIPTORS_JSON);
+    require(loaded.has_value(), "descriptors.json loads for schema check");
+    return server::checkSchema(database, loaded.value().migrations());
+}
 
 // The result of one concurrent start. Filled under a mutex, then read by the test thread.
 struct Started {
@@ -67,8 +74,8 @@ void eightClientsFreshDatabase() {
     const auto holder = okValue(datastore::WriterLock::readHolder(dir), "readHolder");
     require(holder.pid == welcome.daemon.pid && holder.appName == "nodetool-daemon" && holder.database == "nodetool.sqlite3" && !holder.draining,
             "the holder record names the daemon and its database");
-    require(server::checkSchema(database).state == server::SchemaState::Equal, "the daemon migrated the fresh database");
-    require(welcome.schemaVersion == server::checkSchema(database).newestKnown, "welcome carries the schema version");
+    require(checkSchemaRuntime(database).state == server::SchemaState::Equal, "the daemon migrated the fresh database");
+    require(welcome.schemaVersion == checkSchemaRuntime(database).newestKnown, "welcome carries the schema version");
     const Json record = Json::parse(readFile(dir / "daemon.json"));
     require(record.at("pid") == welcome.daemon.pid && record.at("instanceId") == welcome.daemon.instanceId, "daemon.json names the daemon");
     // The Node lock reader accepts the record with its new fields.
@@ -83,13 +90,13 @@ void eightClientsFreshDatabase() {
 void concurrentStartsBehindDatabase() {
     const Fixture f = makeFixture("life-behind", 0);
     sql(f.database, "DELETE FROM _nodetool_migrations WHERE version = (SELECT max(version) FROM _nodetool_migrations)");
-    require(server::checkSchema(f.database).state == server::SchemaState::Behind, "the check sees a database that is behind");
+    require(checkSchemaRuntime(f.database).state == server::SchemaState::Behind, "the check sees a database that is behind");
     Started started = startAtOnce(f.database, 4);
     require(started.errors.empty(), "every client connects: " + (started.errors.empty() ? std::string() : describe(started.errors.front())));
     for (const auto& client : started.clients) {
         require(client->welcome().daemon.instanceId == started.clients.front()->welcome().daemon.instanceId, "one daemon");
     }
-    require(server::checkSchema(f.database).state == server::SchemaState::Equal, "the daemon migrated the database before it served");
+    require(checkSchemaRuntime(f.database).state == server::SchemaState::Equal, "the daemon migrated the database before it served");
     endAll(started, f.database);
     finish(f);
 }
@@ -99,7 +106,7 @@ void concurrentStartsIncompatibleDatabase() {
     sql(f.database, "CREATE TEMP TABLE m AS SELECT * FROM _nodetool_migrations LIMIT 1;"
                     "UPDATE m SET version = '99991231_000001';"
                     "INSERT INTO _nodetool_migrations SELECT * FROM m;");
-    const auto report = server::checkSchema(f.database);
+    const auto report = checkSchemaRuntime(f.database);
     require(report.state == server::SchemaState::TooNew && report.unknown == std::vector<std::string>{"99991231_000001"}, "the check sees the unknown version");
     Started started = startAtOnce(f.database, 4);
     require(started.clients.empty() && started.errors.size() == 4, "no client connects to a newer database");
@@ -119,12 +126,12 @@ void startsWithRetiredVersion() {
     sql(f.database, "CREATE TEMP TABLE m AS SELECT * FROM _nodetool_migrations LIMIT 1;"
                     "UPDATE m SET version = '20000101_000000';"
                     "INSERT INTO _nodetool_migrations SELECT * FROM m;");
-    const auto report = server::checkSchema(f.database);
+    const auto report = checkSchemaRuntime(f.database);
     require(report.state == server::SchemaState::Equal && report.unknown.empty() &&
                 report.retired == std::vector<std::string>{"20000101_000000"},
             "the check counts the old unknown version as retired");
     auto client = connect(f.database, "1");
-    require(server::checkSchema(f.database).retired == std::vector<std::string>{"20000101_000000"},
+    require(checkSchemaRuntime(f.database).retired == std::vector<std::string>{"20000101_000000"},
             "the daemon kept the retired version");
     close(client);
     finish(f);
@@ -159,7 +166,8 @@ void startDuringDrain() {
     Raw stopper = Raw::open(f.database);
     close(keeper);
     (void)holder.call("test.holdAfterCommit", {{"ms", 2500}});
-    const auto held = holder.request("documents.save", saveParams(f.timeline(), f.updatedAt(), hex32()), timelineBody("phase3"));
+    const std::string mut = hex32();
+    const auto held = holder.request("rows.write", {{"mutationId", mut}}, saveWriteBody(f.timeline(), f.updatedAt(), "phase3", mut));
     std::this_thread::sleep_for(milliseconds(300));
     (void)stopper.call("daemon.stop");
     std::this_thread::sleep_for(milliseconds(200));
@@ -398,7 +406,7 @@ void helperRefusesWithoutItsParentsLock() {
                 "another database than the record names: the helper refuses");
         require(!fs::exists(database) && !fs::exists(dir / "other.sqlite3"), "a refusal creates no database");
         require(runHelper(database, instance) == 0, "the parent holds the lock with this instance: the helper migrates");
-        require(server::checkSchema(database).state == server::SchemaState::Equal, "the helper migrated the fresh database");
+        require(checkSchemaRuntime(database).state == server::SchemaState::Equal, "the helper migrated the fresh database");
         require(!migrationLockRowSet(database), "the helper released the migration lock row");
         lock.release();
     }
@@ -436,7 +444,7 @@ void helperFailureIsMigrationFailed() {
         require(!fs::exists(dir / "daemon.json") && !fs::exists(database), "no record and no database");
         // The real helper then serves the same folder: nothing falls back, and nothing is left behind.
         auto next = connect(database);
-        require(server::checkSchema(database).state == server::SchemaState::Equal, "a later start migrates through the real helper");
+        require(checkSchemaRuntime(database).state == server::SchemaState::Equal, "a later start migrates through the real helper");
         close(next);
         stopDaemon(database);
         fs::remove_all(dir);
@@ -464,12 +472,12 @@ void helperKilledMidMigration() {
         lock.release();
     }
     require(killedInside, "the helper was killed while it held the migration lock row");
-    require(server::checkSchema(database).state == server::SchemaState::Behind, "the killed helper left the database behind");
+    require(checkSchemaRuntime(database).state == server::SchemaState::Behind, "the killed helper left the database behind");
     const auto started = Clock::now();
     auto client = connect(database);
     const auto waited = std::chrono::duration_cast<milliseconds>(Clock::now() - started).count();
     require(waited < 20000, "the start after a killed helper does not wait for the lock row: " + std::to_string(waited) + " ms");
-    require(server::checkSchema(database).state == server::SchemaState::Equal, "the next helper finished the migration");
+    require(checkSchemaRuntime(database).state == server::SchemaState::Equal, "the next helper finished the migration");
     require(!migrationLockRowSet(database), "the migration lock row is free again");
     std::cout << "start after a killed helper: " << waited << " ms" << std::endl;
     close(client);
@@ -551,6 +559,137 @@ void inheritedDescriptors() {
 #endif
 }
 
+// T13: An incompatible v1 client ({ min: 1, max: 1 }) receives goodbye { code: "incompatible" }
+// (-> Errc::Unsupported) during the handshake BEFORE any write or request can run.
+void incompatibleV1ClientRefused() {
+    const Fixture f = makeFixture("life-v1-incompat", 1);
+    auto v2 = connect(f.database);
+    require(v2->welcome().protocol == 2U, "v2 daemon welcomes on protocol 2");
+
+    wire::Hello v1Hello;
+    v1Hello.protocol = {1, 1};
+    v1Hello.client = {"old-v1-client", "0.1.0", static_cast<std::int64_t>(transport::selfPid()), "0.1.0"};
+    v1Hello.database = f.database.string();
+    v1Hello.instance = hex32();
+    v1Hello.userId = "1";
+    v1Hello.app.name = "old-v1-client";
+    auto [raw, first] = Raw::openWith(f.database, v1Hello);
+    require(first.type == wire::FrameType::Goodbye, "v1 client gets goodbye before welcome: " + first.header.dump());
+    const auto bye = okValue(wire::parseGoodbye(first.header), "parse goodbye");
+    require(bye.error.has_value() && bye.error->code == wire::ErrorCode::Incompatible,
+            "v1 goodbye carries incompatible error code: " + first.header.dump());
+    require(wire::toCoreError(*bye.error).code == Errc::Unsupported, "incompatible maps to Errc::Unsupported");
+    require(bye.error->data.is_object() && bye.error->data.at("daemon").at("min") == 2 &&
+                bye.error->data.at("daemon").at("max") == 2,
+            "incompatible error advertises daemon v2 range: " + bye.error->data.dump());
+    // Connection closes immediately; no write ran.
+    while (raw.read(milliseconds(2000))) {}
+    require(raw.closed(), "v1 connection closed after goodbye");
+    require(Json::parse(text(load(*v2, f.timeline()).payload)).at("updatedAt") == f.updatedAt(), "no write occurred");
+    close(v2);
+    finish(f);
+}
+
+// T13 / section 6.5: retire upgrade handoff.
+// 1. Older or equal successorVersion is refused with goodbye { code: "incompatible" } and daemon stays alive.
+// 2. Newer successorVersion drains the daemon, sends goodbye { reason: "upgrade" } to other clients,
+//    keeps the retiring connection open until writer.lock is released, then closes it (EOF) so a
+//    successor daemon can start immediately on the same database.
+void retireUpgradeHandoff() {
+    const Fixture f = makeFixture("life-retire-upgrade", 1);
+    auto keeper = connect(f.database);
+    require(keeper->welcome().daemon.version == "0.2.0", "T13-1: v2 daemon reports version 0.2.0: " + keeper->welcome().daemon.version);
+    const std::string firstInstance = keeper->welcome().daemon.instanceId;
+    Raw watcher = Raw::open(f.database);
+    close(keeper);
+
+    const auto sendFrame = [](transport::Fd& fd, const wire::Frame& frame) {
+        const auto enc = wire::encodeFrame(frame, wire::FrameBounds::beforeWelcome());
+        require(enc.has_value(), "encode retire frame");
+        std::size_t off = 0;
+        const auto& bytes = enc.value();
+        while (off < bytes.size()) {
+            const std::ptrdiff_t n = transport::sendSome(fd.get(), std::span(bytes).subspan(off));
+            if (n > 0) {
+                off += static_cast<std::size_t>(n);
+            } else {
+                require(n != transport::kIoBroken, "send retire broken");
+                std::this_thread::sleep_for(milliseconds(5));
+            }
+        }
+    };
+
+    // 1. Older and equal successorVersion must be refused with incompatible; daemon stays alive.
+    for (const std::string badVer : {"0.0.1", "0.1.0", "0.2.0"}) {
+        const auto ep = okValue(transport::endpointFor(f.database), "endpoint");
+        auto fd = okValue(transport::connectEndpoint(ep), "connectEndpoint");
+        sendFrame(fd, wire::Frame{wire::FrameType::Retire, wire::toJson(wire::Retire{"upgrade", badVer}), {}});
+        wire::FrameDecoder dec(wire::FrameBounds::beforeWelcome());
+        std::optional<wire::Frame> reply;
+        const auto deadline = Clock::now() + milliseconds(5000);
+        while (!reply && Clock::now() < deadline) {
+            std::array<std::byte, 4096> buf{};
+            const std::ptrdiff_t n = transport::recvSome(fd.get(), buf);
+            if (n > 0) {
+                auto frames = dec.feed(std::span(buf.data(), static_cast<std::size_t>(n)));
+                require(frames.has_value(), "decode goodbye frame");
+                if (!frames.value().empty()) reply = std::move(frames.value().front());
+            } else if (n == 0 || n == transport::kIoBroken) {
+                break;
+            } else {
+                std::this_thread::sleep_for(milliseconds(10));
+            }
+        }
+        require(reply.has_value() && reply->type == wire::FrameType::Goodbye,
+                "retire(" + badVer + ") answered goodbye");
+        const auto bye = okValue(wire::parseGoodbye(reply->header), "parse goodbye");
+        require(bye.error.has_value() && bye.error->code == wire::ErrorCode::Incompatible,
+                "retire(" + badVer + ") refused with incompatible: " + reply->header.dump());
+    }
+    // Daemon is still alive and serving watcher.
+    require(watcher.call("daemon.status").at("instanceId") == firstInstance, "daemon still alive after refused retires");
+
+    // 2. Newer successorVersion ("0.3.0") retires the daemon cleanly.
+    const auto ep = okValue(transport::endpointFor(f.database), "endpoint");
+    auto retiringFd = okValue(transport::connectEndpoint(ep), "connectEndpoint for retire");
+    sendFrame(retiringFd, wire::Frame{wire::FrameType::Retire, wire::toJson(wire::Retire{"upgrade", "0.3.0"}), {}});
+
+    // Other client receives goodbye { reason: "upgrade", successorVersion: "0.3.0" }.
+    bool sawUpgradeGoodbye = false;
+    while (auto frame = watcher.read(milliseconds(15000))) {
+        if (frame->type == wire::FrameType::Goodbye) {
+            const auto bye = okValue(wire::parseGoodbye(frame->header), "parse watcher goodbye");
+            sawUpgradeGoodbye = bye.reason == std::optional<std::string>("upgrade") &&
+                                bye.successorVersion == std::optional<std::string>("0.3.0");
+        }
+    }
+    require(sawUpgradeGoodbye && watcher.closed(), "other client received goodbye { reason: upgrade, successorVersion: 0.3.0 }");
+
+    // Retiring connection receives clean EOF only AFTER writer.lock is released.
+    bool sawEof = false;
+    const auto eofDeadline = Clock::now() + milliseconds(20000);
+    while (Clock::now() < eofDeadline) {
+        std::array<std::byte, 256> buf{};
+        const std::ptrdiff_t n = transport::recvSome(retiringFd.get(), buf);
+        if (n == 0 || n == transport::kIoBroken) {
+            sawEof = true;
+            break;
+        }
+        std::this_thread::sleep_for(milliseconds(10));
+    }
+    require(sawEof, "retiring connection received EOF");
+    require(!lockHeld(f.dir), "writer.lock is already free when retiring connection sees EOF");
+    retiringFd.reset();
+
+    // Successor v2 daemon starts cleanly on the same database and serves requests.
+    auto successor = connect(f.database);
+    require(successor->welcome().protocol == 2U, "successor serves protocol 2");
+    require(successor->welcome().daemon.instanceId != firstInstance, "successor has new instanceId");
+    require(Json::parse(text(load(*successor, f.timeline()).payload)).at("id") == f.timeline(), "successor serves reads");
+    close(successor);
+    finish(f);
+}
+
 } // namespace
 
 int main(int argc, char** argv) try {
@@ -565,7 +704,9 @@ int main(int argc, char** argv) try {
                                  {"helper-refuses-without-its-parents-lock", helperRefusesWithoutItsParentsLock},
                                  {"helper-failure-is-migration-failed", helperFailureIsMigrationFailed},
                                  {"helper-killed-mid-migration", helperKilledMidMigration},
-                                 {"inherited-descriptors", inheritedDescriptors}});
+                                 {"inherited-descriptors", inheritedDescriptors},
+                                 {"incompatible-v1-client-refused", incompatibleV1ClientRefused},
+                                 {"retire-upgrade-handoff", retireUpgradeHandoff}});
 } catch (...) {
     return EXIT_FAILURE;
 }

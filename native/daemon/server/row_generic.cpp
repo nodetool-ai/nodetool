@@ -182,8 +182,16 @@ std::string textMember(const Ordered& object, const char* key) {
     return it != object.end() && it->is_string() ? it->get<std::string>() : std::string();
 }
 
-const Descriptor& kindOf(const Ordered& object, std::string_view where) {
+const Descriptor& kindOf(const Ordered& object, std::string_view where, const DescriptorRegistry* registry = nullptr,
+                         std::optional<RowOperation> op = std::nullopt) {
     const std::string kind = textMember(object, "kind");
+    if (registry != nullptr) {
+        const TableDescriptor* rt = registry->findByKind(kind);
+        if (rt == nullptr) throw invalid(std::string(where) + ".kind is not enabled in descriptors.json: " + kind);
+        if (op && !rt->allows(*op)) {
+            throw store::refuse(ErrorCode::GrantDenied, "descriptors.json does not permit this operation on " + kind);
+        }
+    }
     const Descriptor* d = descriptor(kind);
     if (d == nullptr) throw invalid(std::string(where) + ".kind names no row kind of rows.generic.v1: " + kind);
     return *d;
@@ -316,6 +324,7 @@ struct Call {
     sqlite3* db;
     const std::string& userId;
     const store::Scope& scope;
+    const DescriptorRegistry* registry = nullptr;
 };
 
 // SQLite builds its extended result codes with a shift of a signed int.
@@ -387,7 +396,7 @@ void requireProject(sqlite3* db, const std::string& userId, const std::string& p
 }
 
 Json put(const Call& call, const Ordered& op, std::string_view where) {
-    const Descriptor& d = kindOf(op, where);
+    const Descriptor& d = kindOf(op, where, call.registry, RowOperation::Put);
     const auto row = op.find("row");
     if (row == op.end() || !row->is_object()) throw invalid(std::string(where) + ".row must be an object");
     Json unknown = Json::array();
@@ -465,7 +474,7 @@ Json put(const Call& call, const Ordered& op, std::string_view where) {
 
 // patch {kind, id, expect, set}, or the read-only check {kind, id, expect} when `set` is not allowed.
 Json patch(const Call& call, const Ordered& op, std::string_view where, bool check) {
-    const Descriptor& d = kindOf(op, where);
+    const Descriptor& d = kindOf(op, where, call.registry, check ? RowOperation::Get : RowOperation::Patch);
     const std::string id = textMember(op, "id");
     if (id.empty()) throw invalid(std::string(where) + ".id must be a row id");
 
@@ -628,6 +637,324 @@ Json listMember(const Json& input, const char* key) {
     return it == input.end() || it->is_null() ? Json::array() : *it;
 }
 
+// ---- runtime descriptor helpers (N1 & N20) ---------------------------------
+
+ColumnType columnTypeOf(DescriptorColumnType type) noexcept {
+    switch (type) {
+    case DescriptorColumnType::Text: return Text;
+    case DescriptorColumnType::Integer: return Integer;
+    case DescriptorColumnType::Real: return Real;
+    case DescriptorColumnType::Boolean: return Boolean;
+    case DescriptorColumnType::JsonText: return JsonText;
+    }
+    return Text;
+}
+
+bool orderableRuntime(const ColumnDescriptor& column) noexcept {
+    return column.shortText || column.type == DescriptorColumnType::Integer ||
+           column.type == DescriptorColumnType::Real || column.type == DescriptorColumnType::Boolean;
+}
+
+std::size_t indexOfRuntime(const TableDescriptor& rt, std::string_view name) noexcept {
+    for (std::size_t i = 0; i < rt.columns.size(); ++i) {
+        if (rt.columns[i].name == name) return i;
+    }
+    return rt.columns.size();
+}
+
+Json valueOfRuntime(const ColumnDescriptor& col, const Cell& cell) {
+    if (isNull(cell)) return nullptr;
+    if (col.type == DescriptorColumnType::Boolean) {
+        if (const auto* number = std::get_if<std::int64_t>(&cell)) return *number != 0;
+        if (const auto* real = std::get_if<double>(&cell)) return *real != 0;
+    }
+    if (col.type == DescriptorColumnType::JsonText) {
+        const auto* text = std::get_if<std::string>(&cell);
+        const Json parsed = text != nullptr ? Json::parse(*text, nullptr, false) : Json();
+        return parsed.is_discarded() ? Json(nullptr) : parsed;
+    }
+    return store::cellJson(cell);
+}
+
+Cell filterCellRuntime(const ColumnDescriptor& column, const Json& value, std::string_view where) {
+    Column tmp;
+    tmp.name = column.name;
+    tmp.type = columnTypeOf(column.type);
+    tmp.notNull = column.notNull;
+    tmp.fixed = column.fixed;
+    tmp.shortText = column.shortText;
+    return checkedCell(tmp, Ordered::parse(value.dump()), where, false);
+}
+
+const ColumnDescriptor& filterableRuntime(const TableDescriptor& rt, const Json& object, std::string_view where) {
+    const std::string name = object.is_object() ? store::stringOf(object, "column") : std::string();
+    const ColumnDescriptor* column = rt.findColumn(name);
+    if (column == nullptr) throw invalid(std::string(where) + ".column names no column of " + rt.kind + ": " + name);
+    if (column->type == DescriptorColumnType::JsonText) {
+        throw invalid(std::string(where) + ".column " + name + " is a JSON column, which is not filterable");
+    }
+    return *column;
+}
+
+bool workspaceInScope(sqlite3* db, const store::Scope& scope, const std::string& userId, const std::string& id) {
+    Statement q(db, "SELECT id FROM projects WHERE user_id = ? AND workspace_id = ? AND deleted_at IS NULL");
+    q.text(userId).text(id);
+    bool covered = false;
+    while (!covered && q.row()) covered = scope.names(savesql::textOf(q.all(), "id"));
+    store::requireOk(db, q, "the read of the projects of a folder");
+    return covered;
+}
+
+void requireRuntimeRowScope(sqlite3* db, const TableDescriptor& rt, const store::Scope& scope,
+                            const std::string& userId, const std::string& id, const Row& row) {
+    if (scope.all) return;
+    if (rt.kind == "project") {
+        if (!scope.names(id)) throw store::refuse(ErrorCode::GrantDenied, "project is outside the granted scope");
+        return;
+    }
+    if (rt.kind == "message") {
+        const std::string threadId = savesql::textOf(row, "thread_id");
+        Statement tq(db, "SELECT project_id FROM nodetool_threads WHERE id = ? AND user_id = ?");
+        if (!tq.text(threadId).text(userId).row()) {
+            store::requireOk(db, tq, "the read of the message thread");
+            throw store::refuse(ErrorCode::GrantDenied, "the message's thread is in a project outside the granted scope");
+        }
+        const std::string projectId = savesql::textOf(tq.all(), "project_id");
+        if (!scope.covers(userId, projectId)) {
+            throw store::refuse(ErrorCode::GrantDenied, "the message's thread is in a project outside the granted scope");
+        }
+        return;
+    }
+    if (rt.kind == "workspace") {
+        const std::string projectId = savesql::textOf(row, "project_id");
+        if (!workspaceInScope(db, scope, userId, id) && !scope.covers(userId, projectId)) {
+            throw store::refuse(ErrorCode::GrantDenied, "workspace is outside the granted scope");
+        }
+        return;
+    }
+    if (rt.findColumn("project_id") != nullptr) {
+        requireScope(scope, userId, savesql::textOf(row, "project_id"), "the " + rt.kind);
+        return;
+    }
+    throw store::refuse(ErrorCode::GrantDenied, "the " + rt.kind + " is outside the granted scope");
+}
+
+void addRuntimeScopeCondition(const TableDescriptor& rt, const std::string& userId, const store::Scope& scope, Fragment& where) {
+    if (scope.all) return;
+    if (rt.kind == "project") {
+        if (scope.projects.empty()) {
+            where.add("0");
+            return;
+        }
+        std::string marks;
+        std::vector<Cell> values;
+        for (const auto& project : scope.projects) {
+            marks += marks.empty() ? "?" : ", ?";
+            values.emplace_back(project);
+        }
+        where.add("t.id IN (" + marks + ")", std::move(values));
+        return;
+    }
+    if (rt.kind == "message") {
+        std::vector<Cell> values;
+        values.emplace_back(userId);
+        const std::string cond = scopeCondition("th.project_id", userId, scope, values);
+        where.add("EXISTS (SELECT 1 FROM nodetool_threads th WHERE th.id = t.thread_id AND th.user_id = ? AND " + cond + ")",
+                  std::move(values));
+        return;
+    }
+    if (rt.kind == "workspace") {
+        std::vector<Cell> values;
+        std::string cond;
+        if (!scope.projects.empty()) {
+            values.emplace_back(userId);
+            std::string marks;
+            for (const auto& project : scope.projects) {
+                marks += marks.empty() ? "?" : ", ?";
+                values.emplace_back(project);
+            }
+            cond = "EXISTS (SELECT 1 FROM projects p WHERE p.user_id = ? AND p.workspace_id = t.id AND p.deleted_at IS NULL AND p.id IN (" +
+                   marks + "))";
+        }
+        const std::string projCond = scopeCondition("t.project_id", userId, scope, values);
+        where.add(cond.empty() ? projCond : "(" + cond + " OR " + projCond + ")", std::move(values));
+        return;
+    }
+    if (rt.findColumn("project_id") != nullptr) {
+        std::vector<Cell> values;
+        const std::string cond = scopeCondition("t.project_id", userId, scope, values);
+        where.add(cond, std::move(values));
+        return;
+    }
+    throw store::refuse(ErrorCode::GrantDenied, "the " + rt.kind + " is outside the granted scope");
+}
+
+Json listRuntime(sqlite3* db, const std::string& userId, const Json& input, const store::Scope& scope,
+                 const TableDescriptor& rt) {
+    for (const char* legacy : {"query", "projectId"}) {
+        if (input.contains(legacy)) {
+            throw invalid("rows.list of " + rt.kind + " takes where, order, limit, cursor and columns, not " + legacy);
+        }
+    }
+    const std::size_t idIndex = indexOfRuntime(rt, "id");
+    if (idIndex >= rt.columns.size()) throw invalid("rows.list descriptor for " + rt.kind + " has no id column");
+
+    Columns answered;
+    if (const auto it = input.find("columns"); it != input.end() && !it->is_null()) {
+        if (!it->is_array() || it->size() > rt.columns.size()) {
+            throw invalid("columns must be an array of at most " + std::to_string(rt.columns.size()) + " column names");
+        }
+        answered.assign(rt.columns.size(), false);
+        answered[idIndex] = true;
+        Json unknown = Json::array();
+        for (const Json& name : *it) {
+            if (name.is_string() && rt.findColumn(name.get_ref<const std::string&>()) != nullptr) {
+                answered[indexOfRuntime(rt, name.get_ref<const std::string&>())] = true;
+            } else {
+                unknown.push_back(name.is_string() ? name : Json(name.dump()));
+            }
+        }
+        if (!unknown.empty()) {
+            throw invalid("columns names columns that " + rt.kind + " does not declare", {{"unknownFields", std::move(unknown)}});
+        }
+    }
+
+    Fragment where;
+    if (rt.findColumn("user_id") != nullptr) {
+        where.add("t.user_id = ?", {Cell(userId)});
+    }
+    addRuntimeScopeCondition(rt, userId, scope, where);
+
+    const Json filters = listMember(input, "where");
+    if (!filters.is_array() || filters.size() > kMaxFilters) {
+        throw invalid("where must be an array of at most " + std::to_string(kMaxFilters) + " filters");
+    }
+    for (std::size_t i = 0; i < filters.size(); ++i) {
+        const std::string at = "where[" + std::to_string(i) + "]";
+        const Json& filter = filters[i];
+        const ColumnDescriptor& column = filterableRuntime(rt, filter, at);
+        const std::string e = "t." + column.name;
+        const std::string op = store::stringOf(filter, "op");
+        const Json value = filter.value("value", Json());
+        if (op == "=" || op == "<" || op == ">") {
+            where.add(e + " " + op + " ?", {filterCellRuntime(column, value, at + ".value")});
+        } else if (op == "in") {
+            if (!value.is_array() || value.size() > kMaxInValues) {
+                throw invalid(at + ".value must be an array of at most " + std::to_string(kMaxInValues) + " values");
+            }
+            if (value.empty()) {
+                where.add("0");
+                continue;
+            }
+            std::vector<Cell> cells;
+            std::string marks;
+            for (const auto& item : value) {
+                cells.push_back(filterCellRuntime(column, item, at + ".value"));
+                marks += marks.empty() ? "?" : ", ?";
+            }
+            where.add(e + " IN (" + marks + ")", std::move(cells));
+        } else if (op == "is null") {
+            if (!value.is_null()) throw invalid(at + " is an is null filter, which takes no value");
+            where.add(e + " IS NULL");
+        } else {
+            throw invalid(at + ".op must be =, in, <, > or is null");
+        }
+    }
+
+    const Json order = listMember(input, "order");
+    if (!order.is_array() || order.size() > kMaxFilters) {
+        throw invalid("order must be an array of at most " + std::to_string(kMaxFilters) + " keys");
+    }
+    std::vector<const ColumnDescriptor*> columns;
+    std::vector<SortKey> keys;
+    for (std::size_t i = 0; i < order.size(); ++i) {
+        const std::string at = "order[" + std::to_string(i) + "]";
+        const ColumnDescriptor& column = filterableRuntime(rt, order[i], at);
+        if (!orderableRuntime(column)) {
+            throw invalid(at + ".column " + column.name + " holds free text, which cannot order a list");
+        }
+        if (std::find(columns.begin(), columns.end(), &column) != columns.end()) {
+            throw invalid(at + ".column " + column.name + " is in the order twice");
+        }
+        const auto direction = order[i].find("direction");
+        const bool given = direction != order[i].end() && !direction->is_null();
+        if (given && *direction != "asc" && *direction != "desc") throw invalid(at + ".direction must be asc or desc");
+        columns.push_back(&column);
+        keys.push_back({"t." + column.name, given && *direction == "desc", nullptr});
+    }
+    columns.push_back(&rt.columns[idIndex]);
+    keys.push_back({"t.id", !keys.empty() && keys.back().descending, nullptr});
+
+    Columns read = answered;
+    if (!read.empty()) {
+        for (const ColumnDescriptor* column : columns) read[indexOfRuntime(rt, column->name)] = true;
+    }
+
+    std::int64_t limit = kDefaultLimit;
+    if (const auto it = input.find("limit"); it != input.end() && !it->is_null()) {
+        if (!it->is_number_integer() || it->get<std::int64_t>() < 1 || it->get<std::int64_t>() > kMaxLimit) {
+            throw invalid("limit must be an integer from 1 to " + std::to_string(kMaxLimit));
+        }
+        limit = it->get<std::int64_t>();
+    }
+    if (const auto it = input.find("cursor"); it != input.end() && !it->is_null() && !(it->is_string() && it->get_ref<const std::string&>().empty())) {
+        const Json values = it->is_string() && it->get_ref<const std::string&>().size() <= kMaxCursorBytes
+                                ? Json::parse(it->get<std::string>(), nullptr, false)
+                                : Json();
+        if (!values.is_array() || values.size() != keys.size()) throw invalid("cursor does not belong to this order");
+        for (std::size_t i = 0; i < keys.size(); ++i) {
+            auto cell = cursorCell(values[i]);
+            if (!cell || (i + 1 == keys.size() && isNull(*cell))) throw invalid("cursor does not belong to this order");
+            keys[i].after = std::move(*cell);
+        }
+        Fragment after = afterCursor(keys, 0);
+        where.add(after.sql, std::move(after.values));
+    }
+
+    std::string selectCols;
+    for (std::size_t i = 0; i < rt.columns.size(); ++i) {
+        if (keeps(read, i)) {
+            selectCols += (selectCols.empty() ? "t." : ", t.") + rt.columns[i].name + " AS " + rt.columns[i].name;
+        }
+    }
+    std::string orderBy;
+    for (const SortKey& key : keys) orderBy += (orderBy.empty() ? "" : ", ") + key.expression + (key.descending ? " DESC" : " ASC");
+    std::string sql = "SELECT " + selectCols + " FROM " + rt.table + " t";
+    if (!where.sql.empty()) sql += " WHERE " + where.sql;
+    sql += " ORDER BY " + orderBy + " LIMIT " + std::to_string(limit + 1);
+    auto rows = query(db, sql, where.values, "the list of " + rt.kind);
+
+    Json next = nullptr;
+    if (static_cast<std::int64_t>(rows.size()) > limit) {
+        rows.pop_back();
+        Json values = Json::array();
+        for (const ColumnDescriptor* column : columns) {
+            const Cell& cell = savesql::cellOf(rows.back(), column->name);
+            if (const auto* real = std::get_if<double>(&cell)) {
+                if (!std::isfinite(*real)) {
+                    throw store::refuse(ErrorCode::Corrupt, "the stored " + column->name + " is not a finite number");
+                }
+                values.push_back(*real);
+            } else {
+                values.push_back(store::cellJson(cell));
+            }
+        }
+        std::string cursor = values.dump();
+        if (cursor.size() > kMaxCursorBytes) throw store::refuse(ErrorCode::Corrupt, "a stored value of the order is longer than a cursor holds");
+        next = std::move(cursor);
+    }
+
+    Json out = Json::array();
+    for (const Row& row : rows) {
+        Json item = Json::object();
+        for (std::size_t i = 0; i < rt.columns.size(); ++i) {
+            if (keeps(answered, i)) item[rt.columns[i].name] = valueOfRuntime(rt.columns[i], savesql::cellOf(row, rt.columns[i].name));
+        }
+        out.push_back(std::move(item));
+    }
+    return {{"rows", std::move(out)}, {"next", std::move(next)}};
+}
+
 } // namespace
 
 const Descriptor* descriptor(std::string_view kind) noexcept {
@@ -637,7 +964,8 @@ const Descriptor* descriptor(std::string_view kind) noexcept {
 
 bool serves(std::string_view method) noexcept { return method == "rows.put" || method == "rows.patch" || method == "rows.batch"; }
 
-RowWriteOutcome write(sqlite3* db, const std::string& userId, std::string_view method, const std::string& input, std::uint64_t maxReplyBytes) {
+RowWriteOutcome write(sqlite3* db, const std::string& userId, std::string_view method, const std::string& input,
+                      std::uint64_t maxReplyBytes, const DescriptorRegistry* registry) {
     RowWriteOutcome outcome;
     try {
         const Ordered body = input.empty() ? Ordered::object() : Ordered::parse(input, nullptr, false);
@@ -646,7 +974,7 @@ RowWriteOutcome write(sqlite3* db, const std::string& userId, std::string_view m
         if (const auto it = body.find("scope"); it != body.end()) scopeInput["scope"] = Json::parse(it->dump());
         const store::Scope scope = store::Scope::of(scopeInput);
         if (!scope.valid) throw store::invalidScope();
-        const Call call{db, userId, scope};
+        const Call call{db, userId, scope, registry};
         // One transaction: a failed check or write of a batch leaves every row as it was.
         savesql::Transaction transaction(db);
         if (!transaction.open()) throw store::refuse(ErrorCode::Busy, "the database is busy");
@@ -671,10 +999,22 @@ RowWriteOutcome write(sqlite3* db, const std::string& userId, std::string_view m
     return outcome;
 }
 
-Json list(sqlite3* db, const std::string& userId, const Json& input, const store::Scope& scope) {
+Json list(sqlite3* db, const std::string& userId, const Json& input, const store::Scope& scope,
+          const DescriptorRegistry* registry) {
     const std::string kind = store::stringOf(input, "kind");
+    const TableDescriptor* rt = nullptr;
+    if (registry != nullptr) {
+        rt = registry->findByKind(kind);
+        if (rt == nullptr) throw invalid("rows.list is not enabled in descriptors.json for " + kind);
+        if (!rt->allows(RowOperation::List)) {
+            throw store::refuse(ErrorCode::GrantDenied, "descriptors.json does not permit list on " + kind);
+        }
+    }
     const Descriptor* found = descriptor(kind);
-    if (found == nullptr) throw invalid("rows.list has no descriptor for " + kind);
+    if (found == nullptr) {
+        if (rt != nullptr) return listRuntime(db, userId, input, scope, *rt);
+        throw invalid("rows.list has no descriptor for " + kind);
+    }
     const Descriptor& d = *found;
     for (const char* legacy : {"query", "projectId"}) {
         if (input.contains(legacy)) throw invalid("rows.list of " + kind + " takes where, order, limit, cursor and columns, not " + legacy);
@@ -803,6 +1143,84 @@ Json list(sqlite3* db, const std::string& userId, const Json& input, const store
     Json out = Json::array();
     for (const Row& row : rows) out.push_back(rowJson(d, row, answered));
     return {{"rows", std::move(out)}, {"next", std::move(next)}};
+}
+
+Json get(sqlite3* db, const std::string& userId, const Json& input, const store::Scope& scope,
+         const DescriptorRegistry* registry) {
+    const std::string kind = store::stringOf(input, "kind");
+    const TableDescriptor* rt = nullptr;
+    if (registry != nullptr) {
+        rt = registry->findByKind(kind);
+        if (rt == nullptr) throw invalid("rows.get is not enabled in descriptors.json for " + kind);
+        if (!rt->allows(RowOperation::Get)) {
+            throw store::refuse(ErrorCode::GrantDenied, "descriptors.json does not permit get on " + kind);
+        }
+    }
+    const std::string id = store::stringOf(input, "id");
+    if (id.empty()) throw invalid("rows.get needs an id");
+
+    const Descriptor* found = descriptor(kind);
+    if (found != nullptr) {
+        Columns answered;
+        if (const auto colIt = input.find("columns"); colIt != input.end() && !colIt->is_null()) {
+            if (!colIt->is_array() || colIt->empty()) throw invalid("rows.get columns must be a non-empty array");
+            answered.assign(found->columns.size(), false);
+            for (const auto& item : *colIt) {
+                if (!item.is_string()) throw invalid("rows.get columns entries must be strings");
+                const std::string& name = item.get_ref<const std::string&>();
+                if (columnOf(*found, name) == nullptr) throw invalid("rows.get columns names unknown column " + name);
+                answered[indexOf(*found, name)] = true;
+            }
+        }
+        const auto loaded = load(db, *found, userId, id);
+        if (!loaded) return nullptr;
+        requireScope(scope, userId, loaded->projectId, "the " + std::string(found->kind));
+        return rowJson(*found, loaded->row, answered);
+    }
+    if (rt == nullptr) throw invalid("rows.get has no descriptor for " + kind);
+
+    std::vector<const ColumnDescriptor*> selected;
+    if (const auto colIt = input.find("columns"); colIt != input.end() && !colIt->is_null()) {
+        if (!colIt->is_array() || colIt->empty()) throw invalid("rows.get columns must be a non-empty array");
+        for (const auto& item : *colIt) {
+            if (!item.is_string()) throw invalid("rows.get columns entries must be strings");
+            const ColumnDescriptor* c = rt->findColumn(item.get_ref<const std::string&>());
+            if (c == nullptr) throw invalid("rows.get columns names unknown column " + item.get<std::string>());
+            selected.push_back(c);
+        }
+    } else {
+        for (const ColumnDescriptor& col : rt->columns) selected.push_back(&col);
+    }
+
+    std::vector<std::string> selectNames;
+    auto ensureSelected = [&](const std::string& colName) {
+        if (std::find(selectNames.begin(), selectNames.end(), colName) == selectNames.end()) {
+            selectNames.push_back(colName);
+        }
+    };
+    for (const ColumnDescriptor* col : selected) ensureSelected(col->name);
+    if (rt->findColumn("project_id") != nullptr) ensureSelected("project_id");
+    if (rt->kind == "message" && rt->findColumn("thread_id") != nullptr) ensureSelected("thread_id");
+    std::string cols;
+    for (const std::string& name : selectNames) cols += (cols.empty() ? "" : ", ") + name;
+
+    const bool hasUserId = rt->findColumn("user_id") != nullptr;
+    std::string sql = "SELECT " + cols + " FROM " + rt->table + " WHERE id = ?";
+    if (hasUserId) sql += " AND user_id = ?";
+    Statement q(db, sql);
+    q.text(id);
+    if (hasUserId) q.text(userId);
+    if (!q.row()) {
+        store::requireOk(db, q, "the read of " + rt->kind);
+        return nullptr;
+    }
+    const Row row = q.all();
+    requireRuntimeRowScope(db, *rt, scope, userId, id, row);
+    Json out = Json::object();
+    for (const ColumnDescriptor* col : selected) {
+        out[col->name] = valueOfRuntime(*col, savesql::cellOf(row, col->name));
+    }
+    return out;
 }
 
 } // namespace nodetool::daemon::server::rowgeneric

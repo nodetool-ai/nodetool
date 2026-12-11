@@ -40,6 +40,7 @@ struct SecretOp {
     std::string userId;
     std::string name;
     std::string value;  // Set only, trimmed. Never logged.
+    bool ifAbsent = false;  // Set only: atomic insert without overwriting an existing row.
 };
 
 // Immutable value. `error` set: a refusal, and `result` is null.

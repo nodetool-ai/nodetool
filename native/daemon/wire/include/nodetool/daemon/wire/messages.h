@@ -15,7 +15,7 @@
 // parse*() never throws: a header of the wrong shape is Errc::Invalid.
 namespace nodetool::daemon::wire {
 
-inline constexpr std::uint32_t kWireVersion = 1;
+inline constexpr std::uint32_t kWireVersion = 2;
 
 namespace capability {
 inline constexpr std::string_view kDocumentsCore = "documents.core.v1";
@@ -26,10 +26,14 @@ inline constexpr std::string_view kRowsRead = "rows.read.v1";
 inline constexpr std::string_view kSettings = "settings.v1";
 inline constexpr std::string_view kChanges = "changes.v1";
 inline constexpr std::string_view kSecrets = "secrets.v1";
+// Atomic insert-if-absent support on secrets.set (`ifAbsent: true` returning `{ created: boolean }`, TSB7).
+inline constexpr std::string_view kSecretsIfAbsent = "secrets.if_absent.v1";
 inline constexpr std::string_view kDocumentsLifecycle = "documents.lifecycle.v1";
 // The one `updated` event of a timeline save carries the ops of the save (G2).
 inline constexpr std::string_view kDocumentsOps = "documents.ops.v1";
 inline constexpr std::string_view kProjectsWrite = "projects.write.v1";
+// Folder-creating projects.create RPC (stays in gap_store in v2 after legacy projects.write.v1 removal).
+inline constexpr std::string_view kProjectsCreate = "projects.create.v1";
 inline constexpr std::string_view kAssetsWrite = "assets.write.v1";
 inline constexpr std::string_view kAssetsText = "assets.text.v1";
 // assets.discard: the staging file of a handle that reached no import leaves (G1).
@@ -49,6 +53,15 @@ inline constexpr std::string_view kWorkflowExamples = "workflows.examples.v1";
 inline constexpr std::string_view kRunTraces = "runs.traces.v1";
 // Daemon-owned trigger scheduling, file-watching, and job dispatch.
 inline constexpr std::string_view kTriggers = "triggers.v1";
+// Generic write engine (rows.write); advertised once T2 ships rows.write.
+inline constexpr std::string_view kStoreGeneric = "store.generic.v1";
+// Bounded/chunkable replaceRefs op inside rows.write (P2-NEW5, N23), trusted sessions only.
+inline constexpr std::string_view kRowsReplaceRefs = "rows.replace_refs.v1";
+// Guarded SQL escape hatch (sql.v1, sql.vectors.v1), trusted sessions only.
+inline constexpr std::string_view kSql = "sql.v1";
+inline constexpr std::string_view kSqlVectors = "sql.vectors.v1";
+// Guarded document_mutations RPCs (mutations.find/record/removeDocument/prune), trusted sessions only (NEW1).
+inline constexpr std::string_view kMutations = "mutations.v1";
 } // namespace capability
 
 struct ProtocolRange {
@@ -106,6 +119,8 @@ struct Welcome {
     DaemonInfo daemon;
     std::string database;
     std::string dataDir;
+    // Canonical UTF-8 path of the served vector database when `sql.vectors.v1` is advertised (Q6 / W2-15).
+    std::optional<std::string> vectorDatabase;
     std::uint64_t session = 0;
     // Null before the first migration is recorded (Q11).
     std::optional<std::string> schemaVersion;
@@ -136,9 +151,11 @@ struct Cancel {
 
 // Every field is optional on the wire. `reason` names a clean close ("client_exit",
 // "upgrade"). `error` names a refusal or a transport violation (4.2, 4.5).
+// `successorVersion` is set on upgrade goodbyes triggered by a `retire` handoff (6.5).
 struct Goodbye {
-    std::optional<std::string> reason;
-    std::optional<WireError> error;
+    std::optional<std::string> reason = std::nullopt;
+    std::optional<WireError> error = std::nullopt;
+    std::optional<std::string> successorVersion = std::nullopt;
 };
 
 struct Retire {
@@ -229,6 +246,11 @@ Result<SubscribeParams> parseSubscribeParams(const nlohmann::json& params);
 Result<SubscribeResult> parseSubscribeResult(const nlohmann::json& result);
 Result<UnsubscribeParams> parseUnsubscribeParams(const nlohmann::json& params);
 Result<ChangeEvent> parseChangeEvent(const nlohmann::json& value);
+// Shared write-event envelope (T1): validates client-supplied change events
+// before a write commits (`kind` non-empty, `id`, `change`, optional `projectId`,
+// `revision`, array `ops`). Daemon stamps `ownerId` and `writerInstance`.
+Result<ChangeEvent> parseWriteEvent(const nlohmann::json& value);
+Result<std::vector<ChangeEvent>> parseWriteEvents(const nlohmann::json& value);
 Result<EventFrame> parseEventFrame(const nlohmann::json& header);
 
 } // namespace nodetool::daemon::wire

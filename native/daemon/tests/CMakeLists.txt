@@ -44,7 +44,8 @@ endforeach()
 target_compile_definitions(tst_daemon_lifecycle PRIVATE
     NODETOOL_DAEMON_MIGRATE_BIN="$<TARGET_FILE:nodetool-migrate>"
     NODETOOL_DAEMON_FAKE_MIGRATE_FAIL="$<TARGET_FILE:daemon_fake_migrate_fail>"
-    NODETOOL_DAEMON_FAKE_MIGRATE_HANG="$<TARGET_FILE:daemon_fake_migrate_hang>")
+    NODETOOL_DAEMON_FAKE_MIGRATE_HANG="$<TARGET_FILE:daemon_fake_migrate_hang>"
+    NODETOOL_DAEMON_DESCRIPTORS_JSON="${CMAKE_CURRENT_LIST_DIR}/../server/descriptors.json")
 daemon_test(crash)
 daemon_test(client)
 # S2: the named pipe, both detached start paths and the record rules on Windows.
@@ -58,11 +59,6 @@ target_compile_definitions(tst_daemon_grants PRIVATE
     NODETOOL_DAEMON_GRANTS_FIXTURE_SCRIPT="${CMAKE_CURRENT_LIST_DIR}/make-grants-fixture.mjs"
     NODETOOL_DAEMON_PLAN="${CMAKE_CURRENT_LIST_DIR}/../../../docs/plans/native-apps/daemon.md"
     NODETOOL_DAEMON_SERVER_SOURCES="${CMAKE_CURRENT_LIST_DIR}/../server")
-# rows.write.v1 and the project writes (7.6). The golden file comes from document-services and project-services.
-daemon_test(rows_write)
-target_compile_definitions(tst_daemon_rows_write PRIVATE
-    NODETOOL_ROW_WRITES_SCRIPT="${CMAKE_CURRENT_LIST_DIR}/make-row-writes-fixtures.mjs"
-    NODETOOL_ROW_WRITES_FILE="${CMAKE_CURRENT_LIST_DIR}/fixtures/native-store/row-writes.json")
 # rows.generic.v1: the generic row operations over the generation tables (sidecar.md 4.2, gap C14).
 daemon_test(rows_generic)
 # The row descriptors of rows.generic.v1 are generated from the Drizzle schema
@@ -81,48 +77,29 @@ target_compile_definitions(tst_daemon_gaps PRIVATE
     NODETOOL_DAEMON_GAPS_ORACLE_SCRIPT="${CMAKE_CURRENT_LIST_DIR}/gaps-oracle.mjs"
     NODETOOL_DAEMON_REPO_ROOT="${CMAKE_CURRENT_LIST_DIR}/../../..")
 
-# Q25: the C++ save. The golden file comes from document-services, and the
-# interop script runs document-services on a folder the daemon wrote.
-daemon_test(native_save nodetool_protocol)
-target_compile_definitions(tst_daemon_native_save PRIVATE
-    NODETOOL_NATIVE_STORE_SCRIPT="${CMAKE_CURRENT_LIST_DIR}/make-native-store-fixtures.mjs"
-    NODETOOL_NATIVE_STORE_SAVES="${CMAKE_CURRENT_LIST_DIR}/fixtures/native-store/saves.json"
-    NODETOOL_NATIVE_STORE_INTEROP_SCRIPT="${CMAKE_CURRENT_LIST_DIR}/native-store-interop.mjs")
+# triggers.v1 (T7): cron/tz, registration sync, standalone nodetool-scheduler, forwarding, restart & crash recovery.
+daemon_test(triggers nodetool_scheduler_core)
+if(TARGET nodetool-scheduler)
+    add_dependencies(tst_daemon_triggers nodetool-scheduler)
+    target_compile_definitions(tst_daemon_triggers PRIVATE
+        NODETOOL_SCHEDULER_BIN="$<TARGET_FILE:nodetool-scheduler>")
+endif()
 
-# The versions of Markdown documents (7.8). The golden file comes from asset-services,
-# and the script runs asset-services on a folder the daemon wrote.
-daemon_test(text_versions nodetool_protocol)
-target_compile_definitions(tst_daemon_text_versions PRIVATE
-    NODETOOL_TEXT_VERSIONS_SCRIPT="${CMAKE_CURRENT_LIST_DIR}/make-text-versions-fixtures.mjs"
-    NODETOOL_TEXT_VERSIONS_FILE="${CMAKE_CURRENT_LIST_DIR}/fixtures/native-store/text-versions.json")
+# T1: runtime descriptors.json loading, schema check parity, reserved table/cascade refusal, allowlist checks.
+daemon_test(descriptors)
+target_compile_definitions(tst_daemon_descriptors PRIVATE
+    NODETOOL_DAEMON_DESCRIPTORS_JSON="${CMAKE_CURRENT_LIST_DIR}/../server/descriptors.json"
+    NODETOOL_DAEMON_MIGRATIONS_MODULE="${CMAKE_CURRENT_LIST_DIR}/../../../packages/models/dist/migrations.js")
 
-# One version of a document (7.1, gap C4). The golden file comes from the routers of the server.
-daemon_test(document_versions nodetool_protocol)
-target_compile_definitions(tst_daemon_document_versions PRIVATE
-    NODETOOL_DOCUMENT_VERSIONS_SCRIPT="${CMAKE_CURRENT_LIST_DIR}/make-document-versions-fixtures.mjs"
-    NODETOOL_DOCUMENT_VERSIONS_FILE="${CMAKE_CURRENT_LIST_DIR}/fixtures/native-store/document-versions.json")
+# T8: guarded sql.v1 capability (query, exec, batch, tx.*, authorizer, timeouts, disconnect, autocommit rollback).
+daemon_test(sql)
+target_compile_definitions(tst_daemon_sql PRIVATE
+    NODETOOL_DAEMON_GRANTS_FIXTURE_SCRIPT="${CMAKE_CURRENT_LIST_DIR}/make-grants-fixture.mjs")
 
-# settings.v1 (7.3). The golden file comes from settings-module.ts of document-services.
-daemon_test(settings)
-target_compile_definitions(tst_daemon_settings PRIVATE
-    NODETOOL_SETTINGS_FILE="${CMAKE_CURRENT_LIST_DIR}/fixtures/native-store/settings.json")
-
-# Q25: the C++ reads and the C++ create and remove, on the same golden folder and scripts.
-daemon_test(native_reads nodetool_protocol)
-target_compile_definitions(tst_daemon_native_reads PRIVATE
-    NODETOOL_NATIVE_STORE_SCRIPT="${CMAKE_CURRENT_LIST_DIR}/make-native-store-fixtures.mjs"
-    NODETOOL_NATIVE_STORE_READS="${CMAKE_CURRENT_LIST_DIR}/fixtures/native-store/reads-lifecycle.json"
-    NODETOOL_NATIVE_STORE_INTEROP_SCRIPT="${CMAKE_CURRENT_LIST_DIR}/native-store-interop.mjs")
-
-# Q25: the sketch project file, an OpenRaster zip. The interop script runs
-# sketch-file.ts of project-services on a file the daemon wrote, and back.
-daemon_test(sketch_file nodetool_protocol)
-target_compile_definitions(tst_daemon_sketch_file PRIVATE
-    NODETOOL_NATIVE_STORE_SCRIPT="${CMAKE_CURRENT_LIST_DIR}/make-native-store-fixtures.mjs"
-    NODETOOL_SKETCH_INTEROP_SCRIPT="${CMAKE_CURRENT_LIST_DIR}/native-store-interop.mjs")
-
-# triggers.v1: cron/tz, registration sync, scheduler/file-watch/dispatcher, and idle-exit inhibit.
-daemon_test(triggers)
+# T2 + T3: rows.write generic write engine, staged file batches, durable journal, crash recovery, and sql file parity.
+daemon_test(generic_write)
+target_compile_definitions(tst_daemon_generic_write PRIVATE
+    NODETOOL_DAEMON_DESCRIPTORS_JSON="${CMAKE_CURRENT_LIST_DIR}/../server/descriptors.json")
 
 # tst_daemon_two_editors, the S1 acceptance test, runs the real editor
 # executables, which this project does not build. Each cache entry names one.

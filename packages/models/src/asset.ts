@@ -20,7 +20,7 @@ import {
   ModelObserver,
   createTimeOrderedUuid
 } from "./base-model.js";
-import { getPortableDb, getDatabase } from "./db-runtime.js";
+import { getPortableDb, getDatabase, withTransaction } from "./db-runtime.js";
 import { assets } from "./schema/assets.js";
 
 /** What an asset row says about where its bytes are. */
@@ -712,25 +712,24 @@ export class Asset extends DBModel {
 
     if (connection.dialect === "sqlite") {
       const table = connection.schema.assets;
-      connection.db.transaction((tx) => {
+      await withTransaction(async () => {
+        const tx = getPortableDb();
         for (const patch of updates) {
-          const row = tx
+          const [row] = await tx
             .update(table)
             .set(buildBatchUpdateValues(patch, now))
             .where(and(eq(table.id, patch.id), eq(table.user_id, userId)))
-            .returning()
-            .get();
+            .returning();
           if (!row) {
             throw new Error(`Asset "${patch.id}" was not found for user.`);
           }
           updatedRows.push(row);
         }
         for (const id of deleteIds) {
-          const row = tx
+          const [row] = await tx
             .delete(table)
             .where(and(eq(table.id, id), eq(table.user_id, userId)))
-            .returning()
-            .get();
+            .returning();
           if (!row) {
             throw new Error(`Asset "${id}" was not found for user.`);
           }

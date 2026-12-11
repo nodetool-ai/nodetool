@@ -14,6 +14,7 @@ import type {
   BaseProvider,
   JsonSchema,
   ProcessingContext,
+  ProcessingContextModelInterfaces,
   RunBudget
 } from "@nodetool-ai/runtime";
 import type { ZodType } from "zod";
@@ -233,6 +234,12 @@ export interface CapabilityRun {
   readonly vectorCollection?: VectorCollection;
   readonly workflowEnvironment?: WorkflowEnvironmentProvider;
   readonly loaders?: CapabilityLoaders;
+  /**
+   * Persistence store port for this run (`daemon-store` locally / in the sidecar,
+   * Drizzle on Postgres). When supplied, capabilities stay strictly on this port
+   * and never fall back to direct `@nodetool-ai/models` access.
+   */
+  readonly store?: ProcessingContextModelInterfaces;
   /** The single choke point: lookup → gate → impl. Every surface calls this. */
   invoke(name: string, args: Record<string, unknown>): Promise<unknown>;
 }

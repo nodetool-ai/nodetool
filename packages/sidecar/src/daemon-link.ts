@@ -11,7 +11,7 @@
  * keeps for that priority while other calls wait in the daemon, such as
  * `secrets.get` calls while the master key waits for a keychain prompt.
  */
-import { ClientErrorCode, DaemonError } from "@nodetool-ai/daemon-client";
+import { ClientErrorCode, DaemonError, type CallOptions } from "@nodetool-ai/daemon-client";
 
 /** The part of a `DaemonClient` the sidecar uses. */
 export interface DaemonLinkClient {
@@ -19,7 +19,7 @@ export interface DaemonLinkClient {
     method: string,
     params?: unknown,
     payload?: Uint8Array,
-    options?: { signal?: AbortSignal; timeoutMs?: number; priority?: 0 | 1 | 2 }
+    options?: CallOptions
   ): Promise<{ result: unknown; payload?: Uint8Array }>;
   close(): Promise<void>;
 }

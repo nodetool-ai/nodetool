@@ -20,17 +20,17 @@
  */
 
 import { Buffer } from "node:buffer";
-import { z, type ZodType } from "zod";
 import {
   extractImageRegion,
-  parseWithTypeCoercion,
-  zodToJsonSchema,
   type ImageRegion,
-  type JsonSchema,
   type ProcessingContext
 } from "@nodetool-ai/runtime";
-import type { Asset as AssetRow } from "@nodetool-ai/models";
-import type { ProjectAssetFileChange } from "@nodetool-ai/asset-services/project-asset";
+import type { AssetRow } from "@nodetool-ai/protocol/api-schemas/host.js";
+import { isSystemEntityMetadata } from "@nodetool-ai/protocol";
+import {
+  requireCapabilityMethod,
+  resolveCapabilityMethod
+} from "./store-port.js";
 import {
   SVG_MIME,
   detectImageMime as sniffImageMime,
@@ -59,9 +59,7 @@ import {
   viewImageSpec,
   updateAssetSpec,
   DEFAULT_LIMIT,
-  MAX_LIMIT,
-  LIST_IMAGES_SCHEMA,
-  VIEW_IMAGE_SCHEMA
+  MAX_LIMIT
 } from "./assets.specs.js";
 import {
   isNumber,
@@ -77,13 +75,18 @@ import { hasTemporaryImageHandle } from "../tools/image-injection.js";
 // Shared projections
 // ---------------------------------------------------------------------------
 
+function fileExtensionOf(asset: { name: string }): string {
+  const dot = asset.name.lastIndexOf(".");
+  return dot >= 0 ? asset.name.slice(dot + 1).toLowerCase() : "";
+}
+
 /**
  * An asset row as `list_assets` / `get_asset` report it. Deliberately metadata
  * only: the signed download URLs on the HTTP response come from the server's
  * storage adapter, and an agent that wants the bytes calls `read_asset`.
  */
 function assetRecord(asset: AssetRow) {
-  const ext = asset.fileExtension;
+  const ext = fileExtensionOf(asset);
   return {
     id: asset.id,
     user_id: asset.user_id,
@@ -101,14 +104,24 @@ function assetRecord(asset: AssetRow) {
   };
 }
 
+type AssetHandleSource = {
+  id: string;
+  name: string;
+  content_type: string;
+  size?: number | null;
+  duration?: number | null;
+  created_at: string;
+  metadata?: Record<string, unknown> | null;
+};
+
 /** Build the canonical `asset://<id>.<ext>` uri for an asset. */
-function assetUri(asset: AssetRow): string {
-  const ext = asset.fileExtension;
+function assetUri(asset: { id: string; name: string }): string {
+  const ext = fileExtensionOf(asset);
   return ext ? `asset://${asset.id}.${ext}` : `asset://${asset.id}`;
 }
 
 /** The lightweight handle the library capabilities return — no bytes. */
-function toHandle(asset: AssetRow) {
+function toHandle(asset: AssetHandleSource) {
   const metadata = asset.metadata ?? {};
   return {
     asset_id: asset.id,
@@ -130,22 +143,28 @@ function resolveLimit(raw: unknown): number {
     : DEFAULT_LIMIT;
 }
 
-/** The paging/filter bag `Asset.paginate` and `searchAssets` take. */
-interface AssetQueryOptions {
-  contentType?: string;
-  projectId?: string;
-  limit: number;
-}
-
 async function findRunAsset(
   run: Parameters<CapabilityImpl>[0],
   assetId: string
 ): Promise<AssetRow | null> {
   // Resolve first: it may move the row into Personal before it is read.
+  const userId = userIdOf(run.context);
   const projectId = await resolveReadProjectId(run, {});
-  const { Asset } = await import("@nodetool-ai/models");
-  const asset = await Asset.find(userIdOf(run.context), assetId);
-  return asset?.project_id === projectId ? asset : null;
+  const getAssetFn = await requireCapabilityMethod(run, "getAsset");
+  const asset = await getAssetFn({ userId, id: assetId });
+  if (!asset) {
+    return null;
+  }
+  if (asset.project_id === projectId) {
+    return asset;
+  }
+  if (
+    projectId === `personal:${userId}` &&
+    (!asset.project_id || asset.project_id === "default")
+  ) {
+    return asset;
+  }
+  return null;
 }
 
 function assetIdFromReference(value: string): string | null {
@@ -296,18 +315,42 @@ const listAssets: CapabilityExport = {
     const projectId = await resolveReadProjectId(run, {});
 
     if (query) {
-      const { searchAssets } = await import("@nodetool-ai/search-services");
-      const search: AssetQueryOptions = { limit, projectId };
-      if (contentType) search.contentType = contentType;
-      const result = await searchAssets(userId, query, search);
-      return { assets: result.assets.map(assetRecord), next: result.nextCursor };
+      const result = await searchRunAssets(run, userId, {
+        query,
+        projectId,
+        ...(contentType !== undefined && { contentType }),
+        limit
+      });
+      if (!result.ok) {
+        return { error: result.error };
+      }
+      const response = {
+        assets: result.assets.map(assetRecord),
+        next: null
+      };
+      if (result.truncated) {
+        return {
+          ...response,
+          truncated: true,
+          warning: result.warning
+        };
+      }
+      return response;
     }
 
-    const { Asset } = await import("@nodetool-ai/models");
-    const page: AssetQueryOptions = { limit, projectId };
-    if (contentType) page.contentType = contentType;
-    const [assets, next] = await Asset.paginate(userId, page);
-    return { assets: assets.map(assetRecord), next: next || null };
+    const listAssetsFn = await requireCapabilityMethod(run, "listAssets");
+    const listQuery: NonNullable<Parameters<typeof listAssetsFn>[0]["query"]> = {
+      page_size: limit
+    };
+    if (contentType) {
+      listQuery.content_type = contentType;
+    }
+    const listed = await listAssetsFn({
+      userId,
+      projectId,
+      query: listQuery
+    });
+    return { assets: listed.rows.map(assetRecord), next: listed.next };
   }
 };
 
@@ -659,6 +702,210 @@ const readAsset: CapabilityExport = {
   }
 };
 
+const MAX_LIST_FALLBACK_PAGES = 50;
+const LIST_FALLBACK_PAGE_SIZE = 200;
+
+function matchAssetQueryField(
+  asset: AssetRow,
+  needle: string
+): { field: string; rank: number } | null {
+  if (asset.name.toLowerCase().includes(needle)) {
+    return { field: "name", rank: 0 };
+  }
+  const meta = isRecord(asset.metadata) ? asset.metadata : {};
+  const entityMeta = isRecord(meta["nodetool_entity"])
+    ? meta["nodetool_entity"]
+    : null;
+  if (
+    (isString(meta["description"]) &&
+      meta["description"].toLowerCase().includes(needle)) ||
+    (entityMeta &&
+      isString(entityMeta["description"]) &&
+      entityMeta["description"].toLowerCase().includes(needle)) ||
+    (entityMeta &&
+      isString(entityMeta["descriptor"]) &&
+      entityMeta["descriptor"].toLowerCase().includes(needle))
+  ) {
+    return { field: "description", rank: 1 };
+  }
+  if (
+    (isString(meta["prompt"]) &&
+      meta["prompt"].toLowerCase().includes(needle)) ||
+    (isString(meta["generation_prompt"]) &&
+      meta["generation_prompt"].toLowerCase().includes(needle))
+  ) {
+    return { field: "prompt", rank: 2 };
+  }
+  const tags = [
+    ...(Array.isArray(meta["tags"]) ? meta["tags"].filter(isString) : []),
+    ...(entityMeta && Array.isArray(entityMeta["tags"])
+      ? entityMeta["tags"].filter(isString)
+      : [])
+  ];
+  if (tags.some((t) => t.toLowerCase().includes(needle))) {
+    return { field: "tags", rank: 3 };
+  }
+  if (
+    isString(asset.content_type) &&
+    asset.content_type.toLowerCase().includes(needle)
+  ) {
+    return { field: "content_type", rank: 4 };
+  }
+  for (const [key, value] of Object.entries(meta)) {
+    if (
+      key === "description" ||
+      key === "prompt" ||
+      key === "generation_prompt" ||
+      key === "tags" ||
+      key === "nodetool_entity"
+    ) {
+      continue;
+    }
+    if (isString(value) && value.toLowerCase().includes(needle)) {
+      return { field: key, rank: 5 };
+    }
+  }
+  return null;
+}
+
+async function searchRunAssets(
+  run: Parameters<CapabilityImpl>[0],
+  userId: string,
+  opts: {
+    query: string;
+    projectId: string;
+    contentType?: string;
+    limit: number;
+  }
+): Promise<
+  | {
+      ok: true;
+      assets: AssetRow[];
+      total: number;
+      matchedFields: Record<string, string>;
+      truncated?: boolean;
+      warning?: string;
+    }
+  | { ok: false; error: string }
+> {
+  const searchAssetsFn = await resolveCapabilityMethod(run, "searchAssets");
+  if (searchAssetsFn) {
+    const result = await searchAssetsFn({
+      userId,
+      query: opts.query,
+      projectId: opts.projectId,
+      ...(opts.contentType !== undefined && { contentType: opts.contentType }),
+      limit: opts.limit
+    });
+    return {
+      ok: true,
+      assets: result.assets,
+      total: result.total,
+      matchedFields: result.matchedFields ?? {}
+    };
+  }
+  const listAssetsFn = await resolveCapabilityMethod(run, "listAssets");
+  if (!listAssetsFn) {
+    return {
+      ok: false,
+      error: "Asset search is not available on this store."
+    };
+  }
+  const allRows: AssetRow[] = [];
+  const seenCursors = new Set<string>();
+  const seenIds = new Set<string>();
+  let cursor: string | null = null;
+  let pagesRead = 0;
+  let assetsInspected = 0;
+  let truncationReason: "cursor_cycle" | "page_cap" | null = null;
+  let repeatedCursor: string | null = null;
+  for (let page = 0; page < MAX_LIST_FALLBACK_PAGES; page += 1) {
+    const listed = await listAssetsFn({
+      userId,
+      projectId: opts.projectId,
+      query: {
+        page_size: LIST_FALLBACK_PAGE_SIZE,
+        ...(opts.contentType !== undefined && { content_type: opts.contentType })
+      },
+      ...(cursor !== null && { cursor })
+    });
+    pagesRead += 1;
+    assetsInspected += listed.rows.length;
+    for (const row of listed.rows) {
+      if (seenIds.has(row.id)) continue;
+      seenIds.add(row.id);
+      if (
+        (!opts.contentType ||
+          (isString(row.content_type) &&
+            row.content_type.startsWith(opts.contentType))) &&
+        (!opts.projectId || row.project_id === opts.projectId)
+      ) {
+        allRows.push(row);
+      }
+    }
+    if (!listed.next) {
+      break;
+    }
+    if (seenCursors.has(listed.next)) {
+      truncationReason = "cursor_cycle";
+      repeatedCursor = listed.next;
+      break;
+    }
+    if (page === MAX_LIST_FALLBACK_PAGES - 1) {
+      truncationReason = "page_cap";
+      break;
+    }
+    seenCursors.add(listed.next);
+    cursor = listed.next;
+  }
+
+  const truncationFields =
+    truncationReason === "cursor_cycle"
+      ? {
+          truncated: true,
+          warning: `Asset scan stopped at page ${pagesRead} (${assetsInspected} assets inspected) because the store repeated cursor "${repeatedCursor}"; results and total may be incomplete.`
+        }
+      : truncationReason === "page_cap"
+        ? {
+            truncated: true,
+            warning: `Asset scan stopped at the ${MAX_LIST_FALLBACK_PAGES}-page cap (${assetsInspected} assets inspected); results and total may be incomplete.`
+          }
+        : {};
+
+  const matchedFields: Record<string, string> = {};
+  if (!opts.query) {
+    return {
+      ok: true,
+      total: allRows.length,
+      assets: allRows.slice(0, opts.limit),
+      matchedFields,
+      ...truncationFields
+    };
+  }
+
+  const needle = opts.query.toLowerCase();
+  const scored: Array<{ asset: AssetRow; rank: number; field: string }> = [];
+  for (const asset of allRows) {
+    const hit = matchAssetQueryField(asset, needle);
+    if (hit) {
+      scored.push({ asset, rank: hit.rank, field: hit.field });
+      matchedFields[asset.id] = hit.field;
+    }
+  }
+  scored.sort(
+    (a, b) =>
+      a.rank - b.rank ||
+      (b.asset.created_at ?? "").localeCompare(a.asset.created_at ?? "")
+  );
+  return {
+    ok: true,
+    total: scored.length,
+    assets: scored.slice(0, opts.limit).map((entry) => entry.asset),
+    matchedFields,
+    ...truncationFields
+  };
+}
+
 const assetSearch: CapabilityExport = {
   spec: assetSearchSpec,
   impl: async (run, params) => {
@@ -678,19 +925,29 @@ const assetSearch: CapabilityExport = {
     const limit = resolveLimit(params.limit);
 
     try {
-      const { searchAssets } = await import("@nodetool-ai/search-services");
-      const search: AssetQueryOptions = {
-        limit,
-        projectId: await resolveReadProjectId(run, {})
-      };
-      if (contentType) search.contentType = contentType;
-      const result = await searchAssets(userId, query, search);
+      const result = await searchRunAssets(run, userId, {
+        query,
+        projectId: await resolveReadProjectId(run, {}),
+        ...(contentType !== undefined && { contentType }),
+        limit
+      });
+      if (!result.ok) {
+        return { success: false, error: result.error };
+      }
       const assets = result.assets.map((asset) => {
-        // The part of the asset the query matched, such as its prompt.
-        const field = result.hits.get(asset.id)?.matches[0]?.field;
+        const field = result.matchedFields[asset.id];
         return field ? { ...toHandle(asset), matched: field } : toHandle(asset);
       });
-      return { success: true, count: assets.length, total: result.total, assets };
+      const response = {
+        success: true,
+        count: assets.length,
+        total: result.total,
+        assets
+      };
+      if (result.truncated) {
+        return { ...response, truncated: true, warning: result.warning };
+      }
+      return response;
     } catch (e) {
       return {
         success: false,
@@ -715,17 +972,25 @@ const assetList: CapabilityExport = {
     const limit = resolveLimit(params.limit);
 
     try {
-      // An empty library search lists items newest first, with the content
-      // type prefix applied — exactly a "recent assets" listing.
-      const { searchAssets } = await import("@nodetool-ai/search-services");
-      const recent: AssetQueryOptions = {
-        limit,
-        projectId: await resolveReadProjectId(run, {})
-      };
-      if (contentType) recent.contentType = contentType;
-      const result = await searchAssets(userId, "", recent);
+      const result = await searchRunAssets(run, userId, {
+        query: "",
+        projectId: await resolveReadProjectId(run, {}),
+        ...(contentType !== undefined && { contentType }),
+        limit
+      });
+      if (!result.ok) {
+        return { success: false, error: result.error };
+      }
       const assets = result.assets.map((a) => toHandle(a));
-      return { success: true, count: assets.length, assets };
+      const response = {
+        success: true,
+        count: assets.length,
+        assets
+      };
+      if (result.truncated) {
+        return { ...response, truncated: true, warning: result.warning };
+      }
+      return response;
     } catch (e) {
       return {
         success: false,
@@ -750,16 +1015,17 @@ const listImagesImpl: CapabilityImpl = async (run, params) => {
   const query = isString(params["query"]) ? params["query"].trim() : "";
 
   try {
-    // The content type filter is a prefix match, so "image/" returns the
-    // whole image family; an empty query lists every image, newest first.
-    const { searchAssets } = await import("@nodetool-ai/search-services");
-    const { assets: rows } = await searchAssets(userId, query, {
+    const result = await searchRunAssets(run, userId, {
+      query,
       contentType: "image/",
       projectId: await resolveReadProjectId(run, {}),
       limit
     });
+    if (!result.ok) {
+      return { error: result.error };
+    }
 
-    const images = rows
+    const images = result.assets
       .filter(
         (a) => isString(a.content_type) && a.content_type.startsWith("image/")
       )
@@ -776,11 +1042,15 @@ const listImagesImpl: CapabilityImpl = async (run, params) => {
         };
       });
 
-    return {
+    const response = {
       images,
       count: images.length,
       hint: "Call view_image({ image_id }) to load the pixels of one."
     };
+    if (result.truncated) {
+      return { ...response, truncated: true, warning: result.warning };
+    }
+    return response;
   } catch (e) {
     return {
       error: `Could not list image assets: ${e instanceof Error ? e.message : String(e)}`
@@ -1131,32 +1401,56 @@ const updateAsset: CapabilityExport = {
     const assetId = String(params["asset_id"]);
     const asset = await findRunAsset(run, assetId);
     if (!asset) return { error: `Asset ${assetId} was not found.` };
-    const { Asset } = await import("@nodetool-ai/models");
-    const refusal = Asset.systemEntityRefusal(asset);
-    if (refusal) return { error: refusal };
+    if (isSystemEntityMetadata(asset.metadata)) {
+      return {
+        error: `"${asset.name || asset.id}" is a shipped style preset and cannot be changed. Use "Add your own style" to make an editable copy.`
+      };
+    }
 
     let touched = false;
-    const name =
-      isString(params["name"]) && params["name"] ? params["name"] : null;
-    if (name) {
-      asset.name = name;
+    const nextName =
+      isString(params["name"]) && params["name"] ? params["name"] : undefined;
+    if (nextName !== undefined) {
       touched = true;
     }
+
+    let nextParentId: string | undefined;
     if (isString(params["parent_id"]) && params["parent_id"]) {
       let parentId = params["parent_id"];
+      const getAssetFn = await requireCapabilityMethod(run, "getAsset");
       if (parentId !== userId) {
+        if (parentId === asset.id) {
+          return { error: "An asset cannot be its own parent" };
+        }
         const parent = await findRunAsset(run, parentId);
         if (!parent) return { error: "Parent folder not found" };
+        if (parent.id === asset.id) {
+          return { error: "An asset cannot be its own parent" };
+        }
+        if (parent.content_type !== "folder") {
+          return { error: "Parent must be a folder" };
+        }
+        const seen = new Set<string>([parent.id]);
+        let currentId: string | null = parent.parent_id ?? null;
+        while (currentId && currentId !== userId) {
+          if (currentId === asset.id) {
+            return { error: "Cannot move an asset into one of its own descendants" };
+          }
+          if (seen.has(currentId)) break;
+          seen.add(currentId);
+          const ancestor = await getAssetFn({ userId, id: currentId });
+          currentId = ancestor?.parent_id ?? null;
+        }
         parentId = parent.id;
       }
-      const problem = await Asset.validateParent(userId, asset, parentId);
-      if (problem) return { error: problem };
-      asset.parent_id = parentId;
+      nextParentId = parentId;
       touched = true;
     }
+
+    let nextMetadata: Record<string, unknown> | undefined;
     if (Array.isArray(params["tags"])) {
       const { normalizeSearchTags } = await import("@nodetool-ai/protocol");
-      asset.metadata = {
+      nextMetadata = {
         ...(asset.metadata ?? {}),
         tags: normalizeSearchTags(params["tags"])
       };
@@ -1166,24 +1460,20 @@ const updateAsset: CapabilityExport = {
       return { error: "Nothing to update — pass name, parent_id or tags." };
     }
 
-    // An asset that is a file in its project folder is renamed on disk too.
-    // The file is copied to its new name before the row is saved and the old
-    // name removed after, so the row never names a file that is not there.
-    let renamed: ProjectAssetFileChange | null = null;
+    const updateAssetFn = await requireCapabilityMethod(run, "updateAsset");
     try {
-      if (name && asset.workspace_path) {
-        const { renameProjectAssetFile } = await import(
-          "@nodetool-ai/asset-services/project-asset"
-        );
-        renamed = await renameProjectAssetFile(asset, name);
-      }
-      await asset.save();
+      const updated = await updateAssetFn({
+        userId,
+        id: asset.id,
+        ...(nextName !== undefined && { name: nextName }),
+        ...(nextParentId !== undefined && { parentId: nextParentId }),
+        ...(nextMetadata !== undefined && { metadata: nextMetadata })
+      });
+      if (!updated) return { error: `Asset ${assetId} was not found.` };
+      return assetRecord(updated);
     } catch (error) {
-      await renamed?.undo();
       return { error: error instanceof Error ? error.message : String(error) };
     }
-    await renamed?.commit();
-    return assetRecord(asset);
   }
 };
 

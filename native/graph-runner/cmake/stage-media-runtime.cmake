@@ -1,5 +1,8 @@
 # Keep libavfilter and the other configured FFmpeg components together. Qt may
 # otherwise supply older libraries with the same SONAME through its RUNPATH.
+# Multiple executables share GR_RUNTIME_DIRECTORY and run this POST_BUILD step
+# concurrently, so serialize file(COPY ... FOLLOW_SYMLINK_CHAIN) and symlinks.
+file(LOCK "${GR_RUNTIME_DIRECTORY}/.stage-media-runtime.lock" GUARD PROCESS TIMEOUT 60)
 foreach(library IN LISTS GR_MEDIA_RUNTIME_LIBRARIES)
   file(COPY "${library}" DESTINATION "${GR_RUNTIME_DIRECTORY}" FOLLOW_SYMLINK_CHAIN)
   execute_process(COMMAND "${GR_READELF}" -d "${library}"

@@ -15,6 +15,8 @@
 
 #include <QBuffer>
 #include <QByteArray>
+#include <QDateTime>
+#include <QTimeZone>
 #include <QFile>
 #include <QFileInfo>
 #include <QImage>
@@ -1786,6 +1788,158 @@ struct TimelineMcpStore::State {
         return {};
     }
 
+    static Json parseAssetMetadata(const Json& asset) {
+        if (!asset.is_object()) return Json::object();
+        const auto it = asset.find("metadata");
+        if (it == asset.end() || it->is_null()) return Json::object();
+        if (it->is_object()) return *it;
+        if (it->is_string()) {
+            const Json parsed = Json::parse(it->get_ref<const std::string&>(), nullptr, false);
+            if (!parsed.is_discarded() && parsed.is_object()) return parsed;
+        }
+        return Json::object();
+    }
+
+    static std::string nextAssetIso(const std::string& previous) {
+        const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
+        qint64 prevMs = -1;
+        if (!previous.empty()) {
+            const QDateTime parsed = QDateTime::fromString(qs(previous), Qt::ISODateWithMs);
+            if (parsed.isValid()) prevMs = parsed.toMSecsSinceEpoch();
+        }
+        const qint64 nextMs = prevMs >= nowMs ? prevMs + 1 : nowMs;
+        return QDateTime::fromMSecsSinceEpoch(nextMs, QTimeZone::utc()).toString(Qt::ISODateWithMs).toStdString();
+    }
+
+    static std::string systemEntityRefusal(const Json& asset, const Json& metadata, const std::string& fallbackId) {
+        const auto it = metadata.find("nodetool_entity");
+        if (it == metadata.end() || !it->is_object()) return {};
+        if (!it->value("system", false)) return {};
+        std::string label = text(asset, "name");
+        if (label.empty()) label = text(asset, "id");
+        if (label.empty()) label = fallbackId;
+        return "\"" + label + "\" is a shipped style preset and cannot be changed. Use \"Add your own style\" to make an editable copy.";
+    }
+
+    static std::string answeredProjectId(const HostPtr& host, const std::string& projectId) {
+        if (!projectId.empty() && projectId != "default") return projectId;
+        const std::string uid = host->appHost()->userId().toStdString();
+        return "personal:" + (uid.empty() ? std::string("1") : uid);
+    }
+
+    // Patches an asset row via generic `rows.write` (`store.generic.v1`) and reads back the entity view.
+    template<class F> void writeAssetPatch(const HostPtr& host, const std::string& assetId, const std::string& baseUpdatedAt,
+                                           Json setFields, const std::string& projectId, F fn) {
+#if defined(NODETOOL_APP_HOST_DAEMON)
+        const auto client = host ? host->appHost()->daemonClient() : nullptr;
+        if (!client) {
+            fn(*this, nodetool::Result<nodetool::daemon::RowsWriteReply>(
+                          nodetool::Error{nodetool::Errc::Unsupported, kNeedsDaemon, {}}));
+            return;
+        }
+        nodetool::daemon::RowsWriteRequest req;
+        req.mutationId = QUuid::createUuid().toString(QUuid::Id128).toStdString();
+        Json patchOp = {{"patch", "asset"}, {"id", assetId}, {"set", std::move(setFields)}};
+        if (!baseUpdatedAt.empty()) patchOp["expect"] = {{"updated_at", baseUpdatedAt}};
+        req.ops = Json::array({std::move(patchOp)});
+        req.events = Json::array({{{"kind", "asset"},
+                                   {"id", assetId},
+                                   {"projectId", answeredProjectId(host, projectId)},
+                                   {"change", "updated"}}});
+        nodetool::daemon::CallOptions opts;
+        opts.priority = nodetool::Priority::Interactive;
+        opts.requireCapabilities = {std::string(nodetool::daemon::wire::capability::kStoreGeneric)};
+        when(nodetool::daemon::rowsWrite(*client, std::move(req), std::move(opts)), std::move(fn));
+#else
+        (void)host;
+        (void)assetId;
+        (void)baseUpdatedAt;
+        (void)setFields;
+        (void)projectId;
+        fn(*this, nodetool::Result<int>(nodetool::Error{nodetool::Errc::Unsupported, kNeedsDaemon, {}}));
+#endif
+    }
+
+    void writeEntityMarker(const HostPtr& host, const std::string& targetAssetId, const Json& input, bool requireExistingMarker,
+                           const Reply& reply) {
+        const WeakHost weak = host;
+        daemon(host, "rows.get",
+               Json{{"kind", "asset"},
+                    {"id", targetAssetId},
+                    {"columns", Json::array({"id", "name", "project_id", "content_type", "metadata", "workspace_path", "updated_at"})}},
+               [weak, targetAssetId, input, requireExistingMarker, reply](State& state, nodetool::Result<DaemonAnswer> got) {
+                   if (!got) return reply(refusal(errorText(got.error())));
+                   const Json& asset = got.value().payload;
+                   if (!asset.is_object()) return reply(refusal("Asset " + targetAssetId + " was not found."));
+                   const std::string fullId = text(asset, "id").empty() ? targetAssetId : text(asset, "id");
+                   const Json storedMeta = parseAssetMetadata(asset);
+                   if (const std::string locked = systemEntityRefusal(asset, storedMeta, fullId); !locked.empty()) {
+                       return reply(refusal(locked));
+                   }
+                   const auto existingMarkerIt = storedMeta.find("nodetool_entity");
+                   const bool hasMarker = existingMarkerIt != storedMeta.end() && existingMarkerIt->is_object();
+                   if (requireExistingMarker && !hasMarker) {
+                       return reply(refusal("Entity " + fullId + " was not found."));
+                   }
+                   if (!requireExistingMarker) {
+                       const std::string contentType = text(asset, "content_type");
+                       if (!contentType.starts_with("image/")) {
+                           const std::string label = text(asset, "name").empty() ? fullId : text(asset, "name");
+                           return reply(refusal(label + " is a " + contentType + " asset; entities are image assets."));
+                       }
+                   }
+
+                   Json nextMarker = hasMarker ? *existingMarkerIt : Json::object();
+                   for (const char* key : {"kind", "name", "descriptor", "description", "tags"}) {
+                       if (input.contains(key)) nextMarker[key] = input[key];
+                   }
+                   if (input.contains("voiceId")) {
+                       if (input["voiceId"].is_null()) nextMarker.erase("voice_id");
+                       else nextMarker["voice_id"] = input["voiceId"];
+                   }
+                   if (input.contains("imageAssetId")) {
+                       const std::string imageId = text(input, "imageAssetId");
+                       if (!imageId.empty() && imageId != fullId) nextMarker["reference_asset_id"] = imageId;
+                       else nextMarker.erase("reference_asset_id");
+                   }
+
+                   const std::string currentProject = text(asset, "project_id").empty() ? std::string("default") : text(asset, "project_id");
+                   std::string nextProject = currentProject;
+                   if (const std::string requestedProject = text(input, "projectId"); !requestedProject.empty()) {
+                       if (!text(asset, "workspace_path").empty() && currentProject != requestedProject) {
+                           return reply(refusal("Asset " + fullId +
+                                                " is a file in its project folder and cannot change project on this host."));
+                       }
+                       nextProject = requestedProject;
+                   }
+
+                   Json nextMeta = storedMeta;
+                   nextMeta["nodetool_entity"] = std::move(nextMarker);
+                   const std::string baseAt = text(asset, "updated_at");
+                   const std::string nextAt = nextAssetIso(baseAt);
+                   Json setFields = {{"metadata", std::move(nextMeta)}, {"project_id", nextProject}, {"updated_at", nextAt}};
+
+                   const auto host = weak.lock();
+                   if (!host) return reply(refusal(kHostClosed));
+                   state.writeAssetPatch(host, fullId, baseAt, std::move(setFields), nextProject,
+                                         [weak, fullId, reply](State& state, const auto& written) {
+                                             if (!written) return reply(refusal(errorText(written.error())));
+                                             const auto host = weak.lock();
+                                             if (!host) return reply(refusal(kHostClosed));
+                                             state.when(host->rows()->get(Kind::Entity, fullId, nodetool::Priority::Interactive),
+                                                        [fullId, reply](State&, nodetool::Result<nodetool::Bytes> row) {
+                                                            if (!row) return reply(refusal(errorText(row.error())));
+                                                            const Json entity = parseBytes(row.value());
+                                                            if (!entity.is_object()) {
+                                                                return reply(refusal("Entity " + fullId + " was not readable after write."));
+                                                            }
+                                                            const std::string id = text(entity, "id").empty() ? fullId : text(entity, "id");
+                                                            reply(Json{{"entity", entity}, {"entity_id", id}, {"id", id}});
+                                                        });
+                                         });
+               });
+    }
+
     void entitiesCreate(const Json& args, const Json& target, const Reply& reply) {
         std::string error;
         const auto host = daemonHost(error);
@@ -1814,7 +1968,6 @@ struct TimelineMcpStore::State {
                            state.when(host->rows()->list(Kind::Entity, query.dump(), nodetool::Priority::Interactive),
                                       [weak, input, assetId, reply](State& state, nodetool::Result<nodetool::Bytes> list) mutable {
                                           if (!list) return reply(refusal(errorText(list.error())));
-                                          // entities.upsert lands on an entity of the same kind and name.
                                           const QString wanted = normalizedName(text(input, "name"));
                                           for (const auto& entity : parseBytes(list.value())) {
                                               if (text(entity, "kind") == text(input, "kind") && normalizedName(text(entity, "name")) == wanted) {
@@ -1826,12 +1979,7 @@ struct TimelineMcpStore::State {
                                           const auto host = weak.lock();
                                           if (!host) return reply(refusal(kHostClosed));
                                           input["imageAssetId"] = assetId;
-                                          state.daemon(host, "entities.upsert", input, [reply](State&, nodetool::Result<DaemonAnswer> answer) {
-                                              if (!answer) return reply(refusal(errorText(answer.error())));
-                                              const Json entity = field(answer.value().payload, "entity");
-                                              const auto id = text(entity, "id");
-                                              reply(Json{{"entity", entity}, {"entity_id", id}, {"id", id}});
-                                          });
+                                          state.writeEntityMarker(host, assetId, input, false, reply);
                                       });
                        });
         });
@@ -1855,16 +2003,10 @@ struct TimelineMcpStore::State {
         const std::string project = text(target, "project");
         const std::string picture = swap ? text(args, "asset_id") : std::string();
         withEntity(host, text(args, "entity_id"), reply, [weak, project, picture, swap, input, reply](State& state, const std::string& id) mutable {
-            input["id"] = id;
-            const auto save = [weak, reply](State& state, const Json& input) {
+            const auto save = [weak, id, reply](State& state, const Json& nextInput) {
                 const auto host = weak.lock();
                 if (!host) return reply(refusal(kHostClosed));
-                state.daemon(host, "entities.update", input, [reply](State&, nodetool::Result<DaemonAnswer> answer) {
-                    if (!answer) return reply(refusal(errorText(answer.error())));
-                    const Json& entity = answer.value().payload;
-                    const auto id = text(entity, "id");
-                    reply(Json{{"entity", entity}, {"entity_id", id}, {"id", id}});
-                });
+                state.writeEntityMarker(host, id, nextInput, true, reply);
             };
             if (!swap) return save(state, input);
             // Null, or the entity's own id, shows the entity's own image again.
@@ -1874,9 +2016,25 @@ struct TimelineMcpStore::State {
             }
             const auto host = weak.lock();
             if (!host) return reply(refusal(kHostClosed));
-            state.withAsset(host, project, picture, reply, [input, save](State& state, const std::string& assetId) mutable {
-                input["imageAssetId"] = assetId;
-                save(state, input);
+            state.withAsset(host, project, picture, reply, [weak, input, save, reply](State& state, const std::string& assetId) mutable {
+                const auto host = weak.lock();
+                if (!host) return reply(refusal(kHostClosed));
+                state.daemon(host, "rows.get",
+                             Json{{"kind", "asset"},
+                                  {"id", assetId},
+                                  {"columns", Json::array({"id", "name", "content_type"})}},
+                             [input, assetId, save, reply](State& state, nodetool::Result<DaemonAnswer> got) mutable {
+                                 if (!got) return reply(refusal(errorText(got.error())));
+                                 const Json& pic = got.value().payload;
+                                 if (!pic.is_object()) return reply(refusal("Asset " + assetId + " was not found."));
+                                 const std::string contentType = text(pic, "content_type");
+                                 if (!contentType.starts_with("image/")) {
+                                     const std::string label = text(pic, "name").empty() ? assetId : text(pic, "name");
+                                     return reply(refusal(label + " is a " + contentType + " asset; entities are image assets."));
+                                 }
+                                 input["imageAssetId"] = text(pic, "id").empty() ? assetId : text(pic, "id");
+                                 save(state, input);
+                             });
             });
         });
     }
@@ -1889,10 +2047,35 @@ struct TimelineMcpStore::State {
         withEntity(host, text(args, "entity_id"), reply, [weak, reply](State& state, const std::string& id) {
             const auto host = weak.lock();
             if (!host) return reply(refusal(kHostClosed));
-            state.daemon(host, "entities.remove", Json{{"id", id}}, [id, reply](State&, nodetool::Result<DaemonAnswer> answer) {
-                if (!answer) return reply(refusal(errorText(answer.error())));
-                reply(Json{{"ok", true}, {"entity_id", id}, {"asset_id", id}});
-            });
+            state.daemon(host, "rows.get",
+                         Json{{"kind", "asset"},
+                              {"id", id},
+                              {"columns", Json::array({"id", "name", "project_id", "metadata", "updated_at"})}},
+                         [weak, id, reply](State& state, nodetool::Result<DaemonAnswer> got) {
+                             if (!got) return reply(refusal(errorText(got.error())));
+                             const Json& asset = got.value().payload;
+                             if (!asset.is_object()) return reply(refusal("Entity " + id + " was not found."));
+                             const std::string fullId = text(asset, "id").empty() ? id : text(asset, "id");
+                             Json nextMeta = parseAssetMetadata(asset);
+                             if (const std::string locked = systemEntityRefusal(asset, nextMeta, fullId); !locked.empty()) {
+                                 return reply(refusal(locked));
+                             }
+                             if (!nextMeta.contains("nodetool_entity")) {
+                                 return reply(refusal("Entity " + fullId + " was not found."));
+                             }
+                             nextMeta.erase("nodetool_entity");
+                             const std::string baseAt = text(asset, "updated_at");
+                             const std::string nextAt = nextAssetIso(baseAt);
+                             const std::string projectId = text(asset, "project_id").empty() ? std::string("default") : text(asset, "project_id");
+                             const auto host = weak.lock();
+                             if (!host) return reply(refusal(kHostClosed));
+                             state.writeAssetPatch(host, fullId, baseAt,
+                                                   Json{{"metadata", std::move(nextMeta)}, {"updated_at", nextAt}},
+                                                   projectId, [fullId, reply](State&, const auto& written) {
+                                                       if (!written) return reply(refusal(errorText(written.error())));
+                                                       reply(Json{{"ok", true}, {"entity_id", fullId}, {"asset_id", fullId}});
+                                                   });
+                         });
         });
     }
 

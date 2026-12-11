@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { chmod, rm, writeFile } from "node:fs/promises";
 import type { Socket } from "node:net";
 import { dirname, join } from "node:path";
@@ -244,7 +244,7 @@ describe("DaemonClient against a fake daemon", () => {
   });
 
   it("refuses a welcome whose protocol is outside the range of hello", async () => {
-    const daemon = await fake({ welcome: { protocol: 2 } });
+    const daemon = await fake({ welcome: { protocol: 1 } });
     const error = await failure(connect(daemon));
     expect(error.code).toBe("protocol");
   });
@@ -476,6 +476,330 @@ describe("DaemonClient against a fake daemon", () => {
     expect((await failure(client.call("daemon.status"))).code).toBe("closed");
     await client.close();
   });
+
+  it("TSB2: unrefs the socket while idle and refs it while requests are active when unrefWhenIdle is true", async () => {
+    const daemon = await fake();
+    const client = await connect(daemon, { unrefWhenIdle: true });
+    const socket = (client as unknown as { socket: import("node:net").Socket }).socket;
+    const refSpy = vi.spyOn(socket, "ref");
+    const unrefSpy = vi.spyOn(socket, "unref");
+
+    const reply = await client.call("daemon.status");
+    expect(reply.result).toEqual({ echo: "daemon.status" });
+    expect(refSpy).toHaveBeenCalled();
+    expect(unrefSpy).toHaveBeenCalled();
+    await client.close();
+  });
+
+  it("TSB7: requireCapabilities on ConnectOptions and CallOptions fails closed across reconnect downgrades", async () => {
+    // 1. ConnectOptions.requireCapabilities rejects initial connect when capability is absent
+    const oldDaemon = await startFakeDaemon({ capabilities: ["secrets.v1"] });
+    fakes.push(oldDaemon);
+    const initialErr = await failure(
+      DaemonClient.connect({
+        dataDir: oldDaemon.dataDir,
+        identity: { kind: "trusted", name: "cli" },
+        start: false,
+        requireCapabilities: ["secrets.v1", "secrets.if_absent.v1"]
+      })
+    );
+    expect(initialErr.code).toBe("missing_capability");
+    expect(initialErr.details).toEqual({ capability: "secrets.if_absent.v1" });
+
+    // 2. ConnectOptions.requireCapabilities rejects after a mid-session reconnect to an older daemon
+    const dir = await makeDataDir("daemon-client-tsb7-connect");
+    dirs.push(dir);
+    const v2 = await startFakeDaemon({
+      dataDir: dir,
+      capabilities: ["secrets.v1", "secrets.if_absent.v1"]
+    });
+    fakes.push(v2);
+    const pinnedClient = await DaemonClient.connect({
+      dataDir: dir,
+      identity: { kind: "trusted", name: "cli" },
+      start: false,
+      requireCapabilities: ["secrets.v1", "secrets.if_absent.v1"]
+    });
+    clients.push(pinnedClient);
+    expect((await pinnedClient.call("secrets.set", { name: "K1", value: "v1", ifAbsent: true })).result).toEqual({
+      echo: "secrets.set"
+    });
+    await v2.stop();
+    const downgradedCalls: string[] = [];
+    const v1 = await startFakeDaemon({
+      dataDir: dir,
+      capabilities: ["secrets.v1"],
+      onRequest: (req, conn) => {
+        downgradedCalls.push(req.method);
+        conn.respond(req.id, { echo: req.method });
+      }
+    });
+    fakes.push(v1);
+    const reconnectErr = await failure(pinnedClient.call("secrets.set", { name: "K2", value: "v2", ifAbsent: true }));
+    expect(reconnectErr.code).toBe("missing_capability");
+    expect(reconnectErr.details).toEqual({ capability: "secrets.if_absent.v1" });
+    expect(downgradedCalls).toEqual([]);
+    await pinnedClient.close();
+
+    // 3. CallOptions.requireCapabilities on a shared client rejects without writing after a reconnect downgrade
+    const sharedDir = await makeDataDir("daemon-client-tsb7-call");
+    dirs.push(sharedDir);
+    const sharedV2 = await startFakeDaemon({
+      dataDir: sharedDir,
+      capabilities: ["secrets.v1", "secrets.if_absent.v1"]
+    });
+    fakes.push(sharedV2);
+    const sharedClient = await DaemonClient.connect({
+      dataDir: sharedDir,
+      identity: { kind: "trusted", name: "cli" },
+      start: false,
+      want: ["secrets.v1"]
+    });
+    clients.push(sharedClient);
+    await sharedV2.stop();
+    const sharedV1Calls: string[] = [];
+    const sharedV1 = await startFakeDaemon({
+      dataDir: sharedDir,
+      capabilities: ["secrets.v1"],
+      onRequest: (req, conn) => {
+        sharedV1Calls.push(req.method);
+        conn.respond(req.id, { echo: req.method });
+      }
+    });
+    fakes.push(sharedV1);
+    const guardedErr = await failure(
+      sharedClient.call("secrets.set", { name: "K3", value: "v3", ifAbsent: true }, undefined, {
+        requireCapabilities: ["secrets.if_absent.v1"]
+      })
+    );
+    expect(guardedErr.code).toBe("missing_capability");
+    expect(guardedErr.details).toEqual({ capability: "secrets.if_absent.v1" });
+    expect(sharedV1Calls).toEqual([]);
+    // Un-guarded reads still succeed on the older daemon
+    expect((await sharedClient.call("secrets.get", { name: "K3" })).result).toEqual({ echo: "secrets.get" });
+    await sharedClient.close();
+  });
+
+  it("W2-1: rejects an already-transmitted rows.write with offline (outcome_unknown) instead of missing_capability when reconnect downgrades", async () => {
+    const dir = await makeDataDir("daemon-client-w2-1");
+    dirs.push(dir);
+    let dropped = false;
+    let firstSawWrite = false;
+    const v2 = await startFakeDaemon({
+      dataDir: dir,
+      capabilities: ["store.generic.v1", "rows.replace_refs.v1"],
+      onRequest: (req, conn) => {
+        if (req.method === "rows.write" && !dropped) {
+          firstSawWrite = true;
+          dropped = true;
+          // Simulate daemon crashing/restarting AFTER receiving the rows.write frame but before replying.
+          conn.socket.destroy();
+          void v2.stop();
+        }
+      }
+    });
+    fakes.push(v2);
+
+    const client = await DaemonClient.connect({
+      dataDir: dir,
+      identity: { kind: "trusted", name: "cli" },
+      start: false
+    });
+    clients.push(client);
+
+    const writePromise = client.call(
+      "rows.write",
+      { mutationId: "m-w2-1" },
+      new TextEncoder().encode(JSON.stringify({ mutationId: "m-w2-1", ops: [{ patch: "script", id: "s1", set: { name: "A" } }] })),
+      { requireCapabilities: ["store.generic.v1", "rows.replace_refs.v1"] }
+    );
+
+    await until(() => firstSawWrite, 3000);
+    await sleep(30);
+
+    // Replacement daemon lacks rows.replace_refs.v1.
+    const downgradedCalls: string[] = [];
+    const v1 = await startFakeDaemon({
+      dataDir: dir,
+      capabilities: ["store.generic.v1"],
+      onRequest: (req, conn) => {
+        downgradedCalls.push(req.method);
+        conn.respond(req.id, { echo: req.method });
+      }
+    });
+    fakes.push(v1);
+
+    const err = await failure(writePromise);
+    expect(err.code).toBe("offline");
+    expect(err.details).toMatchObject({ subject: "outcome_unknown", capability: "rows.replace_refs.v1" });
+    expect(downgradedCalls).toEqual([]);
+  });
+
+  it("W2-15: parses optional vectorDatabase from welcome and updates it across reconnects", async () => {
+    const dir = await makeDataDir("daemon-client-w2-15");
+    dirs.push(dir);
+    const first = await startFakeDaemon({
+      dataDir: dir,
+      capabilities: ["sql.v1", "sql.vectors.v1"],
+      welcome: { vectorDatabase: "/tmp/canonical/vectorstore.db" }
+    });
+    fakes.push(first);
+
+    const client = await DaemonClient.connect({
+      dataDir: dir,
+      identity: { kind: "trusted", name: "cli" },
+      start: false
+    });
+    clients.push(client);
+    expect(client.vectorDatabase).toBe("/tmp/canonical/vectorstore.db");
+    expect(client.welcome.vectorDatabase).toBe("/tmp/canonical/vectorstore.db");
+    expect(client.instance).toMatch(/^[0-9a-f]{32}$/);
+
+    await first.stop();
+    const second = await startFakeDaemon({
+      dataDir: dir,
+      capabilities: ["sql.v1"]
+    });
+    fakes.push(second);
+    await client.call("rows.get", { kind: "workflow", id: "w1" });
+    expect(client.vectorDatabase).toBeUndefined();
+  });
+
+  it("W2-15: assertWelcome on CallOptions rejects queued/retried calls on reconnect mismatch without writing on the wire", async () => {
+    const dir = await makeDataDir("daemon-client-w2-15-assert");
+    dirs.push(dir);
+    let dropped = false;
+    let firstSawQuery = false;
+    const first = await startFakeDaemon({
+      dataDir: dir,
+      capabilities: ["sql.v1", "sql.vectors.v1"],
+      welcome: { vectorDatabase: "/tmp/expected/vectorstore.db" },
+      onRequest: (req, conn) => {
+        if (req.method === "sql.query" && !dropped) {
+          firstSawQuery = true;
+          dropped = true;
+          conn.socket.destroy();
+          void first.stop();
+        }
+      }
+    });
+    fakes.push(first);
+
+    const client = await DaemonClient.connect({
+      dataDir: dir,
+      identity: { kind: "trusted", name: "cli" },
+      start: false
+    });
+    clients.push(client);
+
+    const queryPromise = client.sqlQuery("SELECT 1", undefined, {
+      database: "vectors",
+      assertWelcome: (welcome) => {
+        if (welcome.vectorDatabase !== "/tmp/expected/vectorstore.db") {
+          throw new Error(`vector DB mismatch: ${String(welcome.vectorDatabase)}`);
+        }
+      }
+    });
+
+    await until(() => firstSawQuery, 3000);
+    await sleep(30);
+
+    const secondCalls: string[] = [];
+    const second = await startFakeDaemon({
+      dataDir: dir,
+      capabilities: ["sql.v1", "sql.vectors.v1"],
+      welcome: { vectorDatabase: "/tmp/other/vectorstore.db" },
+      onRequest: (req, conn) => {
+        secondCalls.push(req.method);
+        conn.respond(req.id, { columns: ["1"], rows: [[1]] });
+      }
+    });
+    fakes.push(second);
+
+    const err = await failure(queryPromise);
+    expect(err.code).toBe("offline");
+    expect(err.message).toContain("vector DB mismatch");
+    expect(secondCalls).toEqual([]);
+  });
+
+  it("threads assertWelcome onto tx.query, tx.exec, tx.savepoint, sqlTxCommit, and sqlTxRollback in withSqlTransaction", async () => {
+    const dir = await makeDataDir("daemon-client-tx-assert-welcome");
+    dirs.push(dir);
+    const seenMethods: string[] = [];
+    const daemon = await startFakeDaemon({
+      dataDir: dir,
+      capabilities: ["sql.v1", "sql.vectors.v1"],
+      welcome: { vectorDatabase: "/tmp/expected/vectorstore.db" },
+      onRequest: (req, conn) => {
+        seenMethods.push(req.method);
+        if (req.method === "sql.tx.begin") {
+          conn.respond(req.id, { txId: "tx-1", idleTimeoutMs: 5000, maxDurationMs: 30000 });
+        } else if (req.method === "sql.query") {
+          conn.respond(req.id, { columns: ["1"], rows: [[1]] });
+        } else if (req.method === "sql.exec") {
+          conn.respond(req.id, { changes: 1, lastInsertRowid: 1 });
+        } else {
+          conn.respond(req.id, {});
+        }
+      }
+    });
+    fakes.push(daemon);
+
+    const client = await DaemonClient.connect({
+      dataDir: dir,
+      identity: { kind: "trusted", name: "cli" },
+      start: false
+    });
+    clients.push(client);
+
+    let checks = 0;
+    let failOnCommit = false;
+    const assertWelcome = (welcome: { vectorDatabase?: string }) => {
+      checks += 1;
+      if (welcome.vectorDatabase !== "/tmp/expected/vectorstore.db") {
+        throw new Error("unexpected vectorDatabase");
+      }
+      if (failOnCommit) {
+        throw new Error("welcome changed before commit");
+      }
+    };
+
+    const commitErr = await failure(
+      client.withSqlTransaction(
+        async (tx) => {
+          await tx.query("SELECT 1");
+          await tx.savepoint("create", "sp1");
+          await tx.exec("INSERT INTO t VALUES (1)");
+          await tx.savepoint("release", "sp1");
+          failOnCommit = true;
+        },
+        { database: "vectors", assertWelcome }
+      )
+    );
+    expect(commitErr.code).toBe("offline");
+    expect(commitErr.message).toContain("welcome changed before commit");
+    // begin + query + savepoint(create) + exec + savepoint(release) all ran;
+    // commit and the fallback rollback were both blocked by assertWelcome before hitting the wire.
+    expect(seenMethods).toEqual(["sql.tx.begin", "sql.query", "sql.tx.savepoint", "sql.exec", "sql.tx.savepoint"]);
+    expect(checks).toBe(7);
+
+    seenMethods.length = 0;
+    checks = 0;
+    failOnCommit = false;
+    await expect(
+      client.withSqlTransaction(
+        async (tx) => {
+          await tx.query("SELECT 1");
+          failOnCommit = true;
+          throw new Error("body failed");
+        },
+        { database: "vectors", assertWelcome }
+      )
+    ).rejects.toThrow("body failed");
+    // Rollback was also blocked by assertWelcome so sql.tx.rollback never hit the wire.
+    expect(seenMethods).toEqual(["sql.tx.begin", "sql.query"]);
+    expect(checks).toBe(3);
+  });
 });
 
 describe("DaemonClient start on demand", () => {
@@ -547,5 +871,269 @@ describe("DaemonClient start on demand", () => {
       DaemonClient.connect({ dataDir, identity: { kind: "trusted", name: "sidecar" }, daemonPath: join(dataDir, "no-such-daemon") })
     );
     expect(error.code).toBe("daemon_not_found");
+  });
+
+  it("T13: rejects an incompatible v1 handshake before any request is sent", async () => {
+    const requests: string[] = [];
+    const daemon = await startFakeDaemon({
+      goodbye: {
+        code: "incompatible",
+        message: "daemon supports protocol 1..1, client requested 2..2",
+        retryable: false
+      },
+      onRequest: (req) => {
+        requests.push(req.method);
+      }
+    });
+    try {
+      const error = await failure(
+        DaemonClient.connect({
+          dataDir: daemon.dataDir,
+          identity: { kind: "trusted", name: "sidecar" },
+          start: false
+        })
+      );
+      expect(error.code).toBe("incompatible");
+      expect(requests).toEqual([]);
+      expect(daemon.frames()).toEqual([]);
+    } finally {
+      await daemon.stop();
+    }
+
+    // A misbehaving v1 daemon answering welcome { protocol: 1 } is also rejected before any request.
+    const staleWelcomeDaemon = await startFakeDaemon({
+      welcome: { protocol: 1 },
+      onRequest: (req) => {
+        requests.push(req.method);
+      }
+    });
+    try {
+      const protoError = await failure(
+        DaemonClient.connect({
+          dataDir: staleWelcomeDaemon.dataDir,
+          identity: { kind: "trusted", name: "sidecar" },
+          start: false
+        })
+      );
+      expect(protoError.code).toBe("protocol");
+      expect(protoError.message).toMatch(/wire version 1/);
+      expect(requests).toEqual([]);
+      expect(staleWelcomeDaemon.frames()).toEqual([]);
+    } finally {
+      await staleWelcomeDaemon.stop();
+    }
+  });
+
+  it("T13-1: retires an incompatible v1 or older compatible daemon via section 6.5 upgrade handoff and connects to the replacement", async () => {
+    // 1. Incompatible v1 daemon receives `retire { reason: "upgrade", successorVersion }`, closes on drain,
+    //    and discovery connects to the newly started v2 replacement daemon.
+    const retireHeaders: Record<string, unknown>[] = [];
+    let replacement: FakeDaemon | null = null;
+    const oldV1 = await startFakeDaemon({
+      goodbye: {
+        code: "incompatible",
+        message: "no common protocol version",
+        retryable: false,
+        data: { daemon: { min: 1, max: 1 } }
+      },
+      onRetire: (header, conn) => {
+        retireHeaders.push(header);
+        void oldV1.stop().then(async () => {
+          replacement = await startFakeDaemon({
+            dataDir: oldV1.dataDir,
+            welcome: { daemon: { version: "0.2.0", pid: process.pid, instanceId: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" } }
+          });
+          conn.socket.end();
+        });
+      }
+    });
+    const { binary } = await fakeBinary('echo \'{"result":"serving"}\' >&3');
+    try {
+      const upgraded = await DaemonClient.connect({
+        dataDir: oldV1.dataDir,
+        identity: { kind: "trusted", name: "sidecar" },
+        daemonPath: binary,
+        daemonVersion: "0.2.0"
+      });
+      clients.push(upgraded);
+      expect(retireHeaders).toEqual([{ reason: "upgrade", successorVersion: "0.2.0" }]);
+      expect(upgraded.welcome.daemon.version).toBe("0.2.0");
+      expect(upgraded.welcome.daemon.instanceId).toBe("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb");
+    } finally {
+      await oldV1.stop();
+      if (replacement) await (replacement as FakeDaemon).close();
+    }
+
+    // 2. Running daemon is already newer than successorVersion: `retire` is refused with `incompatible`,
+    //    so connect rejects with `incompatible` cleanly without looping.
+    const newerRetires: Record<string, unknown>[] = [];
+    const newerDaemon = await startFakeDaemon({
+      goodbye: {
+        code: "incompatible",
+        message: "no common protocol version",
+        retryable: false
+      },
+      onRetire: (header, conn) => {
+        newerRetires.push(header);
+        conn.reply(
+          { code: "incompatible", message: "successorVersion 0.2.0 is not newer than daemon 0.3.0", retryable: false },
+          undefined,
+          FrameType.goodbye
+        );
+        conn.socket.end();
+      }
+    });
+    try {
+      const error = await failure(
+        DaemonClient.connect({
+          dataDir: newerDaemon.dataDir,
+          identity: { kind: "trusted", name: "sidecar" },
+          daemonPath: binary,
+          daemonVersion: "0.2.0"
+        })
+      );
+      expect(error.code).toBe("incompatible");
+      expect(newerRetires).toHaveLength(1);
+    } finally {
+      await newerDaemon.close();
+    }
+
+    // 3. Compatible older daemon (0.1.0) is retired by a newer client (0.2.0), then replaced cleanly.
+    const compatRetires: Record<string, unknown>[] = [];
+    let compatReplacement: FakeDaemon | null = null;
+    const oldCompat = await startFakeDaemon({
+      welcome: { daemon: { version: "0.1.0", pid: process.pid, instanceId: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" } },
+      onRetire: (header, conn) => {
+        compatRetires.push(header);
+        void oldCompat.stop().then(async () => {
+          compatReplacement = await startFakeDaemon({
+            dataDir: oldCompat.dataDir,
+            welcome: { daemon: { version: "0.2.0", pid: process.pid, instanceId: "cccccccccccccccccccccccccccccccc" } }
+          });
+          conn.socket.end();
+        });
+      }
+    });
+    try {
+      const upgraded = await DaemonClient.connect({
+        dataDir: oldCompat.dataDir,
+        identity: { kind: "trusted", name: "sidecar" },
+        daemonPath: binary,
+        daemonVersion: "0.2.0"
+      });
+      clients.push(upgraded);
+      expect(compatRetires).toEqual([{ reason: "upgrade", successorVersion: "0.2.0" }]);
+      expect(upgraded.welcome.daemon.version).toBe("0.2.0");
+      expect(upgraded.welcome.daemon.instanceId).toBe("cccccccccccccccccccccccccccccccc");
+    } finally {
+      await oldCompat.stop();
+      if (compatReplacement) await (compatReplacement as FakeDaemon).close();
+    }
+  });
+
+  it("T13P2-1: routes lost_race winners through the retirement loop and enforces the 2-attempt retirement cap", async () => {
+    // 1. Launch loses race to an older compatible daemon (0.1.0); lost_race retires it and connects to 0.2.0.
+    const dataDir1 = await makeDataDir();
+    dirs.push(dataDir1);
+    const launched1 = join(dataDir1, "launched-1");
+    const ready1 = join(dataDir1, "ready-1");
+    const countFile1 = join(dataDir1, "launch-count-1");
+    const { binary: bin1 } = await fakeBinary(
+      `n=0; [ -f "${countFile1}" ] && n=$(cat "${countFile1}"); n=$((n+1)); echo "$n" > "${countFile1}"; ` +
+        `if [ "$n" = "1" ]; then touch "${launched1}"; while [ ! -f "${ready1}" ]; do sleep 0.01; done; ` +
+        `echo '{"result":"lost_race","instanceId":"11111111111111111111111111111111"}' >&3; else echo '{"result":"serving"}' >&3; fi`
+    );
+
+    const retired1: Record<string, unknown>[] = [];
+    let olderWinner: FakeDaemon | null = null;
+    let upgradedReplacement: FakeDaemon | null = null;
+    const starter1 = (async () => {
+      await until(() => existsSync(launched1), 3000);
+      olderWinner = await startFakeDaemon({
+        dataDir: dataDir1,
+        welcome: { daemon: { version: "0.1.0", pid: process.pid, instanceId: "11111111111111111111111111111111" } },
+        onRetire: (header, conn) => {
+          retired1.push(header);
+          void olderWinner!.stop().then(async () => {
+            upgradedReplacement = await startFakeDaemon({
+              dataDir: dataDir1,
+              welcome: { daemon: { version: "0.2.0", pid: process.pid, instanceId: "22222222222222222222222222222222" } }
+            });
+            conn.socket.end();
+          });
+        }
+      });
+      await writeFile(ready1, "ok");
+    })();
+
+    try {
+      const client = await DaemonClient.connect({
+        dataDir: dataDir1,
+        identity: { kind: "trusted", name: "sidecar" },
+        daemonPath: bin1,
+        daemonVersion: "0.2.0"
+      });
+      clients.push(client);
+      await starter1;
+      expect(retired1).toEqual([{ reason: "upgrade", successorVersion: "0.2.0" }]);
+      expect(client.welcome.daemon.version).toBe("0.2.0");
+      expect(client.welcome.daemon.instanceId).toBe("22222222222222222222222222222222");
+    } finally {
+      if (olderWinner) await (olderWinner as FakeDaemon).close();
+      if (upgradedReplacement) await (upgradedReplacement as FakeDaemon).close();
+    }
+
+    // 2. Repeated lost_race to incompatible v1 winners retires at most MAX_RETIRE_ATTEMPTS (2) times, then fails with incompatible.
+    const dataDir2 = await makeDataDir();
+    dirs.push(dataDir2);
+    const launched2 = join(dataDir2, "launched-2");
+    const ready2 = join(dataDir2, "ready-2");
+    const { binary: bin2 } = await fakeBinary(
+      `touch "${launched2}"; while [ ! -f "${ready2}" ]; do sleep 0.01; done; ` +
+        `echo '{"result":"lost_race","instanceId":"33333333333333333333333333333333"}' >&3`
+    );
+
+    const retired2: Record<string, unknown>[] = [];
+    let activeV1: FakeDaemon | null = null;
+    const spawnIncompat = async (): Promise<FakeDaemon> => {
+      const d = await startFakeDaemon({
+        dataDir: dataDir2,
+        goodbye: {
+          code: "incompatible",
+          message: "no common protocol version",
+          retryable: false
+        },
+        onRetire: (header, conn) => {
+          retired2.push(header);
+          void d.stop().then(async () => {
+            // Another incompatible v1 immediately takes over to verify the 2-attempt cap.
+            activeV1 = await spawnIncompat();
+            conn.socket.end();
+          });
+        }
+      });
+      return d;
+    };
+    const starter2 = (async () => {
+      await until(() => existsSync(launched2), 3000);
+      activeV1 = await spawnIncompat();
+      await writeFile(ready2, "ok");
+    })();
+
+    try {
+      const err = await failure(
+        DaemonClient.connect({
+          dataDir: dataDir2,
+          identity: { kind: "trusted", name: "sidecar" },
+          daemonPath: bin2,
+          daemonVersion: "0.2.0"
+        })
+      );
+      await starter2;
+      expect(err.code).toBe("incompatible");
+      expect(retired2).toHaveLength(2);
+    } finally {
+      if (activeV1) await (activeV1 as FakeDaemon).close();
+    }
   });
 });

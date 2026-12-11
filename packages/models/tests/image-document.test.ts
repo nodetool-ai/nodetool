@@ -225,4 +225,24 @@ describe("ImageDocument model", () => {
     expect(outcome!.document.id).toBe(doc.id);
     expect(outcome!.document.toDocumentData().layerBindings).toHaveLength(1);
   });
+
+  it("listSummariesByProject omits full document JSON while returning card metadata", async () => {
+    const doc = await createDoc();
+    doc.thumbnail_asset_id = "thumb-asset-1";
+    await doc.save();
+
+    const summaries = await ImageDocument.listSummariesByProject(
+      doc.project_id,
+      doc.user_id,
+      10
+    );
+    expect(summaries).toHaveLength(1);
+    expect(summaries[0]).toEqual({
+      id: doc.id,
+      name: doc.name,
+      updated_at: doc.updated_at,
+      thumbnail_asset_id: "thumb-asset-1"
+    });
+    expect("document" in summaries[0]!).toBe(false);
+  });
 });

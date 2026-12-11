@@ -20,6 +20,7 @@
   },
   "dependencies": {
     "@nodetool-ai/config": "*",
+    "@nodetool-ai/daemon-client": "*",
     "commander": "^12.1.0",
     "@nodetool-ai/server-minimal": "*",
     "@nodetool-ai/nodes-core": "*",

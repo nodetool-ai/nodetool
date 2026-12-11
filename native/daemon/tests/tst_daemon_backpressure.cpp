@@ -36,11 +36,14 @@ void cancelAtCreditLimit() {
     Raw holder = Raw::open(f.database);
     require(holder.welcome.limits.maxRequests == 2, "welcome carries the limit");
     (void)holder.call("test.holdAfterCommit", {{"ms", 1000}});
-    const auto held = holder.request("documents.save", saveParams(f.timeline("1", 0), f.updatedAt("1", 0), hex32()), timelineBody("held"));
+    const std::string heldMut = hex32();
+    const auto held = holder.request("rows.write", {{"mutationId", heldMut}}, saveWriteBody(f.timeline("1", 0), f.updatedAt("1", 0), "held", heldMut));
     std::this_thread::sleep_for(milliseconds(150));
     Raw client = Raw::open(f.database);
-    const auto first = client.request("documents.save", saveParams(f.timeline("1", 1), f.updatedAt("1", 1), hex32()), timelineBody("first"));
-    const auto second = client.request("documents.save", saveParams(f.timeline("1", 1), f.updatedAt("1", 1), hex32()), timelineBody("second"));
+    const std::string firstMut = hex32();
+    const std::string secondMut = hex32();
+    const auto first = client.request("rows.write", {{"mutationId", firstMut}}, saveWriteBody(f.timeline("1", 1), f.updatedAt("1", 1), "first", firstMut));
+    const auto second = client.request("rows.write", {{"mutationId", secondMut}}, saveWriteBody(f.timeline("1", 1), f.updatedAt("1", 1), "second", secondMut));
     // Both credits are in use. `cancel` is not a request, so it passes.
     client.cancel(second);
     const auto cancelled = client.response(second);
@@ -53,14 +56,16 @@ void cancelAtCreditLimit() {
     // A cancel of a write that runs does not interrupt it.
     (void)holder.call("test.holdAfterCommit", {{"ms", 400}});
     const std::string heldBase = Json::parse(text(load(*keeper, f.timeline("1", 0)).payload)).at("updatedAt");
-    const auto running = holder.request("documents.save", saveParams(f.timeline("1", 0), heldBase, hex32()), timelineBody("running"));
+    const std::string runMut = hex32();
+    const auto running = holder.request("rows.write", {{"mutationId", runMut}}, saveWriteBody(f.timeline("1", 0), heldBase, "running", runMut));
     std::this_thread::sleep_for(milliseconds(100));
     holder.cancel(running);
     require(holder.response(running).ok(), "a running write is not interrupted by cancel");
     // A third open request is a transport violation (4.7).
     (void)holder.call("test.holdAfterCommit", {{"ms", 600}});
     const std::string again = Json::parse(text(load(*keeper, f.timeline("1", 0)).payload)).at("updatedAt");
-    (void)holder.request("documents.save", saveParams(f.timeline("1", 0), again, hex32()), timelineBody("again"));
+    const std::string againMut = hex32();
+    (void)holder.request("rows.write", {{"mutationId", againMut}}, saveWriteBody(f.timeline("1", 0), again, "again", againMut));
     std::this_thread::sleep_for(milliseconds(100));
     Raw greedy = Raw::open(f.database);
     for (int i = 0; i < 3; ++i) (void)greedy.request("documents.load", loadParams(f.timeline("1", 0)));
@@ -80,9 +85,11 @@ void timedOutIdStaysCounted() {
     auto client = connect(f.database);
     Raw holder = Raw::open(f.database);
     (void)holder.call("test.holdAfterCommit", {{"ms", 1500}});
-    const auto held = holder.request("documents.save", saveParams(f.timeline("1", 0), f.updatedAt("1", 0), hex32()), timelineBody("held"));
+    const std::string heldMut = hex32();
+    const auto held = holder.request("rows.write", {{"mutationId", heldMut}}, saveWriteBody(f.timeline("1", 0), f.updatedAt("1", 0), "held", heldMut));
     std::this_thread::sleep_for(milliseconds(150));
-    auto late = client->call("documents.save", saveParams(f.timeline("1", 1), f.updatedAt("1", 1), hex32()), bytes(timelineBody("late")),
+    const std::string lateMut = hex32();
+    auto late = client->call("rows.write", {{"mutationId", lateMut}}, bytes(saveWriteBody(f.timeline("1", 1), f.updatedAt("1", 1), "late", lateMut)),
                              {Priority::Default, milliseconds(300)}).wait();
     require(!late && late.error().code == Errc::Timeout, "the client-side deadline ends the call with Timeout");
     require(client->stats().openIds == 1, "the timed-out id still holds its credit");
@@ -141,7 +148,7 @@ void limitsRefusedAtStart() {
     // The same limits in a valid order start a daemon.
     auto client = connect(f.database, "1", {"--max-payload-bytes", "8192", "--max-inbound-bytes", "8192"});
     require(client->welcome().limits.maxPayloadBytes == 8192, "valid limits are served");
-    auto tooLarge = client->call("settings.update", Json::object(), bytes(std::string(9000, ' '))).wait();
+    auto tooLarge = client->call("rows.write", Json::object(), bytes(std::string(9000, ' '))).wait();
     require(!tooLarge && tooLarge.error().code == Errc::Invalid, "a payload above the limit fails in the client");
     close(client);
     finish(f);

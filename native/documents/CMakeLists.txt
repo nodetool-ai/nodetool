@@ -26,14 +26,32 @@ find_package(Threads REQUIRED)
 # Core abstract Documents interface, domain types, strict timeline validation, and refsOf scanning. Qt-free, QuickJS-free.
 if(NOT TARGET nodetool_documents)
     add_library(nodetool_documents STATIC
+        src/document_writer.cpp
         src/documents.cpp
+        src/script_writer.cpp
         src/validation.cpp)
     target_include_directories(nodetool_documents PUBLIC include PRIVATE src)
     target_compile_features(nodetool_documents PUBLIC cxx_std_20)
     target_link_libraries(nodetool_documents
         PUBLIC nodetool_core
-        PRIVATE nodetool_protocol_common nodetool_protocol_timeline
+        PRIVATE nodetool_protocol_common nodetool_protocol_timeline nodetool_protocol_workflows
+                nodetool_protocol_scripts nodetool_protocol_storyboards nodetool_protocol_sketch
                 nodetool_protocol_jsscript nodetool_protocol_application)
+    find_package(PkgConfig QUIET)
+    if(PkgConfig_FOUND)
+        pkg_check_modules(NODETOOL_DOCUMENTS_VIPS QUIET IMPORTED_TARGET vips>=8.18.7)
+    endif()
+    find_package(ZLIB QUIET)
+    if(NODETOOL_DOCUMENTS_VIPS_FOUND AND ZLIB_FOUND)
+        target_sources(nodetool_documents PRIVATE
+            src/sketch_file.cpp
+            src/sketch_json.cpp
+            src/sketch_render.cpp
+            src/sketch_zip.cpp)
+        target_link_libraries(nodetool_documents PRIVATE PkgConfig::NODETOOL_DOCUMENTS_VIPS ZLIB::ZLIB)
+    else()
+        target_sources(nodetool_documents PRIVATE src/sketch_file_stub.cpp)
+    endif()
     if(NOT MSVC)
         target_compile_options(nodetool_documents PRIVATE -Wall -Wextra)
     endif()

@@ -1,6 +1,6 @@
 // A Markdown field inside a `DocumentKind` document: Documents::load, save and
 // watch, and the version procedures of the server session or, with no
-// server, the version methods of the daemon (documents.versions.v2).
+// server, the generic version helpers on the daemon (`store.generic.v1` + `rows.replace_refs.v1`).
 
 #include "host/BackendUtil.h"
 #include "host/DocumentBackend.h"
@@ -491,7 +491,8 @@ private:
     // With no server session: whether the daemon serves the version methods of this kind.
     bool daemonVersions() const {
         return !m_options.session && m_options.daemon && keepsVersions(m_options.kind) &&
-               m_options.daemon->supports(nodetool::daemon::kDocumentVersionsCapability);
+               m_options.daemon->supports(nodetool::daemon::kDocumentVersionsCapability) &&
+               m_options.daemon->supports(nodetool::daemon::wire::capability::kRowsReplaceRefs);
     }
 
     // One version write of the daemon.
