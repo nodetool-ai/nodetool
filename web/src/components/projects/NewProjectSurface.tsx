@@ -14,6 +14,8 @@
  */
 
 import {
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -75,8 +77,7 @@ import {
   Text,
   TextInput,
   Tooltip,
-  TYPOGRAPHY,
-  Z_INDEX
+  TYPOGRAPHY
 } from "../ui_primitives";
 import type {
   Asset,
@@ -133,9 +134,6 @@ import { useNewTabMenuStore } from "../../stores/NewTabMenuStore";
 import CurrentProjectDocuments from "./CurrentProjectDocuments";
 import RecentProjects from "./RecentProjects";
 import { PROTO } from "../../proto/simpleEntry";
-import AssetGrid from "../assets/AssetGrid";
-import { ContextMenuProvider } from "../../providers/ContextMenuProvider";
-import { AssetGridStoreProvider } from "../../stores/AssetGridStore";
 import StartCreationTypes, { type CreationTypeCard } from "./StartCreationTypes";
 import StartStudios from "./StartStudios";
 import LanguageModelMenuDialog from "../model_menu/LanguageModelMenuDialog";
@@ -263,6 +261,10 @@ const CREATION_ACCENTS: Record<EntryFlowId | typeof MODEL_CARD_ID, string> = {
 
 /** Width of the centered column, per the start page mockup. */
 const COLUMN_WIDTH = 1200;
+// Prototype Home only: the Create feed loads when the flag is on.
+const CreateSurface = lazy(() => import("../create/CreateSurface"));
+/** Prototype Home fills the window below the app bar and tab strip. */
+const PROTO_HOME_HEIGHT = "calc(100vh - 68px)";
 /** Width of the heading and the prompt box inside that column. */
 const COMPOSER_WIDTH = 960;
 /** Side of the round send button, in px. */
@@ -2470,19 +2472,20 @@ const NewProjectSurface = ({
                 the field is too near the top of the viewport for them to fit
                 above it (`mentionMenuPosition`). */}
             {PROTO && (
-              <Box className="proto-home" sx={{ pt: 1, height: "calc(100vh - 68px)", display: "flex", flexDirection: "column", "& .asset-grid-container, & > *": { flex: 1, minHeight: 0 } }}>
-                <ContextMenuProvider>
-                <AssetGridStoreProvider persistKey="proto-home-grid">
-                  <AssetGrid maxItemSize={6} isFullscreenAssets hideActions />
-                </AssetGridStoreProvider>
-                </ContextMenuProvider>
+              // Prototype (`proto-simple`): Home is the Create feed, every
+              // take in one grid, with its prompt bar floating at the bottom.
+              // A take lands here instead of opening a Create tab.
+              <Box className="proto-home" sx={{ height: PROTO_HOME_HEIGHT }}>
+                <Suspense fallback={null}>
+                  <CreateSurface home />
+                </Suspense>
               </Box>
             )}
             <FlexColumn
               component="section"
               aria-label={t("pass3_32.projects.home.describeRegion")}
               gap={SPACING.xl}
-              sx={PROTO ? { position: "fixed", bottom: 44, left: "calc(50% + 44px)", transform: "translateX(-50%)", width: "min(760px, calc(100vw - 140px))", zIndex: Z_INDEX.sticky } : {
+              sx={PROTO ? { display: "none" } : {
                 width: "100%",
                 maxWidth: `${COMPOSER_WIDTH}px`,
                 alignSelf: "center",
@@ -2521,15 +2524,15 @@ const NewProjectSurface = ({
               >
                 <TextInput
                   value={prompt}
-                  autoFocus
+                  autoFocus={!PROTO}
                   multiline
-                  minRows={PROTO ? 1 : 2}
+                  minRows={2}
                   maxRows={12}
                   variant="standard"
                   label={t("pass3_32.projects.home.chatPromptLabel")}
                   hideLabel
                   inputRef={promptRef}
-                  placeholder={PROTO ? "What do you want to make? Type / for a skill, @ for a reference." : t("pass3_32.projects.home.promptPlaceholder")}
+                  placeholder={t("pass3_32.projects.home.promptPlaceholder")}
                   onChange={(event) => setPrompt(event.target.value)}
                   onKeyDown={handlePromptKeyDown}
                   slotProps={{ input: { disableUnderline: true } }}

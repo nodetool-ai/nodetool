@@ -16456,7 +16456,8 @@
         "settings": "設定",
         "effects": "効果",
         "lipsync": "リップシンク",
-        "admin": "管理"
+        "admin": "管理",
+        "scenes": "シーン"
       }
     },
     "script": {
@@ -22235,6 +22236,41 @@
     "elevenlabs": {
       "tagline": "高品質で自然なテキスト読み上げ音声。",
       "costHint": "生成した音声の文字数に応じて課金されます。"
+    }
+  },
+  "simple_entry": {
+    "rail": {
+      "media": "メディア",
+      "scenes": "シーン",
+      "tools": "ツール",
+      "files": "ファイル"
+    },
+    "newMenu": {
+      "imageLabel": "画像または動画",
+      "imageSecondary": "説明するとメディアに追加されます。",
+      "referenceLabel": "リファレンス",
+      "referenceSecondary": "再利用するキャラクター、場所、スタイル、小道具。",
+      "sceneLabel": "シーン",
+      "sceneSecondary": "ボード上のショットをタイムラインで編集。",
+      "toolLabel": "ツール",
+      "toolSecondary": "誰でも使えるフォーム。編集でワークフローを表示します。",
+      "blankLabel": "空のドキュメント",
+      "blankSecondary": "ワークフロー、チャット、テキスト、スケッチ、SVG、タイムライン、スクリプト、3D など"
+    },
+    "modes": {
+      "use": "使う",
+      "edit": "編集",
+      "toolMode": "ツールモード"
+    },
+    "storyboard": {
+      "cut": "カット"
+    },
+    "scenes": {
+      "title": "シーン",
+      "subtitle": "ボード上のショットをタイムラインで編集。1つのシーンに2つのビュー。",
+      "new": "新しいシーン",
+      "emptyTitle": "シーンはまだありません",
+      "emptyDescription": "シーンにはショットがまとまります。ボードで計画し、タイムラインで編集します。"
     }
   }
 }

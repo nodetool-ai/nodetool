@@ -16456,7 +16456,8 @@
         "settings": "설정",
         "effects": "효과",
         "lipsync": "립싱크",
-        "admin": "관리"
+        "admin": "관리",
+        "scenes": "장면"
       }
     },
     "script": {
@@ -22235,6 +22236,41 @@
     "elevenlabs": {
       "tagline": "고품질의 자연스러운 텍스트 음성 변환 목소리.",
       "costHint": "생성한 음성의 글자 수만큼 과금됩니다."
+    }
+  },
+  "simple_entry": {
+    "rail": {
+      "media": "미디어",
+      "scenes": "장면",
+      "tools": "도구",
+      "files": "파일"
+    },
+    "newMenu": {
+      "imageLabel": "이미지 또는 동영상",
+      "imageSecondary": "설명하면 미디어에 추가됩니다.",
+      "referenceLabel": "레퍼런스",
+      "referenceSecondary": "다시 쓸 캐릭터, 장소, 스타일 또는 소품.",
+      "sceneLabel": "장면",
+      "sceneSecondary": "보드의 샷을 타임라인에서 편집합니다.",
+      "toolLabel": "도구",
+      "toolSecondary": "누구나 쓸 수 있는 양식. 편집하면 워크플로가 보입니다.",
+      "blankLabel": "빈 문서",
+      "blankSecondary": "워크플로, 채팅, 텍스트, 스케치, SVG, 타임라인, 스크립트, 3D 등"
+    },
+    "modes": {
+      "use": "사용",
+      "edit": "편집",
+      "toolMode": "도구 모드"
+    },
+    "storyboard": {
+      "cut": "컷"
+    },
+    "scenes": {
+      "title": "장면",
+      "subtitle": "보드의 샷을 타임라인에서 편집합니다. 장면 하나, 보기 두 개.",
+      "new": "새 장면",
+      "emptyTitle": "아직 장면이 없습니다",
+      "emptyDescription": "장면은 샷을 모아 둡니다. 보드에서 계획하고 타임라인에서 편집하세요."
     }
   }
 }

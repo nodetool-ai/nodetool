@@ -1,5 +1,4 @@
 /** @jsxImportSource @emotion/react */
-import { PROTO } from "../../proto/simpleEntry";
 import { css } from "@emotion/react";
 import React, {
   memo,
@@ -109,7 +108,7 @@ const AssetGridContent: React.FC<AssetGridContentProps> = memo(({
     refetchAssets
   } = useAssets();
   const assetItemSize = useSettingsStore(
-    (state) => (PROTO ? 5 : state.settings.assetItemSize)
+    (state) => state.settings.assetItemSize
   );
   const workflowFilter = useAssetGridStore((state) => state.workflowFilter);
   const favoritesOnly = useAssetGridStore((state) => state.favoritesOnly);

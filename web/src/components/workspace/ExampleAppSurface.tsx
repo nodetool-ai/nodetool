@@ -1,4 +1,5 @@
 import React, { Suspense, useState } from "react";
+import { useTranslation } from "react-i18next";
 
 import { useInstallExampleApp } from "../../hooks/useInstallExampleApp";
 import type { WorkspaceTab } from "../../stores/WorkspaceTabsStore";
@@ -43,6 +44,7 @@ interface ExampleAppSurfaceProps {
 const ExampleAppSurface = ({ slug, title, tab }: ExampleAppSurfaceProps) => {
   const install = useInstallExampleApp();
   const installing = install.isPending;
+  const { t } = useTranslation();
   const [runActionsHost, setRunActionsHost] = useState<HTMLElement | null>(null);
   return (
     <>
@@ -51,9 +53,12 @@ const ExampleAppSurface = ({ slug, title, tab }: ExampleAppSurfaceProps) => {
         status={PROTO ? undefined : <SaveStatus state="readOnly" />}
         mode={PROTO ? (
           <ModeSwitch<"use" | "edit">
-            ariaLabel="Tool mode"
+            ariaLabel={t("simple_entry.modes.toolMode")}
             value="use"
-            options={[{ value: "use", label: "Use" }, { value: "edit", label: "Edit" }]}
+            options={[
+              { value: "use", label: t("simple_entry.modes.use") },
+              { value: "edit", label: t("simple_entry.modes.edit") }
+            ]}
             onChange={(next) => { if (next === "edit") install.mutate({ slug, name: title }); }}
           />
         ) : undefined}

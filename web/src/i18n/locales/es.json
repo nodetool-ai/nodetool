@@ -16735,7 +16735,8 @@
         "settings": "Configuración",
         "effects": "Efectos",
         "lipsync": "sincronización de labios",
-        "admin": "Administración"
+        "admin": "Administración",
+        "scenes": "Escenas"
       }
     },
     "script": {
@@ -22568,6 +22569,41 @@
     "elevenlabs": {
       "tagline": "Voces de texto a voz naturales y de alta calidad.",
       "costHint": "Pago por carácter de voz generado."
+    }
+  },
+  "simple_entry": {
+    "rail": {
+      "media": "Medios",
+      "scenes": "Escenas",
+      "tools": "Herramientas",
+      "files": "Archivos"
+    },
+    "newMenu": {
+      "imageLabel": "Imagen o vídeo",
+      "imageSecondary": "Descríbelo. Aparece en tus medios.",
+      "referenceLabel": "Referencia",
+      "referenceSecondary": "Un personaje, lugar, estilo u objeto para reutilizar.",
+      "sceneLabel": "Escena",
+      "sceneSecondary": "Planos en un tablero, montados en una línea de tiempo.",
+      "toolLabel": "Herramienta",
+      "toolSecondary": "Un formulario que cualquiera puede usar. Editar muestra el flujo de trabajo.",
+      "blankLabel": "Documento en blanco",
+      "blankSecondary": "Flujo de trabajo, chat, texto, boceto, SVG, línea de tiempo, guion, 3D y más"
+    },
+    "modes": {
+      "use": "Usar",
+      "edit": "Editar",
+      "toolMode": "Modo de herramienta"
+    },
+    "storyboard": {
+      "cut": "Montaje"
+    },
+    "scenes": {
+      "title": "Escenas",
+      "subtitle": "Planos en un tablero, montados en una línea de tiempo. Una escena, dos vistas.",
+      "new": "Nueva escena",
+      "emptyTitle": "Aún no hay escenas",
+      "emptyDescription": "Una escena reúne tus planos. Planifícalos en un tablero y móntalos en una línea de tiempo."
     }
   }
 }

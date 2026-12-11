@@ -16456,7 +16456,8 @@
         "settings": "Innstillinger",
         "effects": "Effekter",
         "lipsync": "Lipsync",
-        "admin": "Administrasjon"
+        "admin": "Administrasjon",
+        "scenes": "Scener"
       }
     },
     "script": {
@@ -22235,6 +22236,41 @@
     "elevenlabs": {
       "tagline": "Naturlige tekst-til-tale-stemmer av høy kvalitet.",
       "costHint": "Betal per tegn med generert tale."
+    }
+  },
+  "simple_entry": {
+    "rail": {
+      "media": "Medier",
+      "scenes": "Scener",
+      "tools": "Verktøy",
+      "files": "Filer"
+    },
+    "newMenu": {
+      "imageLabel": "Bilde eller video",
+      "imageSecondary": "Beskriv det. Det havner i mediene dine.",
+      "referenceLabel": "Referanse",
+      "referenceSecondary": "En karakter, et sted, en stil eller rekvisitt til gjenbruk.",
+      "sceneLabel": "Scene",
+      "sceneSecondary": "Bilder på en tavle, klippet på en tidslinje.",
+      "toolLabel": "Verktøy",
+      "toolSecondary": "Et skjema alle kan bruke. Rediger viser arbeidsflyten.",
+      "blankLabel": "Tomt dokument",
+      "blankSecondary": "Arbeidsflyt, chat, tekst, skisse, SVG, tidslinje, manus, 3D og mer"
+    },
+    "modes": {
+      "use": "Bruk",
+      "edit": "Rediger",
+      "toolMode": "Verktøymodus"
+    },
+    "storyboard": {
+      "cut": "Klipp"
+    },
+    "scenes": {
+      "title": "Scener",
+      "subtitle": "Bilder på en tavle, klippet på en tidslinje. Én scene, to visninger.",
+      "new": "Ny scene",
+      "emptyTitle": "Ingen scener ennå",
+      "emptyDescription": "En scene samler bildene dine. Planlegg dem på en tavle, og klipp dem på en tidslinje."
     }
   }
 }

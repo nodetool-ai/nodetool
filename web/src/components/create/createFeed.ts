@@ -119,11 +119,36 @@ const fromGeneration = (generation: GenerationActivity): CreateFeedItem[] => {
   }));
 };
 
-const fromAsset = (asset: Asset): CreateFeedItem | null => {
+/**
+ * An image, clip or sound that no generation made, such as an upload. Named
+ * after its file; it has no request, so it cannot be retaken.
+ */
+const uploadItem = (asset: Asset, kind: CreateFeedItem["kind"]): CreateFeedItem => {
+  const createdAt = Date.parse(asset.created_at);
+  return {
+    key: asset.id,
+    kind,
+    status: "generated",
+    prompt: asset.name,
+    model: null,
+    presetIds: [],
+    assetId: asset.id,
+    asset,
+    createdAt: Number.isNaN(createdAt) ? 0 : createdAt,
+    error: null,
+    generation: null,
+    request: null
+  };
+};
+
+const fromAsset = (asset: Asset, includeUploads = false): CreateFeedItem | null => {
   const kind = assetKind(asset.content_type);
   const { prompt, generation } = readAssetGenerationMetadata(asset.metadata);
-  if (!kind || !generation) {
+  if (!kind) {
     return null;
+  }
+  if (!generation) {
+    return includeUploads ? uploadItem(asset, kind) : null;
   }
   const createdAt = Date.parse(asset.created_at);
   return {
@@ -142,13 +167,22 @@ const fromAsset = (asset: Asset): CreateFeedItem | null => {
   };
 };
 
+export interface CreateFeedOptions {
+  /**
+   * List images, clips and sounds that no generation made too, such as
+   * uploads. The prototype Home (`proto-simple`) shows all media this way.
+   */
+  includeUploads?: boolean;
+}
+
 /**
  * Tracked generations plus older renders, newest first. An asset a tracked
  * generation already produced is listed once, as that generation.
  */
 export const buildCreateFeed = (
   generations: readonly GenerationActivity[],
-  assets: readonly Asset[]
+  assets: readonly Asset[],
+  { includeUploads = false }: CreateFeedOptions = {}
 ): CreateFeedItem[] => {
   const tracked = generations
     .filter((generation) => GRID_KINDS.has(generation.kind))
@@ -160,7 +194,7 @@ export const buildCreateFeed = (
       seen.add(asset.id);
       return fresh;
     })
-    .map(fromAsset)
+    .map((asset) => fromAsset(asset, includeUploads))
     .filter((item): item is CreateFeedItem => item !== null);
   return [...tracked, ...older].sort((a, b) => b.createdAt - a.createdAt);
 };
