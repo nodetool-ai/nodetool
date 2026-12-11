@@ -31,15 +31,26 @@ interface Entry {
   models: readonly unknown[];
 }
 
-const entries = new WeakMap<object, Map<string, Entry>>();
-const inFlight = new WeakMap<object, Map<string, Promise<readonly unknown[]>>>();
+/** What the cache keys on: the provider instance that holds the credentials. */
+export interface ListingProvider {
+  readonly provider: string;
+}
+
+const entries = new WeakMap<ListingProvider, Map<string, Entry>>();
+const inFlight = new WeakMap<
+  ListingProvider,
+  Map<string, Promise<readonly unknown[]>>
+>();
 
 export interface ModelCatalogOptions {
   now?: () => number;
   timeoutMs?: number;
 }
 
-function mapFor<V>(store: WeakMap<object, Map<string, V>>, owner: object): Map<string, V> {
+function mapFor<V>(
+  store: WeakMap<ListingProvider, Map<string, V>>,
+  owner: ListingProvider
+): Map<string, V> {
   let map = store.get(owner);
   if (!map) {
     map = new Map();
@@ -66,7 +77,7 @@ function withTimeout<T>(promise: Promise<T>, ms: number, what: string): Promise<
  * rejects and leaves nothing cached.
  */
 export async function cachedModelListing<T>(
-  provider: { readonly provider: string },
+  provider: ListingProvider,
   kind: string,
   fetch: () => Promise<T[]>,
   options: ModelCatalogOptions = {}
