@@ -22289,6 +22289,15 @@
       "drone": "Drone shot rising over a misty pine forest at sunrise",
       "rain": "Rain on a neon city street at night, slow camera push",
       "theme": "A calm piano theme with soft strings, 30 seconds"
+    },
+    "take": {
+      "edit": "Edit"
+    },
+    "referenceKinds": {
+      "character": "Characters",
+      "location": "Locations",
+      "style": "Styles",
+      "prop": "Props"
     }
   }
 }

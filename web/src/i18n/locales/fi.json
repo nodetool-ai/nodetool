@@ -22289,6 +22289,15 @@
       "drone": "Drooni nousee sumuisen mäntymetsän yllä auringonnousussa",
       "rain": "Sadetta neonvalaistulla kadulla yöllä, hidas kameran ajo",
       "theme": "Rauhallinen pianoteema pehmein jousin, 30 sekuntia"
+    },
+    "take": {
+      "edit": "Muokkaa"
+    },
+    "referenceKinds": {
+      "character": "Hahmot",
+      "location": "Paikat",
+      "style": "Tyylit",
+      "prop": "Rekvisiitta"
     }
   }
 }

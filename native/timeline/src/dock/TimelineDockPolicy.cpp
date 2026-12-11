@@ -7,7 +7,7 @@ namespace {
 
 const QStringList& sidePanels() {
     static const QStringList panels{"inspector", "effectControls", "motion", "color", "shot", "instruments",
-                                    "assistant", "ai", "assistantReview", "history", "code"};
+                                    "assistant", "ai", "history", "code"};
     return panels;
 }
 
@@ -26,7 +26,7 @@ QStringList nativeHidden(const QString& name) {
         {"Editing", {"music", "trackEffects"}},
         {"Script", {"music", "trackEffects"}},
         {"Assistant", {"music", "trackEffects"}},
-        {"Review", {"effectControls", "effects", "motion", "ai", "color", "audio", "music", "trackEffects"}},
+        {"Review", {"effectControls", "effects", "motion", "ai", "assistantReview", "color", "audio", "music", "trackEffects"}},
         {"Color", {"music", "trackEffects"}},
         {"Audio", {"music", "trackEffects"}},
         {"Music", {"effectControls", "motion", "ai", "color", "scopes", "trackEffects"}}};

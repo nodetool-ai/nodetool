@@ -80,6 +80,12 @@ QJsonArray rangesJson(const QList<ReviewSpan>& spans) {
     for (const auto& span : spans) { out.append(QJsonObject{{"startMs", span.startMs}, {"endMs", span.endMs}}); }
     return out;
 }
+
+// The command's own payload, such as its join fades, cut to the ranges being kept.
+QJsonObject withRanges(QJsonObject payload, const QList<ReviewSpan>& spans) {
+    payload.insert("ranges", rangesJson(spans));
+    return payload;
+}
 }
 
 ReviewRows::ReviewRows(QList<QByteArray> roles, QObject* parent) : QAbstractListModel(parent), m_roles(std::move(roles)) {}
@@ -449,7 +455,7 @@ bool AssistantReview::keepEdits(qsizetype index, const QStringList& ids) {
             for (const auto e : std::as_const(open)) {
                 for (const auto& range : proposal.edits[e].ranges) { ranges.append(mapped(proposal, range)); }
             }
-            token = m_timeline->applyEdit(label, {{"ranges", rangesJson(ranges)}}, nt::app::findEdit(proposal.editName));
+            token = m_timeline->applyEdit(label, withRanges(proposal.payload, ranges), nt::app::findEdit(proposal.editName));
         } else if (live == proposal.base) {
             token = m_timeline->commitRoot(label, live, proposal.after);
         } else if (const auto edit = nt::app::findEdit(proposal.editName); !proposal.editName.isEmpty() && edit) {
@@ -610,7 +616,7 @@ bool AssistantReview::playFocused() {
     double to = span.endMs + HANDLE_MS;
     if (!m_showingBefore) {
         if (proposal.splitCuts) {
-            root = nt::app::findEdit(proposal.editName)(proposal.base, {{"ranges", rangesJson(edit.ranges)}}).root;
+            root = nt::app::findEdit(proposal.editName)(proposal.base, withRanges(proposal.payload, edit.ranges)).root;
             to = span.startMs + HANDLE_MS;
         } else {
             root = proposal.after;

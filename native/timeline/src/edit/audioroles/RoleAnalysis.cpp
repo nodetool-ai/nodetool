@@ -645,7 +645,54 @@ std::optional<transcript::LevelStrip> levelStrip(const Timeline& timeline, const
     return strip;
 }
 
+// The sounding clips that carry the speech of each of `clipIds`, each once.
+std::vector<const Clip*> speechClipsOf(const Timeline& timeline, const QStringList& clipIds) {
+    std::vector<const Clip*> out;
+    for (const auto& id : clipIds) {
+        const auto* clip = timeline.findClip(id.toStdString());
+        if (!clip) continue;
+        for (const auto* sound : speechClips(timeline, *clip)) {
+            if (std::find(out.begin(), out.end(), sound) == out.end()) out.push_back(sound);
+        }
+    }
+    return out;
+}
+
 }  // namespace
+
+bool hasSpeechSound(const Timeline& timeline, const QStringList& clipIds) { return !speechClipsOf(timeline, clipIds).empty(); }
+
+QStringList speechTrackIds(const Timeline& timeline, const QStringList& clipIds) {
+    QStringList out;
+    for (const auto* clip : speechClipsOf(timeline, clipIds)) {
+        const auto track = QString::fromStdString(clip->trackId);
+        if (clip->node.get().mediaTypeOr() == u"audio" && !out.contains(track)) out.append(track);
+    }
+    return out;
+}
+
+WordCutPlan planWordCut(const Timeline& timeline, const WordCutRequest& request, const CancelFn& cancelled) {
+    WordCutPlan plan;
+    plan.startMs = request.removed.startMs;
+    plan.endMs = request.removed.endMs;
+    plan.fadeTrackIds = speechTrackIds(timeline, request.clipIds);
+    const transcript::EdgePace pace;
+    const double reach = pace.searchMs + pace.airMs + 2 * kStripStepMs;
+    const double from = std::max(request.fromMs, request.removed.startMs - reach);
+    const double to = std::min(request.toMs, request.removed.endMs + reach);
+    const auto strip = levelStrip(timeline, speechClipsOf(timeline, request.clipIds), from, to, cancelled);
+    if (!strip) return plan;
+    plan.measured = true;
+    const auto cut = transcript::resolveCut(*strip, request.removed, request.before, request.after, pace);
+    plan.held = cut.held;
+    plan.reason = QString::fromStdString(cut.reason);
+    if (!cut.held) {
+        plan.startMs = cut.startMs;
+        plan.endMs = cut.endMs;
+        plan.snapped = cut.start == transcript::EdgeStatus::Snapped || cut.end == transcript::EdgeStatus::Snapped;
+    }
+    return plan;
+}
 
 FillerCutPlan planFillerCuts(const Timeline& timeline, const CancelFn& cancelled, const ProgressFn& progress) {
     FillerCutPlan plan;
@@ -659,6 +706,9 @@ FillerCutPlan planFillerCuts(const Timeline& timeline, const CancelFn& cancelled
         const auto& run = runs[i];
         const auto* clip = timeline.findClip(run.clipId.toStdString());
         const auto clips = clip ? speechClips(timeline, *clip) : std::vector<const Clip*>{};
+        for (const auto& track : speechTrackIds(timeline, {run.clipId})) {
+            if (!plan.fadeTrackIds.contains(track)) plan.fadeTrackIds.append(track);
+        }
         const double from = std::max(run.clipSpan.startMs, run.removed.startMs - reach);
         const double to = std::min(run.clipSpan.endMs, run.removed.endMs + reach);
         const auto strip = levelStrip(timeline, clips, from, to, cancelled);

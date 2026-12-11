@@ -1,4 +1,4 @@
-// nt-panel: slot=right id=assistantReview order=91 title="Review"
+// nt-panel: slot=right id=assistantReview order=91 title="Assistant Review"
 // The Assistant's proposed edits (issue #8146): flagged edits first, then routine groups the person
 // can keep in one click. The focused edit plays before and after in a loop; hold B for before.
 pragma ComponentBehavior: Bound

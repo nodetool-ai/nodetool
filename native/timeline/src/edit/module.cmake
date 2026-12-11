@@ -15,6 +15,8 @@ nt_sources(core
     src/edit/TimingEdits.cpp
     src/edit/StructureEdits.h
     src/edit/StructureEdits.cpp
+    src/edit/SpeechJoins.h
+    src/edit/SpeechJoins.cpp
     src/edit/TypedEdits.h
     src/edit/TypedEdits.cpp
     src/edit/Keymap.h

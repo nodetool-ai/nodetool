@@ -73,7 +73,7 @@ document commit to the review queue instead of the undo stack
 (`TimelineModel::StagingScope`), so the document does not change. The tool
 result carries `review` with the staged group. Filler removal waits for its
 audio analysis, and the edit it applies later is staged too. Each call is one
-group, and filler removal splits into one edit per cut. The Review panel
+group, and filler removal splits into one edit per cut. The Assistant Review panel
 (right dock) lists the edits the model flagged with `needs_review` and those
 that no longer apply first, then the groups. Keep, Keep all and Reject decide;
 each Keep is one undo entry. Cuts kept in separate steps are moved by the
@@ -822,8 +822,11 @@ Tests: `tst_markerops`, `tst_markers`, `wiring_markers`.
 The Text panel (Window > Text, `panelText`, panel ID `transcript`) has Transcript and Captions tabs.
 Words come from `clip.caption.words`, local to the clip. Click selects, Shift+click extends, and Left
 and Right move the selection. The selection sets In and Out. Delete lifts it, and Shift+Delete or
-Backspace extracts it, through `removeRange` and its sync locks. Disabled, reversed and time-remapped
-clips give no transcript words, because their clip-local times do not match the picture.
+Backspace extracts it, through `removeRange` and its sync locks. When the words have sound, the cut
+first waits for an `AudioRoles` job that moves each edge onto the quiet beside the words, as Remove
+Filler Words does (`src/edit/audioroles/README.md`). Words that run straight into speech are not cut,
+and the status line says so. Disabled, reversed and time-remapped clips give no transcript words,
+because their clip-local times do not match the picture.
 
 The Captions tab lists the cues the renderers show. Edits are `captions.setText`, `captions.setTimes`,
 `captions.split`, `captions.merge`, `captions.delete` and `captions.add`.

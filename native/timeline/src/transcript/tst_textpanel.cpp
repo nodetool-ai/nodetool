@@ -1,5 +1,8 @@
 // The Text panel through the production editor: real clicks and keys on mounted QML, the range edits
 // a selection drives, one undo entry per action, and no model or delegate work during playback.
+#include "edit/SpeechJoins.h"
+#include "edit/audioroles/AudioRoles.h"
+#include "edit/audioroles/AudioRolesTestSupport.h"
 #include "render2d/Rasterizer.h"
 #include "transcript/TranscriptSession.h"
 #include "transcript/TranscriptWords.h"
@@ -15,6 +18,7 @@ using nt::targeting::TrackTargeting;
 class TestTextPanel : public WiringFixture {
     Q_OBJECT
     QTemporaryDir m_isolatedSettings;
+    QTemporaryDir m_media;
     QByteArray m_savedPreferences;
     bool m_hadPreferences = false;
     static QJsonObject word(const QString& text, double start, double end) {
@@ -316,6 +320,66 @@ private slots:
         // The selection and its In and Out are still there to try again.
         QCOMPARE(session()->selectionFirst(), 1);
         QCOMPARE(gestures()->viewState()->rangeInMs(), in);
+    }
+    // A recorded voice: "so" at 0.2-0.6 s, "really" at 0.75-0.95 s (or running into the next word when
+    // `joined`), "then" at 1.1-1.6 s. The transcript puts "really" 60 ms late, into "then" (issue #8145).
+    QJsonObject voiceDocument(bool joined = false) {
+        const auto path = m_media.filePath(joined ? "joined.wav" : "voice.wav");
+        audioroles_test::writeWav(path, audioroles_test::speech(2, 0.4f, [joined](double t) {
+            return (t >= 0.2 && t < 0.6) || (t >= 0.75 && t < (joined ? 1.6 : 0.95)) || (t >= 1.1 && t < 1.6);
+        }), 2);
+        auto voice = audioroles_test::audioClip("dlg", "a", path, 0, 2000);
+        voice.insert("outPointMs", 2000);
+        voice.insert("caption", QJsonObject{{"words", QJsonArray{word("so", 200, 600), word("really", 810, 1160), word("then", 1160, 1600)}}});
+        return {{"id", "seq"}, {"name", "Text"}, {"fps", 30}, {"width", 640}, {"height", 360}, {"durationMs", 4000},
+            {"tracks", QJsonArray{QJsonObject{{"id", "a"}, {"name", "Voice"}, {"type", "audio"}, {"index", 0}, {"heightPx", 80}, {"visible", true}, {"locked", false}}}},
+            {"clips", QJsonArray{voice}}};
+    }
+    void extractCutsOnTheQuietBesideTheWords() {
+        QVERIFY(m_media.isValid());
+        if (!load(voiceDocument())) { return; }
+        auto* roles = AudioRoles::forTimeline(&model);
+        QVERIFY(roles);
+        QSignalSpy finished(roles, &AudioRoles::finished);
+        clickWord(1);
+        const auto before = model.undoStack()->count();
+        QTest::keyClick(view.get(), Qt::Key_Backspace);
+        // The cut waits for the measuring job.
+        QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 30000);
+        QCOMPARE(finished.first().at(0).toString(), QString("words"));
+        settle();
+        QCOMPARE(model.undoStack()->count(), before + 1);
+        QCOMPARE(transcriptWords(), QStringList({"so", "then"}));
+        // Word times would cut to 1160 ms, 60 ms into "then". The cut ends on the quiet before it instead,
+        // and starts after the quiet that follows "so".
+        QJsonObject head, tail;
+        for (const auto& value : doc().value("clips").toArray()) {
+            (value.toObject().value("startMs").toDouble() > 0 ? tail : head) = value.toObject();
+        }
+        QVERIFY(!head.isEmpty() && !tail.isEmpty());
+        const double in = tail.value("inPointMs").toDouble();
+        QVERIFY2(in >= 950 && in <= 1051, qPrintable(QString::number(in)));
+        const double at = tail.value("startMs").toDouble();
+        QVERIFY2(at >= 650 && at <= 750, qPrintable(QString::number(at)));
+        QCOMPARE(tail.value("fadeInMs").toDouble(), nt::edit::kSpeechJoinFadeMs);
+        QCOMPARE(head.value("fadeOutMs").toDouble(), nt::edit::kSpeechJoinFadeMs);
+        QCOMPARE(session()->selectionFirst(), -1);
+        QVERIFY(session()->status().isEmpty());
+    }
+    void liftHoldsWordsThatRunIntoSpeech() {
+        QVERIFY(m_media.isValid());
+        if (!load(voiceDocument(true))) { return; }
+        auto* roles = AudioRoles::forTimeline(&model);
+        QSignalSpy finished(roles, &AudioRoles::finished);
+        clickWord(1);
+        const auto before = model.undoStack()->count();
+        QTest::keyClick(view.get(), Qt::Key_Delete);
+        QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 30000);
+        settle();
+        QCOMPARE(model.undoStack()->count(), before);
+        QCOMPARE(session()->wordCount(), 3);
+        QVERIFY2(session()->status().contains("Nothing was cut") && session()->status().contains("\"really\""), qPrintable(session()->status()));
+        QCOMPARE(session()->selectionFirst(), 1);
     }
     void searchFindsJumpsAndSteps() {
         if (!load(document())) { return; }
