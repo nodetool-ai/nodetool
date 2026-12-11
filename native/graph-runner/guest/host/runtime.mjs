@@ -115,6 +115,7 @@ export { PERMISSION_GATE_CONTEXT_KEY } from "guest-real:@nodetool-ai/runtime/per
 export { getRunTraceScope, withRunTrace, recordTraceEvent } from "guest-real:@nodetool-ai/runtime/run-trace-context.js";
 export { stringifyTraceContent } from "guest-real:@nodetool-ai/runtime/run-trace-serialization.js";
 export { getProviderStreamTrace } from "guest-real:@nodetool-ai/runtime/providers/loop-tracing.js";
+export { getProviderCacheVersion } from "guest-real:@nodetool-ai/runtime/provider-cache.js";
 export { isChunk } from "@nodetool-ai/protocol";
 
 export {

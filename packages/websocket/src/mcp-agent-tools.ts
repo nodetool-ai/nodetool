@@ -26,7 +26,7 @@ import { registerPackMcpTools } from "./mcp-pack-tools.js";
 import {
   PROVIDER_TOOL_ANNOTATIONS,
   isErrorResult,
-  jsonSchemaToZodShape,
+  jsonSchemaToZodObject,
   toToolErrorResponse as errorResponse,
   toToolResponse
 } from "@nodetool-ai/agents/provider-tools";
@@ -76,7 +76,7 @@ import {
 } from "@nodetool-ai/execution";
 import type { BaseProvider } from "@nodetool-ai/runtime";
 import { uiToolSchemas } from "@nodetool-ai/protocol";
-import { loadConfiguredProviders } from "./configured-providers.js";
+import { sharedConfiguredProviderCache } from "./configured-providers.js";
 import { mcpToolHostDeps } from "./mcp-tool-deps.js";
 import { RunNodeTool } from "./agent/run-node-tool.js";
 import { serviceNodeRunner } from "./agent/run-node-workflow.js";
@@ -873,8 +873,30 @@ function editorSteeringTools(
   options: McpServerOptions,
   userId: string
 ): Tool[] {
+  return [
+    new ListRenderersTool(options, userId),
+    ...editorSteeringSchemas().map(
+      ({ name, description, jsonSchema }) =>
+        new FrontendUiTool(name, description, jsonSchema, options, userId)
+    )
+  ];
+}
+
+let steeringSchemas: Array<{
+  name: string;
+  description: string;
+  jsonSchema: JsonSchema;
+}> | null = null;
+
+/** The `ui_*` steering schemas as JSON Schema, converted once per process. */
+function editorSteeringSchemas(): Array<{
+  name: string;
+  description: string;
+  jsonSchema: JsonSchema;
+}> {
+  if (steeringSchemas) return steeringSchemas;
   const documentToolNames = new Set<string>(WORKFLOW_DOCUMENT_TOOL_NAMES);
-  const tools: Tool[] = [new ListRenderersTool(options, userId)];
+  steeringSchemas = [];
   for (const [name, schema] of Object.entries(uiToolSchemas)) {
     if (documentToolNames.has(name)) continue;
     const params = zodToJsonSchema(z.object(schema.parameters));
@@ -882,17 +904,43 @@ function editorSteeringTools(
       ...recordValue(params["properties"]),
       renderer_id: RENDERER_ID_PROPERTY
     };
-    tools.push(
-      new FrontendUiTool(
-        name,
-        schema.description,
-        { ...params, type: "object", properties },
-        options,
-        userId
-      )
-    );
+    steeringSchemas.push({
+      name,
+      description: schema.description,
+      jsonSchema: { ...params, type: "object", properties }
+    });
   }
-  return tools;
+  return steeringSchemas;
+}
+
+/**
+ * `view_image` as this mount offers it. A crop is a stored copy with no asset
+ * row, so it has no public URL to hand a chat client, and `region` is left
+ * out. `detail: "low"` keeps working: the downscaled pixels ride the MCP image
+ * content and `url` links the original.
+ */
+function mcpViewImageSchema(inputSchema: JsonSchema): JsonSchema {
+  const { region: _region, ...properties } = recordValue(
+    inputSchema["properties"]
+  );
+  const required = Array.isArray(inputSchema["required"])
+    ? (inputSchema["required"] as string[]).filter((name) => name !== "region")
+    : [];
+  return {
+    ...inputSchema,
+    properties: {
+      ...properties,
+      image_id: {
+        type: "string",
+        description:
+          "An asset id, asset:// URI, public https:// URL, or data: URI. " +
+          "Local MCP connections also accept an absolute disk image path or file:// URI."
+      }
+    },
+    required: required.includes("image_id")
+      ? required
+      : [...required, "image_id"]
+  };
 }
 
 /** First sentence of a tool description, for the capabilities catalog. */
@@ -947,6 +995,38 @@ function buildCapabilityCatalog(belt: CapabilitySpec[], directToolNames: string[
  * carries the same contract and catalog the chat runner puts in its system
  * prompt, because MCP has no system prompt to put it in.
  */
+/** Shared by every session: Zod schemas are immutable. */
+const UPLOAD_ASSET_SCHEMA = z.object({
+  name: z
+    .string()
+    .optional()
+    .describe("Asset name; defaults to the file name for file_path."),
+  content_base64: z
+    .string()
+    .optional()
+    .describe("File bytes encoded as base64."),
+  file_path: z
+    .string()
+    .optional()
+    .describe("Absolute server-local file path; local connections only."),
+  content_type: z
+    .string()
+    .optional()
+    .describe("MIME type; inferred from file_path or name when omitted.")
+});
+
+const DOWNLOAD_ASSET_SCHEMA = z.object({
+  asset_id: z
+    .string()
+    .describe("Asset ID returned by upload_asset or list_assets."),
+  output_path: z
+    .string()
+    .optional()
+    .describe(
+      "Absolute server-local output path; local connections only. Missing parent folders are created."
+    )
+});
+
 /** How long one session keeps its loaded provider set before reloading it. */
 const PROVIDERS_TTL_MS = 60_000;
 
@@ -984,12 +1064,14 @@ export function registerAgentMcpTools(
     }
     if (!providersPromise) {
       providersLoadedAt = Date.now();
-      const pending = loadConfiguredProviders(scope.userId).then((loaded) => {
-        for (const key of Object.keys(sharedProviders)) {
-          if (!(key in loaded)) delete sharedProviders[key];
-        }
-        Object.assign(sharedProviders, loaded);
-      });
+      const pending = sharedConfiguredProviderCache
+        .get(scope.userId)
+        .then((loaded) => {
+          for (const key of Object.keys(sharedProviders)) {
+            if (!(key in loaded)) delete sharedProviders[key];
+          }
+          Object.assign(sharedProviders, loaded);
+        });
       pending.catch(() => {
         if (providersPromise === pending) providersPromise = null;
       });
@@ -1027,19 +1109,9 @@ export function registerAgentMcpTools(
 
   const register = (tool: CapabilitySpec): void => {
     const isImageTool = tool.name === "view_image";
-    const schema = { ...jsonSchemaToZodShape(tool.inputSchema) };
-    if (isImageTool) {
-      // A crop is a stored copy with no asset row, so it has no public URL to
-      // hand a chat client. `detail: "low"` keeps working: the downscaled
-      // pixels ride the MCP image content and `url` links the original.
-      delete schema["region"];
-      schema["image_id"] = z
-        .string()
-        .describe(
-          "An asset id, asset:// URI, public https:// URL, or data: URI. " +
-            "Local MCP connections also accept an absolute disk image path or file:// URI."
-        );
-    }
+    const schema = jsonSchemaToZodObject(
+      isImageTool ? mcpViewImageSchema(tool.inputSchema) : tool.inputSchema
+    );
     const annotations = PROVIDER_TOOL_ANNOTATIONS[tool.name];
     server.registerTool(
       tool.name,
@@ -1048,7 +1120,10 @@ export function registerAgentMcpTools(
         inputSchema: schema,
         ...(annotations && { annotations: { ...annotations } })
       },
-      async (args, extra?: { signal?: AbortSignal }) => {
+      async (
+        args: Record<string, unknown>,
+        extra?: { signal?: AbortSignal }
+      ) => {
         try {
           const input: Record<string, unknown> = { ...args };
           if (isImageTool) {
@@ -1351,7 +1426,7 @@ export function registerAgentMcpTools(
     "timeout_seconds"
   ]);
   const actionSchema = session.providerTool.inputSchema;
-  const actionShape = jsonSchemaToZodShape({
+  const actionShape = jsonSchemaToZodObject({
     ...actionSchema,
     required: (Array.isArray(actionSchema["required"])
       ? (actionSchema["required"] as string[])
@@ -1359,11 +1434,13 @@ export function registerAgentMcpTools(
     ).filter((name) => !optionalOnMcp.has(name))
   });
 
-  server.tool(
+  server.registerTool(
     session.providerTool.name,
-    `${MCP_GUEST_CONTRACT}\n\n${session.providerTool.description}\n\n${session.systemPromptSection}`,
-    actionShape,
-    async (args) => {
+    {
+      description: `${MCP_GUEST_CONTRACT}\n\n${session.providerTool.description}\n\n${session.systemPromptSection}`,
+      inputSchema: actionShape
+    },
+    async (args: Record<string, unknown>) => {
       try {
         // The session already returns the observation envelope as JSON text.
         // Passing it through `toToolResponse` would encode it a second time
@@ -1389,28 +1466,14 @@ export function registerAgentMcpTools(
   // Pack installs change this machine, so only a local session gets them.
   if (localFilePathsAllowed) registerPackMcpTools(server);
 
-  server.tool(
+  server.registerTool(
     "upload_asset",
-    "Upload bytes to this user's NodeTool asset library. Pass content_base64 " +
-      "from any MCP client, or an absolute file_path on a local connection. " +
-      "The path is on the NodeTool server, not on a remote MCP client's machine.",
     {
-      name: z
-        .string()
-        .optional()
-        .describe("Asset name; defaults to the file name for file_path."),
-      content_base64: z
-        .string()
-        .optional()
-        .describe("File bytes encoded as base64."),
-      file_path: z
-        .string()
-        .optional()
-        .describe("Absolute server-local file path; local connections only."),
-      content_type: z
-        .string()
-        .optional()
-        .describe("MIME type; inferred from file_path or name when omitted.")
+      description:
+        "Upload bytes to this user's NodeTool asset library. Pass content_base64 " +
+        "from any MCP client, or an absolute file_path on a local connection. " +
+        "The path is on the NodeTool server, not on a remote MCP client's machine.",
+      inputSchema: UPLOAD_ASSET_SCHEMA
     },
     async ({ name, content_base64, file_path, content_type }) => {
       try {
@@ -1465,24 +1528,17 @@ export function registerAgentMcpTools(
     }
   );
 
-  server.tool(
+  server.registerTool(
     "download_asset",
-    "Get an asset owned by this user, of any type. Returns a signed public " +
-      "`url` that needs no NodeTool credentials, or on a local connection " +
-      "writes the bytes to an absolute output_path on the NodeTool server. It " +
-      "never returns the bytes inline. To show the asset in the chat, embed an " +
-      "image as a Markdown image (![name](url)) and link any other type " +
-      "([name](url)). The url expires, so call this again for a fresh one.",
     {
-      asset_id: z
-        .string()
-        .describe("Asset ID returned by upload_asset or list_assets."),
-      output_path: z
-        .string()
-        .optional()
-        .describe(
-          "Absolute server-local output path; local connections only. Missing parent folders are created."
-        )
+      description:
+        "Get an asset owned by this user, of any type. Returns a signed public " +
+        "`url` that needs no NodeTool credentials, or on a local connection " +
+        "writes the bytes to an absolute output_path on the NodeTool server. It " +
+        "never returns the bytes inline. To show the asset in the chat, embed an " +
+        "image as a Markdown image (![name](url)) and link any other type " +
+        "([name](url)). The url expires, so call this again for a fresh one.",
+      inputSchema: DOWNLOAD_ASSET_SCHEMA
     },
     async ({ asset_id, output_path }) => {
       try {
@@ -1524,12 +1580,15 @@ export function registerAgentMcpTools(
   );
 
   // The structured catalog, for clients that want more than a description.
-  const catalog = buildCapabilityCatalog(belt, [
-    session.providerTool.name,
-    ...directToolNames,
-    "upload_asset",
-    "download_asset"
-  ]);
+  // Built on the first read: most sessions never read the resource.
+  let catalog: ReturnType<typeof buildCapabilityCatalog> | null = null;
+  const capabilityCatalog = (): ReturnType<typeof buildCapabilityCatalog> =>
+    (catalog ??= buildCapabilityCatalog(belt, [
+      session.providerTool.name,
+      ...directToolNames,
+      "upload_asset",
+      "download_asset"
+    ]));
   server.registerResource(
     "NodeTool Capabilities",
     MCP_CAPABILITIES_RESOURCE_URI,
@@ -1545,7 +1604,7 @@ export function registerAgentMcpTools(
         {
           uri: uri.href,
           mimeType: "application/json",
-          text: JSON.stringify(catalog, null, 2)
+          text: JSON.stringify(capabilityCatalog(), null, 2)
         }
       ]
     })

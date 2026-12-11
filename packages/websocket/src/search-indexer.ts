@@ -16,7 +16,8 @@
  */
 
 import { fork, type ChildProcess } from "node:child_process";
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { dirname } from "node:path";
 import { setPriority, constants as osConstants } from "node:os";
 import { createLogger, getDefaultDbPath, getPostgresDatabaseUrl } from "@nodetool-ai/config";
@@ -256,13 +257,34 @@ export function installLibraryQueryEmbedder(indexer: SearchIndexerSupervisor | n
 }
 
 /**
+ * The file the indexer child runs: the indexer's own entry in source, compiled
+ * and flattened layouts, so the child does not load the whole server. A layout
+ * without one forks this process's own entry, which branches on
+ * `NODETOOL_PROCESS_ROLE`.
+ */
+export function searchIndexerEntry(
+  base: string = import.meta.url,
+  fallback: string | undefined = process.argv[1]
+): string | undefined {
+  for (const name of [
+    "search-indexer-main.ts",
+    "search-indexer-main.js",
+    "search-indexer.mjs"
+  ]) {
+    const candidate = new URL(name, base);
+    if (existsSync(candidate)) return fileURLToPath(candidate);
+  }
+  return fallback;
+}
+
+/**
  * Fork the indexer child and keep it running. Writes in this process wake it.
  * The child is killed when the server stops.
  */
 export function superviseSearchIndexer(
   options: SuperviseSearchIndexerOptions = {}
 ): SearchIndexerSupervisor {
-  const entry = process.argv[1];
+  const entry = searchIndexerEntry();
   const forkFn = options.forkProcess ?? fork;
   const restartDelays = options.restartDelaysMs ?? RESTART_DELAYS_MS;
   const canStart = options.canStart;

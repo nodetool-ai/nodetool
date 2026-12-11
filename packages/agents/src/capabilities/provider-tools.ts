@@ -21,6 +21,7 @@ import type { CapabilityExport, CapabilityRun } from "./types.js";
 export { invokeGated } from "./invoke-gate.js";
 export {
   isErrorResult,
+  jsonSchemaToZodObject,
   jsonSchemaToZodShape,
   toToolErrorResponse,
   toToolResponse
