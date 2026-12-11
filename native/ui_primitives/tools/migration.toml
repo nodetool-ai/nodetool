@@ -1363,6 +1363,16 @@ qml_callers = ["native/timeline/qml/ai/AiInspectorSection.qml", "native/timeline
 replacement = "NodeTool.UiPrimitives: Ui.Text, Ui.EditorButton, Ui.TextField, Ui.Select, Ui.Toggle, Ui.TextArea, Ui.Dialog"
 
 [[file]]
+path = "native/timeline/qml/aiassist/AssistantReviewPanel.qml"
+category = "chrome"
+controls = ["FocusScope", "Rectangle", "MouseArea", "CandidatePreview", "PreviewCompositor", "Ui.Text", "Ui.Toggle", "Ui.SegmentedControl", "Ui.EmptyState", "Ui.Surface", "Ui.Chip", "Ui.EditorButton", "Ui.TextField", "Ui.ScrollArea", "Ui.ListRow"]
+signals = []
+test_host = "tst_assistantreview"
+test_scope = "interaction"
+qml_callers = []
+replacement = "NodeTool.UiPrimitives: Ui.Text, Ui.Toggle, Ui.SegmentedControl, Ui.EmptyState, Ui.Surface, Ui.EditorButton, Ui.TextField, Ui.ListRow"
+
+[[file]]
 path = "native/timeline/qml/aiassist/TimelineAgentPanel.qml"
 category = "chrome"
 controls = ["Rectangle", "ChatPanel", "Ui.Text", "Basic.ScrollView", "Ui.EditorButton"]

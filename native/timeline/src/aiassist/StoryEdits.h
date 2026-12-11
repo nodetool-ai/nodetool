@@ -60,6 +60,8 @@ app::EditResult deleteTranscriptRange(const schema::Root& root, const QJsonObjec
 // Ripple-cuts every filler word at its word times, or with `ranges` ([{startMs, endMs}] in sequence time)
 // exactly those ranges: the cuts that AudioRoles::removeFillers measured against the audio.
 app::EditResult removeFillers(const schema::Root& root, const QJsonObject& payload);
+// The ranges removeFillers cuts without `ranges`: each filler word at its word times, in sequence time.
+std::vector<std::pair<double, double>> fillerWordRanges(const schema::Document& doc);
 // Consecutive filler words in one clip's captions, in sequence time, with the spoken words on each side.
 struct FillerRun {
     QString clipId;

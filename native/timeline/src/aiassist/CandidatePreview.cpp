@@ -9,6 +9,7 @@
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QJsonArray>
+#include <algorithm>
 #include <cmath>
 #include <utility>
 namespace {
@@ -46,7 +47,24 @@ void CandidatePreview::setTimeline(TimelineModel* model) {
     emit timelineChanged();
     emit changed();
 }
+bool CandidatePreview::previewDocument(const nt::schema::Root& root, double fromMs, double toMs) {
+    if (!m_timeline || !root || !std::isfinite(fromMs) || !std::isfinite(toMs) || toMs <= fromMs) { return false; }
+    close();
+    const auto live = m_timeline->snapshot();
+    m_preview->setTimeline(*live);
+    for (const auto& clip : live->clips) { m_preview->registerMedia(clip); }
+    // False when the copy already holds that document.
+    m_preview->replaceRoot(root);
+    m_spanFrom = std::max(0.0, fromMs);
+    m_spanTo = toMs;
+    m_clock->setDurationMs(std::max(toMs, m_preview->contentEndMs()));
+    m_clock->seek(m_spanFrom);
+    m_ready = true;
+    emit changed();
+    return true;
+}
 void CandidatePreview::close() {
+    m_spanFrom = m_spanTo = 0;
     ++m_serial; m_clock->pause(); m_audio.reset(); m_preview->close(); m_ready = false;
     mediaProtection()->reset({});
     if (m_worker) { m_worker->requestInterruption(); }
@@ -68,6 +86,7 @@ void CandidatePreview::togglePlay() {
         if (!audio->start(m_audioMode, 0, *m_preview, *m_clock, &error)) { m_error = error; emit changed(); return; }
         m_audio = std::move(audio);
     }
+    if (m_spanTo > m_spanFrom) { m_clock->playSpan(m_spanFrom, m_spanTo, -1.0, true); return; }
     m_clock->play();
 }
 bool CandidatePreview::preview(const QString& assetId, const QString& mediaType, double durationMs) {

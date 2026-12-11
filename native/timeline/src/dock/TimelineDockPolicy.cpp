@@ -7,7 +7,7 @@ namespace {
 
 const QStringList& sidePanels() {
     static const QStringList panels{"inspector", "effectControls", "motion", "color", "shot", "instruments",
-                                    "assistant", "ai", "history", "code"};
+                                    "assistant", "ai", "assistantReview", "history", "code"};
     return panels;
 }
 
@@ -128,7 +128,8 @@ DockHostPolicy makeTimelineDockPolicy() {
     policy.createPreset = createLayout;
     // The tab a native panel takes its place beside when a layout first meets it.
     policy.panelNeighbours = {{"effectControls", "inspector"}, {"motion", "effectControls"}, {"effects", "assets"},
-                              {"ai", "assistant"}, {"stepEditor", "pianoRoll"}};
+                              {"ai", "assistant"}, {"assistantReview", "ai"},
+                              {"stepEditor", "pianoRoll"}};
     policy.presetHiddenPanels = nativeHidden;
     // A fresh Script workspace opens on the scripts panel.
     policy.presetFocusPanels = {{"Script", "script"}};
