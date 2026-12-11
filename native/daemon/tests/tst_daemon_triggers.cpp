@@ -1,9 +1,10 @@
 #include "daemon_test.h"
 
 #include "save_sql.h"
+#include "scheduler_service.h"
+#include "scheduler_store.h"
 #include "store_common.h"
 #include "trigger_cron.h"
-#include "trigger_service.h"
 #include "trigger_store.h"
 
 #include <atomic>
@@ -13,18 +14,25 @@
 #include <fstream>
 #include <iostream>
 #include <mutex>
+#include <sstream>
 #include <string>
 #include <thread>
 #include <vector>
 
+#if !defined(_WIN32)
+#include <csignal>
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#endif
+
 using namespace dt;
 namespace triggers = nodetool::daemon::server::triggers;
-using nodetool::daemon::server::TriggerJobResult;
-using nodetool::daemon::server::TriggerJobSpec;
-using nodetool::daemon::server::TriggerRpcOutcome;
-using nodetool::daemon::server::TriggerService;
+namespace sched = nodetool::daemon::scheduler;
 
 namespace {
+
+std::string gSelfExe;
 
 std::int64_t mustIso(std::string_view iso) {
     const auto parsed = triggers::parseIsoMs(iso);
@@ -32,102 +40,12 @@ std::int64_t mustIso(std::string_view iso) {
     return *parsed;
 }
 
-void createEmptyDb(const fs::path& path) {
-    sqlite3* raw = nullptr;
-    require(sqlite3_open_v2(path.string().c_str(), &raw, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, nullptr) == SQLITE_OK,
-            "sqlite3_open_v2 create failed");
-    sqlite3_close(raw);
-}
-
-void createTriggerTables(sqlite3* db) {
-    const char* ddl = R"SQL(
-        CREATE TABLE IF NOT EXISTS nodetool_workflows (
-            id TEXT PRIMARY KEY NOT NULL,
-            user_id TEXT NOT NULL,
-            project_id TEXT NOT NULL DEFAULT 'default',
-            name TEXT NOT NULL DEFAULT '',
-            graph TEXT NOT NULL,
-            created_at TEXT NOT NULL,
-            updated_at TEXT NOT NULL
-        );
-        CREATE TABLE IF NOT EXISTS trigger_registrations (
-            id TEXT PRIMARY KEY NOT NULL,
-            user_id TEXT NOT NULL,
-            workflow_id TEXT NOT NULL,
-            node_id TEXT NOT NULL,
-            kind TEXT NOT NULL,
-            config_json TEXT,
-            enabled INTEGER NOT NULL DEFAULT 1,
-            cursor TEXT,
-            last_fired_at TEXT,
-            last_error TEXT,
-            disabled_reason TEXT,
-            consecutive_failures INTEGER NOT NULL DEFAULT 0,
-            run_count INTEGER NOT NULL DEFAULT 0,
-            expires_at TEXT,
-            max_runs INTEGER,
-            supervise INTEGER NOT NULL DEFAULT 0,
-            created_at TEXT NOT NULL,
-            updated_at TEXT NOT NULL
-        );
-        CREATE UNIQUE INDEX IF NOT EXISTS idx_trigger_reg_workflow_node ON trigger_registrations(workflow_id, node_id);
-        CREATE TABLE IF NOT EXISTS trigger_inputs (
-            id TEXT PRIMARY KEY NOT NULL,
-            input_id TEXT NOT NULL UNIQUE,
-            run_id TEXT NOT NULL,
-            node_id TEXT NOT NULL,
-            payload_json TEXT,
-            processed INTEGER NOT NULL DEFAULT 0,
-            processed_at TEXT,
-            cursor TEXT,
-            created_at TEXT NOT NULL,
-            updated_at TEXT NOT NULL
-        );
-        CREATE TABLE IF NOT EXISTS nodetool_jobs (
-            id TEXT PRIMARY KEY NOT NULL,
-            user_id TEXT NOT NULL DEFAULT '',
-            job_type TEXT DEFAULT 'workflow',
-            status TEXT,
-            workflow_id TEXT DEFAULT '',
-            project_id TEXT NOT NULL DEFAULT 'default',
-            name TEXT,
-            started_at TEXT,
-            finished_at TEXT,
-            completed_at TEXT,
-            failed_at TEXT,
-            created_at TEXT,
-            updated_at TEXT,
-            graph TEXT,
-            params TEXT,
-            error TEXT,
-            error_message TEXT
-        );
-        CREATE TABLE IF NOT EXISTS run_events (
-            id TEXT PRIMARY KEY NOT NULL,
-            run_id TEXT NOT NULL,
-            seq INTEGER NOT NULL,
-            event_type TEXT NOT NULL,
-            event_time TEXT NOT NULL,
-            node_id TEXT,
-            payload TEXT
-        );
-    )SQL";
-    require(nodetool::daemon::server::savesql::exec(db, ddl), std::string("DDL failed: ") + sqlite3_errmsg(db));
-}
-
-void insertWorkflowRow(sqlite3* db, const std::string& id, const std::string& userId, const std::string& name, const Json& graph) {
-    nodetool::daemon::server::savesql::Statement ins(
-        db, "INSERT INTO nodetool_workflows (id, user_id, project_id, name, graph, created_at, updated_at) VALUES (?, ?, 'default', ?, ?, ?, ?)");
-    const std::string now = triggers::isoFromMs(mustIso("2026-01-01T00:00:00.000Z"));
-    require(ins.text(id).text(userId).text(name).text(graph.dump()).text(now).text(now).done(), "insert workflow failed");
-}
-
-TriggerRpcOutcome syncRpc(std::function<void(std::function<void(TriggerRpcOutcome)>)> fn) {
+sched::TriggerRpcOutcome syncRpc(std::function<void(std::function<void(sched::TriggerRpcOutcome)>)> fn) {
     std::mutex m;
     std::condition_variable cv;
     bool ready = false;
-    TriggerRpcOutcome out;
-    fn([&](TriggerRpcOutcome res) {
+    sched::TriggerRpcOutcome out;
+    fn([&](sched::TriggerRpcOutcome res) {
         {
             const std::lock_guard lock(m);
             out = std::move(res);
@@ -140,6 +58,31 @@ TriggerRpcOutcome syncRpc(std::function<void(std::function<void(TriggerRpcOutcom
     return out;
 }
 
+std::size_t countLines(const fs::path& file) {
+    std::ifstream in(file);
+    if (!in) return 0;
+    std::size_t count = 0;
+    std::string line;
+    while (std::getline(in, line)) {
+        if (!line.empty()) ++count;
+    }
+    return count;
+}
+
+#if !defined(_WIN32)
+fs::path writeExecutableScript(const fs::path& path, const std::string& content) {
+    {
+        std::ofstream out(path, std::ios::binary | std::ios::trunc);
+        require(static_cast<bool>(out), "failed to write script " + path.string());
+        out << content;
+        out.flush();
+        require(static_cast<bool>(out), "failed to flush script " + path.string());
+    }
+    require(::chmod(path.c_str(), 0755) == 0, "chmod 0755 failed for " + path.string());
+    return path;
+}
+#endif
+
 void testCronAndTimezones() {
     require(!triggers::cronExprError("0 8 * * 1-5").has_value(), "valid weekday cron");
     require(triggers::cronExprError("0 8 * *").has_value(), "4-field cron rejected");
@@ -148,13 +91,11 @@ void testCronAndTimezones() {
     require(!triggers::cronTimezoneError("UTC").has_value(), "UTC tz valid");
     require(triggers::cronTimezoneError("Mars/Olympus_Mons").has_value(), "bogus tz rejected");
 
-    // Weekday 08:00 UTC: Friday 2026-01-02T08:00:00Z -> Monday 2026-01-05T08:00:00Z.
     const auto fri = mustIso("2026-01-02T08:00:00.000Z");
     const auto mon = triggers::nextCronFireMs("0 8 * * 1-5", "UTC", fri);
     require(mon.has_value(), "weekday cron next fire");
     require(triggers::isoFromMs(*mon) == "2026-01-05T08:00:00.000Z", "expected Monday 08:00Z, got " + triggers::isoFromMs(*mon));
 
-    // Named timezone Europe/Berlin (CET = UTC+1 in January, CEST = UTC+2 in July).
     if (!triggers::cronTimezoneError("Europe/Berlin").has_value()) {
         const auto janAfter = mustIso("2026-01-10T06:00:00.000Z");
         const auto janFire = triggers::nextCronFireMs("0 8 * * *", "Europe/Berlin", janAfter);
@@ -166,9 +107,8 @@ void testCronAndTimezones() {
         require(julFire.has_value() && triggers::isoFromMs(*julFire) == "2026-07-10T06:00:00.000Z",
                 "Berlin summer 08:00 CEST = 06:00Z, got " + (julFire ? triggers::isoFromMs(*julFire) : "nullopt"));
 
-        // DST spring-forward in America/New_York on 2026-03-08 (02:00 jumps to 03:00 EDT = UTC-4).
         if (!triggers::cronTimezoneError("America/New_York").has_value()) {
-            const auto nyBefore = mustIso("2026-03-08T06:30:00.000Z"); // 01:30 EST
+            const auto nyBefore = mustIso("2026-03-08T06:30:00.000Z");
             const auto nyFixed = triggers::nextCronFireMs("30 2 * * *", "America/New_York", nyBefore);
             require(nyFixed.has_value() && triggers::isoFromMs(*nyFixed) == "2026-03-08T07:00:00.000Z",
                     "NY spring-forward fixed 02:30 runs at 03:00 EDT (07:00Z), got " + (nyFixed ? triggers::isoFromMs(*nyFixed) : "nullopt"));
@@ -180,7 +120,6 @@ void testCronAndTimezones() {
         }
     }
 
-    // Interval timing (emit_on_start defaults to true -> immediate; emit_on_start=false -> +interval).
     triggers::ScheduleRowView reg;
     reg.kind = "schedule";
     reg.config = Json{{"interval_seconds", 60}, {"emit_on_start", false}};
@@ -192,33 +131,50 @@ void testCronAndTimezones() {
     require(!triggers::nextFireAtIso(reg).has_value(), "disabled schedule has no next fire");
 }
 
-void testRegistrationSync() {
-    const fs::path dir = freshDir("triggers-sync");
-    const fs::path dbPath = dir / "test.sqlite3";
-    createEmptyDb(dbPath);
-    std::string err;
-    auto db = nodetool::daemon::server::store::openDb(dbPath, false, &err);
-    require(db != nullptr, "openDb failed: " + err);
-    createTriggerTables(db.get());
+std::shared_ptr<documents::Documents> workflowDocs(const std::shared_ptr<Client>& client) {
+    documents::DocumentGrants grants;
+    grants.readDocuments = {documents::DocumentKind::Workflow};
+    grants.writeDocuments = {documents::DocumentKind::Workflow};
+    return openDocuments(client, grants);
+}
 
-    const std::string wfId = hex32();
+std::string createWorkflow(const std::shared_ptr<Client>& client, const Json& wfBody) {
+    auto docs = workflowDocs(client);
+    const auto env = okValue(docs->create(documents::DocumentKind::Workflow, bytes(wfBody.dump())).wait(), "create workflow");
+    return env.id;
+}
+
+std::string saveWorkflow(const std::shared_ptr<Client>& client, const std::string& wfId, const std::string& baseRev, const Json& wfBody) {
+    auto docs = workflowDocs(client);
+    documents::SaveRequest req;
+    req.kind = documents::DocumentKind::Workflow;
+    req.id = wfId;
+    req.base = {baseRev, 1};
+    req.mutationId = hex32();
+    req.body = bytes(wfBody.dump());
+    const auto saved = okValue(docs->save(std::move(req)).wait(), "save workflow");
+    return saved.revision.updatedAt;
+}
+
+void testRegistrationSync() {
+    const Fixture f = makeFixture("triggers-sync", 0);
+    auto client = connect(f.database, "1", {"--idle-timeout-ms", "5000", "--trigger-sweep-ms", "200"});
+
     const Json graph{
         {"nodes",
          Json::array({
              {{"id", "n-cron"}, {"type", "nodetool.triggers.ScheduleTrigger"}, {"data", Json::object()}},
              {{"id", "n-int"}, {"type", "nodetool.triggers.IntervalTrigger"}, {"data", {{"interval_seconds", 30}}}},
-             {{"id", "n-fw"}, {"type", "nodetool.triggers.FileWatchTrigger"}, {"data", {{"path", dir.string()}}}},
+             {{"id", "n-fw"}, {"type", "nodetool.triggers.FileWatchTrigger"}, {"data", {{"path", f.dir.string()}}}},
              {{"id", "n-man"}, {"type", "nodetool.triggers.ManualTrigger"}, {"data", Json::object()}},
              {{"id", "n-wh"}, {"type", "nodetool.triggers.WebhookTrigger"}, {"data", Json::object()}},
          })},
         {"edges", Json::array()},
     };
-    insertWorkflowRow(db.get(), wfId, "1", "Multi Trigger", graph);
+    const Json wfBody{{"name", "Multi Trigger"}, {"graph", graph}};
+    const std::string wfId = createWorkflow(client, wfBody);
 
-    const auto t0 = mustIso("2026-05-01T10:00:00.000Z");
-    require(triggers::syncWorkflowTriggers(db.get(), "1", wfId, graph.dump(), t0), "initial sync");
-
-    const Json listed = triggers::listByWorkflow(db.get(), "1", wfId, t0);
+    const Json listed = okValue(client->call("triggers.listByWorkflow", {{"workflowId", wfId}}).wait(), "listByWorkflow").result;
     require(listed.at("triggers").size() == 5, "5 trigger rows synced");
 
     std::string cronId;
@@ -237,10 +193,14 @@ void testRegistrationSync() {
         }
     }
 
-    // Arm cron trigger, then re-sync: enabled must persist & webhook secrets must NOT rotate.
-    (void)triggers::startTrigger(db.get(), "1", cronId, t0);
-    require(triggers::syncWorkflowTriggers(db.get(), "1", wfId, graph.dump(), t0 + 1000), "re-sync");
-    const Json listed2 = triggers::listByWorkflow(db.get(), "1", wfId, t0 + 1000);
+    // Arm cron trigger via forwarding path, then re-sync via generic save: enabled persists & webhook secrets do NOT rotate.
+    (void)okValue(client->call("triggers.start", {{"id", cronId}}).wait(), "start cron");
+    const auto loaded = okValue(client->call("documents.load", {{"kind", "workflow"}, {"id", wfId}}).wait(), "load workflow");
+    const std::string baseRev = loaded.result.at("revision").at("updatedAt").get<std::string>();
+    const Json wfBody2{{"name", "Multi Trigger 2"}, {"graph", graph}};
+    const std::string rev2 = saveWorkflow(client, wfId, baseRev, wfBody2);
+
+    const Json listed2 = okValue(client->call("triggers.listByWorkflow", {{"workflowId", wfId}}).wait(), "listByWorkflow 2").result;
     for (const auto& t : listed2.at("triggers")) {
         if (t.at("node_id") == "n-cron") require(t.at("enabled").get<bool>(), "enabled preserved across save");
         if (t.at("node_id") == "n-wh") {
@@ -254,85 +214,70 @@ void testRegistrationSync() {
         {"nodes", Json::array({{{"id", "n-cron"}, {"type", "nodetool.triggers.ScheduleTrigger"}, {"data", {{"cron_expr", "99 * * * *"}}}}})},
         {"edges", Json::array()},
     };
-    require(triggers::syncWorkflowTriggers(db.get(), "1", wfId, badGraph.dump(), t0 + 2000), "bad cron sync");
-    const Json listed3 = triggers::listByWorkflow(db.get(), "1", wfId, t0 + 2000);
+    const Json wfBody3{{"name", "Multi Trigger 3"}, {"graph", badGraph}};
+    (void)saveWorkflow(client, wfId, rev2, wfBody3);
+    const Json listed3 = okValue(client->call("triggers.listByWorkflow", {{"workflowId", wfId}}).wait(), "listByWorkflow 3").result;
     require(listed3.at("triggers").size() == 1, "removed trigger nodes deleted");
     require(!listed3.at("triggers").at(0).at("enabled").get<bool>(), "invalid cron disarmed");
     require(listed3.at("triggers").at(0).at("last_error").get<std::string>().starts_with("Schedule not armed: "), "invalid cron error recorded");
 
-    db.reset();
-    fs::remove_all(dir);
+    close(client);
+    finish(f);
 }
 
 void testSchedulerFileWatchAndDispatcher() {
-    const fs::path dir = freshDir("triggers-service");
-    const fs::path dbPath = dir / "test.sqlite3";
-    createEmptyDb(dbPath);
-    const fs::path watchDir = dir / "watched";
+    const Fixture f = makeFixture("triggers-service", 0);
+    const fs::path watchDir = f.dir / "watched";
     fs::create_directories(watchDir);
 
+    // Start daemon with --disable-triggers so our in-process SchedulerService (backed 100% by
+    // nodetool::daemon::Client generic ops!) can drive deterministic fake-clock sweeps & injectable jobRunner.
+    auto client = connect(f.database, "1", {"--idle-timeout-ms", "15000", "--disable-triggers"});
+    require(!client->supports(wire::capability::kTriggers), "--disable-triggers hides triggers.v1");
+
     std::atomic<std::int64_t> fakeNow{mustIso("2026-06-01T12:00:00.000Z")};
-    {
-        std::string err;
-        auto db = nodetool::daemon::server::store::openDb(dbPath, false, &err);
-        require(db != nullptr, "openDb failed");
-        createTriggerTables(db.get());
 
-        // 1) Interval workflow
-        const Json intGraph{
-            {"nodes",
-             Json::array({{{"id", "int-1"},
-                           {"type", "nodetool.triggers.IntervalTrigger"},
-                           {"data", {{"interval_seconds", 10}, {"emit_on_start", false}}}}})},
-            {"edges", Json::array()},
-        };
-        insertWorkflowRow(db.get(), "wf-int", "1", "Interval WF", intGraph);
-        require(triggers::syncWorkflowTriggers(db.get(), "1", "wf-int", intGraph.dump(), fakeNow.load()), "sync int");
+    auto createWf = [&](const std::string& name, const Json& graph) -> std::string {
+        return createWorkflow(client, {{"name", name}, {"graph", graph}});
+    };
 
-        // 2) Manual workflow
-        const Json manGraph{
-            {"nodes", Json::array({{{"id", "man-1"}, {"type", "nodetool.triggers.ManualTrigger"}, {"data", Json::object()}}})},
-            {"edges", Json::array()},
-        };
-        insertWorkflowRow(db.get(), "wf-man", "1", "Manual WF", manGraph);
-        require(triggers::syncWorkflowTriggers(db.get(), "1", "wf-man", manGraph.dump(), fakeNow.load()), "sync man");
+    const std::string wfInt = createWf(
+        "Interval WF",
+        {{"nodes", Json::array({{{"id", "int-1"},
+                                 {"type", "nodetool.triggers.IntervalTrigger"},
+                                 {"data", {{"interval_seconds", 10}, {"emit_on_start", false}}}}})},
+         {"edges", Json::array()}});
+    const std::string wfMan = createWf(
+        "Manual WF",
+        {{"nodes", Json::array({{{"id", "man-1"}, {"type", "nodetool.triggers.ManualTrigger"}, {"data", Json::object()}}})},
+         {"edges", Json::array()}});
+    const std::string wfFw = createWf(
+        "FileWatch WF",
+        {{"nodes", Json::array({{{"id", "fw-1"},
+                                 {"type", "nodetool.triggers.FileWatchTrigger"},
+                                 {"data",
+                                  {{"path", watchDir.string()},
+                                   {"patterns", Json::array({"*.txt"})},
+                                   {"ignore_patterns", Json::array({"skip.txt"})},
+                                   {"catch_up", true}}}}})},
+         {"edges", Json::array()}});
+    const std::string wfSkip = createWf(
+        "Skip WF",
+        {{"nodes", Json::array({{{"id", "skip-1"}, {"type", "nodetool.triggers.ManualTrigger"}, {"data", {{"concurrency", "skip"}}}}})},
+         {"edges", Json::array()}});
+    const std::string wfQueue = createWf(
+        "Queue WF",
+        {{"nodes", Json::array({{{"id", "q-1"}, {"type", "nodetool.triggers.ManualTrigger"}, {"data", {{"concurrency", "queue"}}}}})},
+         {"edges", Json::array()}});
 
-        // 3) FileWatch workflow with glob, ignore, catch_up
-        const Json fwGraph{
-            {"nodes",
-             Json::array({{{"id", "fw-1"},
-                           {"type", "nodetool.triggers.FileWatchTrigger"},
-                           {"data",
-                            {{"path", watchDir.string()},
-                             {"patterns", Json::array({"*.txt"})},
-                             {"ignore_patterns", Json::array({"skip.txt"})},
-                             {"catch_up", true}}}}})},
-            {"edges", Json::array()},
-        };
-        insertWorkflowRow(db.get(), "wf-fw", "1", "FileWatch WF", fwGraph);
-        require(triggers::syncWorkflowTriggers(db.get(), "1", "wf-fw", fwGraph.dump(), fakeNow.load()), "sync fw");
+    // Anchor interval registration created_at to fakeNow so fake clock tests are 100% deterministic.
+    const std::string anchorIso = triggers::isoFromMs(fakeNow.load());
+    sql(f.database, "UPDATE trigger_registrations SET created_at = '" + anchorIso + "', updated_at = '" + anchorIso + "'");
 
-        // 4) Concurrency & failure workflow
-        const Json skipGraph{
-            {"nodes", Json::array({{{"id", "skip-1"}, {"type", "nodetool.triggers.ManualTrigger"}, {"data", {{"concurrency", "skip"}}}}})},
-            {"edges", Json::array()},
-        };
-        insertWorkflowRow(db.get(), "wf-skip", "1", "Skip WF", skipGraph);
-        require(triggers::syncWorkflowTriggers(db.get(), "1", "wf-skip", skipGraph.dump(), fakeNow.load()), "sync skip");
-
-        const Json queueGraph{
-            {"nodes", Json::array({{{"id", "q-1"}, {"type", "nodetool.triggers.ManualTrigger"}, {"data", {{"concurrency", "queue"}}}}})},
-            {"edges", Json::array()},
-        };
-        insertWorkflowRow(db.get(), "wf-queue", "1", "Queue WF", queueGraph);
-        require(triggers::syncWorkflowTriggers(db.get(), "1", "wf-queue", queueGraph.dump(), fakeNow.load()), "sync queue");
-    }
-
-    // Injectable job runner with optional gating/failure control.
     struct RunnerState {
         std::mutex mutex;
         std::condition_variable cv;
-        std::vector<TriggerJobSpec> ran;
+        std::vector<sched::TriggerJobSpec> ran;
         bool failNext = false;
         bool blockNext = false;
         bool jobEntered = false;
@@ -341,12 +286,12 @@ void testSchedulerFileWatchAndDispatcher() {
     };
     auto runnerState = std::make_shared<RunnerState>();
 
-    TriggerService::Options opts;
-    opts.database = dbPath;
-    opts.dataDir = dir;
+    sched::SchedulerService::Options opts;
+    opts.client = client.get();
+    opts.dataDir = f.dir;
     opts.backgroundSweeps = false;
     opts.nowMs = [&] { return fakeNow.load(); };
-    opts.jobRunner = [runnerState](const TriggerJobSpec& spec, const std::atomic<bool>& cancelFlag) -> TriggerJobResult {
+    opts.jobRunner = [runnerState](const sched::TriggerJobSpec& spec, const std::atomic<bool>& cancelFlag) -> sched::TriggerJobResult {
         bool shouldFail = false;
         bool shouldBlock = false;
         {
@@ -373,29 +318,27 @@ void testSchedulerFileWatchAndDispatcher() {
         }
         runnerState->cv.notify_all();
 
-        if (cancelFlag.load(std::memory_order_relaxed)) return TriggerJobResult{"cancelled", std::nullopt};
-        if (shouldFail) return TriggerJobResult{"failed", "simulated workflow failure"};
-        return TriggerJobResult{"completed", std::nullopt};
+        if (cancelFlag.load(std::memory_order_relaxed)) return sched::TriggerJobResult{"cancelled", std::nullopt};
+        if (shouldFail) return sched::TriggerJobResult{"failed", "simulated workflow failure"};
+        return sched::TriggerJobResult{"completed", std::nullopt};
     };
 
-    auto svcRes = TriggerService::open(std::move(opts));
-    require(svcRes.has_value(), "TriggerService::open failed");
+    auto svcRes = sched::SchedulerService::open(std::move(opts));
+    require(svcRes.has_value(), "SchedulerService::open failed");
     auto svc = std::move(svcRes).value();
     require(!svc->hasActiveWork(), "no active work initially");
 
     // --- 1) Interval schedule ---
-    const auto intList = Json::parse(syncRpc([&](auto cb) { svc->listByWorkflow("1", "wf-int", std::move(cb)); }).payload);
+    const Json intList = syncRpc([&](auto cb) { svc->listByWorkflow("1", wfInt, std::move(cb)); }).result;
     const std::string intId = intList.at("triggers").at(0).at("id").get<std::string>();
     require(!syncRpc([&](auto cb) { svc->startTrigger("1", intId, std::move(cb)); }).error.has_value(), "start interval trigger");
     require(svc->hasActiveWork(), "hasActiveWork true when trigger armed");
 
-    // Before 10s elapsed -> no tick.
     fakeNow.fetch_add(5000);
     svc->runSweepNowForTest();
     svc->waitForIdleForTest();
     require(runnerState->ran.empty(), "no tick before interval elapses");
 
-    // At +11s -> 1 tick fires with is_first_run = true.
     fakeNow.fetch_add(6000);
     svc->runSweepNowForTest();
     svc->waitForIdleForTest();
@@ -403,12 +346,10 @@ void testSchedulerFileWatchAndDispatcher() {
     require(runnerState->ran[0].params.at("is_first_run").get<bool>() == true, "first run flag");
     require(runnerState->ran[0].triggerEvent.at("payload").at("source") == "schedule", "schedule payload");
 
-    // Second sweep at same timestamp -> idempotent (no duplicate tick).
     svc->runSweepNowForTest();
     svc->waitForIdleForTest();
     require(runnerState->ran.size() == 1, "idempotent sweep");
 
-    // Advance +11s -> 2nd tick with is_first_run = false.
     fakeNow.fetch_add(11000);
     svc->runSweepNowForTest();
     svc->waitForIdleForTest();
@@ -417,7 +358,7 @@ void testSchedulerFileWatchAndDispatcher() {
     (void)syncRpc([&](auto cb) { svc->stopTrigger("1", intId, std::move(cb)); });
 
     // --- 2) Manual fire + idempotency + disabled refusal ---
-    const auto manList = Json::parse(syncRpc([&](auto cb) { svc->listByWorkflow("1", "wf-man", std::move(cb)); }).payload);
+    const Json manList = syncRpc([&](auto cb) { svc->listByWorkflow("1", wfMan, std::move(cb)); }).result;
     const std::string manId = manList.at("triggers").at(0).at("id").get<std::string>();
     const auto fireDisabled = syncRpc([&](auto cb) { svc->fireTrigger("1", manId, Json{{"k", 1}}, std::nullopt, std::move(cb)); });
     require(fireDisabled.error.has_value(), "firing disabled trigger refused");
@@ -438,11 +379,11 @@ void testSchedulerFileWatchAndDispatcher() {
         runnerState->failNext = true;
     }
     for (int i = 0; i < 5; ++i) {
-        const auto f = syncRpc([&](auto cb) { svc->fireTrigger("1", manId, Json::object(), std::nullopt, std::move(cb)); });
-        require(!f.error.has_value(), "failure run " + std::to_string(i));
+        const auto fireRes = syncRpc([&](auto cb) { svc->fireTrigger("1", manId, Json::object(), std::nullopt, std::move(cb)); });
+        require(!fireRes.error.has_value(), "failure run " + std::to_string(i));
         svc->waitForIdleForTest();
     }
-    const auto afterFails = Json::parse(syncRpc([&](auto cb) { svc->listByWorkflow("1", "wf-man", std::move(cb)); }).payload);
+    const Json afterFails = syncRpc([&](auto cb) { svc->listByWorkflow("1", wfMan, std::move(cb)); }).result;
     const auto& manReg = afterFails.at("triggers").at(0);
     require(!manReg.at("enabled").get<bool>(), "auto-disabled after 5 failures");
     require(manReg.at("disabled_reason") == "failures", "disabled_reason == failures");
@@ -453,11 +394,11 @@ void testSchedulerFileWatchAndDispatcher() {
     }
 
     // --- 4) File watch + patterns + ignore + catch-up cursor ---
-    const auto fwList = Json::parse(syncRpc([&](auto cb) { svc->listByWorkflow("1", "wf-fw", std::move(cb)); }).payload);
+    const Json fwList = syncRpc([&](auto cb) { svc->listByWorkflow("1", wfFw, std::move(cb)); }).result;
     const std::string fwId = fwList.at("triggers").at(0).at("id").get<std::string>();
     (void)syncRpc([&](auto cb) { svc->startTrigger("1", fwId, std::move(cb)); });
     const std::size_t beforeFw = runnerState->ran.size();
-    svc->runSweepNowForTest(); // baseline snapshot
+    svc->runSweepNowForTest();
     svc->waitForIdleForTest();
     require(runnerState->ran.size() == beforeFw, "baseline does not fire");
 
@@ -471,7 +412,6 @@ void testSchedulerFileWatchAndDispatcher() {
     require(runnerState->ran.size() == beforeFw + 1, "file watch fired only for hello.txt");
     require(runnerState->ran.back().triggerEvent.at("payload").at("event") == "created", "created event");
 
-    // Stop persists catch_up cursor; create offline.txt while stopped; restart catches up!
     (void)syncRpc([&](auto cb) { svc->stopTrigger("1", fwId, std::move(cb)); });
     {
         std::ofstream(watchDir / "offline.txt") << "created while stopped";
@@ -483,7 +423,7 @@ void testSchedulerFileWatchAndDispatcher() {
     (void)syncRpc([&](auto cb) { svc->stopTrigger("1", fwId, std::move(cb)); });
 
     // --- 5) Concurrency: skip + cancel active job ---
-    const auto skipList = Json::parse(syncRpc([&](auto cb) { svc->listByWorkflow("1", "wf-skip", std::move(cb)); }).payload);
+    const Json skipList = syncRpc([&](auto cb) { svc->listByWorkflow("1", wfSkip, std::move(cb)); }).result;
     const std::string skipId = skipList.at("triggers").at(0).at("id").get<std::string>();
     (void)syncRpc([&](auto cb) { svc->startTrigger("1", skipId, std::move(cb)); });
     {
@@ -493,19 +433,17 @@ void testSchedulerFileWatchAndDispatcher() {
     }
     const auto firstSkip = syncRpc([&](auto cb) { svc->fireTrigger("1", skipId, Json{{"n", 1}}, std::nullopt, std::move(cb)); });
     require(!firstSkip.error.has_value(), "first skip fire ok");
-    const std::string runningJobId = Json::parse(firstSkip.payload).at("job_id").get<std::string>();
+    const std::string runningJobId = firstSkip.result.at("job_id").get<std::string>();
     {
         std::unique_lock lock(runnerState->mutex);
         require(runnerState->cv.wait_for(lock, milliseconds(3000), [&] { return runnerState->jobEntered; }), "job entered");
     }
-    // Second fire while first is running -> refused/skipped under `skip` policy.
     const auto secondSkip = syncRpc([&](auto cb) { svc->fireTrigger("1", skipId, Json{{"n", 2}}, std::nullopt, std::move(cb)); });
     require(secondSkip.error.has_value() && secondSkip.error->code == wire::ErrorCode::Conflict, "skip policy dropped overlapping run");
 
-    // Cancel active job via cancelJob RPC!
     const auto cancelled = syncRpc([&](auto cb) { svc->cancelJob("1", runningJobId, std::move(cb)); });
     require(!cancelled.error.has_value(), "cancelJob succeeded");
-    require(Json::parse(cancelled.payload).at("status") == "cancelled", "job status cancelled");
+    require(cancelled.result.at("status") == "cancelled", "job status cancelled");
     svc->waitForIdleForTest();
     {
         const std::lock_guard lock(runnerState->mutex);
@@ -514,7 +452,7 @@ void testSchedulerFileWatchAndDispatcher() {
     (void)syncRpc([&](auto cb) { svc->stopTrigger("1", skipId, std::move(cb)); });
 
     // --- 6) Concurrency: queue ---
-    const auto qList = Json::parse(syncRpc([&](auto cb) { svc->listByWorkflow("1", "wf-queue", std::move(cb)); }).payload);
+    const Json qList = syncRpc([&](auto cb) { svc->listByWorkflow("1", wfQueue, std::move(cb)); }).result;
     const std::string qId = qList.at("triggers").at(0).at("id").get<std::string>();
     (void)syncRpc([&](auto cb) { svc->startTrigger("1", qId, std::move(cb)); });
     {
@@ -530,12 +468,11 @@ void testSchedulerFileWatchAndDispatcher() {
         std::unique_lock lock(runnerState->mutex);
         require(runnerState->cv.wait_for(lock, milliseconds(3000), [&] { return runnerState->jobEntered; }), "queue job 1 entered");
     }
-    // Fire job 2 asynchronously while job 1 is blocked.
     std::mutex q2m;
     std::condition_variable q2cv;
     bool q2Done = false;
-    TriggerRpcOutcome q2Outcome;
-    svc->fireTrigger("1", qId, Json{{"seq", 2}}, std::nullopt, [&](TriggerRpcOutcome res) {
+    sched::TriggerRpcOutcome q2Outcome;
+    svc->fireTrigger("1", qId, Json{{"seq", 2}}, std::nullopt, [&](sched::TriggerRpcOutcome res) {
         {
             const std::lock_guard lock(q2m);
             q2Outcome = std::move(res);
@@ -546,7 +483,6 @@ void testSchedulerFileWatchAndDispatcher() {
     std::this_thread::sleep_for(milliseconds(80));
     require(runnerState->ran.size() == beforeQ + 1, "queue job 2 waits while job 1 runs");
 
-    // Release job 1 -> job 2 automatically drains and runs sequentially.
     {
         const std::lock_guard lock(runnerState->mutex);
         runnerState->blockNext = false;
@@ -565,44 +501,40 @@ void testSchedulerFileWatchAndDispatcher() {
     require(!svc->hasActiveWork(), "no active work after stopping all triggers");
     require(svc->shutdown(Clock::now() + std::chrono::seconds(5)) == nodetool::ShutdownStatus::Complete, "clean shutdown");
     svc.reset();
-    fs::remove_all(dir);
+    close(client);
+    finish(f);
 }
 
 void testDaemonEndToEndAndIdleInhibit() {
     const Fixture f = makeFixture("triggers-e2e", 0);
     auto client = connect(f.database, "1", {"--idle-timeout-ms", "800", "--trigger-sweep-ms", "100"});
 
-    // Confirm triggers.v1 capability is advertised.
     require(client->supports(wire::capability::kTriggers), "daemon advertises triggers.v1");
 
-    // Create a workflow containing a ManualTrigger through documents.create.
     const Json wfBody{
         {"name", "Triggered E2E Workflow"},
         {"graph",
          {{"nodes", Json::array({{{"id", "manual-1"}, {"type", "nodetool.triggers.ManualTrigger"}, {"data", Json::object()}}})},
           {"edges", Json::array()}}},
     };
-    const auto created = okValue(client->call("documents.create", {{"kind", "workflow"}}, bytes(wfBody.dump())).wait(), "create workflow");
-    const std::string wfId = created.result.at("id").get<std::string>();
+    const std::string wfId = createWorkflow(client, wfBody);
 
-    // Trigger registration should be synced automatically on create.
     const auto listed = okValue(client->call("triggers.listByWorkflow", {{"workflowId", wfId}}).wait(), "triggers.listByWorkflow");
-    require(listed.result.at("triggers").size() == 1, "1 trigger synced on documents.create");
+    require(listed.result.at("triggers").size() == 1, "1 trigger synced on workflow create");
     const std::string regId = listed.result.at("triggers").at(0).at("id").get<std::string>();
     require(!listed.result.at("triggers").at(0).at("enabled").get<bool>(), "trigger starts disabled");
 
-    // Arm the trigger through jobs.triggerStart.
     const auto started = okValue(client->call("jobs.triggerStart", {{"id", regId}}).wait(), "jobs.triggerStart");
     require(started.result.at("enabled").get<bool>(), "trigger started");
 
-    // Confirm jobs.triggersRunning lists it and daemon.status reports triggersActive: true.
     const auto running = okValue(client->call("jobs.triggersRunning").wait(), "jobs.triggersRunning");
     require(running.result.at("triggers").size() == 1, "jobs.triggersRunning reports armed trigger");
     const Json st1 = status(*client);
     require(st1.at("triggersActive").get<bool>() == true, "status reports triggersActive == true");
+    require(st1.at("schedulerPid").get<std::int64_t>() > 0, "status reports live schedulerPid");
     const std::string instance1 = st1.at("instanceId").get<std::string>();
 
-    // Disconnect client and wait longer than 800ms idle timeout -> daemon must stay alive!
+    // Disconnect client and wait longer than 800ms idle timeout -> scheduler keeps daemon alive!
     close(client);
     std::this_thread::sleep_for(milliseconds(1400));
     require(lockHeld(f.dir), "daemon stayed alive with armed trigger");
@@ -613,7 +545,7 @@ void testDaemonEndToEndAndIdleInhibit() {
     const Json st2 = status(*client2);
     require(st2.at("instanceId").get<std::string>() == instance1, "same daemon instance stayed alive");
 
-    // Stop the trigger and disconnect -> daemon must idle-exit cleanly!
+    // Stop the trigger and disconnect -> scheduler exits cleanly on idle -> daemon idle-exits cleanly!
     (void)okValue(client2->call("jobs.triggerStop", {{"id", regId}}).wait(), "jobs.triggerStop");
     const Json st3 = status(*client2);
     require(st3.at("triggersActive").get<bool>() == false, "status reports triggersActive == false");
@@ -623,25 +555,275 @@ void testDaemonEndToEndAndIdleInhibit() {
     finish(f);
 }
 
+void testRestartAndCrashRecoveryNoEditor() {
+#if !defined(_WIN32)
+    // (a) Missing scheduler binary, missing graph-runner, or missing guest bundle hides triggers.v1 cleanly (T13-6).
+    {
+        const Fixture f = makeFixture("triggers-missing-sched", 0);
+        auto client = connect(f.database, "1", {"--idle-timeout-ms", "2000", "--scheduler", "/nonexistent/nodetool-scheduler"});
+        require(!client->supports(wire::capability::kTriggers), "missing scheduler hides triggers.v1");
+        close(client);
+        finish(f);
+    }
+    {
+        const Fixture f = makeFixture("triggers-missing-runner", 0);
+        auto client = connect(f.database, "1", {"--idle-timeout-ms", "2000", "--graph-runner", "/nonexistent/nodetool-graph-runner"});
+        require(!client->supports(wire::capability::kTriggers), "T13-6: missing graph-runner hides triggers.v1");
+        close(client);
+        finish(f);
+    }
+    {
+        const Fixture f = makeFixture("triggers-missing-bundle", 0);
+        const fs::path bareRunner = writeExecutableScript(f.work / "bare-runner.sh", "#!/bin/sh\nexit 0\n");
+        auto client = connect(f.database, "1", {"--idle-timeout-ms", "2000", "--graph-runner", bareRunner.string()});
+        require(!client->supports(wire::capability::kTriggers), "T13-6: graph-runner without guest bundle hides triggers.v1");
+        close(client);
+        finish(f);
+    }
+    {
+        const Fixture f = makeFixture("triggers-with-bundle", 0);
+        const fs::path bundledRunner = writeExecutableScript(f.work / "bundled-runner.sh", "#!/bin/sh\nexit 0\n");
+        {
+            std::ofstream out(f.work / "guest.js", std::ios::binary | std::ios::trunc);
+            out << "// test guest bundle\n";
+        }
+        auto client = connect(f.database, "1", {"--idle-timeout-ms", "2000", "--graph-runner", bundledRunner.string()});
+        require(client->supports(wire::capability::kTriggers), "T13-6: graph-runner with sibling guest.js advertises triggers.v1");
+        close(client);
+        finish(f);
+    }
+
+    // (b) Pending forwarded RPC settles with an error if the scheduler exits before replying.
+    {
+        const Fixture f = makeFixture("triggers-crash-rpc", 0);
+        const fs::path badSched = writeExecutableScript(
+            f.work / "crash-scheduler.sh",
+            "#!/bin/sh\n"
+            "printf '{\"type\":\"ready\",\"pid\":'$$',\"active\":false}\\n'\n"
+            "read line\n"
+            "exit 1\n");
+        auto client = connect(f.database, "1", {"--idle-timeout-ms", "5000", "--scheduler", badSched.string()});
+        require(client->supports(wire::capability::kTriggers), "custom scheduler advertises triggers.v1");
+        const auto res = client->call("triggers.running").wait();
+        require(!res.has_value(), "forwarded RPC settled with error when scheduler exited before replying");
+        close(client);
+        finish(f);
+    }
+
+    // (c) Restart daemon with enabled registration and NO editor connected;
+    //     kill scheduler while daemon is serving; verify schedule resumes in BOTH cases
+    //     without two active schedulers; verify list/start/stop/fire/cancel forwarding RPCs!
+    {
+        const Fixture f = makeFixture("triggers-restart-crash", 0);
+        const fs::path runLog = f.work / "runner.log";
+        const fs::path holdFlag = f.work / "hold-runner";
+        const fs::path fakeRunner = writeExecutableScript(
+            f.work / "fake-runner.sh",
+            "#!/bin/sh\n"
+            "echo \"run $$ $*\" >> \"" + runLog.string() + "\"\n"
+            "while [ -f \"" + holdFlag.string() + "\" ]; do sleep 0.05; done\n"
+            "printf '{\"type\":\"job_update\",\"status\":\"completed\"}\\n'\n"
+            "exit 0\n");
+        {
+            std::ofstream out(f.work / "guest.js", std::ios::binary | std::ios::trunc);
+            out << "// test guest bundle\n";
+        }
+
+        auto client = connect(f.database, "1",
+                              {"--idle-timeout-ms", "5000", "--trigger-sweep-ms", "150", "--graph-runner", fakeRunner.string()});
+
+        // Create interval workflow (1s) and manual workflow (for fire + cancel through forwarding).
+        const Json intWf{
+            {"name", "Interval Restart WF"},
+            {"graph",
+             {{"nodes", Json::array({{{"id", "int-1"},
+                                      {"type", "nodetool.triggers.IntervalTrigger"},
+                                      {"data", {{"interval_seconds", 1}, {"emit_on_start", true}}}}})},
+              {"edges", Json::array()}}},
+        };
+        const Json manWf{
+            {"name", "Manual Cancel WF"},
+            {"graph",
+             {{"nodes", Json::array({{{"id", "man-1"}, {"type", "nodetool.triggers.ManualTrigger"}, {"data", Json::object()}}})},
+              {"edges", Json::array()}}},
+        };
+        const std::string intWfId = createWorkflow(client, intWf);
+        const std::string manWfId = createWorkflow(client, manWf);
+
+        // Verify list/start/fire/cancel through the forwarding path.
+        const std::string manRegId =
+            okValue(client->call("triggers.listByWorkflow", {{"workflowId", manWfId}}).wait(), "list man")
+                .result.at("triggers")
+                .at(0)
+                .at("id")
+                .get<std::string>();
+        (void)okValue(client->call("triggers.start", {{"id", manRegId}}).wait(), "start man");
+        {
+            std::ofstream(holdFlag) << "hold";
+        }
+        const std::string firedJobId =
+            okValue(client->call("triggers.fire", {{"registrationId", manRegId}, {"payload", {{"k", "v"}}}}).wait(), "fire man")
+                .result.at("job_id")
+                .get<std::string>();
+        require(!firedJobId.empty(), "forwarded triggers.fire returned job_id");
+        require(waitFor([&] { return countLines(runLog) >= 1; }, milliseconds(5000)), "fake runner invoked by manual fire");
+        const auto cancelRes = okValue(client->call("jobs.cancel", {{"id", firedJobId}}).wait(), "forwarded jobs.cancel");
+        require(cancelRes.result.at("status") == "cancelled", "forwarded jobs.cancel transitioned job to cancelled");
+        fs::remove(holdFlag);
+        (void)okValue(client->call("triggers.stop", {{"id", manRegId}}).wait(), "stop man");
+
+        // Arm the 1s interval trigger and wait for its first fire.
+        const std::string intRegId =
+            okValue(client->call("triggers.listByWorkflow", {{"workflowId", intWfId}}).wait(), "list int")
+                .result.at("triggers")
+                .at(0)
+                .at("id")
+                .get<std::string>();
+        (void)okValue(client->call("triggers.start", {{"id", intRegId}}).wait(), "start int");
+        const std::size_t beforeInt = countLines(runLog);
+        require(waitFor([&] { return countLines(runLog) > beforeInt; }, milliseconds(6000)),
+                "interval trigger fired initially");
+
+        // Stop the daemon completely while the interval registration remains enabled in SQLite.
+        (void)client->call("daemon.stop").wait();
+        close(client);
+        require(waitFor([&] { return !lockHeld(f.dir); }, milliseconds(8000)), "daemon stopped cleanly before restart");
+
+        const std::size_t runsBeforeRestart = countLines(runLog);
+
+        // Restart nodetool-daemon directly with NO editor/client connected!
+        const pid_t daemonPid = ::fork();
+        require(daemonPid >= 0, "fork daemon failed");
+        if (daemonPid == 0) {
+            std::vector<std::string> argvStr{
+                NODETOOL_DAEMON_BIN,
+                "serve",
+                "--database",
+                f.database.string(),
+                "--idle-timeout-ms",
+                "1200",
+                "--trigger-sweep-ms",
+                "150",
+                "--graph-runner",
+                fakeRunner.string(),
+            };
+            std::vector<char*> argv;
+            for (auto& s : argvStr) argv.push_back(s.data());
+            argv.push_back(nullptr);
+            ::execv(NODETOOL_DAEMON_BIN, argv.data());
+            ::_exit(127);
+        }
+
+        // Wait for restarted daemon to resume the schedule with ZERO editors connected!
+        require(waitFor([&] { return countLines(runLog) > runsBeforeRestart; }, milliseconds(10000)),
+                "restarted daemon resumed enabled schedule with no editor connected");
+
+        // Connect briefly to read schedulerPid, disconnect, then SIGKILL the scheduler while daemon serves!
+        std::int64_t schedPid1 = 0;
+        {
+            auto opt = options(f.database, "1");
+            opt.startOnDemand = false;
+            auto probe = okValue(Client::connect(opt), "probe restarted daemon");
+            const Json st = status(*probe);
+            schedPid1 = st.at("schedulerPid").get<std::int64_t>();
+            require(schedPid1 > 0, "restarted daemon has live schedulerPid");
+            require(st.at("triggersActive").get<bool>(), "restarted daemon reports triggersActive");
+            close(probe);
+        }
+
+        // Verify a second competing nodetool-scheduler cannot acquire scheduler.lock while schedPid1 is alive!
+#if defined(NODETOOL_SCHEDULER_BIN)
+        {
+            const pid_t dupPid = ::fork();
+            require(dupPid >= 0, "fork dup scheduler");
+            if (dupPid == 0) {
+                std::vector<std::string> argvStr{
+                    NODETOOL_SCHEDULER_BIN,
+                    "--database",
+                    f.database.string(),
+                    "--sweep-ms",
+                    "500",
+                };
+                std::vector<char*> argv;
+                for (auto& s : argvStr) argv.push_back(s.data());
+                argv.push_back(nullptr);
+                ::execv(NODETOOL_SCHEDULER_BIN, argv.data());
+                ::_exit(127);
+            }
+            int dupStatus = 0;
+            require(::waitpid(dupPid, &dupStatus, 0) == dupPid, "waitpid dup scheduler");
+            require(!WIFEXITED(dupStatus) || WEXITSTATUS(dupStatus) != 0,
+                    "second competing nodetool-scheduler refused by scheduler.lock");
+        }
+#endif
+
+        // SIGKILL the active scheduler while daemon is serving with NO editor connected!
+        require(::kill(static_cast<pid_t>(schedPid1), SIGKILL) == 0, "SIGKILL scheduler");
+        const std::size_t runsAfterKill = countLines(runLog);
+
+        // Wait for daemon supervisor to respawn ONE new scheduler and resume firing without an editor!
+        require(waitFor([&] { return countLines(runLog) > runsAfterKill; }, milliseconds(10000)),
+                "schedule resumed after SIGKILL of nodetool-scheduler with no editor connected");
+
+        // Verify a single new scheduler PID replaced the killed one and schedPid1 is dead.
+        {
+            auto opt = options(f.database, "1");
+            opt.startOnDemand = false;
+            auto probe2 = okValue(Client::connect(opt), "probe after scheduler kill");
+            const Json st = status(*probe2);
+            const std::int64_t schedPid2 = st.at("schedulerPid").get<std::int64_t>();
+            require(schedPid2 > 0 && schedPid2 != schedPid1,
+                    "new scheduler pid (" + std::to_string(schedPid2) + ") replaced killed pid (" + std::to_string(schedPid1) + ")");
+            require(::kill(static_cast<pid_t>(schedPid1), 0) != 0, "killed scheduler pid1 is gone (not two active schedulers)");
+
+            // Disarm trigger and stop daemon cleanly.
+            (void)okValue(probe2->call("triggers.stop", {{"id", intRegId}}).wait(), "stop int after recovery");
+            (void)probe2->call("daemon.stop").wait();
+            close(probe2);
+        }
+
+        int dStatus = 0;
+        (void)::waitpid(daemonPid, &dStatus, 0);
+        require(waitFor([&] { return !lockHeld(f.dir); }, milliseconds(6000)), "daemon exited cleanly");
+        finish(f);
+    }
+#endif
+}
+
 void testRealGraphRunnerSubprocess() {
-    const fs::path runner = TriggerService::discoverGraphRunner();
+    const fs::path runner = sched::SchedulerService::discoverGraphRunner();
     if (runner.empty()) {
         std::cout << "SKIP testRealGraphRunnerSubprocess (nodetool-graph-runner not found)\n";
         return;
     }
+#if !defined(_WIN32)
+    // Skip if the discovered local graph-runner binary predates --trigger-event support.
+    {
+        const std::string cmd = "\"" + runner.string() + "\" --help 2>&1";
+        FILE* pipe = ::popen(cmd.c_str(), "r");
+        std::string helpOut;
+        if (pipe != nullptr) {
+            char buf[512];
+            while (std::fgets(buf, sizeof(buf), pipe) != nullptr) helpOut += buf;
+            (void)::pclose(pipe);
+        }
+        if (helpOut.find("--trigger-event") == std::string::npos) {
+            std::cout << "SKIP testRealGraphRunnerSubprocess (nodetool-graph-runner predates --trigger-event)\n";
+            return;
+        }
+    }
+#endif
 
     const Fixture f = makeFixture("triggers-real-runner", 0);
     auto client = connect(f.database, "1", {"--idle-timeout-ms", "5000", "--trigger-sweep-ms", "200", "--graph-runner", runner.string()});
 
-    // Workflow with a ManualTrigger node (valid runnable graph).
     const Json wfBody{
         {"name", "Real Runner Trigger Workflow"},
         {"graph",
          {{"nodes", Json::array({{{"id", "manual-1"}, {"type", "nodetool.triggers.ManualTrigger"}, {"data", Json::object()}}})},
           {"edges", Json::array()}}},
     };
-    const auto created = okValue(client->call("documents.create", {{"kind", "workflow"}}, bytes(wfBody.dump())).wait(), "create workflow");
-    const std::string wfId = created.result.at("id").get<std::string>();
+    const std::string wfId = createWorkflow(client, wfBody);
 
     const auto listed = okValue(client->call("triggers.listByWorkflow", {{"workflowId", wfId}}).wait(), "triggers.listByWorkflow");
     const std::string regId = listed.result.at("triggers").at(0).at("id").get<std::string>();
@@ -651,7 +833,6 @@ void testRealGraphRunnerSubprocess() {
     const std::string jobId = fired.result.at("job_id").get<std::string>();
     require(!jobId.empty(), "triggers.fire returned job_id");
 
-    // Wait for the real nodetool-graph-runner child process to finish and settle the job.
     std::string finalStatus;
     std::string finalError;
     const bool settled = waitFor([&] {
@@ -666,7 +847,6 @@ void testRealGraphRunnerSubprocess() {
     require(settled, "real graph-runner job did not settle in time (last status=" + finalStatus + ")");
     require(finalStatus == "completed", "expected completed job, got status=" + finalStatus + " error=" + finalError);
 
-    // Registration should have run_count == 1 and last_error == null.
     const auto after = okValue(client->call("triggers.listByWorkflow", {{"workflowId", wfId}}).wait(), "triggers.listByWorkflow after");
     require(after.result.at("triggers").at(0).at("run_count").get<int>() == 1, "run_count incremented to 1");
     require(after.result.at("triggers").at(0).at("last_error").is_null(), "last_error cleared");
@@ -676,20 +856,638 @@ void testRealGraphRunnerSubprocess() {
     finish(f);
 }
 
+#if !defined(_WIN32)
+void testOrphanRunnerCrashReconciliation() {
+    const Fixture f = makeFixture("triggers-w2-2-orphan", 0);
+    const fs::path pidFile = f.dir / "runner.pid";
+    const fs::path fastFlag = f.dir / "runner.fast";
+    const fs::path fakeRunner = writeExecutableScript(
+        f.dir / "orphan-runner.sh",
+        "#!/bin/sh\n"
+        "echo $$ > \"" + pidFile.string() + "\"\n"
+        "if [ -f \"" + fastFlag.string() + "\" ]; then\n"
+        "  printf '{\"type\":\"job_update\",\"status\":\"completed\"}\\n'\n"
+        "  exit 0\n"
+        "fi\n"
+        "sleep 30\n"
+        "printf '{\"type\":\"job_update\",\"status\":\"completed\"}\\n'\n"
+        "exit 0\n");
+    {
+        std::ofstream out(f.dir / "guest.js", std::ios::binary | std::ios::trunc);
+        out << "// test guest bundle\n";
+    }
+
+    auto client = connect(f.database, "1",
+                          {"--idle-timeout-ms", "15000", "--trigger-sweep-ms", "200", "--graph-runner", fakeRunner.string()});
+
+    const Json wfBody{
+        {"name", "Orphan Recovery WF"},
+        {"graph",
+         {{"nodes", Json::array({{{"id", "man-orphan"}, {"type", "nodetool.triggers.ManualTrigger"}, {"data", Json::object()}}})},
+          {"edges", Json::array()}}},
+    };
+    const std::string wfId = createWorkflow(client, wfBody);
+    const auto listed = okValue(client->call("triggers.listByWorkflow", {{"workflowId", wfId}}).wait(), "list triggers");
+    const std::string regId = listed.result.at("triggers").at(0).at("id").get<std::string>();
+    (void)okValue(client->call("triggers.start", {{"id", regId}}).wait(), "start manual trigger");
+
+    const std::int64_t schedPid1 = status(*client).at("schedulerPid").get<std::int64_t>();
+    require(schedPid1 > 0, "scheduler pid1 running");
+
+    const auto fired = okValue(client->call("triggers.fire", {{"registrationId", regId}, {"payload", {{"phase", 1}}}}).wait(), "fire 1");
+    const std::string jobId1 = fired.result.at("job_id").get<std::string>();
+
+    // Wait for the fake runner to record its PID and for the job row to record scheduler:<schedPid1>:<runnerPid>.
+    std::int64_t runnerPid = 0;
+    require(waitFor([&] {
+        std::ifstream in(pidFile);
+        if (!in) return false;
+        std::int64_t p = 0;
+        if (!(in >> p) || p <= 0) return false;
+        runnerPid = p;
+        return ::kill(static_cast<pid_t>(runnerPid), 0) == 0;
+    }, milliseconds(5000)),
+            "fake runner started and wrote pid");
+
+    std::string recordedWorkerId;
+    require(waitFor([&] {
+        const auto jobReply = client->call("rows.get", {{"kind", "job"},
+                                                        {"id", jobId1},
+                                                        {"columns", Json::array({"id", "status", "worker_id", "error"})}})
+                                  .wait();
+        if (!jobReply) return false;
+        const Json row = Json::parse(text(jobReply.value().payload), nullptr, false);
+        if (!row.is_object()) return false;
+        if (row.value("status", std::string()) != "running") return false;
+        if (row.contains("worker_id") && row["worker_id"].is_string()) {
+            recordedWorkerId = row["worker_id"].get<std::string>();
+        }
+        return recordedWorkerId == ("scheduler:" + std::to_string(schedPid1) + ":" + std::to_string(runnerPid));
+    }, milliseconds(5000)),
+            "job row recorded scheduler:<schedPid>:<runnerPid> (got " + recordedWorkerId + ")");
+
+    // Switch runner to fast mode for post-recovery runs, then SIGKILL the scheduler while runnerPid is alive!
+    {
+        std::ofstream flag(fastFlag);
+        flag << "fast\n";
+    }
+    require(::kill(static_cast<pid_t>(schedPid1), SIGKILL) == 0, "SIGKILL scheduler pid1");
+
+    // Wait for supervisor to respawn a new scheduler and for startup reconciliation to kill runnerPid and fail jobId1.
+    require(waitFor([&] {
+        const Json st = status(*client);
+        const std::int64_t p2 = st.at("schedulerPid").get<std::int64_t>();
+        return p2 > 0 && p2 != schedPid1;
+    }, milliseconds(8000)),
+            "new scheduler spawned after SIGKILL");
+
+    require(waitFor([&] { return ::kill(static_cast<pid_t>(runnerPid), 0) != 0; }, milliseconds(5000)),
+            "orphaned runner process was terminated by scheduler startup reconciliation");
+
+    std::string reconciledStatus;
+    std::string reconciledError;
+    require(waitFor([&] {
+        const auto jobReply = client->call("rows.get", {{"kind", "job"},
+                                                        {"id", jobId1},
+                                                        {"columns", Json::array({"id", "status", "worker_id", "error"})}})
+                                  .wait();
+        if (!jobReply) return false;
+        const Json row = Json::parse(text(jobReply.value().payload), nullptr, false);
+        if (!row.is_object()) return false;
+        reconciledStatus = row.value("status", std::string());
+        if (row.contains("error") && row["error"].is_string()) {
+            reconciledError = row["error"].get<std::string>();
+        }
+        return reconciledStatus == "failed";
+    }, milliseconds(5000)),
+            "interrupted job row reconciled to failed (got status=" + reconciledStatus + ")");
+    require(reconciledError.find("Interrupted") != std::string::npos,
+            "interrupted job error explains restart reconciliation: " + reconciledError);
+
+    // Subsequent fire succeeds cleanly on the new scheduler.
+    const auto fired2 = okValue(client->call("triggers.fire", {{"registrationId", regId}, {"payload", {{"phase", 2}}}}).wait(), "fire 2");
+    const std::string jobId2 = fired2.result.at("job_id").get<std::string>();
+    require(waitFor([&] {
+        const auto jobReply = client->call("rows.get", {{"kind", "job"}, {"id", jobId2}}).wait();
+        if (!jobReply) return false;
+        const Json row = Json::parse(text(jobReply.value().payload), nullptr, false);
+        return row.is_object() && row.value("status", std::string()) == "completed";
+    }, milliseconds(5000)),
+            "post-recovery fire completed cleanly");
+
+    (void)okValue(client->call("triggers.stop", {{"id", regId}}).wait(), "stop trigger");
+    close(client);
+    finish(f);
+}
+
+void testMultiOwnerTriggers() {
+    const Fixture f = makeFixture("triggers-w2-12-multiowner", 0);
+    const fs::path runLog = f.dir / "multiowner-runs.log";
+    const fs::path fakeRunner = writeExecutableScript(
+        f.dir / "multiowner-runner.sh",
+        "#!/bin/sh\n"
+        "user=\"\"\n"
+        "job=\"\"\n"
+        "while [ \"$#\" -gt 0 ]; do\n"
+        "  case \"$1\" in\n"
+        "    --user) shift; user=\"$1\" ;;\n"
+        "    --job-id) shift; job=\"$1\" ;;\n"
+        "  esac\n"
+        "  shift\n"
+        "done\n"
+        "echo \"$user $job\" >> \"" + runLog.string() + "\"\n"
+        "printf '{\"type\":\"job_update\",\"status\":\"completed\"}\\n'\n"
+        "exit 0\n");
+    {
+        std::ofstream out(f.dir / "guest.js", std::ios::binary | std::ios::trunc);
+        out << "// test guest bundle\n";
+    }
+
+    auto alice = connect(f.database, "alice",
+                         {"--idle-timeout-ms", "15000", "--trigger-sweep-ms", "150", "--graph-runner", fakeRunner.string()});
+    auto user1 = connect(f.database, "1", {});
+
+    const Json wfBody{
+        {"name", "Alice Multi Trigger"},
+        {"graph",
+         {{"nodes",
+           Json::array({
+               {{"id", "alice-man"}, {"type", "nodetool.triggers.ManualTrigger"}, {"data", Json::object()}},
+               {{"id", "alice-int"},
+                {"type", "nodetool.triggers.IntervalTrigger"},
+                {"data", {{"interval_seconds", 1}, {"emit_on_start", true}}}},
+           })},
+          {"edges", Json::array()}}},
+    };
+    const std::string wfId = createWorkflow(alice, wfBody);
+
+    const auto listed = okValue(alice->call("triggers.listByWorkflow", {{"workflowId", wfId}}).wait(), "alice listByWorkflow");
+    require(listed.result.at("triggers").size() == 2, "alice sees 2 synced triggers");
+    std::string manRegId;
+    std::string intRegId;
+    for (const auto& t : listed.result.at("triggers")) {
+        if (t.at("node_id") == "alice-man") manRegId = t.at("id").get<std::string>();
+        if (t.at("node_id") == "alice-int") intRegId = t.at("id").get<std::string>();
+    }
+    require(!manRegId.empty() && !intRegId.empty(), "found both alice trigger ids");
+
+    (void)okValue(alice->call("triggers.start", {{"id", manRegId}}).wait(), "alice start manual");
+    (void)okValue(alice->call("triggers.start", {{"id", intRegId}}).wait(), "alice start interval");
+
+    // Verify owner scoping: alice sees 2 running triggers, user "1" sees 0!
+    const auto aliceRunning = okValue(alice->call("triggers.running").wait(), "alice triggers.running");
+    require(aliceRunning.result.at("triggers").size() == 2, "alice has 2 running triggers");
+    const auto user1Running = okValue(user1->call("triggers.running").wait(), "user 1 triggers.running");
+    require(user1Running.result.at("triggers").empty(), "user 1 must not see alice's triggers");
+
+    // Manual fire runs under alice's user_id and creates a job owned by alice.
+    const auto fired = okValue(alice->call("triggers.fire", {{"registrationId", manRegId}, {"payload", {{"who", "alice"}}}}).wait(),
+                               "alice fire manual");
+    const std::string jobId = fired.result.at("job_id").get<std::string>();
+    require(waitFor([&] {
+        const auto jobReply = alice->call("rows.get", {{"kind", "job"}, {"id", jobId}}).wait();
+        if (!jobReply) return false;
+        const Json row = Json::parse(text(jobReply.value().payload), nullptr, false);
+        return row.is_object() && row.value("status", std::string()) == "completed" &&
+               row.value("user_id", std::string()) == "alice";
+    }, milliseconds(5000)),
+            "alice manual fire job completed under user_id=alice");
+
+    // Stop daemon, restart with NO editor connected, and verify alice's interval trigger resumes!
+    const std::size_t runsBeforeRestart = countLines(runLog);
+    (void)alice->call("daemon.stop").wait();
+    close(alice);
+    close(user1);
+    require(waitFor([&] { return !lockHeld(f.dir); }, milliseconds(6000)), "daemon exited before multi-owner restart");
+
+    const pid_t daemonPid = ::fork();
+    require(daemonPid >= 0, "fork daemon for multi-owner restart");
+    if (daemonPid == 0) {
+        std::vector<std::string> argvStr{
+            NODETOOL_DAEMON_BIN, "serve",          "--database",         f.database.string(), "--idle-timeout-ms", "1500",
+            "--trigger-sweep-ms", "150",           "--graph-runner",     fakeRunner.string(),
+        };
+        std::vector<char*> argv;
+        for (auto& s : argvStr) argv.push_back(s.data());
+        argv.push_back(nullptr);
+        ::execv(NODETOOL_DAEMON_BIN, argv.data());
+        ::_exit(127);
+    }
+
+    require(waitFor([&] { return countLines(runLog) > runsBeforeRestart; }, milliseconds(10000)),
+            "alice interval trigger resumed after daemon restart with no editor connected");
+
+    // Verify logged lines recorded `--user alice`.
+    {
+        std::ifstream in(runLog);
+        std::string line;
+        bool sawAlice = false;
+        while (std::getline(in, line)) {
+            if (line.starts_with("alice ")) sawAlice = true;
+        }
+        require(sawAlice, "fake runner received --user alice");
+    }
+
+    {
+        auto opt = options(f.database, "alice");
+        opt.startOnDemand = false;
+        auto probe = okValue(Client::connect(opt), "probe multi-owner daemon");
+        (void)okValue(probe->call("triggers.stop", {{"id", manRegId}}).wait(), "alice stop manual");
+        (void)okValue(probe->call("triggers.stop", {{"id", intRegId}}).wait(), "alice stop interval");
+        (void)probe->call("daemon.stop").wait();
+        close(probe);
+    }
+
+    int dStatus = 0;
+    (void)::waitpid(daemonPid, &dStatus, 0);
+    require(waitFor([&] { return !lockHeld(f.dir); }, milliseconds(6000)), "multi-owner daemon exited cleanly");
+    finish(f);
+}
+
+void testWedgedSchedulerNonBlockingShutdown() {
+    const Fixture f = makeFixture("triggers-w2-3-wedged", 0);
+    const fs::path wedgedPidFile = f.dir / "wedged.pid";
+    const fs::path wedgedSched = writeExecutableScript(
+        f.dir / "wedged-scheduler.sh",
+        "#!/bin/sh\n"
+        "trap '' TERM\n"
+        "echo $$ > \"" + wedgedPidFile.string() + "\"\n"
+        "printf '{\"type\":\"ready\",\"pid\":%s,\"active\":true}\\n' \"$$\"\n"
+        "sleep 30\n");
+
+    auto client = connect(f.database, "1", {"--idle-timeout-ms", "15000", "--scheduler", wedgedSched.string()});
+
+    std::int64_t wedgedPid = 0;
+    require(waitFor([&] {
+        std::ifstream in(wedgedPidFile);
+        if (!in) return false;
+        std::int64_t p = 0;
+        if (!(in >> p) || p <= 0) return false;
+        wedgedPid = p;
+        return status(*client).at("schedulerPid").get<std::int64_t>() > 0;
+    }, milliseconds(5000)),
+            "wedged scheduler started and announced ready");
+
+    // Blast >256 KiB of queued RPCs to overflow the kernel stdin pipe buffer of the non-reading child.
+    const std::string bigBlob(32 * 1024, 'x');
+    std::vector<decltype(client->call("triggers.fire", Json::object()))> inflight;
+    inflight.reserve(16);
+    for (int i = 0; i < 16; ++i) {
+        inflight.push_back(client->call("triggers.fire", {{"registrationId", "nonexistent"}, {"payload", {{"pad", bigBlob}}}}));
+    }
+
+    // Request daemon shutdown immediately while stdin pipe is backed up — must NOT deadlock!
+    const auto t0 = std::chrono::steady_clock::now();
+    (void)client->call("daemon.stop").wait();
+
+    // Every queued RPC must settle with an error promptly instead of hanging.
+    for (auto& fut : inflight) {
+        const auto res = std::move(fut).wait();
+        require(!res.has_value(), "queued RPC against wedged scheduler settled with error on shutdown");
+    }
+    close(client);
+
+    require(waitFor([&] { return !lockHeld(f.dir); }, milliseconds(6000)),
+            "daemon exited within deadline despite wedged scheduler and full stdin pipe");
+    const auto elapsedMs = std::chrono::duration_cast<milliseconds>(std::chrono::steady_clock::now() - t0).count();
+    require(elapsedMs < 6000, "wedged scheduler shutdown took too long: " + std::to_string(elapsedMs) + "ms");
+    require(waitFor([&] { return ::kill(static_cast<pid_t>(wedgedPid), 0) != 0; }, milliseconds(2000)),
+            "wedged scheduler process was terminated on daemon shutdown");
+    finish(f);
+}
+
+void testFailingSchedulerLaunchSettledAndBackedOff() {
+    const Fixture f = makeFixture("triggers-w2-14-backoff", 0);
+    const fs::path spawnLog = f.dir / "spawn-attempts.log";
+    const fs::path failingSched = writeExecutableScript(
+        f.dir / "failing-scheduler.sh",
+        "#!/bin/sh\n"
+        "echo attempt >> \"" + spawnLog.string() + "\"\n"
+        "exit 1\n");
+
+    auto client = connect(f.database, "1", {"--idle-timeout-ms", "15000", "--scheduler", failingSched.string()});
+
+    // Wait for initial startInitial() attempt to fail and record backoff.
+    require(waitFor([&] { return countLines(spawnLog) >= 1; }, milliseconds(5000)),
+            "initial failing scheduler spawn attempted");
+
+    // Issue 3 consecutive RPCs; each must settle promptly with an error (never hang)
+    // and respect exponential backoff (at least 100ms + 200ms = 300ms, no fork storm).
+    const auto t0 = std::chrono::steady_clock::now();
+    for (int i = 0; i < 3; ++i) {
+        const auto res = client->call("triggers.running").wait();
+        require(!res.has_value(), "triggers.running against failing scheduler settled with error");
+    }
+    const auto elapsedMs = std::chrono::duration_cast<milliseconds>(std::chrono::steady_clock::now() - t0).count();
+    require(elapsedMs >= 250, "backoff prevented tight spin on failing scheduler (elapsedMs=" + std::to_string(elapsedMs) + ")");
+    require(elapsedMs < 6000, "failing scheduler RPCs settled promptly (elapsedMs=" + std::to_string(elapsedMs) + ")");
+    const std::size_t attempts = countLines(spawnLog);
+    require(attempts >= 3 && attempts <= 5, "bounded spawn attempts under backoff: " + std::to_string(attempts));
+
+    // W2P2-NEW7: once idle with no restart intent, waiting past backoff does NOT trigger extra spawns
+    // and daemon does NOT report triggersActive.
+    std::this_thread::sleep_for(milliseconds(600));
+    require(countLines(spawnLog) == attempts, "no idle respawn storm after backoff expired");
+    require(!status(*client).at("triggersActive").get<bool>(), "failed never-ready scheduler does not pin triggersActive");
+
+    close(client);
+    finish(f);
+}
+
+void testLaunchFencePreventsOrphanOnCrashBeforeCommit() {
+    const Fixture f = makeFixture("triggers-w2-2-fence", 0);
+    const fs::path runLog = f.dir / "fenced-runs.log";
+    const fs::path pidFile = f.dir / "fenced-runner.pid";
+    const fs::path fakeRunner = writeExecutableScript(
+        f.dir / "fenced-runner.sh",
+        "#!/bin/sh\n"
+        "echo RAN >> \"" + runLog.string() + "\"\n"
+        "printf '{\"type\":\"job_update\",\"status\":\"completed\"}\\n'\n"
+        "exit 0\n");
+
+    auto client = connect(f.database, "1", {"--idle-timeout-ms", "15000", "--disable-triggers"});
+
+    const Json wfBody{
+        {"name", "Fence WF"},
+        {"graph",
+         {{"nodes", Json::array({{{"id", "man-fence"}, {"type", "nodetool.triggers.ManualTrigger"}, {"data", Json::object()}}})},
+          {"edges", Json::array()}}},
+    };
+    const std::string wfId = createWorkflow(client, wfBody);
+
+    // Open a temporary service just to arm the registration cleanly.
+    std::string regId;
+    {
+        sched::SchedulerService::Options opts;
+        opts.client = client.get();
+        opts.dataDir = f.dir;
+        opts.backgroundSweeps = false;
+        auto svc = okValue(sched::SchedulerService::open(std::move(opts)), "open setup service");
+        const auto listed = syncRpc([&](auto cb) { svc->listByWorkflow("1", wfId, std::move(cb)); });
+        require(!listed.error.has_value(), "listByWorkflow fence");
+        regId = listed.result.at("triggers").at(0).at("id").get<std::string>();
+        const auto started = syncRpc([&](auto cb) { svc->startTrigger("1", regId, std::move(cb)); });
+        require(!started.error.has_value(), "startTrigger fence");
+        (void)svc->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(5));
+    }
+
+    // Spawn a fresh child process (via fork+execv of ourselves so TSan is 100% happy)
+    // that crashes immediately AFTER spawning the fenced runner and BEFORE markJobRunning /
+    // markInputProcessed can commit!
+    std::vector<std::string> childArgs{
+        gSelfExe,
+        "--crash-before-launch-commit",
+        f.database.string(),
+        regId,
+        fakeRunner.string(),
+        pidFile.string(),
+    };
+    std::vector<char*> childArgv;
+    childArgv.reserve(childArgs.size() + 1);
+    for (auto& s : childArgs) childArgv.push_back(s.data());
+    childArgv.push_back(nullptr);
+    const char* selfPath = childArgv[0];
+    std::cout.flush();
+    std::cerr.flush();
+
+    const pid_t crashingChild = ::fork();
+    require(crashingChild >= 0, "fork crashing scheduler child");
+    if (crashingChild == 0) {
+        ::execv(selfPath, childArgv.data());
+        ::_exit(127);
+    }
+
+    int childStatus = 0;
+    require(::waitpid(crashingChild, &childStatus, 0) == crashingChild, "waitpid crashing scheduler child");
+    require(WIFEXITED(childStatus) && WEXITSTATUS(childStatus) == 99, "crashing scheduler exited inside pre-commit hook");
+
+    std::int64_t fencedRunnerPid = 0;
+    {
+        std::ifstream in(pidFile);
+        require(static_cast<bool>(in) && (in >> fencedRunnerPid) && fencedRunnerPid > 0, "recorded fenced runner pid");
+    }
+
+    // The fenced runner must exit immediately on parent crash WITHOUT executing fakeRunner!
+    require(waitFor([&] { return ::kill(static_cast<pid_t>(fencedRunnerPid), 0) != 0; }, milliseconds(3000)),
+            "fenced runner exited immediately when scheduler died before commit");
+    std::this_thread::sleep_for(milliseconds(150));
+    require(countLines(runLog) == 0, "fenced runner never executed fakeRunner before commit");
+
+    // Verify the "scheduled" job row exists and the trigger_input is still unprocessed.
+    const auto preJobs = okValue(
+        client->call("sql.query", {{"sql", "SELECT id, status, worker_id FROM nodetool_jobs WHERE workflow_id = ?"},
+                                   {"params", Json::array({wfId})}})
+            .wait(),
+        "query pre-recovery jobs");
+    const Json preJobRows = Json::parse(text(preJobs.payload));
+    require(preJobRows.size() == 1, "one scheduled job row before recovery");
+    const std::string crashedJobId = preJobRows.at(0).at(0).get<std::string>();
+    require(preJobRows.at(0).at(1).get<std::string>() == "scheduled", "crashed job stayed scheduled");
+
+    // Start a fresh SchedulerService: startup reconciliation fails the crashed "scheduled" job,
+    // and the initial sweep dispatches the still-unprocessed trigger_input exactly ONCE!
+    {
+        sched::SchedulerService::Options opts;
+        opts.client = client.get();
+        opts.dataDir = f.dir;
+        opts.graphRunner = fakeRunner;
+        opts.backgroundSweeps = false;
+        auto svc = okValue(sched::SchedulerService::open(std::move(opts)), "open recovery service");
+
+        // Startup reconciliation already failed the interrupted "scheduled" job BEFORE any sweep!
+        const auto crashedJob = okValue(
+            client->call("rows.get", {{"kind", "job"}, {"id", crashedJobId}, {"columns", Json::array({"id", "status", "error"})}}).wait(),
+            "get crashed job after open");
+        const Json crashedRow = Json::parse(text(crashedJob.payload));
+        require(crashedRow.at("status").get<std::string>() == "failed", "startup reconciliation failed interrupted scheduled job");
+
+        svc->runSweepNowForTest();
+        svc->waitForIdleForTest(milliseconds(5000));
+        require(countLines(runLog) == 1, "unprocessed input ran exactly once after recovery (got " + std::to_string(countLines(runLog)) + ")");
+        (void)svc->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(5));
+    }
+
+    // F1: Now test crashing AFTER markJobRunning persists scheduler:<pid>:<runnerPid> and
+    // BEFORE releasing the launch fence. The input must STILL remain unprocessed (not lost!)
+    // and execute once on recovery while the fenced child never runs fakeRunner.
+    const fs::path pidFile2 = f.dir / "fenced-runner-2.pid";
+    std::vector<std::string> childArgs2{
+        gSelfExe,
+        "--crash-before-release-fence",
+        f.database.string(),
+        regId,
+        fakeRunner.string(),
+        pidFile2.string(),
+    };
+    std::vector<char*> childArgv2;
+    childArgv2.reserve(childArgs2.size() + 1);
+    for (auto& s : childArgs2) childArgv2.push_back(s.data());
+    childArgv2.push_back(nullptr);
+    std::cout.flush();
+    std::cerr.flush();
+
+    const pid_t crashingChild2 = ::fork();
+    require(crashingChild2 >= 0, "fork post-pid pre-fence crashing child");
+    if (crashingChild2 == 0) {
+        ::execv(childArgv2[0], childArgv2.data());
+        ::_exit(127);
+    }
+
+    int childStatus2 = 0;
+    require(::waitpid(crashingChild2, &childStatus2, 0) == crashingChild2, "waitpid post-pid crashing child");
+    require(WIFEXITED(childStatus2) && WEXITSTATUS(childStatus2) == 98, "post-pid crashing child exited inside pre-fence hook");
+
+    std::int64_t fencedRunnerPid2 = 0;
+    {
+        std::ifstream in(pidFile2);
+        require(static_cast<bool>(in) && (in >> fencedRunnerPid2) && fencedRunnerPid2 > 0, "recorded fenced runner pid 2");
+    }
+    require(waitFor([&] { return ::kill(static_cast<pid_t>(fencedRunnerPid2), 0) != 0; }, milliseconds(3000)),
+            "fenced runner 2 exited immediately on pre-fence crash");
+    std::this_thread::sleep_for(milliseconds(150));
+    require(countLines(runLog) == 1, "fenced runner 2 never executed fakeRunner before fence release");
+
+    {
+        sched::SchedulerService::Options opts;
+        opts.client = client.get();
+        opts.dataDir = f.dir;
+        opts.graphRunner = fakeRunner;
+        opts.backgroundSweeps = false;
+        auto svc = okValue(sched::SchedulerService::open(std::move(opts)), "open recovery service 2");
+        svc->runSweepNowForTest();
+        svc->waitForIdleForTest(milliseconds(5000));
+        require(countLines(runLog) == 2,
+                "F1: input from post-PID pre-fence crash was NOT lost and executed once (got " + std::to_string(countLines(runLog)) + ")");
+        (void)svc->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(5));
+    }
+
+    close(client);
+    finish(f);
+}
+
+void testTransientRespawnFailurePreservesRestartIntent() {
+    const Fixture f = makeFixture("triggers-w2-14-transient", 0);
+    const fs::path countFile = f.dir / "respawn-count.txt";
+    const fs::path readyLog = f.dir / "ready.log";
+    const fs::path failLog = f.dir / "fail.log";
+    const fs::path flakySched = writeExecutableScript(
+        f.dir / "flaky-respawn-scheduler.sh",
+        "#!/bin/sh\n"
+        "n=0\n"
+        "if [ -f \"" + countFile.string() + "\" ]; then n=$(cat \"" + countFile.string() + "\"); fi\n"
+        "n=$((n + 1))\n"
+        "echo \"$n\" > \"" + countFile.string() + "\"\n"
+        "if [ \"$n\" -eq 2 ]; then\n"
+        "  echo fail >> \"" + failLog.string() + "\"\n"
+        "  exit 1\n"
+        "fi\n"
+        "echo \"$n $$\" >> \"" + readyLog.string() + "\"\n"
+        "printf '{\"type\":\"ready\",\"pid\":%s,\"active\":true}\\n' \"$$\"\n"
+        "while IFS= read -r line; do\n"
+        "  case \"$line\" in\n"
+        "    *shutdown*) exit 0 ;;\n"
+        "  esac\n"
+        "done\n"
+        "exit 0\n");
+
+    auto client = connect(f.database, "1", {"--idle-timeout-ms", "15000", "--scheduler", flakySched.string()});
+
+    // Wait for attempt #1 to become ready and active.
+    std::int64_t pid1 = 0;
+    require(waitFor([&] {
+        const Json st = status(*client);
+        pid1 = st.at("schedulerPid").get<std::int64_t>();
+        return pid1 > 0 && st.at("triggersActive").get<bool>() && countLines(readyLog) >= 1;
+    }, milliseconds(5000)),
+            "flaky scheduler attempt 1 became ready");
+
+    // SIGKILL attempt #1. Attempt #2 exits 1 BEFORE ready (transient failure).
+    // With ZERO RPCs issued, supervisor MUST preserve restart intent and auto-recover on attempt #3!
+    require(::kill(static_cast<pid_t>(pid1), SIGKILL) == 0, "SIGKILL flaky scheduler attempt 1");
+
+    require(waitFor([&] { return countLines(failLog) >= 1; }, milliseconds(5000)),
+            "transient respawn failure (attempt 2) occurred");
+    require(waitFor([&] {
+        const Json st = status(*client);
+        const std::int64_t pid3 = st.at("schedulerPid").get<std::int64_t>();
+        return pid3 > 0 && pid3 != pid1 && countLines(readyLog) >= 2;
+    }, milliseconds(8000)),
+            "supervisor preserved restart intent across transient respawn failure and recovered on attempt 3");
+
+    (void)client->call("daemon.stop").wait();
+    close(client);
+    require(waitFor([&] { return !lockHeld(f.dir); }, milliseconds(6000)), "daemon exited cleanly after transient recovery");
+    finish(f);
+}
+#endif
+
 } // namespace
 
-int main() {
+int main(int argc, char** argv) {
+    if (argc > 0 && argv[0] != nullptr) {
+        gSelfExe = argv[0];
+    }
+#if !defined(_WIN32)
+    if (argc == 6 && (std::string_view(argv[1]) == "--crash-before-launch-commit" ||
+                      std::string_view(argv[1]) == "--crash-before-release-fence")) {
+        const bool beforeRelease = std::string_view(argv[1]) == "--crash-before-release-fence";
+        const fs::path db(argv[2]);
+        const std::string regId(argv[3]);
+        const fs::path fakeRunner(argv[4]);
+        const fs::path pidFile(argv[5]);
+        auto opt = options(db, "1");
+        opt.startOnDemand = false;
+        auto childClient = Client::connect(opt);
+        if (!childClient) ::_exit(91);
+        sched::SchedulerService::Options opts;
+        opts.client = childClient.value().get();
+        opts.dataDir = db.parent_path();
+        opts.graphRunner = fakeRunner;
+        opts.backgroundSweeps = false;
+        auto crashHook = [pidFile, code = beforeRelease ? 98 : 99](std::int64_t runnerPid) {
+            std::ofstream out(pidFile, std::ios::binary | std::ios::trunc);
+            out << runnerPid << "\n";
+            out.flush();
+            ::_exit(code);
+        };
+        if (beforeRelease) {
+            opts.onBeforeReleaseFenceForTest = std::move(crashHook);
+        } else {
+            opts.onBeforeCommitLaunchForTest = std::move(crashHook);
+        }
+        auto svc = sched::SchedulerService::open(std::move(opts));
+        if (!svc) ::_exit(92);
+        (void)syncRpc([&](auto cb) { svc.value()->fireTrigger("1", regId, Json{{"attempt", 1}}, std::nullopt, std::move(cb)); });
+        ::_exit(93);
+    }
+#endif
     try {
         testCronAndTimezones();
-        std::cout << "PASS testCronAndTimezones\n";
+        std::cout << "PASS testCronAndTimezones" << std::endl;
         testRegistrationSync();
-        std::cout << "PASS testRegistrationSync\n";
+        std::cout << "PASS testRegistrationSync" << std::endl;
         testSchedulerFileWatchAndDispatcher();
-        std::cout << "PASS testSchedulerFileWatchAndDispatcher\n";
+        std::cout << "PASS testSchedulerFileWatchAndDispatcher" << std::endl;
         testDaemonEndToEndAndIdleInhibit();
-        std::cout << "PASS testDaemonEndToEndAndIdleInhibit\n";
+        std::cout << "PASS testDaemonEndToEndAndIdleInhibit" << std::endl;
+        testRestartAndCrashRecoveryNoEditor();
+        std::cout << "PASS testRestartAndCrashRecoveryNoEditor" << std::endl;
         testRealGraphRunnerSubprocess();
-        std::cout << "PASS testRealGraphRunnerSubprocess\n";
+        std::cout << "PASS testRealGraphRunnerSubprocess" << std::endl;
+#if !defined(_WIN32)
+        testOrphanRunnerCrashReconciliation();
+        std::cout << "PASS testOrphanRunnerCrashReconciliation" << std::endl;
+        testMultiOwnerTriggers();
+        std::cout << "PASS testMultiOwnerTriggers" << std::endl;
+        testWedgedSchedulerNonBlockingShutdown();
+        std::cout << "PASS testWedgedSchedulerNonBlockingShutdown" << std::endl;
+        testFailingSchedulerLaunchSettledAndBackedOff();
+        std::cout << "PASS testFailingSchedulerLaunchSettledAndBackedOff" << std::endl;
+        testLaunchFencePreventsOrphanOnCrashBeforeCommit();
+        std::cout << "PASS testLaunchFencePreventsOrphanOnCrashBeforeCommit" << std::endl;
+        testTransientRespawnFailurePreservesRestartIntent();
+        std::cout << "PASS testTransientRespawnFailurePreservesRestartIntent" << std::endl;
+#endif
     } catch (const std::exception& ex) {
         std::cerr << "FAIL: " << ex.what() << '\n';
         return 1;

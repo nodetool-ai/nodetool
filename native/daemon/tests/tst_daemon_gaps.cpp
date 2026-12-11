@@ -63,9 +63,12 @@ void capabilities() {
     const Fixture f = makeFixture("gaps-caps");
     auto client = connect(f.database);
     require(client->supports("assets.write.v1"), "assets.write.v1");
-    require(client->supports("projects.write.v1"), "projects.write.v1");
-    require(client->supports("documents.lifecycle.v1"), "documents.lifecycle.v1");
+    require(client->supports("assets.discard.v1"), "assets.discard.v1");
+    require(client->supports("assets.localPath.v1"), "assets.localPath.v1");
     require(client->supports("assets.manage.v1"), "assets.manage.v1");
+    require(client->supports("projects.create.v1"), "projects.create.v1");
+    require(!client->supports("projects.write.v1"), "legacy projects.write.v1 removed in v2");
+    require(!client->supports("documents.lifecycle.v1"), "legacy documents.lifecycle.v1 removed in v2");
     close(client);
     finish(f);
 }
@@ -98,6 +101,14 @@ void metadataRace() {
     // A stale base after the win.
     const auto stale = updateMetadata(*a, id, before, {{"note", "late"}});
     require(!stale && stale.error().code == Errc::Conflict, "a stale base is a conflict");
+    // F3: a 12-character short ID prefix resolves and actually updates the full asset row.
+    const std::string shortId = id.substr(0, 12);
+    const Json curMeta = assetRow(*a, id).at("metadata");
+    const auto shortUpdated = okValue(updateMetadata(*a, shortId, curMeta, {{"note", "via-short-id"}}), "updateMetadata via 12-char prefix");
+    const Json shortRow = payloadOf(shortUpdated);
+    require(shortRow.at("id") == id, "short-id updateMetadata returns full id: " + shortRow.dump());
+    require(shortRow.at("metadata").at("note") == "via-short-id", "short-id updateMetadata payload reflects update");
+    require(assetRow(*b, id).at("metadata").at("note") == "via-short-id", "short-id updateMetadata persisted to sqlite");
     const auto missing = updateMetadata(*a, hex32(), nullptr, Json::object());
     require(!missing && missing.error().code == Errc::NotFound, "an unknown asset is not_found");
     close(a);
@@ -539,45 +550,7 @@ void rescanAndLikeEscape() {
     finish(f);
 }
 
-// 7.1: documents.rename gives one `updated` event, and create and remove their own.
-void lifecycle() {
-    const Fixture f = makeFixture("gaps-lifecycle");
-    auto client = connect(f.database);
-    const std::string id = f.timeline();
-    Watch watch;
-    watch.attach(*client, "timeline", id);
-    const auto renamed = okValue(client->call("documents.rename", {{"kind", "timeline"}, {"id", id}, {"name", "Renamed"}}).wait(), "documents.rename");
-    require(waitChange(watch, wire::Change::Updated, 1), "an event");
-    (void)watch.settle();
-    require(watch.count(wire::Change::Updated) == 1 && watch.count(wire::Change::Created) == 0 && watch.count(wire::Change::Deleted) == 0,
-            "one updated event: " + watch.dump());
-    const Reply loaded = load(*client, id);
-    require(payloadOf(loaded).at("name") == "Renamed", "the name");
-    require(renamed.result.at("revision") == loaded.result.at("revision"), "the revision of the rename");
-    require(fs::exists(f.folder() / "Timelines" / "Renamed.timeline.json") || fs::exists(timelineFile(f)), "the project file exists");
-    const auto missing = client->call("documents.rename", {{"kind", "timeline"}, {"id", hex32()}, {"name", "x"}}).wait();
-    require(!missing && missing.error().code == Errc::NotFound, "an unknown document is not_found");
-
-    const std::string newId = hex32();
-    Watch created;
-    created.attach(*client, "timeline", newId);
-    const Json body = {{"id", newId}, {"name", "Made here"}};
-    const auto made = okValue(
-        client->call("documents.create", {{"kind", "timeline"}, {"projectId", f.users.at("1").at("projectId")}}, bytes(body.dump())).wait(),
-        "documents.create");
-    require(made.result.at("id") == newId, "the id");
-    require(payloadOf(made).at("name") == "Made here", "the payload is the document");
-    require(waitChange(created, wire::Change::Created, 1), "a created event: " + created.dump());
-    require(payloadOf(load(*client, newId)).at("name") == "Made here", "the document loads");
-    (void)okValue(client->call("documents.remove", {{"kind", "timeline"}, {"id", newId}}).wait(), "documents.remove");
-    require(waitChange(created, wire::Change::Deleted, 1), "a deleted event: " + created.dump());
-    const auto gone = client->call("documents.load", {{"kind", "timeline"}, {"id", newId}}).wait();
-    require(!gone && gone.error().code == Errc::NotFound, "the removed document is gone");
-    close(client);
-    finish(f);
-}
-
-// 7.6: projects.create makes the folder, and projects.assignDocument files an entity.
+// 7.6: projects.create makes the folder and workspace manifest, and loose entities update metadata.
 void projects() {
     const Fixture f = makeFixture("gaps-projects");
     auto client = connect(f.database);
@@ -607,43 +580,172 @@ void projects() {
     require(waitChange(watch, wire::Change::Updated, 1), "an event for the loose entity: " + watch.dump());
     // A watcher also gets `resync` marks, so the event is the last one.
     require(watch.events->back().projectId == std::optional<std::string>("personal:1"), "the event names personal:<owner>: " + watch.dump());
-    // A workflow that names the entity is a dependent: in_use with data.referencedBy (4.5).
-    const std::string workflow = hex32();
-    sql(f.database, "INSERT INTO nodetool_workflows (id, user_id, graph, created_at, updated_at) VALUES ('" + workflow +
-                        "', '1', '{\"nodes\":[{\"ref\":\"" + entity + "\"}],\"edges\":[]}', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')");
+
+    // T13-7: projects.disposeFolder trashes created folders, keeps adopted folders (removing only .nodetool),
+    // refuses Personal and missing/foreign projects, and resolves 12-char short IDs.
     {
-        Raw raw = Raw::open(f.database);
-        const auto inUse = raw.response(raw.request("projects.assignDocument", {{"projectId", projectId}, {"type", "entity"}, {"ref", entity}}));
-        require(refusedWith(inUse, wire::ErrorCode::InUse), "a referenced entity answers in_use");
-        const Json data = inUse.error.has_value() ? inUse.error->data : Json();
-        require(data.is_object() && data.value("referencedBy", Json()) == Json::array({{{"kind", "workflow"}, {"id", workflow}}}),
-                "data.referencedBy names the workflow: " + data.dump());
+        // (1) Created folder via projects.create (also works after tombstoning deleted_at).
+        sql(f.database, "UPDATE projects SET deleted_at = '2026-01-02T00:00:00.000Z' WHERE id = '" + projectId + "'");
+        const Reply disposedCreated = okValue(
+            client->call("projects.disposeFolder", {{"id", projectId.substr(0, 12)}}).wait(),
+            "projects.disposeFolder on created project (12-char prefix)");
+        const Json fInfo = disposedCreated.result.at("folder");
+        const std::string action = fInfo.at("action").get<std::string>();
+        require(action == "trashed" || action == "moved_aside",
+                "created project folder trashed or moved_aside, got: " + fInfo.dump());
+        require(!fs::exists(folder), "original created project folder moved away");
+        // T13P2-7: tombstoned project's nodetool_workspaces row is deleted and workspace_id cleared after disposal.
+        require(sqlText(f.database, "SELECT count(*) FROM nodetool_workspaces WHERE project_id = '" + projectId + "'") == "0",
+                "T13P2-7: tombstoned project workspace row cleaned up by projects.disposeFolder");
+        require(sqlText(f.database, "SELECT COALESCE(workspace_id, '') FROM projects WHERE id = '" + projectId + "'").empty(),
+                "T13P2-7: tombstoned project workspace_id cleared");
+        // Idempotent retry returns action: "none".
+        const Reply retryDisposed = okValue(
+            client->call("projects.disposeFolder", {{"id", projectId}}).wait(),
+            "projects.disposeFolder idempotent retry");
+        require(retryDisposed.result.at("folder").at("action") == "none",
+                "T13P2-7: retry returns action none: " + retryDisposed.result.dump());
+        if (fInfo.contains("path") && fInfo.at("path").is_string()) {
+            const fs::path movedPath = wire::pathFromUtf8(fInfo.at("path").get<std::string>());
+            std::error_code ec;
+            fs::remove_all(movedPath, ec);
+        }
+
+        // (2) Adopted folder: keeps user files, removes only .nodetool.
+        const fs::path adoptedDir = f.work / "adopted-project";
+        fs::create_directories(adoptedDir / ".nodetool" / "nested");
+        writeFile(adoptedDir / "keep.txt", "user-data");
+        writeFile(adoptedDir / ".nodetool" / "project.json", R"({"format":"nodetool.project"})");
+        writeFile(adoptedDir / ".nodetool" / "nested" / "state.txt", "nested");
+        const std::string adoptedProj = hex32();
+        const std::string adoptedWs = hex32();
+        sql(f.database, "INSERT INTO nodetool_workspaces (id, user_id, name, path, is_default, created_at, updated_at, project_id, origin) "
+                        "VALUES ('" + adoptedWs + "', '1', 'Adopted', '" + adoptedDir.string() +
+                        "', 0, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z', '" + adoptedProj + "', 'adopted')");
+        sql(f.database, "INSERT INTO projects (id, user_id, name, kind, workspace_id, created_at, updated_at) "
+                        "VALUES ('" + adoptedProj + "', '1', 'Adopted', '', '" + adoptedWs +
+                        "', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')");
+        const Reply disposedAdopted = okValue(
+            client->call("projects.disposeFolder", {{"id", adoptedProj}}).wait(),
+            "projects.disposeFolder on adopted project");
+        require(disposedAdopted.result.at("folder").at("action") == "kept",
+                "adopted folder kept: " + disposedAdopted.result.dump());
+        require(readFile(adoptedDir / "keep.txt") == "user-data", "adopted user file preserved");
+        require(!fs::exists(adoptedDir / ".nodetool"), "adopted .nodetool removed");
+
+#if !defined(_WIN32)
+        // (2b) T13P2-6: symlinked ancestor component MUST NOT redirect .nodetool deletion.
+        const fs::path realOutside = f.work / "outside-target";
+        fs::create_directories(realOutside / "inner" / ".nodetool");
+        writeFile(realOutside / "inner" / ".nodetool" / "sentinel.txt", "must-stay");
+        const fs::path symParent = f.work / "sym-parent";
+        fs::create_directory_symlink(realOutside, symParent);
+        const fs::path viaSym = symParent / "inner";
+        const std::string symProj = hex32();
+        const std::string symWs = hex32();
+        sql(f.database, "INSERT INTO nodetool_workspaces (id, user_id, name, path, is_default, created_at, updated_at, project_id, origin) "
+                        "VALUES ('" + symWs + "', '1', 'SymParent', '" + viaSym.string() +
+                        "', 0, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z', '" + symProj + "', 'adopted')");
+        sql(f.database, "INSERT INTO projects (id, user_id, name, kind, workspace_id, deleted_at, created_at, updated_at) "
+                        "VALUES ('" + symProj + "', '1', 'SymParent', '', '" + symWs +
+                        "', '2026-01-02T00:00:00.000Z', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')");
+        const Reply disposedSym = okValue(
+            client->call("projects.disposeFolder", {{"id", symProj}}).wait(),
+            "projects.disposeFolder with symlinked ancestor");
+        require(disposedSym.result.at("folder").at("action") == "kept",
+                "T13P2-6: symlinked ancestor kept: " + disposedSym.result.dump());
+        require(readFile(realOutside / "inner" / ".nodetool" / "sentinel.txt") == "must-stay",
+                "T13P2-6: symlinked ancestor did NOT redirect .nodetool deletion");
+        require(sqlText(f.database, "SELECT count(*) FROM nodetool_workspaces WHERE project_id = '" + symProj + "'") == "0",
+                "T13P2-7: tombstoned workspace row still cleaned up");
+
+        // (2c) T13P2-6: `symlink/..` traversal path MUST NOT be collapsed by lexically_normal() before O_NOFOLLOW.
+        const fs::path dotDotViaSym = symParent / ".." / "outside-target" / "inner";
+        const std::string dotDotProj = hex32();
+        const std::string dotDotWs = hex32();
+        sql(f.database, "INSERT INTO nodetool_workspaces (id, user_id, name, path, is_default, created_at, updated_at, project_id, origin) "
+                        "VALUES ('" + dotDotWs + "', '1', 'DotDotSym', '" + dotDotViaSym.string() +
+                        "', 0, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z', '" + dotDotProj + "', 'adopted')");
+        sql(f.database, "INSERT INTO projects (id, user_id, name, kind, workspace_id, deleted_at, created_at, updated_at) "
+                        "VALUES ('" + dotDotProj + "', '1', 'DotDotSym', '', '" + dotDotWs +
+                        "', '2026-01-02T00:00:00.000Z', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')");
+        const Reply disposedDotDot = okValue(
+            client->call("projects.disposeFolder", {{"id", dotDotProj}}).wait(),
+            "projects.disposeFolder with symlink/.. path");
+        require(disposedDotDot.result.at("folder").at("action") == "kept",
+                "T13P2-6: symlink/.. path kept: " + disposedDotDot.result.dump());
+        require(readFile(realOutside / "inner" / ".nodetool" / "sentinel.txt") == "must-stay",
+                "T13P2-6: symlink/.. did NOT redirect .nodetool deletion");
+
+        // (2d) T13P2-7: when .nodetool removal fails (e.g. symlinked .nodetool), nodetool_workspaces row
+        // and projects.workspace_id MUST be retained so a retry can still dispose once fixed.
+        const fs::path retryDir = f.work / "adopted-retry-fail";
+        const fs::path fakeMetaTarget = f.work / "fake-meta-target";
+        fs::create_directories(retryDir);
+        fs::create_directories(fakeMetaTarget);
+        writeFile(fakeMetaTarget / "keep-meta.txt", "safe");
+        fs::create_directory_symlink(fakeMetaTarget, retryDir / ".nodetool");
+        const std::string retryProj = hex32();
+        const std::string retryWs = hex32();
+        sql(f.database, "INSERT INTO nodetool_workspaces (id, user_id, name, path, is_default, created_at, updated_at, project_id, origin) "
+                        "VALUES ('" + retryWs + "', '1', 'RetryAdopted', '" + retryDir.string() +
+                        "', 0, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z', '" + retryProj + "', 'adopted')");
+        sql(f.database, "INSERT INTO projects (id, user_id, name, kind, workspace_id, deleted_at, created_at, updated_at) "
+                        "VALUES ('" + retryProj + "', '1', 'RetryAdopted', '', '" + retryWs +
+                        "', '2026-01-02T00:00:00.000Z', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')");
+        const Reply failedMetaDispose = okValue(
+            client->call("projects.disposeFolder", {{"id", retryProj}}).wait(),
+            "projects.disposeFolder when .nodetool removal fails");
+        require(failedMetaDispose.result.at("folder").at("action") == "kept",
+                "T13P2-7: failed .nodetool cleanup returns kept");
+        require(readFile(fakeMetaTarget / "keep-meta.txt") == "safe",
+                "T13P2-6: symlinked .nodetool target untouched");
+        require(sqlText(f.database, "SELECT count(*) FROM nodetool_workspaces WHERE project_id = '" + retryProj + "'") == "1",
+                "T13P2-7: nodetool_workspaces retained on failed .nodetool removal for retry");
+        require(sqlText(f.database, "SELECT workspace_id FROM projects WHERE id = '" + retryProj + "'") == retryWs,
+                "T13P2-7: projects.workspace_id retained on failed .nodetool removal for retry");
+        // Replace symlink with real .nodetool and retry -> now succeeds and cleans DB row!
+        fs::remove(retryDir / ".nodetool");
+        fs::create_directories(retryDir / ".nodetool");
+        writeFile(retryDir / ".nodetool" / "real.txt", "cleanme");
+        const Reply retriedMetaDispose = okValue(
+            client->call("projects.disposeFolder", {{"id", retryProj}}).wait(),
+            "projects.disposeFolder retry after fixing .nodetool");
+        require(retriedMetaDispose.result.at("folder").at("action") == "kept",
+                "T13P2-7: retried adopted dispose returns kept");
+        require(!fs::exists(retryDir / ".nodetool"), "T13P2-7: real .nodetool removed on retry");
+        require(sqlText(f.database, "SELECT count(*) FROM nodetool_workspaces WHERE project_id = '" + retryProj + "'") == "0",
+                "T13P2-7: nodetool_workspaces deleted once disposal succeeds");
+        require(sqlText(f.database, "SELECT COALESCE(workspace_id, '') FROM projects WHERE id = '" + retryProj + "'").empty(),
+                "T13P2-7: projects.workspace_id cleared once disposal succeeds");
+#endif
+
+        // (3) Personal project (both alias and kind='personal' row) refused with Invalid; unknown/foreign refused with NotFound.
+        (void)okValue(client->call("rows.list", {{"kind", "project"}}).wait(), "ensure Personal project exists");
+        const std::string personalRowId =
+            sqlText(f.database, "SELECT id FROM projects WHERE user_id = '1' AND kind = 'personal' LIMIT 1");
+        require(!personalRowId.empty(), "Personal project row exists");
+        const auto persAliasRes = client->call("projects.disposeFolder", {{"id", "personal:1"}}).wait();
+        require(!persAliasRes && persAliasRes.error().code == Errc::Invalid, "Personal alias refused with Invalid");
+        const auto persRes = client->call("projects.disposeFolder", {{"id", personalRowId}}).wait();
+        require(!persRes && persRes.error().code == Errc::Invalid, "Personal project row refused with Invalid");
+        const auto missRes = client->call("projects.disposeFolder", {{"id", hex32()}}).wait();
+        require(!missRes && missRes.error().code == Errc::NotFound, "missing project refused with NotFound");
+        const std::string foreignId = f.users.at("2").at("projectId");
+        const auto foreignRes = client->call("projects.disposeFolder", {{"id", foreignId}}).wait();
+        require(!foreignRes && foreignRes.error().code == Errc::NotFound, "other owner project refused with NotFound");
     }
-    require(sqlText(f.database, "SELECT project_id FROM nodetool_assets WHERE id = '" + entity + "'") == "default", "the referenced entity did not move");
-    sql(f.database, "DELETE FROM nodetool_workflows WHERE id = '" + workflow + "'");
-    (void)okValue(client->call("projects.assignDocument", {{"projectId", projectId}, {"type", "entity"}, {"ref", entity}}).wait(), "assignDocument");
-    require(sqlText(f.database, "SELECT project_id FROM nodetool_assets WHERE id = '" + entity + "'") == projectId, "the entity moved");
-    require(sqlText(f.database, "SELECT count(*) FROM access_epochs WHERE id = 'entity:" + entity + "'") == "1", "the access epoch moved");
-    require(waitChange(watch, wire::Change::Updated, 2), "an event for the entity: " + watch.dump());
-    require(watch.events->back().projectId == std::optional<std::string>(projectId), "the event names the new project: " + watch.dump());
-    const auto plain = client->call("projects.assignDocument", {{"projectId", projectId}, {"type", "entity"}, {"ref", f.users.at("1").at("assetId")}}).wait();
-    require(!plain && plain.error().code == Errc::NotFound, "an asset without the marker is not an entity");
-    const auto other = client->call("projects.assignDocument", {{"projectId", f.users.at("2").at("projectId")}, {"type", "entity"}, {"ref", entity}}).wait();
-    require(!other && other.error().code == Errc::NotFound, "a project of another user is not_found");
+
     close(client);
     finish(f);
 }
 
-// Row S5: the daemon and the real Node server run the same operations on two
+// Row S5: the daemon and the real Node server run the same asset operations on two
 // copies of one folder. The rows and the imported file must be equal.
 void nodeOracle() {
     const Fixture f = makeFixture("gaps-oracle");
     const std::string asset = f.users.at("1").at("assetId");
     const std::string project = f.users.at("1").at("projectId");
-    const std::string entity = hex32();
-    sql(f.database, "INSERT INTO nodetool_assets (id, user_id, project_id, name, content_type, metadata, created_at, updated_at, favorite) VALUES ('" +
-                        entity + "', '1', 'default', 'hero.png', 'image/png', '{\"nodetool_entity\":{\"kind\":\"character\",\"name\":\"Hero\"}}', "
-                        "'2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z', 0)");
     // The copy for the server: the data folder and the project folders, with the folder rows pointed at the copy.
     const fs::path copy = freshDir("gaps-oracle-node");
     const fs::path copyWork = freshDir("gaps-oracle-node-work");
@@ -661,7 +763,6 @@ void nodeOracle() {
     const auto record = [&mine](const Result<Reply>& reply) { mine.push_back(reply.has_value()); };
     record(updateMetadata(*client, asset, nullptr, metadata));
     record(updateMetadata(*client, asset, nullptr, {{"note", "stale"}}));
-    record(client->call("projects.assignDocument", {{"projectId", project}, {"type", "entity"}, {"ref", entity}}).wait());
     const Json staged = stage(*client, f, "Notes.txt", content);
     record(client->call("assets.import", {{"handle", staged.at("handle")}, {"metadata", importMetadata}}).wait());
     close(client);
@@ -670,7 +771,6 @@ void nodeOracle() {
     // The server.
     const Json ops = Json::array({{{"op", "updateMetadata"}, {"id", asset}, {"expectedMetadata", nullptr}, {"metadata", metadata}},
                                   {{"op", "updateMetadata"}, {"id", asset}, {"expectedMetadata", nullptr}, {"metadata", {{"note", "stale"}}}},
-                                  {{"op", "assignEntity"}, {"projectId", project}, {"ref", entity}},
                                   {{"op", "import"}, {"projectId", project}, {"name", "Notes.txt"}, {"contentType", "text/plain"},
                                    {"content", content}, {"metadata", importMetadata}}});
     writeFile(copy / "ops.json", ops.dump());
@@ -681,7 +781,7 @@ void nodeOracle() {
     Json theirs = Json::array();
     for (const auto& item : Json::parse(readFile(out))) theirs.push_back(item.at("ok"));
     require(mine == theirs, "the outcome of each operation: daemon " + mine.dump() + ", server " + theirs.dump());
-    require(mine == Json::array({true, false, true, true}), "the expected outcomes: " + mine.dump());
+    require(mine == Json::array({true, false, true}), "the expected outcomes: " + mine.dump());
 
     const auto same = [&](const std::string& what, const std::string& query) {
         const std::string a = sqlText(f.database, query);
@@ -692,8 +792,6 @@ void nodeOracle() {
                                 "coalesce(parent_id, '') || '|' || project_id || '|' || coalesce(content_hash, '') || '|' || favorite || '|' || "
                                 "coalesce(json_remove(metadata, '$.workspace_mtime'), '')";
     same("the row after assets.updateMetadata", "SELECT " + columns + " FROM nodetool_assets WHERE id = '" + asset + "'");
-    same("the entity after projects.assignDocument", "SELECT " + columns + " FROM nodetool_assets WHERE id = '" + entity + "'");
-    same("the access epoch", "SELECT kind || '|' || object_id || '|' || epoch FROM access_epochs WHERE id = 'entity:" + entity + "'");
     same("the imported row", "SELECT " + columns + " FROM nodetool_assets WHERE name = 'Notes.txt' AND user_id = '1'");
     same("the mtime key", "SELECT json_type(metadata, '$.workspace_mtime') FROM nodetool_assets WHERE name = 'Notes.txt' AND user_id = '1'");
     same("the asset count", "SELECT count(*) FROM nodetool_assets");
@@ -1146,7 +1244,6 @@ int main(int argc, char** argv) try {
                      {"recoveryRefusesEscapingTarget", recoveryRefusesEscapingTarget},
                      {"replaceBytesRefusesEscapingTarget", replaceBytesRefusesEscapingTarget},
                      {"rescanAndLikeEscape", rescanAndLikeEscape},
-                     {"lifecycle", lifecycle},
                      {"projects", projects},
                      {"nodeOracle", nodeOracle},
                      {"manageWrites", manageWrites},

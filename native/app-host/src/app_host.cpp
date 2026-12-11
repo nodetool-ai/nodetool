@@ -12,6 +12,7 @@
 
 #if defined(NODETOOL_APP_HOST_DAEMON)
 #include <nodetool/daemon/client.h>
+#include <nodetool/daemon/generic_ops.h>
 #include <nodetool/daemon/wire/messages.h>
 #endif
 
@@ -923,12 +924,15 @@ namespace {
 
 // The capability that carries a method of AppHost::call (daemon.md 4.5). Empty: not a method of call.
 std::string_view capabilityOfMethod(std::string_view method) {
-    if (method == "documents.create" || method == "documents.remove" || method == "documents.rename") { return "documents.lifecycle.v1"; }
-    if (method == "documents.versions") { return "documents.core.v1"; }
-    if (method == "documents.version" || method == "documents.createVersion" || method == "documents.renameVersion" ||
-        method == "documents.deleteVersion" || method == "documents.restoreVersion") {
-        return "documents.versions.v2";
+    if (method == "documents.create" || method == "documents.remove" || method == "documents.rename" ||
+        method == "documents.versions" || method == "documents.version" || method == "documents.createVersion" ||
+        method == "documents.renameVersion" || method == "documents.deleteVersion" ||
+        method == "documents.restoreVersion" || method == "workflows.create" || method == "workflows.remove" ||
+        method == "projects.assignDocument" || method == "projects.update") {
+        return "store.generic.v1";
     }
+    if (method == "projects.create") { return "projects.create.v1"; }
+    if (method == "projects.remove") { return "sql.v1"; }
     if (method == "assets.updateMetadata" || method == "assets.stage" || method == "assets.import" || method == "assets.replaceBytes" ||
         method == "assets.rescan") {
         return "assets.write.v1";
@@ -936,16 +940,7 @@ std::string_view capabilityOfMethod(std::string_view method) {
     if (method == "assets.localPath") { return "assets.localPath.v1"; }
     if (method == "assets.discard") { return "assets.discard.v1"; }
     if (method == "assets.createFolder" || method == "assets.delete" || method == "assets.relinkExternal") { return "assets.manage.v1"; }
-    if (method == "projects.assignDocument" || method == "projects.create" || method == "projects.update" ||
-        method == "projects.remove") {
-        return "projects.write.v1";
-    }
     if (method == "projects.documentByFile") { return "rows.read.v1"; }
-    if (method == "workflows.create" || method == "workflows.remove") { return "rows.write.v1"; }
-    if (method == "workflows.examples" || method == "workflows.example" || method == "workflows.exampleThumbnail") {
-        return "workflows.examples.v1";
-    }
-    if (method == "runs.list" || method == "runs.get" || method == "runs.trace" || method == "runs.logs") { return "runs.traces.v1"; }
     if (method == "triggers.listByWorkflow" || method == "triggers.running" || method == "triggers.start" || method == "triggers.stop" ||
         method == "triggers.fire" || method == "jobs.triggersRunning" || method == "jobs.triggerStart" || method == "jobs.triggerStop" ||
         method == "jobs.cancel") {
@@ -980,7 +975,10 @@ bool AppHost::supports(std::string_view method) const {
     if (capabilityOfMethod(method).empty()) { return false; }
     std::scoped_lock lock(m_shutdownMutex);
 #if defined(NODETOOL_APP_HOST_DAEMON)
-    if (m_daemon) { return m_daemon->supports(capabilityOfMethod(method)); }
+    if (m_daemon) {
+        return nodetool::daemon::supportsGenericMethod(*m_daemon, method) ||
+               m_daemon->supports(capabilityOfMethod(method));
+    }
 #endif
     return m_datastore && m_datastore->hasWriteProcedure(procedureOfMethod(method));
 }
@@ -1014,17 +1012,19 @@ nodetool::Op<nodetool::Bytes> AppHost::call(std::string method, std::string json
         nodetool::Completion<nodetool::Bytes> done;
         auto result = done.operation();
         // The reply completes on the client's IO thread. A stop of `result` cancels the request.
-        nodetool::documents::detail::link(daemon->call(std::move(method), std::move(params), std::move(payload)), done,
-                                          [](nodetool::Result<nodetool::daemon::Reply> reply,
-                                             const nodetool::Completion<nodetool::Bytes>& out) {
-                                              if (!reply) {
-                                                  out.complete(reply.error());
-                                              } else if (!reply.value().payload.empty()) {
-                                                  out.complete(std::move(reply).value().payload);
-                                              } else {
-                                                  out.complete(bytesOfText(reply.value().result.dump()));
-                                              }
-                                          });
+        nodetool::documents::detail::link(
+            nodetool::daemon::callGenericOrLegacy(daemon, daemon->workLane(), std::move(method), std::move(params),
+                                                  std::move(payload)),
+            done,
+            [](nodetool::Result<nodetool::daemon::Reply> reply, const nodetool::Completion<nodetool::Bytes>& out) {
+                if (!reply) {
+                    out.complete(reply.error());
+                } else if (!reply.value().payload.empty()) {
+                    out.complete(std::move(reply).value().payload);
+                } else {
+                    out.complete(bytesOfText(reply.value().result.dump()));
+                }
+            });
         return result;
     }
 #endif
@@ -1111,8 +1111,8 @@ nodetool::Result<std::shared_ptr<AppHost>> AppHost::openLocal(LocalOptions optio
         connect.instanceId = options.instanceId;
         connect.appManifest = options.appManifest;
         connect.appId = options.appId;
-        // settings.v1: daemon mode has no settings store but the daemon's (Q24).
-        connect.want = {"documents.core.v1", "rows.read.v1", "changes.v1", "settings.v1"};
+        // T13 (v2): generic store + read + change feed capabilities.
+        connect.want = {"store.generic.v1", "rows.replace_refs.v1", "rows.read.v1", "changes.v1"};
         auto connected = nodetool::daemon::Client::connect(std::move(connect));
         if (!connected) {
             auto err = connected.error();
@@ -1152,7 +1152,8 @@ nodetool::Result<std::shared_ptr<AppHost>> AppHost::openLocal(LocalOptions optio
                 });
             });
         }
-        host->m_documents = nodetool::daemon::openDocuments(host->m_daemon, std::move(documentGrants));
+        host->m_documents =
+            nodetool::daemon::openDocuments(host->m_daemon, std::move(documentGrants), host->m_daemon->workLane());
         host->m_rows = nodetool::daemon::openRows(host->m_daemon, std::move(rowGrants));
 #else
         return nodetool::Error{nodetool::Errc::Unsupported, "This build has no NodeTool daemon client", "NODETOOL_DAEMON"};
@@ -1624,11 +1625,11 @@ nodetool::Result<std::shared_ptr<AppHost>> AppHost::openLocal(LocalOptions optio
 
 #if defined(NODETOOL_APP_HOST_DAEMON)
     if (host->m_daemon) {
-        // Q24: no settings store stands in for the daemon's. `connect.want`
-        // names settings.v1, so a daemon without it refused the connection.
-        if (!host->m_daemon->supports("settings.v1")) {
+        // Q24 / T13: settings are served from generic `setting` rows (`store.generic.v1`).
+        if (!host->m_daemon->supports(nodetool::daemon::wire::capability::kStoreGeneric)) {
             (void)host->shutdown();
-            return nodetool::Error{nodetool::Errc::Unsupported, "The NodeTool daemon has no settings.v1", "settings.v1"};
+            return nodetool::Error{nodetool::Errc::Unsupported, "The NodeTool daemon has no settings store",
+                                   std::string(nodetool::daemon::wire::capability::kStoreGeneric)};
         }
         // The pass-through of daemon.md 7.3: the daemon runs the settings procedures.
         host->m_settings = std::shared_ptr<nodetool::Settings>(nodetool::settings::module(host->m_daemon->moduleCall()));

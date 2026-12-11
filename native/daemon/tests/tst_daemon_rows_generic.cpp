@@ -701,7 +701,7 @@ void filteredPages() {
                             Json{{"kind", "generation_output"}, {"cursor", "not a cursor"}},
                             Json{{"kind", "generation_output"}, {"cursor", R"(["x"])"}, {"order", {{{"column", "updated_at"}}}}},
                             Json{{"kind", "generation_output"}, {"query", Json::object()}},
-                            Json{{"kind", "asset"}, {"where", Json::array()}},
+                            Json{{"kind", "entity"}, {"where", Json::array()}},
                             Json{{"kind", "timeline"}, {"order", {{{"column", "name"}}}}}}) {
         require(refused(list(*client, bad), Errc::Invalid), "refused: " + bad.dump());
     }
@@ -872,7 +872,7 @@ void listColumns() {
     require(refused(unknown, Errc::Invalid) && unknown.error().unknownFields == std::vector<std::string>{"colour"},
             "an undeclared column is refused and named: " + describeReply(unknown));
     require(refused(list(*client, {{"kind", "prediction"}, {"columns", "status"}}), Errc::Invalid), "columns that is no array is refused");
-    require(refused(list(*client, {{"kind", "asset"}, {"columns", {"id"}}}), Errc::Invalid), "columns of another kind is refused");
+    require(refused(list(*client, {{"kind", "entity"}, {"columns", {"id"}}}), Errc::Invalid), "columns of another kind is refused");
     close(client);
     finish(f);
 }

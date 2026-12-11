@@ -18,6 +18,7 @@
 #if defined(NODETOOL_APP_HOST_DAEMON)
 #include <nodetool/app_host/app_host.h>
 #include <nodetool/daemon/client.h>
+#include <nodetool/daemon/generic_ops.h>
 #include <nlohmann/json.hpp>
 #endif
 
@@ -123,7 +124,8 @@ nodetool::Op<QByteArray> daemonCallBytes(const std::shared_ptr<EditorHost> &host
     nodetool::Completion<QByteArray> completion;
     auto op = completion.operation();
     auto stopCall = std::make_shared<std::optional<std::stop_callback<std::function<void()>>>>();
-    auto call = daemon->call(method.toStdString(), std::move(wireParams), nodetool::Bytes(std::move(wirePayload)))
+    auto call = nodetool::daemon::callGenericOrLegacy(daemon, daemon->workLane(), method.toStdString(),
+                                                      std::move(wireParams), nodetool::Bytes(std::move(wirePayload)))
                     .forward([completion, stopCall](nodetool::Result<nodetool::daemon::Reply> reply) mutable {
                         if (!reply) {
                             completion.complete(reply.error());

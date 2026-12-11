@@ -149,6 +149,12 @@ void SecretsService::accept(std::uint64_t connection, const std::string& userId,
         enqueueWrite(std::move(waiting));
     } else {
         waiting.op.kind = SecretOp::Kind::Set;
+        if (request.params.is_object()) {
+            if (const auto it = request.params.find("ifAbsent"); it != request.params.end() && !it->is_null()) {
+                if (!it->is_boolean()) return invalid("secrets.set ifAbsent must be a boolean");
+                waiting.op.ifAbsent = it->get<bool>();
+            }
+        }
         // The rules of settings.secrets.upsert: the value is stored trimmed, and
         // a key the host configures is not a user's to write.
         waiting.op.value = trimmed(stringOf(request.params, "value"));
@@ -216,7 +222,7 @@ void SecretsService::enqueueWrite(Waiting waiting) {
     job.method = waiting.op.kind == SecretOp::Kind::Set ? "secrets.set" : "secrets.remove";
     job.userId = std::move(waiting.op.userId);
     // The value stays in the job until the store has it. No log line prints a job's input.
-    job.input = Json{{"name", std::move(waiting.op.name)}, {"value", std::move(waiting.op.value)}}.dump();
+    job.input = Json{{"name", std::move(waiting.op.name)}, {"value", std::move(waiting.op.value)}, {"ifAbsent", waiting.op.ifAbsent}}.dump();
     job.writerInstance = std::move(waiting.instance);
     const std::uint64_t connection = job.connection;
     const std::uint64_t requestId = job.requestId;
@@ -232,6 +238,7 @@ void SecretsService::startWrite(const WriteJob& job) {
     op.userId = job.userId;
     op.name = stringOf(input, "name");
     op.value = stringOf(input, "value");
+    op.ifAbsent = input.is_object() && input.value("ifAbsent", false);
     m_store->write(std::move(op), [post = m_host.post, connection = job.connection, requestId = job.requestId](SecretReply reply) {
         post([connection, requestId, reply = std::move(reply)](SecretsService& self) mutable {
             // D12 step 5: the response is queued, then the token goes back.
