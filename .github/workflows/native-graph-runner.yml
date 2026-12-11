@@ -576,13 +576,15 @@ jobs:
 
   # The node editor's tests that need no GPU (ctest label `render` excluded),
   # under AddressSanitizer with UndefinedBehaviorSanitizer and under
-  # ThreadSanitizer (native/AGENTS.md rule 15, node editor migration G7). The
-  # test step reports without failing the job until the findings recorded in
+  # ThreadSanitizer (native/AGENTS.md rule 15, node editor migration G7).
+  # Ordinary PR pushes skip this job. It runs on main, merge_group, schedule,
+  # dispatch, or PRs labeled `full-matrix`. The test step reports without
+  # failing the job until the findings recorded in
   # docs/plans/native-apps/node-editor-migration-baseline.md are fixed.
   node-editor-sanitize:
     name: Node editor (${{ matrix.name }})
     needs: [changes, ci-image]
-    if: needs.changes.outputs.run == 'true'
+    if: ${{ needs.changes.outputs.run == 'true' && (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-matrix')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 150
     permissions:
@@ -604,8 +606,10 @@ jobs:
       matrix:
         include:
           - name: ASan and UBSan
+            slug: asan
             flags: "-fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=undefined"
           - name: TSan
+            slug: tsan
             flags: "-fsanitize=thread"
     env:
       ASAN_OPTIONS: detect_leaks=1:abort_on_error=1
@@ -646,7 +650,17 @@ jobs:
             -m qtmultimedia qtwebsockets qtshadertools -O "$RUNNER_TEMP/qt"
           echo "CMAKE_PREFIX_PATH=$RUNNER_TEMP/qt/6.12.0/gcc_64" >> "$GITHUB_ENV"
 
-      - name: Restore compiler cache
+      - name: Select compiler cache
+        id: sccache
+        uses: ./.github/actions/native-compiler-cache
+        with:
+          r2: ${{ secrets.NATIVE_CACHE_R2_READ_KEY_ID != '' && secrets.NATIVE_CACHE_R2_WRITE_KEY_ID != '' }}
+          key-prefix: native-graph-runner/Linux/node-editor-${{ matrix.slug }}
+          aws-access-key-id: ${{ (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && secrets.NATIVE_CACHE_R2_WRITE_KEY_ID || secrets.NATIVE_CACHE_R2_READ_KEY_ID }}
+          aws-secret-access-key: ${{ (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && secrets.NATIVE_CACHE_R2_WRITE_SECRET || secrets.NATIVE_CACHE_R2_READ_SECRET }}
+
+      - name: Restore compiler cache (fallback)
+        if: env.NT_COMPILER_LAUNCHER == 'ccache'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/ccache
@@ -655,6 +669,7 @@ jobs:
 
       - name: Configure
         env:
+          CCACHE_DIR: ${{ runner.temp }}/ccache
           SAN_FLAGS: ${{ matrix.flags }}
         run: |
           # Keep file:line tables for sanitizer traces without full variable/type
@@ -662,7 +677,7 @@ jobs:
           # fit well within the runner disk budget and link in parallel safely.
           cmake -S native/node-editor -B native/node-editor/build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
             -DCMAKE_C_COMPILER=clang-18 -DCMAKE_CXX_COMPILER=clang++-18 \
-            -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_C_COMPILER_LAUNCHER="$NT_COMPILER_LAUNCHER" -DCMAKE_CXX_COMPILER_LAUNCHER="$NT_COMPILER_LAUNCHER" \
             -DCMAKE_C_FLAGS_RELWITHDEBINFO="-O2 -gline-tables-only -DNDEBUG" \
             -DCMAKE_CXX_FLAGS_RELWITHDEBINFO="-O2 -gline-tables-only -DNDEBUG" \
             -DCMAKE_C_FLAGS="$SAN_FLAGS" -DCMAKE_CXX_FLAGS="$SAN_FLAGS" \
@@ -674,6 +689,19 @@ jobs:
         env:
           CCACHE_DIR: ${{ runner.temp }}/ccache
         run: cmake --build native/node-editor/build --parallel "$(nproc)"
+      - name: Show compiler cache statistics
+        if: success() || failure()
+        continue-on-error: true
+        env:
+          CCACHE_DIR: ${{ runner.temp }}/ccache
+        run: '"$NT_COMPILER_LAUNCHER" --show-stats'
+
+      - name: Save sccache preprocessor cache
+        if: github.event_name == 'push' && steps.sccache.outputs.preprocessor-key != ''
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/sccache/preprocessor
+          key: ${{ steps.sccache.outputs.preprocessor-key }}
 
       - name: Build guest bundle
         working-directory: native/graph-runner
