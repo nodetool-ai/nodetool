@@ -3947,6 +3947,765 @@
         "removedKeys": [
         ]
     },
+    "delete range join fade": {
+        "clips": {
+            "10": {
+                "caption": {
+                    "words": [
+                        {
+                            "endMs": 100,
+                            "startMs": 0,
+                            "word": "x"
+                        }
+                    ]
+                },
+                "durationMs": 1000,
+                "id": "onlocked",
+                "mediaType": "video",
+                "name": "onlocked",
+                "sourceType": "imported",
+                "startMs": 0,
+                "status": "generated",
+                "trackId": "frozen",
+                "versions": [
+                ]
+            },
+            "11": {
+                "durationMs": 1000,
+                "id": "gen",
+                "mediaType": "video",
+                "name": "gen",
+                "prompt": "old",
+                "sourceType": "generated",
+                "startMs": 15800,
+                "status": "generated",
+                "trackId": "v1",
+                "versions": [
+                ]
+            },
+            "12": {
+                "currentAssetId": "old",
+                "durationMs": 2000,
+                "id": "sv",
+                "inPointMs": 0,
+                "linkId": "S",
+                "mediaType": "video",
+                "name": "sv",
+                "outPointMs": 2000,
+                "sourceType": "imported",
+                "startMs": 16800,
+                "status": "generated",
+                "storyboardBoardId": "bd",
+                "storyboardShotId": "sh1",
+                "trackId": "v1",
+                "versions": [
+                    {
+                        "assetId": "new1",
+                        "createdAt": "x",
+                        "dependencyHash": "",
+                        "id": "ver1",
+                        "jobId": "",
+                        "paramOverridesSnapshot": {
+                        },
+                        "status": "success",
+                        "workflowUpdatedAt": "x"
+                    }
+                ]
+            },
+            "13": {
+                "durationMs": 2000,
+                "id": "sa",
+                "inPointMs": 500,
+                "linkId": "S",
+                "mediaType": "audio",
+                "name": "sa",
+                "outPointMs": 2500,
+                "sourceType": "imported",
+                "startMs": 16800,
+                "status": "generated",
+                "storyboardBoardId": "bd",
+                "storyboardElementId": "$source-audio",
+                "storyboardShotId": "sh1",
+                "timeRemap": {
+                    "keyframes": [
+                    ]
+                },
+                "trackId": "a2",
+                "versions": [
+                ]
+            },
+            "14": {
+                "currentAssetId": "aOld",
+                "durationMs": 1500,
+                "id": "sl",
+                "mediaType": "audio",
+                "name": "Old",
+                "scriptId": "sc",
+                "scriptLineId": "l1",
+                "sourceType": "imported",
+                "startMs": 19800,
+                "status": "generated",
+                "trackId": "a1",
+                "versions": [
+                ]
+            },
+            "15": {
+                "durationMs": 500,
+                "id": "sx",
+                "mediaType": "audio",
+                "name": "sx",
+                "scriptId": "sc",
+                "scriptLineId": "gone",
+                "sourceType": "imported",
+                "startMs": 21800,
+                "status": "generated",
+                "trackId": "a1",
+                "versions": [
+                ]
+            },
+            "16": {
+                "activeTakeId": "tk1",
+                "currentAssetId": "ast1",
+                "durationMs": 2000,
+                "id": "mx",
+                "mediaType": "audio",
+                "name": "mx",
+                "sourceType": "imported",
+                "startMs": 29800,
+                "status": "generated",
+                "trackId": "a2",
+                "versions": [
+                    {
+                        "assetId": "ast1",
+                        "createdAt": "x",
+                        "dependencyHash": "",
+                        "id": "tk1",
+                        "jobId": "",
+                        "paramOverridesSnapshot": {
+                        },
+                        "status": "success",
+                        "workflowUpdatedAt": "x"
+                    }
+                ]
+            },
+            "17": {
+                "durationMs": 1000,
+                "id": "mn",
+                "mediaType": "audio",
+                "name": "mn",
+                "sourceType": "imported",
+                "startMs": 32800,
+                "status": "generated",
+                "trackId": "a2",
+                "versions": [
+                ]
+            },
+            "18": {
+                "currentAssetId": "ast2",
+                "durationMs": 1000,
+                "id": "mfast",
+                "mediaType": "audio",
+                "name": "mfast",
+                "sourceType": "imported",
+                "speedMultiplier": 2,
+                "startMs": 39800,
+                "status": "generated",
+                "trackId": "a1",
+                "versions": [
+                ]
+            },
+            "19": {
+                "currentAssetId": "ast3",
+                "durationMs": 1000,
+                "id": "mnoversion",
+                "inPointMs": 250,
+                "mediaType": "audio",
+                "name": "mnoversion",
+                "sourceType": "imported",
+                "startMs": 41800,
+                "status": "generated",
+                "trackId": "a1",
+                "versions": [
+                ]
+            },
+            "20": {
+                "activeTakeId": "tkr",
+                "currentAssetId": "newA",
+                "durationMs": 3000,
+                "id": "mr",
+                "inPointMs": 0,
+                "mediaType": "audio",
+                "name": "mr",
+                "outPointMs": 3000,
+                "paramOverrides": {
+                    "keep": 1,
+                    "remix": {
+                    }
+                },
+                "sourceType": "imported",
+                "startMs": 0,
+                "status": "generated",
+                "trackId": "a3",
+                "versions": [
+                    {
+                        "assetId": "newA",
+                        "createdAt": "x",
+                        "dependencyHash": "",
+                        "id": "tkr",
+                        "jobId": "",
+                        "paramOverridesSnapshot": {
+                            "remix": {
+                                "originalDurationMs": 2000,
+                                "originalInPointMs": 100,
+                                "sourceAssetId": "ast1",
+                                "sourceTakeId": "tk1"
+                            }
+                        },
+                        "status": "success",
+                        "workflowUpdatedAt": "x"
+                    }
+                ]
+            },
+            "21": {
+                "durationMs": 1000,
+                "id": "mrn",
+                "mediaType": "audio",
+                "name": "mrn",
+                "sourceType": "imported",
+                "startMs": 3500,
+                "status": "generated",
+                "trackId": "a3",
+                "versions": [
+                ]
+            },
+            "22": {
+                "durationMs": 4000,
+                "id": "sc1",
+                "inPointMs": 0,
+                "linkId": "C",
+                "mediaType": "video",
+                "name": "sc1",
+                "outPointMs": 4000,
+                "sourceType": "imported",
+                "startMs": 24800,
+                "status": "generated",
+                "trackId": "v1",
+                "versions": [
+                ]
+            },
+            "23": {
+                "durationMs": 4000,
+                "id": "sc2",
+                "inPointMs": 0,
+                "linkId": "C",
+                "mediaType": "audio",
+                "name": "sc2",
+                "outPointMs": 4000,
+                "sourceType": "imported",
+                "startMs": 24800,
+                "status": "generated",
+                "trackId": "a2",
+                "versions": [
+                ]
+            },
+            "24": {
+                "durationMs": 500,
+                "id": "el",
+                "mediaType": "video",
+                "name": "el",
+                "sourceType": "imported",
+                "startMs": 22800,
+                "status": "generated",
+                "storyboardBoardId": "bd9",
+                "storyboardElementId": "e1",
+                "storyboardShotId": "shX",
+                "trackId": "v1",
+                "versions": [
+                ]
+            },
+            "5": {
+                "caption": {
+                    "words": [
+                        {
+                            "endMs": 100,
+                            "startMs": 0,
+                            "word": "hex"
+                        }
+                    ]
+                },
+                "durationMs": 100,
+                "fadeOutMs": 5,
+                "fadeOutShape": "plus3dB",
+                "id": "0123456789abcdef0123456789abcdef",
+                "inPointMs": 0,
+                "mediaType": "audio",
+                "name": "0123456789abcdef0123456789abcdef",
+                "outPointMs": 100,
+                "sourceType": "imported",
+                "startMs": 8000,
+                "status": "generated",
+                "trackId": "a2",
+                "versions": [
+                ]
+            },
+            "6": {
+                "caption": {
+                    "words": [
+                    ]
+                },
+                "durationMs": 700,
+                "fadeInMs": 5,
+                "fadeInShape": "plus3dB",
+                "id": "new-0",
+                "inPointMs": 300,
+                "mediaType": "audio",
+                "name": "0123456789abcdef0123456789abcdef",
+                "outPointMs": 1000,
+                "sourceType": "imported",
+                "startMs": 8100,
+                "status": "generated",
+                "trackId": "a2",
+                "versions": [
+                ]
+            },
+            "7": {
+                "durationMs": 2000,
+                "id": "remap",
+                "mediaType": "video",
+                "name": "remap",
+                "sourceType": "imported",
+                "startMs": 9300,
+                "status": "generated",
+                "timeRemap": {
+                    "keyframes": [
+                        {
+                            "sourceMs": 0,
+                            "t": 0
+                        },
+                        {
+                            "sourceMs": 4000,
+                            "t": 1
+                        }
+                    ]
+                },
+                "trackId": "v1",
+                "versions": [
+                ]
+            },
+            "8": {
+                "durationMs": 3000,
+                "id": "g",
+                "mediaType": "group",
+                "name": "g",
+                "sourceType": "imported",
+                "startMs": 11800,
+                "status": "generated",
+                "trackId": "v1",
+                "versions": [
+                ]
+            },
+            "9": {
+                "durationMs": 1000,
+                "id": "gc",
+                "inPointMs": 0,
+                "mediaType": "video",
+                "name": "gc",
+                "outPointMs": 1000,
+                "parentId": "g",
+                "sourceType": "imported",
+                "startMs": 12300,
+                "status": "generated",
+                "trackId": "v1",
+                "versions": [
+                ]
+            }
+        },
+        "count": 25,
+        "keys": {
+            "durationMs": 42800
+        },
+        "removedKeys": [
+        ]
+    },
+    "delete range join fade other track": {
+        "clips": {
+            "10": {
+                "caption": {
+                    "words": [
+                        {
+                            "endMs": 100,
+                            "startMs": 0,
+                            "word": "x"
+                        }
+                    ]
+                },
+                "durationMs": 1000,
+                "id": "onlocked",
+                "mediaType": "video",
+                "name": "onlocked",
+                "sourceType": "imported",
+                "startMs": 0,
+                "status": "generated",
+                "trackId": "frozen",
+                "versions": [
+                ]
+            },
+            "11": {
+                "durationMs": 1000,
+                "id": "gen",
+                "mediaType": "video",
+                "name": "gen",
+                "prompt": "old",
+                "sourceType": "generated",
+                "startMs": 15800,
+                "status": "generated",
+                "trackId": "v1",
+                "versions": [
+                ]
+            },
+            "12": {
+                "currentAssetId": "old",
+                "durationMs": 2000,
+                "id": "sv",
+                "inPointMs": 0,
+                "linkId": "S",
+                "mediaType": "video",
+                "name": "sv",
+                "outPointMs": 2000,
+                "sourceType": "imported",
+                "startMs": 16800,
+                "status": "generated",
+                "storyboardBoardId": "bd",
+                "storyboardShotId": "sh1",
+                "trackId": "v1",
+                "versions": [
+                    {
+                        "assetId": "new1",
+                        "createdAt": "x",
+                        "dependencyHash": "",
+                        "id": "ver1",
+                        "jobId": "",
+                        "paramOverridesSnapshot": {
+                        },
+                        "status": "success",
+                        "workflowUpdatedAt": "x"
+                    }
+                ]
+            },
+            "13": {
+                "durationMs": 2000,
+                "id": "sa",
+                "inPointMs": 500,
+                "linkId": "S",
+                "mediaType": "audio",
+                "name": "sa",
+                "outPointMs": 2500,
+                "sourceType": "imported",
+                "startMs": 16800,
+                "status": "generated",
+                "storyboardBoardId": "bd",
+                "storyboardElementId": "$source-audio",
+                "storyboardShotId": "sh1",
+                "timeRemap": {
+                    "keyframes": [
+                    ]
+                },
+                "trackId": "a2",
+                "versions": [
+                ]
+            },
+            "14": {
+                "currentAssetId": "aOld",
+                "durationMs": 1500,
+                "id": "sl",
+                "mediaType": "audio",
+                "name": "Old",
+                "scriptId": "sc",
+                "scriptLineId": "l1",
+                "sourceType": "imported",
+                "startMs": 19800,
+                "status": "generated",
+                "trackId": "a1",
+                "versions": [
+                ]
+            },
+            "15": {
+                "durationMs": 500,
+                "id": "sx",
+                "mediaType": "audio",
+                "name": "sx",
+                "scriptId": "sc",
+                "scriptLineId": "gone",
+                "sourceType": "imported",
+                "startMs": 21800,
+                "status": "generated",
+                "trackId": "a1",
+                "versions": [
+                ]
+            },
+            "16": {
+                "activeTakeId": "tk1",
+                "currentAssetId": "ast1",
+                "durationMs": 2000,
+                "id": "mx",
+                "mediaType": "audio",
+                "name": "mx",
+                "sourceType": "imported",
+                "startMs": 29800,
+                "status": "generated",
+                "trackId": "a2",
+                "versions": [
+                    {
+                        "assetId": "ast1",
+                        "createdAt": "x",
+                        "dependencyHash": "",
+                        "id": "tk1",
+                        "jobId": "",
+                        "paramOverridesSnapshot": {
+                        },
+                        "status": "success",
+                        "workflowUpdatedAt": "x"
+                    }
+                ]
+            },
+            "17": {
+                "durationMs": 1000,
+                "id": "mn",
+                "mediaType": "audio",
+                "name": "mn",
+                "sourceType": "imported",
+                "startMs": 32800,
+                "status": "generated",
+                "trackId": "a2",
+                "versions": [
+                ]
+            },
+            "18": {
+                "currentAssetId": "ast2",
+                "durationMs": 1000,
+                "id": "mfast",
+                "mediaType": "audio",
+                "name": "mfast",
+                "sourceType": "imported",
+                "speedMultiplier": 2,
+                "startMs": 39800,
+                "status": "generated",
+                "trackId": "a1",
+                "versions": [
+                ]
+            },
+            "19": {
+                "currentAssetId": "ast3",
+                "durationMs": 1000,
+                "id": "mnoversion",
+                "inPointMs": 250,
+                "mediaType": "audio",
+                "name": "mnoversion",
+                "sourceType": "imported",
+                "startMs": 41800,
+                "status": "generated",
+                "trackId": "a1",
+                "versions": [
+                ]
+            },
+            "20": {
+                "activeTakeId": "tkr",
+                "currentAssetId": "newA",
+                "durationMs": 3000,
+                "id": "mr",
+                "inPointMs": 0,
+                "mediaType": "audio",
+                "name": "mr",
+                "outPointMs": 3000,
+                "paramOverrides": {
+                    "keep": 1,
+                    "remix": {
+                    }
+                },
+                "sourceType": "imported",
+                "startMs": 0,
+                "status": "generated",
+                "trackId": "a3",
+                "versions": [
+                    {
+                        "assetId": "newA",
+                        "createdAt": "x",
+                        "dependencyHash": "",
+                        "id": "tkr",
+                        "jobId": "",
+                        "paramOverridesSnapshot": {
+                            "remix": {
+                                "originalDurationMs": 2000,
+                                "originalInPointMs": 100,
+                                "sourceAssetId": "ast1",
+                                "sourceTakeId": "tk1"
+                            }
+                        },
+                        "status": "success",
+                        "workflowUpdatedAt": "x"
+                    }
+                ]
+            },
+            "21": {
+                "durationMs": 1000,
+                "id": "mrn",
+                "mediaType": "audio",
+                "name": "mrn",
+                "sourceType": "imported",
+                "startMs": 3500,
+                "status": "generated",
+                "trackId": "a3",
+                "versions": [
+                ]
+            },
+            "22": {
+                "durationMs": 4000,
+                "id": "sc1",
+                "inPointMs": 0,
+                "linkId": "C",
+                "mediaType": "video",
+                "name": "sc1",
+                "outPointMs": 4000,
+                "sourceType": "imported",
+                "startMs": 24800,
+                "status": "generated",
+                "trackId": "v1",
+                "versions": [
+                ]
+            },
+            "23": {
+                "durationMs": 4000,
+                "id": "sc2",
+                "inPointMs": 0,
+                "linkId": "C",
+                "mediaType": "audio",
+                "name": "sc2",
+                "outPointMs": 4000,
+                "sourceType": "imported",
+                "startMs": 24800,
+                "status": "generated",
+                "trackId": "a2",
+                "versions": [
+                ]
+            },
+            "24": {
+                "durationMs": 500,
+                "id": "el",
+                "mediaType": "video",
+                "name": "el",
+                "sourceType": "imported",
+                "startMs": 22800,
+                "status": "generated",
+                "storyboardBoardId": "bd9",
+                "storyboardElementId": "e1",
+                "storyboardShotId": "shX",
+                "trackId": "v1",
+                "versions": [
+                ]
+            },
+            "5": {
+                "caption": {
+                    "words": [
+                        {
+                            "endMs": 100,
+                            "startMs": 0,
+                            "word": "hex"
+                        }
+                    ]
+                },
+                "durationMs": 100,
+                "id": "0123456789abcdef0123456789abcdef",
+                "inPointMs": 0,
+                "mediaType": "audio",
+                "name": "0123456789abcdef0123456789abcdef",
+                "outPointMs": 100,
+                "sourceType": "imported",
+                "startMs": 8000,
+                "status": "generated",
+                "trackId": "a2",
+                "versions": [
+                ]
+            },
+            "6": {
+                "caption": {
+                    "words": [
+                    ]
+                },
+                "durationMs": 700,
+                "id": "new-0",
+                "inPointMs": 300,
+                "mediaType": "audio",
+                "name": "0123456789abcdef0123456789abcdef",
+                "outPointMs": 1000,
+                "sourceType": "imported",
+                "startMs": 8100,
+                "status": "generated",
+                "trackId": "a2",
+                "versions": [
+                ]
+            },
+            "7": {
+                "durationMs": 2000,
+                "id": "remap",
+                "mediaType": "video",
+                "name": "remap",
+                "sourceType": "imported",
+                "startMs": 9300,
+                "status": "generated",
+                "timeRemap": {
+                    "keyframes": [
+                        {
+                            "sourceMs": 0,
+                            "t": 0
+                        },
+                        {
+                            "sourceMs": 4000,
+                            "t": 1
+                        }
+                    ]
+                },
+                "trackId": "v1",
+                "versions": [
+                ]
+            },
+            "8": {
+                "durationMs": 3000,
+                "id": "g",
+                "mediaType": "group",
+                "name": "g",
+                "sourceType": "imported",
+                "startMs": 11800,
+                "status": "generated",
+                "trackId": "v1",
+                "versions": [
+                ]
+            },
+            "9": {
+                "durationMs": 1000,
+                "id": "gc",
+                "inPointMs": 0,
+                "mediaType": "video",
+                "name": "gc",
+                "outPointMs": 1000,
+                "parentId": "g",
+                "sourceType": "imported",
+                "startMs": 12300,
+                "status": "generated",
+                "trackId": "v1",
+                "versions": [
+                ]
+            }
+        },
+        "count": 25,
+        "keys": {
+            "durationMs": 42800
+        },
+        "removedKeys": [
+        ]
+    },
+    "delete range join fade refused": {
+        "unchanged": true
+    },
     "delete range linked": {
         "clips": {
             "10": {
@@ -5561,6 +6320,386 @@
         "count": 26,
         "keys": {
             "durationMs": 43000
+        },
+        "removedKeys": [
+        ]
+    },
+    "fillers measured join fade": {
+        "clips": {
+            "10": {
+                "caption": {
+                    "words": [
+                        {
+                            "endMs": 100,
+                            "startMs": 0,
+                            "word": "x"
+                        }
+                    ]
+                },
+                "durationMs": 1000,
+                "id": "onlocked",
+                "mediaType": "video",
+                "name": "onlocked",
+                "sourceType": "imported",
+                "startMs": 0,
+                "status": "generated",
+                "trackId": "frozen",
+                "versions": [
+                ]
+            },
+            "11": {
+                "durationMs": 1000,
+                "id": "gen",
+                "mediaType": "video",
+                "name": "gen",
+                "prompt": "old",
+                "sourceType": "generated",
+                "startMs": 15800,
+                "status": "generated",
+                "trackId": "v1",
+                "versions": [
+                ]
+            },
+            "12": {
+                "currentAssetId": "old",
+                "durationMs": 2000,
+                "id": "sv",
+                "inPointMs": 0,
+                "linkId": "S",
+                "mediaType": "video",
+                "name": "sv",
+                "outPointMs": 2000,
+                "sourceType": "imported",
+                "startMs": 16800,
+                "status": "generated",
+                "storyboardBoardId": "bd",
+                "storyboardShotId": "sh1",
+                "trackId": "v1",
+                "versions": [
+                    {
+                        "assetId": "new1",
+                        "createdAt": "x",
+                        "dependencyHash": "",
+                        "id": "ver1",
+                        "jobId": "",
+                        "paramOverridesSnapshot": {
+                        },
+                        "status": "success",
+                        "workflowUpdatedAt": "x"
+                    }
+                ]
+            },
+            "13": {
+                "durationMs": 2000,
+                "id": "sa",
+                "inPointMs": 500,
+                "linkId": "S",
+                "mediaType": "audio",
+                "name": "sa",
+                "outPointMs": 2500,
+                "sourceType": "imported",
+                "startMs": 16800,
+                "status": "generated",
+                "storyboardBoardId": "bd",
+                "storyboardElementId": "$source-audio",
+                "storyboardShotId": "sh1",
+                "timeRemap": {
+                    "keyframes": [
+                    ]
+                },
+                "trackId": "a2",
+                "versions": [
+                ]
+            },
+            "14": {
+                "currentAssetId": "aOld",
+                "durationMs": 1500,
+                "id": "sl",
+                "mediaType": "audio",
+                "name": "Old",
+                "scriptId": "sc",
+                "scriptLineId": "l1",
+                "sourceType": "imported",
+                "startMs": 19800,
+                "status": "generated",
+                "trackId": "a1",
+                "versions": [
+                ]
+            },
+            "15": {
+                "durationMs": 500,
+                "id": "sx",
+                "mediaType": "audio",
+                "name": "sx",
+                "scriptId": "sc",
+                "scriptLineId": "gone",
+                "sourceType": "imported",
+                "startMs": 21800,
+                "status": "generated",
+                "trackId": "a1",
+                "versions": [
+                ]
+            },
+            "16": {
+                "activeTakeId": "tk1",
+                "currentAssetId": "ast1",
+                "durationMs": 2000,
+                "id": "mx",
+                "mediaType": "audio",
+                "name": "mx",
+                "sourceType": "imported",
+                "startMs": 29800,
+                "status": "generated",
+                "trackId": "a2",
+                "versions": [
+                    {
+                        "assetId": "ast1",
+                        "createdAt": "x",
+                        "dependencyHash": "",
+                        "id": "tk1",
+                        "jobId": "",
+                        "paramOverridesSnapshot": {
+                        },
+                        "status": "success",
+                        "workflowUpdatedAt": "x"
+                    }
+                ]
+            },
+            "17": {
+                "durationMs": 1000,
+                "id": "mn",
+                "mediaType": "audio",
+                "name": "mn",
+                "sourceType": "imported",
+                "startMs": 32800,
+                "status": "generated",
+                "trackId": "a2",
+                "versions": [
+                ]
+            },
+            "18": {
+                "currentAssetId": "ast2",
+                "durationMs": 1000,
+                "id": "mfast",
+                "mediaType": "audio",
+                "name": "mfast",
+                "sourceType": "imported",
+                "speedMultiplier": 2,
+                "startMs": 39800,
+                "status": "generated",
+                "trackId": "a1",
+                "versions": [
+                ]
+            },
+            "19": {
+                "currentAssetId": "ast3",
+                "durationMs": 1000,
+                "id": "mnoversion",
+                "inPointMs": 250,
+                "mediaType": "audio",
+                "name": "mnoversion",
+                "sourceType": "imported",
+                "startMs": 41800,
+                "status": "generated",
+                "trackId": "a1",
+                "versions": [
+                ]
+            },
+            "20": {
+                "activeTakeId": "tkr",
+                "currentAssetId": "newA",
+                "durationMs": 3000,
+                "id": "mr",
+                "inPointMs": 0,
+                "mediaType": "audio",
+                "name": "mr",
+                "outPointMs": 3000,
+                "paramOverrides": {
+                    "keep": 1,
+                    "remix": {
+                    }
+                },
+                "sourceType": "imported",
+                "startMs": 0,
+                "status": "generated",
+                "trackId": "a3",
+                "versions": [
+                    {
+                        "assetId": "newA",
+                        "createdAt": "x",
+                        "dependencyHash": "",
+                        "id": "tkr",
+                        "jobId": "",
+                        "paramOverridesSnapshot": {
+                            "remix": {
+                                "originalDurationMs": 2000,
+                                "originalInPointMs": 100,
+                                "sourceAssetId": "ast1",
+                                "sourceTakeId": "tk1"
+                            }
+                        },
+                        "status": "success",
+                        "workflowUpdatedAt": "x"
+                    }
+                ]
+            },
+            "21": {
+                "durationMs": 1000,
+                "id": "mrn",
+                "mediaType": "audio",
+                "name": "mrn",
+                "sourceType": "imported",
+                "startMs": 3500,
+                "status": "generated",
+                "trackId": "a3",
+                "versions": [
+                ]
+            },
+            "22": {
+                "durationMs": 4000,
+                "id": "sc1",
+                "inPointMs": 0,
+                "linkId": "C",
+                "mediaType": "video",
+                "name": "sc1",
+                "outPointMs": 4000,
+                "sourceType": "imported",
+                "startMs": 24800,
+                "status": "generated",
+                "trackId": "v1",
+                "versions": [
+                ]
+            },
+            "23": {
+                "durationMs": 4000,
+                "id": "sc2",
+                "inPointMs": 0,
+                "linkId": "C",
+                "mediaType": "audio",
+                "name": "sc2",
+                "outPointMs": 4000,
+                "sourceType": "imported",
+                "startMs": 24800,
+                "status": "generated",
+                "trackId": "a2",
+                "versions": [
+                ]
+            },
+            "24": {
+                "durationMs": 500,
+                "id": "el",
+                "mediaType": "video",
+                "name": "el",
+                "sourceType": "imported",
+                "startMs": 22800,
+                "status": "generated",
+                "storyboardBoardId": "bd9",
+                "storyboardElementId": "e1",
+                "storyboardShotId": "shX",
+                "trackId": "v1",
+                "versions": [
+                ]
+            },
+            "5": {
+                "caption": {
+                    "words": [
+                        {
+                            "endMs": 100,
+                            "startMs": 0,
+                            "word": "hex"
+                        }
+                    ]
+                },
+                "durationMs": 100,
+                "fadeOutMs": 5,
+                "fadeOutShape": "plus3dB",
+                "id": "0123456789abcdef0123456789abcdef",
+                "inPointMs": 0,
+                "mediaType": "audio",
+                "name": "0123456789abcdef0123456789abcdef",
+                "outPointMs": 100,
+                "sourceType": "imported",
+                "startMs": 8000,
+                "status": "generated",
+                "trackId": "a2",
+                "versions": [
+                ]
+            },
+            "6": {
+                "caption": {
+                    "words": [
+                    ]
+                },
+                "durationMs": 700,
+                "fadeInMs": 5,
+                "fadeInShape": "plus3dB",
+                "id": "new-0",
+                "inPointMs": 300,
+                "mediaType": "audio",
+                "name": "0123456789abcdef0123456789abcdef",
+                "outPointMs": 1000,
+                "sourceType": "imported",
+                "startMs": 8100,
+                "status": "generated",
+                "trackId": "a2",
+                "versions": [
+                ]
+            },
+            "7": {
+                "durationMs": 2000,
+                "id": "remap",
+                "mediaType": "video",
+                "name": "remap",
+                "sourceType": "imported",
+                "startMs": 9300,
+                "status": "generated",
+                "timeRemap": {
+                    "keyframes": [
+                        {
+                            "sourceMs": 0,
+                            "t": 0
+                        },
+                        {
+                            "sourceMs": 4000,
+                            "t": 1
+                        }
+                    ]
+                },
+                "trackId": "v1",
+                "versions": [
+                ]
+            },
+            "8": {
+                "durationMs": 3000,
+                "id": "g",
+                "mediaType": "group",
+                "name": "g",
+                "sourceType": "imported",
+                "startMs": 11800,
+                "status": "generated",
+                "trackId": "v1",
+                "versions": [
+                ]
+            },
+            "9": {
+                "durationMs": 1000,
+                "id": "gc",
+                "inPointMs": 0,
+                "mediaType": "video",
+                "name": "gc",
+                "outPointMs": 1000,
+                "parentId": "g",
+                "sourceType": "imported",
+                "startMs": 12300,
+                "status": "generated",
+                "trackId": "v1",
+                "versions": [
+                ]
+            }
+        },
+        "count": 25,
+        "keys": {
+            "durationMs": 42800
         },
         "removedKeys": [
         ]
