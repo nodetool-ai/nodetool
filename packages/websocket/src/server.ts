@@ -206,7 +206,10 @@ import {
 } from "@trpc/server/adapters/fastify";
 import { appRouter, type AppRouter } from "./trpc/router.js";
 import { createContextFactory } from "./trpc/context.js";
-import { compressTrpcPayload } from "./lib/trpc-compression.js";
+import {
+  compressJsonResponse,
+  compressTrpcPayload
+} from "./lib/trpc-compression.js";
 import type { WorkerHealth } from "./trpc/context.js";
 import {
   getHttpRateLimitConfig,
@@ -3366,11 +3369,17 @@ if (mcpHttpEnabled) {
       return;
     }
 
-    reply.status(response.status);
-    response.headers.forEach((value, key) => {
+    // `tools/list` is about 46 KB and an `open_app` page about 300 KB of
+    // JSON, and nothing in front of the server compresses them.
+    const compressed = await compressJsonResponse(
+      response,
+      req.headers["accept-encoding"]
+    );
+    reply.status(compressed.status);
+    compressed.headers.forEach((value, key) => {
       reply.header(key, value);
     });
-    const payload = Buffer.from(await response.arrayBuffer());
+    const payload = Buffer.from(await compressed.arrayBuffer());
     reply.send(payload);
   });
 } else {
