@@ -3,7 +3,6 @@ import type { MenuItemConstructorOptions } from "electron";
 import { IpcChannels } from "./types.d";
 import { getMainWindow } from "./state";
 import { createLogViewerWindow, openSettingsInMainWindow } from "./window";
-import { createChatWindow } from "./workflowWindow";
 import { getSystemInfo } from "./systemInfo";
 import { openPerformanceMonitorWindow } from "./perfMonitor";
 import { logMessage } from "./logger";
@@ -274,10 +273,6 @@ const buildMenu = () => {
     {
       label: "Tools",
       submenu: [
-        {
-          label: "Chat",
-          click: () => createChatWindow(),
-        },
         {
           label: "Log Viewer",
           click: () => createLogViewerWindow(),

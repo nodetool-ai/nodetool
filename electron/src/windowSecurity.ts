@@ -2,7 +2,7 @@
  * Security hardening applied to every WebContents hosted by the app.
  *
  * Lives in its own module (with a minimal dependency footprint) so that
- * all window-creation paths — main, workflow, miniapp, chat — can pull it
+ * all window-creation paths — main, workflow, log viewer — can pull it
  * in without dragging the main process bootstrap chain behind them.
  *
  * References the Electron security checklist, specifically items 12–14:
