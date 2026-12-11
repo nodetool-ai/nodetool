@@ -110,7 +110,10 @@ jobs:
       contents: read
       packages: write
 
-  # The package build output is platform-independent: one leg builds it.
+  # The package build output is platform-independent: one leg produces it and
+  # caches `packages/*/dist` under the exact hash of all TypeScript package
+  # build inputs. Native-only changes restore the cached dist in seconds without
+  # installing node_modules, restoring Turbo's cache, or rebuilding ~120 packages.
   ts-dist:
     name: TypeScript package dist
     if: ${{ !(github.event_name == 'pull_request' && github.event.action == 'labeled' && github.event.label.name != 'full-matrix') }}
@@ -122,20 +125,48 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Compute TypeScript dist cache key
+        id: dist-key
+        run: |
+          set -euo pipefail
+          key=$(
+            {
+              git rev-parse HEAD:packages
+              git rev-parse HEAD:reliability/harness
+              git ls-tree HEAD -- \
+                .nvmrc package.json package-lock.json tsconfig.base.json tsconfig.build.json turbo.json \
+                native/game/browser/emsdk.version native/realtime/schema/plan-v1.schema.json \
+                scripts/build-typescript-workspace.mjs scripts/copy-manifests.mjs scripts/preflight.mjs \
+                scripts/resolve-tsc.mjs scripts/run-tsc.mjs scripts/run-turbo.mjs
+            } | sha256sum | cut -d' ' -f1
+          )
+          echo "key=ts-packages-dist-v1-$key" >> "$GITHUB_OUTPUT"
+
+      - name: Restore TypeScript package dist cache
+        id: dist-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: packages/*/dist
+          key: ${{ steps.dist-key.outputs.key }}
 
       - name: Set up Node, install deps, build packages
+        if: steps.dist-cache.outputs.cache-hit != 'true'
         uses: ./.github/actions/setup-build
         with:
           build-packages: "true"
           package-media: "false"
 
-      # The daemon compiles headers generated from the TypeScript migrations
-      # and settingCatalog(). A change on the TypeScript side fails here until
-      # the header is generated again.
-      - name: Check the generated daemon headers
-        run: |
-          node scripts/generate-daemon-migrations.mjs --check
-          node scripts/generate-daemon-settings-catalog.mjs --check
+      - name: Save TypeScript package dist cache
+        if: steps.dist-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: packages/*/dist
+          key: ${{ steps.dist-key.outputs.key }}
 
       - name: Upload package dist
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -211,6 +242,16 @@ jobs:
         with:
           name: daemon-packages-dist
           path: packages
+
+      # The daemon compiles headers generated from the TypeScript migrations
+      # and settingCatalog(). Checked once on Linux Release right after
+      # restoring node_modules and packages/*/dist so drift fails before
+      # Configure/Build even when ts-dist hits its dist cache.
+      - name: Check the generated daemon headers
+        if: matrix.leg.slug == 'linux-release'
+        run: |
+          node scripts/generate-daemon-migrations.mjs --check
+          node scripts/generate-daemon-settings-catalog.mjs --check
 
       # libvips and libwebp at the versions native/graph-runner pins. The action
       # builds them on Linux only, with Tesseract, which the daemon does not use.
