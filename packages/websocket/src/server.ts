@@ -764,6 +764,10 @@ const pipMetadataRoots = detectPipMetadataRoots();
 
 await ensureRunTraceTelemetry();
 const startupT0 = performance.now();
+// `performance.now()` counts from process start, so this is how long the
+// process spent loading modules before startup work began. The startup marks
+// below count from here.
+log.info(`Modules loaded [${startupT0.toFixed(0)}ms after process start]`);
 /**
  * When this process started. A generation or job row still in flight from
  * before this moment belongs to a process that is gone, and the startup sweeps
