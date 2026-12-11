@@ -96,7 +96,9 @@ describe("model execution on SQLite and PostgreSQL", () => {
       expect(await executeRaw("SELECT id FROM nodetool_assets WHERE id = 'raw-query-asset'"))
         .toEqual({ rows: [{ id: "raw-query-asset" }] });
       await pingDb();
+      expect(await Project.hasLooseRows(OWNER)).toBe(true);
       const migration = await Project.migrateToPersonal(OWNER);
+      expect(await Project.hasLooseRows(OWNER)).toBe(false);
       const repeated = await Project.migrateToPersonal(OWNER);
       const projectId = (await Asset.get<Asset>(asset.id))?.project_id;
       expect(projectId).toBe(`personal:${OWNER}`);

@@ -39,5 +39,5 @@ export async function resolveReadProjectId(
     return projectId;
   }
   const { Project } = await import("@nodetool-ai/models");
-  return (await Project.migrateToPersonal(userId)).project.id;
+  return (await Project.preparePersonal(userId)).id;
 }

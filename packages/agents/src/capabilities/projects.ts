@@ -88,7 +88,7 @@ const listProjects: CapabilityExport = {
     const { Project } = await import("@nodetool-ai/models");
     // The router does the same before every read, so a user who never opened
     // the projects UI still sees their Personal project.
-    await Project.migrateToPersonal(userId);
+    await Project.preparePersonal(userId);
     const limit = clamp(params["limit"], 50, MAX_PROJECTS_PER_CALL);
     const rows = await Project.listByUser(
       userId,
@@ -112,7 +112,7 @@ const searchProjects: CapabilityExport = {
       return { error: "query is required (use list_projects to see them all)." };
     }
     const { Project } = await import("@nodetool-ai/models");
-    await Project.migrateToPersonal(userId);
+    await Project.preparePersonal(userId);
     const limit = clamp(params["limit"], 20, MAX_PROJECTS_PER_CALL);
     const active = await Project.listByUser(userId, SEARCH_SCAN_LIMIT, false);
     const archived =
@@ -174,7 +174,7 @@ const getProject: CapabilityExport = {
     const id = projectIdOf(params);
     if (isError(id)) return id;
     const { Project, summarizeProject } = await import("@nodetool-ai/models");
-    await Project.migrateToPersonal(userId);
+    await Project.preparePersonal(userId);
     const project = await Project.findOwned(userId, id);
     if (!project) return notFound(id);
     const summary = await summarizeProject(userId, project.id);
@@ -188,7 +188,7 @@ const summarizeProjects: CapabilityExport = {
     const userId = userOf(run);
     if (isError(userId)) return userId;
     const { Project, summarizeProject } = await import("@nodetool-ai/models");
-    await Project.migrateToPersonal(userId);
+    await Project.preparePersonal(userId);
     const limit = clamp(params["limit"], 20, MAX_PROJECTS_PER_CALL);
     const rows = await Project.listByUser(userId, limit, false);
     const projects = [];
