@@ -1229,9 +1229,12 @@ Op<Reply> projectUpdateGeneric(const std::shared_ptr<Client>& client, const Json
 
 Op<Reply> assetCreateFolderGeneric(const std::shared_ptr<Client>& client, const Json& params) {
     const std::string name = jsonString(params, "name");
+    const bool hasParentId = (params.contains("parentId") && params["parentId"].is_string()) ||
+                             (params.contains("parent_id") && params["parent_id"].is_string());
     const std::string parentId = jsonString(params, "parentId", jsonString(params, "parent_id"));
-    const std::string projectId = jsonString(params, "projectId", jsonString(params, "project_id", "default"));
-    if (name.empty() || parentId.empty()) {
+    std::string projectId = jsonString(params, "projectId", jsonString(params, "project_id", "default"));
+    if (projectId.empty()) projectId = "default";
+    if (name.empty() || !hasParentId) {
         return detail::failedOp<Reply>(Error{Errc::Invalid, "assets.createFolder needs name and parentId", "name"});
     }
     const auto createRow = [client, name, parentId, projectId](const Completion<Reply>& out) {
