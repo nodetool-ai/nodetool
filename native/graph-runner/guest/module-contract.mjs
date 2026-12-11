@@ -135,6 +135,7 @@ export const MODULES = {
       generationRegistry: generations,
       getCostReconciler: realRuntime("cost-reconciler.js"),
       getProcessSandboxModuleCatalog: unavailable("server-only", "reads the server's sandbox pack catalog"),
+      getProviderCacheVersion: realRuntime("provider-cache.js"),
       getProviderSecretKey: providerRegistry,
       getRegisteredProvider: providerRegistry,
       getProviderStreamTrace: realRuntime("providers/loop-tracing.js"),
