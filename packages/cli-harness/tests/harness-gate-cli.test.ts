@@ -12,10 +12,14 @@ import {
   isGlobalGateFile
 } from "../src/harness/changed-files.js";
 import {
+  estimateCheckWeight,
   executeChecks,
+  parseShardSpec,
+  partitionChecks,
   registerHarnessCommands,
   printGatePlan,
   selectChecks,
+  shardChecks,
   unclaimedCodeFiles,
   type ExecuteChecksOptions
 } from "../src/commands/harness.js";
@@ -831,5 +835,174 @@ describe("printGatePlan", () => {
     expect(text).not.toMatch(/workflow-execution.*via dependency/);
     expect(text).toContain("Covered by `npm run test:affected`");
     expect(text).toContain("kernel-suite");
+  });
+
+  it("prints shard metadata when a shard summary is provided", () => {
+    const text = capture(() =>
+      printGatePlan(plan(), 2, 0, [], true, {
+        index: 2,
+        total: 3,
+        checkCount: 2,
+        totalChecks: 6,
+        harnessIds: ["a", "b"]
+      })
+    );
+    expect(text).toContain("Running 2 selfcheck(s) (shard 2/3: 2/6)");
+  });
+});
+
+describe("gate sharding", () => {
+  it("parses valid 1-based shard specs", () => {
+    expect(parseShardSpec("1/1")).toEqual({ index: 1, total: 1 });
+    expect(parseShardSpec("1/3")).toEqual({ index: 1, total: 3 });
+    expect(parseShardSpec("2/3")).toEqual({ index: 2, total: 3 });
+    expect(parseShardSpec("3/3")).toEqual({ index: 3, total: 3 });
+    expect(parseShardSpec("10/10")).toEqual({ index: 10, total: 10 });
+  });
+
+  it.each([
+    "",
+    "abc",
+    "1",
+    "1/2/3",
+    "0/3",
+    "4/3",
+    "1/0",
+    "0/0",
+    "-1/3",
+    "1/-3",
+    "1.5/3",
+    " 1/3",
+    "1/3 "
+  ])("rejects invalid shard spec %j", (raw) => {
+    expect(() => parseShardSpec(raw)).toThrow(/Invalid --shard/);
+  });
+
+  it("partitions all cheap registry selfchecks across 3 shards with no duplicates or omissions", () => {
+    const allCheap: GateCheck[] = HARNESSES
+      .filter((h) => h.selfcheck && h.selfcheck.cost === "cheap" && !h.selfcheck.suiteOnly)
+      .map((h) => ({
+        harnessId: h.id,
+        command: h.selfcheck!.command,
+        cost: h.selfcheck!.cost,
+        suiteOnly: false,
+        surfaces: []
+      }));
+    expect(allCheap.length).toBeGreaterThan(20);
+
+    const shard1 = shardChecks(allCheap, { index: 1, total: 3 });
+    const shard2 = shardChecks(allCheap, { index: 2, total: 3 });
+    const shard3 = shardChecks(allCheap, { index: 3, total: 3 });
+
+    expect(shard1.length).toBeGreaterThan(0);
+    expect(shard2.length).toBeGreaterThan(0);
+    expect(shard3.length).toBeGreaterThan(0);
+
+    const combinedIds = [...shard1, ...shard2, ...shard3].map((c) => c.harnessId);
+    expect(new Set(combinedIds).size).toBe(combinedIds.length);
+    expect([...combinedIds].sort()).toEqual(allCheap.map((c) => c.harnessId).sort());
+
+    // The three heaviest checks land on three distinct shards.
+    const shardOf = (id: string): number => {
+      if (shard1.some((c) => c.harnessId === id)) return 1;
+      if (shard2.some((c) => c.harnessId === id)) return 2;
+      if (shard3.some((c) => c.harnessId === id)) return 3;
+      return -1;
+    };
+    const heavyShards = new Set([
+      shardOf("game-flow"),
+      shardOf("capability-suites"),
+      shardOf("lean-server")
+    ]);
+    expect(heavyShards.size).toBe(3);
+
+    // Total estimated weight is balanced across all three shards.
+    const loadOf = (slice: GateCheck[]): number =>
+      slice.reduce((sum, c) => sum + estimateCheckWeight(c), 0);
+    const loads = [loadOf(shard1), loadOf(shard2), loadOf(shard3)];
+    const maxLoad = Math.max(...loads);
+    const minLoad = Math.min(...loads);
+    expect(maxLoad - minLoad).toBeLessThan(maxLoad * 0.25);
+  });
+
+  it("is deterministic across input permutations and preserves input order within each shard", () => {
+    const sample = [
+      check("zeta", "npm run test --workspace=packages/a"),
+      check("alpha", "npm run test --workspace=packages/b && npm run test --workspace=packages/c"),
+      check("gamma", "true"),
+      check("beta", "npm run test --workspace=packages/d"),
+      check("delta", "true")
+    ];
+    const forward = partitionChecks(sample, 3);
+    const reversed = partitionChecks([...sample].reverse(), 3);
+
+    expect(forward.map((s) => s.map((c) => c.harnessId).sort())).toEqual(
+      reversed.map((s) => s.map((c) => c.harnessId).sort())
+    );
+
+    const position = new Map(sample.map((c, idx) => [c.harnessId, idx]));
+    for (const bucket of forward) {
+      const positions = bucket.map((c) => position.get(c.harnessId)!);
+      expect(positions).toEqual([...positions].sort((a, b) => a - b));
+    }
+  });
+
+  it("handles empty inputs, fewer checks than shards, single shard, and invalid bounds", () => {
+    expect(partitionChecks([], 3)).toEqual([[], [], []]);
+    const one = [check("only", "true")];
+    expect(partitionChecks(one, 3)).toEqual([one, [], []]);
+    expect(shardChecks(one, { index: 1, total: 1 })).toEqual(one);
+    expect(() => partitionChecks(one, 0)).toThrow(/positive integer/);
+    expect(() => shardChecks(one, { index: 0, total: 3 })).toThrow(/Invalid shard/);
+    expect(() => shardChecks(one, { index: 4, total: 3 })).toThrow(/Invalid shard/);
+  });
+
+  it("CLI --shard 1/3, 2/3, 3/3 partitions --all checks cleanly and rejects invalid shards", async () => {
+    const output = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    const errOutput = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const exitSpy = vi.spyOn(process, "exit").mockImplementation(((code?: number) => {
+      throw new Error(`EXIT:${code ?? 0}`);
+    }) as never);
+    try {
+      const unsharded = new Command();
+      registerHarnessCommands(unsharded);
+      await unsharded.parseAsync(["node", "nodetool", "harness", "gate", "--all", "--dry-run", "--json"]);
+      const fullPayload = JSON.parse(String(output.mock.calls.at(-1)?.[0]));
+      expect(fullPayload.shard).toBeUndefined();
+      const expectedIds: string[] = fullPayload.plan.checks
+        .filter((c: GateCheck) => c.cost === "cheap" && !c.suiteOnly)
+        .map((c: GateCheck) => c.harnessId);
+
+      const seen: string[] = [];
+      for (const idx of [1, 2, 3]) {
+        const cmd = new Command();
+        registerHarnessCommands(cmd);
+        await cmd.parseAsync([
+          "node", "nodetool", "harness", "gate", "--all", "--dry-run", "--json", "--shard", `${idx}/3`
+        ]);
+        const payload = JSON.parse(String(output.mock.calls.at(-1)?.[0]));
+        expect(payload.shard.index).toBe(idx);
+        expect(payload.shard.total).toBe(3);
+        expect(payload.shard.totalChecks).toBe(expectedIds.length);
+        expect(payload.shard.checkCount).toBe(payload.shard.harnessIds.length);
+        seen.push(...payload.shard.harnessIds);
+      }
+
+      expect(new Set(seen).size).toBe(seen.length);
+      expect([...seen].sort()).toEqual([...expectedIds].sort());
+
+      for (const bad of ["0/3", "4/3", "bad"]) {
+        const cmd = new Command();
+        registerHarnessCommands(cmd);
+        await expect(
+          cmd.parseAsync(["node", "nodetool", "harness", "gate", "--all", "--dry-run", "--json", "--shard", bad])
+        ).rejects.toThrow("EXIT:1");
+      }
+      expect(exitSpy).toHaveBeenCalledWith(1);
+    } finally {
+      output.mockRestore();
+      errOutput.mockRestore();
+      exitSpy.mockRestore();
+    }
   });
 });
