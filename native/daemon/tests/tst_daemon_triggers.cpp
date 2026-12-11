@@ -83,6 +83,26 @@ fs::path writeExecutableScript(const fs::path& path, const std::string& content)
 }
 #endif
 
+fs::path makeDummyGraphRunner(const fs::path& dir, const std::string& baseName) {
+    fs::create_directories(dir);
+#if !defined(_WIN32)
+    const fs::path runner = writeExecutableScript(dir / (baseName + ".sh"), "#!/bin/sh\nexit 0\n");
+#else
+    const fs::path runner = dir / (baseName + ".cmd");
+    {
+        std::ofstream out(runner, std::ios::binary | std::ios::trunc);
+        require(static_cast<bool>(out), "failed to write runner " + runner.string());
+        out << "@exit /b 0\r\n";
+    }
+#endif
+    {
+        std::ofstream out(dir / "guest.js", std::ios::binary | std::ios::trunc);
+        require(static_cast<bool>(out), "failed to write guest.js in " + dir.string());
+        out << "// dummy guest bundle for trigger tests\n";
+    }
+    return runner;
+}
+
 void testCronAndTimezones() {
     require(!triggers::cronExprError("0 8 * * 1-5").has_value(), "valid weekday cron");
     require(triggers::cronExprError("0 8 * *").has_value(), "4-field cron rejected");
@@ -158,19 +178,7 @@ std::string saveWorkflow(const std::shared_ptr<Client>& client, const std::strin
 
 void testRegistrationSync() {
     const Fixture f = makeFixture("triggers-sync", 0);
-#if !defined(_WIN32)
-    const fs::path fakeRunner = writeExecutableScript(f.work / "fake-runner-sync.sh", "#!/bin/sh\nexit 0\n");
-#else
-    const fs::path fakeRunner = f.work / "fake-runner-sync.cmd";
-    {
-        std::ofstream out(fakeRunner, std::ios::binary | std::ios::trunc);
-        out << "@exit /b 0\r\n";
-    }
-#endif
-    {
-        std::ofstream out(f.work / "guest.js", std::ios::binary | std::ios::trunc);
-        out << "// dummy guest bundle for registration sync test\n";
-    }
+    const fs::path fakeRunner = makeDummyGraphRunner(f.work / "fake-runner", "fake-runner-sync");
     auto client = connect(f.database, "1", {"--idle-timeout-ms", "5000", "--trigger-sweep-ms", "200", "--graph-runner", fakeRunner.string()});
 
     const Json graph{
@@ -520,7 +528,8 @@ void testSchedulerFileWatchAndDispatcher() {
 
 void testDaemonEndToEndAndIdleInhibit() {
     const Fixture f = makeFixture("triggers-e2e", 0);
-    auto client = connect(f.database, "1", {"--idle-timeout-ms", "800", "--trigger-sweep-ms", "100"});
+    const fs::path fakeRunner = makeDummyGraphRunner(f.work / "fake-runner", "fake-runner-e2e");
+    auto client = connect(f.database, "1", {"--idle-timeout-ms", "800", "--trigger-sweep-ms", "100", "--graph-runner", fakeRunner.string()});
 
     require(client->supports(wire::capability::kTriggers), "daemon advertises triggers.v1");
 
@@ -615,7 +624,9 @@ void testRestartAndCrashRecoveryNoEditor() {
             "printf '{\"type\":\"ready\",\"pid\":'$$',\"active\":false}\\n'\n"
             "read line\n"
             "exit 1\n");
-        auto client = connect(f.database, "1", {"--idle-timeout-ms", "5000", "--scheduler", badSched.string()});
+        const fs::path fakeRunner = makeDummyGraphRunner(f.work / "fake-runner", "fake-runner-crash-rpc");
+        auto client = connect(f.database, "1",
+                              {"--idle-timeout-ms", "5000", "--scheduler", badSched.string(), "--graph-runner", fakeRunner.string()});
         require(client->supports(wire::capability::kTriggers), "custom scheduler advertises triggers.v1");
         const auto res = client->call("triggers.running").wait();
         require(!res.has_value(), "forwarded RPC settled with error when scheduler exited before replying");
@@ -1128,7 +1139,9 @@ void testWedgedSchedulerNonBlockingShutdown() {
         "printf '{\"type\":\"ready\",\"pid\":%s,\"active\":true}\\n' \"$$\"\n"
         "sleep 30\n");
 
-    auto client = connect(f.database, "1", {"--idle-timeout-ms", "15000", "--scheduler", wedgedSched.string()});
+    const fs::path fakeRunner = makeDummyGraphRunner(f.work / "fake-runner", "fake-runner-wedged");
+    auto client = connect(f.database, "1",
+                          {"--idle-timeout-ms", "15000", "--scheduler", wedgedSched.string(), "--graph-runner", fakeRunner.string()});
 
     std::int64_t wedgedPid = 0;
     require(waitFor([&] {
@@ -1178,7 +1191,9 @@ void testFailingSchedulerLaunchSettledAndBackedOff() {
         "echo attempt >> \"" + spawnLog.string() + "\"\n"
         "exit 1\n");
 
-    auto client = connect(f.database, "1", {"--idle-timeout-ms", "15000", "--scheduler", failingSched.string()});
+    const fs::path fakeRunner = makeDummyGraphRunner(f.work / "fake-runner", "fake-runner-backoff");
+    auto client = connect(f.database, "1",
+                          {"--idle-timeout-ms", "15000", "--scheduler", failingSched.string(), "--graph-runner", fakeRunner.string()});
 
     // Wait for initial startInitial() attempt to fail and record backoff.
     require(waitFor([&] { return countLines(spawnLog) >= 1; }, milliseconds(5000)),
@@ -1403,7 +1418,9 @@ void testTransientRespawnFailurePreservesRestartIntent() {
         "done\n"
         "exit 0\n");
 
-    auto client = connect(f.database, "1", {"--idle-timeout-ms", "15000", "--scheduler", flakySched.string()});
+    const fs::path fakeRunner = makeDummyGraphRunner(f.work / "fake-runner", "fake-runner-transient");
+    auto client = connect(f.database, "1",
+                          {"--idle-timeout-ms", "15000", "--scheduler", flakySched.string(), "--graph-runner", fakeRunner.string()});
 
     // Wait for attempt #1 to become ready and active.
     std::int64_t pid1 = 0;
