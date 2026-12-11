@@ -344,7 +344,8 @@ export {
 } from "./timeline-sequence.js";
 export type {
   TimelineDocument,
-  TimelineSequenceMutationResult
+  TimelineSequenceMutationResult,
+  TimelineSequenceSummary
 } from "./timeline-sequence.js";
 
 export { TimelineSequenceVersion } from "./timeline-sequence-version.js";
@@ -438,6 +439,7 @@ export {
   storyboardThumbnails,
   summarizeProject,
   summarizeProjectDocumentPage,
+  summarizeProjectList,
   summarizeSpend,
   timelineStatus
 } from "./project-summary.js";
@@ -570,6 +572,7 @@ export type {
   GenerationListFilter,
   AggregateResult,
   ProviderAggregateResult,
+  ProjectSpendGroup,
   ModelAggregateResult,
   PredictionReconciliationPatch
 } from "./prediction.js";

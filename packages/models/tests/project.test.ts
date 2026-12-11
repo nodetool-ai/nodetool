@@ -24,6 +24,8 @@ import {
   storyboardThumbnails,
   summarizeProject,
   summarizeProjectDocumentPage,
+  summarizeProjectList,
+  LIST_CARDS_PER_TYPE,
   summarizeSpend,
   timelinePreview,
   timelineStatus,
@@ -497,6 +499,30 @@ describe("Project model", () => {
     expect(await Project.listByUser("empty")).toEqual([]);
   });
 
+  it("preparePersonal claims loose rows only when some exist", async () => {
+    const loose = await Script.create<Script>({
+      user_id: "u1",
+      project_id: LOOSE_PROJECT_ID,
+      name: "Loose"
+    });
+    expect(await Project.hasLooseRows("u1")).toBe(true);
+    expect(await Project.hasLooseRows("u2")).toBe(false);
+
+    const [a, b] = await Promise.all([
+      Project.preparePersonal("u1"),
+      Project.preparePersonal("u1")
+    ]);
+    expect(a.id).toBe(b.id);
+    expect(a.kind).toBe(PERSONAL_PROJECT_KIND);
+    expect((await Script.findById(loose.id))?.project_id).toBe(a.id);
+    expect(await Project.hasLooseRows("u1")).toBe(false);
+
+    // A user with nothing loose still gets a Personal project.
+    const other = await Project.preparePersonal("u2");
+    expect(other.kind).toBe(PERSONAL_PROJECT_KIND);
+    expect(other.user_id).toBe("u2");
+  });
+
   it("moves the library index items of the rows it claims", async () => {
     const loose = await Asset.create<Asset>({
       user_id: "u1",
@@ -960,6 +986,48 @@ describe("summarizeProjectDocumentPage", () => {
     expect(overview.documents).toHaveLength(8);
     expect(overview.documents.map((d) => d.type)).toContain("text");
     expect(pages).toEqual(overview.documents);
+  });
+
+  it("summarizeProjectList matches the overview for every project", async () => {
+    await seedMixedProject();
+    await Prediction.create<Prediction>({
+      user_id: "u1",
+      project_id: "p2",
+      cost: 2,
+      node_type: "fal.image.Flux"
+    });
+    const list = await summarizeProjectList("u1", ["p1", "p2", "empty"]);
+    for (const projectId of ["p1", "p2"]) {
+      const overview = await summarizeProject("u1", projectId);
+      const summary = list.get(projectId);
+      expect(summary?.documents).toEqual(overview.documents);
+      expect(summary?.documentsPartial).toBe(overview.documentsPartial);
+      expect(summary?.spend.byCategory).toEqual(overview.spend.byCategory);
+      expect(summary?.spend.totalUsd).toBeCloseTo(overview.spend.totalUsd, 6);
+      expect(summary?.spend.unpricedCount).toBe(overview.spend.unpricedCount);
+      expect(summary?.entities).toEqual([]);
+    }
+    expect(list.get("empty")?.documents).toEqual([]);
+    expect(list.get("empty")?.spend.totalUsd).toBe(0);
+  });
+
+  it("summarizeProjectList reads only the newest cards of a kind whole", async () => {
+    for (let i = 0; i < LIST_CARDS_PER_TYPE + 2; i += 1) {
+      await Storyboard.create<Storyboard>({
+        user_id: "u1",
+        project_id: "p1",
+        name: `Board ${i}`,
+        updated_at: new Date(Date.UTC(2026, 0, 1 + i)).toISOString(),
+        document: JSON.stringify(
+          storyboardDoc([shot("a", { keyframe: { type: "image", uri: `asset://${i}` } })])
+        )
+      });
+    }
+    const summary = (await summarizeProjectList("u1", ["p1"])).get("p1");
+    const boards = summary?.documents ?? [];
+    expect(boards).toHaveLength(LIST_CARDS_PER_TYPE + 2);
+    expect(boards.slice(0, LIST_CARDS_PER_TYPE).every((d) => d.status !== null)).toBe(true);
+    expect(boards.slice(LIST_CARDS_PER_TYPE).every((d) => d.status === null)).toBe(true);
   });
 
   it("sums each card's spend, counting unpriced calls apart", async () => {
