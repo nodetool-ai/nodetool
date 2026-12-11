@@ -1,7 +1,7 @@
 import { RunTraceLiveDelivery } from "./lib/run-trace-live-delivery.js";
 import { subscribeRunTraceUpdates } from "@nodetool-ai/execution";
 import { getSetting } from "./settings-registry.js";
-import { ConfiguredProviderCache } from "./configured-providers.js";
+import { sharedConfiguredProviderCache } from "./configured-providers.js";
 import { packWebSocketMessage, unpackWebSocketMessage } from "./messagepack.js";
 import { createLogger, getByteLimitEnv } from "@nodetool-ai/config";
 import { getAssetAdapter } from "@nodetool-ai/asset-services/storage";
@@ -422,7 +422,7 @@ export class WebSocketClientSession implements ClientSession {
   readonly pythonBridge?: PythonBridge;
   private frontendRendererRegistry?: FrontendRendererRegistry;
   private frontendRendererId: string | null = null;
-  private configuredProvidersCache = new ConfiguredProviderCache({});
+  private configuredProvidersCache = sharedConfiguredProviderCache;
 
   private sendLock: Promise<void> = Promise.resolve();
   /**

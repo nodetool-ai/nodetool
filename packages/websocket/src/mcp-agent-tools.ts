@@ -76,7 +76,7 @@ import {
 } from "@nodetool-ai/execution";
 import type { BaseProvider } from "@nodetool-ai/runtime";
 import { uiToolSchemas } from "@nodetool-ai/protocol";
-import { loadConfiguredProviders } from "./configured-providers.js";
+import { sharedConfiguredProviderCache } from "./configured-providers.js";
 import { mcpToolHostDeps } from "./mcp-tool-deps.js";
 import { RunNodeTool } from "./agent/run-node-tool.js";
 import { serviceNodeRunner } from "./agent/run-node-workflow.js";
@@ -1072,12 +1072,14 @@ export function registerAgentMcpTools(
     }
     if (!providersPromise) {
       providersLoadedAt = Date.now();
-      const pending = loadConfiguredProviders(scope.userId).then((loaded) => {
-        for (const key of Object.keys(sharedProviders)) {
-          if (!(key in loaded)) delete sharedProviders[key];
-        }
-        Object.assign(sharedProviders, loaded);
-      });
+      const pending = sharedConfiguredProviderCache
+        .get(scope.userId)
+        .then((loaded) => {
+          for (const key of Object.keys(sharedProviders)) {
+            if (!(key in loaded)) delete sharedProviders[key];
+          }
+          Object.assign(sharedProviders, loaded);
+        });
       pending.catch(() => {
         if (providersPromise === pending) providersPromise = null;
       });
