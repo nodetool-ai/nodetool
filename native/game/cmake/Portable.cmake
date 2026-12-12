@@ -27,6 +27,7 @@ target_include_directories(game_boundary_json PRIVATE "${CMAKE_CURRENT_BINARY_DI
 target_link_libraries(game_boundary_json PUBLIC game_types nlohmann_json::nlohmann_json)
 
 add_library(game_physics STATIC
+  ${GAME_SOURCE_DIR}/src/physics/CharacterMotor.cpp
   ${GAME_SOURCE_DIR}/src/physics/World.cpp
   ${GAME_SOURCE_DIR}/src/physics/WorldRtti.cpp
   ${GAME_SOURCE_DIR}/src/physics/SpatialWorld.cpp
@@ -77,6 +78,11 @@ if(BUILD_TESTING)
   target_link_libraries(game-scene-registry-tests PRIVATE game_scene)
   add_test(NAME native-game-scene-registry COMMAND game-scene-registry-tests)
   set_tests_properties(native-game-scene-registry PROPERTIES LABELS "core;scene")
+
+  add_executable(game-physics-expansion-tests ${GAME_SOURCE_DIR}/tests/PhysicsExpansionTest.cpp)
+  target_link_libraries(game-physics-expansion-tests PRIVATE game_physics)
+  add_test(NAME native-game-physics-expansion COMMAND game-physics-expansion-tests)
+  set_tests_properties(native-game-physics-expansion PROPERTIES LABELS "core;physics")
 
   add_executable(game-particles3d-tests ${GAME_SOURCE_DIR}/tests/Particles3DTest.cpp)
   target_link_libraries(game-particles3d-tests PRIVATE game_presentation game_boundary_json)

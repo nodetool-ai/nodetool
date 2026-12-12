@@ -1,5 +1,6 @@
 #include "World.h"
 #include "core/Error.h"
+#include "physics/CharacterMotor.h"
 
 #include <Jolt/Jolt.h>
 
@@ -8,6 +9,7 @@
 #include <Jolt/Core/TempAllocator.h>
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
 #include <Jolt/Physics/Body/BodyLock.h>
+#include <Jolt/Physics/Body/BodyLockMulti.h>
 #include <Jolt/Physics/Character/CharacterVirtual.h>
 #include <Jolt/Physics/Collision/CastResult.h>
 #include <Jolt/Physics/Collision/ContactListener.h>
@@ -16,20 +18,40 @@
 #include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
 #include <Jolt/Physics/Collision/Shape/MeshShape.h>
 #include <Jolt/Physics/Collision/Shape/SphereShape.h>
+#include <Jolt/Physics/Collision/Shape/StaticCompoundShape.h>
+#include <Jolt/Physics/Constraints/HingeConstraint.h>
 #include <Jolt/Physics/PhysicsSystem.h>
 #include <Jolt/Physics/StateRecorderImpl.h>
 #include <Jolt/RegisterTypes.h>
+
 #include <algorithm>
+#include <array>
+#include <bit>
 #include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
 #include <map>
 #include <mutex>
 #include <set>
+#include <span>
+#include <string>
+#include <string_view>
 #include <type_traits>
 #include <utility>
 #include <vector>
 
 namespace nodetool::game {
 namespace {
+
+constexpr double kPi = 3.14159265358979323846;
+constexpr std::array<std::uint8_t, 8> kSnapshotMagic = {'N', 'T', 'P', 'H',
+                                                        'Y', 'S', '0', '1'};
+constexpr std::uint32_t kSnapshotFormatVersion = 1U;
+constexpr std::size_t kMaxSnapshotBytes = std::size_t{16} * 1024 * 1024;
+constexpr std::uint32_t kMaxJoints = 1024U;
+constexpr std::size_t kMaxCompoundSubShapes = 64U;
+
 class Broad final : public JPH::BroadPhaseLayerInterface {
 public:
   JPH::uint GetNumBroadPhaseLayers() const override { return 1; }
@@ -69,6 +91,9 @@ JPH::ObjectLayer colliderLayer(const std::optional<schema::NativeGameCollider> &
   if (const auto *mesh = std::get_if<schema::NativeGameColliderOption1>(&*collider)) {
     return makeObjectLayer(mesh->layer, mesh->mask);
   }
+  if (const auto *compound = std::get_if<schema::NativeGameColliderOption2>(&*collider)) {
+    return makeObjectLayer(compound->layer, compound->mask);
+  }
   return makeObjectLayer(0, 65535);
 }
 
@@ -88,6 +113,19 @@ JPH::Quat toJoltQuat(const Quat &r) {
                    static_cast<float>(r[2]), static_cast<float>(r[3]));
 }
 
+JPH::Quat toNormalizedJoltQuat(const Quat &r) {
+  for (double n : r) {
+    if (!std::isfinite(n)) {
+      throw Error("validation_error", "Physics quaternion must be finite");
+    }
+  }
+  const JPH::Quat q = toJoltQuat(r);
+  if (q.LengthSq() < 1e-10F) {
+    throw Error("validation_error", "Physics quaternion must be non-zero");
+  }
+  return q.Normalized();
+}
+
 Vec3 fromJoltVec(JPH::Vec3Arg v) {
   return Vec3{static_cast<double>(v.GetX()), static_cast<double>(v.GetY()),
               static_cast<double>(v.GetZ())};
@@ -96,6 +134,325 @@ Vec3 fromJoltVec(JPH::Vec3Arg v) {
 Vec3 fromJoltPos(JPH::RVec3Arg v) {
   return Vec3{static_cast<double>(v.GetX()), static_cast<double>(v.GetY()),
               static_cast<double>(v.GetZ())};
+}
+
+double requireRange(double value, double minVal, double maxVal,
+                    const char *message) {
+  if (!std::isfinite(value) || value < minVal || value > maxVal) {
+    throw Error("validation_error", message);
+  }
+  return value;
+}
+
+double requirePositiveRange(double value, double maxVal, const char *message) {
+  if (!std::isfinite(value) || value <= 0.0 || value > maxVal) {
+    throw Error("validation_error", message);
+  }
+  return value;
+}
+
+JPH::Vec3 perpendicularAxis(JPH::Vec3Arg unitAxis) {
+  const JPH::Vec3 ref = (std::abs(unitAxis.GetX()) < 0.9F) ? JPH::Vec3::sAxisX()
+                                                           : JPH::Vec3::sAxisY();
+  return unitAxis.Cross(ref).Normalized();
+}
+
+JPH::RefConst<JPH::Shape> buildPrimitiveShape(
+    schema::NativeGameColliderOption0Shape shapeKind,
+    const Vec3 &halfExtents,
+    double radiusVal,
+    double halfHeightVal,
+    double &outVolume) {
+  if (shapeKind == schema::NativeGameColliderOption0Shape::Box) {
+    const auto half = toJoltVec(halfExtents);
+    const auto minimum = std::min({half.GetX(), half.GetY(), half.GetZ()});
+    if (minimum < .0001F) {
+      throw Error("validation_error",
+                  "Box extents must be at least .0001 meters");
+    }
+    auto shapeResult =
+        JPH::BoxShapeSettings(half, std::min(.05F, minimum * .5F)).Create();
+    if (shapeResult.HasError()) {
+      throw Error("validation_error",
+                  "Invalid box collider: " + std::string(shapeResult.GetError()));
+    }
+    outVolume = 8.0 * halfExtents[0] * halfExtents[1] * halfExtents[2];
+    return shapeResult.Get();
+  }
+  if (shapeKind == schema::NativeGameColliderOption0Shape::Sphere) {
+    const auto radius = static_cast<float>(radiusVal);
+    if (!std::isfinite(radiusVal) || radius < .0001F) {
+      throw Error("validation_error", "Sphere radius too small");
+    }
+    auto shapeResult = JPH::SphereShapeSettings(radius).Create();
+    if (shapeResult.HasError()) {
+      throw Error("validation_error",
+                  "Invalid sphere collider: " +
+                      std::string(shapeResult.GetError()));
+    }
+    outVolume = (4.0 / 3.0) * kPi * radiusVal * radiusVal * radiusVal;
+    return shapeResult.Get();
+  }
+  const auto radius = static_cast<float>(radiusVal);
+  const auto height = static_cast<float>(halfHeightVal);
+  if (!std::isfinite(radiusVal) || !std::isfinite(halfHeightVal) ||
+      radius < .0001F || height < .0001F) {
+    throw Error("validation_error", "Capsule dimensions too small");
+  }
+  auto shapeResult = JPH::CapsuleShapeSettings(height, radius).Create();
+  if (shapeResult.HasError()) {
+    throw Error("validation_error",
+                "Invalid capsule collider: " +
+                    std::string(shapeResult.GetError()));
+  }
+  outVolume = kPi * radiusVal * radiusVal * (2.0 * halfHeightVal) +
+              (4.0 / 3.0) * kPi * radiusVal * radiusVal * radiusVal;
+  return shapeResult.Get();
+}
+
+schema::NativeGameColliderOption0Shape toPrimitiveShapeKind(
+    schema::NativeGameColliderSubShapeShape shape) {
+  switch (shape) {
+  case schema::NativeGameColliderSubShapeShape::Box:
+    return schema::NativeGameColliderOption0Shape::Box;
+  case schema::NativeGameColliderSubShapeShape::Sphere:
+    return schema::NativeGameColliderOption0Shape::Sphere;
+  case schema::NativeGameColliderSubShapeShape::Capsule:
+    return schema::NativeGameColliderOption0Shape::Capsule;
+  }
+  return schema::NativeGameColliderOption0Shape::Capsule;
+}
+
+// --- Versioned Little-Endian Snapshot Framing for Joints + Jolt State ---
+
+void writeU8(std::vector<std::uint8_t> &out, std::uint8_t v) {
+  out.push_back(v);
+}
+
+void writeU32(std::vector<std::uint8_t> &out, std::uint32_t v) {
+  out.push_back(static_cast<std::uint8_t>(v & 0xFFU));
+  out.push_back(static_cast<std::uint8_t>((v >> 8U) & 0xFFU));
+  out.push_back(static_cast<std::uint8_t>((v >> 16U) & 0xFFU));
+  out.push_back(static_cast<std::uint8_t>((v >> 24U) & 0xFFU));
+}
+
+void writeU64(std::vector<std::uint8_t> &out, std::uint64_t v) {
+  for (unsigned shift = 0; shift < 64; shift += 8) {
+    out.push_back(static_cast<std::uint8_t>((v >> shift) & 0xFFU));
+  }
+}
+
+void writeDouble(std::vector<std::uint8_t> &out, double v) {
+  writeU64(out, std::bit_cast<std::uint64_t>(v));
+}
+
+void writeVec3(std::vector<std::uint8_t> &out, const Vec3 &v) {
+  writeDouble(out, v[0]);
+  writeDouble(out, v[1]);
+  writeDouble(out, v[2]);
+}
+
+void writeString(std::vector<std::uint8_t> &out, std::string_view s) {
+  writeU32(out, static_cast<std::uint32_t>(s.size()));
+  out.insert(out.end(), reinterpret_cast<const std::uint8_t *>(s.data()),
+             reinterpret_cast<const std::uint8_t *>(s.data()) + s.size());
+}
+
+struct ByteReader {
+  std::span<const std::uint8_t> data;
+  std::size_t pos = 0;
+
+  void require(std::size_t count) const {
+    if (count > data.size() - pos) {
+      throw Error("snapshot_error", "Truncated physics snapshot frame");
+    }
+  }
+
+  std::uint8_t readU8() {
+    require(1);
+    return data[pos++];
+  }
+
+  std::uint32_t readU32() {
+    require(4);
+    const std::uint32_t v =
+        static_cast<std::uint32_t>(data[pos]) |
+        (static_cast<std::uint32_t>(data[pos + 1]) << 8U) |
+        (static_cast<std::uint32_t>(data[pos + 2]) << 16U) |
+        (static_cast<std::uint32_t>(data[pos + 3]) << 24U);
+    pos += 4;
+    return v;
+  }
+
+  std::uint64_t readU64() {
+    require(8);
+    std::uint64_t v = 0;
+    for (unsigned i = 0; i < 8; ++i) {
+      v |= static_cast<std::uint64_t>(data[pos + i]) << (i * 8U);
+    }
+    pos += 8;
+    return v;
+  }
+
+  double readDouble() {
+    const double v = std::bit_cast<double>(readU64());
+    if (!std::isfinite(v)) {
+      throw Error("snapshot_error", "Non-finite value in physics snapshot");
+    }
+    return v;
+  }
+
+  Vec3 readVec3() {
+    Vec3 v;
+    v[0] = readDouble();
+    v[1] = readDouble();
+    v[2] = readDouble();
+    return v;
+  }
+
+  std::string readString(std::size_t maxLen) {
+    const std::uint32_t len = readU32();
+    if (len > maxLen) {
+      throw Error("snapshot_error", "Oversized string in physics snapshot");
+    }
+    require(len);
+    std::string out(reinterpret_cast<const char *>(data.data() + pos), len);
+    pos += len;
+    return out;
+  }
+};
+
+std::vector<std::uint8_t> encodeFramedWorldState(
+    const std::vector<schema::NativeGameJoint3D> &joints,
+    std::string_view rawJoltBytes) {
+  std::vector<std::uint8_t> out;
+  out.reserve(kSnapshotMagic.size() + 12 + joints.size() * 140 +
+              rawJoltBytes.size());
+  out.insert(out.end(), kSnapshotMagic.begin(), kSnapshotMagic.end());
+  writeU32(out, kSnapshotFormatVersion);
+  writeU32(out, static_cast<std::uint32_t>(joints.size()));
+  for (const auto &j : joints) {
+    writeString(out, j.id);
+    writeString(out, j.kind);
+    writeString(out, j.entityA);
+    writeU8(out, j.entityB.has_value() ? 1U : 0U);
+    if (j.entityB.has_value()) {
+      writeString(out, *j.entityB);
+    }
+    writeVec3(out, j.anchorA);
+    writeVec3(out, j.anchorB);
+    writeVec3(out, j.axisA);
+    writeVec3(out, j.axisB);
+    std::uint8_t flags = 0U;
+    if (j.minAngle.has_value()) {
+      flags |= 1U << 0U;
+    }
+    if (j.maxAngle.has_value()) {
+      flags |= 1U << 1U;
+    }
+    if (j.motorEnabled.has_value()) {
+      flags |= 1U << 2U;
+    }
+    if (j.motorTargetVelocity.has_value()) {
+      flags |= 1U << 3U;
+    }
+    if (j.maxMotorTorque.has_value()) {
+      flags |= 1U << 4U;
+    }
+    writeU8(out, flags);
+    writeU8(out, static_cast<std::uint8_t>(j.omittedFields_.to_ulong()));
+    if (j.minAngle.has_value()) {
+      writeDouble(out, *j.minAngle);
+    }
+    if (j.maxAngle.has_value()) {
+      writeDouble(out, *j.maxAngle);
+    }
+    if (j.motorEnabled.has_value()) {
+      writeU8(out, *j.motorEnabled ? 1U : 0U);
+    }
+    if (j.motorTargetVelocity.has_value()) {
+      writeDouble(out, *j.motorTargetVelocity);
+    }
+    if (j.maxMotorTorque.has_value()) {
+      writeDouble(out, *j.maxMotorTorque);
+    }
+  }
+  writeU32(out, static_cast<std::uint32_t>(rawJoltBytes.size()));
+  out.insert(out.end(),
+             reinterpret_cast<const std::uint8_t *>(rawJoltBytes.data()),
+             reinterpret_cast<const std::uint8_t *>(rawJoltBytes.data()) +
+                 rawJoltBytes.size());
+  return out;
+}
+
+bool decodeFramedWorldState(std::span<const std::uint8_t> bytes,
+                            std::vector<schema::NativeGameJoint3D> &outJoints,
+                            std::span<const std::uint8_t> &outRawJolt) {
+  outJoints.clear();
+  if (bytes.size() < kSnapshotMagic.size() ||
+      std::memcmp(bytes.data(), kSnapshotMagic.data(), kSnapshotMagic.size()) !=
+          0) {
+    outRawJolt = bytes;
+    return false;
+  }
+
+  ByteReader reader{bytes, kSnapshotMagic.size()};
+  const std::uint32_t version = reader.readU32();
+  if (version != kSnapshotFormatVersion) {
+    throw Error("snapshot_error", "Unsupported physics snapshot format version");
+  }
+  const std::uint32_t jointCount = reader.readU32();
+  if (jointCount > kMaxJoints) {
+    throw Error("snapshot_error", "Physics snapshot joint count exceeds limit");
+  }
+  outJoints.reserve(jointCount);
+  for (std::uint32_t i = 0; i < jointCount; ++i) {
+    schema::NativeGameJoint3D j;
+    j.id = reader.readString(256);
+    j.kind = reader.readString(64);
+    j.entityA = reader.readString(256);
+    const std::uint8_t hasB = reader.readU8();
+    if (hasB > 1U) {
+      throw Error("snapshot_error", "Invalid joint endpoint flag in snapshot");
+    }
+    if (hasB == 1U) {
+      j.entityB = reader.readString(256);
+    }
+    j.anchorA = reader.readVec3();
+    j.anchorB = reader.readVec3();
+    j.axisA = reader.readVec3();
+    j.axisB = reader.readVec3();
+    const std::uint8_t flags = reader.readU8();
+    const std::uint8_t omittedBits = reader.readU8();
+    j.omittedFields_ = std::bitset<7>(omittedBits & 0x7FU);
+    if ((flags & (1U << 0U)) != 0U) {
+      j.minAngle = reader.readDouble();
+    }
+    if ((flags & (1U << 1U)) != 0U) {
+      j.maxAngle = reader.readDouble();
+    }
+    if ((flags & (1U << 2U)) != 0U) {
+      const std::uint8_t enabled = reader.readU8();
+      if (enabled > 1U) {
+        throw Error("snapshot_error", "Invalid joint motor flag in snapshot");
+      }
+      j.motorEnabled = (enabled == 1U);
+    }
+    if ((flags & (1U << 3U)) != 0U) {
+      j.motorTargetVelocity = reader.readDouble();
+    }
+    if ((flags & (1U << 4U)) != 0U) {
+      j.maxMotorTorque = reader.readDouble();
+    }
+    outJoints.push_back(std::move(j));
+  }
+  const std::uint32_t payloadLen = reader.readU32();
+  reader.require(payloadLen);
+  if (reader.pos + payloadLen != bytes.size()) {
+    throw Error("snapshot_error", "Unexpected trailing bytes in physics snapshot");
+  }
+  outRawJolt = bytes.subspan(reader.pos, payloadLen);
+  return true;
 }
 
 struct JoltRuntime {
@@ -128,9 +485,15 @@ JPH::TempAllocatorImpl &browserScratch() {
   return allocator;
 }
 #endif
+
 } // namespace
 
 struct PhysicsWorld::Impl : JPH::ContactListener {
+  struct ActiveJoint {
+    schema::NativeGameJoint3D def;
+    JPH::Ref<JPH::HingeConstraint> constraint;
+  };
+
   Broad broad;
   BroadFilter broadFilter;
   PairFilter pairFilter;
@@ -143,10 +506,15 @@ struct PhysicsWorld::Impl : JPH::ContactListener {
   JPH::JobSystemSingleThreaded jobs{JPH::cMaxPhysicsJobs};
   std::vector<RuntimeEntity3D> authored;
   Vec3 gravity{0.0, -9.81, 0.0};
+  std::vector<schema::NativeGamePhysicsMaterial> materials;
+  std::map<std::string, schema::NativeGamePhysicsMaterial> materialById;
   std::map<JPH::uint32, std::string> names;
   std::map<std::pair<JPH::uint32, JPH::uint32>, bool> activeContacts;
   std::map<std::string, JPH::BodyID> bodies;
   std::map<std::string, JPH::Ref<JPH::CharacterVirtual>> characters;
+  // Maintained in exact JPH::ConstraintManager::mConstraints index order via
+  // swap-and-pop removal so snapshot/restore preserves constraint indices.
+  std::vector<ActiveJoint> activeJoints;
   std::uint32_t nextCharacterId = 1;
 
   void OnContactAdded(const JPH::Body &a, const JPH::Body &b,
@@ -169,16 +537,47 @@ struct PhysicsWorld::Impl : JPH::ContactListener {
     activeContacts.erase({std::min(a, b), std::max(a, b)});
   }
 
-  explicit Impl(std::span<const RuntimeEntity3D> entities,
-                Vec3 gravityVec = {0.0, -9.81, 0.0},
-                const std::map<std::string, JPH::uint32> *restoredIds = nullptr)
-      : authored(entities.begin(), entities.end()), gravity(gravityVec) {
+  explicit Impl(
+      std::span<const RuntimeEntity3D> entities,
+      Vec3 gravityVec = {0.0, -9.81, 0.0},
+      std::span<const schema::NativeGamePhysicsMaterial> physicsMaterials = {},
+      std::span<const schema::NativeGameJoint3D> joints = {},
+      const std::map<std::string, JPH::uint32> *restoredIds = nullptr)
+      : authored(entities.begin(), entities.end()),
+        gravity(gravityVec),
+        materials(physicsMaterials.begin(), physicsMaterials.end()) {
     init();
+    for (const auto &mat : materials) {
+      if (mat.id.empty()) {
+        throw Error("validation_error", "Physics material id must be non-empty");
+      }
+      requireRange(mat.friction, 0.0, 100.0,
+                   "Physics material friction out of range");
+      requireRange(mat.restitution, 0.0, 1.0,
+                   "Physics material restitution out of range");
+      if (mat.linearDamping.has_value()) {
+        requireRange(*mat.linearDamping, 0.0, 1.0,
+                     "Physics material linearDamping out of range");
+      }
+      if (mat.angularDamping.has_value()) {
+        requireRange(*mat.angularDamping, 0.0, 1.0,
+                     "Physics material angularDamping out of range");
+      }
+      if (!materialById.emplace(mat.id, mat).second) {
+        throw Error("validation_error",
+                    "Duplicate physics material id: " + mat.id);
+      }
+    }
+
     world.SetContactListener(this);
     world.Init(20000, 0, 40000, 20000, broad, broadFilter, pairFilter);
     world.SetGravity(toJoltVec(gravity));
     for (const auto &e : authored) {
       add(e, restoredIds);
+    }
+    validateJointList(joints);
+    for (const auto &j : joints) {
+      addJoint(j);
     }
   }
 
@@ -201,6 +600,8 @@ struct PhysicsWorld::Impl : JPH::ContactListener {
 
     JPH::RefConst<JPH::Shape> geometry;
     bool isSensor = false;
+    bool hasDefinedVolume = false;
+    double colliderVolume = 0.0;
     JPH::ObjectLayer objLayer = makeObjectLayer(0, 65535);
 
     if (entity.collider.has_value()) {
@@ -245,50 +646,42 @@ struct PhysicsWorld::Impl : JPH::ContactListener {
             primitive->omittedFields_.test(0)
                 ? schema::NativeGameColliderOption0Shape::Capsule
                 : primitive->shape;
-        if (effectiveShape == schema::NativeGameColliderOption0Shape::Box) {
-          const auto half = toJoltVec(primitive->halfExtents);
-          const auto minimum = std::min({half.GetX(), half.GetY(), half.GetZ()});
-          if (minimum < .0001F) {
-            throw Error("validation_error",
-                        "Box extents must be at least .0001 meters");
-          }
-          auto shapeResult =
-              JPH::BoxShapeSettings(half, std::min(.05F, minimum * .5F))
-                  .Create();
-          if (shapeResult.HasError()) {
-            throw Error("validation_error",
-                        "Invalid box collider: " +
-                            std::string(shapeResult.GetError()));
-          }
-          geometry = shapeResult.Get();
-        } else if (effectiveShape == schema::NativeGameColliderOption0Shape::Sphere) {
-          const auto radius = static_cast<float>(primitive->radius);
-          if (radius < .0001F) {
-            throw Error("validation_error", "Sphere radius too small");
-          }
-          auto shapeResult = JPH::SphereShapeSettings(radius).Create();
-          if (shapeResult.HasError()) {
-            throw Error("validation_error",
-                        "Invalid sphere collider: " +
-                            std::string(shapeResult.GetError()));
-          }
-          geometry = shapeResult.Get();
-        } else {
-          const auto radius = static_cast<float>(primitive->radius);
-          const auto height = static_cast<float>(primitive->halfHeight);
-          if (radius < .0001F || height < .0001F) {
-            throw Error("validation_error", "Capsule dimensions too small");
-          }
-          auto shapeResult = JPH::CapsuleShapeSettings(height, radius).Create();
-          if (shapeResult.HasError()) {
-            throw Error("validation_error",
-                        "Invalid capsule collider: " +
-                            std::string(shapeResult.GetError()));
-          }
-          geometry = shapeResult.Get();
-        }
+        geometry = buildPrimitiveShape(effectiveShape, primitive->halfExtents,
+                                       primitive->radius, primitive->halfHeight,
+                                       colliderVolume);
+        hasDefinedVolume = true;
         isSensor = primitive->sensor;
         objLayer = makeObjectLayer(primitive->layer, primitive->mask);
+      } else if (const auto *compound =
+                     std::get_if<schema::NativeGameColliderOption2>(&*entity.collider)) {
+        if (compound->shapes.empty() ||
+            compound->shapes.size() > kMaxCompoundSubShapes) {
+          throw Error("validation_error",
+                      "Compound collider requires between 1 and 64 sub-shapes");
+        }
+        JPH::StaticCompoundShapeSettings compoundSettings;
+        double totalVolume = 0.0;
+        for (const auto &sub : compound->shapes) {
+          double subVolume = 0.0;
+          const auto subShape = buildPrimitiveShape(
+              toPrimitiveShapeKind(sub.shape), sub.halfExtents, sub.radius,
+              sub.halfHeight, subVolume);
+          compoundSettings.AddShape(toJoltVec(sub.position),
+                                    toNormalizedJoltQuat(sub.rotation),
+                                    subShape);
+          totalVolume += subVolume;
+        }
+        auto result = compoundSettings.Create(allocator);
+        if (result.HasError()) {
+          throw Error("validation_error",
+                      "Invalid compound collider: " +
+                          std::string(result.GetError()));
+        }
+        geometry = result.Get();
+        colliderVolume = totalVolume;
+        hasDefinedVolume = true;
+        isSensor = compound->sensor;
+        objLayer = makeObjectLayer(compound->layer, compound->mask);
       } else {
         geometry = JPH::CapsuleShapeSettings(.5F, .5F).Create().Get();
       }
@@ -303,8 +696,12 @@ struct PhysicsWorld::Impl : JPH::ContactListener {
       JPH::CharacterVirtualSettings settings;
       settings.mShape = geometry;
       settings.mID = JPH::CharacterID(nextCharacterId++);
+      const double slopeDegrees =
+          entity.character->motor.has_value()
+              ? CharacterMotor::effectiveMaxSlopeDegrees(*entity.character)
+              : entity.character->maxSlopeDegrees;
       settings.mMaxSlopeAngle =
-          static_cast<float>(entity.character->maxSlopeDegrees) * JPH::JPH_PI / 180.F;
+          static_cast<float>(slopeDegrees) * JPH::JPH_PI / 180.F;
       // JPH::Ref manages CharacterVirtual lifetime via intrusive AddRef/Release.
       characters[id] = new JPH::CharacterVirtual( // NOLINT(cppcoreguidelines-owning-memory)
           &settings, JPH::RVec3(p), q, &world);
@@ -321,12 +718,82 @@ struct PhysicsWorld::Impl : JPH::ContactListener {
       JPH::BodyCreationSettings settings(geometry, JPH::RVec3(p), q, motion,
                                          objLayer);
       settings.mIsSensor = isSensor;
+
+      if (entity.body.has_value()) {
+        const auto &body = *entity.body;
+        if (body.materialId.has_value()) {
+          const auto matIt = materialById.find(*body.materialId);
+          if (matIt == materialById.end()) {
+            throw Error("validation_error",
+                        "Unknown physics material: " + *body.materialId);
+          }
+          const auto &mat = matIt->second;
+          settings.mFriction = static_cast<float>(mat.friction);
+          settings.mRestitution = static_cast<float>(mat.restitution);
+          if (mat.linearDamping.has_value()) {
+            settings.mLinearDamping = static_cast<float>(*mat.linearDamping);
+          }
+          if (mat.angularDamping.has_value()) {
+            settings.mAngularDamping = static_cast<float>(*mat.angularDamping);
+          }
+        }
+        if (body.friction.has_value()) {
+          settings.mFriction = static_cast<float>(
+              requireRange(*body.friction, 0.0, 100.0,
+                           "Body friction out of range"));
+        }
+        if (body.restitution.has_value()) {
+          settings.mRestitution = static_cast<float>(
+              requireRange(*body.restitution, 0.0, 1.0,
+                           "Body restitution out of range"));
+        }
+        if (body.linearDamping.has_value()) {
+          settings.mLinearDamping = static_cast<float>(
+              requireRange(*body.linearDamping, 0.0, 1.0,
+                           "Body linearDamping out of range"));
+        }
+        if (body.angularDamping.has_value()) {
+          settings.mAngularDamping = static_cast<float>(
+              requireRange(*body.angularDamping, 0.0, 1.0,
+                           "Body angularDamping out of range"));
+        }
+        if (body.angularVelocity.has_value()) {
+          settings.mAngularVelocity = toJoltVec(*body.angularVelocity);
+        }
+        if (motion != JPH::EMotionType::Static && body.ccd.value_or(false)) {
+          settings.mMotionQuality = JPH::EMotionQuality::LinearCast;
+        }
+      }
+
       if (motion == JPH::EMotionType::Dynamic) {
+        double resolvedMass = 1.0;
+        if (entity.body.has_value()) {
+          const auto &body = *entity.body;
+          const bool massOmitted =
+              body.omittedFields_.test(schema::NativeGameBody::kOmitted_mass);
+          if (massOmitted && body.density.has_value()) {
+            if (!hasDefinedVolume || colliderVolume <= 0.0) {
+              throw Error("validation_error",
+                          "Body density requires a collider with a defined volume");
+            }
+            const double density = requirePositiveRange(
+                *body.density, 1000000.0, "Body density out of range");
+            resolvedMass = colliderVolume * density;
+            if (!std::isfinite(resolvedMass) || resolvedMass <= 0.0) {
+              throw Error("validation_error",
+                          "Derived body mass must be positive and finite");
+            }
+          } else {
+            resolvedMass = requirePositiveRange(body.mass, 1000000.0,
+                                                "Body mass out of range");
+          }
+        }
         settings.mOverrideMassProperties =
             JPH::EOverrideMassProperties::CalculateInertia;
         settings.mMassPropertiesOverride.mMass =
-            entity.body.has_value() ? static_cast<float>(entity.body->mass) : 1.F;
+            static_cast<float>(resolvedMass);
       }
+
       const Vec3 initialVelocity =
           e.velocity.has_value()
               ? *e.velocity
@@ -356,7 +823,227 @@ struct PhysicsWorld::Impl : JPH::ContactListener {
     }
   }
 
+  void validateJointList(std::span<const schema::NativeGameJoint3D> joints) const {
+    if (joints.size() > kMaxJoints) {
+      throw Error("resource_limit", "Joint count exceeds physics limit");
+    }
+    std::set<std::string> seenIds;
+    for (const auto &joint : joints) {
+      if (joint.id.empty()) {
+        throw Error("validation_error", "Joint id must be non-empty");
+      }
+      if (!seenIds.insert(joint.id).second) {
+        throw Error("validation_error", "Duplicate joint id: " + joint.id);
+      }
+      if (joint.kind != "hinge") {
+        throw Error("validation_error", "Unsupported joint kind: " + joint.kind);
+      }
+      if (!bodies.contains(joint.entityA)) {
+        throw Error("validation_error",
+                    "Joint entityA has no physics body: " + joint.entityA);
+      }
+      if (joint.entityB.has_value()) {
+        if (*joint.entityB == joint.entityA) {
+          throw Error("validation_error",
+                      "Hinge joint cannot reference the same entity for entityA and entityB");
+        }
+        if (!bodies.contains(*joint.entityB)) {
+          throw Error("validation_error",
+                      "Joint entityB has no physics body: " + *joint.entityB);
+        }
+      }
+      (void)toJoltVec(joint.anchorA);
+      (void)toJoltVec(joint.anchorB);
+      const auto axisA = toJoltVec(joint.axisA);
+      if (axisA.LengthSq() < 1e-10F) {
+        throw Error("validation_error", "Hinge joint axisA must be non-zero");
+      }
+      const auto axisB = toJoltVec(joint.axisB);
+      if (axisB.LengthSq() < 1e-10F) {
+        throw Error("validation_error", "Hinge joint axisB must be non-zero");
+      }
+      if (joint.minAngle.has_value()) {
+        requireRange(*joint.minAngle, -2.0 * kPi, 2.0 * kPi,
+                     "Hinge joint minAngle out of range");
+      }
+      if (joint.maxAngle.has_value()) {
+        requireRange(*joint.maxAngle, -2.0 * kPi, 2.0 * kPi,
+                     "Hinge joint maxAngle out of range");
+      }
+      if (joint.minAngle.has_value() && joint.maxAngle.has_value() &&
+          *joint.minAngle > *joint.maxAngle) {
+        throw Error("validation_error",
+                    "Hinge joint minAngle cannot exceed maxAngle");
+      }
+      if (joint.motorTargetVelocity.has_value()) {
+        requireRange(*joint.motorTargetVelocity, -1000.0, 1000.0,
+                     "Hinge joint motorTargetVelocity out of range");
+      }
+      if (joint.maxMotorTorque.has_value()) {
+        requireRange(*joint.maxMotorTorque, 0.0, 1000000.0,
+                     "Hinge joint maxMotorTorque out of range");
+      }
+    }
+  }
+
+  void addJoint(const schema::NativeGameJoint3D &joint) {
+    const JPH::BodyID bodyIdA = bodies.at(joint.entityA);
+    const bool hasBodyB = joint.entityB.has_value();
+    const JPH::BodyID bodyIdB =
+        hasBodyB ? bodies.at(*joint.entityB) : JPH::BodyID();
+
+    JPH::HingeConstraintSettings settings;
+    settings.mSpace = JPH::EConstraintSpace::LocalToBodyCOM;
+
+    const JPH::Vec3 anchorALocal = toJoltVec(joint.anchorA);
+    const JPH::Vec3 axis1 = toJoltVec(joint.axisA).Normalized();
+    const JPH::Vec3 normal1 = perpendicularAxis(axis1);
+
+    JPH::Vec3 axis2 = toJoltVec(joint.axisB).Normalized();
+    JPH::Ref<JPH::HingeConstraint> hinge;
+    schema::NativeGameJoint3D storedDef = joint;
+
+    auto configureLimitsAndMotor = [&](JPH::Vec3Arg unitAxis2,
+                                       JPH::Vec3 &ioNormal2) {
+      if (joint.minAngle.has_value() || joint.maxAngle.has_value()) {
+        const float lo = joint.minAngle.has_value()
+                             ? static_cast<float>(*joint.minAngle)
+                             : -JPH::JPH_PI;
+        const float hi = joint.maxAngle.has_value()
+                             ? static_cast<float>(*joint.maxAngle)
+                             : JPH::JPH_PI;
+        if (hi - lo >= 2.0F * JPH::JPH_PI - 1e-4F) {
+          settings.mLimitsMin = -JPH::JPH_PI;
+          settings.mLimitsMax = JPH::JPH_PI;
+        } else if (lo <= 0.0F && hi >= 0.0F) {
+          float clampedLo = std::max(lo, -JPH::JPH_PI);
+          float clampedHi = std::min(hi, JPH::JPH_PI);
+          if (clampedLo == clampedHi) {
+            clampedLo = -1e-4F;
+            clampedHi = 1e-4F;
+          }
+          settings.mLimitsMin = clampedLo;
+          settings.mLimitsMax = clampedHi;
+        } else {
+          // Shift the zero-angle reference frame to the midpoint so Jolt's
+          // mLimitsMin <= 0 <= mLimitsMax invariant holds for off-zero ranges.
+          const float mid = 0.5F * (lo + hi);
+          float halfSpan = std::min(0.5F * (hi - lo), JPH::JPH_PI);
+          if (halfSpan < 1e-4F) {
+            halfSpan = 1e-4F;
+          }
+          ioNormal2 =
+              (JPH::Quat::sRotation(unitAxis2, -mid) * ioNormal2).Normalized();
+          settings.mLimitsMin = -halfSpan;
+          settings.mLimitsMax = halfSpan;
+        }
+      }
+      if (joint.motorEnabled.value_or(false) && joint.maxMotorTorque.has_value()) {
+        settings.mMotorSettings.SetTorqueLimit(
+            static_cast<float>(*joint.maxMotorTorque));
+      }
+    };
+
+    if (hasBodyB) {
+      const JPH::BodyID pair[2] = {bodyIdA, bodyIdB};
+      JPH::BodyLockMultiWrite lock(world.GetBodyLockInterface(), pair, 2);
+      JPH::Body *bodyA = lock.GetBody(0);
+      JPH::Body *bodyB = lock.GetBody(1);
+      if (!bodyA || !bodyB) {
+        throw Error("physics_error", "Joint endpoint body is unavailable");
+      }
+      const JPH::Vec3 anchorBLocal = toJoltVec(joint.anchorB);
+      const JPH::Vec3 comA = bodyA->GetShape()->GetCenterOfMass();
+      const JPH::Vec3 comB = bodyB->GetShape()->GetCenterOfMass();
+      JPH::Vec3 normal2 = perpendicularAxis(axis2);
+      configureLimitsAndMotor(axis2, normal2);
+
+      settings.mPoint1 = JPH::RVec3(anchorALocal - comA);
+      settings.mHingeAxis1 = axis1;
+      settings.mNormalAxis1 = normal1;
+      settings.mPoint2 = JPH::RVec3(anchorBLocal - comB);
+      settings.mHingeAxis2 = axis2;
+      settings.mNormalAxis2 = normal2;
+
+      hinge = static_cast<JPH::HingeConstraint *>(
+          settings.Create(*bodyA, *bodyB));
+    } else {
+      JPH::BodyLockWrite lock(world.GetBodyLockInterface(), bodyIdA);
+      if (!lock.Succeeded()) {
+        throw Error("physics_error", "Joint endpoint bodyA is unavailable");
+      }
+      JPH::Body &bodyA = lock.GetBody();
+      const JPH::Vec3 comA = bodyA.GetShape()->GetCenterOfMass();
+      const JPH::RVec3 worldAnchorB =
+          joint.omittedFields_.test(schema::NativeGameJoint3D::kOmitted_anchorB)
+              ? (bodyA.GetPosition() +
+                 JPH::RVec3(bodyA.GetRotation() * anchorALocal))
+              : JPH::RVec3(toJoltVec(joint.anchorB));
+      if (joint.omittedFields_.test(schema::NativeGameJoint3D::kOmitted_axisB)) {
+        axis2 = (bodyA.GetRotation() * axis1).Normalized();
+      }
+      storedDef.anchorB = fromJoltPos(worldAnchorB);
+      storedDef.omittedFields_.reset(schema::NativeGameJoint3D::kOmitted_anchorB);
+      storedDef.axisB = fromJoltVec(axis2);
+      storedDef.omittedFields_.reset(schema::NativeGameJoint3D::kOmitted_axisB);
+      JPH::Vec3 normal2 = perpendicularAxis(axis2);
+      configureLimitsAndMotor(axis2, normal2);
+
+      settings.mPoint1 = JPH::RVec3(anchorALocal - comA);
+      settings.mHingeAxis1 = axis1;
+      settings.mNormalAxis1 = normal1;
+      settings.mPoint2 = worldAnchorB;
+      settings.mHingeAxis2 = axis2;
+      settings.mNormalAxis2 = normal2;
+
+      hinge = static_cast<JPH::HingeConstraint *>(
+          settings.Create(bodyA, JPH::Body::sFixedToWorld));
+    }
+
+    if (joint.motorEnabled.value_or(false)) {
+      hinge->SetMotorState(JPH::EMotorState::Velocity);
+      hinge->SetTargetAngularVelocity(
+          static_cast<float>(joint.motorTargetVelocity.value_or(0.0)));
+    }
+    world.AddConstraint(hinge.GetPtr());
+    activeJoints.push_back(ActiveJoint{std::move(storedDef), std::move(hinge)});
+
+    auto &bi = world.GetBodyInterface();
+    bi.ActivateBody(bodyIdA);
+    if (hasBodyB) {
+      bi.ActivateBody(bodyIdB);
+    }
+  }
+
+  void removeConstraintsForEntity(const std::string &entityId) {
+    std::size_t idx = 0;
+    while (idx < activeJoints.size()) {
+      const auto &def = activeJoints[idx].def;
+      const bool referencesEntity =
+          def.entityA == entityId ||
+          (def.entityB.has_value() && *def.entityB == entityId);
+      if (referencesEntity) {
+        world.RemoveConstraint(activeJoints[idx].constraint.GetPtr());
+        if (idx + 1 < activeJoints.size()) {
+          activeJoints[idx] = std::move(activeJoints.back());
+        }
+        activeJoints.pop_back();
+      } else {
+        ++idx;
+      }
+    }
+  }
+
+  void clearAllConstraints() {
+    for (auto &aj : activeJoints) {
+      world.RemoveConstraint(aj.constraint.GetPtr());
+    }
+    activeJoints.clear();
+  }
+
   ~Impl() {
+    // Always detach all constraints before removing or destroying any body.
+    clearAllConstraints();
     characters.clear();
     auto &bi = world.GetBodyInterface();
     for (const auto &[id, body] : bodies) {
@@ -371,9 +1058,13 @@ struct PhysicsWorld::Impl : JPH::ContactListener {
   Impl &operator=(Impl &&) = delete;
 };
 
-PhysicsWorld::PhysicsWorld(std::span<const RuntimeEntity3D> entities,
-                           Vec3 gravity)
-    : impl_((init(), std::make_unique<Impl>(entities, gravity).release())) {}
+PhysicsWorld::PhysicsWorld(
+    std::span<const RuntimeEntity3D> entities,
+    Vec3 gravity,
+    std::span<const schema::NativeGamePhysicsMaterial> materials,
+    std::span<const schema::NativeGameJoint3D> joints)
+    : impl_((init(), std::make_unique<Impl>(entities, gravity, materials, joints)
+                         .release())) {}
 
 void PhysicsWorld::ImplDeleter::operator()(Impl *impl) const noexcept {
   std::default_delete<Impl>{}(impl);
@@ -396,6 +1087,8 @@ void PhysicsWorld::reconcileTyped(std::span<const RuntimeEntity> entities) {
   auto &bi = impl_->world.GetBodyInterface();
   for (auto it = impl_->bodies.begin(); it != impl_->bodies.end();) {
     if (!ids.contains(it->first)) {
+      // Remove every constraint referencing this body BEFORE removing the body.
+      impl_->removeConstraintsForEntity(it->first);
       impl_->names.erase(it->second.GetIndexAndSequenceNumber());
       bi.RemoveBody(it->second);
       bi.DestroyBody(it->second);
@@ -442,31 +1135,47 @@ void PhysicsWorld::stepTyped(const std::map<std::string, MovementIntent> &intent
       jump = in.jump;
     }
     auto move = toJoltVec(moveVec);
-    if (move.LengthSq() > 1.F) {
-      move = move.Normalized();
-    }
     if (!entity.character.has_value()) {
       continue;
     }
     const auto &characterCfg = *entity.character;
-    const float speed = static_cast<float>(characterCfg.speed);
-    const float jumpSpeed = static_cast<float>(characterCfg.jumpSpeed);
     const float stepHeight = static_cast<float>(characterCfg.stepHeight);
 
-    auto velocity = c.GetLinearVelocity();
-    const bool grounded =
-        c.GetGroundState() == JPH::CharacterBase::EGroundState::OnGround;
-    velocity.SetX(move.GetX() * speed);
-    velocity.SetZ(move.GetZ() * speed);
-    if (grounded) {
-      velocity.SetY(c.GetGroundVelocity().GetY());
-      if (jump) {
-        velocity.SetY(jumpSpeed);
-      }
+    if (characterCfg.motor.has_value()) {
+      // Refresh supporting ground body velocity (e.g. moving kinematic platform).
+      c.UpdateGroundVelocity();
+      const bool grounded =
+          c.GetGroundState() == JPH::CharacterBase::EGroundState::OnGround;
+      const Vec3 platformVel =
+          grounded ? fromJoltVec(c.GetGroundVelocity()) : Vec3{0.0, 0.0, 0.0};
+      const auto motorOut = CharacterMotor::step(
+          fromJoltVec(c.GetLinearVelocity()), moveVec, grounded, jump,
+          platformVel, *characterCfg.motor, characterCfg.speed,
+          characterCfg.jumpSpeed, static_cast<double>(dt), x.gravity);
+      c.SetLinearVelocity(toJoltVec(motorOut.velocity));
     } else {
-      velocity += x.world.GetGravity() * dt;
+      // Exact legacy character velocity behavior when character.motor is omitted.
+      if (move.LengthSq() > 1.F) {
+        move = move.Normalized();
+      }
+      const float speed = static_cast<float>(characterCfg.speed);
+      const float jumpSpeed = static_cast<float>(characterCfg.jumpSpeed);
+      auto velocity = c.GetLinearVelocity();
+      const bool grounded =
+          c.GetGroundState() == JPH::CharacterBase::EGroundState::OnGround;
+      velocity.SetX(move.GetX() * speed);
+      velocity.SetZ(move.GetZ() * speed);
+      if (grounded) {
+        velocity.SetY(c.GetGroundVelocity().GetY());
+        if (jump) {
+          velocity.SetY(jumpSpeed);
+        }
+      } else {
+        velocity += x.world.GetGravity() * dt;
+      }
+      c.SetLinearVelocity(velocity);
     }
-    c.SetLinearVelocity(velocity);
+
     JPH::CharacterVirtual::ExtendedUpdateSettings settings;
     settings.mWalkStairsStepUp = JPH::Vec3(0.F, stepHeight, 0.F);
     const auto objLayer = colliderLayer(entity.collider);
@@ -557,6 +1266,62 @@ void PhysicsWorld::commandTyped(const PhysicsCommand &command) {
         }
       },
       command);
+}
+
+void PhysicsWorld::applyTorqueTyped(const std::string &entityId,
+                                    const Vec3 &torque) {
+  auto &x = *impl_;
+  auto body = x.bodies.find(entityId);
+  if (body == x.bodies.end()) {
+    if (x.characters.contains(entityId)) {
+      throw Error("command_error", "Cannot apply torque to virtual character");
+    }
+    throw Error("command_error", "Entity has no physics owner: " + entityId);
+  }
+  auto &bi = x.world.GetBodyInterface();
+  if (bi.GetMotionType(body->second) != JPH::EMotionType::Dynamic) {
+    throw Error("command_error", "Torque requires a dynamic body");
+  }
+  bi.AddTorque(body->second, toJoltVec(torque), JPH::EActivation::Activate);
+}
+
+void PhysicsWorld::setAngularVelocityTyped(const std::string &entityId,
+                                           const Vec3 &omega) {
+  auto &x = *impl_;
+  auto body = x.bodies.find(entityId);
+  if (body == x.bodies.end()) {
+    if (x.characters.contains(entityId)) {
+      throw Error("command_error",
+                  "Cannot set angular velocity on virtual character");
+    }
+    throw Error("command_error", "Entity has no physics owner: " + entityId);
+  }
+  auto &bi = x.world.GetBodyInterface();
+  if (bi.GetMotionType(body->second) == JPH::EMotionType::Static) {
+    throw Error("command_error", "Angular velocity requires a movable body");
+  }
+  bi.SetAngularVelocity(body->second, toJoltVec(omega));
+}
+
+std::optional<Vec3> PhysicsWorld::angularVelocityTyped(
+    const std::string &entityId) const {
+  const auto &x = *impl_;
+  const auto body = x.bodies.find(entityId);
+  if (body == x.bodies.end()) {
+    return std::nullopt;
+  }
+  return fromJoltVec(x.world.GetBodyInterface().GetAngularVelocity(body->second));
+}
+
+void PhysicsWorld::setJointsTyped(
+    std::span<const schema::NativeGameJoint3D> joints) {
+  auto &x = *impl_;
+  // Validate the replacement joint set before mutating live constraints.
+  x.validateJointList(joints);
+  x.clearAllConstraints();
+  for (const auto &j : joints) {
+    x.addJoint(j);
+  }
 }
 
 std::vector<SpatialEntityState> PhysicsWorld::entitiesTyped() const {
@@ -686,10 +1451,15 @@ PhysicsSnapshot PhysicsWorld::snapshotTyped() const {
   JPH::StateRecorderImpl stream;
   impl_->world.SaveState(stream);
   const auto &worldBytes = stream.GetData();
-  snap.joltStateBytes.assign(
-      reinterpret_cast<const std::uint8_t *>(worldBytes.data()),
-      reinterpret_cast<const std::uint8_t *>(worldBytes.data()) +
-          worldBytes.size());
+
+  std::vector<schema::NativeGameJoint3D> jointDefs;
+  jointDefs.reserve(impl_->activeJoints.size());
+  for (const auto &aj : impl_->activeJoints) {
+    jointDefs.push_back(aj.def);
+  }
+  snap.joltStateBytes = encodeFramedWorldState(
+      jointDefs, std::string_view(worldBytes.data(), worldBytes.size()));
+
   for (const auto &[id, c] : impl_->characters) {
     JPH::StateRecorderImpl saved;
     c->SaveState(saved);
@@ -717,9 +1487,18 @@ void PhysicsWorld::restoreTyped(const PhysicsSnapshot &saved) {
     throw Error("snapshot_error", "Invalid 3D physics snapshot");
   }
   if (snap->joltStateBytes.empty() ||
-      snap->joltStateBytes.size() > std::size_t{16} * 1024 * 1024) {
+      snap->joltStateBytes.size() > kMaxSnapshotBytes) {
     throw Error("snapshot_error", "Invalid physics world state");
   }
+
+  std::vector<schema::NativeGameJoint3D> restoredJoints;
+  std::span<const std::uint8_t> rawJoltBytes;
+  (void)decodeFramedWorldState(snap->joltStateBytes, restoredJoints,
+                               rawJoltBytes);
+  if (rawJoltBytes.empty() || rawJoltBytes.size() > kMaxSnapshotBytes) {
+    throw Error("snapshot_error", "Invalid physics world state");
+  }
+
   std::map<std::string, JPH::uint32> bodyIds;
   for (const auto &[id, rawId] : snap->bodyIds) {
     bodyIds[id] = static_cast<JPH::uint32>(rawId);
@@ -730,7 +1509,9 @@ void PhysicsWorld::restoreTyped(const PhysicsSnapshot &saved) {
               static_cast<JPH::uint32>(c.bodyB)}] = c.sensor;
   }
 
-  auto next = std::make_unique<Impl>(impl_->authored, impl_->gravity, &bodyIds);
+  auto next = std::make_unique<Impl>(impl_->authored, impl_->gravity,
+                                     impl_->materials, restoredJoints,
+                                     &bodyIds);
   if (next->bodies.size() != bodyIds.size()) {
     throw Error("snapshot_error", "Mismatched physics body layout");
   }
@@ -744,9 +1525,8 @@ void PhysicsWorld::restoreTyped(const PhysicsSnapshot &saved) {
   next->activeContacts = std::move(contacts);
 
   JPH::StateRecorderImpl stream;
-  stream.WriteBytes(
-      reinterpret_cast<const char *>(snap->joltStateBytes.data()),
-      snap->joltStateBytes.size());
+  stream.WriteBytes(reinterpret_cast<const char *>(rawJoltBytes.data()),
+                    rawJoltBytes.size());
   stream.Rewind();
   if (!next->world.RestoreState(stream) || stream.IsFailed()) {
     throw Error("snapshot_error", "Invalid physics world state");
@@ -754,7 +1534,7 @@ void PhysicsWorld::restoreTyped(const PhysicsSnapshot &saved) {
   for (const auto &[id, c] : next->characters) {
     const auto it = snap->characterStateBytes.find(id);
     if (it == snap->characterStateBytes.end() ||
-        it->second.size() > std::size_t{16} * 1024 * 1024) {
+        it->second.size() > kMaxSnapshotBytes) {
       throw Error("snapshot_error", "Missing character state");
     }
     JPH::StateRecorderImpl state;
