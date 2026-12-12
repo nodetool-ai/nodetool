@@ -1391,6 +1391,365 @@ BandwidthReport testFourPlayerPlaygroundAndBandwidth() {
   return report;
 }
 
+// --- 10. Astra Area 1 Replication Regression Tests (A1-F5, A1-F6, A1-F9, A1-F10) ---
+
+void testAstraArea1ReplicationRegressions() {
+  // A1-F5: Stale acks older than the 16-snapshot window or predating a baseline reset must be
+  // ignored without wiping newer in-flight snapshots.
+  {
+    ServerReplicator rep;
+    rep.onSceneTransition(1, 0);
+    rep.registerPeer(10, 1, 0);
+
+    AuthoritativeWorldState world;
+    world.matchEpoch = 1;
+    world.sceneId = "playground";
+    AuthoritativeEntityState ent;
+    ent.entityId = "crate";
+    ent.position = {1.0f, 0.0f, 0.0f};
+    world.entities = {ent};
+
+    std::vector<std::uint32_t> sentIds;
+    for (std::uint32_t i = 1; i <= 20; ++i) {
+      world.serverTick = i;
+      world.entities[0].position[0] = static_cast<float>(i);
+      rep.updateWorldState(world);
+      auto pkt = rep.buildSnapshotForPeer(10, i * 16);
+      require(pkt.has_value() && pkt->isBaseline, "A1-F5 unacked snapshots stay baselines");
+      sentIds.push_back(pkt->snapshotId);
+    }
+    // Snapshots 1..4 were evicted from the 16-entry window; [5..20] remain in flight.
+    rep.onSnapshotAck(10, sentIds[0], 1); // Stale ack for evicted snapshot 1.
+    const auto bwAfterStale = rep.peerBandwidth(10);
+    require(bwAfterStale.has_value() && bwAfterStale->baselineResets == 0u &&
+                bwAfterStale->staleAcksIgnored == 1u,
+            "A1-F5 evicted ack must be ignored as stale without calling requestBaselineForPeer");
+
+    // Acknowledging retained snapshot 5 must succeed and immediately transition to deltas!
+    rep.onSnapshotAck(10, sentIds[4], 1);
+    require(rep.peerHasAckedBaseline(10) && rep.peerAckedSnapshotId(10) == sentIds[4],
+            "A1-F5 retained snapshot 5 must still be intact and acknowledge cleanly");
+
+    world.serverTick = 21;
+    world.entities[0].position[0] = 21.0f;
+    rep.updateWorldState(world);
+    auto deltaPkt = rep.buildSnapshotForPeer(10, 21 * 16);
+    require(deltaPkt.has_value() && !deltaPkt->isBaseline,
+            "A1-F5 peer must immediately switch to delta snapshots after acknowledging retained snapshot");
+
+    // Recovery boundary: explicit baseline reset (snapshotId == 0) must not be invalidated by
+    // late acks predating that reset.
+    const std::uint32_t preResetSnapId = deltaPkt->snapshotId;
+    rep.onSnapshotAck(10, 0, 1); // Explicit baseline reset.
+    world.serverTick = 22;
+    rep.updateWorldState(world);
+    auto recoveryBaseline = rep.buildSnapshotForPeer(10, 22 * 16);
+    require(recoveryBaseline.has_value() && recoveryBaseline->isBaseline,
+            "A1-F5 explicit reset produces fresh recovery baseline");
+
+    const std::uint64_t resetsBefore = rep.peerBandwidth(10)->baselineResets;
+    rep.onSnapshotAck(10, preResetSnapId, 1); // Late ack predating recovery boundary!
+    require(rep.peerBandwidth(10)->baselineResets == resetsBefore,
+            "A1-F5 late ack predating reset must not trigger another baseline reset");
+    rep.onSnapshotAck(10, recoveryBaseline->snapshotId, 1);
+    require(rep.peerHasAckedBaseline(10) &&
+                rep.peerAckedSnapshotId(10) == recoveryBaseline->snapshotId,
+            "A1-F5 recovery baseline must acknowledge cleanly");
+  }
+
+  // A1-F6: Sub-1e-5 float increments and sub-1e-9 numeric prop increments must have zero cumulative drift.
+  {
+    ServerReplicator rep;
+    rep.onSceneTransition(1, 0);
+    rep.registerPeer(20, 1, 0);
+
+    AuthoritativeWorldState world;
+    world.matchEpoch = 1;
+    world.serverTick = 1;
+    world.sceneId = "drift_scene";
+    AuthoritativeEntityState ent;
+    ent.entityId = "crawler";
+    ent.position = {0.0f, 0.0f, 0.0f};
+    AuthoritativeProp chargeProp;
+    chargeProp.prop.key = "charge";
+    chargeProp.prop.kind = ReplicatedPropKind::Number;
+    chargeProp.prop.numberValue = 0.0;
+    ent.props.push_back(chargeProp);
+    world.entities = {ent};
+    rep.updateWorldState(world);
+
+    ClientWorldState clientState;
+    EventDeduplicator dedup;
+    auto basePkt = rep.buildSnapshotForPeer(20, 100);
+    require(basePkt.has_value() && basePkt->isBaseline, "A1-F6 initial baseline");
+    const auto &baseMsg = std::get<SnapshotBaselineMessage>(basePkt->payload);
+    require(applyBaselineSnapshot(clientState, 1, baseMsg, dedup).status ==
+                SnapshotApplyStatus::Applied,
+            "A1-F6 apply baseline");
+    rep.onSnapshotAck(20, baseMsg.snapshotId, 1);
+
+    constexpr int kSteps = 4000;
+    for (int step = 1; step <= kSteps; ++step) {
+      world.serverTick = static_cast<std::uint32_t>(step + 1);
+      world.entities[0].position[0] = static_cast<float>(step) * 5e-6f;
+      world.entities[0].props[0].prop.numberValue = static_cast<double>(step) * 5e-10;
+      rep.updateWorldState(world);
+
+      auto pkt = rep.buildSnapshotForPeer(20, static_cast<std::uint64_t>(step) * 16 + 100);
+      require(pkt.has_value() && !pkt->isBaseline, "A1-F6 delta emitted");
+      const auto &deltaMsg = std::get<SnapshotDeltaMessage>(pkt->payload);
+      require(applyDeltaSnapshot(clientState, 1, deltaMsg, dedup).status ==
+                  SnapshotApplyStatus::Applied,
+              "A1-F6 apply delta");
+      rep.onSnapshotAck(20, deltaMsg.snapshotId, 1);
+    }
+
+    const auto *clientEnt = clientState.findByEntityId("crawler");
+    require(clientEnt != nullptr && clientEnt->props.size() == 1u, "A1-F6 entity exists on client");
+    const float posErr = std::fabs(clientEnt->position[0] - world.entities[0].position[0]);
+    const double propErr =
+        std::fabs(clientEnt->props[0].numberValue - world.entities[0].props[0].prop.numberValue);
+    require(posErr <= 1e-5f,
+            "A1-F6 client position must track authoritative position with zero cumulative drift (err=" +
+                std::to_string(posErr) + ", clientX=" + std::to_string(clientEnt->position[0]) +
+                ", authX=" + std::to_string(world.entities[0].position[0]) + ")");
+    require(propErr <= 1e-9,
+            "A1-F6 client numeric prop must track authoritative value with zero cumulative drift (err=" +
+                std::to_string(propErr) + ")");
+  }
+
+  // A1-F9: Overflow transient events (> 256 per snapshot) must carry over into subsequent snapshots
+  // without being skipped when the first snapshot is acknowledged.
+  {
+    ServerReplicator rep;
+    rep.onSceneTransition(1, 0);
+    rep.registerPeer(30, 1, 0);
+
+    AuthoritativeWorldState world;
+    world.matchEpoch = 1;
+    world.serverTick = 100;
+    world.sceneId = "events_scene";
+    rep.updateWorldState(world);
+
+    ClientWorldState clientState;
+    EventDeduplicator dedup;
+    auto basePkt = rep.buildSnapshotForPeer(30, 100);
+    const auto &baseMsg = std::get<SnapshotBaselineMessage>(basePkt->payload);
+    require(applyBaselineSnapshot(clientState, 1, baseMsg, dedup).status ==
+                SnapshotApplyStatus::Applied,
+            "A1-F9 baseline applied");
+    rep.onSnapshotAck(30, baseMsg.snapshotId, 1);
+
+    // Tick 101: 180 transient events (ordinals 0..179).
+    world.serverTick = 101;
+    world.transientEvents.clear();
+    for (std::uint16_t ord = 0; ord < 180; ++ord) {
+      world.transientEvents.push_back(
+          ReplicatedEvent{1, 101, ord, "hit", "e1", "t101_" + std::to_string(ord), false});
+    }
+    rep.updateWorldState(world);
+
+    // Tick 102: 120 transient events (ordinals 0..119) -> 300 total events queued!
+    world.serverTick = 102;
+    world.transientEvents.clear();
+    for (std::uint16_t ord = 0; ord < 120; ++ord) {
+      world.transientEvents.push_back(
+          ReplicatedEvent{1, 102, ord, "hit", "e2", "t102_" + std::to_string(ord), false});
+    }
+    rep.updateWorldState(world);
+
+    std::set<EventKey> receivedKeys;
+    // Delta 1 at tick 102 carries first 256 events (180 from tick 101 + 76 from tick 102).
+    auto d1Pkt = rep.buildSnapshotForPeer(30, 150);
+    require(d1Pkt.has_value() && !d1Pkt->isBaseline, "A1-F9 delta 1 emitted");
+    const auto &d1Msg = std::get<SnapshotDeltaMessage>(d1Pkt->payload);
+    require(d1Msg.events.size() == kMaxEventsPerSnapshot, "A1-F9 delta 1 fills 256-event cap");
+    auto res1 = applyDeltaSnapshot(clientState, 1, d1Msg, dedup);
+    require(res1.status == SnapshotApplyStatus::Applied &&
+                res1.acceptedEvents.size() == kMaxEventsPerSnapshot,
+            "A1-F9 delta 1 applies 256 events");
+    for (const auto &ev : res1.acceptedEvents) {
+      require(receivedKeys.insert(EventKey{ev.epoch, ev.tick, ev.ordinal}).second,
+              "A1-F9 no duplicate event in delta 1");
+    }
+    rep.onSnapshotAck(30, d1Msg.snapshotId, 1);
+
+    // Tick 103 adds 10 more events; Delta 2 MUST still deliver the remaining 44 events from tick 102
+    // plus the 10 new events from tick 103 (54 total)!
+    world.serverTick = 103;
+    world.transientEvents.clear();
+    for (std::uint16_t ord = 0; ord < 10; ++ord) {
+      world.transientEvents.push_back(
+          ReplicatedEvent{1, 103, ord, "hit", "e3", "t103_" + std::to_string(ord), false});
+    }
+    rep.updateWorldState(world);
+
+    auto d2Pkt = rep.buildSnapshotForPeer(30, 200);
+    require(d2Pkt.has_value() && !d2Pkt->isBaseline, "A1-F9 delta 2 emitted");
+    const auto &d2Msg = std::get<SnapshotDeltaMessage>(d2Pkt->payload);
+    require(d2Msg.events.size() == 54u,
+            "A1-F9 delta 2 must carry 44 overflow events from tick 102 + 10 events from tick 103 (got=" +
+                std::to_string(d2Msg.events.size()) + ")");
+    auto res2 = applyDeltaSnapshot(clientState, 1, d2Msg, dedup);
+    require(res2.status == SnapshotApplyStatus::Applied && res2.acceptedEvents.size() == 54u,
+            "A1-F9 delta 2 applies all 54 remaining events");
+    for (const auto &ev : res2.acceptedEvents) {
+      require(receivedKeys.insert(EventKey{ev.epoch, ev.tick, ev.ordinal}).second,
+              "A1-F9 no duplicate event in delta 2");
+    }
+    rep.onSnapshotAck(30, d2Msg.snapshotId, 1);
+    require(receivedKeys.size() == 310u,
+            "A1-F9 all 310 transient events delivered with zero drops and zero duplicates");
+  }
+
+  // A1-F10: Persistent effect additions and removals synchronize through deltas and match fresh
+  // baselines (both wire codec + end-to-end Session/MatchServer music start & stop).
+  {
+    // Wire rejection of persistentRemoved=true without persistent=true.
+    {
+      bool threwInvalid = false;
+      try {
+        SnapshotDeltaMessage badDelta;
+        badDelta.snapshotId = 2;
+        badDelta.baselineSnapshotId = 1;
+        badDelta.dimension = 3;
+        ReplicatedEvent badEv;
+        badEv.epoch = 1;
+        badEv.tick = 2;
+        badEv.kind = "music";
+        badEv.detail = "theme_a";
+        badEv.persistent = false;
+        badEv.persistentRemoved = true;
+        badDelta.events.push_back(badEv);
+        Packet pkt;
+        pkt.header.flags = kPacketFlagReplaceable;
+        pkt.header.matchEpoch = 1;
+        pkt.header.sequence = 1;
+        pkt.header.tick = 2;
+        pkt.payload = badDelta;
+        (void)encodePacket(pkt);
+      } catch (const Error &) {
+        threwInvalid = true;
+      }
+      require(threwInvalid, "A1-F10 encoder must reject persistentRemoved without persistent");
+    }
+
+    // End-to-end Session + MatchServer + MultiplayerClient: music starts AFTER baseline ack,
+    // then stops via stopAudio. Connected P1 and late-joining P2/P3 must hold identical state.
+    auto doc = buildRichPlaygroundDocument(30.0, /*addSoundAndMusicScript=*/false);
+    auto &d3 = std::get<schema::NativeGame3dDocument>(doc);
+
+    schema::NativeGameScript musicScript;
+    musicScript.id = "music_toggle";
+    musicScript.language = schema::NativeGameScriptLanguage::Luau;
+    musicScript.source =
+        "return function(ctx)\n"
+        "  local cmds = ctx.array()\n"
+        "  if ctx.tick == 6 then\n"
+        "    table.insert(cmds, { kind = 'audio', id = 'boss_voice', assetId = 'boss_theme', volume = 0.8, loop = true, bus = 'music', music = true })\n"
+        "  end\n"
+        "  if ctx.tick == 20 then\n"
+        "    table.insert(cmds, { kind = 'stopAudio', voiceId = 'boss_voice' })\n"
+        "  end\n"
+        "  return { state = { tick = ctx.tick }, commands = cmds }\n"
+        "end";
+    musicScript.stateVersion = 1;
+    musicScript.omittedFields_.reset();
+    d3.scripts.push_back(std::move(musicScript));
+
+    schema::NativeGameAsset bossTheme;
+    bossTheme.id = "boss_theme";
+    bossTheme.kind = schema::NativeGameAssetKind::Audio;
+    bossTheme.digest = "0000000000000000000000000000000000000000000000000000000000000002";
+    bossTheme.path = "audio/boss.ogg";
+    bossTheme.size = 1024;
+    bossTheme.omittedFields_.reset();
+    d3.assets.push_back(bossTheme);
+
+    schema::NativeGameEntity musicEnt;
+    musicEnt.id = "music_ctrl";
+    musicEnt.name = "Music Controller";
+    musicEnt.transform.omittedFields_.reset();
+    schema::NativeGameBehavior bh;
+    bh.id = "toggle";
+    bh.scriptId = "music_toggle";
+    bh.omittedFields_.reset();
+    musicEnt.behaviors.push_back(std::move(bh));
+    musicEnt.omittedFields_.reset();
+    d3.scenes[0].entities.push_back(std::move(musicEnt));
+
+    auto sim = std::make_unique<SessionMatchSimulation>(doc, 55);
+    const auto clientCfg = makeClientConfig(*sim, d3);
+
+    InMemoryNetworkHub hub;
+    MatchServerConfig cfg;
+    cfg.maxPlayers = 4;
+    cfg.tickRate = 60;
+    cfg.snapshotRate = 20;
+    MatchServer server(cfg, std::move(sim), hub.server());
+
+    std::uint64_t nowMs = 1000;
+    auto t1 = hub.connectClient(nowMs);
+    MultiplayerClient c1(clientCfg, *t1, t1->connectionId());
+    require(c1.beginJoin(nowMs), "A1-F10 P1 join");
+    server.pollNetwork(nowMs);
+    c1.poll(nowMs);
+    server.pollNetwork(nowMs); // Deliver P1 baseline ack so P1 is now in delta mode!
+    require(c1.worldState().persistentEffects.empty(),
+            "A1-F10 initial baseline has no persistent music");
+
+    // Run through tick 12: music starts on tick 6 while P1 is receiving deltas!
+    for (int i = 0; i < 12; ++i) {
+      nowMs += 16;
+      require(server.stepOnce(nowMs).succeeded, "A1-F10 pre-stop tick");
+      c1.poll(nowMs);
+    }
+    require(c1.deltasReceived() > 0u, "A1-F10 P1 received deltas");
+    require(c1.baselinesReceived() == 1u, "A1-F10 P1 synced persistent music via delta");
+
+    auto hasMusic = [](const ClientWorldState &ws, std::string_view detail) {
+      return std::any_of(ws.persistentEffects.begin(), ws.persistentEffects.end(),
+                         [&](const ReplicatedEvent &pe) {
+                           return pe.persistent && !pe.persistentRemoved && pe.kind == "music" &&
+                                  pe.detail == detail;
+                         });
+    };
+    require(hasMusic(c1.worldState(), "boss_theme"),
+            "A1-F10 connected P1 must receive started persistent music via delta");
+
+    // Late joiner P2 gets fresh baseline with boss_theme active; matches P1!
+    auto t2 = hub.connectClient(nowMs);
+    MultiplayerClient c2(clientCfg, *t2, t2->connectionId());
+    require(c2.beginJoin(nowMs), "A1-F10 P2 join");
+    server.pollNetwork(nowMs);
+    c2.poll(nowMs);
+    server.pollNetwork(nowMs);
+    require(hasMusic(c2.worldState(), "boss_theme"),
+            "A1-F10 late-joining P2 baseline has active boss_theme");
+
+    // Run through tick 27: stopAudio stops boss_theme on tick 20!
+    for (int i = 0; i < 15; ++i) {
+      nowMs += 16;
+      require(server.stepOnce(nowMs).succeeded, "A1-F10 post-stop tick");
+      c1.poll(nowMs);
+      c2.poll(nowMs);
+    }
+    require(!hasMusic(c1.worldState(), "boss_theme") && c1.worldState().persistentEffects.empty(),
+            "A1-F10 connected P1 must remove stopped persistent music via delta");
+    require(!hasMusic(c2.worldState(), "boss_theme") && c2.worldState().persistentEffects.empty(),
+            "A1-F10 connected P2 must remove stopped persistent music via delta");
+
+    // Late joiner P3 gets fresh baseline with empty persistentEffects; matches P1 & P2!
+    auto t3 = hub.connectClient(nowMs);
+    MultiplayerClient c3(clientCfg, *t3, t3->connectionId());
+    require(c3.beginJoin(nowMs), "A1-F10 P3 join");
+    server.pollNetwork(nowMs);
+    c3.poll(nowMs);
+    require(c3.worldState().persistentEffects.empty(),
+            "A1-F10 late-joining P3 baseline matches connected clients with empty persistentEffects");
+  }
+}
+
 } // namespace
 
 int main() {
@@ -1404,9 +1763,10 @@ int main() {
     testA7ImpairmentStress();
     testWebSocketDeliveryStallDistinction();
     const auto bwReport = testFourPlayerPlaygroundAndBandwidth();
+    testAstraArea1ReplicationRegressions();
 
     std::cout << std::fixed << std::setprecision(3);
-    std::cout << "game-replication-tests PASSED (9 suites)\n";
+    std::cout << "game-replication-tests PASSED (10 suites)\n";
     std::cout << "  A11 Impairment Recovery (100ms RTT, 20ms jitter, 2% loss): "
               << "finalPosErr=" << impReport.finalPosErrorCm << " cm (target <=5 cm), "
               << "finalRotErr=" << impReport.finalRotErrorDeg << " deg (target <=2 deg), "

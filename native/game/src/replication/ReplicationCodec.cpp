@@ -64,7 +64,9 @@ net::ReplicatedEntity filterEntityForRecipient(const AuthoritativeEntityState &e
   out.scale = entity.scale;
   out.linearVelocity = entity.linearVelocity;
   out.angularVelocity = entity.angularVelocity;
-  out.platformVelocity = entity.platformVelocity;
+  out.platformVelocity = ((entity.entityFlags & net::kEntityFlagHasMotorState) != 0u)
+                             ? entity.platformVelocity
+                             : std::array<float, 3>{0.0f, 0.0f, 0.0f};
   out.animation = entity.animation.substr(0, net::kMaxStringBytes);
   out.animationTime = entity.animationTime;
 
@@ -139,6 +141,38 @@ computeEntityDelta(const net::ReplicatedEntity &base, const net::ReplicatedEntit
   return delta;
 }
 
+void applyEntityDelta(net::ReplicatedEntity &target, const net::ReplicatedEntityDelta &ed) {
+  if ((ed.changedMask & net::kDeltaMaskTransform) != 0u) {
+    target.position = ed.position;
+    target.rotation = ed.rotation;
+  }
+  if ((ed.changedMask & net::kDeltaMaskScale) != 0u) {
+    target.scale = ed.scale;
+  }
+  if ((ed.changedMask & net::kDeltaMaskLinearVelocity) != 0u) {
+    target.linearVelocity = ed.linearVelocity;
+  }
+  if ((ed.changedMask & net::kDeltaMaskAngularVelocity) != 0u) {
+    target.angularVelocity = ed.angularVelocity;
+  }
+  if ((ed.changedMask & net::kDeltaMaskFlagsAndMotor) != 0u) {
+    target.entityFlags = ed.entityFlags;
+    target.platformVelocity = ((ed.entityFlags & net::kEntityFlagHasMotorState) != 0u)
+                                  ? ed.platformVelocity
+                                  : std::array<float, 3>{0.0f, 0.0f, 0.0f};
+  }
+  if ((ed.changedMask & net::kDeltaMaskAnimation) != 0u) {
+    target.animation = ed.animation;
+    target.animationTime = ed.animationTime;
+  }
+  if ((ed.changedMask & net::kDeltaMaskOwner) != 0u) {
+    target.ownerPlayerId = ed.ownerPlayerId;
+  }
+  if ((ed.changedMask & net::kDeltaMaskProps) != 0u) {
+    target.props = ed.props;
+  }
+}
+
 SnapshotApplyResult applyBaselineSnapshot(ClientWorldState &state, std::uint32_t packetEpoch,
                                           const net::SnapshotBaselineMessage &baseline,
                                           EventDeduplicator &dedup) {
@@ -174,16 +208,18 @@ SnapshotApplyResult applyBaselineSnapshot(ClientWorldState &state, std::uint32_t
     state.entitiesByHandle.insert_or_assign(ent.handle, ent);
     state.handleByEntityId.insert_or_assign(ent.entityId, ent.handle);
   }
-  state.recordCurrentInHistory();
 
   state.persistentEffects.clear();
   for (const auto &ev : baseline.events) {
     if (ev.persistent) {
-      state.persistentEffects.push_back(ev);
+      if (!ev.persistentRemoved) {
+        state.persistentEffects.push_back(ev);
+      }
     } else if (dedup.accept(ev)) {
       result.acceptedEvents.push_back(ev);
     }
   }
+  state.recordCurrentInHistory();
 
   result.status = SnapshotApplyStatus::Applied;
   return result;
@@ -212,13 +248,16 @@ SnapshotApplyResult applyDeltaSnapshot(ClientWorldState &state, std::uint32_t pa
 
   std::map<std::uint32_t, net::ReplicatedEntity> workingEntities;
   std::map<std::string, std::uint32_t, std::less<>> workingIds;
+  std::vector<net::ReplicatedEvent> workingPersistentEffects;
   if (delta.baselineSnapshotId == state.snapshotId) {
     workingEntities = state.entitiesByHandle;
     workingIds = state.handleByEntityId;
+    workingPersistentEffects = state.persistentEffects;
   } else if (const auto *hist = state.findSnapshotInHistory(delta.baselineSnapshotId);
              hist != nullptr) {
     workingEntities = hist->entitiesByHandle;
     workingIds = hist->handleByEntityId;
+    workingPersistentEffects = hist->persistentEffects;
   } else {
     result.status = SnapshotApplyStatus::MissingBaseline;
     return result;
@@ -282,38 +321,33 @@ SnapshotApplyResult applyDeltaSnapshot(ClientWorldState &state, std::uint32_t pa
       result.staleGenerationsIgnored += 1;
       continue;
     }
-    net::ReplicatedEntity &target = it->second;
-    if ((ed.changedMask & net::kDeltaMaskTransform) != 0u) {
-      target.position = ed.position;
-      target.rotation = ed.rotation;
-    }
-    if ((ed.changedMask & net::kDeltaMaskScale) != 0u) {
-      target.scale = ed.scale;
-    }
-    if ((ed.changedMask & net::kDeltaMaskLinearVelocity) != 0u) {
-      target.linearVelocity = ed.linearVelocity;
-    }
-    if ((ed.changedMask & net::kDeltaMaskAngularVelocity) != 0u) {
-      target.angularVelocity = ed.angularVelocity;
-    }
-    if ((ed.changedMask & net::kDeltaMaskFlagsAndMotor) != 0u) {
-      target.entityFlags = ed.entityFlags;
-      target.platformVelocity = ed.platformVelocity;
-    }
-    if ((ed.changedMask & net::kDeltaMaskAnimation) != 0u) {
-      target.animation = ed.animation;
-      target.animationTime = ed.animationTime;
-    }
-    if ((ed.changedMask & net::kDeltaMaskOwner) != 0u) {
-      target.ownerPlayerId = ed.ownerPlayerId;
-    }
-    if ((ed.changedMask & net::kDeltaMaskProps) != 0u) {
-      target.props = ed.props;
+    applyEntityDelta(it->second, ed);
+  }
+
+  for (const auto &ev : delta.events) {
+    if (ev.persistent) {
+      auto matches = [&](const net::ReplicatedEvent &cur) {
+        return cur.kind == ev.kind && cur.entityId == ev.entityId && cur.detail == ev.detail;
+      };
+      if (ev.persistentRemoved) {
+        std::erase_if(workingPersistentEffects, matches);
+      } else {
+        const auto existing =
+            std::find_if(workingPersistentEffects.begin(), workingPersistentEffects.end(), matches);
+        if (existing == workingPersistentEffects.end()) {
+          workingPersistentEffects.push_back(ev);
+        } else {
+          *existing = ev;
+        }
+      }
+    } else if (dedup.accept(ev)) {
+      result.acceptedEvents.push_back(ev);
     }
   }
 
   state.entitiesByHandle = std::move(workingEntities);
   state.handleByEntityId = std::move(workingIds);
+  state.persistentEffects = std::move(workingPersistentEffects);
   state.snapshotId = delta.snapshotId;
   state.serverTick = delta.serverTick;
   state.serverTimeMs = delta.serverTimeMs;
@@ -321,21 +355,6 @@ SnapshotApplyResult applyDeltaSnapshot(ClientWorldState &state, std::uint32_t pa
   state.score = delta.score;
   state.roster = delta.roster;
   state.recordCurrentInHistory();
-
-  for (const auto &ev : delta.events) {
-    if (ev.persistent) {
-      const auto existing = std::find_if(
-          state.persistentEffects.begin(), state.persistentEffects.end(),
-          [&](const net::ReplicatedEvent &cur) {
-            return cur.kind == ev.kind && cur.entityId == ev.entityId && cur.detail == ev.detail;
-          });
-      if (existing == state.persistentEffects.end()) {
-        state.persistentEffects.push_back(ev);
-      }
-    } else if (dedup.accept(ev)) {
-      result.acceptedEvents.push_back(ev);
-    }
-  }
 
   result.status = SnapshotApplyStatus::Applied;
   return result;

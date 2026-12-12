@@ -74,6 +74,20 @@ std::string documentInitialScene(const schema::NativeGameDocument &doc) {
   return {};
 }
 
+std::uint16_t documentMaxPlayersLimit(const schema::NativeGameDocument &doc) noexcept {
+  const std::optional<schema::NativeGameMultiplayerConfig> *mp = nullptr;
+  if (const auto *d3 = std::get_if<schema::NativeGame3dDocument>(&doc)) {
+    mp = &d3->multiplayer;
+  } else if (const auto *d2 = std::get_if<schema::NativeGame2dDocument>(&doc)) {
+    mp = &d2->multiplayer;
+  }
+  if (mp != nullptr && mp->has_value()) {
+    return static_cast<std::uint16_t>(
+        std::clamp<std::int64_t>((*mp)->maxPlayers, 1, static_cast<std::int64_t>(net::kMaxPlayers)));
+  }
+  return 4u;
+}
+
 std::uint64_t splitMix64(std::uint64_t &state) noexcept {
   state += 0x9E3779B97F4A7C15ULL;
   std::uint64_t z = state;
@@ -317,7 +331,8 @@ SessionMatchSimulation::SessionMatchSimulation(schema::NativeGameDocument docume
       assetManifestDigest_(assetManifestDigestOverride.empty()
                                ? computeAssetManifestDigestFromDoc(document)
                                : std::move(assetManifestDigestOverride)),
-      currentSceneId_(documentInitialScene(document)), dimension_(documentDimension(document)) {
+      currentSceneId_(documentInitialScene(document)), dimension_(documentDimension(document)),
+      maxPlayersLimit_(documentMaxPlayersLimit(document)) {
   session_ = std::make_unique<Session>(std::move(document), seed);
   const auto insp = session_->inspectTyped();
   currentSceneId_ = insp.sceneId;
@@ -402,8 +417,8 @@ void SessionMatchSimulation::bindFallbackSlotEntities() {
 }
 
 void SessionMatchSimulation::onPlayerJoin(std::uint32_t playerId, std::uint16_t spawnSlot) {
-  playerSlots_[playerId] = spawnSlot;
   const PlayerId sessionPid = session_->joinPlayer(static_cast<std::uint32_t>(spawnSlot));
+  playerSlots_[playerId] = spawnSlot;
   serverToSessionPlayer_[playerId] = sessionPid;
   sessionToServerPlayer_[sessionPid] = playerId;
 
@@ -671,13 +686,13 @@ ServerTickOutput SessionMatchSimulation::extractFrame(const schema::NativeFrame 
 
     std::uint16_t ordinal = 0;
     for (const auto &ev : f3->events) {
-      if (out.events.size() >= net::kMaxEventsPerSnapshot) {
+      if (out.events.size() >= replication::ServerReplicator::kMaxBufferedEventsPerTick) {
         break;
       }
       out.events.push_back(toReplicatedEvent(ev, out.tick, ordinal++));
     }
     for (const auto &pe : f3->presentationEvents) {
-      if (out.events.size() >= net::kMaxEventsPerSnapshot) {
+      if (out.events.size() >= replication::ServerReplicator::kMaxBufferedEventsPerTick) {
         break;
       }
       if (auto repEv = toReplicatedPresentationEvent(pe, out.tick, ordinal++, false);
@@ -741,13 +756,13 @@ ServerTickOutput SessionMatchSimulation::extractFrame(const schema::NativeFrame 
 
     std::uint16_t ordinal = 0;
     for (const auto &ev : f2->events) {
-      if (out.events.size() >= net::kMaxEventsPerSnapshot) {
+      if (out.events.size() >= replication::ServerReplicator::kMaxBufferedEventsPerTick) {
         break;
       }
       out.events.push_back(toReplicatedEvent(ev, out.tick, ordinal++));
     }
     for (const auto &pe : f2->presentationEvents) {
-      if (out.events.size() >= net::kMaxEventsPerSnapshot) {
+      if (out.events.size() >= replication::ServerReplicator::kMaxBufferedEventsPerTick) {
         break;
       }
       if (auto repEv = toReplicatedPresentationEvent(pe, out.tick, ordinal++, false);
@@ -785,11 +800,13 @@ ServerTickOutput SessionMatchSimulation::step(std::span<const ServerPlayerInput>
     multi.players.push_back(std::move(pf));
   }
 
+  const std::uint32_t previousEpoch = session_->matchEpoch();
   const std::string previousScene = currentSceneId_;
   const schema::NativeFrame frame = session_->stepMultiplayerTyped(multi);
   const auto insp = session_->inspectTyped();
   currentTick_ = static_cast<std::uint32_t>(insp.tick);
-  const bool sceneChanged = (insp.sceneId != previousScene);
+  const bool sceneChanged =
+      (session_->matchEpoch() != previousEpoch) || (insp.sceneId != previousScene);
   currentSceneId_ = insp.sceneId;
   if (sceneChanged) {
     bindFallbackSlotEntities();
@@ -810,10 +827,35 @@ MatchServer::MatchServer(MatchServerConfig config,
   if (!simulation_) {
     throw Error("validation_error", "MatchServer requires a non-null simulation");
   }
-  config_.maxPlayers = std::clamp<std::uint16_t>(
-      config_.maxPlayers, 1u, static_cast<std::uint16_t>(net::kMaxPlayers));
-  config_.tickRate = std::clamp<std::uint16_t>(config_.tickRate, 1u, 240u);
-  config_.snapshotRate = std::clamp<std::uint16_t>(config_.snapshotRate, 1u, config_.tickRate);
+  if (config_.maxPlayers < 1u ||
+      config_.maxPlayers > static_cast<std::uint16_t>(net::kMaxPlayers)) {
+    throw Error("validation_error",
+                "MatchServerConfig::maxPlayers must be between 1 and " +
+                    std::to_string(net::kMaxPlayers));
+  }
+  if (const auto simMaxPlayers = simulation_->maxPlayersLimit();
+      simMaxPlayers.has_value() && config_.maxPlayers > *simMaxPlayers) {
+    throw Error("validation_error",
+                "MatchServerConfig::maxPlayers (" + std::to_string(config_.maxPlayers) +
+                    ") exceeds simulation player capacity (" + std::to_string(*simMaxPlayers) +
+                    ")");
+  }
+  if (config_.tickRate < 1u || config_.tickRate > 240u) {
+    throw Error("validation_error", "MatchServerConfig::tickRate must be between 1 and 240 Hz");
+  }
+  if (const auto fixedRate = simulation_->fixedTickRate();
+      fixedRate.has_value() && config_.tickRate != *fixedRate) {
+    throw Error("validation_error",
+                "MatchServerConfig::tickRate (" + std::to_string(config_.tickRate) +
+                    " Hz) does not match simulation fixed tick rate (" +
+                    std::to_string(*fixedRate) + " Hz)");
+  }
+  if (config_.snapshotRate < 1u || config_.snapshotRate > config_.tickRate) {
+    throw Error("validation_error",
+                "MatchServerConfig::snapshotRate (" + std::to_string(config_.snapshotRate) +
+                    " Hz) must be between 1 and tickRate (" + std::to_string(config_.tickRate) +
+                    " Hz)");
+  }
   if (config_.maxInputQueuePerPeer == 0 ||
       config_.maxInputQueuePerPeer > net::kMaxPeerInputQueueDepth) {
     config_.maxInputQueuePerPeer = net::kMaxPeerInputQueueDepth;
@@ -822,8 +864,7 @@ MatchServer::MatchServer(MatchServerConfig config,
       config_.maxInputsPerSecondPerPeer > net::kMaxInputRatePerSecond) {
     config_.maxInputsPerSecondPerPeer = net::kMaxInputRatePerSecond;
   }
-  snapshotIntervalTicks_ =
-      std::max<std::uint32_t>(1u, static_cast<std::uint32_t>(config_.tickRate / config_.snapshotRate));
+  snapshotAccumulator_ = 0;
   currentTick_ = simulation_->currentTick();
   matchEpoch_ = std::max<std::uint32_t>(1u, simulation_->matchEpoch());
   replicator_.onSceneTransition(matchEpoch_, currentTick_);
@@ -1056,19 +1097,45 @@ void MatchServer::handleJoinRequest(PeerSession &peer, const net::JoinRequestMes
                              "Invalid or expired reconnect token");
       return;
     }
+    try {
+      simulation_->onPlayerResume(it->second.playerId);
+    } catch (const std::exception &ex) {
+      sendJoinRejectAndClose(peer, net::JoinRejectReason::InvalidReconnectToken, ex.what());
+      return;
+    } catch (...) {
+      sendJoinRejectAndClose(peer, net::JoinRejectReason::InvalidReconnectToken,
+                             "Failed to resume player in simulation");
+      return;
+    }
     it->second.connectionId = peer.connectionId;
     it->second.connectionState = net::PlayerConnectionState::Connected;
     it->second.disconnectDeadlineMs = 0;
     assigned = &it->second;
-    simulation_->onPlayerResume(assigned->playerId);
   } else {
     const auto slot = allocateSpawnSlot();
     if (!slot.has_value()) {
       sendJoinRejectAndClose(peer, net::JoinRejectReason::RoomFull, "Match room is full");
       return;
     }
+    const std::uint32_t candidatePlayerId = nextPlayerId_;
+    try {
+      simulation_->onPlayerJoin(candidatePlayerId, *slot);
+    } catch (const Error &err) {
+      const auto rejectReason = (err.code == "room_full") ? net::JoinRejectReason::RoomFull
+                                                          : net::JoinRejectReason::InvalidRequest;
+      sendJoinRejectAndClose(peer, rejectReason, err.what());
+      return;
+    } catch (const std::exception &ex) {
+      sendJoinRejectAndClose(peer, net::JoinRejectReason::InvalidRequest, ex.what());
+      return;
+    } catch (...) {
+      sendJoinRejectAndClose(peer, net::JoinRejectReason::InvalidRequest,
+                             "Simulation rejected player join");
+      return;
+    }
+    nextPlayerId_ += 1;
     PlayerRosterEntry entry;
-    entry.playerId = nextPlayerId_++;
+    entry.playerId = candidatePlayerId;
     entry.spawnSlot = *slot;
     entry.connectionId = peer.connectionId;
     entry.connectionState = net::PlayerConnectionState::Connected;
@@ -1076,7 +1143,6 @@ void MatchServer::handleJoinRequest(PeerSession &peer, const net::JoinRequestMes
     const auto [it, inserted] = players_.emplace(entry.playerId, std::move(entry));
     (void)inserted;
     assigned = &it->second;
-    simulation_->onPlayerJoin(assigned->playerId, assigned->spawnSlot);
   }
 
   peer.joined = true;
@@ -1108,8 +1174,8 @@ void MatchServer::handleJoinRequest(PeerSession &peer, const net::JoinRequestMes
   }
 }
 
-void MatchServer::handleInputFrame(PeerSession &peer, const net::InputFrameMessage &input,
-                                   std::uint64_t nowMs) {
+void MatchServer::handleInputFrame(PeerSession &peer, std::uint32_t packetEpoch,
+                                   const net::InputFrameMessage &input, std::uint64_t nowMs) {
   if (!peer.joined) {
     sendProtocolError(peer, net::ProtocolErrorCode::UnauthorizedPlayer,
                       "InputFrame sent before JoinAccept", true);
@@ -1118,12 +1184,6 @@ void MatchServer::handleInputFrame(PeerSession &peer, const net::InputFrameMessa
   if (input.playerId != peer.playerId) {
     sendProtocolError(peer, net::ProtocolErrorCode::UnauthorizedPlayer,
                       "InputFrame playerId does not match assigned player", true);
-    return;
-  }
-  if (input.inputSeq == 0 || input.inputSeq <= peer.lastReceivedInputSeq) {
-    // Reject duplicate or stale sequences explicitly without mutating state.
-    sendProtocolError(peer, net::ProtocolErrorCode::InvalidPayload,
-                      "Stale or duplicate inputSeq rejected", false);
     return;
   }
 
@@ -1136,6 +1196,18 @@ void MatchServer::handleInputFrame(PeerSession &peer, const net::InputFrameMessa
   if (peer.inputsInCurrentWindow > config_.maxInputsPerSecondPerPeer) {
     sendProtocolError(peer, net::ProtocolErrorCode::RateLimited,
                       "Input rate limit exceeded", false);
+    return;
+  }
+
+  // Discard inputs recorded for a prior scene/match epoch without applying them to the new scene.
+  if (packetEpoch != 0u && packetEpoch < matchEpoch_) {
+    return;
+  }
+
+  if (input.inputSeq == 0 || input.inputSeq <= peer.lastReceivedInputSeq) {
+    // Reject duplicate or stale sequences explicitly without mutating state.
+    sendProtocolError(peer, net::ProtocolErrorCode::InvalidPayload,
+                      "Stale or duplicate inputSeq rejected", false);
     return;
   }
 
@@ -1155,7 +1227,8 @@ void MatchServer::handleInputFrame(PeerSession &peer, const net::InputFrameMessa
     // Bounded queue: drop oldest unapplied input so memory stays strictly capped.
     peer.inputQueue.pop_front();
   }
-  peer.inputQueue.push_back(std::move(queued));
+  const std::uint32_t effectiveEpoch = (packetEpoch != 0u) ? packetEpoch : matchEpoch_;
+  peer.inputQueue.push_back(QueuedInput{effectiveEpoch, std::move(queued)});
 }
 
 void MatchServer::handlePacket(PeerSession &peer, const net::Packet &packet,
@@ -1166,7 +1239,7 @@ void MatchServer::handlePacket(PeerSession &peer, const net::Packet &packet,
         if constexpr (std::is_same_v<T, net::JoinRequestMessage>) {
           handleJoinRequest(peer, msg, nowMs);
         } else if constexpr (std::is_same_v<T, net::InputFrameMessage>) {
-          handleInputFrame(peer, msg, nowMs);
+          handleInputFrame(peer, packet.header.matchEpoch, msg, nowMs);
         } else if constexpr (std::is_same_v<T, net::SnapshotAckMessage>) {
           if (peer.joined) {
             if (msg.snapshotId == 0u) {
@@ -1315,7 +1388,7 @@ TickStepStatus MatchServer::stepOnce(std::uint64_t nowMs) {
 
   pollNetwork(nowMs);
 
-  // Drain at most one input per active player, deterministically ordered by playerId.
+  // Drain at most one current-epoch input per active player, deterministically ordered by playerId.
   std::vector<ServerPlayerInput> tickInputs;
   tickInputs.reserve(players_.size());
   for (auto &[pid, entry] : players_) {
@@ -1324,9 +1397,15 @@ TickStepStatus MatchServer::stepOnce(std::uint64_t nowMs) {
       continue;
     }
     auto peerIt = peers_.find(entry.connectionId);
-    if (peerIt != peers_.end() && !peerIt->second.inputQueue.empty()) {
-      tickInputs.push_back(std::move(peerIt->second.inputQueue.front()));
-      peerIt->second.inputQueue.pop_front();
+    if (peerIt != peers_.end()) {
+      auto &queue = peerIt->second.inputQueue;
+      while (!queue.empty() && queue.front().matchEpoch < matchEpoch_) {
+        queue.pop_front();
+      }
+      if (!queue.empty()) {
+        tickInputs.push_back(std::move(queue.front().input));
+        queue.pop_front();
+      }
     }
   }
 
@@ -1334,6 +1413,7 @@ TickStepStatus MatchServer::stepOnce(std::uint64_t nowMs) {
   status.matchEpoch = matchEpoch_;
   status.tick = currentTick_;
 
+  const std::uint32_t simEpochBefore = simulation_->matchEpoch();
   ServerTickOutput tickOut;
   try {
     tickOut = simulation_->step(tickInputs);
@@ -1379,16 +1459,20 @@ TickStepStatus MatchServer::stepOnce(std::uint64_t nowMs) {
     }
   }
 
-  // Handle scene transition by incrementing matchEpoch, discarding prior delta baselines,
-  // and sending reliable SceneTransition + fresh SnapshotBaseline to all joined peers.
-  if (tickOut.sceneChanged) {
+  // Handle scene transition (including same-scene reloads via epoch change) by incrementing
+  // matchEpoch, clearing queued pre-transition inputs, discarding prior delta baselines, and
+  // sending reliable SceneTransition + fresh SnapshotBaseline to all joined peers.
+  const bool sceneTransitioned =
+      tickOut.sceneChanged || (simulation_->matchEpoch() != simEpochBefore);
+  if (sceneTransitioned) {
     matchEpoch_ = std::max(matchEpoch_ + 1u, simulation_->matchEpoch());
     status.sceneTransitioned = true;
     status.matchEpoch = matchEpoch_;
     replicator_.onSceneTransition(matchEpoch_, currentTick_);
 
     std::vector<net::ConnectionId> joinedConns;
-    for (const auto &[cid, p] : peers_) {
+    for (auto &[cid, p] : peers_) {
+      p.inputQueue.clear();
       if (p.joined) {
         joinedConns.push_back(cid);
       }
@@ -1412,11 +1496,18 @@ TickStepStatus MatchServer::stepOnce(std::uint64_t nowMs) {
   // handle reuse/generations stay exact across all ticks between snapshots.
   replicator_.updateWorldState(buildAuthoritativeWorld(tickOut, nowMs));
 
-  ticksSinceSnapshot_ += 1;
-  const bool shouldBroadcastSnapshot =
-      tickOut.sceneChanged || ticksSinceSnapshot_ >= snapshotIntervalTicks_;
+  bool shouldBroadcastSnapshot = false;
+  if (sceneTransitioned) {
+    shouldBroadcastSnapshot = true;
+    snapshotAccumulator_ = 0;
+  } else {
+    snapshotAccumulator_ += static_cast<std::uint32_t>(config_.snapshotRate);
+    if (snapshotAccumulator_ >= static_cast<std::uint32_t>(config_.tickRate)) {
+      snapshotAccumulator_ -= static_cast<std::uint32_t>(config_.tickRate);
+      shouldBroadcastSnapshot = true;
+    }
+  }
   if (shouldBroadcastSnapshot) {
-    ticksSinceSnapshot_ = 0;
     std::vector<net::ConnectionId> joinedConns;
     joinedConns.reserve(peers_.size());
     for (const auto &[cid, p] : peers_) {

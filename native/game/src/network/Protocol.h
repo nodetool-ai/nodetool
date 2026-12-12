@@ -52,7 +52,9 @@ inline constexpr std::uint8_t kEntityFlagsMask =
     kEntityFlagHasAngularVelocity | kEntityFlagHasAnimation | kEntityFlagHasMotorState;
 
 inline constexpr std::uint8_t kEventFlagPersistent = 1u << 0u;
-inline constexpr std::uint8_t kEventFlagsMask = kEventFlagPersistent;
+inline constexpr std::uint8_t kEventFlagPersistentRemoved = 1u << 1u;
+inline constexpr std::uint8_t kEventFlagsMask =
+    static_cast<std::uint8_t>(kEventFlagPersistent | kEventFlagPersistentRemoved);
 
 inline constexpr std::uint16_t kDeltaMaskTransform = 1u << 0u;
 inline constexpr std::uint16_t kDeltaMaskScale = 1u << 1u;
@@ -255,6 +257,7 @@ struct ReplicatedEvent {
   std::string entityId;
   std::string detail;
   bool persistent = false;
+  bool persistentRemoved = false;
   bool operator==(const ReplicatedEvent &) const = default;
 };
 

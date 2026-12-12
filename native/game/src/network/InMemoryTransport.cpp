@@ -195,31 +195,30 @@ bool InMemoryNetworkHub::sendFromServer(ConnectionId connectionId, PacketChannel
     return true;
   }
 
-  // Coalesce unsent queued ReplaceableState packets in place when stalled or sent in the same tick.
+  // Coalesce unsent queued ReplaceableState packets when stalled or sent in the same tick by
+  // removing the superseded entry and appending at the tail so monotonic order is preserved.
   // Packets already in flight over simulated WAN propagation delay are not recalled from the wire.
+  bool coalesced = false;
   if (channel == PacketChannel::ReplaceableState) {
     for (auto qIt = link.serverToClient.begin(); qIt != link.serverToClient.end(); ++qIt) {
       if (qIt->channel == PacketChannel::ReplaceableState &&
           (link.stalled || qIt->sendTimeMs == currentTimeMs_)) {
+        if (link.serverToClientBytes - qIt->bytes.size() + bytes.size() >
+            limits_.maxPeerSendQueueBytes) {
+          disconnectLink(connectionId, DisconnectReason::StalledPeer,
+                         "Peer outbound send queue exceeded budget", true);
+          return false;
+        }
         link.serverToClientBytes -= qIt->bytes.size();
-        qIt->bytes.assign(bytes.begin(), bytes.end());
-        qIt->sendOrder = sendOrder;
-        qIt->sendTimeMs = currentTimeMs_;
-        qIt->deliverAtMs = currentTimeMs_ + sampleDelayMs(channel);
-        link.serverToClientBytes += qIt->bytes.size();
+        link.serverToClient.erase(qIt);
         serverStats_.coalescedSnapshots += 1;
-        serverStats_.bytesSent += bytes.size();
-        serverStats_.packetsSent += 1;
-        serverStats_.maxPeerQueueBytes =
-            std::max(serverStats_.maxPeerQueueBytes, link.serverToClientBytes);
-        recordTrace(ImpairmentTraceEntry{connectionId, true, channel, sendOrder, currentTimeMs_,
-                                         qIt->deliverAtMs, false, true});
-        return true;
+        coalesced = true;
+        break;
       }
     }
   }
 
-  if (link.serverToClientBytes + bytes.size() > limits_.maxPeerSendQueueBytes) {
+  if (!coalesced && link.serverToClientBytes + bytes.size() > limits_.maxPeerSendQueueBytes) {
     // Isolate and evict only the stalled peer without delaying healthy peers.
     disconnectLink(connectionId, DisconnectReason::StalledPeer,
                    "Peer outbound send queue exceeded budget", true);
@@ -247,7 +246,7 @@ bool InMemoryNetworkHub::sendFromServer(ConnectionId connectionId, PacketChannel
       std::max(serverStats_.maxPeerQueueBytes, link.serverToClientBytes);
 
   recordTrace(ImpairmentTraceEntry{connectionId, true, channel, sendOrder, currentTimeMs_,
-                                   deliverAt, false, false});
+                                   deliverAt, false, coalesced});
   return true;
 }
 

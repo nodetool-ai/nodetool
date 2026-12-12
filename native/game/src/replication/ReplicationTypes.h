@@ -76,6 +76,7 @@ struct ClientWorldState {
     std::uint32_t snapshotId = 0;
     std::map<std::uint32_t, net::ReplicatedEntity> entitiesByHandle;
     std::map<std::string, std::uint32_t, std::less<>> handleByEntityId;
+    std::vector<net::ReplicatedEvent> persistentEffects;
   };
 
   bool hasBaseline = false;
@@ -114,7 +115,8 @@ struct ClientWorldState {
     if (snapshotHistory.size() >= kMaxSnapshotHistory) {
       snapshotHistory.pop_front();
     }
-    snapshotHistory.push_back(StoredSnapshot{snapshotId, entitiesByHandle, handleByEntityId});
+    snapshotHistory.push_back(
+        StoredSnapshot{snapshotId, entitiesByHandle, handleByEntityId, persistentEffects});
   }
 
   const StoredSnapshot *findSnapshotInHistory(std::uint32_t id) const noexcept {

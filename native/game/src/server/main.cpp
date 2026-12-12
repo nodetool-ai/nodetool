@@ -24,13 +24,28 @@ void printUsage(std::ostream &out) {
       << "  --manifest <path>             Optional asset manifest file for digest check\n"
       << "  --host <ipv4>                 Bind IPv4 address (default: 0.0.0.0)\n"
       << "  --port <u16>                  Bind TCP port, 0 for ephemeral (default: 7777)\n"
-      << "  --max-players <1..16>         Maximum concurrent players (default: document or 4)\n"
-      << "  --tick-rate <1..240>          Simulation ticks per second (default: 60)\n"
+      << "  --max-players <1..16>         Maximum concurrent players (<= document capacity)\n"
+      << "  --tick-rate <60>              Simulation ticks per second (Session requires 60)\n"
       << "  --snapshot-rate <1..tickRate> Snapshots per second (default: document or 20)\n"
       << "  --seed <u32>                  Deterministic RNG seed (default: 1)\n"
       << "  --telemetry-interval-ms <ms>  Structured telemetry log period, 0 disables (default: 5000)\n"
       << "  --max-ticks <n>               Exit cleanly after N ticks (0 = run until signal)\n"
       << "  --help                        Show this help message\n";
+}
+
+std::uint64_t parseStrictUint(std::string_view raw, std::uint64_t minVal, std::uint64_t maxVal,
+                              std::string_view label) {
+  if (raw.empty() || raw.front() == '-' || raw.front() == '+') {
+    throw std::runtime_error(std::string(label) + " must be an unsigned integer");
+  }
+  const std::string s(raw);
+  std::size_t idx = 0;
+  const unsigned long long val = std::stoull(s, &idx, 10);
+  if (idx != s.size() || val < minVal || val > maxVal) {
+    throw std::runtime_error(std::string(label) + " out of range (" + std::to_string(minVal) +
+                             ".." + std::to_string(maxVal) + ")");
+  }
+  return static_cast<std::uint64_t>(val);
 }
 
 std::uint64_t monotonicNowMs() noexcept {
@@ -76,26 +91,27 @@ int main(int argc, char **argv) {
       } else if (arg == "--host") {
         host = std::string(nextValue(arg));
       } else if (arg == "--port") {
-        const unsigned long val = std::stoul(std::string(nextValue(arg)));
-        if (val > 65535ul) {
-          throw std::runtime_error("Port out of range (0..65535)");
-        }
-        port = static_cast<std::uint16_t>(val);
+        port = static_cast<std::uint16_t>(parseStrictUint(nextValue(arg), 0u, 65535u, "Port"));
       } else if (arg == "--max-players") {
-        config.maxPlayers = static_cast<std::uint16_t>(std::stoul(std::string(nextValue(arg))));
+        config.maxPlayers = static_cast<std::uint16_t>(
+            parseStrictUint(nextValue(arg), 1u, kMaxPlayers, "--max-players"));
         maxPlayersOverridden = true;
       } else if (arg == "--tick-rate") {
-        config.tickRate = static_cast<std::uint16_t>(std::stoul(std::string(nextValue(arg))));
+        config.tickRate =
+            static_cast<std::uint16_t>(parseStrictUint(nextValue(arg), 1u, 240u, "--tick-rate"));
         tickRateOverridden = true;
       } else if (arg == "--snapshot-rate") {
-        config.snapshotRate = static_cast<std::uint16_t>(std::stoul(std::string(nextValue(arg))));
+        config.snapshotRate = static_cast<std::uint16_t>(
+            parseStrictUint(nextValue(arg), 1u, 240u, "--snapshot-rate"));
         snapshotRateOverridden = true;
       } else if (arg == "--seed") {
-        config.seed = static_cast<std::uint32_t>(std::stoul(std::string(nextValue(arg))));
+        config.seed =
+            static_cast<std::uint32_t>(parseStrictUint(nextValue(arg), 0u, 0xFFFFFFFFULL, "--seed"));
       } else if (arg == "--telemetry-interval-ms") {
-        telemetryIntervalMs = std::stoull(std::string(nextValue(arg)));
+        telemetryIntervalMs =
+            parseStrictUint(nextValue(arg), 0u, 0xFFFFFFFFFFFFFFFFULL, "--telemetry-interval-ms");
       } else if (arg == "--max-ticks") {
-        maxTicks = std::stoull(std::string(nextValue(arg)));
+        maxTicks = parseStrictUint(nextValue(arg), 0u, 0xFFFFFFFFFFFFFFFFULL, "--max-ticks");
       } else {
         throw std::runtime_error("Unknown option: " + std::string(arg));
       }
@@ -113,15 +129,22 @@ int main(int argc, char **argv) {
       if (!mp.has_value()) {
         return;
       }
-      if (!maxPlayersOverridden && mp->maxPlayers >= 1 &&
-          mp->maxPlayers <= static_cast<std::int64_t>(kMaxPlayers)) {
+      if (!maxPlayersOverridden) {
+        if (mp->maxPlayers < 1 || mp->maxPlayers > static_cast<std::int64_t>(kMaxPlayers)) {
+          throw std::runtime_error("Document multiplayer.maxPlayers out of range (1..16)");
+        }
         config.maxPlayers = static_cast<std::uint16_t>(mp->maxPlayers);
       }
-      if (!tickRateOverridden && mp->tickRate.has_value() && *mp->tickRate >= 1 &&
-          *mp->tickRate <= 240) {
+      if (!tickRateOverridden && mp->tickRate.has_value()) {
+        if (*mp->tickRate < 1 || *mp->tickRate > 240) {
+          throw std::runtime_error("Document multiplayer.tickRate out of range (1..240)");
+        }
         config.tickRate = static_cast<std::uint16_t>(*mp->tickRate);
       }
-      if (!snapshotRateOverridden && mp->snapshotRate >= 1 && mp->snapshotRate <= 240) {
+      if (!snapshotRateOverridden) {
+        if (mp->snapshotRate < 1 || mp->snapshotRate > 240) {
+          throw std::runtime_error("Document multiplayer.snapshotRate out of range (1..240)");
+        }
         config.snapshotRate = static_cast<std::uint16_t>(mp->snapshotRate);
       }
       if (mp->reconnectGraceSeconds >= 0.0 && mp->reconnectGraceSeconds <= 600.0) {
@@ -141,6 +164,27 @@ int main(int argc, char **argv) {
 
     auto sim =
         std::make_unique<SessionMatchSimulation>(std::move(doc), config.seed, manifestDigest);
+    if (const auto fixedRate = sim->fixedTickRate();
+        fixedRate.has_value() && config.tickRate != *fixedRate) {
+      throw std::runtime_error(
+          "Unsupported tick rate " + std::to_string(config.tickRate) +
+          " Hz: SessionMatchSimulation uses a fixed " + std::to_string(*fixedRate) +
+          " Hz simulation timestep");
+    }
+    if (config.snapshotRate < 1u || config.snapshotRate > config.tickRate) {
+      throw std::runtime_error("Snapshot rate (" + std::to_string(config.snapshotRate) +
+                               " Hz) must be between 1 and tick rate (" +
+                               std::to_string(config.tickRate) + " Hz)");
+    }
+    const std::uint16_t simMaxPlayers =
+        sim->maxPlayersLimit().value_or(static_cast<std::uint16_t>(kMaxPlayers));
+    if (!maxPlayersOverridden) {
+      config.maxPlayers = simMaxPlayers;
+    } else if (config.maxPlayers > simMaxPlayers) {
+      throw std::runtime_error("Requested --max-players (" + std::to_string(config.maxPlayers) +
+                               ") exceeds document/simulation capacity (" +
+                               std::to_string(simMaxPlayers) + ")");
+    }
     const std::string buildId = sim->buildIdentity();
     const std::string docDigest = sim->documentDigest();
     const std::string assetDigestVal = sim->assetManifestDigest();

@@ -3,6 +3,14 @@
 #include <set>
 
 namespace nodetool::game::replication {
+namespace {
+
+bool persistentEffectMatches(const net::ReplicatedEvent &a,
+                             const net::ReplicatedEvent &b) noexcept {
+  return a.kind == b.kind && a.entityId == b.entityId && a.detail == b.detail;
+}
+
+} // namespace
 
 void ServerReplicator::registerPeer(net::ConnectionId connectionId, std::uint32_t playerId,
                                     std::uint32_t currentTick) {
@@ -12,8 +20,9 @@ void ServerReplicator::registerPeer(net::ConnectionId connectionId, std::uint32_
   state.needsBaseline = true;
   state.ackedEpoch = 0;
   state.ackedSnapshotId = 0;
+  state.minAcceptableSnapshotId = nextSnapshotId_;
   // Late joiners never replay historical transient events from earlier ticks.
-  state.ackedEventTick = currentTick;
+  state.ackedEventCursor = EventCursor{currentTick, kAllOrdinalsInTick};
   state.joinTick = currentTick;
   peers_.insert_or_assign(connectionId, std::move(state));
 }
@@ -29,8 +38,10 @@ void ServerReplicator::onSceneTransition(std::uint32_t newEpoch, std::uint32_t s
     peer.needsBaseline = true;
     peer.ackedEpoch = 0;
     peer.ackedSnapshotId = 0;
-    peer.ackedEventTick = serverTick;
+    peer.minAcceptableSnapshotId = nextSnapshotId_;
+    peer.ackedEventCursor = EventCursor{serverTick, kAllOrdinalsInTick};
     peer.ackedEntities.clear();
+    peer.ackedPersistentEffects.clear();
     peer.inFlightSnapshots.clear();
   }
 }
@@ -52,19 +63,26 @@ void ServerReplicator::updateWorldState(AuthoritativeWorldState world) {
     ent.generation = hg.generation;
   }
 
-  // Stamp epoch on transient events and buffer them for delta peers.
+  // Stamp epoch on transient events and buffer them for delta peers without truncating at a single
+  // snapshot's 256-event wire cap (overflow events paginate across subsequent snapshots).
   if (!world.transientEvents.empty()) {
     TickEventBucket bucket;
     bucket.tick = world.serverTick;
-    bucket.events.reserve(std::min(world.transientEvents.size(), net::kMaxEventsPerSnapshot));
+    bucket.events.reserve(std::min(world.transientEvents.size(), kMaxBufferedEventsPerTick));
     for (auto ev : world.transientEvents) {
-      if (bucket.events.size() >= net::kMaxEventsPerSnapshot) {
+      if (bucket.events.size() >= kMaxBufferedEventsPerTick) {
         break;
       }
       ev.epoch = matchEpoch_;
+      ev.tick = world.serverTick;
       ev.persistent = false;
+      ev.persistentRemoved = false;
       bucket.events.push_back(std::move(ev));
     }
+    std::stable_sort(bucket.events.begin(), bucket.events.end(),
+                     [](const net::ReplicatedEvent &a, const net::ReplicatedEvent &b) {
+                       return a.ordinal < b.ordinal;
+                     });
     if (!transientEventHistory_.empty() && transientEventHistory_.back().tick == bucket.tick) {
       transientEventHistory_.back() = std::move(bucket);
     } else {
@@ -78,6 +96,7 @@ void ServerReplicator::updateWorldState(AuthoritativeWorldState world) {
   for (auto &pe : world.persistentEffects) {
     pe.epoch = matchEpoch_;
     pe.persistent = true;
+    pe.persistentRemoved = false;
   }
 
   latestWorld_ = std::move(world);
@@ -91,7 +110,9 @@ void ServerReplicator::requestBaselineForPeer(net::ConnectionId connectionId) {
   }
   it->second.needsBaseline = true;
   it->second.ackedSnapshotId = 0;
+  it->second.minAcceptableSnapshotId = nextSnapshotId_;
   it->second.ackedEntities.clear();
+  it->second.ackedPersistentEffects.clear();
   it->second.inFlightSnapshots.clear();
   it->second.bandwidth.baselineResets += 1;
   totalStats_.baselineResets += 1;
@@ -117,45 +138,72 @@ void ServerReplicator::onSnapshotAck(net::ConnectionId connectionId, std::uint32
     return;
   }
 
+  // Ignore acks predating a baseline reset / recovery boundary without invalidating recovery.
+  if (snapshotId < peer.minAcceptableSnapshotId) {
+    peer.bandwidth.staleAcksIgnored += 1;
+    totalStats_.staleAcksIgnored += 1;
+    return;
+  }
+
   if (peer.ackedEpoch == matchEpoch_ && snapshotId <= peer.ackedSnapshotId) {
     peer.bandwidth.staleAcksIgnored += 1;
     totalStats_.staleAcksIgnored += 1;
     return;
   }
 
-  // Locate matching snapshot in this peer's bounded in-flight history.
+  // Ignore acks older than the retained in-flight window (or unknown IDs) without wiping newer
+  // in-flight snapshots.
+  if (peer.inFlightSnapshots.empty() || snapshotId < peer.inFlightSnapshots.front().snapshotId) {
+    peer.bandwidth.staleAcksIgnored += 1;
+    totalStats_.staleAcksIgnored += 1;
+    return;
+  }
+
   auto histIt = std::find_if(peer.inFlightSnapshots.begin(), peer.inFlightSnapshots.end(),
                              [snapshotId](const SnapshotHistoryEntry &entry) {
                                return entry.snapshotId == snapshotId;
                              });
   if (histIt == peer.inFlightSnapshots.end()) {
-    // Peer acked a snapshot we no longer hold in history; schedule fresh baseline.
-    requestBaselineForPeer(connectionId);
+    peer.bandwidth.staleAcksIgnored += 1;
+    totalStats_.staleAcksIgnored += 1;
     return;
   }
 
   peer.needsBaseline = false;
   peer.ackedEpoch = matchEpoch_;
   peer.ackedSnapshotId = histIt->snapshotId;
-  peer.ackedEventTick = std::max(peer.ackedEventTick, histIt->serverTick);
+  if (peer.ackedEventCursor < histIt->ackedEventCursor) {
+    peer.ackedEventCursor = histIt->ackedEventCursor;
+  }
   peer.ackedEntities = std::move(histIt->entities);
+  peer.ackedPersistentEffects = std::move(histIt->persistentEffects);
 
   // Prune all snapshots up to and including the newly acknowledged one.
   peer.inFlightSnapshots.erase(peer.inFlightSnapshots.begin(), histIt + 1);
 }
 
 std::vector<net::ReplicatedEvent>
-ServerReplicator::collectTransientEventsSince(std::uint32_t afterTick,
-                                              std::uint32_t upToTick) const {
+ServerReplicator::collectTransientEventsSince(EventCursor afterCursor, std::uint32_t upToTick,
+                                              std::size_t maxCount, bool &outTruncated,
+                                              EventCursor &outLastIncluded) const {
   std::vector<net::ReplicatedEvent> out;
+  outTruncated = false;
+  outLastIncluded = afterCursor;
   for (const auto &bucket : transientEventHistory_) {
-    if (bucket.tick > afterTick && bucket.tick <= upToTick) {
-      for (const auto &ev : bucket.events) {
-        if (out.size() >= net::kMaxEventsPerSnapshot) {
-          return out;
-        }
-        out.push_back(ev);
+    if (bucket.tick < afterCursor.tick || bucket.tick > upToTick) {
+      continue;
+    }
+    for (const auto &ev : bucket.events) {
+      const EventCursor evCursor{bucket.tick, static_cast<std::uint32_t>(ev.ordinal)};
+      if (!(afterCursor < evCursor)) {
+        continue;
       }
+      if (out.size() >= maxCount) {
+        outTruncated = true;
+        return out;
+      }
+      out.push_back(ev);
+      outLastIncluded = evCursor;
     }
   }
   return out;
@@ -172,10 +220,10 @@ ServerReplicator::buildSnapshotForPeer(net::ConnectionId connectionId, std::uint
   }
   auto &peer = it->second;
 
-  const std::uint32_t snapId = nextSnapshotId_++;
-  if (snapId == 0u) {
-    nextSnapshotId_ = 2u;
+  if (nextSnapshotId_ == 0u) {
+    nextSnapshotId_ = 1u;
   }
+  const std::uint32_t snapId = nextSnapshotId_++;
 
   // Build recipient-filtered entity map for this peer (strict Owner vs All filtering).
   std::map<std::uint32_t, net::ReplicatedEntity> currentFiltered;
@@ -196,6 +244,10 @@ ServerReplicator::buildSnapshotForPeer(net::ConnectionId connectionId, std::uint
   pkt.matchEpoch = matchEpoch_;
   pkt.serverTick = latestWorld_.serverTick;
 
+  std::map<std::uint32_t, net::ReplicatedEntity> transmittedEntities;
+  std::vector<net::ReplicatedEvent> transmittedPersistent;
+  EventCursor snapshotEventCursor = peer.ackedEventCursor;
+
   if (sendBaseline) {
     net::SnapshotBaselineMessage msg;
     msg.snapshotId = snapId;
@@ -210,21 +262,30 @@ ServerReplicator::buildSnapshotForPeer(net::ConnectionId connectionId, std::uint
       (void)handle;
       msg.entities.push_back(ent);
     }
-    // Include current persistent effects; only include transient events from ticks strictly after
-    // the peer joined (never replay historical transient sounds to a late joiner).
+    transmittedEntities = std::move(currentFiltered);
+
+    // Include current persistent effects; only include transient events strictly after the peer's
+    // event cursor (never replay historical transient sounds to a late joiner).
     for (const auto &pe : latestWorld_.persistentEffects) {
       if (msg.events.size() >= net::kMaxEventsPerSnapshot) {
         break;
       }
       msg.events.push_back(pe);
+      transmittedPersistent.push_back(pe);
     }
-    const auto freshEvents =
-        collectTransientEventsSince(peer.ackedEventTick, latestWorld_.serverTick);
+    const std::size_t remainingSlots = net::kMaxEventsPerSnapshot - msg.events.size();
+    bool truncated = false;
+    EventCursor lastIncluded = peer.ackedEventCursor;
+    const auto freshEvents = collectTransientEventsSince(
+        peer.ackedEventCursor, latestWorld_.serverTick, remainingSlots, truncated, lastIncluded);
     for (const auto &ev : freshEvents) {
-      if (msg.events.size() >= net::kMaxEventsPerSnapshot) {
-        break;
-      }
       msg.events.push_back(ev);
+    }
+    if (truncated) {
+      snapshotEventCursor = lastIncluded;
+    } else {
+      const EventCursor endOfTick{latestWorld_.serverTick, kAllOrdinalsInTick};
+      snapshotEventCursor = (peer.ackedEventCursor < endOfTick) ? endOfTick : peer.ackedEventCursor;
     }
     pkt.payload = std::move(msg);
   } else {
@@ -237,12 +298,17 @@ ServerReplicator::buildSnapshotForPeer(net::ConnectionId connectionId, std::uint
     msg.score = latestWorld_.score;
     msg.roster = latestWorld_.roster;
 
+    // Reconstruct the exact entity state the client will hold after applying this delta so
+    // epsilon-suppressed components never advance the server's reference state (zero drift).
+    transmittedEntities = peer.ackedEntities;
+
     // 1. Detect despawns (entities in ackedEntities that are absent or replaced by new generation).
     for (const auto &[handle, oldEnt] : peer.ackedEntities) {
       const auto curIt = currentFiltered.find(handle);
       if (curIt == currentFiltered.end() || curIt->second.generation != oldEnt.generation) {
         if (msg.removedEntities.size() < net::kMaxDeltaRemovedEntities) {
           msg.removedEntities.push_back(net::EntityHandleGen{oldEnt.handle, oldEnt.generation});
+          transmittedEntities.erase(handle);
         }
       }
     }
@@ -253,17 +319,66 @@ ServerReplicator::buildSnapshotForPeer(net::ConnectionId connectionId, std::uint
       if (oldIt == peer.ackedEntities.end() || oldIt->second.generation != curEnt.generation) {
         if (msg.changedEntities.size() < net::kMaxEntitiesPerSnapshot) {
           msg.changedEntities.push_back(curEnt);
+          transmittedEntities.insert_or_assign(handle, curEnt);
         }
       } else {
         auto delta = computeEntityDelta(oldIt->second, curEnt);
         if (delta.has_value() && msg.entityDeltas.size() < net::kMaxEntitiesPerSnapshot) {
+          applyEntityDelta(transmittedEntities.at(handle), *delta);
           msg.entityDeltas.push_back(std::move(*delta));
         }
       }
     }
 
-    // 3. Include transient events strictly after peer's last acknowledged tick.
-    msg.events = collectTransientEventsSince(peer.ackedEventTick, latestWorld_.serverTick);
+    // 3. Synchronize persistent effect removals and additions relative to the peer's acknowledged
+    // persistent effect set so connected clients match fresh baselines.
+    transmittedPersistent = peer.ackedPersistentEffects;
+    for (const auto &oldPe : peer.ackedPersistentEffects) {
+      const bool stillActive = std::any_of(
+          latestWorld_.persistentEffects.begin(), latestWorld_.persistentEffects.end(),
+          [&](const net::ReplicatedEvent &cur) { return persistentEffectMatches(cur, oldPe); });
+      if (!stillActive && msg.events.size() < net::kMaxEventsPerSnapshot) {
+        net::ReplicatedEvent remEv = oldPe;
+        remEv.epoch = matchEpoch_;
+        remEv.tick = latestWorld_.serverTick;
+        remEv.persistent = true;
+        remEv.persistentRemoved = true;
+        msg.events.push_back(std::move(remEv));
+        std::erase_if(transmittedPersistent,
+                      [&](const net::ReplicatedEvent &cur) {
+                        return persistentEffectMatches(cur, oldPe);
+                      });
+      }
+    }
+    for (const auto &newPe : latestWorld_.persistentEffects) {
+      const bool alreadyAcked = std::any_of(
+          peer.ackedPersistentEffects.begin(), peer.ackedPersistentEffects.end(),
+          [&](const net::ReplicatedEvent &cur) { return persistentEffectMatches(cur, newPe); });
+      if (!alreadyAcked && msg.events.size() < net::kMaxEventsPerSnapshot) {
+        net::ReplicatedEvent addEv = newPe;
+        addEv.epoch = matchEpoch_;
+        addEv.persistent = true;
+        addEv.persistentRemoved = false;
+        msg.events.push_back(addEv);
+        transmittedPersistent.push_back(std::move(addEv));
+      }
+    }
+
+    // 4. Include transient events strictly after peer's last acknowledged (tick, ordinal) cursor.
+    const std::size_t remainingSlots = net::kMaxEventsPerSnapshot - msg.events.size();
+    bool truncated = false;
+    EventCursor lastIncluded = peer.ackedEventCursor;
+    const auto freshEvents = collectTransientEventsSince(
+        peer.ackedEventCursor, latestWorld_.serverTick, remainingSlots, truncated, lastIncluded);
+    for (const auto &ev : freshEvents) {
+      msg.events.push_back(ev);
+    }
+    if (truncated) {
+      snapshotEventCursor = lastIncluded;
+    } else {
+      const EventCursor endOfTick{latestWorld_.serverTick, kAllOrdinalsInTick};
+      snapshotEventCursor = (peer.ackedEventCursor < endOfTick) ? endOfTick : peer.ackedEventCursor;
+    }
     pkt.payload = std::move(msg);
   }
 
@@ -274,7 +389,9 @@ ServerReplicator::buildSnapshotForPeer(net::ConnectionId connectionId, std::uint
   SnapshotHistoryEntry hist;
   hist.snapshotId = snapId;
   hist.serverTick = latestWorld_.serverTick;
-  hist.entities = std::move(currentFiltered);
+  hist.ackedEventCursor = snapshotEventCursor;
+  hist.entities = std::move(transmittedEntities);
+  hist.persistentEffects = std::move(transmittedPersistent);
   peer.inFlightSnapshots.push_back(std::move(hist));
 
   return pkt;

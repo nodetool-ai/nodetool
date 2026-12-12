@@ -61,6 +61,8 @@ public:
   virtual std::uint32_t currentTick() const = 0;
   virtual std::uint8_t dimension() const = 0;
   virtual std::uint32_t matchEpoch() const { return 1u; }
+  virtual std::optional<std::uint16_t> fixedTickRate() const { return std::nullopt; }
+  virtual std::optional<std::uint16_t> maxPlayersLimit() const { return std::nullopt; }
 
   virtual void onPlayerJoin(std::uint32_t playerId, std::uint16_t spawnSlot) = 0;
   virtual void onPlayerDisconnect(std::uint32_t playerId) { (void)playerId; }
@@ -85,6 +87,8 @@ public:
 // Thread affinity: single simulation thread only.
 class SessionMatchSimulation final : public IServerMatchSimulation {
 public:
+  static constexpr std::uint16_t kFixedTickRate = 60;
+
   explicit SessionMatchSimulation(schema::NativeGameDocument document, std::uint32_t seed = 1,
                                   std::string assetManifestDigestOverride = {});
   ~SessionMatchSimulation() override;
@@ -96,6 +100,8 @@ public:
   std::uint32_t currentTick() const override;
   std::uint8_t dimension() const override;
   std::uint32_t matchEpoch() const override;
+  std::optional<std::uint16_t> fixedTickRate() const override { return kFixedTickRate; }
+  std::optional<std::uint16_t> maxPlayersLimit() const override { return maxPlayersLimit_; }
 
   void onPlayerJoin(std::uint32_t playerId, std::uint16_t spawnSlot) override;
   void onPlayerDisconnect(std::uint32_t playerId) override;
@@ -123,6 +129,7 @@ private:
   std::string assetManifestDigest_;
   std::string currentSceneId_;
   std::uint8_t dimension_ = 3;
+  std::uint16_t maxPlayersLimit_ = 4;
   std::uint32_t currentTick_ = 0;
   std::uint64_t leaveCallbackCount_ = 0;
   std::map<std::uint32_t, std::uint16_t> playerSlots_;
@@ -211,6 +218,11 @@ public:
   static std::string computeFileDigest(std::string_view filePath);
 
 private:
+  struct QueuedInput {
+    std::uint32_t matchEpoch = 0;
+    ServerPlayerInput input;
+  };
+
   struct PeerSession {
     net::ConnectionId connectionId = net::kInvalidConnectionId;
     bool joined = false;
@@ -220,7 +232,7 @@ private:
     std::uint64_t rateWindowStartMs = 0;
     std::uint32_t inputsInCurrentWindow = 0;
     std::uint32_t lastReceivedInputSeq = 0;
-    std::deque<ServerPlayerInput> inputQueue;
+    std::deque<QueuedInput> inputQueue;
   };
 
   struct PlayerRosterEntry {
@@ -238,8 +250,8 @@ private:
   void handlePacket(PeerSession &peer, const net::Packet &packet, std::uint64_t nowMs);
   void handleJoinRequest(PeerSession &peer, const net::JoinRequestMessage &req,
                          std::uint64_t nowMs);
-  void handleInputFrame(PeerSession &peer, const net::InputFrameMessage &input,
-                        std::uint64_t nowMs);
+  void handleInputFrame(PeerSession &peer, std::uint32_t packetEpoch,
+                        const net::InputFrameMessage &input, std::uint64_t nowMs);
   void handlePeerDisconnected(net::ConnectionId connectionId, net::DisconnectReason reason,
                               std::uint64_t nowMs);
   void expireDisconnectedPlayers(std::uint64_t nowMs);
@@ -267,8 +279,7 @@ private:
   std::uint32_t matchEpoch_ = 1;
   std::uint32_t currentTick_ = 0;
   std::uint32_t nextPlayerId_ = 1;
-  std::uint32_t ticksSinceSnapshot_ = 0;
-  std::uint32_t snapshotIntervalTicks_ = 3;
+  std::uint32_t snapshotAccumulator_ = 0;
   std::uint64_t tokenPrngState_ = 0xD1B54A32D192ED03ULL;
 
   std::map<net::ConnectionId, PeerSession> peers_;

@@ -517,25 +517,34 @@ void WebSocketServerTransport::acceptPending(std::uint64_t nowMs) {
 
 bool WebSocketServerTransport::enqueueWireFrame(Peer &peer, PacketChannel channel,
                                                 std::vector<std::uint8_t> wireBytes) {
+  std::size_t reclaimedBytes = 0;
+  std::size_t supersededCount = 0;
+  const std::size_t startIdx =
+      (!peer.outbound.empty() && peer.outbound.front().writeOffset > 0) ? 1u : 0u;
   if (channel == PacketChannel::ReplaceableState) {
-    // Coalesce into an unsent ReplaceableState entry without mutating a partially-written head.
-    const std::size_t startIdx =
-        (!peer.outbound.empty() && peer.outbound.front().writeOffset > 0) ? 1u : 0u;
     for (std::size_t i = startIdx; i < peer.outbound.size(); ++i) {
       if (peer.outbound[i].channel == PacketChannel::ReplaceableState) {
-        peer.outboundBytes -= peer.outbound[i].wireBytes.size();
-        peer.outbound[i].wireBytes = std::move(wireBytes);
-        peer.outbound[i].writeOffset = 0;
-        peer.outboundBytes += peer.outbound[i].wireBytes.size();
-        stats_.coalescedSnapshots += 1;
-        stats_.maxPeerQueueBytes = std::max(stats_.maxPeerQueueBytes, peer.outboundBytes);
-        return true;
+        reclaimedBytes += peer.outbound[i].wireBytes.size();
+        supersededCount += 1;
       }
     }
   }
 
-  if (peer.outboundBytes + wireBytes.size() > limits_.maxPeerSendQueueBytes) {
+  if (peer.outboundBytes - reclaimedBytes + wireBytes.size() > limits_.maxPeerSendQueueBytes) {
     return false;
+  }
+
+  if (supersededCount > 0) {
+    // Drop superseded unsent snapshots and append the replacement at the tail so
+    // partially-written head frames and intervening ReliableOrdered messages keep exact order.
+    for (std::size_t i = peer.outbound.size(); i > startIdx; --i) {
+      const std::size_t idx = i - 1u;
+      if (peer.outbound[idx].channel == PacketChannel::ReplaceableState) {
+        peer.outboundBytes -= peer.outbound[idx].wireBytes.size();
+        peer.outbound.erase(peer.outbound.begin() + static_cast<std::ptrdiff_t>(idx));
+        stats_.coalescedSnapshots += 1;
+      }
+    }
   }
 
   peer.outboundBytes += wireBytes.size();
@@ -784,8 +793,8 @@ bool WebSocketServerTransport::handlePeerReadable(Peer &peer, std::uint64_t nowM
     }
   }
   if (peerEof) {
-    closeReason = DisconnectReason::ClientRequested;
-    closeDetail = "Peer closed TCP connection";
+    closeReason = DisconnectReason::TransportError;
+    closeDetail = "Peer closed TCP connection without WebSocket close frame";
     return false;
   }
   return true;
@@ -918,7 +927,7 @@ void WebSocketServerTransport::poll(std::uint64_t nowMs) {
     Peer &peer = it->second;
     const short revents = (rc > 0) ? fds[i].revents : 0;
 
-    DisconnectReason closeReason = DisconnectReason::ClientRequested;
+    DisconnectReason closeReason = DisconnectReason::TransportError;
     std::string closeDetail;
 
     if (hasAnyPollEvent(revents, orPollEvents(POLLERR, POLLNVAL))) {
@@ -1143,23 +1152,30 @@ bool WebSocketClientTransport::waitForActivity(int timeoutMs) {
 
 bool WebSocketClientTransport::enqueueWireFrame(PacketChannel channel,
                                                 std::vector<std::uint8_t> wireBytes) {
+  std::size_t reclaimedBytes = 0;
+  std::size_t supersededCount = 0;
+  const std::size_t startIdx =
+      (!outbound_.empty() && outbound_.front().writeOffset > 0) ? 1u : 0u;
   if (channel == PacketChannel::ReplaceableState) {
-    const std::size_t startIdx =
-        (!outbound_.empty() && outbound_.front().writeOffset > 0) ? 1u : 0u;
     for (std::size_t i = startIdx; i < outbound_.size(); ++i) {
       if (outbound_[i].channel == PacketChannel::ReplaceableState) {
-        outboundBytes_ -= outbound_[i].wireBytes.size();
-        outbound_[i].wireBytes = std::move(wireBytes);
-        outbound_[i].writeOffset = 0;
-        outboundBytes_ += outbound_[i].wireBytes.size();
-        stats_.coalescedSnapshots += 1;
-        stats_.maxPeerQueueBytes = std::max(stats_.maxPeerQueueBytes, outboundBytes_);
-        return true;
+        reclaimedBytes += outbound_[i].wireBytes.size();
+        supersededCount += 1;
       }
     }
   }
-  if (outboundBytes_ + wireBytes.size() > limits_.maxPeerSendQueueBytes) {
+  if (outboundBytes_ - reclaimedBytes + wireBytes.size() > limits_.maxPeerSendQueueBytes) {
     return false;
+  }
+  if (supersededCount > 0) {
+    for (std::size_t i = outbound_.size(); i > startIdx; --i) {
+      const std::size_t idx = i - 1u;
+      if (outbound_[idx].channel == PacketChannel::ReplaceableState) {
+        outboundBytes_ -= outbound_[idx].wireBytes.size();
+        outbound_.erase(outbound_.begin() + static_cast<std::ptrdiff_t>(idx));
+        stats_.coalescedSnapshots += 1;
+      }
+    }
   }
   outboundBytes_ += wireBytes.size();
   OutboundFrame frame;
@@ -1483,7 +1499,8 @@ void WebSocketClientTransport::poll(std::uint64_t nowMs) {
       }
     }
     if (peerEof) {
-      closeInternal(DisconnectReason::ServerShutdown, "Server closed TCP connection", true);
+      closeInternal(DisconnectReason::TransportError,
+                    "Server closed TCP connection without WebSocket close frame", true);
       return;
     }
   }

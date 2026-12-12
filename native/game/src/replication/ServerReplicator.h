@@ -32,6 +32,7 @@ class ServerReplicator {
 public:
   static constexpr std::size_t kMaxPeerInFlightSnapshots = 16;
   static constexpr std::size_t kMaxBufferedEventTicks = 64;
+  static constexpr std::size_t kMaxBufferedEventsPerTick = 4096;
 
   ServerReplicator() = default;
 
@@ -50,9 +51,9 @@ public:
   // despawned entities (bumping generation on reuse), and caches the authoritative state.
   void updateWorldState(AuthoritativeWorldState world);
 
-  // Handles a client SnapshotAck. If snapshotId == 0 or epoch mismatches, schedules a fresh
-  // SnapshotBaseline for that peer; otherwise promotes the acknowledged snapshot as the peer's
-  // delta reference state.
+  // Handles a client SnapshotAck. If snapshotId == 0, schedules a fresh SnapshotBaseline for that
+  // peer. Acknowledgements older than the retained window or predating a reset are ignored as stale
+  // without wiping newer in-flight snapshots; matching snapshots promote the peer's delta base.
   void onSnapshotAck(net::ConnectionId connectionId, std::uint32_t snapshotId,
                      std::uint32_t ackEpoch);
 
@@ -77,10 +78,22 @@ public:
   std::uint32_t peerAckedSnapshotId(net::ConnectionId connectionId) const noexcept;
 
 private:
+  // Strictly greater than any valid uint16_t event ordinal, denoting that all events in `tick`
+  // have been acknowledged or skipped.
+  static constexpr std::uint32_t kAllOrdinalsInTick = 0x10000u;
+
+  struct EventCursor {
+    std::uint32_t tick = 0;
+    std::uint32_t ordinal = kAllOrdinalsInTick;
+    auto operator<=>(const EventCursor &) const = default;
+  };
+
   struct SnapshotHistoryEntry {
     std::uint32_t snapshotId = 0;
     std::uint32_t serverTick = 0;
+    EventCursor ackedEventCursor;
     std::map<std::uint32_t, net::ReplicatedEntity> entities;
+    std::vector<net::ReplicatedEvent> persistentEffects;
   };
 
   struct PeerReplicationState {
@@ -89,9 +102,11 @@ private:
     bool needsBaseline = true;
     std::uint32_t ackedEpoch = 0;
     std::uint32_t ackedSnapshotId = 0;
-    std::uint32_t ackedEventTick = 0;
+    std::uint32_t minAcceptableSnapshotId = 1;
+    EventCursor ackedEventCursor;
     std::uint32_t joinTick = 0;
     std::map<std::uint32_t, net::ReplicatedEntity> ackedEntities;
+    std::vector<net::ReplicatedEvent> ackedPersistentEffects;
     std::deque<SnapshotHistoryEntry> inFlightSnapshots;
     ReplicationBandwidthStats bandwidth;
   };
@@ -101,8 +116,11 @@ private:
     std::vector<net::ReplicatedEvent> events;
   };
 
-  std::vector<net::ReplicatedEvent> collectTransientEventsSince(std::uint32_t afterTick,
-                                                                std::uint32_t upToTick) const;
+  std::vector<net::ReplicatedEvent> collectTransientEventsSince(EventCursor afterCursor,
+                                                                std::uint32_t upToTick,
+                                                                std::size_t maxCount,
+                                                                bool &outTruncated,
+                                                                EventCursor &outLastIncluded) const;
 
   std::uint32_t matchEpoch_ = 1;
   std::uint32_t nextSnapshotId_ = 1;

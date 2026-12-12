@@ -11,7 +11,7 @@ NGMP packets travel as discrete binary messages (one NGMP packet per WebSocket b
 | Channel | Value | Semantics |
 |---|---|---|
 | `ReliableOrdered` | `0` | Ordered, non-coalesced delivery for join handshake, acks, scene transitions, inputs, ping/pong, disconnect, and errors. |
-| `ReplaceableState` | `1` | Ordered delivery with pre-send coalescing. Newer snapshots replace unsent queued snapshots for the same peer. |
+| `ReplaceableState` | `1` | Ordered delivery with pre-send coalescing. Newer snapshots drop unsent queued snapshots for the same peer and append at the queue tail so packet sequence order and `ReliableOrdered` ordering are preserved. |
 
 ## Hard Limits
 
@@ -97,7 +97,7 @@ Both encoders and decoders enforce these bounds before allocating or applying st
 |---|---|---|
 | `playerId` | `u32` | Server-assigned player ID (`>= 1`) |
 | `spawnSlot` | `u16` | Assigned spawn slot (`0..maxPlayers-1`) |
-| `tickRate` | `u16` | Server simulation tick rate in Hz (`1..240`) |
+| `tickRate` | `u16` | Server simulation tick rate in Hz (`1..240`; `Session`-backed dedicated servers run at `60`) |
 | `snapshotRate` | `u16` | Snapshot broadcast rate in Hz (`1..tickRate`) |
 | `maxPlayers` | `u16` | Active match capacity (`1..16`) |
 | `matchEpoch` | `u32` | Current match epoch (`>= 1`) |
@@ -196,7 +196,7 @@ Both encoders and decoders enforce these bounds before allocating or applying st
 | `kind` | `string` | Event kind |
 | `entityId` | `string` | Source entity ID |
 | `detail` | `string` | Bounded public event detail |
-| `eventFlags` | `u8` | Bit `0`: `persistent` (active persistent effect re-synced in baselines). Unknown bits must be `0`. |
+| `eventFlags` | `u8` | Bit `0`: `persistent` (active persistent effect re-synced in baselines and delta additions), Bit `1`: `persistentRemoved` (removes an active persistent effect in `SnapshotDelta`; requires Bit `0`). Unknown bits must be `0`. |
 
 ### `7`: `SnapshotDelta`
 
@@ -219,7 +219,7 @@ Defined in v1 for A6 delta replication.
 | `removedCount` | `u16` | `<= 2048` |
 | `removed[removedCount]` | `{ u32 handle, u32 generation }` | Despawned entity handles |
 | `eventCount` | `u16` | `<= 256` |
-| `events[eventCount]` | `ReplicatedEvent` | New transient events |
+| `events[eventCount]` | `ReplicatedEvent` | New transient events and persistent-effect additions or removals |
 
 #### `ReplicatedEntityDelta`
 

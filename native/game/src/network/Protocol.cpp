@@ -485,13 +485,23 @@ bool readReplicatedEntityDelta(ByteReader &r, ReplicatedEntityDelta &d) {
 }
 
 void writeReplicatedEvent(ByteWriter &w, const ReplicatedEvent &ev) {
+  if (ev.persistentRemoved && !ev.persistent) {
+    throw Error("validation_error", "ReplicatedEvent persistentRemoved requires persistent flag");
+  }
   w.writeU32(ev.epoch);
   w.writeU32(ev.tick);
   w.writeU16(ev.ordinal);
   w.writeString(ev.kind, "event.kind");
   w.writeString(ev.entityId, "event.entityId");
   w.writeString(ev.detail, "event.detail");
-  w.writeU8(ev.persistent ? kEventFlagPersistent : 0u);
+  std::uint8_t flags = 0u;
+  if (ev.persistent) {
+    flags |= kEventFlagPersistent;
+  }
+  if (ev.persistentRemoved) {
+    flags |= kEventFlagPersistentRemoved;
+  }
+  w.writeU8(flags);
 }
 
 bool readReplicatedEvent(ByteReader &r, ReplicatedEvent &ev) {
@@ -502,6 +512,10 @@ bool readReplicatedEvent(ByteReader &r, ReplicatedEvent &ev) {
     return false;
   }
   ev.persistent = (flags & kEventFlagPersistent) != 0u;
+  ev.persistentRemoved = (flags & kEventFlagPersistentRemoved) != 0u;
+  if (ev.persistentRemoved && !ev.persistent) {
+    return false;
+  }
   return true;
 }
 

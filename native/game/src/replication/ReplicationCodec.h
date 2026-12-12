@@ -32,6 +32,10 @@ net::ReplicatedEntity filterEntityForRecipient(const AuthoritativeEntityState &e
 std::optional<net::ReplicatedEntityDelta>
 computeEntityDelta(const net::ReplicatedEntity &base, const net::ReplicatedEntity &current);
 
+// Applies a component-bitmask entity delta onto `target`, updating only the components carried
+// in `delta.changedMask` to match exact wire reconstruction.
+void applyEntityDelta(net::ReplicatedEntity &target, const net::ReplicatedEntityDelta &delta);
+
 // Applies a SnapshotBaselineMessage to ClientWorldState, resetting entities to the baseline
 // and filtering transient events through EventDeduplicator.
 SnapshotApplyResult applyBaselineSnapshot(ClientWorldState &state, std::uint32_t packetEpoch,

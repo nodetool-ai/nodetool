@@ -56,6 +56,9 @@ public:
   std::string currentSceneId() const override { return inner_->currentSceneId(); }
   std::uint32_t currentTick() const override { return inner_->currentTick(); }
   std::uint8_t dimension() const override { return inner_->dimension(); }
+  std::uint32_t matchEpoch() const override { return inner_->matchEpoch(); }
+  std::optional<std::uint16_t> fixedTickRate() const override { return inner_->fixedTickRate(); }
+  std::optional<std::uint16_t> maxPlayersLimit() const override { return inner_->maxPlayersLimit(); }
   void onPlayerJoin(std::uint32_t playerId, std::uint16_t spawnSlot) override {
     inner_->onPlayerJoin(playerId, spawnSlot);
   }
@@ -967,6 +970,591 @@ void test2DMatchServer() {
   require(got2DBaseline, "2D match server must emit 2D baseline snapshot");
 }
 
+// --- 7. Astra Area 1 Regression Tests (A1-F1, A1-F2, A1-F3, A1-F4, A1-F7, A1-F8, A1-F11) ---
+
+void testAstraArea1ServerAndTransportRegressions() {
+  // A1-F1: Same-scene reload must advance matchEpoch, reset handles, and emit SceneTransition + baseline.
+  {
+    auto doc = MatchServer::loadDocumentFromFile(GAME_PLAYGROUND_FIXTURE);
+    auto &d3 = std::get<schema::NativeGame3dDocument>(doc);
+    for (auto &ent : d3.scenes[0].entities) {
+      if (ent.id == "player_1") {
+        schema::NativeGameBehavior sc;
+        sc.id = "same_scene_reload";
+        sc.scriptId = "scene_controller";
+        sc.props["targetScene"] = schema::OpaqueJson{"\"playground\""};
+        sc.omittedFields_.reset();
+        ent.behaviors.push_back(std::move(sc));
+        ent.omittedFields_.reset(schema::NativeGameEntity::kOmitted_behaviors);
+        break;
+      }
+    }
+    auto sim = std::make_unique<SessionMatchSimulation>(doc, 77);
+    const std::string buildId = sim->buildIdentity();
+    const std::string docDigest = sim->documentDigest();
+    const std::string assetDigestVal = sim->assetManifestDigest();
+
+    InMemoryNetworkHub hub;
+    MatchServerConfig cfg;
+    cfg.maxPlayers = 4;
+    MatchServer server(cfg, std::move(sim), hub.server());
+
+    std::uint64_t nowMs = 1000;
+    auto c = hub.connectClient(nowMs);
+    JoinRequestMessage req{kProtocolVersion, buildId, docDigest, assetDigestVal, 0, ""};
+    require(c->sendToServer(PacketChannel::ReliableOrdered, encodePacket(makeClientPacket(req, 1))),
+            "A1-F1 join");
+    server.pollNetwork(nowMs);
+    c->poll(nowMs);
+    (void)c->drainEvents();
+
+    InputFrameMessage reloadIn;
+    reloadIn.playerId = 1;
+    reloadIn.inputSeq = 1;
+    reloadIn.actions = {{"switch_scene", true}};
+    require(c->sendToServer(PacketChannel::ReliableOrdered,
+                            encodePacket(makeClientPacket(reloadIn, 2, 1, 0))),
+            "A1-F1 send switch_scene");
+
+    nowMs += 16;
+    const auto st = server.stepOnce(nowMs);
+    require(st.succeeded && st.sceneTransitioned && st.matchEpoch == 2u,
+            "A1-F1 same-scene reload must set sceneTransitioned and bump matchEpoch to 2");
+    require(server.matchEpoch() == 2u, "A1-F1 MatchServer matchEpoch == 2");
+
+    c->poll(nowMs);
+    bool gotTransition = false;
+    bool gotBaselineEpoch2 = false;
+    for (const auto &ev : c->drainEvents()) {
+      if (ev.kind == NetworkEventKind::PacketReceived) {
+        const auto dec = decodePacket(ev.payload);
+        require(dec.packet.has_value(), "A1-F1 decode packet");
+        if (const auto *tr = std::get_if<SceneTransitionMessage>(&dec.packet->payload)) {
+          require(tr->newEpoch == 2u && tr->sceneId == "playground",
+                  "A1-F1 SceneTransition carries newEpoch=2 and same sceneId");
+          gotTransition = true;
+        } else if (const auto *bl = std::get_if<SnapshotBaselineMessage>(&dec.packet->payload)) {
+          require(dec.packet->header.matchEpoch == 2u && bl->sceneId == "playground",
+                  "A1-F1 forced baseline carries epoch=2");
+          gotBaselineEpoch2 = true;
+        }
+      }
+    }
+    require(gotTransition && gotBaselineEpoch2,
+            "A1-F1 client must receive SceneTransition + forced baseline on same-scene reload");
+  }
+
+  // A1-F2: Queued pre-transition inputs are cleared on transition and stale-epoch inputs discarded.
+  {
+    const auto doc = MatchServer::loadDocumentFromFile(GAME_PLAYGROUND_FIXTURE);
+    auto baseSim = std::make_unique<SessionMatchSimulation>(doc, 78);
+    const std::string buildId = baseSim->buildIdentity();
+    const std::string docDigest = baseSim->documentDigest();
+    const std::string assetDigestVal = baseSim->assetManifestDigest();
+    auto ctrl = std::make_unique<ControlledSimulation>(std::move(baseSim));
+    auto *ctrlPtr = ctrl.get();
+
+    InMemoryNetworkHub hub;
+    MatchServerConfig cfg;
+    cfg.maxPlayers = 4;
+    MatchServer server(cfg, std::move(ctrl), hub.server());
+
+    std::uint64_t nowMs = 2000;
+    auto c = hub.connectClient(nowMs);
+    JoinRequestMessage req{kProtocolVersion, buildId, docDigest, assetDigestVal, 0, ""};
+    require(c->sendToServer(PacketChannel::ReliableOrdered, encodePacket(makeClientPacket(req, 1))),
+            "A1-F2 join");
+    server.pollNetwork(nowMs);
+    c->poll(nowMs);
+    (void)c->drainEvents();
+
+    // Queue 3 epoch-1 inputs before a tick that triggers a scene transition.
+    for (std::uint32_t seq = 1; seq <= 3; ++seq) {
+      InputFrameMessage in;
+      in.playerId = 1;
+      in.inputSeq = seq;
+      in.move = {1.0f, 0.0f, 0.0f};
+      in.inputFlags = kInputFlagJump;
+      require(c->sendToServer(PacketChannel::ReliableOrdered,
+                              encodePacket(makeClientPacket(in, seq + 1u, 1u, 0u))),
+              "A1-F2 queue epoch-1 input");
+    }
+
+    ctrlPtr->triggerSceneChangeNextTick = true;
+    nowMs += 16;
+    const auto st1 = server.stepOnce(nowMs);
+    require(st1.succeeded && st1.sceneTransitioned && st1.matchEpoch == 2u,
+            "A1-F2 transition tick succeeds");
+    require(ctrlPtr->lastReceivedInputs.size() == 1u &&
+                ctrlPtr->lastReceivedInputs[0].inputSeq == 1u,
+            "A1-F2 tick 1 consumes only seq 1");
+
+    // Next tick must NOT consume stale queued seq 2 or seq 3!
+    nowMs += 16;
+    require(server.stepOnce(nowMs).succeeded, "A1-F2 post-transition tick");
+    require(ctrlPtr->lastReceivedInputs.empty(),
+            "A1-F2 queued pre-transition inputs must be cleared on scene transition");
+
+    // Delayed in-flight input tagged with stale epoch 1 must be discarded cleanly.
+    InputFrameMessage staleIn;
+    staleIn.playerId = 1;
+    staleIn.inputSeq = 4;
+    staleIn.move = {-1.0f, 0.0f, 0.0f};
+    require(c->sendToServer(PacketChannel::ReliableOrdered,
+                            encodePacket(makeClientPacket(staleIn, 5u, 1u, 0u))),
+            "A1-F2 send stale epoch-1 input");
+    nowMs += 16;
+    require(server.stepOnce(nowMs).succeeded, "A1-F2 tick after stale epoch-1 input");
+    require(ctrlPtr->lastReceivedInputs.empty(),
+            "A1-F2 delayed stale-epoch input must be discarded");
+    require(c->isConnected(c->connectionId()),
+            "A1-F2 discarding stale-epoch input must not disconnect peer");
+
+    // Fresh epoch-2 input must be accepted normally.
+    InputFrameMessage freshIn;
+    freshIn.playerId = 1;
+    freshIn.inputSeq = 5;
+    freshIn.move = {0.0f, 0.0f, 1.0f};
+    require(c->sendToServer(PacketChannel::ReliableOrdered,
+                            encodePacket(makeClientPacket(freshIn, 6u, 2u, 0u))),
+            "A1-F2 send fresh epoch-2 input");
+    nowMs += 16;
+    require(server.stepOnce(nowMs).succeeded, "A1-F2 tick with epoch-2 input");
+    require(ctrlPtr->lastReceivedInputs.size() == 1u &&
+                ctrlPtr->lastReceivedInputs[0].inputSeq == 5u,
+            "A1-F2 fresh epoch-2 input must be applied");
+  }
+
+  // A1-F3: Non-60 Hz tickRate must be rejected explicitly for SessionMatchSimulation.
+  {
+    const auto doc = MatchServer::loadDocumentFromFile(GAME_PLAYGROUND_FIXTURE);
+    InMemoryNetworkHub hub;
+    bool rejected120 = false;
+    try {
+      auto sim = std::make_unique<SessionMatchSimulation>(doc, 1);
+      MatchServerConfig badCfg;
+      badCfg.tickRate = 120;
+      badCfg.snapshotRate = 20;
+      MatchServer server(badCfg, std::move(sim), hub.server());
+    } catch (const Error &err) {
+      rejected120 = (err.code == "validation_error");
+    }
+    require(rejected120, "A1-F3 MatchServer must reject tickRate=120 for SessionMatchSimulation");
+
+    bool rejected30 = false;
+    try {
+      auto sim = std::make_unique<SessionMatchSimulation>(doc, 1);
+      MatchServerConfig badCfg;
+      badCfg.tickRate = 30;
+      badCfg.snapshotRate = 20;
+      MatchServer server(badCfg, std::move(sim), hub.server());
+    } catch (const Error &err) {
+      rejected30 = (err.code == "validation_error");
+    }
+    require(rejected30, "A1-F3 MatchServer must reject tickRate=30 for SessionMatchSimulation");
+  }
+
+  // A1-F4: Capacity override > Session capacity rejected at startup, and runtime room_full rejects
+  // cleanly without leaking roster entries.
+  {
+    auto doc = MatchServer::loadDocumentFromFile(GAME_PLAYGROUND_FIXTURE);
+    auto &d3 = std::get<schema::NativeGame3dDocument>(doc);
+    schema::NativeGameMultiplayerConfig mp;
+    mp.enabled = true;
+    mp.maxPlayers = 2;
+    mp.tickRate = 60;
+    mp.snapshotRate = 20;
+    mp.omittedFields_.reset();
+    d3.multiplayer = mp;
+
+    InMemoryNetworkHub hub;
+    bool rejectedCapOverride = false;
+    try {
+      auto sim = std::make_unique<SessionMatchSimulation>(doc, 1);
+      MatchServerConfig badCfg;
+      badCfg.maxPlayers = 4; // Exceeds document capacity of 2!
+      MatchServer server(badCfg, std::move(sim), hub.server());
+    } catch (const Error &err) {
+      rejectedCapOverride = (err.code == "validation_error");
+    }
+    require(rejectedCapOverride,
+            "A1-F4 MatchServer must reject maxPlayers exceeding Session capacity");
+
+    // Also test runtime room_full thrown by a custom simulation: must convert to JoinReject(RoomFull)
+    // and never mutate MatchServer roster before admission succeeds.
+    class RejectSecondJoinSim final : public IServerMatchSimulation {
+    public:
+      explicit RejectSecondJoinSim(std::unique_ptr<SessionMatchSimulation> inner)
+          : inner_(std::move(inner)) {}
+      std::string buildIdentity() const override { return inner_->buildIdentity(); }
+      std::string documentDigest() const override { return inner_->documentDigest(); }
+      std::string assetManifestDigest() const override { return inner_->assetManifestDigest(); }
+      std::string currentSceneId() const override { return inner_->currentSceneId(); }
+      std::uint32_t currentTick() const override { return inner_->currentTick(); }
+      std::uint8_t dimension() const override { return inner_->dimension(); }
+      void onPlayerJoin(std::uint32_t playerId, std::uint16_t spawnSlot) override {
+        if (admitted_ >= 1u) {
+          throw Error("room_full", "Dynamic simulation capacity reached");
+        }
+        inner_->onPlayerJoin(playerId, spawnSlot);
+        admitted_ += 1;
+      }
+      void onPlayerLeave(std::uint32_t playerId) override { inner_->onPlayerLeave(playerId); }
+      std::string controlledEntityForPlayer(std::uint32_t playerId) const override {
+        return inner_->controlledEntityForPlayer(playerId);
+      }
+      ServerTickOutput step(std::span<const ServerPlayerInput> inputs) override {
+        return inner_->step(inputs);
+      }
+      ServerTickOutput captureBaseline() const override { return inner_->captureBaseline(); }
+
+    private:
+      std::unique_ptr<SessionMatchSimulation> inner_;
+      std::uint32_t admitted_ = 0;
+    };
+
+    auto baseSim = std::make_unique<SessionMatchSimulation>(doc, 2);
+    const std::string buildId = baseSim->buildIdentity();
+    const std::string docDigest = baseSim->documentDigest();
+    const std::string assetDigestVal = baseSim->assetManifestDigest();
+    auto rejectingSim = std::make_unique<RejectSecondJoinSim>(std::move(baseSim));
+
+    InMemoryNetworkHub dynHub;
+    MatchServerConfig dynCfg;
+    dynCfg.maxPlayers = 4;
+    MatchServer dynServer(dynCfg, std::move(rejectingSim), dynHub.server());
+
+    auto c1 = dynHub.connectClient(100);
+    auto c2 = dynHub.connectClient(100);
+    JoinRequestMessage req{kProtocolVersion, buildId, docDigest, assetDigestVal, 0, ""};
+    require(c1->sendToServer(PacketChannel::ReliableOrdered, encodePacket(makeClientPacket(req, 1))),
+            "A1-F4 c1 join");
+    dynServer.pollNetwork(100);
+    require(dynServer.joinedPlayerCount() == 1u, "A1-F4 c1 admitted");
+
+    require(c2->sendToServer(PacketChannel::ReliableOrdered, encodePacket(makeClientPacket(req, 1))),
+            "A1-F4 c2 join");
+    dynServer.pollNetwork(100);
+    c2->poll(100);
+    bool gotRoomFull = false;
+    for (const auto &ev : c2->drainEvents()) {
+      if (ev.kind == NetworkEventKind::PacketReceived) {
+        const auto dec = decodePacket(ev.payload);
+        if (dec.packet.has_value()) {
+          if (const auto *rej = std::get_if<JoinRejectMessage>(&dec.packet->payload)) {
+            gotRoomFull = (rej->reason == JoinRejectReason::RoomFull);
+          }
+        }
+      }
+    }
+    require(gotRoomFull, "A1-F4 rejected simulation join must send JoinReject(RoomFull)");
+    require(dynServer.joinedPlayerCount() == 1u,
+            "A1-F4 failed simulation join must not leak a roster entry");
+  }
+
+  // A1-F7: WebSocket snapshot coalescing must append replacement at tail so a new-scene baseline
+  // never overtakes an already-queued reliable SceneTransition message.
+  {
+    TransportLimits limits;
+    limits.maxPeerSendQueueBytes = std::size_t{4} * 1024 * 1024;
+    limits.maxPeerRecvQueueBytes = std::size_t{4} * 1024 * 1024;
+    WebSocketServerTransport srv(limits);
+    require(srv.listen("127.0.0.1", 0), "A1-F7 bind server");
+    WebSocketClientTransport cli(limits);
+    require(cli.connect("127.0.0.1", srv.boundPort(), "/match", 1000), "A1-F7 client connect");
+
+    ConnectionId srvPeerId = kInvalidConnectionId;
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (srvPeerId == kInvalidConnectionId || !cli.isConnected(cli.serverConnectionId())) {
+      require(std::chrono::steady_clock::now() < deadline, "A1-F7 handshake timeout");
+      srv.poll(1000);
+      for (const auto &ev : srv.drainEvents()) {
+        if (ev.kind == NetworkEventKind::Connected) {
+          srvPeerId = ev.connectionId;
+        }
+      }
+      cli.poll(1000);
+      (void)cli.drainEvents();
+      (void)srv.waitForActivity(5);
+    }
+
+    // Saturate the loopback TCP send buffer without polling the client so frames remain queued
+    // inside WebSocketServerTransport::Peer::outbound.
+    std::uint32_t seq = 1;
+    std::vector<std::uint8_t> fillerPayload;
+    {
+      SnapshotBaselineMessage filler;
+      filler.snapshotId = 1;
+      filler.serverTick = 1;
+      filler.dimension = 3;
+      filler.sceneId = "filler";
+      for (std::uint32_t i = 0; i < 400; ++i) {
+        ReplicatedEntity e;
+        e.handle = i + 1u;
+        e.generation = 1u;
+        e.entityId = "filler_entity_" + std::to_string(i);
+        filler.entities.push_back(std::move(e));
+      }
+      fillerPayload = encodePacket(makeClientPacket(filler, seq, 1u, 1u, kPacketFlagReplaceable));
+    }
+
+    // Pump reliable filler frames until TCP write blocks (maxQueueBytes > 0 and outbound non-empty).
+    bool backpressured = false;
+    for (int i = 0; i < 80; ++i) {
+      SnapshotBaselineMessage fillMsg;
+      fillMsg.snapshotId = static_cast<std::uint32_t>(i + 1);
+      fillMsg.serverTick = static_cast<std::uint32_t>(i + 1);
+      fillMsg.dimension = 3;
+      fillMsg.sceneId = "filler";
+      for (std::uint32_t eIdx = 0; eIdx < 400; ++eIdx) {
+        ReplicatedEntity e;
+        e.handle = eIdx + 1u;
+        e.generation = 1u;
+        e.entityId = "filler_entity_" + std::to_string(eIdx);
+        fillMsg.entities.push_back(std::move(e));
+      }
+      const auto bytes = encodePacket(makeClientPacket(fillMsg, seq++, 1u, 1u, kPacketFlagReliable));
+      require(srv.send(srvPeerId, PacketChannel::ReliableOrdered, bytes), "A1-F7 fill TCP buffer");
+      if (srv.stats().maxPeerQueueBytes > bytes.size() * 2u) {
+        backpressured = true;
+        break;
+      }
+    }
+    require(backpressured, "A1-F7 must queue outbound frames in WebSocketServerTransport");
+
+    // Enqueue: (1) old-scene ReplaceableState snapshot, (2) ReliableOrdered SceneTransition,
+    // (3) new-scene ReplaceableState baseline. Coalescing must drop (1) and place (3) AFTER (2).
+    const std::uint64_t coalescedBefore = srv.stats().coalescedSnapshots;
+    SnapshotBaselineMessage oldSnap;
+    oldSnap.snapshotId = 500;
+    oldSnap.serverTick = 50;
+    oldSnap.dimension = 3;
+    oldSnap.sceneId = "old_scene";
+    const std::uint32_t oldSnapSeq = seq++;
+    require(srv.send(srvPeerId, PacketChannel::ReplaceableState,
+                     encodePacket(makeClientPacket(oldSnap, oldSnapSeq, 1u, 50u,
+                                                   kPacketFlagReplaceable))),
+            "A1-F7 enqueue old snapshot");
+
+    SceneTransitionMessage trMsg{2u, 51u, "new_scene"};
+    const std::uint32_t transitionSeq = seq++;
+    require(srv.send(srvPeerId, PacketChannel::ReliableOrdered,
+                     encodePacket(makeClientPacket(trMsg, transitionSeq, 2u, 51u,
+                                                   kPacketFlagReliable))),
+            "A1-F7 enqueue SceneTransition");
+
+    SnapshotBaselineMessage newSnap;
+    newSnap.snapshotId = 501;
+    newSnap.serverTick = 51;
+    newSnap.dimension = 3;
+    newSnap.sceneId = "new_scene";
+    const std::uint32_t newSnapSeq = seq++;
+    require(srv.send(srvPeerId, PacketChannel::ReplaceableState,
+                     encodePacket(makeClientPacket(newSnap, newSnapSeq, 2u, 51u,
+                                                   kPacketFlagReplaceable))),
+            "A1-F7 enqueue new-scene baseline");
+    require(srv.stats().coalescedSnapshots > coalescedBefore,
+            "A1-F7 new-scene baseline must coalesce superseded unsent old snapshot");
+
+    // Now drain all queued packets on the client and verify strict monotonic sequence order and
+    // that SceneTransition arrives strictly BEFORE new-scene baseline!
+    std::uint32_t lastSeqSeen = 0;
+    bool sawTransition = false;
+    bool sawNewBaseline = false;
+    bool baselineBeforeTransition = false;
+    const auto drainDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (!sawNewBaseline) {
+      require(std::chrono::steady_clock::now() < drainDeadline, "A1-F7 drain timeout");
+      srv.poll(1010);
+      cli.poll(1010);
+      for (const auto &ev : cli.drainEvents()) {
+        if (ev.kind == NetworkEventKind::PacketReceived) {
+          const auto dec = decodePacket(ev.payload);
+          require(dec.packet.has_value(), "A1-F7 decode drained packet");
+          const Packet &dp = *dec.packet;
+          require(dp.header.sequence > lastSeqSeen,
+                  "A1-F7 packet sequence numbers must remain strictly monotonic after coalescing");
+          lastSeqSeen = dp.header.sequence;
+          if (std::holds_alternative<SceneTransitionMessage>(dp.payload)) {
+            sawTransition = true;
+          } else if (const auto *bl = std::get_if<SnapshotBaselineMessage>(&dp.payload);
+                     bl != nullptr && bl->sceneId == "new_scene") {
+            if (!sawTransition) {
+              baselineBeforeTransition = true;
+            }
+            sawNewBaseline = true;
+          }
+        }
+      }
+      if (!sawNewBaseline) {
+        (void)cli.waitForActivity(5);
+      }
+    }
+    require(sawTransition && sawNewBaseline && !baselineBeforeTransition,
+            "A1-F7 SceneTransition must arrive strictly before coalesced new-scene baseline");
+    srv.close();
+  }
+
+  // A1-F8: Unexpected TCP EOF without WebSocket close frame maps to TransportError and preserves
+  // reconnect grace period on MatchServer.
+  {
+    const auto doc = MatchServer::loadDocumentFromFile(GAME_PLAYGROUND_FIXTURE);
+    auto sim = std::make_unique<SessionMatchSimulation>(doc, 88);
+    auto *simPtr = sim.get();
+    const std::string buildId = sim->buildIdentity();
+    const std::string docDigest = sim->documentDigest();
+    const std::string assetDigestVal = sim->assetManifestDigest();
+
+    WebSocketServerTransport srvTransport;
+    require(srvTransport.listen("127.0.0.1", 0), "A1-F8 listen");
+    const std::uint16_t port = srvTransport.boundPort();
+
+    MatchServerConfig cfg;
+    cfg.maxPlayers = 4;
+    cfg.reconnectGraceMs = 5000;
+    MatchServer server(cfg, std::move(sim), srvTransport);
+
+    auto nowMs = []() -> std::uint64_t {
+      return static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
+                                            std::chrono::steady_clock::now().time_since_epoch())
+                                            .count());
+    };
+
+    WebSocketClientTransport cli1;
+    require(cli1.connect("127.0.0.1", port, "/match", nowMs()), "A1-F8 connect cli1");
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (!cli1.isConnected(cli1.serverConnectionId())) {
+      require(std::chrono::steady_clock::now() < deadline, "A1-F8 handshake timeout");
+      server.pollNetwork(nowMs());
+      cli1.poll(nowMs());
+      (void)srvTransport.waitForActivity(5);
+    }
+    JoinRequestMessage req{kProtocolVersion, buildId, docDigest, assetDigestVal, 0, ""};
+    require(cli1.sendToServer(PacketChannel::ReliableOrdered,
+                              encodePacket(makeClientPacket(req, 1))),
+            "A1-F8 send join");
+    JoinAcceptMessage accept;
+    bool gotAccept = false;
+    while (!gotAccept) {
+      require(std::chrono::steady_clock::now() < deadline, "A1-F8 join timeout");
+      server.pollNetwork(nowMs());
+      cli1.poll(nowMs());
+      for (const auto &ev : cli1.drainEvents()) {
+        if (ev.kind == NetworkEventKind::PacketReceived) {
+          const auto dec = decodePacket(ev.payload);
+          if (dec.packet.has_value()) {
+            if (const auto *acc = std::get_if<JoinAcceptMessage>(&dec.packet->payload)) {
+              accept = *acc;
+              gotAccept = true;
+            }
+          }
+        }
+      }
+      if (!gotAccept) {
+        (void)srvTransport.waitForActivity(5);
+      }
+    }
+
+    // Abruptly close TCP without sending a WebSocket close frame (simulating network drop/crash).
+    cli1.disconnect(cli1.serverConnectionId(), DisconnectReason::TransportError, "abrupt tcp eof");
+    while (server.telemetry().activePeers > 0u) {
+      require(std::chrono::steady_clock::now() < deadline, "A1-F8 EOF detection timeout");
+      server.pollNetwork(nowMs());
+      (void)srvTransport.waitForActivity(5);
+    }
+
+    const auto telem = server.telemetry();
+    require(telem.disconnectReasons.contains(DisconnectReason::TransportError) &&
+                telem.disconnectReasons.at(DisconnectReason::TransportError) == 1u,
+            "A1-F8 unexpected TCP EOF without close frame must classify as TransportError");
+    require(server.joinedPlayerCount() == 1u,
+            "A1-F8 player slot must remain reserved in reconnect grace after unexpected TCP EOF");
+    require(simPtr->leaveCallbackCount() == 0u,
+            "A1-F8 unexpected TCP EOF must not invoke leave callback during grace period");
+
+    // Reconnect using saved token over a new WebSocket connection.
+    WebSocketClientTransport cli2;
+    require(cli2.connect("127.0.0.1", port, "/match", nowMs()), "A1-F8 reconnect cli2");
+    while (!cli2.isConnected(cli2.serverConnectionId())) {
+      require(std::chrono::steady_clock::now() < deadline, "A1-F8 reconnect handshake timeout");
+      server.pollNetwork(nowMs());
+      cli2.poll(nowMs());
+      (void)srvTransport.waitForActivity(5);
+    }
+    JoinRequestMessage resumeReq{kProtocolVersion, buildId, docDigest, assetDigestVal,
+                                 accept.playerId, accept.reconnectToken};
+    require(cli2.sendToServer(PacketChannel::ReliableOrdered,
+                              encodePacket(makeClientPacket(resumeReq, 1))),
+            "A1-F8 send resume JoinRequest");
+    bool resumed = false;
+    while (!resumed) {
+      require(std::chrono::steady_clock::now() < deadline, "A1-F8 resume timeout");
+      server.pollNetwork(nowMs());
+      cli2.poll(nowMs());
+      for (const auto &ev : cli2.drainEvents()) {
+        if (ev.kind == NetworkEventKind::PacketReceived) {
+          const auto dec = decodePacket(ev.payload);
+          if (dec.packet.has_value()) {
+            if (const auto *acc = std::get_if<JoinAcceptMessage>(&dec.packet->payload)) {
+              require(acc->playerId == accept.playerId, "A1-F8 resumed same playerId");
+              resumed = true;
+            }
+          }
+        }
+      }
+      if (!resumed) {
+        (void)srvTransport.waitForActivity(5);
+      }
+    }
+    require(server.joinedPlayerCount() == 1u && simPtr->leaveCallbackCount() == 0u,
+            "A1-F8 player resumed cleanly with zero leave callbacks");
+    srvTransport.close();
+  }
+
+  // A1-F11: Fractional snapshot cadence accumulator publishes exact advertised rate over 60 ticks.
+  {
+    const auto doc = MatchServer::loadDocumentFromFile(GAME_PLAYGROUND_FIXTURE);
+    const std::array<std::uint16_t, 6> rates{20, 24, 30, 31, 40, 60};
+    for (std::uint16_t rate : rates) {
+      auto sim = std::make_unique<SessionMatchSimulation>(doc, 91);
+      const std::string buildId = sim->buildIdentity();
+      const std::string docDigest = sim->documentDigest();
+      const std::string assetDigestVal = sim->assetManifestDigest();
+
+      InMemoryNetworkHub hub;
+      MatchServerConfig cfg;
+      cfg.maxPlayers = 2;
+      cfg.tickRate = 60;
+      cfg.snapshotRate = rate;
+      MatchServer server(cfg, std::move(sim), hub.server());
+
+      std::uint64_t nowMs = 1000;
+      auto c = hub.connectClient(nowMs);
+      JoinRequestMessage req{kProtocolVersion, buildId, docDigest, assetDigestVal, 0, ""};
+      require(c->sendToServer(PacketChannel::ReliableOrdered, encodePacket(makeClientPacket(req, 1))),
+              "A1-F11 join");
+      server.pollNetwork(nowMs);
+      c->poll(nowMs);
+      (void)c->drainEvents(); // Ignore initial join baseline.
+
+      std::uint32_t published = 0;
+      for (int tick = 0; tick < 60; ++tick) {
+        nowMs += 16;
+        const auto st = server.stepOnce(nowMs);
+        require(st.succeeded, "A1-F11 tick succeeded");
+        if (st.snapshotPublished) {
+          published += 1;
+        }
+      }
+      if (published != rate) {
+        throw std::runtime_error("A1-F11 snapshot cadence mismatch for snapshotRate=" +
+                                 std::to_string(rate) + ": published=" +
+                                 std::to_string(published));
+      }
+    }
+  }
+}
+
 } // namespace
 
 int main() {
@@ -977,7 +1565,8 @@ int main() {
     testImpairmentDeterminism();
     testLoopbackWebSocketMultiClient();
     test2DMatchServer();
-    std::cout << "game-network-tests PASSED (6 suites)\n";
+    testAstraArea1ServerAndTransportRegressions();
+    std::cout << "game-network-tests PASSED (7 suites)\n";
     return 0;
   } catch (const std::exception &ex) {
     std::cerr << "game-network-tests FAILED: " << ex.what() << '\n';
