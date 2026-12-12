@@ -1,0 +1,586 @@
+{
+  "schemaVersion": 1,
+  "milestone": "A1",
+  "scope": "Headless native C++ multiplayer baseline measurements (v4 3D playground and v5 2D arena) using deterministic recorded single-input traces. Establishes pre-multiplayer simulation, frame extraction/IPC, JSON/MsgPack codec, and peak RSS baselines for A2-A11 progression.",
+  "methodology": {
+    "referencePriorReport": "docs/plans/native-game-cpp-browser-bench.json",
+    "digestMethod": "SHA-256 of exact UTF-8 fixture/trace bytes; inputDigest hashes UTF-8 JSON.stringify(trace.ticks); assetManifestDigest hashes UTF-8 JSON.stringify(document.assets).",
+    "percentileMethod": "Nearest-rank p50/p95/p99 over serial trace ticks after a 10-tick warmup session.",
+    "simulationTimingMethod": "Primary simulationTick from in-process C++ game-bench (Session::stepTyped steady_clock); workerStepIpc, frameExtractIpc, workerDerivedSimulation, jsonEncode/jsonDecode, and msgpackEncode/msgpackDecode measured per trace tick against game-worker.",
+    "memoryMethod": "Kernel ru_maxrss of game-worker child process (/usr/bin/time) and game-bench process (getrusage RUSAGE_SELF), plus Node runner process.resourceUsage().maxRSS * 1024."
+  },
+  "environment": {
+    "os": "darwin",
+    "osRelease": "27.0.0",
+    "arch": "arm64",
+    "cpuModel": "Apple M4 Pro",
+    "logicalCpus": 12,
+    "totalMemoryBytes": 25769803776,
+    "nodeVersion": "v24.22.1",
+    "gpuBackend": "headless",
+    "rendererClaim": "headless simulation only (no GPU rendering budget claimed)"
+  },
+  "build": {
+    "engine": "native-cpp-1",
+    "buildIdentity": "native-cpp-1-jolt5.3.0-layer32-luau0.748-snapshot1-camera1-presentation1",
+    "schemaVersions": [
+      4,
+      5
+    ],
+    "configuration": "RelWithDebInfo",
+    "compiler": "/usr/bin/c++",
+    "cxxFlags": "-O2 -g -DNDEBUG",
+    "sanitizers": "OFF",
+    "buildPlayer": "OFF",
+    "buildEditor": "OFF",
+    "luauExecutionMode": "codegen",
+    "workerBinaryBytes": 11585176,
+    "workerBinaryDigest": "16e3d7f8d0969d136d10673119d771f02fcf782ef1b98db4e25e15f1c66da87c",
+    "benchBinaryBytes": 11536328,
+    "benchBinaryDigest": "cf5256d27c0a1f6245765aa25ffd22ad743756670f61c10d331b5ac8d0131e31"
+  },
+  "digests": {
+    "tracesFile": "multiplayer-traces.json",
+    "tracesFileDigest": "0307fcb5929e970a2fe53684a786903294c7e4ef3f550d92e846d7d7ec034d91",
+    "3d": {
+      "documentDigest": "6a671c00511fea283b92841cf017f4a900b2482d6e50c6315792fa1f174e37a1",
+      "documentBytes": 19026,
+      "assetCount": 0,
+      "assetManifestDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "inputDigest": "af66b7fd152f7a9cd2fabd67d59df520a44899df971e1cc6a76189d91cf0ce80",
+      "finalFrameDigest": "52fd309cb2195965e22b4c1e83bac5bc39f86a1b1431b3396068516120f38aa8"
+    },
+    "2d": {
+      "documentDigest": "bc5dcd52fdbc5f6a917c19bfabf2b5f2bad52426e1e4b7e13cf8f889cc98ea33",
+      "documentBytes": 9715,
+      "assetCount": 0,
+      "assetManifestDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "inputDigest": "0ad9d6f58b413da513efad902b289e124375471675b631d5c2823bb11d4e7bb0",
+      "finalFrameDigest": "1dfb8f9c2824027f19bf1a150260b27d6a506730cad5c768584f89d3d5f5e446"
+    }
+  },
+  "summaryPeakRssBytes": {
+    "maxNativeProcessPeakRssBytes": 26624000,
+    "runnerPeakRssBytes": 106774528
+  },
+  "benchmarks": {
+    "3d": {
+      "fixture": "multiplayer-playground.json",
+      "schemaVersion": 4,
+      "seed": 42,
+      "measuredTicks": 180,
+      "verification": {
+        "deterministicReplayVerified": true,
+        "snapshotRestoreVerified": true,
+        "sceneTransitionVerified": true,
+        "physicsWitnesses": {
+          "entityCount": 21,
+          "movingPlatformDeltaX": 1.6001,
+          "crateDeltaX": 5.4603,
+          "sphereDeltaX": 6.7613,
+          "player1MaxJumpRiseY": 1.7852,
+          "cameraTargetsChanged": true,
+          "distinctCameraTargets": 149,
+          "player1FinalPosition": [
+            2.9492335319519043,
+            1.0000083446502686,
+            -1.0868451595306396
+          ],
+          "player2FinalPosition": [
+            1.470178484916687,
+            1.0000132322311401,
+            1.413153886795044
+          ],
+          "scenesVisited": [
+            "playground",
+            "playground_b",
+            "playground"
+          ]
+        }
+      },
+      "timingsMs": {
+        "simulationTick": {
+          "source": "game-bench-in-process",
+          "note": "Exact C++ Session::stepTyped wall time from game-bench (serial ticks, no IPC). game-bench emits p50/p95/max/mean; p99 is conservatively bounded by maxMs.",
+          "samples": 180,
+          "avg": 0.05071343888888887,
+          "p50": 0.048041,
+          "p95": 0.058875,
+          "p99": 0.159584,
+          "max": 0.159584,
+          "subPhases": {
+            "physicsMs": {
+              "maxMs": 0.021458,
+              "meanMs": 0.006525744444444444,
+              "p50Ms": 0.006083,
+              "p95Ms": 0.007792,
+              "samples": 180
+            },
+            "scriptsMs": {
+              "maxMs": 0.058667,
+              "meanMs": 0.01792407222222222,
+              "p50Ms": 0.016458,
+              "p95Ms": 0.023625,
+              "samples": 180
+            },
+            "commandsMs": {
+              "maxMs": 0.055,
+              "meanMs": 0.012711777777777778,
+              "p50Ms": 0.012041,
+              "p95Ms": 0.014209,
+              "samples": 180
+            },
+            "spatialSyncMs": {
+              "maxMs": 0.004209,
+              "meanMs": 0.001798627777777776,
+              "p50Ms": 0.00175,
+              "p95Ms": 0.002083,
+              "samples": 180
+            },
+            "presentationMs": {
+              "maxMs": 0.092875,
+              "meanMs": 0.009082155555555551,
+              "p50Ms": 0.008333,
+              "p95Ms": 0.010458,
+              "samples": 180
+            },
+            "checkpointMs": {
+              "maxMs": 0.000042,
+              "meanMs": 0.000023822222222222228,
+              "p50Ms": 0.000041,
+              "p95Ms": 0.000042,
+              "samples": 180
+            },
+            "inputMs": {
+              "maxMs": 0.000084,
+              "meanMs": 0.00001851666666666665,
+              "p50Ms": 0,
+              "p95Ms": 0.000042,
+              "samples": 180
+            }
+          }
+        },
+        "workerStepIpc": {
+          "samples": 180,
+          "avg": 0.4642539444444429,
+          "p50": 0.45162500000000705,
+          "p95": 0.5247919999999908,
+          "p99": 0.6431669999999912,
+          "min": 0.4018339999999938,
+          "max": 0.852833000000004
+        },
+        "workerDerivedSimulation": {
+          "samples": 180,
+          "avg": 0.06513049444444302,
+          "p50": 0.05604199999999082,
+          "p95": 0.12466699999998809,
+          "p99": 0.2508749999999935,
+          "min": 0,
+          "max": 0.33766699999999616
+        },
+        "frameExtractIpc": {
+          "samples": 180,
+          "avg": 0.39989104444444457,
+          "p50": 0.39658399999999006,
+          "p95": 0.4505840000000205,
+          "p99": 0.5008330000000001,
+          "min": 0.3272919999999999,
+          "max": 0.5151660000000078
+        },
+        "jsonEncode": {
+          "samples": 180,
+          "avg": 0.03736324444444432,
+          "p50": 0.03533400000000597,
+          "p95": 0.048500000000004206,
+          "p99": 0.05704099999999812,
+          "min": 0.031832999999977574,
+          "max": 0.061750000000003524
+        },
+        "jsonDecode": {
+          "samples": 180,
+          "avg": 0.04480739444444437,
+          "p50": 0.043082999999995764,
+          "p95": 0.05525000000000091,
+          "p99": 0.07175000000000864,
+          "min": 0.03866699999997536,
+          "max": 0.11195899999999881
+        },
+        "msgpackEncode": {
+          "samples": 180,
+          "avg": 0.006724094444443946,
+          "p50": 0.006249999999994316,
+          "p95": 0.009624999999999773,
+          "p99": 0.015833000000014863,
+          "min": 0.005041000000005624,
+          "max": 0.022499999999993747
+        },
+        "msgpackDecode": {
+          "samples": 180,
+          "avg": 0.11254053333333441,
+          "p50": 0.1079170000000147,
+          "p95": 0.14162499999999056,
+          "p99": 0.17120800000000713,
+          "min": 0.10283400000000142,
+          "max": 0.1716249999999917
+        },
+        "nativeMsgpackEncode": {
+          "maxMs": 0.199417,
+          "meanMs": 0.08246553888888886,
+          "p50Ms": 0.079625,
+          "p95Ms": 0.095792,
+          "samples": 180
+        }
+      },
+      "payloadBytes": {
+        "msgpackRequest": {
+          "samples": 180,
+          "avg": 121.21111111111111,
+          "p50": 115,
+          "p95": 131,
+          "p99": 131,
+          "min": 114,
+          "max": 131
+        },
+        "msgpackResponse": {
+          "samples": 180,
+          "avg": 12048.177777777777,
+          "p50": 12076,
+          "p95": 12153,
+          "p99": 12192,
+          "min": 11906,
+          "max": 12193
+        },
+        "jsonRequest": {
+          "samples": 180,
+          "avg": 169.01666666666668,
+          "p50": 168,
+          "p95": 181,
+          "p99": 181,
+          "min": 164,
+          "max": 181
+        },
+        "jsonFrame": {
+          "samples": 180,
+          "avg": 13416.038888888888,
+          "p50": 13461,
+          "p95": 13706,
+          "p99": 13778,
+          "min": 12711,
+          "max": 13781
+        }
+      },
+      "memoryBytes": {
+        "workerPeakRssBytes": 26624000,
+        "nativeBenchPeakRssBytes": 26198016,
+        "runnerPeakRssBytes": 105136128
+      },
+      "nativeBenchMeta": {
+        "configuration": "RelWithDebInfo",
+        "openMs": 1.672958,
+        "restoreMs": 0.910041,
+        "reloadRestoreMs": 18.407708,
+        "luauExecutionMode": "codegen",
+        "replayVerified": true
+      }
+    },
+    "2d": {
+      "fixture": "multiplayer-2d.json",
+      "schemaVersion": 5,
+      "seed": 42,
+      "measuredTicks": 180,
+      "verification": {
+        "deterministicReplayVerified": true,
+        "snapshotRestoreVerified": true,
+        "sceneTransitionVerified": true,
+        "physicsWitnesses": {
+          "entityCount": 11,
+          "movingPlatformDeltaX": 1.1112,
+          "player1MaxJumpRiseY": 0.7769,
+          "player1DisplacementX": 2.1583,
+          "player2DisplacementX": 2.1583,
+          "sharedInputBroadcastObserved": true,
+          "scenesVisited": [
+            "arena",
+            "arena_b",
+            "arena"
+          ]
+        }
+      },
+      "timingsMs": {
+        "simulationTick": {
+          "source": "game-bench-in-process",
+          "note": "Exact C++ Session::stepTyped wall time from game-bench (serial ticks, no IPC). game-bench emits p50/p95/max/mean; p99 is conservatively bounded by maxMs.",
+          "samples": 180,
+          "avg": 0.01804726666666666,
+          "p50": 0.01675,
+          "p95": 0.02325,
+          "p99": 0.030875,
+          "max": 0.030875,
+          "subPhases": {
+            "physicsMs": {
+              "maxMs": 0.002875,
+              "meanMs": 0.0021740833333333313,
+              "p50Ms": 0.002167,
+              "p95Ms": 0.002292,
+              "samples": 180
+            },
+            "scriptsMs": {
+              "maxMs": 0.024,
+              "meanMs": 0.011521538888888896,
+              "p50Ms": 0.010208,
+              "p95Ms": 0.016541,
+              "samples": 180
+            },
+            "commandsMs": {
+              "maxMs": 0.000209,
+              "meanMs": 0.00014097222222222235,
+              "p50Ms": 0.000125,
+              "p95Ms": 0.000167,
+              "samples": 180
+            },
+            "spatialSyncMs": {
+              "maxMs": 0.001666,
+              "meanMs": 0.0013353944444444424,
+              "p50Ms": 0.001333,
+              "p95Ms": 0.001416,
+              "samples": 180
+            },
+            "presentationMs": {
+              "maxMs": 0.001917,
+              "meanMs": 0.0017764333333333314,
+              "p50Ms": 0.001791,
+              "p95Ms": 0.001875,
+              "samples": 180
+            },
+            "checkpointMs": {
+              "maxMs": 0.000042,
+              "meanMs": 0.00002477777777777779,
+              "p50Ms": 0.000041,
+              "p95Ms": 0.000042,
+              "samples": 180
+            },
+            "inputMs": {
+              "maxMs": 0.000042,
+              "meanMs": 0.00001804444444444443,
+              "p50Ms": 0,
+              "p95Ms": 0.000042,
+              "samples": 180
+            }
+          }
+        },
+        "workerStepIpc": {
+          "samples": 180,
+          "avg": 0.22477191666666146,
+          "p50": 0.218291000000022,
+          "p95": 0.2668750000000273,
+          "p99": 0.30383299999999736,
+          "min": 0.1785419999999931,
+          "max": 0.44649999999990087
+        },
+        "workerDerivedSimulation": {
+          "samples": 180,
+          "avg": 0.029418677777770894,
+          "p50": 0.02533299999998917,
+          "p95": 0.06595900000002075,
+          "p99": 0.12241599999998698,
+          "min": 0,
+          "max": 0.22499999999990905
+        },
+        "frameExtractIpc": {
+          "samples": 180,
+          "avg": 0.19691644444444403,
+          "p50": 0.19266699999997172,
+          "p95": 0.22841699999992215,
+          "p99": 0.2582909999999856,
+          "min": 0.1530840000000353,
+          "max": 0.29333299999996143
+        },
+        "jsonEncode": {
+          "samples": 180,
+          "avg": 0.013769488888891285,
+          "p50": 0.012916999999902146,
+          "p95": 0.019042000000013104,
+          "p99": 0.026625000000080945,
+          "min": 0.010417000000018106,
+          "max": 0.02733299999999872
+        },
+        "jsonDecode": {
+          "samples": 180,
+          "avg": 0.021325461111104952,
+          "p50": 0.020125000000007276,
+          "p95": 0.02791700000000219,
+          "p99": 0.038958999999977095,
+          "min": 0.016291000000023814,
+          "max": 0.07087500000000091
+        },
+        "msgpackEncode": {
+          "samples": 180,
+          "avg": 0.006387022222223967,
+          "p50": 0.0060409999999819775,
+          "p95": 0.008499999999969532,
+          "p99": 0.017416000000025633,
+          "min": 0.004666999999926702,
+          "max": 0.022208000000091488
+        },
+        "msgpackDecode": {
+          "samples": 180,
+          "avg": 0.061115522222218034,
+          "p50": 0.060000000000002274,
+          "p95": 0.06925000000001091,
+          "p99": 0.078583999999978,
+          "min": 0.05037499999997408,
+          "max": 0.09029199999997672
+        },
+        "nativeMsgpackEncode": {
+          "maxMs": 0.09875,
+          "meanMs": 0.03818982222222222,
+          "p50Ms": 0.036333,
+          "p95Ms": 0.043708,
+          "samples": 180
+        }
+      },
+      "payloadBytes": {
+        "msgpackRequest": {
+          "samples": 180,
+          "avg": 111.18888888888888,
+          "p50": 113,
+          "p95": 114,
+          "p99": 122,
+          "min": 105,
+          "max": 122
+        },
+        "msgpackResponse": {
+          "samples": 180,
+          "avg": 5108.022222222222,
+          "p50": 5115,
+          "p95": 5174,
+          "p99": 5181,
+          "min": 5038,
+          "max": 5190
+        },
+        "jsonRequest": {
+          "samples": 180,
+          "avg": 151.88888888888889,
+          "p50": 152,
+          "p95": 154,
+          "p99": 155,
+          "min": 149,
+          "max": 155
+        },
+        "jsonFrame": {
+          "samples": 180,
+          "avg": 6258.672222222222,
+          "p50": 6282,
+          "p95": 6359,
+          "p99": 6377,
+          "min": 6159,
+          "max": 6394
+        }
+      },
+      "memoryBytes": {
+        "workerPeakRssBytes": 15384576,
+        "nativeBenchPeakRssBytes": 12271616,
+        "runnerPeakRssBytes": 106708992
+      },
+      "nativeBenchMeta": {
+        "configuration": "RelWithDebInfo",
+        "openMs": 0.675125,
+        "restoreMs": 0.503583,
+        "reloadRestoreMs": 9.058,
+        "luauExecutionMode": "codegen",
+        "replayVerified": true
+      }
+    }
+  },
+  "unsupportedInteractions": [
+    {
+      "id": "independent_4_player_inputs",
+      "dimension": "3d",
+      "targetMilestone": "A4",
+      "currentBehavior": "Session::stepTyped accepts one TickInput and broadcasts move/jump edges identically to all 4 character entities (player_1..player_4).",
+      "requiredContract": "Per-player roster keyed by PlayerId with independent movement, look, jump edge, and action edge histories."
+    },
+    {
+      "id": "independent_2d_player_inputs",
+      "dimension": "2d",
+      "targetMilestone": "A4",
+      "currentBehavior": "Session::stepTyped broadcasts a single 2D input.move to every body2d entity unless overridden by a script move command.",
+      "requiredContract": "Independent per-player 2D character movement routing by player ownership."
+    },
+    {
+      "id": "per_player_cameras_and_hud",
+      "dimension": "both",
+      "targetMilestone": "A4",
+      "currentBehavior": "Only one firstPerson camera (player_1) and one shared HUD array exist per Session.",
+      "requiredContract": "Per-viewer camera state and private per-player HUD separated from shared simulation state."
+    },
+    {
+      "id": "multiplayer_roster_and_spawn_slots",
+      "dimension": "both",
+      "targetMilestone": "A4",
+      "currentBehavior": "Spawn markers (spawn_p1..spawn_p4) are non-colliding entities with ad-hoc props metadata; no schema-validated playerSpawn slot or reconnect grace window exists.",
+      "requiredContract": "Schema-validated playerSpawn slots, match roster, join/leave/resume lifecycle, and 30s reconnect grace window."
+    },
+    {
+      "id": "reusable_physics_materials_friction_restitution",
+      "dimension": "3d",
+      "targetMilestone": "A8",
+      "currentBehavior": "Bodies use Jolt defaults; v4 schema has no document-level physicsMaterials or per-body friction/restitution fields.",
+      "requiredContract": "Document-level reusable physicsMaterials with validated friction, restitution, and damping referenced by bodies."
+    },
+    {
+      "id": "per_body_damping_angular_velocity_ccd",
+      "dimension": "3d",
+      "targetMilestone": "A8",
+      "currentBehavior": "v4 nativeGameBody exposes only type, mass, and linear velocity.",
+      "requiredContract": "Per-body linearDamping, angularDamping, density, angularVelocity, and opt-in CCD."
+    },
+    {
+      "id": "hinge_constraints_and_angular_limits",
+      "dimension": "3d",
+      "targetMilestone": "A8",
+      "currentBehavior": "door_leaf is a kinematic placeholder box annotated via props; no Jolt hinge constraint or angular limits exist in v4.",
+      "requiredContract": "Scene-level hinge joints with body-local anchors/axes, angular limits, and rollback-safe constraint lifecycle."
+    },
+    {
+      "id": "character_motor_and_platform_velocity_inheritance",
+      "dimension": "3d",
+      "targetMilestone": "A8",
+      "currentBehavior": "CharacterVirtual applies instant horizontal velocity with no acceleration/braking/airControl or moving platform velocity carry.",
+      "requiredContract": "Opt-in shared character motor with acceleration, braking, airControl, slope limits, and platform velocity inheritance."
+    },
+    {
+      "id": "authoritative_server_network_transport",
+      "dimension": "both",
+      "targetMilestone": "A5/A6",
+      "currentBehavior": "Simulation runs strictly locally via stdio MsgPack worker or in-process Session.",
+      "requiredContract": "Headless authoritative C++ match server with versioned binary WebSocket packets, baseline snapshots, and entity deltas."
+    },
+    {
+      "id": "client_prediction_and_reconciliation",
+      "dimension": "both",
+      "targetMilestone": "A7",
+      "currentBehavior": "No local prediction buffer, server acknowledgement replay, or remote entity interpolation exists.",
+      "requiredContract": "Shared movement prediction, bounded replay history, error smoothing, and snapshot interpolation."
+    },
+    {
+      "id": "binary_browser_frame_transfer",
+      "dimension": "both",
+      "targetMilestone": "A3",
+      "currentBehavior": "Browser WASM bridge serializes and parses full JSON frames every tick.",
+      "requiredContract": "Versioned binary frame layout copied into pooled transferable ArrayBuffers."
+    },
+    {
+      "id": "native_mobile_hosts_ios_android",
+      "dimension": "both",
+      "targetMilestone": "A2/A9",
+      "currentBehavior": "Desktop and headless Linux/macOS targets only; no native ARM64 iOS/Android QRhi host.",
+      "requiredContract": "Native ARM64 iOS/iPadOS (Metal) and Android (Vulkan/GLES) hosts sharing portable C++ simulation."
+    }
+  ],
+  "limitations": [
+    "Headless CPU simulation only; GPU rendering and browser WebGL2 transfer are measured in separate browser/device runs.",
+    "All 4 3D characters and both 2D characters currently receive the same broadcast TickInput until Milestone A4 separates per-player input state.",
+    "Peak RSS is a process high-water mark and does not measure live heap or freed allocations."
+  ]
+}

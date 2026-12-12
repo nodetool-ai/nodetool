@@ -1,0 +1,5751 @@
+{
+  "schemaVersion": 1,
+  "tickRate": 60,
+  "seed": 42,
+  "description": "Deterministic baseline single-input traces covering simultaneous movement, opposing turns, jump edges, idle periods, and scene transitions for 3D (v4) and 2D (v5) multiplayer baseline fixtures.",
+  "baselineInputModel": "single-input-broadcast (Session::stepTyped broadcasts one TickInput to all active characters; per-player input slots are recorded as unsupported until Milestone A4)",
+  "phases": [
+    {
+      "name": "idle_warmup",
+      "startTick": 0,
+      "endTick": 14,
+      "kind": "idle_periods"
+    },
+    {
+      "name": "simultaneous_movement",
+      "startTick": 15,
+      "endTick": 59,
+      "kind": "simultaneous_movement"
+    },
+    {
+      "name": "opposing_turns",
+      "startTick": 60,
+      "endTick": 99,
+      "kind": "opposing_turns"
+    },
+    {
+      "name": "jump_edges",
+      "startTick": 100,
+      "endTick": 149,
+      "kind": "jump_edges"
+    },
+    {
+      "name": "idle_settle",
+      "startTick": 150,
+      "endTick": 179,
+      "kind": "idle_periods"
+    }
+  ],
+  "traces": {
+    "3d": {
+      "fixture": "multiplayer-playground.json",
+      "dimension": "3d",
+      "seed": 42,
+      "ticks": [
+        {
+          "tick": 0,
+          "phase": "idle_warmup",
+          "input": {
+            "move": [
+              0,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 1,
+          "phase": "idle_warmup",
+          "input": {
+            "move": [
+              0,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 2,
+          "phase": "idle_warmup",
+          "input": {
+            "move": [
+              0,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 3,
+          "phase": "idle_warmup",
+          "input": {
+            "move": [
+              0,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 4,
+          "phase": "idle_warmup",
+          "input": {
+            "move": [
+              0,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 5,
+          "phase": "idle_warmup",
+          "input": {
+            "move": [
+              0,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 6,
+          "phase": "idle_warmup",
+          "input": {
+            "move": [
+              0,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 7,
+          "phase": "idle_warmup",
+          "input": {
+            "move": [
+              0,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 8,
+          "phase": "idle_warmup",
+          "input": {
+            "move": [
+              0,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 9,
+          "phase": "idle_warmup",
+          "input": {
+            "move": [
+              0,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 10,
+          "phase": "idle_warmup",
+          "input": {
+            "move": [
+              0,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 11,
+          "phase": "idle_warmup",
+          "input": {
+            "move": [
+              0,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 12,
+          "phase": "idle_warmup",
+          "input": {
+            "move": [
+              0,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 13,
+          "phase": "idle_warmup",
+          "input": {
+            "move": [
+              0,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 14,
+          "phase": "idle_warmup",
+          "input": {
+            "move": [
+              0,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 15,
+          "phase": "simultaneous_movement",
+          "input": {
+            "move": [
+              1,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 2,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 16,
+          "phase": "simultaneous_movement",
+          "input": {
+            "move": [
+              1,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 2,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 17,
+          "phase": "simultaneous_movement",
+          "input": {
+            "move": [
+              1,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 2,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 18,
+          "phase": "simultaneous_movement",
+          "input": {
+            "move": [
+              1,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 2,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 19,
+          "phase": "simultaneous_movement",
+          "input": {
+            "move": [
+              1,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 2,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 20,
+          "phase": "simultaneous_movement",
+          "input": {
+            "move": [
+              1,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 2,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 21,
+          "phase": "simultaneous_movement",
+          "input": {
+            "move": [
+              1,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 2,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 22,
+          "phase": "simultaneous_movement",
+          "input": {
+            "move": [
+              1,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 2,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 23,
+          "phase": "simultaneous_movement",
+          "input": {
+            "move": [
+              1,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 2,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 24,
+          "phase": "simultaneous_movement",
+          "input": {
+            "move": [
+              1,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 2,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 25,
+          "phase": "simultaneous_movement",
+          "input": {
+            "move": [
+              1,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 2,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 26,
+          "phase": "simultaneous_movement",
+          "input": {
+            "move": [
+              1,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 2,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 27,
+          "phase": "simultaneous_movement",
+          "input": {
+            "move": [
+              1,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 2,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 28,
+          "phase": "simultaneous_movement",
+          "input": {
+            "move": [
+              1,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 2,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 29,
+          "phase": "simultaneous_movement",
+          "input": {
+            "move": [
+              1,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 2,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 30,
+          "phase": "simultaneous_movement",
+          "input": {
+            "move": [
+              1,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 2,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 31,
+          "phase": "simultaneous_movement",
+          "input": {
+            "move": [
+              1,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 2,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 32,
+          "phase": "simultaneous_movement",
+          "input": {
+            "move": [
+              1,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 2,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 33,
+          "phase": "simultaneous_movement",
+          "input": {
+            "move": [
+              1,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 2,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 34,
+          "phase": "simultaneous_movement",
+          "input": {
+            "move": [
+              1,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 2,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 35,
+          "phase": "simultaneous_movement",
+          "input": {
+            "move": [
+              1,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 2,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 36,
+          "phase": "simultaneous_movement",
+          "input": {
+            "move": [
+              1,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 2,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 37,
+          "phase": "simultaneous_movement",
+          "input": {
+            "move": [
+              1,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 2,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 38,
+          "phase": "simultaneous_movement",
+          "input": {
+            "move": [
+              1,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 2,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 39,
+          "phase": "simultaneous_movement",
+          "input": {
+            "move": [
+              1,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 2,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 40,
+          "phase": "simultaneous_movement",
+          "input": {
+            "move": [
+              0.707107,
+              0,
+              -0.707107
+            ],
+            "jump": false,
+            "look": {
+              "x": 4,
+              "y": -1
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 41,
+          "phase": "simultaneous_movement",
+          "input": {
+            "move": [
+              0.707107,
+              0,
+              -0.707107
+            ],
+            "jump": false,
+            "look": {
+              "x": 4,
+              "y": -1
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 42,
+          "phase": "simultaneous_movement",
+          "input": {
+            "move": [
+              0.707107,
+              0,
+              -0.707107
+            ],
+            "jump": false,
+            "look": {
+              "x": 4,
+              "y": -1
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 43,
+          "phase": "simultaneous_movement",
+          "input": {
+            "move": [
+              0.707107,
+              0,
+              -0.707107
+            ],
+            "jump": false,
+            "look": {
+              "x": 4,
+              "y": -1
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 44,
+          "phase": "simultaneous_movement",
+          "input": {
+            "move": [
+              0.707107,
+              0,
+              -0.707107
+            ],
+            "jump": false,
+            "look": {
+              "x": 4,
+              "y": -1
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 45,
+          "phase": "simultaneous_movement",
+          "input": {
+            "move": [
+              0.707107,
+              0,
+              -0.707107
+            ],
+            "jump": false,
+            "look": {
+              "x": 4,
+              "y": -1
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 46,
+          "phase": "simultaneous_movement",
+          "input": {
+            "move": [
+              0.707107,
+              0,
+              -0.707107
+            ],
+            "jump": false,
+            "look": {
+              "x": 4,
+              "y": -1
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 47,
+          "phase": "simultaneous_movement",
+          "input": {
+            "move": [
+              0.707107,
+              0,
+              -0.707107
+            ],
+            "jump": false,
+            "look": {
+              "x": 4,
+              "y": -1
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 48,
+          "phase": "simultaneous_movement",
+          "input": {
+            "move": [
+              0.707107,
+              0,
+              -0.707107
+            ],
+            "jump": false,
+            "look": {
+              "x": 4,
+              "y": -1
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 49,
+          "phase": "simultaneous_movement",
+          "input": {
+            "move": [
+              0.707107,
+              0,
+              -0.707107
+            ],
+            "jump": false,
+            "look": {
+              "x": 4,
+              "y": -1
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 50,
+          "phase": "simultaneous_movement",
+          "input": {
+            "move": [
+              0.707107,
+              0,
+              -0.707107
+            ],
+            "jump": false,
+            "look": {
+              "x": 4,
+              "y": -1
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 51,
+          "phase": "simultaneous_movement",
+          "input": {
+            "move": [
+              0.707107,
+              0,
+              -0.707107
+            ],
+            "jump": false,
+            "look": {
+              "x": 4,
+              "y": -1
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 52,
+          "phase": "simultaneous_movement",
+          "input": {
+            "move": [
+              0.707107,
+              0,
+              -0.707107
+            ],
+            "jump": false,
+            "look": {
+              "x": 4,
+              "y": -1
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 53,
+          "phase": "simultaneous_movement",
+          "input": {
+            "move": [
+              0.707107,
+              0,
+              -0.707107
+            ],
+            "jump": false,
+            "look": {
+              "x": 4,
+              "y": -1
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 54,
+          "phase": "simultaneous_movement",
+          "input": {
+            "move": [
+              0.707107,
+              0,
+              -0.707107
+            ],
+            "jump": false,
+            "look": {
+              "x": 4,
+              "y": -1
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 55,
+          "phase": "simultaneous_movement",
+          "input": {
+            "move": [
+              0.707107,
+              0,
+              -0.707107
+            ],
+            "jump": false,
+            "look": {
+              "x": 4,
+              "y": -1
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 56,
+          "phase": "simultaneous_movement",
+          "input": {
+            "move": [
+              0.707107,
+              0,
+              -0.707107
+            ],
+            "jump": false,
+            "look": {
+              "x": 4,
+              "y": -1
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 57,
+          "phase": "simultaneous_movement",
+          "input": {
+            "move": [
+              0.707107,
+              0,
+              -0.707107
+            ],
+            "jump": false,
+            "look": {
+              "x": 4,
+              "y": -1
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 58,
+          "phase": "simultaneous_movement",
+          "input": {
+            "move": [
+              0.707107,
+              0,
+              -0.707107
+            ],
+            "jump": false,
+            "look": {
+              "x": 4,
+              "y": -1
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 59,
+          "phase": "simultaneous_movement",
+          "input": {
+            "move": [
+              0.707107,
+              0,
+              -0.707107
+            ],
+            "jump": false,
+            "look": {
+              "x": 4,
+              "y": -1
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 60,
+          "phase": "opposing_turns",
+          "input": {
+            "move": [
+              0.5,
+              0,
+              0.5
+            ],
+            "jump": false,
+            "look": {
+              "x": 18,
+              "y": 2
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 61,
+          "phase": "opposing_turns",
+          "input": {
+            "move": [
+              0.5,
+              0,
+              0.5
+            ],
+            "jump": false,
+            "look": {
+              "x": 18,
+              "y": 2
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 62,
+          "phase": "opposing_turns",
+          "input": {
+            "move": [
+              0.5,
+              0,
+              0.5
+            ],
+            "jump": false,
+            "look": {
+              "x": 18,
+              "y": 2
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 63,
+          "phase": "opposing_turns",
+          "input": {
+            "move": [
+              0.5,
+              0,
+              0.5
+            ],
+            "jump": false,
+            "look": {
+              "x": 18,
+              "y": 2
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 64,
+          "phase": "opposing_turns",
+          "input": {
+            "move": [
+              0.5,
+              0,
+              0.5
+            ],
+            "jump": false,
+            "look": {
+              "x": 18,
+              "y": 2
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 65,
+          "phase": "opposing_turns",
+          "input": {
+            "move": [
+              0.5,
+              0,
+              0.5
+            ],
+            "jump": false,
+            "look": {
+              "x": 18,
+              "y": 2
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 66,
+          "phase": "opposing_turns",
+          "input": {
+            "move": [
+              0.5,
+              0,
+              0.5
+            ],
+            "jump": false,
+            "look": {
+              "x": 18,
+              "y": 2
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 67,
+          "phase": "opposing_turns",
+          "input": {
+            "move": [
+              0.5,
+              0,
+              0.5
+            ],
+            "jump": false,
+            "look": {
+              "x": 18,
+              "y": 2
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 68,
+          "phase": "opposing_turns",
+          "input": {
+            "move": [
+              0.5,
+              0,
+              0.5
+            ],
+            "jump": false,
+            "look": {
+              "x": 18,
+              "y": 2
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 69,
+          "phase": "opposing_turns",
+          "input": {
+            "move": [
+              0.5,
+              0,
+              0.5
+            ],
+            "jump": false,
+            "look": {
+              "x": 18,
+              "y": 2
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 70,
+          "phase": "opposing_turns",
+          "input": {
+            "move": [
+              -0.5,
+              0,
+              -0.5
+            ],
+            "jump": false,
+            "look": {
+              "x": -18,
+              "y": -2
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 71,
+          "phase": "opposing_turns",
+          "input": {
+            "move": [
+              -0.5,
+              0,
+              -0.5
+            ],
+            "jump": false,
+            "look": {
+              "x": -18,
+              "y": -2
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 72,
+          "phase": "opposing_turns",
+          "input": {
+            "move": [
+              -0.5,
+              0,
+              -0.5
+            ],
+            "jump": false,
+            "look": {
+              "x": -18,
+              "y": -2
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 73,
+          "phase": "opposing_turns",
+          "input": {
+            "move": [
+              -0.5,
+              0,
+              -0.5
+            ],
+            "jump": false,
+            "look": {
+              "x": -18,
+              "y": -2
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 74,
+          "phase": "opposing_turns",
+          "input": {
+            "move": [
+              -0.5,
+              0,
+              -0.5
+            ],
+            "jump": false,
+            "look": {
+              "x": -18,
+              "y": -2
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 75,
+          "phase": "opposing_turns",
+          "input": {
+            "move": [
+              -0.5,
+              0,
+              -0.5
+            ],
+            "jump": false,
+            "look": {
+              "x": -18,
+              "y": -2
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 76,
+          "phase": "opposing_turns",
+          "input": {
+            "move": [
+              -0.5,
+              0,
+              -0.5
+            ],
+            "jump": false,
+            "look": {
+              "x": -18,
+              "y": -2
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 77,
+          "phase": "opposing_turns",
+          "input": {
+            "move": [
+              -0.5,
+              0,
+              -0.5
+            ],
+            "jump": false,
+            "look": {
+              "x": -18,
+              "y": -2
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 78,
+          "phase": "opposing_turns",
+          "input": {
+            "move": [
+              -0.5,
+              0,
+              -0.5
+            ],
+            "jump": false,
+            "look": {
+              "x": -18,
+              "y": -2
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 79,
+          "phase": "opposing_turns",
+          "input": {
+            "move": [
+              -0.5,
+              0,
+              -0.5
+            ],
+            "jump": false,
+            "look": {
+              "x": -18,
+              "y": -2
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 80,
+          "phase": "opposing_turns",
+          "input": {
+            "move": [
+              1,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 24,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 81,
+          "phase": "opposing_turns",
+          "input": {
+            "move": [
+              1,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 24,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 82,
+          "phase": "opposing_turns",
+          "input": {
+            "move": [
+              1,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 24,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 83,
+          "phase": "opposing_turns",
+          "input": {
+            "move": [
+              1,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 24,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 84,
+          "phase": "opposing_turns",
+          "input": {
+            "move": [
+              1,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 24,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 85,
+          "phase": "opposing_turns",
+          "input": {
+            "move": [
+              1,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 24,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 86,
+          "phase": "opposing_turns",
+          "input": {
+            "move": [
+              1,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 24,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 87,
+          "phase": "opposing_turns",
+          "input": {
+            "move": [
+              1,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 24,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 88,
+          "phase": "opposing_turns",
+          "input": {
+            "move": [
+              1,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 24,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 89,
+          "phase": "opposing_turns",
+          "input": {
+            "move": [
+              1,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 24,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 90,
+          "phase": "opposing_turns",
+          "input": {
+            "move": [
+              -1,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": -24,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 91,
+          "phase": "opposing_turns",
+          "input": {
+            "move": [
+              -1,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": -24,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 92,
+          "phase": "opposing_turns",
+          "input": {
+            "move": [
+              -1,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": -24,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 93,
+          "phase": "opposing_turns",
+          "input": {
+            "move": [
+              -1,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": -24,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 94,
+          "phase": "opposing_turns",
+          "input": {
+            "move": [
+              -1,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": -24,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 95,
+          "phase": "opposing_turns",
+          "input": {
+            "move": [
+              -1,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": -24,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 96,
+          "phase": "opposing_turns",
+          "input": {
+            "move": [
+              -1,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": -24,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 97,
+          "phase": "opposing_turns",
+          "input": {
+            "move": [
+              -1,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": -24,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 98,
+          "phase": "opposing_turns",
+          "input": {
+            "move": [
+              -1,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": -24,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 99,
+          "phase": "opposing_turns",
+          "input": {
+            "move": [
+              -1,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": -24,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 100,
+          "phase": "jump_edges",
+          "input": {
+            "move": [
+              0.5,
+              0,
+              0
+            ],
+            "jump": true,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 101,
+          "phase": "jump_edges",
+          "input": {
+            "move": [
+              0.5,
+              0,
+              0
+            ],
+            "jump": true,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 102,
+          "phase": "jump_edges",
+          "input": {
+            "move": [
+              0.5,
+              0,
+              0
+            ],
+            "jump": true,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 103,
+          "phase": "jump_edges",
+          "input": {
+            "move": [
+              0.5,
+              0,
+              0
+            ],
+            "jump": true,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 104,
+          "phase": "jump_edges",
+          "input": {
+            "move": [
+              0.5,
+              0,
+              0
+            ],
+            "jump": true,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 105,
+          "phase": "jump_edges",
+          "input": {
+            "move": [
+              0.5,
+              0,
+              0
+            ],
+            "jump": true,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 106,
+          "phase": "jump_edges",
+          "input": {
+            "move": [
+              0.5,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 107,
+          "phase": "jump_edges",
+          "input": {
+            "move": [
+              0.5,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 108,
+          "phase": "jump_edges",
+          "input": {
+            "move": [
+              0.5,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 109,
+          "phase": "jump_edges",
+          "input": {
+            "move": [
+              0.5,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 110,
+          "phase": "jump_edges",
+          "input": {
+            "move": [
+              0.5,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 111,
+          "phase": "jump_edges",
+          "input": {
+            "move": [
+              0.5,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 112,
+          "phase": "jump_edges",
+          "input": {
+            "move": [
+              0.5,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 113,
+          "phase": "jump_edges",
+          "input": {
+            "move": [
+              0.5,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 114,
+          "phase": "jump_edges",
+          "input": {
+            "move": [
+              0.5,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 115,
+          "phase": "jump_edges",
+          "input": {
+            "move": [
+              0.5,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 116,
+          "phase": "jump_edges",
+          "input": {
+            "move": [
+              0.5,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 117,
+          "phase": "jump_edges",
+          "input": {
+            "move": [
+              0.5,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 118,
+          "phase": "jump_edges",
+          "input": {
+            "move": [
+              0.5,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 119,
+          "phase": "jump_edges",
+          "input": {
+            "move": [
+              0.5,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 120,
+          "phase": "jump_edges",
+          "input": {
+            "move": [
+              -0.5,
+              0,
+              0.5
+            ],
+            "jump": true,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 121,
+          "phase": "jump_edges",
+          "input": {
+            "move": [
+              -0.5,
+              0,
+              0.5
+            ],
+            "jump": true,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 122,
+          "phase": "jump_edges",
+          "input": {
+            "move": [
+              -0.5,
+              0,
+              0.5
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 123,
+          "phase": "jump_edges",
+          "input": {
+            "move": [
+              -0.5,
+              0,
+              0.5
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 124,
+          "phase": "jump_edges",
+          "input": {
+            "move": [
+              -0.5,
+              0,
+              0.5
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 125,
+          "phase": "jump_edges",
+          "input": {
+            "move": [
+              -0.5,
+              0,
+              0.5
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 126,
+          "phase": "jump_edges",
+          "input": {
+            "move": [
+              -0.5,
+              0,
+              0.5
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 127,
+          "phase": "jump_edges",
+          "input": {
+            "move": [
+              -0.5,
+              0,
+              0.5
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 128,
+          "phase": "jump_edges",
+          "input": {
+            "move": [
+              -0.5,
+              0,
+              0.5
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 129,
+          "phase": "jump_edges",
+          "input": {
+            "move": [
+              -0.5,
+              0,
+              0.5
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 130,
+          "phase": "jump_edges",
+          "input": {
+            "move": [
+              -0.5,
+              0,
+              0.5
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 131,
+          "phase": "jump_edges",
+          "input": {
+            "move": [
+              -0.5,
+              0,
+              0.5
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 132,
+          "phase": "jump_edges",
+          "input": {
+            "move": [
+              -0.5,
+              0,
+              0.5
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 133,
+          "phase": "jump_edges",
+          "input": {
+            "move": [
+              -0.5,
+              0,
+              0.5
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 134,
+          "phase": "jump_edges",
+          "input": {
+            "move": [
+              -0.5,
+              0,
+              0.5
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 135,
+          "phase": "jump_edges",
+          "input": {
+            "move": [
+              0,
+              0,
+              -0.8
+            ],
+            "jump": true,
+            "look": {
+              "x": -10,
+              "y": 3
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 136,
+          "phase": "jump_edges",
+          "input": {
+            "move": [
+              0,
+              0,
+              -0.4
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 137,
+          "phase": "jump_edges",
+          "input": {
+            "move": [
+              0,
+              0,
+              -0.4
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 138,
+          "phase": "jump_edges",
+          "input": {
+            "move": [
+              0,
+              0,
+              -0.4
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 139,
+          "phase": "jump_edges",
+          "input": {
+            "move": [
+              0,
+              0,
+              -0.4
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 140,
+          "phase": "jump_edges",
+          "input": {
+            "move": [
+              0,
+              0,
+              -0.4
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 141,
+          "phase": "jump_edges",
+          "input": {
+            "move": [
+              0,
+              0,
+              -0.4
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 142,
+          "phase": "jump_edges",
+          "input": {
+            "move": [
+              0,
+              0,
+              -0.4
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 143,
+          "phase": "jump_edges",
+          "input": {
+            "move": [
+              0,
+              0,
+              -0.4
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 144,
+          "phase": "jump_edges",
+          "input": {
+            "move": [
+              0,
+              0,
+              -0.4
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 145,
+          "phase": "jump_edges",
+          "input": {
+            "move": [
+              0,
+              0,
+              -0.4
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 146,
+          "phase": "jump_edges",
+          "input": {
+            "move": [
+              0,
+              0,
+              -0.4
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 147,
+          "phase": "jump_edges",
+          "input": {
+            "move": [
+              0,
+              0,
+              -0.4
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 148,
+          "phase": "jump_edges",
+          "input": {
+            "move": [
+              0,
+              0,
+              -0.4
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 149,
+          "phase": "jump_edges",
+          "input": {
+            "move": [
+              0,
+              0,
+              -0.4
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 150,
+          "phase": "idle_settle",
+          "input": {
+            "move": [
+              0,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 151,
+          "phase": "idle_settle",
+          "input": {
+            "move": [
+              0,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 152,
+          "phase": "idle_settle",
+          "input": {
+            "move": [
+              0,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 153,
+          "phase": "idle_settle",
+          "input": {
+            "move": [
+              0,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 154,
+          "phase": "idle_settle",
+          "input": {
+            "move": [
+              0,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 155,
+          "phase": "idle_settle",
+          "input": {
+            "move": [
+              0,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 156,
+          "phase": "idle_settle",
+          "input": {
+            "move": [
+              0,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 157,
+          "phase": "idle_settle",
+          "input": {
+            "move": [
+              0,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 158,
+          "phase": "idle_settle",
+          "input": {
+            "move": [
+              0,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 159,
+          "phase": "idle_settle",
+          "input": {
+            "move": [
+              0,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 160,
+          "phase": "idle_settle",
+          "input": {
+            "move": [
+              0,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 161,
+          "phase": "idle_settle",
+          "input": {
+            "move": [
+              0,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 162,
+          "phase": "idle_settle",
+          "input": {
+            "move": [
+              0,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 163,
+          "phase": "idle_settle",
+          "input": {
+            "move": [
+              0,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 164,
+          "phase": "idle_settle",
+          "input": {
+            "move": [
+              0,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 165,
+          "phase": "idle_settle",
+          "input": {
+            "move": [
+              0,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 166,
+          "phase": "idle_settle",
+          "input": {
+            "move": [
+              0,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 167,
+          "phase": "idle_settle",
+          "input": {
+            "move": [
+              0,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 168,
+          "phase": "idle_settle",
+          "input": {
+            "move": [
+              0,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 169,
+          "phase": "idle_settle",
+          "input": {
+            "move": [
+              0,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 170,
+          "phase": "idle_settle",
+          "input": {
+            "move": [
+              0,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 171,
+          "phase": "idle_settle",
+          "input": {
+            "move": [
+              0,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 172,
+          "phase": "idle_settle",
+          "input": {
+            "move": [
+              0,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 173,
+          "phase": "idle_settle",
+          "input": {
+            "move": [
+              0,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 174,
+          "phase": "idle_settle",
+          "input": {
+            "move": [
+              0,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 175,
+          "phase": "idle_settle",
+          "input": {
+            "move": [
+              0,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 176,
+          "phase": "idle_settle",
+          "input": {
+            "move": [
+              0,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 177,
+          "phase": "idle_settle",
+          "input": {
+            "move": [
+              0,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 178,
+          "phase": "idle_settle",
+          "input": {
+            "move": [
+              0,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 179,
+          "phase": "idle_settle",
+          "input": {
+            "move": [
+              0,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        }
+      ],
+      "sceneTransition": [
+        {
+          "tick": 0,
+          "phase": "initial_scene_idle",
+          "input": {
+            "move": [
+              0,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 1,
+          "phase": "initial_scene_idle",
+          "input": {
+            "move": [
+              0,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 2,
+          "phase": "initial_scene_idle",
+          "input": {
+            "move": [
+              0,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 3,
+          "phase": "initial_scene_idle",
+          "input": {
+            "move": [
+              0,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 4,
+          "phase": "transition_to_secondary",
+          "input": {
+            "move": [
+              0,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {
+              "switch_scene": true
+            }
+          }
+        },
+        {
+          "tick": 5,
+          "phase": "transition_to_secondary",
+          "input": {
+            "move": [
+              0,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 6,
+          "phase": "secondary_scene_active",
+          "input": {
+            "move": [
+              0.5,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 7,
+          "phase": "secondary_scene_active",
+          "input": {
+            "move": [
+              0.5,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 8,
+          "phase": "secondary_scene_active",
+          "input": {
+            "move": [
+              0.5,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 9,
+          "phase": "secondary_scene_active",
+          "input": {
+            "move": [
+              0,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 10,
+          "phase": "transition_to_primary",
+          "input": {
+            "move": [
+              0,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {
+              "switch_scene": true
+            }
+          }
+        },
+        {
+          "tick": 11,
+          "phase": "transition_to_primary",
+          "input": {
+            "move": [
+              0,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 12,
+          "phase": "primary_scene_settled",
+          "input": {
+            "move": [
+              0,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 13,
+          "phase": "primary_scene_settled",
+          "input": {
+            "move": [
+              0,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 14,
+          "phase": "primary_scene_settled",
+          "input": {
+            "move": [
+              0,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        },
+        {
+          "tick": 15,
+          "phase": "primary_scene_settled",
+          "input": {
+            "move": [
+              0,
+              0,
+              0
+            ],
+            "jump": false,
+            "look": {
+              "x": 0,
+              "y": 0
+            },
+            "actions": {}
+          }
+        }
+      ]
+    },
+    "2d": {
+      "fixture": "multiplayer-2d.json",
+      "dimension": "2d",
+      "seed": 42,
+      "ticks": [
+        {
+          "tick": 0,
+          "phase": "idle_warmup",
+          "input": {
+            "move": {
+              "x": 0,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 1,
+          "phase": "idle_warmup",
+          "input": {
+            "move": {
+              "x": 0,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 2,
+          "phase": "idle_warmup",
+          "input": {
+            "move": {
+              "x": 0,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 3,
+          "phase": "idle_warmup",
+          "input": {
+            "move": {
+              "x": 0,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 4,
+          "phase": "idle_warmup",
+          "input": {
+            "move": {
+              "x": 0,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 5,
+          "phase": "idle_warmup",
+          "input": {
+            "move": {
+              "x": 0,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 6,
+          "phase": "idle_warmup",
+          "input": {
+            "move": {
+              "x": 0,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 7,
+          "phase": "idle_warmup",
+          "input": {
+            "move": {
+              "x": 0,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 8,
+          "phase": "idle_warmup",
+          "input": {
+            "move": {
+              "x": 0,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 9,
+          "phase": "idle_warmup",
+          "input": {
+            "move": {
+              "x": 0,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 10,
+          "phase": "idle_warmup",
+          "input": {
+            "move": {
+              "x": 0,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 11,
+          "phase": "idle_warmup",
+          "input": {
+            "move": {
+              "x": 0,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 12,
+          "phase": "idle_warmup",
+          "input": {
+            "move": {
+              "x": 0,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 13,
+          "phase": "idle_warmup",
+          "input": {
+            "move": {
+              "x": 0,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 14,
+          "phase": "idle_warmup",
+          "input": {
+            "move": {
+              "x": 0,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 15,
+          "phase": "simultaneous_movement",
+          "input": {
+            "move": {
+              "x": 2.5,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 16,
+          "phase": "simultaneous_movement",
+          "input": {
+            "move": {
+              "x": 2.5,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 17,
+          "phase": "simultaneous_movement",
+          "input": {
+            "move": {
+              "x": 2.5,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 18,
+          "phase": "simultaneous_movement",
+          "input": {
+            "move": {
+              "x": 2.5,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 19,
+          "phase": "simultaneous_movement",
+          "input": {
+            "move": {
+              "x": 2.5,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 20,
+          "phase": "simultaneous_movement",
+          "input": {
+            "move": {
+              "x": 2.5,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 21,
+          "phase": "simultaneous_movement",
+          "input": {
+            "move": {
+              "x": 2.5,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 22,
+          "phase": "simultaneous_movement",
+          "input": {
+            "move": {
+              "x": 2.5,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 23,
+          "phase": "simultaneous_movement",
+          "input": {
+            "move": {
+              "x": 2.5,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 24,
+          "phase": "simultaneous_movement",
+          "input": {
+            "move": {
+              "x": 2.5,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 25,
+          "phase": "simultaneous_movement",
+          "input": {
+            "move": {
+              "x": 2.5,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 26,
+          "phase": "simultaneous_movement",
+          "input": {
+            "move": {
+              "x": 2.5,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 27,
+          "phase": "simultaneous_movement",
+          "input": {
+            "move": {
+              "x": 2.5,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 28,
+          "phase": "simultaneous_movement",
+          "input": {
+            "move": {
+              "x": 2.5,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 29,
+          "phase": "simultaneous_movement",
+          "input": {
+            "move": {
+              "x": 2.5,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 30,
+          "phase": "simultaneous_movement",
+          "input": {
+            "move": {
+              "x": 2.5,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 31,
+          "phase": "simultaneous_movement",
+          "input": {
+            "move": {
+              "x": 2.5,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 32,
+          "phase": "simultaneous_movement",
+          "input": {
+            "move": {
+              "x": 2.5,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 33,
+          "phase": "simultaneous_movement",
+          "input": {
+            "move": {
+              "x": 2.5,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 34,
+          "phase": "simultaneous_movement",
+          "input": {
+            "move": {
+              "x": 2.5,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 35,
+          "phase": "simultaneous_movement",
+          "input": {
+            "move": {
+              "x": 2.5,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 36,
+          "phase": "simultaneous_movement",
+          "input": {
+            "move": {
+              "x": 2.5,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 37,
+          "phase": "simultaneous_movement",
+          "input": {
+            "move": {
+              "x": 2.5,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 38,
+          "phase": "simultaneous_movement",
+          "input": {
+            "move": {
+              "x": 2.5,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 39,
+          "phase": "simultaneous_movement",
+          "input": {
+            "move": {
+              "x": 2.5,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 40,
+          "phase": "simultaneous_movement",
+          "input": {
+            "move": {
+              "x": 2,
+              "y": 0.4
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 41,
+          "phase": "simultaneous_movement",
+          "input": {
+            "move": {
+              "x": 2,
+              "y": 0.4
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 42,
+          "phase": "simultaneous_movement",
+          "input": {
+            "move": {
+              "x": 2,
+              "y": 0.4
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 43,
+          "phase": "simultaneous_movement",
+          "input": {
+            "move": {
+              "x": 2,
+              "y": 0.4
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 44,
+          "phase": "simultaneous_movement",
+          "input": {
+            "move": {
+              "x": 2,
+              "y": 0.4
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 45,
+          "phase": "simultaneous_movement",
+          "input": {
+            "move": {
+              "x": 2,
+              "y": 0.4
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 46,
+          "phase": "simultaneous_movement",
+          "input": {
+            "move": {
+              "x": 2,
+              "y": 0.4
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 47,
+          "phase": "simultaneous_movement",
+          "input": {
+            "move": {
+              "x": 2,
+              "y": 0.4
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 48,
+          "phase": "simultaneous_movement",
+          "input": {
+            "move": {
+              "x": 2,
+              "y": 0.4
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 49,
+          "phase": "simultaneous_movement",
+          "input": {
+            "move": {
+              "x": 2,
+              "y": 0.4
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 50,
+          "phase": "simultaneous_movement",
+          "input": {
+            "move": {
+              "x": 2,
+              "y": 0.4
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 51,
+          "phase": "simultaneous_movement",
+          "input": {
+            "move": {
+              "x": 2,
+              "y": 0.4
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 52,
+          "phase": "simultaneous_movement",
+          "input": {
+            "move": {
+              "x": 2,
+              "y": 0.4
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 53,
+          "phase": "simultaneous_movement",
+          "input": {
+            "move": {
+              "x": 2,
+              "y": 0.4
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 54,
+          "phase": "simultaneous_movement",
+          "input": {
+            "move": {
+              "x": 2,
+              "y": 0.4
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 55,
+          "phase": "simultaneous_movement",
+          "input": {
+            "move": {
+              "x": 2,
+              "y": 0.4
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 56,
+          "phase": "simultaneous_movement",
+          "input": {
+            "move": {
+              "x": 2,
+              "y": 0.4
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 57,
+          "phase": "simultaneous_movement",
+          "input": {
+            "move": {
+              "x": 2,
+              "y": 0.4
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 58,
+          "phase": "simultaneous_movement",
+          "input": {
+            "move": {
+              "x": 2,
+              "y": 0.4
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 59,
+          "phase": "simultaneous_movement",
+          "input": {
+            "move": {
+              "x": 2,
+              "y": 0.4
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 60,
+          "phase": "opposing_turns",
+          "input": {
+            "move": {
+              "x": 3,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 61,
+          "phase": "opposing_turns",
+          "input": {
+            "move": {
+              "x": 3,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 62,
+          "phase": "opposing_turns",
+          "input": {
+            "move": {
+              "x": 3,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 63,
+          "phase": "opposing_turns",
+          "input": {
+            "move": {
+              "x": 3,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 64,
+          "phase": "opposing_turns",
+          "input": {
+            "move": {
+              "x": 3,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 65,
+          "phase": "opposing_turns",
+          "input": {
+            "move": {
+              "x": 3,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 66,
+          "phase": "opposing_turns",
+          "input": {
+            "move": {
+              "x": 3,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 67,
+          "phase": "opposing_turns",
+          "input": {
+            "move": {
+              "x": 3,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 68,
+          "phase": "opposing_turns",
+          "input": {
+            "move": {
+              "x": 3,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 69,
+          "phase": "opposing_turns",
+          "input": {
+            "move": {
+              "x": 3,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 70,
+          "phase": "opposing_turns",
+          "input": {
+            "move": {
+              "x": -3,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 71,
+          "phase": "opposing_turns",
+          "input": {
+            "move": {
+              "x": -3,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 72,
+          "phase": "opposing_turns",
+          "input": {
+            "move": {
+              "x": -3,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 73,
+          "phase": "opposing_turns",
+          "input": {
+            "move": {
+              "x": -3,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 74,
+          "phase": "opposing_turns",
+          "input": {
+            "move": {
+              "x": -3,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 75,
+          "phase": "opposing_turns",
+          "input": {
+            "move": {
+              "x": -3,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 76,
+          "phase": "opposing_turns",
+          "input": {
+            "move": {
+              "x": -3,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 77,
+          "phase": "opposing_turns",
+          "input": {
+            "move": {
+              "x": -3,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 78,
+          "phase": "opposing_turns",
+          "input": {
+            "move": {
+              "x": -3,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 79,
+          "phase": "opposing_turns",
+          "input": {
+            "move": {
+              "x": -3,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 80,
+          "phase": "opposing_turns",
+          "input": {
+            "move": {
+              "x": 3.5,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 81,
+          "phase": "opposing_turns",
+          "input": {
+            "move": {
+              "x": 3.5,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 82,
+          "phase": "opposing_turns",
+          "input": {
+            "move": {
+              "x": 3.5,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 83,
+          "phase": "opposing_turns",
+          "input": {
+            "move": {
+              "x": 3.5,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 84,
+          "phase": "opposing_turns",
+          "input": {
+            "move": {
+              "x": 3.5,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 85,
+          "phase": "opposing_turns",
+          "input": {
+            "move": {
+              "x": 3.5,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 86,
+          "phase": "opposing_turns",
+          "input": {
+            "move": {
+              "x": 3.5,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 87,
+          "phase": "opposing_turns",
+          "input": {
+            "move": {
+              "x": 3.5,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 88,
+          "phase": "opposing_turns",
+          "input": {
+            "move": {
+              "x": 3.5,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 89,
+          "phase": "opposing_turns",
+          "input": {
+            "move": {
+              "x": 3.5,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 90,
+          "phase": "opposing_turns",
+          "input": {
+            "move": {
+              "x": -3.5,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 91,
+          "phase": "opposing_turns",
+          "input": {
+            "move": {
+              "x": -3.5,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 92,
+          "phase": "opposing_turns",
+          "input": {
+            "move": {
+              "x": -3.5,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 93,
+          "phase": "opposing_turns",
+          "input": {
+            "move": {
+              "x": -3.5,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 94,
+          "phase": "opposing_turns",
+          "input": {
+            "move": {
+              "x": -3.5,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 95,
+          "phase": "opposing_turns",
+          "input": {
+            "move": {
+              "x": -3.5,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 96,
+          "phase": "opposing_turns",
+          "input": {
+            "move": {
+              "x": -3.5,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 97,
+          "phase": "opposing_turns",
+          "input": {
+            "move": {
+              "x": -3.5,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 98,
+          "phase": "opposing_turns",
+          "input": {
+            "move": {
+              "x": -3.5,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 99,
+          "phase": "opposing_turns",
+          "input": {
+            "move": {
+              "x": -3.5,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 100,
+          "phase": "jump_edges",
+          "input": {
+            "move": {
+              "x": 1.8,
+              "y": 7.5
+            },
+            "jump": true,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 101,
+          "phase": "jump_edges",
+          "input": {
+            "move": {
+              "x": 1.8,
+              "y": 7.5
+            },
+            "jump": true,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 102,
+          "phase": "jump_edges",
+          "input": {
+            "move": {
+              "x": 1.8,
+              "y": 7.5
+            },
+            "jump": true,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 103,
+          "phase": "jump_edges",
+          "input": {
+            "move": {
+              "x": 1.8,
+              "y": 7.5
+            },
+            "jump": true,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 104,
+          "phase": "jump_edges",
+          "input": {
+            "move": {
+              "x": 1.8,
+              "y": 0
+            },
+            "jump": true,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 105,
+          "phase": "jump_edges",
+          "input": {
+            "move": {
+              "x": 1.8,
+              "y": 0
+            },
+            "jump": true,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 106,
+          "phase": "jump_edges",
+          "input": {
+            "move": {
+              "x": 1.8,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 107,
+          "phase": "jump_edges",
+          "input": {
+            "move": {
+              "x": 1.8,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 108,
+          "phase": "jump_edges",
+          "input": {
+            "move": {
+              "x": 1.8,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 109,
+          "phase": "jump_edges",
+          "input": {
+            "move": {
+              "x": 1.8,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 110,
+          "phase": "jump_edges",
+          "input": {
+            "move": {
+              "x": 1.8,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 111,
+          "phase": "jump_edges",
+          "input": {
+            "move": {
+              "x": 1.8,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 112,
+          "phase": "jump_edges",
+          "input": {
+            "move": {
+              "x": 1.8,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 113,
+          "phase": "jump_edges",
+          "input": {
+            "move": {
+              "x": 1.8,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 114,
+          "phase": "jump_edges",
+          "input": {
+            "move": {
+              "x": 1.8,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 115,
+          "phase": "jump_edges",
+          "input": {
+            "move": {
+              "x": 1.8,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 116,
+          "phase": "jump_edges",
+          "input": {
+            "move": {
+              "x": 1.8,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 117,
+          "phase": "jump_edges",
+          "input": {
+            "move": {
+              "x": 1.8,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 118,
+          "phase": "jump_edges",
+          "input": {
+            "move": {
+              "x": 1.8,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 119,
+          "phase": "jump_edges",
+          "input": {
+            "move": {
+              "x": 1.8,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 120,
+          "phase": "jump_edges",
+          "input": {
+            "move": {
+              "x": -1.8,
+              "y": 7.5
+            },
+            "jump": true,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 121,
+          "phase": "jump_edges",
+          "input": {
+            "move": {
+              "x": -1.8,
+              "y": 7.5
+            },
+            "jump": true,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 122,
+          "phase": "jump_edges",
+          "input": {
+            "move": {
+              "x": -1.8,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 123,
+          "phase": "jump_edges",
+          "input": {
+            "move": {
+              "x": -1.8,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 124,
+          "phase": "jump_edges",
+          "input": {
+            "move": {
+              "x": -1.8,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 125,
+          "phase": "jump_edges",
+          "input": {
+            "move": {
+              "x": -1.8,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 126,
+          "phase": "jump_edges",
+          "input": {
+            "move": {
+              "x": -1.8,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 127,
+          "phase": "jump_edges",
+          "input": {
+            "move": {
+              "x": -1.8,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 128,
+          "phase": "jump_edges",
+          "input": {
+            "move": {
+              "x": -1.8,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 129,
+          "phase": "jump_edges",
+          "input": {
+            "move": {
+              "x": -1.8,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 130,
+          "phase": "jump_edges",
+          "input": {
+            "move": {
+              "x": -1.8,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 131,
+          "phase": "jump_edges",
+          "input": {
+            "move": {
+              "x": -1.8,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 132,
+          "phase": "jump_edges",
+          "input": {
+            "move": {
+              "x": -1.8,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 133,
+          "phase": "jump_edges",
+          "input": {
+            "move": {
+              "x": -1.8,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 134,
+          "phase": "jump_edges",
+          "input": {
+            "move": {
+              "x": -1.8,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 135,
+          "phase": "jump_edges",
+          "input": {
+            "move": {
+              "x": 1.2,
+              "y": 7.5
+            },
+            "jump": true,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 136,
+          "phase": "jump_edges",
+          "input": {
+            "move": {
+              "x": 1.2,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 137,
+          "phase": "jump_edges",
+          "input": {
+            "move": {
+              "x": 1.2,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 138,
+          "phase": "jump_edges",
+          "input": {
+            "move": {
+              "x": 1.2,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 139,
+          "phase": "jump_edges",
+          "input": {
+            "move": {
+              "x": 1.2,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 140,
+          "phase": "jump_edges",
+          "input": {
+            "move": {
+              "x": 1.2,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 141,
+          "phase": "jump_edges",
+          "input": {
+            "move": {
+              "x": 1.2,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 142,
+          "phase": "jump_edges",
+          "input": {
+            "move": {
+              "x": 1.2,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 143,
+          "phase": "jump_edges",
+          "input": {
+            "move": {
+              "x": 1.2,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 144,
+          "phase": "jump_edges",
+          "input": {
+            "move": {
+              "x": 1.2,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 145,
+          "phase": "jump_edges",
+          "input": {
+            "move": {
+              "x": 1.2,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 146,
+          "phase": "jump_edges",
+          "input": {
+            "move": {
+              "x": 1.2,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 147,
+          "phase": "jump_edges",
+          "input": {
+            "move": {
+              "x": 1.2,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 148,
+          "phase": "jump_edges",
+          "input": {
+            "move": {
+              "x": 1.2,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 149,
+          "phase": "jump_edges",
+          "input": {
+            "move": {
+              "x": 1.2,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 150,
+          "phase": "idle_settle",
+          "input": {
+            "move": {
+              "x": 0,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 151,
+          "phase": "idle_settle",
+          "input": {
+            "move": {
+              "x": 0,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 152,
+          "phase": "idle_settle",
+          "input": {
+            "move": {
+              "x": 0,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 153,
+          "phase": "idle_settle",
+          "input": {
+            "move": {
+              "x": 0,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 154,
+          "phase": "idle_settle",
+          "input": {
+            "move": {
+              "x": 0,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 155,
+          "phase": "idle_settle",
+          "input": {
+            "move": {
+              "x": 0,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 156,
+          "phase": "idle_settle",
+          "input": {
+            "move": {
+              "x": 0,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 157,
+          "phase": "idle_settle",
+          "input": {
+            "move": {
+              "x": 0,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 158,
+          "phase": "idle_settle",
+          "input": {
+            "move": {
+              "x": 0,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 159,
+          "phase": "idle_settle",
+          "input": {
+            "move": {
+              "x": 0,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 160,
+          "phase": "idle_settle",
+          "input": {
+            "move": {
+              "x": 0,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 161,
+          "phase": "idle_settle",
+          "input": {
+            "move": {
+              "x": 0,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 162,
+          "phase": "idle_settle",
+          "input": {
+            "move": {
+              "x": 0,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 163,
+          "phase": "idle_settle",
+          "input": {
+            "move": {
+              "x": 0,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 164,
+          "phase": "idle_settle",
+          "input": {
+            "move": {
+              "x": 0,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 165,
+          "phase": "idle_settle",
+          "input": {
+            "move": {
+              "x": 0,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 166,
+          "phase": "idle_settle",
+          "input": {
+            "move": {
+              "x": 0,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 167,
+          "phase": "idle_settle",
+          "input": {
+            "move": {
+              "x": 0,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 168,
+          "phase": "idle_settle",
+          "input": {
+            "move": {
+              "x": 0,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 169,
+          "phase": "idle_settle",
+          "input": {
+            "move": {
+              "x": 0,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 170,
+          "phase": "idle_settle",
+          "input": {
+            "move": {
+              "x": 0,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 171,
+          "phase": "idle_settle",
+          "input": {
+            "move": {
+              "x": 0,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 172,
+          "phase": "idle_settle",
+          "input": {
+            "move": {
+              "x": 0,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 173,
+          "phase": "idle_settle",
+          "input": {
+            "move": {
+              "x": 0,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 174,
+          "phase": "idle_settle",
+          "input": {
+            "move": {
+              "x": 0,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 175,
+          "phase": "idle_settle",
+          "input": {
+            "move": {
+              "x": 0,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 176,
+          "phase": "idle_settle",
+          "input": {
+            "move": {
+              "x": 0,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 177,
+          "phase": "idle_settle",
+          "input": {
+            "move": {
+              "x": 0,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 178,
+          "phase": "idle_settle",
+          "input": {
+            "move": {
+              "x": 0,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 179,
+          "phase": "idle_settle",
+          "input": {
+            "move": {
+              "x": 0,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        }
+      ],
+      "sceneTransition": [
+        {
+          "tick": 0,
+          "phase": "initial_scene_idle",
+          "input": {
+            "move": {
+              "x": 0,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 1,
+          "phase": "initial_scene_idle",
+          "input": {
+            "move": {
+              "x": 0,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 2,
+          "phase": "initial_scene_idle",
+          "input": {
+            "move": {
+              "x": 0,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 3,
+          "phase": "initial_scene_idle",
+          "input": {
+            "move": {
+              "x": 0,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 4,
+          "phase": "transition_to_secondary",
+          "input": {
+            "move": {
+              "x": 0,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {
+              "switch_scene": true
+            }
+          }
+        },
+        {
+          "tick": 5,
+          "phase": "transition_to_secondary",
+          "input": {
+            "move": {
+              "x": 0,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 6,
+          "phase": "secondary_scene_active",
+          "input": {
+            "move": {
+              "x": 1.5,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 7,
+          "phase": "secondary_scene_active",
+          "input": {
+            "move": {
+              "x": 1.5,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 8,
+          "phase": "secondary_scene_active",
+          "input": {
+            "move": {
+              "x": 1.5,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 9,
+          "phase": "secondary_scene_active",
+          "input": {
+            "move": {
+              "x": 0,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 10,
+          "phase": "transition_to_primary",
+          "input": {
+            "move": {
+              "x": 0,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {
+              "switch_scene": true
+            }
+          }
+        },
+        {
+          "tick": 11,
+          "phase": "transition_to_primary",
+          "input": {
+            "move": {
+              "x": 0,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 12,
+          "phase": "primary_scene_settled",
+          "input": {
+            "move": {
+              "x": 0,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 13,
+          "phase": "primary_scene_settled",
+          "input": {
+            "move": {
+              "x": 0,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 14,
+          "phase": "primary_scene_settled",
+          "input": {
+            "move": {
+              "x": 0,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        },
+        {
+          "tick": 15,
+          "phase": "primary_scene_settled",
+          "input": {
+            "move": {
+              "x": 0,
+              "y": 0
+            },
+            "jump": false,
+            "actions": {}
+          }
+        }
+      ]
+    }
+  }
+}
