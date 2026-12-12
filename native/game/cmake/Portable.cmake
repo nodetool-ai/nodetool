@@ -67,6 +67,7 @@ add_library(game_service STATIC ${GAME_SOURCE_DIR}/src/service/Dispatcher.cpp)
 target_link_libraries(game_service PUBLIC game_core)
 
 add_library(game_browser_bridge STATIC
+  ${GAME_SOURCE_DIR}/src/browser/BinaryFrame.cpp
   ${GAME_SOURCE_DIR}/src/browser/Bridge.cpp
   ${GAME_SOURCE_DIR}/src/browser/Model.cpp)
 target_link_libraries(game_browser_bridge PUBLIC game_service)

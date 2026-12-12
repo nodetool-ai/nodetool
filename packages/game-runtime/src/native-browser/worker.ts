@@ -1,23 +1,43 @@
 import { z } from "zod";
 import { nativeRuntimeRequest } from "@nodetool-ai/protocol/native-game";
 import { nativeAssetPath } from "./assets.js";
-import { NativeWasmDispatcher, nativeWasmResponse, type NativeWasmModule } from "./wasm.js";
+import {
+  BinaryFrameBufferPool,
+  NATIVE_BINARY_SECTION,
+  NativeWasmDispatcher,
+  nativeWasmResponse,
+  type BinaryFrameHeaderSummary,
+  type NativeWasmModule
+} from "./wasm.js";
 import type { NativeBrowserMetrics } from "./session.js";
 
 interface WorkerScope {
-  postMessage(message: unknown): void;
+  postMessage(message: unknown, transfer?: Transferable[]): void;
   addEventListener(type: "message", listener: (event: MessageEvent<unknown>) => void): void;
 }
 type ModuleFactory = (options: { locateFile: (path: string) => string; noInitialRun: boolean }) => Promise<NativeWasmModule>;
 const factorySchema = z.custom<ModuleFactory>((value) => typeof value === "function");
 const initialization = z.strictObject({
   type: z.literal("initialize"), moduleUrl: z.url(), wasmUrl: z.url(),
-  assets: z.array(z.strictObject({ path: z.string(), bytes: z.instanceof(Uint8Array) })).max(4096)
+  assets: z.array(z.strictObject({ path: z.string(), bytes: z.instanceof(Uint8Array) })).max(4096),
+  binaryPoolSize: z.number().int().min(1).max(16).optional()
 });
+
+function hasSkippedFrameSideEffects(header: BinaryFrameHeaderSummary, lastGeneration: number): boolean {
+  if (lastGeneration >= 0 && header.generation !== lastGeneration) { return true; }
+  const s = header.sections;
+  return (s[NATIVE_BINARY_SECTION.Events]?.count ?? 0) > 0 ||
+    (s[NATIVE_BINARY_SECTION.PresentationEvents]?.count ?? 0) > 0 ||
+    (s[NATIVE_BINARY_SECTION.HostRequests]?.count ?? 0) > 0 ||
+    (s[NATIVE_BINARY_SECTION.QueryResults]?.count ?? 0) > 0 ||
+    (s[NATIVE_BINARY_SECTION.Logs]?.count ?? 0) > 0;
+}
 
 /** Worker scope injection permits transport tests without importing Node hosting. */
 export function installNativeBrowserWorker(scope: WorkerScope): void {
   let dispatcher: NativeWasmDispatcher | undefined;
+  let pool: BinaryFrameBufferPool | undefined;
+  let lastGeneration = -1;
   let initializing = false;
   let failed = false;
   let releaseAssets: () => void = () => {};
@@ -67,10 +87,144 @@ export function installNativeBrowserWorker(scope: WorkerScope): void {
           input.assets.length = 0;
           releaseAssets = () => { for (const path of paths) { module.FS.unlink(path); } paths.clear(); };
           dispatcher = new NativeWasmDispatcher(module);
-          scope.postMessage({ type: "ready", metrics: observeMetrics(0) }); return;
+          pool = new BinaryFrameBufferPool(input.binaryPoolSize ?? 3);
+          scope.postMessage({ type: "ready", supportsBinary: dispatcher.supportsBinary(), metrics: observeMetrics(0) }); return;
+        }
+        if (value.type === "returnBuffer") {
+          if ("buffer" in value && value.buffer instanceof ArrayBuffer && pool) {
+            pool.release(value.buffer);
+          }
+          return;
         }
         if (value.type === "releaseAssets" && "requestId" in value && typeof value.requestId === "string" && dispatcher) {
           releaseAssets(); scope.postMessage({ type: "assetsReleased", requestId: value.requestId }); return;
+        }
+        if (value.type === "stepBinary" && "requestId" in value && typeof value.requestId === "string" &&
+            "inputBuffer" in value && value.inputBuffer instanceof ArrayBuffer && dispatcher && pool) {
+          const byteLength = "byteLength" in value && typeof value.byteLength === "number"
+            ? value.byteLength : value.inputBuffer.byteLength;
+          if (!Number.isSafeInteger(byteLength) || byteLength < 1 || byteLength > value.inputBuffer.byteLength) {
+            throw new Error("Invalid binary step input byteLength");
+          }
+          const started = performance.now();
+          const result = dispatcher.stepBinary(
+            new Uint8Array(value.inputBuffer, 0, byteLength),
+            (needed) => pool!.acquire(needed),
+            (header) => hasSkippedFrameSideEffects(header, lastGeneration)
+          );
+          const nextMetrics = observeMetrics(performance.now() - started);
+          if (result.status === "error") {
+            scope.postMessage({ type: "binaryError", requestId: value.requestId, message: result.message, metrics: nextMetrics });
+            return;
+          }
+          lastGeneration = result.header.generation;
+          if (!result.visualSkipped) {
+            scope.postMessage({
+              type: "binaryFrame",
+              requestId: value.requestId,
+              frameSeq: result.frameSeq,
+              byteLength: result.byteLength,
+              buffer: result.buffer,
+              visualSkipped: false,
+              metrics: nextMetrics
+            }, [result.buffer]);
+            return;
+          }
+          if (result.sideEffectBuffer) {
+            scope.postMessage({
+              type: "binaryFrame",
+              requestId: value.requestId,
+              frameSeq: result.frameSeq,
+              tick: result.header.tick,
+              generation: result.header.generation,
+              byteLength: result.byteLength,
+              buffer: result.sideEffectBuffer,
+              visualSkipped: true,
+              metrics: nextMetrics
+            }, [result.sideEffectBuffer]);
+            return;
+          }
+          scope.postMessage({
+            type: "binaryFrameSkipped",
+            requestId: value.requestId,
+            frameSeq: result.frameSeq,
+            tick: result.header.tick,
+            generation: result.header.generation,
+            byteLength: result.byteLength,
+            metrics: nextMetrics
+          });
+          return;
+        }
+        if (value.type === "frameBinary" && "requestId" in value && typeof value.requestId === "string" &&
+            "sessionId" in value && typeof value.sessionId === "string" && dispatcher && pool) {
+          const started = performance.now();
+          const result = dispatcher.frameBinary(
+            value.sessionId,
+            (needed) => pool!.acquire(needed),
+            (header) => hasSkippedFrameSideEffects(header, lastGeneration)
+          );
+          const nextMetrics = observeMetrics(performance.now() - started);
+          if (result.status === "error") {
+            scope.postMessage({ type: "binaryError", requestId: value.requestId, message: result.message, metrics: nextMetrics });
+            return;
+          }
+          lastGeneration = result.header.generation;
+          if (!result.visualSkipped) {
+            scope.postMessage({
+              type: "binaryFrame",
+              requestId: value.requestId,
+              frameSeq: result.frameSeq,
+              byteLength: result.byteLength,
+              buffer: result.buffer,
+              visualSkipped: false,
+              metrics: nextMetrics
+            }, [result.buffer]);
+            return;
+          }
+          if (result.sideEffectBuffer) {
+            scope.postMessage({
+              type: "binaryFrame",
+              requestId: value.requestId,
+              frameSeq: result.frameSeq,
+              tick: result.header.tick,
+              generation: result.header.generation,
+              byteLength: result.byteLength,
+              buffer: result.sideEffectBuffer,
+              visualSkipped: true,
+              metrics: nextMetrics
+            }, [result.sideEffectBuffer]);
+            return;
+          }
+          scope.postMessage({
+            type: "binaryFrameSkipped",
+            requestId: value.requestId,
+            frameSeq: result.frameSeq,
+            tick: result.header.tick,
+            generation: result.header.generation,
+            byteLength: result.byteLength,
+            metrics: nextMetrics
+          });
+          return;
+        }
+        if (value.type === "pushPacket" && "requestId" in value && typeof value.requestId === "string" &&
+            "buffer" in value && value.buffer instanceof ArrayBuffer && dispatcher) {
+          const byteLength = "byteLength" in value && typeof value.byteLength === "number"
+            ? value.byteLength : value.buffer.byteLength;
+          if (!Number.isSafeInteger(byteLength) || byteLength < 1 || byteLength > value.buffer.byteLength) {
+            throw new Error("Invalid packet byteLength");
+          }
+          dispatcher.pushPacket(new Uint8Array(value.buffer, 0, byteLength));
+          scope.postMessage({ type: "packetAck", requestId: value.requestId });
+          return;
+        }
+        if (value.type === "popPacket" && "requestId" in value && typeof value.requestId === "string" && dispatcher) {
+          const packet = dispatcher.popPacket();
+          if (packet) {
+            scope.postMessage({ type: "packet", requestId: value.requestId, buffer: packet }, [packet]);
+          } else {
+            scope.postMessage({ type: "packet", requestId: value.requestId, buffer: null });
+          }
+          return;
         }
         if (value.type !== "request" || !("request" in value) || !dispatcher) { throw new Error("Native worker is not ready"); }
         const request = nativeRuntimeRequest.parse(value.request);
@@ -86,4 +240,6 @@ export function installNativeBrowserWorker(scope: WorkerScope): void {
 }
 
 // This entry point is bundled only as a dedicated module worker.
-installNativeBrowserWorker(globalThis);
+if (typeof globalThis.addEventListener === "function" && typeof globalThis.postMessage === "function") {
+  installNativeBrowserWorker(globalThis as unknown as WorkerScope);
+}

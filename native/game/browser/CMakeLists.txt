@@ -23,12 +23,15 @@ include("${GAME_SOURCE_DIR}/cmake/Portable.cmake")
 get_target_property(GAME_JOLT_SOURCES Jolt SOURCES)
 list(FILTER GAME_JOLT_SOURCES EXCLUDE REGEX "/Core/JobSystemThreadPool\\.(cpp|h)$")
 set_property(TARGET Jolt PROPERTY SOURCES ${GAME_JOLT_SOURCES})
-add_executable(native-game "${GAME_SOURCE_DIR}/src/browser/Bridge.cpp" "${GAME_SOURCE_DIR}/src/browser/Model.cpp")
+add_executable(native-game
+  "${GAME_SOURCE_DIR}/src/browser/BinaryFrame.cpp"
+  "${GAME_SOURCE_DIR}/src/browser/Bridge.cpp"
+  "${GAME_SOURCE_DIR}/src/browser/Model.cpp")
 target_link_libraries(native-game PRIVATE game_service)
 set_target_properties(native-game PROPERTIES SUFFIX ".mjs")
 target_link_options(native-game PRIVATE
   --no-entry -sMODULARIZE=1 -sEXPORT_ES6=1 -sEXPORT_NAME=createNativeGameModule
   -sENVIRONMENT=web,worker,node -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=67108864
   -sMAXIMUM_MEMORY=536870912 -sSTACK_SIZE=2097152 -sABORTING_MALLOC=0
-  "-sEXPORTED_FUNCTIONS=['_ng_create','_ng_dispatch','_ng_response_pointer','_ng_response_length','_ng_destroy','_malloc','_free']"
+  "-sEXPORTED_FUNCTIONS=['_ng_create','_ng_dispatch','_ng_response_pointer','_ng_response_length','_ng_destroy','_ng_step_binary','_ng_frame_binary','_ng_binary_frame_pointer','_ng_binary_frame_length','_ng_binary_frame_seq','_ng_binary_error_pointer','_ng_binary_error_length','_ng_push_packet','_ng_pop_packet','_ng_packet_pointer','_ng_packet_length','_malloc','_free']"
   -sFORCE_FILESYSTEM=1 "-sEXPORTED_RUNTIME_METHODS=['FS','HEAPU8']")

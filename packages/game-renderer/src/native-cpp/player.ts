@@ -3,6 +3,8 @@ import type { NativeRenderer } from "./contracts.js";
 import type { NativeAudio } from "./audio.js";
 import type { NativeHud } from "./hud.js";
 
+export type NativeFrameTransport = "binary" | "json";
+
 export interface NativePresentationHost {
   subscribe(listener: (frame: NativeFrame) => void): () => void;
   pause(): void;
@@ -25,42 +27,58 @@ export function createNativePresentationPlayer(options: {
   readonly audio?: NativeAudio;
   /** Receives every commit, including particle output, before visual coalescing. */
   readonly onCommittedFrame?: (frame: NativeFrame) => void;
+  /** Called once when a queued visual frame has been drawn, superseded, or discarded. */
+  readonly onFrameConsumed?: (frame: NativeFrame) => void;
   readonly benchmarkGpuCompletion?: boolean;
   readonly onPresentedFrame?: (frame: NativeFrame, elapsedMs: number, gpuComplete: boolean) => void;
   readonly onError: (error: Error) => void;
 }): NativePresentationPlayer {
   let latest: NativeFrame | undefined;
+  let unconsumed: NativeFrame | undefined;
   let lost = false;
   let disposed = false;
   let scheduled: number | undefined;
+  const releasePending = (): void => {
+    if (!unconsumed) { return; }
+    const frame = unconsumed;
+    unconsumed = undefined;
+    options.onFrameConsumed?.(frame);
+  };
   const draw = (): void => {
     scheduled = undefined;
     if (!latest || disposed || lost) { return; }
+    const frame = latest;
     try {
       const start = performance.now();
-      options.renderer.render(latest);
+      options.renderer.render(frame);
       if (options.benchmarkGpuCompletion) {
         if (!options.renderer.finishFrame) { throw new Error("Native renderer does not support GPU completion measurement"); }
         options.renderer.finishFrame();
       }
-      options.onPresentedFrame?.(latest, performance.now() - start, options.benchmarkGpuCompletion === true);
+      options.onPresentedFrame?.(frame, performance.now() - start, options.benchmarkGpuCompletion === true);
     }
     catch (error) { lost = true; options.host.pause(); options.onError(error instanceof Error ? error : new Error(String(error))); }
+    finally {
+      if (unconsumed === frame) { releasePending(); }
+    }
   };
   const unsubscribe = options.host.subscribe((frame) => {
     if (disposed) { return; }
     options.audio?.consume(frame);
     options.hud?.render(frame);
     options.onCommittedFrame?.(frame);
+    if (unconsumed && unconsumed !== frame) { releasePending(); }
     latest = frame;
-    if (!lost && scheduled === undefined) { scheduled = requestAnimationFrame(draw); }
+    unconsumed = frame;
+    if (lost) { releasePending(); return; }
+    if (scheduled === undefined) { scheduled = requestAnimationFrame(draw); }
   });
   return {
     resize(width, height, ratio) { options.renderer.resize(width, height, ratio); options.hud?.resize(width, height); },
     async unlockAudio() { await options.audio?.unlock(); },
     contextLost() {
       if (disposed || lost) { return; }
-      lost = true; options.host.pause();
+      lost = true; releasePending(); options.host.pause();
       void options.audio?.suspend().catch((error: unknown) => options.onError(error instanceof Error ? error : new Error(String(error))));
     },
     contextRestored() {
@@ -72,7 +90,7 @@ export function createNativePresentationPlayer(options: {
     },
     async dispose() {
       if (disposed) { return; }
-      disposed = true; unsubscribe();
+      disposed = true; unsubscribe(); releasePending();
       if (scheduled !== undefined) { cancelAnimationFrame(scheduled); }
       options.renderer.dispose(); options.hud?.dispose();
       await Promise.all([options.audio?.dispose(), options.host.close()]);
@@ -82,9 +100,11 @@ export function createNativePresentationPlayer(options: {
 
 import { nativeGameDocument, nativeFrame, nativeRuntimeInput, type NativeRuntimeRequest } from "@nodetool-ai/protocol/native-game";
 import { createNativeBrowserSession, NativeBrowserInput, NativeFixedTickClock, attachNativeBrowserInput,
-  NativeJsonSaveHost, NativeInputRecording, createNativeIndexedDbSaveStorage, type NativeRecordedInput } from "@nodetool-ai/game-runtime/native-browser";
+  NativeJsonSaveHost, NativeInputRecording, createNativeIndexedDbSaveStorage,
+  type NativeBinaryFrameReply, type NativeRecordedInput } from "@nodetool-ai/game-runtime/native-browser";
 import { createNativeAssetBroker } from "./assets.js";
 import { createNativeAudio } from "./audio.js";
+import { decodeBinaryFrame, encodeBinaryTickInput } from "./binary-frame.js";
 import { createNativeHud } from "./hud.js";
 import { createNativeRenderer2D } from "./renderer2d.js";
 import { createNativeRenderer3D } from "./renderer3d.js";
@@ -94,6 +114,7 @@ import { parseNativePreparedModel } from "./model3d-types.js";
 export interface NativeBrowserPlayer extends NativePresentationPlayer {
   recordedInputs(): readonly NativeRecordedInput[];
   recordingStatus(): "disabled" | "recording" | "failed";
+  readonly frameTransport: NativeFrameTransport;
 }
 export function createNativePlayerInputRecording(options: { readonly enabled?: boolean; readonly maxTicks?: number; readonly maxBytes?: number } = {}): NativeInputRecording | undefined {
   return options.enabled ? new NativeInputRecording(options.maxTicks, options.maxBytes) : undefined;
@@ -107,11 +128,21 @@ export async function stepWithNativeInputRecording<T>(recording: NativeInputReco
     return result;
   } catch (error) { reservation?.cancel(); throw error; }
 }
+function resolveFrameTransport(requested: NativeFrameTransport | undefined, supportsBinary: boolean): NativeFrameTransport {
+  if (requested === "json") { return "json"; }
+  if (requested === "binary") { return supportsBinary ? "binary" : "json"; }
+  const param = typeof location !== "undefined" ? new URL(location.href).searchParams.get("transport") : null;
+  if (param === "json") { return "json"; }
+  return supportsBinary ? "binary" : "json";
+}
+
 export async function startNativeBrowserPlayer(options: {
   readonly canvas: HTMLCanvasElement;
   readonly hud: HTMLElement;
   readonly status: HTMLElement;
   readonly baseUrl: string | URL;
+  readonly frameTransport?: NativeFrameTransport;
+  readonly binaryPoolSize?: number;
   readonly onCommittedFrame?: (frame: NativeFrame) => void;
   readonly onRecordedInput?: (input: NativeRecordedInput) => void;
   readonly benchmarkGpuCompletion?: boolean;
@@ -152,9 +183,12 @@ export async function startNativeBrowserPlayer(options: {
   const staged = [];
   for (const entry of assets.entries) { staged.push({ path: entry.path, bytes: await assets.get(entry.id) }); }
   const session = await createNativeBrowserSession({ workerUrl: new URL("native-game-worker.js", base),
-    moduleUrl: new URL("native-game.mjs", base), wasmUrl: new URL("native-game.wasm", base), assets: staged });
+    moduleUrl: new URL("native-game.mjs", base), wasmUrl: new URL("native-game.wasm", base), assets: staged,
+    ...(options.binaryPoolSize !== undefined ? { binaryPoolSize: options.binaryPoolSize } : {}) });
   cleanup.push(() => session.close());
   staged.length = 0;
+  const activeTransport = resolveFrameTransport(options.frameTransport, Boolean(session.supportsBinary?.()));
+  options.canvas.dataset.nativeFrameTransport = activeTransport;
   let sequence = 0;
   const request = async (value: NativeRuntimeRequest): Promise<unknown> => {
     const response = await session.request(value, controller.signal);
@@ -185,6 +219,7 @@ export async function startNativeBrowserPlayer(options: {
   cleanup.push(() => audio.dispose());
   for (const entry of assets.entries) { assets.release(entry.id); }
   const listeners = new Set<(frame: NativeFrame) => void>();
+  const pendingBuffers = new WeakMap<NativeFrame, ArrayBuffer>();
   const clock = new NativeFixedTickClock();
   const recordInputs = options.recordInputs ?? (Boolean(options.onRecordedInput) || new URL(location.href).searchParams.get("record") === "1");
   const recording = createNativePlayerInputRecording({ enabled: recordInputs, ...options.recordingLimits });
@@ -192,19 +227,11 @@ export async function startNativeBrowserPlayer(options: {
   options.canvas.dataset.nativeRecordingStatus = recordingStatus;
   let generation = 0;
   let tick = 0;
+  let skippedVisualFrames = 0;
   let closed = false;
   let paused = false;
   let animation = 0;
-  const commit = (value: unknown): void => {
-    const frame = nativeFrame.parse(value);
-    if (frame.generation !== generation) { saves.reset(frame.generation); bindings.releaseAll(); }
-    generation = frame.generation;
-    tick = frame.tick;
-    saves.consume(frame.hostRequests, generation);
-    for (const listener of listeners) { listener(frame); }
-    options.canvas.dataset.nativeTick = String(frame.tick);
-    options.canvas.dataset.nativeGeneration = String(frame.generation);
-    options.canvas.dataset.nativeFrames = String(Number(options.canvas.dataset.nativeFrames ?? 0) + 1);
+  const updateMetricsDataset = (): void => {
     const metrics = session.metrics();
     if (metrics) {
       options.canvas.dataset.nativeLinearMemoryBytes = String(metrics.linearMemoryBytes);
@@ -214,6 +241,58 @@ export async function startNativeBrowserPlayer(options: {
       options.canvas.dataset.nativeDispatchMs = String(metrics.lastDispatchMs);
     }
   };
+  const commitParsed = (frame: NativeFrame, transferBuffer?: ArrayBuffer): void => {
+    if (frame.generation !== generation) { saves.reset(frame.generation); bindings.releaseAll(); }
+    generation = frame.generation;
+    tick = frame.tick;
+    saves.consume(frame.hostRequests, generation);
+    if (transferBuffer) { pendingBuffers.set(frame, transferBuffer); }
+    for (const listener of listeners) { listener(frame); }
+    options.canvas.dataset.nativeTick = String(frame.tick);
+    options.canvas.dataset.nativeGeneration = String(frame.generation);
+    options.canvas.dataset.nativeFrames = String(Number(options.canvas.dataset.nativeFrames ?? 0) + 1);
+    updateMetricsDataset();
+  };
+  const commit = (value: unknown): void => {
+    commitParsed(nativeFrame.parse(value));
+  };
+  const commitBinaryReply = (reply: NativeBinaryFrameReply): void => {
+    options.canvas.dataset.nativeBinaryFrameSeq = String(reply.frameSeq);
+    options.canvas.dataset.nativeBinaryFrameBytes = String(reply.byteLength);
+    if (reply.kind === "frame") {
+      const started = performance.now();
+      const decoded = decodeBinaryFrame(reply.buffer, reply.byteLength);
+      options.canvas.dataset.nativeBinaryDecodeMs = String(performance.now() - started);
+      commitParsed(decoded.frame, reply.buffer);
+      return;
+    }
+    skippedVisualFrames += 1;
+    options.canvas.dataset.nativeSkippedVisualFrames = String(skippedVisualFrames);
+    if (reply.sideEffectBuffer) {
+      const started = performance.now();
+      const decoded = decodeBinaryFrame(reply.sideEffectBuffer, reply.byteLength);
+      options.canvas.dataset.nativeBinaryDecodeMs = String(performance.now() - started);
+      const frame = decoded.frame;
+      if (frame.generation !== generation) { saves.reset(frame.generation); bindings.releaseAll(); }
+      generation = frame.generation;
+      tick = frame.tick;
+      saves.consume(frame.hostRequests, generation);
+      audio.consume(frame);
+      hud.render(frame);
+      options.onCommittedFrame?.(frame);
+      options.canvas.dispatchEvent(new CustomEvent("native-game-commit", { detail: frame }));
+      options.canvas.dataset.nativeTick = String(frame.tick);
+      options.canvas.dataset.nativeGeneration = String(frame.generation);
+      options.canvas.dataset.nativeFrames = String(Number(options.canvas.dataset.nativeFrames ?? 0) + 1);
+    } else {
+      if (reply.generation !== generation) { saves.reset(reply.generation); bindings.releaseAll(); }
+      generation = reply.generation;
+      tick = reply.tick;
+      options.canvas.dataset.nativeTick = String(reply.tick);
+      options.canvas.dataset.nativeGeneration = String(reply.generation);
+    }
+    updateMetricsDataset();
+  };
   const host: NativePresentationHost = {
     subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); },
     pause() { paused = true; clock.pause(); bindings.releaseAll(); void audio.suspend().catch(onError); },
@@ -222,6 +301,13 @@ export async function startNativeBrowserPlayer(options: {
   };
   const presentation = createNativePresentationPlayer({ host, renderer, hud, audio, onError,
     benchmarkGpuCompletion: options.benchmarkGpuCompletion ?? new URL(location.href).searchParams.get("benchmark") === "1",
+    onFrameConsumed: (frame) => {
+      const buffer = pendingBuffers.get(frame);
+      if (buffer) {
+        pendingBuffers.delete(frame);
+        session.returnFrameBuffer?.(buffer);
+      }
+    },
     onPresentedFrame: (_frame, elapsedMs, gpuComplete) => {
       const data = options.canvas.dataset;
       data.nativeSubmittedFrames = String(Number(data.nativeSubmittedFrames ?? 0) + 1);
@@ -255,10 +341,19 @@ export async function startNativeBrowserPlayer(options: {
         const sampled = nativeRuntimeInput.parse({ ...input.sample(), loaded: saves.takeLoaded(generation) });
         const entry = { generation, tick: tick + 1, input: sampled };
         try {
-          const frame = await stepWithNativeInputRecording(recording, entry, () => request({ ...envelope(), operation: "step", input: sampled }));
-          options.onRecordedInput?.(structuredClone(entry));
-          options.canvas.dispatchEvent(new CustomEvent("native-game-input", { detail: structuredClone(entry) }));
-          commit(frame);
+          if (activeTransport === "binary" && session.stepBinary) {
+            const encoded = encodeBinaryTickInput("browser", sampled, document.dimension);
+            const reply = await stepWithNativeInputRecording(recording, entry, () =>
+              session.stepBinary(encoded.buffer, encoded.byteLength, controller.signal));
+            options.onRecordedInput?.(structuredClone(entry));
+            options.canvas.dispatchEvent(new CustomEvent("native-game-input", { detail: structuredClone(entry) }));
+            commitBinaryReply(reply);
+          } else {
+            const frame = await stepWithNativeInputRecording(recording, entry, () => request({ ...envelope(), operation: "step", input: sampled }));
+            options.onRecordedInput?.(structuredClone(entry));
+            options.canvas.dispatchEvent(new CustomEvent("native-game-input", { detail: structuredClone(entry) }));
+            commit(frame);
+          }
         } catch (error) {
           if (recording) { recordingStatus = "failed"; options.canvas.dataset.nativeRecordingStatus = recordingStatus; }
           throw error;
@@ -267,10 +362,15 @@ export async function startNativeBrowserPlayer(options: {
     } catch (error) { host.pause(); onError(error instanceof Error ? error : new Error(String(error))); }
     if (!closed) { animation = requestAnimationFrame((time) => { void loop(time); }); }
   };
-  commit(await request({ ...envelope(), operation: "start" }));
+  const startedFrame = await request({ ...envelope(), operation: "start" });
+  if (activeTransport === "binary" && session.frameBinary) {
+    commitBinaryReply(await session.frameBinary("browser", controller.signal));
+  } else {
+    commit(startedFrame);
+  }
   options.status.textContent = "";
   animation = requestAnimationFrame((time) => { void loop(time); });
-  return { ...presentation, recordedInputs: () => recording?.entries() ?? [], recordingStatus: () => recordingStatus };
+  return { ...presentation, frameTransport: activeTransport, recordedInputs: () => recording?.entries() ?? [], recordingStatus: () => recordingStatus };
   } catch (error) {
     controller.abort();
     const failures = await Promise.allSettled(cleanup.reverse().map((dispose) => Promise.resolve().then(dispose)));
