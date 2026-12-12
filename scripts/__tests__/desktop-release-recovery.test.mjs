@@ -167,6 +167,15 @@ describe("desktop release recovery", { timeout: 30_000 }, () => {
     expect(smokeSteps).toHaveLength(2);
     for (const step of smokeSteps) {
       expect(step.run).toContain("node .release-tools/scripts/smoke-backend-bundle.mjs ");
+      expect(step.run).toContain("--daemon ");
+    }
+    const journeySteps = steps.filter(step =>
+      step.name?.startsWith("Reliability Ring 2 packed-backend journey")
+    );
+    expect(journeySteps).toHaveLength(2);
+    for (const step of journeySteps) {
+      expect(step.run).toContain("node scripts/reliability-packed-journey.mjs ");
+      expect(step.run).toContain("--daemon ");
     }
     const isaCheck = steps.find(step => step.name === "Check the Linux x64 CPU baseline");
     expect(isaCheck.if).toBe("matrix.os == 'ubuntu-24.04'");

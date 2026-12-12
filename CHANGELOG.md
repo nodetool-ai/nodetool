@@ -9,6 +9,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.22] - 2026-12-12
+
+You can open the same local database from NodeTool Studio, the CLI and native apps without lock conflicts, review Assistant edits before applying them on the native timeline, and generate with Nano Banana 3, ACE-Step 1.5 XL and Kling Omni-Ref.
+
+### Added
+
+- Local storage runs through `nodetool-daemon` by default with a generic descriptor store, so the desktop app, CLI and native apps share one database without `writer.lock` conflicts.
+- Nano Banana 3 and its image tasks across providers, plus 175 new fal endpoints.
+- Kling Omni-Ref reference-to-video, Kling Image 4.0, and the Giky provider for Seedance 2.5 first/last-frame video.
+- ACE-Step 1.5 XL and variant DiTs in the local ACE-Step provider.
+- Audio references in `generate_video_from_references`.
+- Generic nodes for SVG layering, video-to-image, layer decomposition and perception maps.
+- A review queue for Assistant edits on the native timeline, and transcript word cuts on measured quiet with fades at the joins.
+- OpenRouter video resolution cap setting.
+- Swipe navigation between assets on mobile.
+
+### Changed
+
+- Local SQLite moved from `better-sqlite3` to built-in `node:sqlite`, and media and audio processing dropped `node-av` and `node-web-audio-api` in favor of the FFmpeg CLI and deduplicated Skia.
+- Project, asset, list, metadata and storage reads do less per-request database and filesystem work, the asset panel loads in pages, and model pickers fetch only the listings they need.
+- Storyboard clip generation uses reference images instead of storyboard stills, and Directed Campaign Kit runs as a four-step chat app.
+- Desktop removed standalone chat and mini app windows, and the asset viewer's phone swipe uses iOS-gallery physics.
+
+### Fixed
+
+- Hardened `nodetool-daemon`, core, networking, media-store and document foundations for crash recovery, concurrency, memory safety and DSP stability across native apps.
+- MCP tools route assets and media to the requested `project_id`, and `execute_code` sandbox workers start and cancel cleanly.
+- Storyboards: fixed Google Flow Nano Banana aspect ratios, reference image transfer for Gemini and Google Flow, and daemon asset resolution.
+- OpenRouter video generation sends supported durations and stops polling expired jobs.
+- Meshy uses the latest 3D generation model.
+- Web and mobile UI fixes: non-hex timeline clip label colors, phone asset gallery layout, mobile bottom sheet clipping, clipped toggles on the phone Create bar, and tab overflow.
+- Native timeline and instrument fixes: automation on inserts, drum editor pad controls, and bundled runtime verification across platforms.
+
 ## [0.8.21] - 2026-12-06
 
 NodeTool 0.8.21 adds Final Cut Pro and Resolve export, new speech and image providers, and MiniMax M4 in chat. Home, the left rail and the status bar are simpler.
