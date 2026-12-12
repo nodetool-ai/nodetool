@@ -120,7 +120,7 @@ import {
 import { ApiErrorCode } from "../../error-codes.js";
 import { router } from "../index.js";
 import { protectedProcedure } from "../middleware.js";
-import { withProjectFolderCache } from "@nodetool-ai/asset-services/project-asset-file";
+import { withProjectFolderCache } from "@nodetool-ai/asset-services/project-folder-cache";
 import { throwApiError } from "../error-formatter.js";
 import {
   listInput,

@@ -5,10 +5,8 @@ import {
   type ProjectFolderResolution
 } from "@nodetool-ai/runtime";
 import { InMemoryStorageAdapter } from "@nodetool-ai/storage";
-import {
-  requireProjectFolder,
-  withProjectFolderCache
-} from "../src/project-asset-file.js";
+import { requireProjectFolder } from "../src/project-asset-file.js";
+import { withProjectFolderCache } from "../src/project-folder-cache.js";
 
 afterEach(() => {
   setProjectFolderResolver(null);

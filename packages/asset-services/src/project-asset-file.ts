@@ -7,7 +7,6 @@
  * This module holds no storage adapter and makes no thumbnail, which keeps it
  * importable from the key-miss lookup the asset store itself is built with.
  */
-import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { open } from "node:fs/promises";
@@ -55,36 +54,27 @@ export interface ResolvedProjectFolder {
   nodetoolDir: Workspace | null;
 }
 
-/**
- * Folders already resolved in the current {@link withProjectFolderCache}
- * scope, by user and project.
- */
-const folderScope = new AsyncLocalStorage<
-  Map<string, Promise<ResolvedProjectFolder>>
->();
+/** Folders already resolved in the caller's scope, by user and project. */
+export type ProjectFolderCache = Map<string, Promise<ResolvedProjectFolder>>;
+
+let activeFolderCache: () => ProjectFolderCache | undefined = () => undefined;
 
 /**
- * Run `body` with project folders resolved at most once per user and
- * project.
- *
- * A listing that builds a response for every asset of a page reaches the
- * folder once per asset. Each resolution reads the project and workspace rows
- * and builds a new workspace, whose memo of nested folders then starts empty,
- * so on object storage every asset cost a storage LIST per directory level.
- * Inside the scope the asset responses share one workspace and its memo.
- * Use it for reads. A write that moves or creates a folder resolves it
- * fresh outside a scope.
+ * Install the lookup of the current scope's folder cache. The scope itself
+ * uses `AsyncLocalStorage`, which a guest bundle of this module cannot import,
+ * so it lives in `./project-folder-cache` and registers itself here.
  */
-export function withProjectFolderCache<T>(body: () => Promise<T>): Promise<T> {
-  if (folderScope.getStore()) return body();
-  return folderScope.run(new Map(), body);
+export function setProjectFolderCacheSource(
+  source: () => ProjectFolderCache | undefined
+): void {
+  activeFolderCache = source;
 }
 
 export async function requireProjectFolder(
   projectId: string | null | undefined,
   userId: string
 ): Promise<ResolvedProjectFolder> {
-  const cache = folderScope.getStore();
+  const cache = activeFolderCache();
   if (!cache) return resolveProjectFolder(projectId, userId);
   const key = `${userId}\u0000${projectId ?? ""}`;
   let pending = cache.get(key);
