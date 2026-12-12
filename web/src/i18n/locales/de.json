@@ -14380,7 +14380,8 @@
       "description": "Weitere Bereiche suchen und öffnen.",
       "group": {
         "workflow-tools": "Workflow-Tools",
-        "agent-tools": "Agenten-Tools"
+        "agent-tools": "Agenten-Tools",
+        "simple-hidden": "Bereiche"
       },
       "category": {
         "favorites": {
@@ -14398,6 +14399,14 @@
         "skills": {
           "label": "Skills",
           "description": "Agenten-Skills — Markdown-Anweisungen passend zum Ziel."
+        },
+        "chats": {
+          "label": "Chats",
+          "description": "Mit dem Assistenten sprechen und frühere Chats öffnen."
+        },
+        "library": {
+          "label": "Bibliothek",
+          "description": "Assets des Projekts durchsuchen, sortieren und ziehen."
         }
       }
     },
@@ -22255,7 +22264,9 @@
       "toolLabel": "Tool",
       "toolSecondary": "Ein Formular, das jeder nutzen kann. Bearbeiten zeigt den Workflow.",
       "blankLabel": "Leeres Dokument",
-      "blankSecondary": "Workflow, Chat, Text, Skizze, SVG, Timeline, Skript, 3D und mehr"
+      "blankSecondary": "Workflow, Chat, Text, Skizze, SVG, Timeline, Skript, 3D und mehr",
+      "moreLabel": "Weitere Starter",
+      "moreSecondary": "Video, Skript, Sprache, Workflow, Spiel, Lipsync und Effekte."
     },
     "modes": {
       "use": "Nutzen",
@@ -22298,6 +22309,14 @@
       "location": "Orte",
       "style": "Stile",
       "prop": "Requisiten"
+    },
+    "setting": {
+      "label": "Einfacher Modus",
+      "description": "Start zeigt deine Medien mit einer Eingabeleiste, die Leiste links behält Medien, Referenzen, Szenen, Tools und Dateien. Alles andere bleibt unter Mehr und + Neu."
+    },
+    "leave": {
+      "label": "Voller Arbeitsbereich",
+      "notice": "Der einfache Modus ist aus. Unter Einstellungen > Darstellung schaltest du ihn wieder ein."
     }
   }
 }

@@ -1,6 +1,5 @@
 /** @jsxImportSource @emotion/react */
 import AppsOutlinedIcon from "@mui/icons-material/AppsOutlined";
-import { PROTO } from "../proto/simpleEntry";
 /**
  * Left-panel sidebar (top-level) and node-browser sub-tabs.
  *
@@ -245,20 +244,24 @@ const LEFT_PANEL_CATEGORY_BY_ID: Readonly<
   }
 };
 
-export const LEFT_PANEL_DIRECT: readonly LeftPanelTopLevelCategory[] = PROTO
-  ? [
-      { ...LEFT_PANEL_CATEGORY_BY_ID.library, label: "Media" },
-      LEFT_PANEL_CATEGORY_BY_ID.entities,
-      { ...LEFT_PANEL_CATEGORY_BY_ID.storyboards, label: "Scenes" },
-      { ...LEFT_PANEL_CATEGORY_BY_ID.examples, label: "Tools", icon: <AppsOutlinedIcon /> },
-      { ...LEFT_PANEL_CATEGORY_BY_ID.files, label: "Files" }
-    ]
-  : [
+export const LEFT_PANEL_DIRECT: readonly LeftPanelTopLevelCategory[] = [
   LEFT_PANEL_CATEGORY_BY_ID.chats,
   LEFT_PANEL_CATEGORY_BY_ID.files,
   LEFT_PANEL_CATEGORY_BY_ID.library,
   LEFT_PANEL_CATEGORY_BY_ID.entities,
   LEFT_PANEL_CATEGORY_BY_ID.examples
+];
+
+/**
+ * Simple mode's rail: the four nouns and Files. Library opens Home, the media
+ * feed. Chats and the Library panel move under More.
+ */
+export const SIMPLE_LEFT_PANEL_DIRECT: readonly LeftPanelTopLevelCategory[] = [
+  { ...LEFT_PANEL_CATEGORY_BY_ID.library, label: "Media" },
+  LEFT_PANEL_CATEGORY_BY_ID.entities,
+  { ...LEFT_PANEL_CATEGORY_BY_ID.storyboards, label: "Scenes" },
+  { ...LEFT_PANEL_CATEGORY_BY_ID.examples, label: "Tools", icon: <AppsOutlinedIcon /> },
+  { ...LEFT_PANEL_CATEGORY_BY_ID.files, label: "Files" }
 ];
 
 export const LEFT_PANEL_MORE_GROUPS: readonly LeftPanelSection[] = [
@@ -278,19 +281,47 @@ export const LEFT_PANEL_MORE_GROUPS: readonly LeftPanelSection[] = [
   }
 ];
 
+/** Rail views that simple mode takes off the rail, listed first under More. */
+const SIMPLE_MORE_GROUP: LeftPanelSection = {
+  id: "simple-hidden",
+  label: "Panels",
+  categories: [LEFT_PANEL_CATEGORY_BY_ID.chats, LEFT_PANEL_CATEGORY_BY_ID.library]
+};
+
+export const SIMPLE_LEFT_PANEL_MORE_GROUPS: readonly LeftPanelSection[] = [
+  SIMPLE_MORE_GROUP,
+  ...LEFT_PANEL_MORE_GROUPS
+];
+
+export const leftPanelMoreGroups = (simple: boolean): readonly LeftPanelSection[] =>
+  simple ? SIMPLE_LEFT_PANEL_MORE_GROUPS : LEFT_PANEL_MORE_GROUPS;
+
 /**
  * Nodes shows only in the workflow and game editors, so it comes last: the
  * icons above it keep their place when it appears and disappears.
  */
 export const LEFT_PANEL_TOP_LEVEL: readonly LeftPanelTopLevelCategory[] = [
   ...LEFT_PANEL_DIRECT,
-  ...(PROTO ? [] : [LEFT_PANEL_CATEGORY_BY_ID.more]),
+  LEFT_PANEL_CATEGORY_BY_ID.more,
   LEFT_PANEL_CATEGORY_BY_ID.nodes
 ];
 
-export const isMorePanelView = (view: LeftPanelView | ""): boolean =>
+/** Simple mode keeps More, so every panel it takes off the rail stays one click away. */
+export const SIMPLE_LEFT_PANEL_TOP_LEVEL: readonly LeftPanelTopLevelCategory[] = [
+  ...SIMPLE_LEFT_PANEL_DIRECT,
+  LEFT_PANEL_CATEGORY_BY_ID.more,
+  LEFT_PANEL_CATEGORY_BY_ID.nodes
+];
+
+export const leftPanelTopLevel = (simple: boolean): readonly LeftPanelTopLevelCategory[] =>
+  simple ? SIMPLE_LEFT_PANEL_TOP_LEVEL : LEFT_PANEL_TOP_LEVEL;
+
+export const isMorePanelView = (
+  view: LeftPanelView | "",
+  simple = false
+): boolean =>
   view === "more" ||
-  LEFT_PANEL_MORE_GROUPS.some((group) =>
+  leftPanelMoreGroups(simple).some((group) =>
     group.categories.some((category) => category.id === view)
   );
 

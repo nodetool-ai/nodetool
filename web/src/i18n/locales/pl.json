@@ -14864,7 +14864,8 @@
       "description": "Wyszukaj i otwórz dodatkowe panele.",
       "group": {
         "workflow-tools": "Narzędzia przepływu pracy",
-        "agent-tools": "Narzędzia agenta"
+        "agent-tools": "Narzędzia agenta",
+        "simple-hidden": "Panele"
       },
       "category": {
         "favorites": {
@@ -14882,6 +14883,14 @@
         "skills": {
           "label": "Umiejętności",
           "description": "Umiejętności agenta — instrukcje przecen dopasowane do celu."
+        },
+        "chats": {
+          "label": "Czaty",
+          "description": "Rozmawiaj z asystentem i otwieraj wcześniejsze czaty."
+        },
+        "library": {
+          "label": "Biblioteka",
+          "description": "Przeglądaj, sortuj i przeciągaj zasoby projektu."
         }
       }
     },
@@ -22921,7 +22930,9 @@
       "toolLabel": "Narzędzie",
       "toolSecondary": "Formularz dla każdego. Edycja pokazuje przepływ pracy.",
       "blankLabel": "Pusty dokument",
-      "blankSecondary": "Przepływ pracy, czat, tekst, szkic, SVG, oś czasu, scenariusz, 3D i więcej"
+      "blankSecondary": "Przepływ pracy, czat, tekst, szkic, SVG, oś czasu, scenariusz, 3D i więcej",
+      "moreLabel": "Więcej startów",
+      "moreSecondary": "Wideo, scenariusz, mowa, workflow, gra, lipsync i efekty."
     },
     "modes": {
       "use": "Używaj",
@@ -22964,6 +22975,14 @@
       "location": "Miejsca",
       "style": "Style",
       "prop": "Rekwizyty"
+    },
+    "setting": {
+      "label": "Tryb prosty",
+      "description": "Start pokazuje Twoje media z jednym paskiem promptu, a pasek boczny zachowuje Media, Odniesienia, Sceny, Narzędzia i Pliki. Reszta zostaje pod Więcej i + Nowy."
+    },
+    "leave": {
+      "label": "Pełny obszar roboczy",
+      "notice": "Tryb prosty jest wyłączony. Włączysz go z powrotem w Ustawienia > Wygląd."
     }
   }
 }

@@ -1,5 +1,5 @@
 /**
- * Prototype (`proto-simple`): what an empty Home shows. Six written prompts,
+ * Simple mode: what an empty Home shows. Six written prompts,
  * each naming its kind. A pick writes the prompt into the Home bar and sets
  * its kind; nothing is generated until Generate is pressed.
  */
@@ -9,7 +9,7 @@ import ImageOutlinedIcon from "@mui/icons-material/ImageOutlined";
 import MusicNoteOutlinedIcon from "@mui/icons-material/MusicNoteOutlined";
 import VideocamOutlinedIcon from "@mui/icons-material/VideocamOutlined";
 
-import type { CreateKind } from "../stores/CreateViewStore";
+import type { CreateKind } from "../../stores/CreateViewStore";
 import {
   AutoGrid,
   Caption,
@@ -18,7 +18,7 @@ import {
   FlexRow,
   SPACING,
   Text
-} from "../components/ui_primitives";
+} from "../ui_primitives";
 
 /** Each starter's kind, keyed by its `simple_entry.starters.*` id. */
 const STARTERS: readonly { id: string; kind: CreateKind }[] = [

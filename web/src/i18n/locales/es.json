@@ -14622,7 +14622,8 @@
       "description": "Busque y abra paneles adicionales.",
       "group": {
         "workflow-tools": "Herramientas de flujo de trabajo",
-        "agent-tools": "Herramientas del agente"
+        "agent-tools": "Herramientas del agente",
+        "simple-hidden": "Paneles"
       },
       "category": {
         "favorites": {
@@ -14640,6 +14641,14 @@
         "skills": {
           "label": "Habilidades",
           "description": "Habilidades del agente: instrucciones de rebajas que coinciden con el objetivo."
+        },
+        "chats": {
+          "label": "Chats",
+          "description": "Habla con el asistente y abre chats anteriores."
+        },
+        "library": {
+          "label": "Biblioteca",
+          "description": "Explora, ordena y arrastra los recursos del proyecto."
         }
       }
     },
@@ -22588,7 +22597,9 @@
       "toolLabel": "Herramienta",
       "toolSecondary": "Un formulario que cualquiera puede usar. Editar muestra el flujo de trabajo.",
       "blankLabel": "Documento en blanco",
-      "blankSecondary": "Flujo de trabajo, chat, texto, boceto, SVG, línea de tiempo, guion, 3D y más"
+      "blankSecondary": "Flujo de trabajo, chat, texto, boceto, SVG, línea de tiempo, guion, 3D y más",
+      "moreLabel": "Más inicios",
+      "moreSecondary": "Vídeo, guion, voz, flujo de trabajo, juego, lipsync y efectos."
     },
     "modes": {
       "use": "Usar",
@@ -22631,6 +22642,14 @@
       "location": "Lugares",
       "style": "Estilos",
       "prop": "Objetos"
+    },
+    "setting": {
+      "label": "Modo simple",
+      "description": "Inicio muestra tus medios con una barra de prompt, y la barra lateral conserva Medios, Referencias, Escenas, Herramientas y Archivos. Todo lo demás sigue en Más y + Nuevo."
+    },
+    "leave": {
+      "label": "Espacio completo",
+      "notice": "El modo simple está desactivado. Vuelve a activarlo en Ajustes > Apariencia."
     }
   }
 }

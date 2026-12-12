@@ -14380,7 +14380,8 @@
       "description": "추가 패널을 검색하고 엽니다.",
       "group": {
         "workflow-tools": "워크플로 도구",
-        "agent-tools": "에이전트 도구"
+        "agent-tools": "에이전트 도구",
+        "simple-hidden": "패널"
       },
       "category": {
         "favorites": {
@@ -14398,6 +14399,14 @@
         "skills": {
           "label": "스킬",
           "description": "에이전트 스킬 - 목표와 일치하는 마크다운 지침입니다."
+        },
+        "chats": {
+          "label": "채팅",
+          "description": "어시스턴트와 대화하고 이전 채팅을 엽니다."
+        },
+        "library": {
+          "label": "라이브러리",
+          "description": "프로젝트 에셋을 찾아보고 정렬하고 끌어옵니다."
         }
       }
     },
@@ -22255,7 +22264,9 @@
       "toolLabel": "도구",
       "toolSecondary": "누구나 쓸 수 있는 양식. 편집하면 워크플로가 보입니다.",
       "blankLabel": "빈 문서",
-      "blankSecondary": "워크플로, 채팅, 텍스트, 스케치, SVG, 타임라인, 스크립트, 3D 등"
+      "blankSecondary": "워크플로, 채팅, 텍스트, 스케치, SVG, 타임라인, 스크립트, 3D 등",
+      "moreLabel": "더 많은 시작",
+      "moreSecondary": "동영상, 스크립트, 음성, 워크플로, 게임, 립싱크, 효과."
     },
     "modes": {
       "use": "사용",
@@ -22298,6 +22309,14 @@
       "location": "장소",
       "style": "스타일",
       "prop": "소품"
+    },
+    "setting": {
+      "label": "간단 모드",
+      "description": "홈에는 미디어와 프롬프트 바 하나만 표시하고, 레일에는 미디어, 레퍼런스, 장면, 도구, 파일만 남깁니다. 나머지는 모두 더 보기와 + 새로 만들기에 있습니다."
+    },
+    "leave": {
+      "label": "전체 작업 공간",
+      "notice": "간단 모드를 껐습니다. 설정 > 화면에서 다시 켤 수 있습니다."
     }
   }
 }
