@@ -1045,73 +1045,12 @@ void vectorDatabaseAndSqliteVec() {
     }
 }
 
-// Minimal v1 SQLite VFS used by SQL-3 tests to force rollback-journal mode and inject
-// deterministic ROLLBACK I/O and reopen failures without affecting WAL tests.
+#if defined(NODETOOL_DAEMON_TEST_HOOKS)
+// Minimal pass-through SQLite VFS used by SQL-3 tests to observe connection reopens
+// and inject SQLITE_CANTOPEN during recovery to verify connection retirement.
 struct RollbackFaultState {
-    std::atomic<bool> failJournalRead{false};
-    std::atomic<int> failJournalGen{0};
     std::atomic<int> nextMainGen{0};
     std::atomic<bool> failMainOpen{false};
-};
-
-struct FaultFile {
-    sqlite3_file base;
-    RollbackFaultState* state;
-    bool isMainDb;
-    bool isJournal;
-    int gen;
-};
-
-constexpr std::size_t kFaultInnerOffset =
-    (sizeof(FaultFile) + alignof(std::max_align_t) - 1U) & ~(alignof(std::max_align_t) - 1U);
-
-sqlite3_file* faultInner(sqlite3_file* f) noexcept {
-    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): SQLite VFS subclassing layout
-    return reinterpret_cast<sqlite3_file*>(reinterpret_cast<unsigned char*>(f) + kFaultInnerOffset);
-}
-
-FaultFile* faultSelf(sqlite3_file* f) noexcept {
-    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): SQLite VFS subclassing layout
-    return reinterpret_cast<FaultFile*>(f);
-}
-
-bool shouldFaultFile(const FaultFile* ff) noexcept {
-    return ff->state != nullptr &&
-           ff->state->failJournalRead.load(std::memory_order_acquire) &&
-           ff->gen == ff->state->failJournalGen.load(std::memory_order_acquire);
-}
-
-int ffClose(sqlite3_file* f) {
-    sqlite3_file* inner = faultInner(f);
-    return (inner->pMethods != nullptr) ? inner->pMethods->xClose(inner) : SQLITE_OK;
-}
-int ffRead(sqlite3_file* f, void* buf, int amt, sqlite3_int64 off) {
-    FaultFile* ff = faultSelf(f);
-    if (ff->isJournal && shouldFaultFile(ff)) return SQLITE_IOERR_READ;
-    return faultInner(f)->pMethods->xRead(faultInner(f), buf, amt, off);
-}
-int ffWrite(sqlite3_file* f, const void* buf, int amt, sqlite3_int64 off) {
-    FaultFile* ff = faultSelf(f);
-    if (ff->isMainDb && shouldFaultFile(ff)) return SQLITE_IOERR_WRITE;
-    return faultInner(f)->pMethods->xWrite(faultInner(f), buf, amt, off);
-}
-int ffTruncate(sqlite3_file* f, sqlite3_int64 size) {
-    FaultFile* ff = faultSelf(f);
-    if (ff->isMainDb && shouldFaultFile(ff)) return SQLITE_IOERR_TRUNCATE;
-    return faultInner(f)->pMethods->xTruncate(faultInner(f), size);
-}
-int ffSync(sqlite3_file* f, int flags) { return faultInner(f)->pMethods->xSync(faultInner(f), flags); }
-int ffFileSize(sqlite3_file* f, sqlite3_int64* out) { return faultInner(f)->pMethods->xFileSize(faultInner(f), out); }
-int ffLock(sqlite3_file* f, int level) { return faultInner(f)->pMethods->xLock(faultInner(f), level); }
-int ffUnlock(sqlite3_file* f, int level) { return faultInner(f)->pMethods->xUnlock(faultInner(f), level); }
-int ffCheckReservedLock(sqlite3_file* f, int* out) { return faultInner(f)->pMethods->xCheckReservedLock(faultInner(f), out); }
-int ffFileControl(sqlite3_file* f, int op, void* arg) { return faultInner(f)->pMethods->xFileControl(faultInner(f), op, arg); }
-int ffSectorSize(sqlite3_file* f) { return faultInner(f)->pMethods->xSectorSize(faultInner(f)); }
-int ffDeviceCharacteristics(sqlite3_file* f) { return faultInner(f)->pMethods->xDeviceCharacteristics(faultInner(f)); }
-
-const sqlite3_io_methods kFaultIoV1 = {
-    1, ffClose, ffRead, ffWrite, ffTruncate, ffSync, ffFileSize, ffLock, ffUnlock, ffCheckReservedLock,
-    ffFileControl, ffSectorSize, ffDeviceCharacteristics, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,
 };
 
 struct FaultVfsCtx {
@@ -1123,37 +1062,16 @@ FaultVfsCtx* faultVfsCtx(sqlite3_vfs* vfs) noexcept { return static_cast<FaultVf
 
 int fvOpen(sqlite3_vfs* vfs, const char* zName, sqlite3_file* pFile, int flags, int* pOutFlags) {
     FaultVfsCtx* ctx = faultVfsCtx(vfs);
-    FaultFile* ff = faultSelf(pFile);
-    ff->base.pMethods = nullptr;
-    ff->state = ctx->state;
-    ff->isMainDb = ((flags & SQLITE_OPEN_MAIN_DB) != 0);
-    ff->isJournal = ((flags & SQLITE_OPEN_MAIN_JOURNAL) != 0) ||
-                    (zName != nullptr && std::string_view(zName).ends_with("-journal"));
-    if (ff->isMainDb) {
+    if ((flags & SQLITE_OPEN_MAIN_DB) != 0) {
         if (ctx->state->failMainOpen.load(std::memory_order_acquire)) {
             return SQLITE_CANTOPEN;
         }
-        ff->gen = ctx->state->nextMainGen.fetch_add(1, std::memory_order_acq_rel) + 1;
-    } else {
-        ff->gen = ctx->state->nextMainGen.load(std::memory_order_acquire);
+        (void)ctx->state->nextMainGen.fetch_add(1, std::memory_order_acq_rel);
     }
-    sqlite3_file* inner = faultInner(pFile);
-    inner->pMethods = nullptr;
-    const int rc = ctx->base->xOpen(ctx->base, zName, inner, flags, pOutFlags);
-    if (rc == SQLITE_OK && inner->pMethods != nullptr) {
-        ff->base.pMethods = &kFaultIoV1;
-    }
-    return rc;
+    return ctx->base->xOpen(ctx->base, zName, pFile, flags, pOutFlags);
 }
 int fvDelete(sqlite3_vfs* vfs, const char* zName, int syncDir) {
-    FaultVfsCtx* ctx = faultVfsCtx(vfs);
-    if (zName != nullptr && std::string_view(zName).ends_with("-journal") &&
-        ctx->state->failJournalRead.load(std::memory_order_acquire) &&
-        ctx->state->nextMainGen.load(std::memory_order_acquire) ==
-            ctx->state->failJournalGen.load(std::memory_order_acquire)) {
-        return SQLITE_IOERR_DELETE;
-    }
-    return ctx->base->xDelete(ctx->base, zName, syncDir);
+    return faultVfsCtx(vfs)->base->xDelete(faultVfsCtx(vfs)->base, zName, syncDir);
 }
 int fvAccess(sqlite3_vfs* vfs, const char* zName, int flags, int* pResOut) {
     return faultVfsCtx(vfs)->base->xAccess(faultVfsCtx(vfs)->base, zName, flags, pResOut);
@@ -1175,14 +1093,17 @@ int fvCurrentTime(sqlite3_vfs* vfs, double* p) { return faultVfsCtx(vfs)->base->
 int fvGetLastError(sqlite3_vfs* vfs, int n, char* buf) {
     return faultVfsCtx(vfs)->base->xGetLastError(faultVfsCtx(vfs)->base, n, buf);
 }
+int fvCurrentTimeInt64(sqlite3_vfs* vfs, sqlite3_int64* p) {
+    return faultVfsCtx(vfs)->base->xCurrentTimeInt64(faultVfsCtx(vfs)->base, p);
+}
 
 class ScopedRollbackFaultVfs {
 public:
     ScopedRollbackFaultVfs(std::string name, RollbackFaultState& state)
         : m_name(std::move(name)), m_ctx(std::make_unique<FaultVfsCtx>(FaultVfsCtx{sqlite3_vfs_find(nullptr), &state})) {
         require(m_ctx->base != nullptr, "default SQLite VFS exists");
-        m_vfs.iVersion = 1;
-        m_vfs.szOsFile = static_cast<int>(kFaultInnerOffset) + m_ctx->base->szOsFile;
+        m_vfs.iVersion = std::min(m_ctx->base->iVersion, 2);
+        m_vfs.szOsFile = m_ctx->base->szOsFile;
         m_vfs.mxPathname = m_ctx->base->mxPathname;
         m_vfs.zName = m_name.c_str();
         m_vfs.pAppData = m_ctx.get();
@@ -1198,6 +1119,7 @@ public:
         m_vfs.xSleep = &fvSleep;
         m_vfs.xCurrentTime = &fvCurrentTime;
         m_vfs.xGetLastError = m_ctx->base->xGetLastError != nullptr ? &fvGetLastError : nullptr;
+        m_vfs.xCurrentTimeInt64 = m_ctx->base->xCurrentTimeInt64 != nullptr ? &fvCurrentTimeInt64 : nullptr;
         m_registered = (sqlite3_vfs_register(&m_vfs, 0) == SQLITE_OK);
         require(m_registered, "register ScopedRollbackFaultVfs");
     }
@@ -1215,6 +1137,7 @@ private:
     sqlite3_vfs m_vfs{};
     bool m_registered = false;
 };
+#endif
 
 server::SqlOutcome syncSql(const std::function<void(std::function<void(server::SqlOutcome)>)>& submit) {
     std::promise<server::SqlOutcome> p;
@@ -1319,73 +1242,70 @@ void sqlHardeningRegressions() {
     }
 
     // SQL-3: rollbackTx and cancelLease detect ROLLBACK failure and reopen or retire the connection.
+#if defined(NODETOOL_DAEMON_TEST_HOOKS)
     {
         const Fixture f = makeFixture("sql-reg-3", 1);
         const fs::path sql3Db = f.work / "sql3-rollback-fault.db";
+        auto fileHooks = std::make_shared<server::filebatch::Hooks>();
         RollbackFaultState faultState;
         const std::string vfsName = "sql3-fault-vfs-" + hex32();
         ScopedRollbackFaultVfs vfs(vfsName, faultState);
 
         {
-            auto store = okValue(server::SqlStore::open(sql3Db, nullptr, {}, nullptr, vfs.name(), true),
+            auto store = okValue(server::SqlStore::open(sql3Db, nullptr, {}, fileHooks, vfs.name(), true),
                                  "open SqlStore for SQL-3");
             require(!syncSql([&](auto done) {
-                         store->execStandalone({{"sql", "CREATE TABLE sql3_t (id INTEGER PRIMARY KEY, pad BLOB)"}}, 65536, std::move(done));
+                         store->execStandalone({{"sql", "CREATE TABLE sql3_t (id INTEGER PRIMARY KEY, val TEXT)"}}, 65536, std::move(done));
                      }).error.has_value(),
                     "SQL-3: create table");
-            // Seed 5 MiB of existing pages before beginTx so UPDATE inside the tx MUST journal
-            // original pages (pgno <= dbOrigSize) and spill dirty pages past the default cache.
-            for (int i = 1; i <= 20; ++i) {
-                const std::string q = "INSERT INTO sql3_t VALUES (" + std::to_string(i) + ", zeroblob(262144))";
-                require(!syncSql([&](auto done) { store->execStandalone({{"sql", q}}, 65536, std::move(done)); }).error.has_value(),
-                        "SQL-3: seed existing pages");
-            }
+            require(faultState.nextMainGen.load(std::memory_order_acquire) == 1, "SQL-3: initial connection opened");
 
-            auto spillTx = [&](std::uint64_t gen) {
-                require(!syncSql([&](auto done) { store->beginTx(gen, std::move(done)); }).error.has_value(), "SQL-3: beginTx");
-                require(!syncSql([&](auto done) {
-                             store->execInTx(gen, {{"sql", "UPDATE sql3_t SET pad = zeroblob(262144) WHERE id BETWEEN 1 AND 20"}},
-                                             65536, std::move(done));
-                         }).error.has_value(),
-                        "SQL-3: modify existing pages to populate rollback journal");
-            };
-
-            // (a) rollbackTx failure reports error and recovers via reopen so later writes succeed.
-            spillTx(1);
-            faultState.failJournalGen.store(faultState.nextMainGen.load(std::memory_order_acquire), std::memory_order_release);
-            faultState.failJournalRead.store(true, std::memory_order_release);
+            // (a) rollbackTx failure (SQLITE_INTERRUPT leaving autocommit == 0) reports error and reopens connection.
+            require(!syncSql([&](auto done) { store->beginTx(1, std::move(done)); }).error.has_value(), "SQL-3(a): beginTx");
+            require(!syncSql([&](auto done) {
+                         store->execInTx(1, {{"sql", "INSERT INTO sql3_t VALUES (10, 'must_not_persist')"}}, 65536, std::move(done));
+                     }).error.has_value(),
+                    "SQL-3(a): write in tx");
+            fileHooks->setFailOp("sql_rollback");
             const auto rb = syncSql([&](auto done) { store->rollbackTx(1, std::move(done)); });
-            faultState.failJournalRead.store(false, std::memory_order_release);
-            require(rb.error.has_value() && rb.transactionClosed,
+            require(rb.error.has_value() && rb.error->code == ErrorCode::SqlError && rb.transactionClosed,
                     "SQL-3(a): failed rollbackTx surfaces error instead of silent success");
+            require(faultState.nextMainGen.load(std::memory_order_acquire) == 2,
+                    "SQL-3(a): failed rollbackTx reopened worker connection");
             const auto afterRb = syncSql([&](auto done) {
-                store->execStandalone({{"sql", "INSERT INTO sql3_t VALUES (99, zeroblob(16))"}}, 65536, std::move(done));
+                store->execStandalone({{"sql", "INSERT INTO sql3_t VALUES (99, 'recovered')"}}, 65536, std::move(done));
             });
             require(!afterRb.error.has_value(),
                     "SQL-3(a): reopened connection serves later writes: " + (afterRb.error ? afterRb.error->message : std::string("ok")));
 
-            // (b) cancelLease failure recovers via reopen so later writes succeed.
-            spillTx(2);
-            faultState.failJournalGen.store(faultState.nextMainGen.load(std::memory_order_acquire), std::memory_order_release);
-            faultState.failJournalRead.store(true, std::memory_order_release);
+            // (b) cancelLease rollback failure recovers via reopen so later writes succeed.
+            require(!syncSql([&](auto done) { store->beginTx(2, std::move(done)); }).error.has_value(), "SQL-3(b): beginTx");
+            require(!syncSql([&](auto done) {
+                         store->execInTx(2, {{"sql", "INSERT INTO sql3_t VALUES (20, 'must_not_persist')"}}, 65536, std::move(done));
+                     }).error.has_value(),
+                    "SQL-3(b): write in tx");
+            fileHooks->setFailOp("sql_rollback");
             std::promise<void> cleaned;
             store->cancelLease(2, [&] { cleaned.set_value(); });
             cleaned.get_future().get();
-            faultState.failJournalRead.store(false, std::memory_order_release);
+            require(faultState.nextMainGen.load(std::memory_order_acquire) == 3,
+                    "SQL-3(b): failed cancelLease rollback reopened worker connection");
             const auto afterCancel = syncSql([&](auto done) {
-                store->execStandalone({{"sql", "INSERT INTO sql3_t VALUES (100, zeroblob(16))"}}, 65536, std::move(done));
+                store->execStandalone({{"sql", "INSERT INTO sql3_t VALUES (100, 'after_cancel')"}}, 65536, std::move(done));
             });
             require(!afterCancel.error.has_value(),
                     "SQL-3(b): cancelLease recovery allows later writes: " +
                         (afterCancel.error ? afterCancel.error->message : std::string("ok")));
 
             // (c) rollbackTx failure + reopen failure retires connection cleanly.
-            spillTx(3);
-            faultState.failJournalGen.store(faultState.nextMainGen.load(std::memory_order_acquire), std::memory_order_release);
-            faultState.failJournalRead.store(true, std::memory_order_release);
+            require(!syncSql([&](auto done) { store->beginTx(3, std::move(done)); }).error.has_value(), "SQL-3(c): beginTx");
+            require(!syncSql([&](auto done) {
+                         store->execInTx(3, {{"sql", "INSERT INTO sql3_t VALUES (30, 'must_not_persist')"}}, 65536, std::move(done));
+                     }).error.has_value(),
+                    "SQL-3(c): write in tx");
+            fileHooks->setFailOp("sql_rollback");
             faultState.failMainOpen.store(true, std::memory_order_release);
             const auto retiredRb = syncSql([&](auto done) { store->rollbackTx(3, std::move(done)); });
-            faultState.failJournalRead.store(false, std::memory_order_release);
             faultState.failMainOpen.store(false, std::memory_order_release);
             require(retiredRb.error.has_value() && retiredRb.transactionClosed &&
                         retiredRb.error->message.find("retired") != std::string::npos,
@@ -1396,8 +1316,11 @@ void sqlHardeningRegressions() {
             require(afterRetire.error.has_value() && afterRetire.error->code == ErrorCode::Internal,
                     "SQL-3(c): retired connection refuses subsequent writes with Internal");
         }
+        require(sqlText(sql3Db, "SELECT group_concat(id, ',') FROM (SELECT id FROM sql3_t ORDER BY id)") == "99,100",
+                "SQL-3: aborted transactions discarded and only post-recovery writes persisted");
         finish(f);
     }
+#endif
 
     // SQL-5: store::insideFolder rejects `..` final segments, symlink escapes, dangling symlinks, and loops.
     {

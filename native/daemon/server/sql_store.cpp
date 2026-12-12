@@ -619,14 +619,39 @@ bool recoverConnection(store::Db& db, const std::shared_ptr<SqlStore::LeaseContr
 // verifies both the return code and sqlite3_get_autocommit(). If rollback fails
 // or leaves a transaction open, reopens or retires the connection and returns
 // the captured error.
-std::optional<WireError> rollbackOrRecover(store::Db& db, const std::shared_ptr<SqlStore::LeaseControl>& control) {
+std::optional<WireError> rollbackOrRecover(store::Db& db, const std::shared_ptr<SqlStore::LeaseControl>& control,
+                                           const std::shared_ptr<filebatch::Hooks>& hooks = nullptr) {
     if (!db) {
         return WireError::make(ErrorCode::Internal, "SQL store connection was retired after a rollback failure");
     }
     if (sqlite3_get_autocommit(db.get()) != 0) {
         return std::nullopt;
     }
-    const bool ok = savesql::exec(db.get(), "ROLLBACK");
+    bool ok = false;
+    {
+#if defined(NODETOOL_DAEMON_TEST_HOOKS)
+        struct RollbackFaultGuard {
+            sqlite3* conn = nullptr;
+            bool active = false;
+            RollbackFaultGuard(sqlite3* c, const std::shared_ptr<filebatch::Hooks>& h) : conn(c) {
+                if (conn != nullptr && h && h->consumeFailOp("sql_rollback")) {
+                    // Triggers real SQLITE_INTERRUPT during ROLLBACK, leaving autocommit == 0.
+                    sqlite3_progress_handler(conn, 1, [](void*) -> int { return 1; }, nullptr);
+                    active = true;
+                }
+            }
+            RollbackFaultGuard(const RollbackFaultGuard&) = delete;
+            RollbackFaultGuard& operator=(const RollbackFaultGuard&) = delete;
+            ~RollbackFaultGuard() {
+                if (active && conn != nullptr) sqlite3_progress_handler(conn, 0, nullptr, nullptr);
+            }
+        };
+        const RollbackFaultGuard faultGuard(db.get(), hooks);
+#else
+        (void)hooks;
+#endif
+        ok = savesql::exec(db.get(), "ROLLBACK");
+    }
     const bool stillOpen = (sqlite3_get_autocommit(db.get()) == 0);
     if (ok && !stillOpen) {
         return std::nullopt;
@@ -1751,7 +1776,8 @@ void SqlStore::commitTx(std::uint64_t generation, std::vector<filebatch::FileOp>
 }
 
 void SqlStore::rollbackTx(std::uint64_t generation, std::function<void(SqlOutcome)> done) {
-    m_worker->postWithDb([control = m_control, generation, done = std::move(done)](store::Db& db) mutable {
+    m_worker->postWithDb([control = m_control, fileHooks = m_fileHooks, generation,
+                          done = std::move(done)](store::Db& db) mutable {
         SqlOutcome outcome;
         bool entered = false;
         try {
@@ -1764,7 +1790,7 @@ void SqlStore::rollbackTx(std::uint64_t generation, std::function<void(SqlOutcom
                 }
             }
             if (entered) {
-                if (auto rbErr = rollbackOrRecover(db, control)) {
+                if (auto rbErr = rollbackOrRecover(db, control, fileHooks)) {
                     outcome.error = std::move(*rbErr);
                     outcome.transactionClosed = true;
                 }
@@ -1906,7 +1932,8 @@ void SqlStore::cancelLease(std::uint64_t generation, std::function<void()> onCle
             sqlite3_interrupt(m_control->db);
         }
     }
-    m_worker->postWithDb([control = m_control, generation, onCleanedUp = std::move(onCleanedUp)](store::Db& db) mutable {
+    m_worker->postWithDb([control = m_control, fileHooks = m_fileHooks, generation,
+                          onCleanedUp = std::move(onCleanedUp)](store::Db& db) mutable {
         try {
             bool shouldRollback = false;
             {
@@ -1914,7 +1941,7 @@ void SqlStore::cancelLease(std::uint64_t generation, std::function<void()> onCle
                 shouldRollback = (control->activeGen == generation);
             }
             if (shouldRollback && db && sqlite3_get_autocommit(db.get()) == 0) {
-                (void)rollbackOrRecover(db, control);
+                (void)rollbackOrRecover(db, control, fileHooks);
             }
             {
                 std::lock_guard lock(control->mutex);
