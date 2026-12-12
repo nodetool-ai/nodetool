@@ -121,6 +121,8 @@ add_library(game_editor_host STATIC
   src/editor/host/EditorFiles.h
   src/editor/host/EditorMode.cpp
   src/editor/host/EditorMode.h
+  src/editor/host/EditorMultiplayerHost.cpp
+  src/editor/host/EditorMultiplayerHost.h
   src/editor/host/FileGameStore.cpp
   src/editor/host/FileGameStore.h
   src/editor/host/GameAssetStage.cpp
@@ -136,7 +138,7 @@ add_library(game_editor_host STATIC
   src/editor/host/HostGameStore.h
 )
 target_include_directories(game_editor_host PUBLIC src)
-target_link_libraries(game_editor_host PUBLIC game_core nodetool_core nodetool_net nodetool_server_session
+target_link_libraries(game_editor_host PUBLIC game_core game_replication nodetool_core nodetool_net nodetool_server_session
   nodetool_documents nodetool_media_store nodetool_qt_bridge nodetool_app_host
   nodetool_files nodetool_media_library Qt6::Core Qt6::Gui Qt6::Network)
 target_link_libraries(game_editor_host PRIVATE gr_sqlite)
@@ -320,6 +322,15 @@ if(BUILD_TESTING)
   target_link_libraries(game-editor-tests PRIVATE game_editor_model Qt6::Test)
   add_test(NAME native-game-editor COMMAND game-editor-tests)
   set_tests_properties(native-game-editor PROPERTIES LABELS "player;editor" ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
+  add_executable(game-editor-multiplayer-tests tests/EditorMultiplayerTest.cpp)
+  target_link_libraries(game-editor-multiplayer-tests PRIVATE game_editor_model game_editor_host game_replication Qt6::Test)
+  target_compile_definitions(game-editor-multiplayer-tests PRIVATE
+    GAME_SERVER_EXECUTABLE="$<TARGET_FILE:game-server>"
+    GAME_PLAYGROUND_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/benchmarks/multiplayer-playground.json")
+  add_test(NAME native-game-editor-multiplayer COMMAND game-editor-multiplayer-tests)
+  set_tests_properties(native-game-editor-multiplayer PROPERTIES LABELS "player;editor;network" TIMEOUT 120
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
   add_test(NAME native-game-editor-ui COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/editor_ui_test.py $<TARGET_FILE:game-editor>)
   set_tests_properties(native-game-editor-ui PROPERTIES LABELS "player;editor")
 

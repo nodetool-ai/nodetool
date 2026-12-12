@@ -921,8 +921,39 @@ std::string makeUniqueBehaviorId(const std::string &scriptId,
 } // namespace
 
 EditorController::EditorController(QObject *parent)
-    : QObject(parent), store_(std::make_unique<FileGameStore>()), appMenu_(this),
+    : QObject(parent), multiplayerHost_(std::make_unique<EditorMultiplayerHost>()),
+      store_(std::make_unique<FileGameStore>()), appMenu_(this),
       stage_(std::make_unique<FileGameAssetStage>()) {
+  connect(multiplayerHost_.get(), &EditorMultiplayerHost::stateChanged, this,
+          [self = QPointer<EditorController>(this)]() {
+            if (self) {
+              emit self->multiplayerChanged();
+            }
+          });
+  connect(multiplayerHost_.get(), &EditorMultiplayerHost::diagnosticsUpdated, this,
+          [self = QPointer<EditorController>(this)]() {
+            if (self) {
+              emit self->multiplayerChanged();
+            }
+          });
+  connect(multiplayerHost_.get(), &EditorMultiplayerHost::impairmentProfileChanged, this,
+          [self = QPointer<EditorController>(this)]() {
+            if (self) {
+              emit self->multiplayerChanged();
+            }
+          });
+  connect(multiplayerHost_.get(), &EditorMultiplayerHost::sessionError, this,
+          [self = QPointer<EditorController>(this)](const QString &message) {
+            if (!self) {
+              return;
+            }
+            self->diagnostic_ = message;
+            appendConsoleEntry(self->consoleLogModel_, QStringLiteral("error"),
+                               QStringLiteral("runtime"), message, self->activeSceneId_, {}, {},
+                               static_cast<qint64>(self->currentTick()));
+            emit self->diagnosticChanged();
+            emit self->multiplayerChanged();
+          });
   connectStore();
   connect(&workspace_, &GameWorkspaceModel::openGameFileRequested, this,
           [this](const QString &filePath) { open(filePath, true); });
@@ -1088,6 +1119,9 @@ void EditorController::answerRpc(QLocalSocket *socket, const Json &request,
 }
 
 EditorController::~EditorController() {
+  if (multiplayerHost_) {
+    multiplayerHost_->stop();
+  }
   cleanupExternalPlayers();
   stopScriptDiagnosticThread();
   halt();
@@ -5094,6 +5128,254 @@ bool EditorController::launchExternalPlayer() {
   }
 }
 
+bool EditorController::multiplayerRunning() const {
+  return multiplayerHost_ && multiplayerHost_->isRunning();
+}
+
+int EditorController::multiplayerPlayerCount() const {
+  return multiplayerHost_ ? multiplayerHost_->diagnostics().requestedPlayers : 0;
+}
+
+int EditorController::multiplayerConnectedPlayers() const {
+  return multiplayerHost_ ? multiplayerHost_->diagnostics().connectedPlayers : 0;
+}
+
+int EditorController::multiplayerPort() const {
+  return multiplayerHost_ ? static_cast<int>(multiplayerHost_->diagnostics().loopbackPort) : 0;
+}
+
+qulonglong EditorController::multiplayerAuthoritativeTick() const {
+  return multiplayerHost_ ? static_cast<qulonglong>(multiplayerHost_->diagnostics().authoritativeTick)
+                          : 0;
+}
+
+double EditorController::multiplayerAvgRttMs() const {
+  return multiplayerHost_ ? multiplayerHost_->diagnostics().avgRttMs : 0.0;
+}
+
+double EditorController::multiplayerDownstreamKibPerSec() const {
+  return multiplayerHost_ ? multiplayerHost_->diagnostics().totalDownstreamKibPerSec : 0.0;
+}
+
+double EditorController::multiplayerCorrectionMeters() const {
+  return multiplayerHost_ ? multiplayerHost_->diagnostics().lastCorrectionMeters : 0.0;
+}
+
+double EditorController::multiplayerMaxCorrectionMeters() const {
+  return multiplayerHost_ ? multiplayerHost_->diagnostics().maxCorrectionMeters : 0.0;
+}
+
+QVariantList EditorController::multiplayerPlayers() const {
+  return multiplayerHost_ ? multiplayerHost_->playerDiagnosticsList() : QVariantList{};
+}
+
+QString EditorController::multiplayerError() const {
+  return multiplayerHost_ ? multiplayerHost_->diagnostics().lastError : QString{};
+}
+
+QString EditorController::multiplayerImpairmentProfile() const {
+  return multiplayerHost_ ? multiplayerHost_->impairmentProfileName() : QStringLiteral("none");
+}
+
+void EditorController::setMultiplayerImpairmentProfile(const QString &profile) {
+  if (multiplayerHost_) {
+    multiplayerHost_->setImpairmentProfileName(profile);
+  }
+}
+
+QStringList EditorController::multiplayerImpairmentProfiles() const {
+  return EditorMultiplayerHost::availableProfileNames();
+}
+
+bool EditorController::launchLocalMultiplayer(int playerCount) {
+  try {
+    if (!document_) {
+      throw Error("unavailable", "Open a game first");
+    }
+    if (playerCount != 2 && playerCount != 4) {
+      throw Error("validation_error", "Local multiplayer supports 2 or 4 players");
+    }
+    if (playing() && !paused()) {
+      pause();
+    }
+    MultiplayerLaunchConfig config;
+    config.documentBytes = QByteArray::fromStdString(document().dump(2));
+    config.playerCount = playerCount;
+    config.impairment =
+        multiplayerHost_ ? multiplayerHost_->impairmentProfile() : ImpairmentProfile::None;
+    config.serverExecutable = multiplayerServerExecutable_;
+    config.childEnvironment = externalPlayerEnvironment(QProcessEnvironment::systemEnvironment());
+    config.seed = static_cast<std::uint32_t>(std::max(0, documentSeed_));
+
+    if (!multiplayerHost_->launch(config)) {
+      return false;
+    }
+    appendConsoleEntry(consoleLogModel_, QStringLiteral("info"), QStringLiteral("runtime"),
+                       QStringLiteral("Launched local %1-player match on 127.0.0.1:%2 (%3)")
+                           .arg(playerCount)
+                           .arg(multiplayerPort())
+                           .arg(multiplayerImpairmentProfile()),
+                       activeSceneId_, {}, {}, static_cast<qint64>(currentTick()));
+    return true;
+  } catch (const std::exception &e) {
+    appendConsoleEntry(consoleLogModel_, QStringLiteral("error"), QStringLiteral("runtime"),
+                       QString::fromUtf8(e.what()), activeSceneId_, {}, {},
+                       static_cast<qint64>(currentTick()));
+    return fail(e);
+  }
+}
+
+void EditorController::stopLocalMultiplayer() {
+  if (!multiplayerHost_ || !multiplayerHost_->isRunning()) {
+    return;
+  }
+  multiplayerHost_->stop();
+  appendConsoleEntry(consoleLogModel_, QStringLiteral("info"), QStringLiteral("runtime"),
+                     QStringLiteral("Stopped local multiplayer session"), activeSceneId_, {}, {},
+                     static_cast<qint64>(currentTick()));
+}
+
+bool EditorController::multiplayerEnabled() const {
+  if (!document_) {
+    return false;
+  }
+  return std::visit(
+      [](const auto &d) -> bool {
+        if constexpr (std::is_same_v<std::decay_t<decltype(d)>, schema::OpaqueJson>) {
+          return false;
+        } else {
+          return d.multiplayer.has_value() && d.multiplayer->enabled;
+        }
+      },
+      document_->typed());
+}
+
+int EditorController::multiplayerMaxPlayers() const {
+  if (!document_) {
+    return 4;
+  }
+  return std::visit(
+      [](const auto &d) -> int {
+        if constexpr (std::is_same_v<std::decay_t<decltype(d)>, schema::OpaqueJson>) {
+          return 4;
+        } else {
+          return d.multiplayer.has_value() ? static_cast<int>(d.multiplayer->maxPlayers) : 4;
+        }
+      },
+      document_->typed());
+}
+
+int EditorController::multiplayerSnapshotRate() const {
+  if (!document_) {
+    return 20;
+  }
+  return std::visit(
+      [](const auto &d) -> int {
+        if constexpr (std::is_same_v<std::decay_t<decltype(d)>, schema::OpaqueJson>) {
+          return 20;
+        } else {
+          return d.multiplayer.has_value() ? static_cast<int>(d.multiplayer->snapshotRate) : 20;
+        }
+      },
+      document_->typed());
+}
+
+double EditorController::multiplayerReconnectGraceSeconds() const {
+  if (!document_) {
+    return 30.0;
+  }
+  return std::visit(
+      [](const auto &d) -> double {
+        if constexpr (std::is_same_v<std::decay_t<decltype(d)>, schema::OpaqueJson>) {
+          return 30.0;
+        } else {
+          return d.multiplayer.has_value() ? d.multiplayer->reconnectGraceSeconds : 30.0;
+        }
+      },
+      document_->typed());
+}
+
+QString EditorController::multiplayerEndpoint() const {
+  if (!document_) {
+    return {};
+  }
+  return std::visit(
+      [](const auto &d) -> QString {
+        if constexpr (std::is_same_v<std::decay_t<decltype(d)>, schema::OpaqueJson>) {
+          return {};
+        } else {
+          return d.multiplayer.has_value() && d.multiplayer->endpoint.has_value()
+                     ? QString::fromStdString(*d.multiplayer->endpoint)
+                     : QString{};
+        }
+      },
+      document_->typed());
+}
+
+bool EditorController::touchControlsEnabled() const {
+  if (!document_) {
+    return false;
+  }
+  return std::visit(
+      [](const auto &d) -> bool {
+        if constexpr (std::is_same_v<std::decay_t<decltype(d)>, schema::OpaqueJson>) {
+          return false;
+        } else {
+          return d.touchControls.has_value() && d.touchControls->enabled.value_or(false);
+        }
+      },
+      document_->typed());
+}
+
+QString EditorController::touchControlsLayout() const {
+  if (!document_) {
+    return QStringLiteral("twin_stick");
+  }
+  return std::visit(
+      [](const auto &d) -> QString {
+        if constexpr (std::is_same_v<std::decay_t<decltype(d)>, schema::OpaqueJson>) {
+          return QStringLiteral("twin_stick");
+        } else {
+          if (!d.touchControls.has_value() || !d.touchControls->layout.has_value()) {
+            return QStringLiteral("twin_stick");
+          }
+          const auto text = schema::toJsonString(*d.touchControls->layout);
+          return QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size()));
+        }
+      },
+      document_->typed());
+}
+
+double EditorController::touchControlsDeadzone() const {
+  if (!document_) {
+    return 0.15;
+  }
+  return std::visit(
+      [](const auto &d) -> double {
+        if constexpr (std::is_same_v<std::decay_t<decltype(d)>, schema::OpaqueJson>) {
+          return 0.15;
+        } else {
+          return d.touchControls.has_value() ? d.touchControls->deadzone.value_or(0.15) : 0.15;
+        }
+      },
+      document_->typed());
+}
+
+double EditorController::touchControlsLookSensitivity() const {
+  if (!document_) {
+    return 1.0;
+  }
+  return std::visit(
+      [](const auto &d) -> double {
+        if constexpr (std::is_same_v<std::decay_t<decltype(d)>, schema::OpaqueJson>) {
+          return 1.0;
+        } else {
+          return d.touchControls.has_value() ? d.touchControls->lookSensitivity.value_or(1.0) : 1.0;
+        }
+      },
+      document_->typed());
+}
+
 void EditorController::registerShellBridge(QObject *shellRoot, QObject *dockStore) {
   if (shellRoot_ == shellRoot && dockStore_ == dockStore) {
     return;
@@ -6474,6 +6756,128 @@ bool EditorController::editDocumentSetting(const QString &key, const QVariant &v
       emit documentChanged();
       emit changed();
       return true;
+    }
+    if (k.startsWith(QStringLiteral("multiplayer."))) {
+      const auto applyMultiplayer = [&](auto &updatedDoc) {
+        schema::NativeGameMultiplayerConfig mp =
+            updatedDoc.multiplayer.value_or(schema::NativeGameMultiplayerConfig{});
+        mp.omittedFields_.reset();
+        if (k == QStringLiteral("multiplayer.enabled")) {
+          mp.enabled = value.toBool();
+        } else if (k == QStringLiteral("multiplayer.maxPlayers")) {
+          bool ok = false;
+          const int maxPlayers = value.toInt(&ok);
+          if (!ok || maxPlayers < 1 || maxPlayers > 16) {
+            throw Error("validation_error", "Multiplayer maxPlayers must be between 1 and 16");
+          }
+          mp.maxPlayers = maxPlayers;
+        } else if (k == QStringLiteral("multiplayer.snapshotRate")) {
+          bool ok = false;
+          const int rate = value.toInt(&ok);
+          if (!ok || rate < 1 || rate > 240) {
+            throw Error("validation_error", "Multiplayer snapshotRate must be between 1 and 240");
+          }
+          mp.snapshotRate = rate;
+        } else if (k == QStringLiteral("multiplayer.reconnectGraceSeconds")) {
+          bool ok = false;
+          const double grace = value.toDouble(&ok);
+          if (!ok || !std::isfinite(grace) || grace < 0.0 || grace > 600.0) {
+            throw Error("validation_error",
+                        "Multiplayer reconnectGraceSeconds must be between 0 and 600");
+          }
+          mp.reconnectGraceSeconds = grace;
+        } else if (k == QStringLiteral("multiplayer.endpoint")) {
+          const QString trimmed = value.toString().trimmed();
+          if (trimmed.isEmpty()) {
+            mp.endpoint.reset();
+          } else {
+            if (!trimmed.startsWith(QStringLiteral("ws://")) &&
+                !trimmed.startsWith(QStringLiteral("wss://"))) {
+              throw Error("validation_error",
+                          "Multiplayer endpoint must start with ws:// or wss://");
+            }
+            mp.endpoint = trimmed.toStdString();
+          }
+        } else {
+          throw Error("validation_error", "Unknown multiplayer setting: " + k.toStdString());
+        }
+        updatedDoc.multiplayer = std::move(mp);
+      };
+      if (const auto *doc3d = std::get_if<schema::NativeGame3dDocument>(&doc)) {
+        auto updated = *doc3d;
+        applyMultiplayer(updated);
+        schema::NativeGameOperationReplaceDocument op;
+        op.kind = "replaceDocument";
+        op.document = std::move(updated);
+        op.omittedFields_.reset();
+        commitTyped(std::vector<schema::NativeGameOperation>{std::move(op)}, revision());
+        return true;
+      }
+      if (const auto *doc2d = std::get_if<schema::NativeGame2dDocument>(&doc)) {
+        auto updated = *doc2d;
+        applyMultiplayer(updated);
+        schema::NativeGame2dOperationReplaceDocument op;
+        op.kind = "replaceDocument";
+        op.document = std::move(updated);
+        op.omittedFields_.reset();
+        commitTyped(std::vector<schema::NativeGame2dOperation>{std::move(op)}, revision());
+        return true;
+      }
+    }
+    if (k.startsWith(QStringLiteral("touchControls."))) {
+      const auto applyTouch = [&](auto &updatedDoc) {
+        schema::NativeGameTouchControls tc =
+            updatedDoc.touchControls.value_or(schema::NativeGameTouchControls{});
+        if (k == QStringLiteral("touchControls.enabled")) {
+          tc.enabled = value.toBool();
+        } else if (k == QStringLiteral("touchControls.layout")) {
+          const std::string rawLayout = value.toString().trimmed().toStdString();
+          const auto parsed = schema::fromJsonString_NativeGameTouchControlsLayout(rawLayout);
+          if (!parsed.has_value()) {
+            throw Error("validation_error",
+                        "Touch controls layout must be twin_stick or dpad_buttons");
+          }
+          tc.layout = *parsed;
+        } else if (k == QStringLiteral("touchControls.deadzone")) {
+          bool ok = false;
+          const double dz = value.toDouble(&ok);
+          if (!ok || !std::isfinite(dz) || dz < 0.0 || dz > 0.5) {
+            throw Error("validation_error", "Touch deadzone must be between 0 and 0.5");
+          }
+          tc.deadzone = dz;
+        } else if (k == QStringLiteral("touchControls.lookSensitivity")) {
+          bool ok = false;
+          const double sens = value.toDouble(&ok);
+          if (!ok || !std::isfinite(sens) || sens <= 0.0 || sens > 10.0) {
+            throw Error("validation_error",
+                        "Touch look sensitivity must be between 0.01 and 10.0");
+          }
+          tc.lookSensitivity = sens;
+        } else {
+          throw Error("validation_error", "Unknown touchControls setting: " + k.toStdString());
+        }
+        updatedDoc.touchControls = std::move(tc);
+      };
+      if (const auto *doc3d = std::get_if<schema::NativeGame3dDocument>(&doc)) {
+        auto updated = *doc3d;
+        applyTouch(updated);
+        schema::NativeGameOperationReplaceDocument op;
+        op.kind = "replaceDocument";
+        op.document = std::move(updated);
+        op.omittedFields_.reset();
+        commitTyped(std::vector<schema::NativeGameOperation>{std::move(op)}, revision());
+        return true;
+      }
+      if (const auto *doc2d = std::get_if<schema::NativeGame2dDocument>(&doc)) {
+        auto updated = *doc2d;
+        applyTouch(updated);
+        schema::NativeGame2dOperationReplaceDocument op;
+        op.kind = "replaceDocument";
+        op.document = std::move(updated);
+        op.omittedFields_.reset();
+        commitTyped(std::vector<schema::NativeGame2dOperation>{std::move(op)}, revision());
+        return true;
+      }
     }
     throw Error("validation_error", "Unknown document setting: " + k.toStdString());
   } catch (const std::exception &e) {

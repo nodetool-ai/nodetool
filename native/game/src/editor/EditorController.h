@@ -13,6 +13,7 @@
 #include "SceneListModel.h"
 #include "ScriptListModel.h"
 #include "core/Session.h"
+#include "editor/host/EditorMultiplayerHost.h"
 #include "editor/host/GameStore.h"
 #include "editor/host/GameWorkspaceModel.h"
 #include <nodetool/qt/receiver.h>
@@ -150,6 +151,41 @@ class EditorController final : public QObject {
                  assistantSessionChanged)
   Q_PROPERTY(QString serverUrl READ serverUrl WRITE setServerUrl NOTIFY serverConfigChanged)
   Q_PROPERTY(QString cloudGameId READ cloudGameId WRITE setCloudGameId NOTIFY serverConfigChanged)
+
+  // Local multiplayer host & live network diagnostics
+  Q_PROPERTY(bool multiplayerRunning READ multiplayerRunning NOTIFY multiplayerChanged)
+  Q_PROPERTY(int multiplayerPlayerCount READ multiplayerPlayerCount NOTIFY multiplayerChanged)
+  Q_PROPERTY(int multiplayerConnectedPlayers READ multiplayerConnectedPlayers NOTIFY
+                 multiplayerChanged)
+  Q_PROPERTY(int multiplayerPort READ multiplayerPort NOTIFY multiplayerChanged)
+  Q_PROPERTY(qulonglong multiplayerAuthoritativeTick READ multiplayerAuthoritativeTick NOTIFY
+                 multiplayerChanged)
+  Q_PROPERTY(double multiplayerAvgRttMs READ multiplayerAvgRttMs NOTIFY multiplayerChanged)
+  Q_PROPERTY(double multiplayerDownstreamKibPerSec READ multiplayerDownstreamKibPerSec NOTIFY
+                 multiplayerChanged)
+  Q_PROPERTY(
+      double multiplayerCorrectionMeters READ multiplayerCorrectionMeters NOTIFY multiplayerChanged)
+  Q_PROPERTY(double multiplayerMaxCorrectionMeters READ multiplayerMaxCorrectionMeters NOTIFY
+                 multiplayerChanged)
+  Q_PROPERTY(QVariantList multiplayerPlayers READ multiplayerPlayers NOTIFY multiplayerChanged)
+  Q_PROPERTY(QString multiplayerError READ multiplayerError NOTIFY multiplayerChanged)
+  Q_PROPERTY(QString multiplayerImpairmentProfile READ multiplayerImpairmentProfile WRITE
+                 setMultiplayerImpairmentProfile NOTIFY multiplayerChanged)
+  Q_PROPERTY(
+      QStringList multiplayerImpairmentProfiles READ multiplayerImpairmentProfiles CONSTANT)
+
+  // Authored document multiplayer & touch control settings
+  Q_PROPERTY(bool multiplayerEnabled READ multiplayerEnabled NOTIFY documentChanged)
+  Q_PROPERTY(int multiplayerMaxPlayers READ multiplayerMaxPlayers NOTIFY documentChanged)
+  Q_PROPERTY(int multiplayerSnapshotRate READ multiplayerSnapshotRate NOTIFY documentChanged)
+  Q_PROPERTY(double multiplayerReconnectGraceSeconds READ multiplayerReconnectGraceSeconds NOTIFY
+                 documentChanged)
+  Q_PROPERTY(QString multiplayerEndpoint READ multiplayerEndpoint NOTIFY documentChanged)
+  Q_PROPERTY(bool touchControlsEnabled READ touchControlsEnabled NOTIFY documentChanged)
+  Q_PROPERTY(QString touchControlsLayout READ touchControlsLayout NOTIFY documentChanged)
+  Q_PROPERTY(double touchControlsDeadzone READ touchControlsDeadzone NOTIFY documentChanged)
+  Q_PROPERTY(
+      double touchControlsLookSensitivity READ touchControlsLookSensitivity NOTIFY documentChanged)
 
   // Non-authored viewport and camera settings (outside undo)
   Q_PROPERTY(QString transformTool READ transformTool WRITE setTransformTool NOTIFY
@@ -316,6 +352,36 @@ public:
   QString cloudGameId() const { return cloudGameId_; }
   void setCloudGameId(const QString &gameId);
 
+  // Local multiplayer host & diagnostics accessors
+  EditorMultiplayerHost *multiplayerHost() noexcept { return multiplayerHost_.get(); }
+  const EditorMultiplayerHost *multiplayerHost() const noexcept { return multiplayerHost_.get(); }
+  void setMultiplayerServerExecutable(const QString &path) { multiplayerServerExecutable_ = path; }
+  bool multiplayerRunning() const;
+  int multiplayerPlayerCount() const;
+  int multiplayerConnectedPlayers() const;
+  int multiplayerPort() const;
+  qulonglong multiplayerAuthoritativeTick() const;
+  double multiplayerAvgRttMs() const;
+  double multiplayerDownstreamKibPerSec() const;
+  double multiplayerCorrectionMeters() const;
+  double multiplayerMaxCorrectionMeters() const;
+  QVariantList multiplayerPlayers() const;
+  QString multiplayerError() const;
+  QString multiplayerImpairmentProfile() const;
+  void setMultiplayerImpairmentProfile(const QString &profile);
+  QStringList multiplayerImpairmentProfiles() const;
+
+  // Authored document multiplayer & touch controls accessors
+  bool multiplayerEnabled() const;
+  int multiplayerMaxPlayers() const;
+  int multiplayerSnapshotRate() const;
+  double multiplayerReconnectGraceSeconds() const;
+  QString multiplayerEndpoint() const;
+  bool touchControlsEnabled() const;
+  QString touchControlsLayout() const;
+  double touchControlsDeadzone() const;
+  double touchControlsLookSensitivity() const;
+
   // Viewport settings
   QString transformTool() const { return transformTool_; }
   void setTransformTool(const QString &tool);
@@ -471,6 +537,8 @@ public:
   Q_INVOKABLE bool loadPlayState();
   Q_INVOKABLE bool applySimulation();
   Q_INVOKABLE bool launchExternalPlayer();
+  Q_INVOKABLE bool launchLocalMultiplayer(int playerCount = 2);
+  Q_INVOKABLE void stopLocalMultiplayer();
 
   // Inspection & runtime input
   Q_INVOKABLE QString documentJson() const;
@@ -505,6 +573,7 @@ signals:
   void scriptDiagnosticChanged();
   void assistantSessionChanged();
   void serverConfigChanged();
+  void multiplayerChanged();
   void pickCompleted(quint64 requestId, const QString &entityId);
   void shellBridgeChanged();
 
@@ -635,6 +704,9 @@ private:
   };
   std::vector<ExternalPlayerRun> externalPlayers_;
   void cleanupExternalPlayers();
+  // Owned local multiplayer launcher (all QProcess/socket/temp-file I/O stays in src/editor/host/).
+  std::unique_ptr<EditorMultiplayerHost> multiplayerHost_;
+  QString multiplayerServerExecutable_;
   // Shared with GameViewport so GUI/playback/render threads can exchange immutable frames
   // lock-minimally.
   std::shared_ptr<FrameMailbox> mailbox_ = std::make_shared<FrameMailbox>();

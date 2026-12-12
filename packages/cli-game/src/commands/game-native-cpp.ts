@@ -4,9 +4,10 @@ import { randomUUID } from "node:crypto";
 import type { Command } from "commander";
 import { z } from "zod";
 import { nativeGameDocument, nativeGameDocumentJsonSchema, nativeGameTransactionForDimension, nativeGameTransactionJsonSchema, nativeGameScriptCommandJsonSchema, nativeGame2dTransactionJsonSchema, nativeGame2dScriptCommandJsonSchema, type NativeGameDocument } from "@nodetool-ai/protocol/native-game";
-import { NativeGameWorker, NativeGameWorkerError, benchmarkNativeCppGame, captureNativeCppGame, exportNativeCppGame, nativeCppAssertion, nativeCppExecutable, nativeCppIdentity, createNativeCppCourse, createNativeCpp2dCourse, simulateNativeCppGame, nativeEditorRequest, requestNativeEditor } from "@nodetool-ai/game-runtime/native";
+import { NativeGameWorker, NativeGameWorkerError, benchmarkNativeCppGame, captureNativeCppGame, nativeCppAssertion, nativeCppExecutable, nativeCppIdentity, createNativeCppCourse, createNativeCpp2dCourse, simulateNativeCppGame, nativeEditorRequest, requestNativeEditor } from "@nodetool-ai/game-runtime/native";
 import { nativeGameScriptDeclarations } from "@nodetool-ai/protocol";
 import { printCommandError } from "@nodetool-ai/pack-manager/command-errors";
+import { runNativeExport } from "./native-export/index.js";
 
 interface RunOptions { readonly ticks: string; readonly seed: string; readonly inputs?: string; readonly assertions?: string; readonly verifyReplay?: boolean; readonly json?: boolean }
 interface CaptureOptions { readonly ticks: string; readonly seed: string; readonly inputs?: string; readonly assetsDir?: string; readonly out: string; readonly json?: boolean }
@@ -104,6 +105,44 @@ export function registerNativeCppGameCommands(game: Command): void {
     .action(async (path: string, options: RunOptions & { warmup: string }) => action(options, async () => benchmarkNativeCppGame(await documentFile(path), { ticks: Number(options.ticks), warmup: Number(options.warmup), seed: Number(options.seed), inputs: await inputs(options.inputs) })));
   native.command("capture <game_file>").requiredOption("--out <file>", "PNG output").option("--ticks <integer>", "Committed tick", "0").option("--seed <integer>", "Seed", "1").option("--inputs <file>", "Recorded inputs").option("--assets-dir <directory>", "Prepared assets root").option("--json", "Print JSON")
     .action(async (path: string, options: CaptureOptions) => action(options, async () => captureNativeCppGame(await documentFile(path), { ticks: Number(options.ticks), seed: Number(options.seed), inputs: await inputs(options.inputs), assetsDir: options.assetsDir ?? dirname(resolve(path)), out: resolve(options.out) })));
-  native.command("export <game_file>").option("--target <target>", "desktop or web", "desktop").requiredOption("--out <directory>", "Standalone bundle directory").option("--assets-dir <directory>", "Prepared assets root").option("--build-dir <directory>", "Native build containing game-player").option("--json", "Print JSON")
-    .action(async (path: string, options: { out: string; target?: "web" | "desktop"; assetsDir?: string; buildDir?: string; json?: boolean }) => action(options, async () => exportNativeCppGame(await documentFile(path), { assetsDir: options.assetsDir ?? dirname(resolve(path)), buildDir: options.buildDir, target: options.target, out: resolve(options.out) })));
+  native.command("export <game_file>")
+    .description("Export a native-cpp-1 game for desktop, web, ios, android, or dedicated Linux server")
+    .option("--target <target>", "desktop, web, ios, android, or server", "desktop")
+    .requiredOption("--out <directory>", "Standalone bundle directory")
+    .option("--assets-dir <directory>", "Prepared assets root")
+    .option("--build-dir <directory>", "Native build containing game-player or game-server")
+    .option("--server-binary <file>", "Prebuilt Linux game-server executable (server target)")
+    .option("--multiplayer-endpoint <url>", "Validated ws:// or wss:// server URL for online web/mobile exports")
+    .option("--name <name>", "App display name (ios and android targets)")
+    .option("--identifier <identifier>", "Reverse-DNS app identifier (ios and android targets)")
+    .option("--app-version <version>", "App version MAJOR.MINOR.PATCH (ios and android targets)")
+    .option("--force", "Overwrite an existing export destination directory")
+    .option("--require-tools", "Fail when required platform toolchain binaries or SDKs are missing")
+    .option("--json", "Print JSON")
+    .action(async (path: string, options: {
+      out: string;
+      target?: string;
+      assetsDir?: string;
+      buildDir?: string;
+      serverBinary?: string;
+      multiplayerEndpoint?: string;
+      name?: string;
+      identifier?: string;
+      appVersion?: string;
+      force?: boolean;
+      requireTools?: boolean;
+      json?: boolean;
+    }) => action(options, async () => runNativeExport(await documentFile(path), {
+      assetsDir: options.assetsDir ?? dirname(resolve(path)),
+      buildDir: options.buildDir,
+      serverBinary: options.serverBinary,
+      multiplayerEndpoint: options.multiplayerEndpoint,
+      name: options.name,
+      identifier: options.identifier,
+      appVersion: options.appVersion,
+      force: options.force,
+      requireTools: options.requireTools,
+      target: options.target,
+      out: resolve(options.out)
+    })));
 }

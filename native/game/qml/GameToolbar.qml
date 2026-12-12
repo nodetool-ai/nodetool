@@ -192,6 +192,51 @@ Rectangle {
                 Layout.preferredHeight: Ui.Metrics.iconMd
             }
 
+            Ui.EditorButton {
+                objectName: "multiplayer2pButton"
+                density: Ui.EditorButton.Compact
+                variant: root.editor.multiplayerRunning && root.editor.multiplayerPlayerCount === 2
+                    ? Ui.EditorButton.Destructive
+                    : Ui.EditorButton.Outlined
+                text: root.editor.multiplayerRunning && root.editor.multiplayerPlayerCount === 2
+                    ? qsTr("Stop 2P")
+                    : qsTr("2P")
+                accessibleName: qsTr("Launch or stop local 2-player multiplayer session")
+                enabled: root.editor.hasDocument
+                onClicked: {
+                    if (root.editor.multiplayerRunning && root.editor.multiplayerPlayerCount === 2) {
+                        root.editor.stopLocalMultiplayer()
+                    } else {
+                        root.editor.launchLocalMultiplayer(2)
+                    }
+                }
+            }
+
+            Ui.EditorButton {
+                objectName: "multiplayer4pButton"
+                density: Ui.EditorButton.Compact
+                variant: root.editor.multiplayerRunning && root.editor.multiplayerPlayerCount === 4
+                    ? Ui.EditorButton.Destructive
+                    : Ui.EditorButton.Outlined
+                text: root.editor.multiplayerRunning && root.editor.multiplayerPlayerCount === 4
+                    ? qsTr("Stop 4P")
+                    : qsTr("4P")
+                accessibleName: qsTr("Launch or stop local 4-player multiplayer session")
+                enabled: root.editor.hasDocument
+                onClicked: {
+                    if (root.editor.multiplayerRunning && root.editor.multiplayerPlayerCount === 4) {
+                        root.editor.stopLocalMultiplayer()
+                    } else {
+                        root.editor.launchLocalMultiplayer(4)
+                    }
+                }
+            }
+
+            Ui.Separator {
+                orientation: Qt.Vertical
+                Layout.preferredHeight: Ui.Metrics.iconMd
+            }
+
             Ui.ToolbarIconButton {
                 objectName: "savePlayStateButton"
                 iconName: "fileDownload"
