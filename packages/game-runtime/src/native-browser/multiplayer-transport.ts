@@ -200,13 +200,22 @@ export class BrowserMultiplayerTransport {
     this.clearInboundQueue();
   }
 
-  /** Drains bounded queued inbound binary packets into the WASM bridge (`_ng_push_packet`). */
+  /**
+   * Drains bounded queued inbound binary packets into the WASM bridge (`_ng_push_packet`).
+   * Peeks before shifting and stops cleanly on backpressure so overflow packets retain strict
+   * FIFO order until the next poll frees WASM queue capacity.
+   */
   drainInbound(pushPacket: (packet: Uint8Array) => void, maxPackets: number = this.maxInboundPackets): number {
     let drained = 0;
     while (drained < maxPackets && this.inboundQueue.length > 0) {
-      const next = this.inboundQueue.shift()!;
+      const next = this.inboundQueue[0]!;
+      try {
+        pushPacket(next);
+      } catch {
+        break;
+      }
+      this.inboundQueue.shift();
       this.inboundQueueBytes -= next.byteLength;
-      pushPacket(next);
       drained += 1;
     }
     return drained;

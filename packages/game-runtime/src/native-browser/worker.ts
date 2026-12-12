@@ -427,12 +427,28 @@ export function installNativeBrowserWorker(scope: WorkerScope, options: InstallN
             "renderDt" in value && typeof value.renderDt === "number" && dispatcher && pool) {
           const started = performance.now();
           mpTransport?.drainInbound((bytes) => dispatcher!.pushPacket(bytes));
-          const result = dispatcher.mpPoll(
+          let result = dispatcher.mpPoll(
             value.nowMs,
             value.renderDt,
             (needed) => pool!.acquire(needed),
             (header) => hasSkippedFrameSideEffects(header, lastGeneration)
           );
+          // Drain any overflow packets buffered while WASM's inbound queue was full and run one
+          // bounded follow-up poll so bursts >64 clear cleanly without stalling or crashing.
+          if (result.status !== "error" && mpTransport) {
+            const drainedAfter = mpTransport.drainInbound((bytes) => dispatcher!.pushPacket(bytes));
+            if (drainedAfter > 0) {
+              if (result.status === "ok" && !result.visualSkipped) {
+                pool.release(result.buffer);
+              }
+              result = dispatcher.mpPoll(
+                value.nowMs,
+                0,
+                (needed) => pool!.acquire(needed),
+                (header) => hasSkippedFrameSideEffects(header, lastGeneration)
+              );
+            }
+          }
           mpTransport?.flushOutbound(() => dispatcher!.popPacket());
           const diagnostics = dispatcher.mpDiagnostics(value.nowMs);
           postPollResult(value.requestId, result, observeMetrics(performance.now() - started), diagnostics);

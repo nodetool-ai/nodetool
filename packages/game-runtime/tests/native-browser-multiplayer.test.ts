@@ -703,4 +703,150 @@ describe("NativeWasmDispatcher and NativeBrowserSession multiplayer wiring", () 
       Object.defineProperty(globalThis, "location", { value: prevLocation, configurable: true });
     }
   });
+
+  it("recovers cleanly without fatal crash when an inbound burst exceeds WASM's 64-packet queue cap", async () => {
+    const diagBytes = new TextEncoder().encode(JSON.stringify(sampleDiagnostics()));
+    const frameBytes = buildMinimalBinaryFrame(1, 42);
+    const origin = "https://example.test";
+    const sockets: FakeWebSocket[] = [];
+    const processedPacketTags: number[] = [];
+
+    const createBoundedQueueMockModule = async (): Promise<NativeWasmModule> => {
+      const heap = new Uint8Array(65536);
+      let bump = 1024, respPtr = 0, respLen = 0, framePtr = 0, frameLen = 0, frameSeq = 0, pktPtr = 0, pktLen = 0;
+      let errPtr = 0, errLen = 0;
+      const outbound: Uint8Array[] = [];
+      const wasmInbound: Uint8Array[] = [];
+      const alloc = (b: Uint8Array): number => {
+        if (bump + b.byteLength + 16 > heap.byteLength) { bump = 1024; }
+        const p = bump; bump += b.byteLength + 16; heap.set(b, p); return p;
+      };
+      const queueFullErr = new TextEncoder().encode("Inbound packet queue budget exceeded");
+      return {
+        get HEAPU8() { return heap; },
+        _malloc: (n) => {
+          if (bump + n + 16 > heap.byteLength) { bump = 1024; }
+          const p = bump; bump += n + 16; return p;
+        },
+        _free: () => {},
+        _ng_create: () => 1,
+        _ng_dispatch: () => 0,
+        _ng_response_pointer: () => respPtr,
+        _ng_response_length: () => respLen,
+        _ng_destroy: () => {},
+        _ng_step_binary: () => 0,
+        _ng_frame_binary: () => 0,
+        _ng_binary_frame_pointer: () => framePtr,
+        _ng_binary_frame_length: () => frameLen,
+        _ng_binary_frame_seq: () => frameSeq,
+        _ng_binary_error_pointer: () => errPtr,
+        _ng_binary_error_length: () => errLen,
+        _ng_push_packet: (_c, p, l) => {
+          if (wasmInbound.length >= 64) {
+            errPtr = alloc(queueFullErr);
+            errLen = queueFullErr.byteLength;
+            return 1;
+          }
+          wasmInbound.push(heap.slice(p, p + l));
+          return 0;
+        },
+        _ng_pop_packet: () => {
+          const next = outbound.shift();
+          if (!next) { pktPtr = 0; pktLen = 0; return 0; }
+          pktPtr = alloc(next); pktLen = next.byteLength; return 1;
+        },
+        _ng_packet_pointer: () => pktPtr,
+        _ng_packet_length: () => pktLen,
+        _ng_mp_connect: () => { outbound.push(NGMP_PING_FIXTURE); return 0; },
+        _ng_mp_disconnect: () => 0,
+        _ng_mp_poll: () => {
+          // Drain all queued WASM packets into processedPacketTags (simulating BrowserPacketTransport::poll).
+          while (wasmInbound.length > 0) {
+            const pkt = wasmInbound.shift()!;
+            processedPacketTags.push(pkt[pkt.byteLength - 1]!);
+          }
+          frameSeq += 1;
+          const copy = frameBytes.slice();
+          new DataView(copy.buffer).setBigUint64(16, BigInt(frameSeq), true);
+          framePtr = alloc(copy); frameLen = copy.byteLength; return 0;
+        },
+        _ng_mp_submit_input: () => {
+          outbound.push(NGMP_PING_FIXTURE);
+          frameSeq += 1;
+          const copy = frameBytes.slice();
+          new DataView(copy.buffer).setBigUint64(16, BigInt(frameSeq), true);
+          framePtr = alloc(copy); frameLen = copy.byteLength; return 0;
+        },
+        _ng_mp_suspend: () => 0,
+        _ng_mp_resume: () => 0,
+        _ng_mp_diagnostics: () => { respPtr = alloc(diagBytes); respLen = diagBytes.byteLength; return 0; },
+        FS: { mkdirTree() {}, writeFile() {}, unlink() {} }
+      };
+    };
+
+    const prevLocation = globalThis.location;
+    Object.defineProperty(globalThis, "location", { value: new URL(`${origin}/index.html`), configurable: true });
+    try {
+      let toWorker: ((event: MessageEvent<unknown>) => void) | undefined;
+      let toMain: ((event: MessageEvent<unknown>) => void) | undefined;
+      installNativeBrowserWorker(
+        {
+          postMessage(data: unknown) { queueMicrotask(() => toMain?.(new MessageEvent("message", { data }))); },
+          addEventListener(_type, listener) { toWorker = listener; }
+        },
+        {
+          importModule: async () => ({ default: createBoundedQueueMockModule }),
+          createWebSocket: (url) => {
+            const ws = new FakeWebSocket(url);
+            sockets.push(ws);
+            queueMicrotask(() => ws.emitOpen());
+            return ws;
+          }
+        }
+      );
+
+      const bridgeTransport: NativeBrowserWorkerTransport = {
+        postMessage(data: unknown) { queueMicrotask(() => toWorker?.(new MessageEvent("message", { data }))); },
+        terminate() {},
+        addEventListener(type, listener) { if (type === "message") { toMain = listener; } },
+        removeEventListener(type) { if (type === "message") { toMain = undefined; } }
+      };
+
+      const session = await createNativeBrowserSession({
+        workerUrl: `${origin}/worker.js`,
+        moduleUrl: `${origin}/mock-native.mjs`,
+        wasmUrl: `${origin}/mock-native.wasm`,
+        createWorker: () => bridgeTransport
+      });
+
+      await session.connectMultiplayer({ endpoint: "ws://127.0.0.1:9999/match", sessionId: "browser", nowMs: 1000 });
+      expect(sockets).toHaveLength(1);
+
+      // Deliver a burst of 70 tagged packets (>64 WASM cap): 64 enter WASM, 6 buffer in transport.
+      for (let i = 0; i < 70; i += 1) {
+        const pkt = NGMP_PING_FIXTURE.slice();
+        pkt[pkt.byteLength - 1] = i;
+        sockets[0]!.emitBinary(pkt);
+      }
+
+      // Calling submitMultiplayerInput while WASM's inbound queue is full must NOT crash the worker.
+      const binIn = buildMinimalBinaryInput("browser");
+      const inReply = await session.submitMultiplayerInput(binIn.buffer, binIn.byteLength, 1017, 1 / 60);
+      expect(inReply.kind).toBe("frame");
+      if (inReply.kind === "frame") { session.returnFrameBuffer(inReply.buffer); }
+
+      // Next mpPoll drains the initial 64 packets, then drains and polls the 6 overflow packets in FIFO order!
+      const pollReply = await session.pollMultiplayer(1034, 1 / 60);
+      expect(pollReply.kind).toBe("frame");
+      if (pollReply.kind === "frame") { session.returnFrameBuffer(pollReply.buffer); }
+
+      expect(processedPacketTags).toHaveLength(70);
+      expect(processedPacketTags).toEqual(Array.from({ length: 70 }, (_, idx) => idx));
+
+      await session.disconnectMultiplayer();
+      await session.close();
+    } finally {
+      Object.defineProperty(globalThis, "location", { value: prevLocation, configurable: true });
+    }
+  });
 });
