@@ -9,6 +9,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.23] - 2026-12-13
+
+NodeTool 0.8.23 splits native app releases onto their own tag workflow and fixes project asset file reads.
+
+### Changed
+
+- Native apps such as the native timeline now release from `native-v*` tags via `release-native.yml`, while `v*` tags build and ship the Electron desktop release.
+- Documented browser provider concurrency environment variables.
+- Removed unused UI primitives and dead constants.
+
+### Fixed
+
+- Project asset reads check the project file on disk before falling back to the object store key.
+- Unblocked native daemon and native timeline release packaging jobs.
+
 ## [0.8.22] - 2026-12-12
 
 You can open the same local database from NodeTool Studio, the CLI and native apps without lock conflicts, review Assistant edits before applying them on the native timeline, and generate with Nano Banana 3, ACE-Step 1.5 XL and Kling Omni-Ref.
