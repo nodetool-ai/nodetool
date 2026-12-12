@@ -23,7 +23,7 @@ import path from "node:path";
 import type { Readable, Writable } from "node:stream";
 import { bridgeSocketPath } from "./bridge-paths.js";
 import { NativeMessageDecoder, encodeNativeMessage } from "./native-framing.js";
-import type { ExtensionFrame } from "./protocol.js";
+import type { DetachFrame, ExtensionFrame } from "./protocol.js";
 
 type Frame = ExtensionFrame & Record<string, unknown>;
 
@@ -334,12 +334,9 @@ export class NativeHost {
       if (!session || session.releasing) return;
       session.releasing = true;
       session.attached = false;
-      this.toChrome({
-        kind: "detach",
-        sessionId: session.wireSessionId,
-        reason,
-        ...(closeTab ? { closeTab: true } : {})
-      });
+      const detach: DetachFrame = { kind: "detach", sessionId: session.wireSessionId, reason };
+      if (closeTab) detach.closeTab = true;
+      this.toChrome(detach);
       session.releaseTimer = setTimeout(() => {
         if (this.sessionsByWire.get(session.wireSessionId) !== session) return;
         this.sessionsByWire.delete(session.wireSessionId);

@@ -189,6 +189,7 @@ class PackageLayoutTest(unittest.TestCase):
             make_script('nodetool-migrate', 'echo "usage" >&2\nexit 2\n')
             make_script('nodetool-scheduler', 'echo "usage" >&2\nexit 2\n')
             make_script('nodetool-mcp-relay', 'exit 0\n')
+            runner = make_script('nodetool-graph-runner', 'exit 0\n')
             ff = make_script('ffmpeg', 'echo "configuration: --enable-shared"\necho "GNU Lesser General Public License"\nexit 0\n')
             paths = {'helpers': helpers, 'exe_ext': ''}
             smoke.smoke_helpers(paths, dict(os.environ), root)
@@ -238,6 +239,31 @@ class PackageLayoutTest(unittest.TestCase):
             )
             with self.assertRaisesRegex(ValueError, 'did not return a triggers list'):
                 smoke.smoke_helpers(paths, dict(os.environ), root)
+
+            # Without nodetool-graph-runner the daemon serves no triggers, and
+            # the smoke expects its refusal instead of a list.
+            runner.unlink()
+            refusing = (
+                '#!/bin/sh\n'
+                'if [ "$#" -eq 0 ]; then echo "usage" >&2; exit 2; fi\n'
+                'if [ "$1" = "call" ] && [ "$2" = "rows.list" ]; then printf \'{"rows":[],"next":null}\\n\'; exit 0; fi\n'
+                'if [ "$1" = "call" ] && [ "$2" = "triggers.running" ]; then '
+                'echo \'nodetool-daemon: unknown method triggers.running ({"capability":null})\' >&2; exit 1; fi\n'
+                'exit 0\n'
+            )
+            daemon.write_text(refusing)
+            smoke.smoke_helpers(paths, dict(os.environ), root)
+
+            daemon.write_text(
+                '#!/bin/sh\n'
+                'if [ "$#" -eq 0 ]; then echo "usage" >&2; exit 2; fi\n'
+                'if [ "$1" = "call" ] && [ "$2" = "rows.list" ]; then printf \'{"rows":[],"next":null}\\n\'; exit 0; fi\n'
+                'if [ "$1" = "call" ] && [ "$2" = "triggers.running" ]; then printf \'{"triggers":[]}\\n\'; exit 0; fi\n'
+                'exit 0\n'
+            )
+            with self.assertRaisesRegex(ValueError, 'did not refuse triggers.running'):
+                smoke.smoke_helpers(paths, dict(os.environ), root)
+            daemon.write_text(refusing)
 
             ff.write_text('#!/bin/sh\necho "configuration: --enable-gpl"\necho "GNU Lesser General Public License"\nexit 0\n')
             with self.assertRaisesRegex(ValueError, 'GPL/nonfree'):

@@ -2242,10 +2242,11 @@ void SchedulerService::runSweepNowForTest() {
     bool done = false;
     m_impl->post([impl = m_impl, &m, &cv, &done]() {
         impl->runSweepCycle();
-        {
-            const std::lock_guard lock(m);
-            done = true;
-        }
+        // Notify under the lock: the waiter can return and destroy `cv` as
+        // soon as it sees `done`, so a notify after the unlock races with
+        // that destruction (TSan, tst_daemon_triggers).
+        const std::lock_guard lock(m);
+        done = true;
         cv.notify_one();
     });
     std::unique_lock lock(m);

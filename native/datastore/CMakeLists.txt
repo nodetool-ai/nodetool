@@ -17,8 +17,8 @@ if(NOT TARGET nodetool_core)
 endif()
 # OFF builds WriterLock, nodetool-migrate and migrate.bin alone, for a program
 # that links no Datastore, such as the daemon. The graph runner is then not
-# configured: only its QuickJS, SQLite and image libraries are
-# (graph-runner/cmake/base-libs.cmake).
+# configured: only its QuickJS and SQLite libraries are
+# (graph-runner/cmake/base-libs.cmake), so the build needs no libvips.
 option(NODETOOL_DATASTORE_BUILD_STORE "Build nodetool_datastore, its service module bundles and its tests" ON)
 if(NODETOOL_DATASTORE_BUILD_STORE)
     if(NOT TARGET nodetool_graph_runner)
@@ -27,7 +27,9 @@ if(NODETOOL_DATASTORE_BUILD_STORE)
             ${CMAKE_CURRENT_BINARY_DIR}/graph-runner EXCLUDE_FROM_ALL)
     endif()
 else()
+    set(GR_BASE_LIBS_NO_IMAGE ON)
     include(${CMAKE_CURRENT_LIST_DIR}/../graph-runner/cmake/base-libs.cmake)
+    unset(GR_BASE_LIBS_NO_IMAGE)
     # nodetool-migrate compiles the graph runner's sqlite capability, which
     # includes the job core's headers.
     if(NOT TARGET nodetool_jobs)
