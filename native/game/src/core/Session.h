@@ -23,16 +23,33 @@ namespace nodetool::game {
 // Thread affinity: single simulation thread only.
 class Session {
 public:
+  using PlayerEvent = PlayerLifecycleEvent;
+
   static std::string_view buildIdentity() noexcept;
   explicit Session(Json document, std::uint32_t seed = 1);
   explicit Session(schema::NativeGameDocument document, std::uint32_t seed = 1);
 
   schema::NativeFrame stepTyped(const TickInput &input = {});
+  schema::NativeFrame stepMultiplayerTyped(const MultiplayerTickInput &input);
   SessionInspection inspectTyped() const;
   schema::NativeFrame frameTyped() const;
+  schema::NativeFrame frameForPlayerTyped(PlayerId viewer) const;
   SessionSnapshot snapshotTyped() const;
   void restoreTyped(const SessionSnapshot &saved);
   void reloadTyped(schema::NativeGameDocument document);
+
+  PlayerId joinPlayer(std::optional<std::uint32_t> requestedSlot = std::nullopt);
+  void disconnectPlayer(PlayerId id);
+  void resumePlayer(PlayerId id);
+  std::vector<PlayerId> expireDisconnectedPlayers();
+  const std::map<PlayerId, PlayerRosterEntry> &roster() const noexcept { return roster_; }
+  std::optional<PlayerId> ownerOfEntity(std::string_view entityId) const noexcept;
+  void setEntityOwner(const std::string &entityId, PlayerId owner);
+  std::uint32_t matchEpoch() const noexcept { return matchEpoch_; }
+  void setPlayerUiOverride(PlayerId playerId, const std::string &widgetId,
+                           const UiWidgetOverride &patch);
+  void addPlayerScore(PlayerId playerId, double delta);
+  void setPlayerScore(PlayerId playerId, double score);
 
   Json step(const Json &input = Json::object());
   Json inspect() const;
@@ -90,6 +107,22 @@ private:
     std::optional<ParticleSnapshot3D> particlePresentation;
     std::vector<RuntimeEvent> events;
     std::vector<schema::NativePresentationEvent> music;
+    std::map<PlayerId, PlayerRosterEntry> roster;
+    std::map<std::string, PlayerId, std::less<>> entityOwners;
+    std::map<std::string, Vec3, std::less<>> angularVelocities;
+    std::uint32_t nextPlayerId = 1;
+    std::uint32_t matchEpoch = 1;
+    std::vector<PlayerLifecycleEvent> pendingPlayerEvents;
+  };
+  struct ResolvedPlayerInvocation {
+    PlayerId ownerPlayerId = kNoPlayerId;
+    std::uint32_t ownerSpawnSlot = 0;
+    std::string ownerTeam;
+    bool hasMultiplayerInput = false;
+    bool jumpEdge = false;
+    std::map<std::string, bool> actionEdges;
+    std::vector<std::string> justPressed;
+    ScriptCameraAim cameraAim;
   };
 
   schema::NativeGameDocument typedDocument_;
@@ -136,6 +169,14 @@ private:
   std::map<std::string, std::size_t> authoredOrderSeed_;
   std::string authoredOrderSceneId_;
 
+  // Multiplayer match state (simulation thread only; deterministic PlayerId/entityId ordering).
+  std::map<PlayerId, PlayerRosterEntry> roster_;
+  std::map<std::string, PlayerId, std::less<>> entityOwners_;
+  std::map<std::string, Vec3, std::less<>> angularVelocities_;
+  std::uint32_t nextPlayerId_ = 1;
+  std::uint32_t matchEpoch_ = 1;
+  std::vector<PlayerLifecycleEvent> pendingPlayerEvents_;
+
   static RuntimeEvent makeRuntimeEvent(schema::NativeGameEvent ev,
                                        ScriptValuePtr emitDataValue = nullptr);
   static schema::NativeGameEvent materializeNativeEvent(const RuntimeEvent &re);
@@ -159,11 +200,23 @@ private:
   void restoreInternalCheckpoint(InternalCheckpoint &checkpoint);
   InternalCheckpoint captureInternalCheckpoint() const;
   Json captureCheckpoint() const;
-  schema::NativeFrame baseFrameTyped() const;
+  schema::NativeFrame stepInternal(const TickInput *singleInput,
+                                   const MultiplayerTickInput *multiInput);
+  std::optional<schema::NativeGameMultiplayerConfig> multiplayerConfig() const noexcept;
+  std::uint32_t maxPlayersLimit() const noexcept;
+  std::uint64_t reconnectGraceTicks() const noexcept;
+  std::optional<std::string> findEntityCamera3D(entt::entity root) const;
+  void rebindRosterForCurrentScene();
+  schema::NativeFrame baseFrameTyped(bool skipCosmetics = false,
+                                     const PlayerRosterEntry *viewer = nullptr) const;
   schema::NativeGameFixedCamera resolveFixedCamera3D() const;
+  schema::NativeGameFixedCamera resolveFirstPersonCameraForEntity3D(
+      std::string_view targetId, const std::optional<std::pair<double, double>> &yawPitch) const;
   ScriptCameraAim resolveCameraAimTyped() const;
+  ScriptCameraAim resolveCameraAimForPlayerTyped(const PlayerRosterEntry &entry) const;
   ScriptResult invokeTyped(entt::entity entity, const std::string &entityId,
                            const schema::NativeGameBehavior &behavior, const TickInput &input,
-                           const ScriptWorld &world, const ScriptLifecycle &lifecycle);
+                           const ScriptWorld &world, const ScriptLifecycle &lifecycle,
+                           const ResolvedPlayerInvocation *playerContext = nullptr);
 };
 } // namespace nodetool::game

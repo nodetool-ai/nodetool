@@ -1768,6 +1768,513 @@ int main() {
                   replayed60.events == snapAt60.events && replayed60.score == snapAt60.score,
               "M3b: snapshotTyped -> restoreTyped replays exact nested Luau state and events");
     }
+    {
+      // A4: 3D multiplayer — 4 players, independent movement, adjacent-tick jumps, cameras,
+      // private HUDs, unowned character isolation, sequence/missing-input/look-impulse rules,
+      // disconnect grace/resume/expiry, Luau lifecycle hooks (zero hot-path JSON), rollback,
+      // snapshot/restore while button held, scene transition epoch, and headless server mode.
+      auto makeChar = [](const std::string &id, double x, double z,
+                         std::optional<int> spawnSlot, const std::string &scriptId) {
+        auto e = entity(id, {x, 1.0, z});
+        e["character"] = {{"speed", 6.0}, {"jumpSpeed", 7.0}};
+        e["collider"] = {{"shape", "capsule"}, {"radius", 0.4}, {"halfHeight", 0.5}};
+        if (spawnSlot.has_value()) {
+          e["playerSpawn"] = {{"slot", *spawnSlot}, {"team", *spawnSlot % 2 == 0 ? "red" : "blue"}};
+        }
+        if (!scriptId.empty()) {
+          e["behaviors"] = Json::array({{{"id", "brain"}, {"scriptId", scriptId}}});
+        }
+        return e;
+      };
+
+      const std::string controllerLuau =
+          "return {\n"
+          "  onStart = function(ctx)\n"
+          "    ctx.state.joins = ctx.array()\n"
+          "    ctx.state.leaves = ctx.array()\n"
+          "    ctx.state.resumes = ctx.array()\n"
+          "  end,\n"
+          "  onPlayerJoin = function(ctx)\n"
+          "    if ctx.player.playerId ~= ctx.event.playerId or ctx.player.slot ~= ctx.event.slot "
+          "or ctx.player.entityId ~= ctx.event.entityId then\n"
+          "      error('player/event mismatch')\n"
+          "    end\n"
+          "    table.insert(ctx.state.joins, { id = ctx.player.playerId, slot = ctx.player.slot, "
+          "entity = ctx.player.entityId })\n"
+          "  end,\n"
+          "  onPlayerLeave = function(ctx)\n"
+          "    table.insert(ctx.state.leaves, { id = ctx.player.playerId, slot = ctx.player.slot, "
+          "entity = ctx.player.entityId })\n"
+          "  end,\n"
+          "  onPlayerResume = function(ctx)\n"
+          "    table.insert(ctx.state.resumes, { id = ctx.player.playerId, slot = ctx.player.slot, "
+          "entity = ctx.player.entityId })\n"
+          "  end,\n"
+          "  onFixedUpdate = function(ctx)\n"
+          "    if ctx.tick == 0 then\n"
+          "      ctx.command({ kind = 'ui', id = 'banner', text = 'MATCH_LIVE' })\n"
+          "      ctx.command({ kind = 'score', amount = 5 })\n"
+          "    end\n"
+          "  end\n"
+          "}\n";
+
+      const std::string playerLuau =
+          "return {\n"
+          "  onStart = function(ctx)\n"
+          "    ctx.state.jumpEdges = 0\n"
+          "    ctx.state.fireEdges = 0\n"
+          "    ctx.state.sawInput = false\n"
+          "  end,\n"
+          "  onFixedUpdate = function(ctx)\n"
+          "    if ctx.input and ctx.input.move then\n"
+          "      ctx.state.sawInput = true\n"
+          "    end\n"
+          "    if ctx.input and ctx.input.jumpEdge then\n"
+          "      ctx.state.jumpEdges = ctx.state.jumpEdges + 1\n"
+          "    end\n"
+          "    if ctx.input and ctx.input.actionEdges and ctx.input.actionEdges.fire then\n"
+          "      ctx.state.fireEdges = ctx.state.fireEdges + 1\n"
+          "      ctx.command({ kind = 'score', amount = 10 })\n"
+          "    end\n"
+          "    if ctx.player then\n"
+          "      ctx.command({ kind = 'ui', id = 'status', text = 'P' .. tostring(ctx.player.slot) "
+          ".. ':' .. tostring(ctx.state.fireEdges) })\n"
+          "    end\n"
+          "  end\n"
+          "}\n";
+
+      auto ctrl = entity("controller", {0.0, 5.0, 0.0});
+      ctrl["behaviors"] = Json::array({{{"id", "mgr"}, {"scriptId", "controller_luau"}}});
+
+      auto mpDoc = document(
+          Json::array({ground(), ctrl, makeChar("p0", -4.0, 0.0, 0, "player_luau"),
+                       makeChar("p1", 4.0, 0.0, 1, "player_luau"),
+                       makeChar("p2", 0.0, -4.0, 2, "player_luau"),
+                       makeChar("p3", 0.0, 4.0, 3, "player_luau"),
+                       makeChar("npc", 0.0, 0.0, std::nullopt, "player_luau")}),
+          Json::array({{{"id", "controller_luau"}, {"language", "luau"}, {"source", controllerLuau}},
+                       {{"id", "player_luau"}, {"language", "luau"}, {"source", playerLuau}}}));
+      mpDoc["multiplayer"] = {
+          {"enabled", true}, {"maxPlayers", 4}, {"snapshotRate", 20}, {"reconnectGraceSeconds", 0.1}};
+      mpDoc["camera"] = {{"kind", "firstPerson"},
+                         {"targetId", "p0"},
+                         {"offset", {0.0, 0.65, 0.0}},
+                         {"sensitivity", 0.01}};
+      mpDoc["scenes"][0]["environment"] = {
+          {"postProcessing", {{"toneMapping", "agx"}, {"antialias", "smaa"}}}};
+      mpDoc["presentation"] = {{"aspectRatio", 16. / 9.}, {"hudWidth", 1280}, {"hudHeight", 720}};
+      mpDoc["ui"] = {{"nodes",
+                      Json::array({{{"id", "banner"}, {"kind", "text"}, {"text", "LOBBY"}},
+                                   {{"id", "status"}, {"kind", "text"}, {"text", "IDLE"}}})}};
+
+      Session mp(mpDoc, 101);
+      mp.resetLuauHotPathStats();
+      require(mp.matchEpoch() == 1, "A4: initial matchEpoch is 1");
+
+      const PlayerId p0 = mp.joinPlayer();
+      const PlayerId p1 = mp.joinPlayer();
+      const PlayerId p2 = mp.joinPlayer(2);
+      const PlayerId p3 = mp.joinPlayer();
+      require(p0 == 1 && p1 == 2 && p2 == 3 && p3 == 4, "A4: PlayerIds assigned monotonically");
+      require(mp.roster().size() == 4, "A4: roster tracks 4 joined players");
+      require(mp.ownerOfEntity("p0") == p0 && mp.ownerOfEntity("p1") == p1 &&
+                  mp.ownerOfEntity("p2") == p2 && mp.ownerOfEntity("p3") == p3 &&
+                  !mp.ownerOfEntity("npc").has_value(),
+              "A4: entity ownership maps spawn slots and leaves npc unowned");
+
+      // Duplicate slot & room-full rejection
+      bool roomFullRejected = false;
+      try {
+        (void)mp.joinPlayer();
+      } catch (const Error &e) {
+        roomFullRejected = e.code == "room_full";
+      }
+      require(roomFullRejected, "A4: 5th player rejected when room is full");
+
+      // Let characters settle onto the floor for 10 ticks
+      for (int i = 0; i < 10; ++i) {
+        (void)mp.stepMultiplayerTyped(MultiplayerTickInput{});
+      }
+      require(mp.luauHotPathJsonParses() == 0 && mp.luauHotPathJsonStringifies() == 0,
+              "A4: multiplayer Luau hooks & input run with zero hot-path JSON");
+
+      auto findEntity3D = [](const schema::NativeFrame3D &f, std::string_view id) {
+        for (const auto &e : f.entities) {
+          if (e.id == id) {
+            return e;
+          }
+        }
+        throw std::runtime_error("Missing entity in 3D frame");
+      };
+      auto findUiText3D = [](const schema::NativeFrame3D &f, std::string_view id) -> std::string {
+        require(f.ui.has_value(), "A4: expected UI frame");
+        for (const auto &node : f.ui->nodes) {
+          if (const auto *t = std::get_if<schema::NativeGameUiTreeNodesItemText>(&node)) {
+            if (t->id == id) {
+              return t->text;
+            }
+          }
+        }
+        throw std::runtime_error("Missing UI text node");
+      };
+
+      const auto beforeMove = std::get<schema::NativeFrame3D>(mp.frameTyped());
+      const auto npcStart = findEntity3D(beforeMove, "npc").transform.position;
+
+      // Tick A: 4 players move in opposite directions, p0 jumps + fires, p0 & p1 rotate cameras
+      // independently (submitted out of PlayerId order to verify deterministic sorting).
+      MultiplayerTickInput tickA;
+      {
+        PlayerInputFrame f3;
+        f3.playerId = p3;
+        f3.sequence = 1;
+        f3.input.move = Vec3{0.0, 0.0, -1.0};
+        tickA.players.push_back(f3);
+
+        PlayerInputFrame f1;
+        f1.playerId = p1;
+        f1.sequence = 1;
+        f1.input.move = Vec3{-1.0, 0.0, 0.0};
+        f1.input.jump = false;
+        f1.input.look = schema::NativeGame2dVector{-50.0, 20.0};
+        tickA.players.push_back(f1);
+
+        PlayerInputFrame f0;
+        f0.playerId = p0;
+        f0.sequence = 1;
+        f0.input.move = Vec3{1.0, 0.0, 0.0};
+        f0.input.jump = true;
+        f0.input.actions["fire"] = true;
+        f0.input.look = schema::NativeGame2dVector{50.0, 0.0};
+        tickA.players.push_back(f0);
+
+        PlayerInputFrame f2;
+        f2.playerId = p2;
+        f2.sequence = 1;
+        f2.input.move = Vec3{0.0, 0.0, 1.0};
+        tickA.players.push_back(f2);
+      }
+      const auto afterA = std::get<schema::NativeFrame3D>(mp.stepMultiplayerTyped(tickA));
+      const auto p0A = findEntity3D(afterA, "p0");
+      const auto p1A = findEntity3D(afterA, "p1");
+      const auto p2A = findEntity3D(afterA, "p2");
+      const auto p3A = findEntity3D(afterA, "p3");
+      const auto npcA = findEntity3D(afterA, "npc");
+      require(p0A.transform.position[0] > -4.0 && p1A.transform.position[0] < 4.0 &&
+                  p2A.transform.position[2] > -4.0 && p3A.transform.position[2] < 4.0,
+              "A4: 4 players move independently in opposite directions");
+      require(p0A.velocity.has_value() && (*p0A.velocity)[1] > 1.0,
+              "A4: p0 jumps on tick A rising edge");
+      require(!p1A.velocity.has_value() || (*p1A.velocity)[1] <= 0.1,
+              "A4: p1 does not jump on tick A");
+      require(std::abs(npcA.transform.position[0] - npcStart[0]) < 1e-6 &&
+                  std::abs(npcA.transform.position[2] - npcStart[2]) < 1e-6,
+              "A4: unowned npc stays unaffected by player inputs");
+
+      // Snapshot while p0 holds jump + fire to verify restore preserves rising edge history.
+      const SessionSnapshot heldSnap = mp.snapshotTyped();
+      const Json heldJsonSnap = mp.snapshot();
+
+      // Tick B (adjacent tick): p0 STILL holds jump+fire (no new edges!), p1 presses jump+fire
+      // (fires fresh edges on tick B!).
+      MultiplayerTickInput tickB;
+      {
+        PlayerInputFrame f0;
+        f0.playerId = p0;
+        f0.sequence = 2;
+        f0.input.move = Vec3{1.0, 0.0, 0.0};
+        f0.input.jump = true;
+        f0.input.actions["fire"] = true;
+        tickB.players.push_back(f0);
+
+        PlayerInputFrame f1;
+        f1.playerId = p1;
+        f1.sequence = 2;
+        f1.input.move = Vec3{-1.0, 0.0, 0.0};
+        f1.input.jump = true;
+        f1.input.actions["fire"] = true;
+        tickB.players.push_back(f1);
+      }
+      const auto afterB = std::get<schema::NativeFrame3D>(mp.stepMultiplayerTyped(tickB));
+      const auto p1B = findEntity3D(afterB, "p1");
+      require(p1B.velocity.has_value() && (*p1B.velocity)[1] > 1.0,
+              "A4: p1 jumps independently on adjacent tick B");
+
+      const SessionSnapshot afterBSnap = mp.snapshotTyped();
+      const Json p0StateB = Json::parse(afterBSnap.states.at("p0/brain").raw);
+      const Json p1StateB = Json::parse(afterBSnap.states.at("p1/brain").raw);
+      const Json npcStateB = Json::parse(afterBSnap.states.at("npc/brain").raw);
+      const Json ctrlStateB = Json::parse(afterBSnap.states.at("controller/mgr").raw);
+      require(p0StateB.at("jumpEdges") == 1 && p0StateB.at("fireEdges") == 1,
+              "A4: p0 held jump/fire did not double-trigger edge on adjacent tick");
+      require(p1StateB.at("jumpEdges") == 1 && p1StateB.at("fireEdges") == 1,
+              "A4: p1 jump/fire edges fired independently on adjacent tick");
+      require(npcStateB.at("sawInput") == false && npcStateB.at("jumpEdges") == 0,
+              "A4: unowned npc script receives neutral input");
+      require(ctrlStateB.at("joins").size() == 4,
+              "A4: onPlayerJoin fired for all 4 joined players");
+
+      // Independent cameras, private HUD overrides, and separate shared vs player scores
+      UiWidgetOverride p0Secret;
+      p0Secret.text = "P0_SECRET";
+      mp.setPlayerUiOverride(p0, "status", p0Secret);
+      const auto view0 = std::get<schema::NativeFrame3D>(mp.frameForPlayerTyped(p0));
+      const auto view1 = std::get<schema::NativeFrame3D>(mp.frameForPlayerTyped(p1));
+      const auto &cam0 = std::get<schema::NativeGameFixedCamera>(view0.camera);
+      const auto &cam1 = std::get<schema::NativeGameFixedCamera>(view1.camera);
+      require(cam0.position[0] < 0.0 && cam1.position[0] > 0.0,
+              "A4: frameForPlayerTyped anchors camera per viewer's controlled entity");
+      const double yaw0Before = mp.roster().at(p0).cameraYawPitch->first;
+      const double yaw1Before = mp.roster().at(p1).cameraYawPitch->first;
+      require(yaw0Before < 0.0 && yaw1Before > 0.0 &&
+                  std::abs(cam0.target[0] - cam0.position[0]) > 0.1 &&
+                  (cam0.target[0] - cam0.position[0]) * (cam1.target[0] - cam1.position[0]) < 0.0,
+              "A4: independent per-player camera look yaw/pitch");
+      require(findUiText3D(view0, "banner") == "MATCH_LIVE" &&
+                  findUiText3D(view1, "banner") == "MATCH_LIVE",
+              "A4: shared UI overrides visible to all viewers");
+      require(findUiText3D(view0, "status") == "P0_SECRET" &&
+                  findUiText3D(view1, "status") == "P1:1",
+              "A4: private UI overrides stay isolated per viewer without leaking");
+      require(mp.inspectTyped().score == 5.0 && mp.roster().at(p0).playerScore == 10.0 &&
+                  mp.roster().at(p1).playerScore == 10.0 && view0.score == 15.0,
+              "A4: shared score stays separate from per-player scores");
+
+      // Missing input held <= 3 ticks then neutralized; look delta never repeated; stale seq rejected
+      const double xStartHold = findEntity3D(afterB, "p0").transform.position[0];
+      double prevX = xStartHold;
+      for (int miss = 1; miss <= 3; ++miss) {
+        const auto f = std::get<schema::NativeFrame3D>(mp.stepMultiplayerTyped(MultiplayerTickInput{}));
+        const double curX = findEntity3D(f, "p0").transform.position[0];
+        require(curX > prevX + 0.01, "A4: missing continuous movement held for <= 3 ticks");
+        require(mp.roster().at(p0).missingInputTicks == static_cast<std::uint8_t>(miss),
+                "A4: missingInputTicks counts up to 3");
+        require(std::abs(mp.roster().at(p0).cameraYawPitch->first - yaw0Before) < 1e-9,
+                "A4: look delta impulse is never repeated across missing ticks");
+        prevX = curX;
+      }
+      // 4th missing tick neutralizes movement!
+      const auto fNeutral =
+          std::get<schema::NativeFrame3D>(mp.stepMultiplayerTyped(MultiplayerTickInput{}));
+      const auto p0Neutral = findEntity3D(fNeutral, "p0");
+      require(mp.roster().at(p0).missingInputTicks == 4 && p0Neutral.velocity.has_value() &&
+                  std::abs((*p0Neutral.velocity)[0]) < 1e-5,
+              "A4: missing input neutralized after 3 held ticks");
+
+      // Duplicate & stale sequence rejected (does not move or rotate camera)
+      MultiplayerTickInput staleTick;
+      PlayerInputFrame staleFrame;
+      staleFrame.playerId = p0;
+      staleFrame.sequence = 2; // duplicate of lastProcessedSeq == 2
+      staleFrame.input.move = Vec3{-1.0, 0.0, 0.0};
+      staleFrame.input.look = schema::NativeGame2dVector{99.0, 0.0};
+      staleTick.players.push_back(staleFrame);
+      const auto fStale = std::get<schema::NativeFrame3D>(mp.stepMultiplayerTyped(staleTick));
+      const auto p0Stale = findEntity3D(fStale, "p0");
+      require(mp.roster().at(p0).lastProcessedSeq == 2 && p0Stale.velocity.has_value() &&
+                  std::abs((*p0Stale.velocity)[0]) < 1e-5 &&
+                  std::abs(mp.roster().at(p0).cameraYawPitch->first - yaw0Before) < 1e-9,
+              "A4: duplicate/stale input sequence is rejected without moving or turning");
+
+      // Disconnect grace -> resume within window (one roster entry, onPlayerResume fired)
+      mp.disconnectPlayer(p0);
+      require(mp.roster().at(p0).connectionState == PlayerConnectionState::DisconnectedGrace,
+              "A4: disconnectPlayer transitions player to DisconnectedGrace");
+      // Slot 0 remains reserved during grace
+      bool takenDuringGrace = false;
+      try {
+        (void)mp.joinPlayer(0);
+      } catch (const Error &e) {
+        takenDuringGrace = e.code == "room_full" || e.code == "conflict";
+      }
+      require(takenDuringGrace, "A4: disconnected grace slot stays reserved");
+      // Inputs submitted for a DisconnectedGrace player are neutralized
+      MultiplayerTickInput graceInput;
+      PlayerInputFrame graceFrame;
+      graceFrame.playerId = p0;
+      graceFrame.sequence = 10;
+      graceFrame.input.move = Vec3{1.0, 0.0, 0.0};
+      graceInput.players.push_back(graceFrame);
+      const auto fGrace = std::get<schema::NativeFrame3D>(mp.stepMultiplayerTyped(graceInput));
+      require(std::abs((*findEntity3D(fGrace, "p0").velocity)[0]) < 1e-5,
+              "A4: DisconnectedGrace player input is neutralized");
+      // Resume within 6-tick grace window
+      mp.resumePlayer(p0);
+      require(mp.roster().size() == 4 &&
+                  mp.roster().at(p0).connectionState == PlayerConnectionState::Connected,
+              "A4: resumePlayer restores Connected state with single roster entry");
+      (void)mp.stepMultiplayerTyped(MultiplayerTickInput{});
+      const Json ctrlAfterResume =
+          Json::parse(mp.snapshotTyped().states.at("controller/mgr").raw);
+      require(ctrlAfterResume.at("resumes").size() == 1 &&
+                  ctrlAfterResume.at("resumes")[0].at("id") == p0 &&
+                  ctrlAfterResume.at("leaves").empty(),
+              "A4: onPlayerResume fired once on resume within grace window");
+
+      // Disconnect beyond grace window (6 ticks) -> expires and fires onPlayerLeave exactly once
+      mp.disconnectPlayer(p0);
+      for (int i = 0; i < 8; ++i) {
+        (void)mp.stepMultiplayerTyped(MultiplayerTickInput{});
+      }
+      require(!mp.roster().contains(p0) && !mp.ownerOfEntity("p0").has_value(),
+              "A4: expired disconnected player removed from roster and entity ownership released");
+      expectError([&] { mp.resumePlayer(p0); });
+      const Json ctrlAfterExpire =
+          Json::parse(mp.snapshotTyped().states.at("controller/mgr").raw);
+      require(ctrlAfterExpire.at("leaves").size() == 1 &&
+                  ctrlAfterExpire.at("leaves")[0].at("id") == p0,
+              "A4: onPlayerLeave fired exactly once after grace expiry");
+      // Slot 0 is now free and reusable, while duplicate slot 1 is still rejected!
+      bool dupSlotRejected = false;
+      try {
+        (void)mp.joinPlayer(1);
+      } catch (const Error &e) {
+        dupSlotRejected = e.code == "conflict";
+      }
+      require(dupSlotRejected, "A4: duplicate requested slot rejected with conflict");
+      const PlayerId p0Replacement = mp.joinPlayer(0);
+      require(mp.roster().at(p0Replacement).spawnSlot == 0 &&
+                  mp.ownerOfEntity("p0") == p0Replacement,
+              "A4: freed slot 0 can be claimed by a new player after expiry");
+
+      // Restore typed AND JSON snapshot while button held -> preserves roster & edge state!
+      for (const bool useJson : {false, true}) {
+        if (useJson) {
+          mp.restore(heldJsonSnap);
+        } else {
+          mp.restoreTyped(heldSnap);
+        }
+        require(mp.roster().size() == 4 && mp.roster().at(p0).previousInput.jump &&
+                    mp.roster().at(p0).previousInput.actions.at("fire") &&
+                    mp.roster().at(p0).lastProcessedSeq == 1,
+                "A4: snapshot/restore preserves roster and held button history");
+        (void)mp.stepMultiplayerTyped(tickB);
+        const Json p0StateReplayed = Json::parse(mp.snapshotTyped().states.at("p0/brain").raw);
+        require(p0StateReplayed.at("jumpEdges") == 1 && p0StateReplayed.at("fireEdges") == 1,
+                "A4: restored held button does not spuriously re-trigger jump/action edge");
+      }
+
+      // Duplicate playerSpawn.slot in scene rejected explicitly on joinPlayer
+      {
+        auto dupDoc = document(
+            Json::array({ground(), makeChar("a", -1.0, 0.0, 0, ""),
+                         makeChar("b", 1.0, 0.0, 0, "")}));
+        Session dupSession(dupDoc, 1);
+        expectError([&] { (void)dupSession.joinPlayer(); });
+      }
+
+      // Script failure after join rolls back atomically (roster, pending onPlayerJoin, tick, state)
+      {
+        auto failJoinEntity = entity("guard");
+        failJoinEntity["behaviors"] = Json::array({{{"id", "b"}, {"scriptId", "fail_join"}}});
+        auto failDoc = document(
+            Json::array({ground(), failJoinEntity, makeChar("hero", 0.0, 0.0, 0, "")}),
+            Json::array({{{"id", "fail_join"},
+                          {"language", "luau"},
+                          {"source",
+                           "return { onPlayerJoin = function(ctx) error('join_hook_boom') end }"}}}));
+        failDoc["multiplayer"] = {{"enabled", true}, {"maxPlayers", 4}};
+        Session failSession(failDoc, 7);
+        const PlayerId joinedId = failSession.joinPlayer();
+        const SessionSnapshot snapAfterJoin = failSession.snapshotTyped();
+        require(snapAfterJoin.pendingPlayerEvents.size() == 1 &&
+                    snapAfterJoin.roster.contains(joinedId),
+                "A4: pending onPlayerJoin and roster captured in snapshotTyped");
+        expectError([&] { (void)failSession.stepMultiplayerTyped(MultiplayerTickInput{}); });
+        require(failSession.inspectTyped().faulted, "A4: failed tick marks session faulted");
+        const SessionSnapshot afterFail = failSession.snapshotTyped();
+        require(afterFail == snapAfterJoin,
+                "A4: script failure after join rolls back atomically to exact pre-tick state");
+      }
+
+      // Headless server mode skips particle presentation & HUD layout while matching physics state
+      {
+        auto emitter = entity("sparks", {0.0, 1.0, 0.0});
+        emitter["particles"] = {
+            {"emitters",
+             Json::array({{{"id", "burst"},
+                           {"playOnStart", true},
+                           {"rate", 30.0},
+                           {"lifetime", 1.0},
+                           {"speed", 2.0},
+                           {"size", 0.2},
+                           {"shape", {{"kind", "point"}}},
+                           {"color", "#ff8800"}}})}};
+        auto hDoc = document(Json::array(
+            {ground(), emitter, makeChar("p0", -2.0, 0.0, 0, ""), makeChar("p1", 2.0, 0.0, 1, "")}));
+        hDoc["multiplayer"] = {{"enabled", true}, {"maxPlayers", 2}};
+        hDoc["scenes"][0]["environment"] = {
+            {"postProcessing", {{"toneMapping", "agx"}, {"antialias", "smaa"}}}};
+        hDoc["presentation"] = {{"aspectRatio", 16. / 9.}, {"hudWidth", 1280}, {"hudHeight", 720}};
+        hDoc["ui"] = {{"nodes", Json::array({{{"id", "hud_lbl"}, {"kind", "text"}, {"text", "HI"}}})}};
+        Session fullSession(hDoc, 55);
+        Session headlessSession(hDoc, 55);
+        const PlayerId fp0 = fullSession.joinPlayer();
+        const PlayerId fp1 = fullSession.joinPlayer();
+        const PlayerId hp0 = headlessSession.joinPlayer();
+        const PlayerId hp1 = headlessSession.joinPlayer();
+        require(fp0 == hp0 && fp1 == hp1, "A4: deterministic player IDs across sessions");
+
+        schema::NativeFrame3D lastFull;
+        schema::NativeFrame3D lastHeadless;
+        for (std::uint32_t seq = 1; seq <= 12; ++seq) {
+          MultiplayerTickInput inFull;
+          PlayerInputFrame m0;
+          m0.playerId = fp0;
+          m0.sequence = seq;
+          m0.input.move = Vec3{1.0, 0.0, 0.0};
+          m0.input.jump = (seq == 5);
+          PlayerInputFrame m1;
+          m1.playerId = fp1;
+          m1.sequence = seq;
+          m1.input.move = Vec3{-1.0, 0.0, 0.0};
+          inFull.players = {m0, m1};
+          inFull.headlessServerMode = false;
+
+          MultiplayerTickInput inHeadless = inFull;
+          inHeadless.headlessServerMode = true;
+
+          lastFull = std::get<schema::NativeFrame3D>(fullSession.stepMultiplayerTyped(inFull));
+          lastHeadless =
+              std::get<schema::NativeFrame3D>(headlessSession.stepMultiplayerTyped(inHeadless));
+        }
+        require(!lastFull.particles.empty() && lastFull.ui.has_value(),
+                "A4: non-headless multiplayer mode steps particles and builds UI");
+        require(lastHeadless.particles.empty() && !lastHeadless.ui.has_value() &&
+                    lastHeadless.hud.empty(),
+                "A4: headlessServerMode skips particle presentation and HUD layout");
+        require(lastFull.entities == lastHeadless.entities &&
+                    lastFull.events == lastHeadless.events &&
+                    fullSession.roster() == headlessSession.roster(),
+                "A4: headlessServerMode produces identical physics state and roster");
+      }
+
+      // Scene transition increments matchEpoch and rebinds roster to new scene spawn slots
+      {
+        auto switcher = entity("switcher");
+        switcher["behaviors"] = Json::array({{{"id", "sw"}, {"scriptId", "switch_luau"}}});
+        auto transDoc = document(
+            Json::array({ground(), switcher, makeChar("p0", -2.0, 0.0, 0, "")}),
+            Json::array(
+                {{{"id", "switch_luau"},
+                  {"language", "luau"},
+                  {"source",
+                   "return { onFixedUpdate = function(ctx) if ctx.tick == 1 then "
+                   "ctx.command({ kind = 'transition', sceneId = 'next' }) end end }"}}}));
+        transDoc["multiplayer"] = {{"enabled", true}, {"maxPlayers", 2}};
+        transDoc["scenes"].push_back(
+            {{"id", "next"}, {"entities", Json::array({ground(), makeChar("p0_next", 3.0, 0.0, 0, "")})}});
+        Session transSession(transDoc, 9);
+        const PlayerId pid = transSession.joinPlayer();
+        require(transSession.matchEpoch() == 1 && transSession.ownerOfEntity("p0") == pid,
+                "A4: pre-transition matchEpoch and binding");
+        (void)transSession.stepMultiplayerTyped(MultiplayerTickInput{});
+        (void)transSession.stepMultiplayerTyped(MultiplayerTickInput{});
+        require(transSession.matchEpoch() == 2 && transSession.ownerOfEntity("p0_next") == pid &&
+                    transSession.roster().at(pid).controlledEntityId == "p0_next",
+                "A4: scene transition increments matchEpoch and rebinds roster to new scene");
+      }
+    }
     std::cout << "Native session simulation, scripting, Jolt, restoration and "
                  "failure cases passed\n";
     return 0;

@@ -607,6 +607,161 @@ int main() {
       f2Replay.generation = f2.generation;
       require(f2Replay == f2, "M3a 2D Luau snapshotTyped/restoreTyped replays identically");
     }
+    {
+      // A4: 2D multiplayer — independent opposing movement, unowned entity isolation,
+      // per-viewer cameras & private HUDs, missing input hold<=3 then neutralize,
+      // stale sequence rejection, disconnect grace/resume/expiry, and zero hot-path JSON.
+      const std::string mgrLuau =
+          "return {\n"
+          "  onStart = function(ctx)\n"
+          "    ctx.state.joins = 0\n"
+          "    ctx.state.resumes = 0\n"
+          "    ctx.state.leaves = 0\n"
+          "  end,\n"
+          "  onPlayerJoin = function(ctx) ctx.state.joins = ctx.state.joins + 1 end,\n"
+          "  onPlayerResume = function(ctx) ctx.state.resumes = ctx.state.resumes + 1 end,\n"
+          "  onPlayerLeave = function(ctx) ctx.state.leaves = ctx.state.leaves + 1 end,\n"
+          "}\n";
+      const std::string actorLuau =
+          "return {\n"
+          "  onStart = function(ctx)\n"
+          "    ctx.state.dashEdges = 0\n"
+          "  end,\n"
+          "  onFixedUpdate = function(ctx)\n"
+          "    if ctx.input and ctx.input.actionEdges and ctx.input.actionEdges.dash then\n"
+          "      ctx.state.dashEdges = ctx.state.dashEdges + 1\n"
+          "    end\n"
+          "  end\n"
+          "}\n";
+      Json p0Entity = {{"id", "p0"},
+                       {"transform", {{"x", -2.0}, {"y", 0.0}}},
+                       {"body2d", {{"type", "kinematic"}}},
+                       {"playerSpawn", {{"slot", 0}, {"team", "alpha"}}},
+                       {"behaviors", Json::array({{{"id", "b"}, {"scriptId", "actor_luau"}}})}};
+      Json p1Entity = {{"id", "p1"},
+                       {"transform", {{"x", 2.0}, {"y", 0.0}}},
+                       {"body2d", {{"type", "kinematic"}}},
+                       {"playerSpawn", {{"slot", 1}, {"team", "beta"}}},
+                       {"behaviors", Json::array({{{"id", "b"}, {"scriptId", "actor_luau"}}})}};
+      Json npcEntity = {{"id", "npc"},
+                        {"transform", {{"x", 0.0}, {"y", 5.0}}},
+                        {"body2d", {{"type", "kinematic"}}}};
+      Json mgrEntity = {{"id", "mgr"},
+                        {"behaviors", Json::array({{{"id", "m"}, {"scriptId", "mgr_luau"}}})}};
+      Json mp2dDoc = {
+          {"engine", "native-cpp-1"},
+          {"schemaVersion", 5},
+          {"dimension", "2d"},
+          {"id", "mp2d"},
+          {"title", "MP2D"},
+          {"initialSceneId", "scene"},
+          {"gravity", {{"x", 0.0}, {"y", 0.0}}},
+          {"multiplayer",
+           {{"enabled", true}, {"maxPlayers", 2}, {"reconnectGraceSeconds", 0.05}}},
+          {"hud",
+           Json::array({{{"kind", "text"},
+                         {"id", "role"},
+                         {"bounds", {0.05, 0.05, 0.3, 0.12}},
+                         {"text", "DEFAULT"}}})},
+          {"scripts",
+           Json::array({{{"id", "mgr_luau"}, {"language", "luau"}, {"source", mgrLuau}},
+                        {{"id", "actor_luau"}, {"language", "luau"}, {"source", actorLuau}}})},
+          {"scenes",
+           Json::array({{{"id", "scene"},
+                         {"entities", Json::array({p0Entity, p1Entity, npcEntity, mgrEntity})}}})}};
+
+      Session mp2d(mp2dDoc, 31);
+      mp2d.resetLuauHotPathStats();
+      const PlayerId p0 = mp2d.joinPlayer();
+      const PlayerId p1 = mp2d.joinPlayer();
+      require(mp2d.ownerOfEntity("p0") == p0 && mp2d.ownerOfEntity("p1") == p1 &&
+                  !mp2d.ownerOfEntity("npc").has_value(),
+              "A4 2D: player spawn ownership bound and npc left unowned");
+
+      auto find2D = [](const schema::NativeFrame2D &f, std::string_view id) {
+        for (const auto &e : f.entities) {
+          if (e.id == id) {
+            return e;
+          }
+        }
+        throw std::runtime_error("Missing entity in 2D frame");
+      };
+
+      MultiplayerTickInput t1;
+      PlayerInputFrame f0;
+      f0.playerId = p0;
+      f0.sequence = 1;
+      f0.input.move = schema::NativeGame2dVector{6.0, 0.0};
+      f0.input.actions["dash"] = true;
+      PlayerInputFrame f1;
+      f1.playerId = p1;
+      f1.sequence = 1;
+      f1.input.move = schema::NativeGame2dVector{-6.0, 0.0};
+      t1.players = {f0, f1};
+      const auto fr1 = std::get<schema::NativeFrame2D>(mp2d.stepMultiplayerTyped(t1));
+      require(find2D(fr1, "p0").transform.x > -2.0 && find2D(fr1, "p1").transform.x < 2.0 &&
+                  find2D(fr1, "npc").transform.x == 0.0,
+              "A4 2D: two players move in opposite directions while unowned npc stays put");
+      require(mp2d.luauHotPathJsonParses() == 0 && mp2d.luauHotPathJsonStringifies() == 0,
+              "A4 2D: zero Luau hot-path JSON parses/stringifies");
+
+      // Independent 2D viewer cameras and private HUD overrides
+      UiWidgetOverride alphaHud;
+      alphaHud.text = "ALPHA_HUD";
+      UiWidgetOverride betaHud;
+      betaHud.text = "BETA_HUD";
+      mp2d.setPlayerUiOverride(p0, "role", alphaHud);
+      mp2d.setPlayerUiOverride(p1, "role", betaHud);
+      const auto v0 = std::get<schema::NativeFrame2D>(mp2d.frameForPlayerTyped(p0));
+      const auto v1 = std::get<schema::NativeFrame2D>(mp2d.frameForPlayerTyped(p1));
+      require(v0.camera.x < 0.0 && v1.camera.x > 0.0,
+              "A4 2D: frameForPlayerTyped centers 2D camera on each viewer's controlled entity");
+      require(std::get<schema::NativeGameHudWidgetText>(v0.hud[0]).text == "ALPHA_HUD" &&
+                  std::get<schema::NativeGameHudWidgetText>(v1.hud[0]).text == "BETA_HUD",
+              "A4 2D: private HUD overrides stay isolated per viewer");
+
+      // Snapshot while dash held, restore, and verify dash edge does not double-fire
+      const SessionSnapshot heldSnap = mp2d.snapshotTyped();
+      MultiplayerTickInput t2;
+      f0.sequence = 2;
+      f1.sequence = 2;
+      f1.input.actions["dash"] = true;
+      t2.players = {f0, f1};
+      (void)mp2d.stepMultiplayerTyped(t2);
+      mp2d.restoreTyped(heldSnap);
+      (void)mp2d.stepMultiplayerTyped(t2);
+      const auto postRestoreSnap = mp2d.snapshotTyped();
+      require(Json::parse(postRestoreSnap.states.at("p0/b").raw).at("dashEdges") == 1 &&
+                  Json::parse(postRestoreSnap.states.at("p1/b").raw).at("dashEdges") == 1,
+              "A4 2D: snapshot/restore preserves per-player action edge state");
+
+      // Missing input held <= 3 ticks then neutralized on tick 4
+      double prevX = find2D(std::get<schema::NativeFrame2D>(mp2d.frameTyped()), "p0").transform.x;
+      for (int m = 1; m <= 3; ++m) {
+        const auto fm = std::get<schema::NativeFrame2D>(mp2d.stepMultiplayerTyped(MultiplayerTickInput{}));
+        const double curX = find2D(fm, "p0").transform.x;
+        require(curX > prevX + 0.01, "A4 2D: missing continuous movement held <= 3 ticks");
+        prevX = curX;
+      }
+      const auto fStop =
+          std::get<schema::NativeFrame2D>(mp2d.stepMultiplayerTyped(MultiplayerTickInput{}));
+      require(std::abs(find2D(fStop, "p0").transform.x - prevX) < 1e-6,
+              "A4 2D: missing movement neutralized on 4th missing tick");
+
+      // Disconnect grace -> resume, then disconnect -> expire (grace = 3 ticks)
+      mp2d.disconnectPlayer(p0);
+      (void)mp2d.stepMultiplayerTyped(MultiplayerTickInput{});
+      mp2d.resumePlayer(p0);
+      (void)mp2d.stepMultiplayerTyped(MultiplayerTickInput{});
+      mp2d.disconnectPlayer(p0);
+      for (int i = 0; i < 4; ++i) {
+        (void)mp2d.stepMultiplayerTyped(MultiplayerTickInput{});
+      }
+      const Json mgrState = Json::parse(mp2d.snapshotTyped().states.at("mgr/m").raw);
+      require(mgrState.at("joins") == 2 && mgrState.at("resumes") == 1 &&
+                  mgrState.at("leaves") == 1 && !mp2d.roster().contains(p0),
+              "A4 2D: lifecycle hooks fire accurately on join, resume, and expiry");
+    }
     std::cout << "2D session passed\n";
   } catch (const Error &error) {
     std::cerr << error.path << ": " << error.what() << '\n';

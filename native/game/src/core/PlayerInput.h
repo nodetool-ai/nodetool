@@ -24,4 +24,16 @@ inline TickInput movementInputTyped(const std::map<std::string, bool> &actions, 
   }
   return result;
 }
+
+/** Build a sequenced per-player input frame from action booleans and an optional look impulse. */
+inline PlayerInputFrame playerInputFrameTyped(
+    PlayerId playerId, std::uint32_t sequence, const std::map<std::string, bool> &actions,
+    bool is2D, std::optional<schema::NativeGame2dVector> look = std::nullopt) {
+  PlayerInputFrame frame;
+  frame.playerId = playerId;
+  frame.sequence = sequence;
+  frame.input = movementInputTyped(actions, is2D);
+  frame.input.look = look;
+  return frame;
+}
 } // namespace nodetool::game

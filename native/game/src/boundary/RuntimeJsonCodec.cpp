@@ -226,11 +226,19 @@ RuntimeEntity3D runtimeEntity3DFromJson(const Json &value) {
     const auto &v = value.at("velocity");
     out.velocity = Vec3{v[0].get<double>(), v[1].get<double>(), v[2].get<double>()};
   }
+  if (value.contains("angularVelocity") && value.at("angularVelocity").is_array() &&
+      value.at("angularVelocity").size() == 3) {
+    const auto &av = value.at("angularVelocity");
+    out.angularVelocity = Vec3{av[0].get<double>(), av[1].get<double>(), av[2].get<double>()};
+  }
   if (value.contains("grounded") && value.at("grounded").is_boolean()) {
     out.grounded = value.at("grounded").get<bool>();
   }
   if (value.contains("visualOverride") && value.at("visualOverride").is_object()) {
     out.visualOverride = schema::fromJson_NativeGame3dVisualOverride(value.at("visualOverride"));
+  }
+  if (value.contains("ownerPlayerId") && value.at("ownerPlayerId").is_number_unsigned()) {
+    out.ownerPlayerId = value.at("ownerPlayerId").get<PlayerId>();
   }
   return out;
 }
@@ -242,8 +250,13 @@ Json runtimeEntity3DToJson(const RuntimeEntity3D &entity) {
   if (entity.velocity.has_value()) {
     out["velocity"] = Json::array({(*entity.velocity)[0], (*entity.velocity)[1], (*entity.velocity)[2]});
   }
+  if (entity.angularVelocity.has_value()) {
+    out["angularVelocity"] = Json::array(
+        {(*entity.angularVelocity)[0], (*entity.angularVelocity)[1], (*entity.angularVelocity)[2]});
+  }
   if (entity.grounded.has_value()) { out["grounded"] = *entity.grounded; }
   if (entity.visualOverride.has_value()) { out["visualOverride"] = schema::toJson(*entity.visualOverride); }
+  if (entity.ownerPlayerId != kNoPlayerId) { out["ownerPlayerId"] = entity.ownerPlayerId; }
   return out;
 }
 
@@ -267,6 +280,9 @@ RuntimeEntity2D runtimeEntity2DFromJson(const Json &value) {
   if (value.contains("animationTick") && value.at("animationTick").is_number_unsigned()) {
     out.animationTick = value.at("animationTick").get<std::uint64_t>();
   }
+  if (value.contains("ownerPlayerId") && value.at("ownerPlayerId").is_number_unsigned()) {
+    out.ownerPlayerId = value.at("ownerPlayerId").get<PlayerId>();
+  }
   return out;
 }
 
@@ -279,6 +295,7 @@ Json runtimeEntity2DToJson(const RuntimeEntity2D &entity) {
   if (entity.visualOverride.has_value()) { out["visualOverride"] = schema::toJson(*entity.visualOverride); }
   if (entity.animation.has_value()) { out["animation"] = *entity.animation; }
   if (entity.animationTick.has_value()) { out["animationTick"] = *entity.animationTick; }
+  if (entity.ownerPlayerId != kNoPlayerId) { out["ownerPlayerId"] = entity.ownerPlayerId; }
   return out;
 }
 
@@ -309,6 +326,11 @@ SpatialEntityState spatialEntityStateFromJson(const Json &value, bool is2D) {
       const auto &v = value.at("velocity");
       out.velocity = Vec3{v[0].get<double>(), v[1].get<double>(), v[2].get<double>()};
     }
+    if (value.contains("angularVelocity") && value.at("angularVelocity").is_array() &&
+        value.at("angularVelocity").size() == 3) {
+      const auto &av = value.at("angularVelocity");
+      out.angularVelocity = Vec3{av[0].get<double>(), av[1].get<double>(), av[2].get<double>()};
+    }
   }
   if (value.contains("grounded") && value.at("grounded").is_boolean()) {
     out.grounded = value.at("grounded").get<bool>();
@@ -329,6 +351,10 @@ Json spatialEntityStateToJson(const SpatialEntityState &state) {
     } else {
       out["velocity"] = schema::toJson(std::get<schema::NativeGame2dVector>(*state.velocity));
     }
+  }
+  if (state.angularVelocity.has_value()) {
+    out["angularVelocity"] = Json::array(
+        {(*state.angularVelocity)[0], (*state.angularVelocity)[1], (*state.angularVelocity)[2]});
   }
   if (state.touching.has_value()) { out["touching"] = schema::toJson(*state.touching); }
   if (state.grounded.has_value()) { out["grounded"] = *state.grounded; }
@@ -1200,6 +1226,167 @@ Json uiWidgetOverrideToJson(const UiWidgetOverride &overrideValue) {
   if (overrideValue.max.has_value()) { out["max"] = *overrideValue.max; }
   if (overrideValue.visible.has_value()) {
     out["visible"] = *overrideValue.visible;
+  }
+  return out;
+}
+
+PlayerInputFrame playerInputFrameFromJson(const Json &value) {
+  PlayerInputFrame out;
+  if (!value.is_object()) {
+    return out;
+  }
+  out.playerId = value.value("playerId", kNoPlayerId);
+  out.sequence = value.value("sequence", std::uint32_t{0});
+  if (value.contains("input") && value.at("input").is_object()) {
+    out.input = tickInputFromJson(value.at("input"));
+  }
+  return out;
+}
+
+Json playerInputFrameToJson(const PlayerInputFrame &frame) {
+  return {
+      {"playerId", frame.playerId},
+      {"sequence", frame.sequence},
+      {"input", tickInputToJson(frame.input)},
+  };
+}
+
+MultiplayerTickInput multiplayerTickInputFromJson(const Json &value) {
+  MultiplayerTickInput out;
+  if (!value.is_object()) {
+    return out;
+  }
+  out.headlessServerMode = value.value("headlessServerMode", false);
+  if (value.contains("players") && value.at("players").is_array()) {
+    out.players.reserve(value.at("players").size());
+    for (const auto &item : value.at("players")) {
+      out.players.push_back(playerInputFrameFromJson(item));
+    }
+  }
+  return out;
+}
+
+Json multiplayerTickInputToJson(const MultiplayerTickInput &input) {
+  Json players = Json::array();
+  for (const auto &p : input.players) {
+    players.push_back(playerInputFrameToJson(p));
+  }
+  return {
+      {"players", std::move(players)},
+      {"headlessServerMode", input.headlessServerMode},
+  };
+}
+
+PlayerLifecycleEvent playerLifecycleEventFromJson(const Json &value) {
+  if (!value.is_object()) {
+    throw Error("snapshot_error", "Invalid player lifecycle event");
+  }
+  PlayerLifecycleEvent out;
+  const auto kind = value.value("kind", std::string("join"));
+  if (kind == "join") {
+    out.kind = PlayerLifecycleEventKind::Join;
+  } else if (kind == "leave") {
+    out.kind = PlayerLifecycleEventKind::Leave;
+  } else if (kind == "resume") {
+    out.kind = PlayerLifecycleEventKind::Resume;
+  } else {
+    throw Error("snapshot_error", "Unknown player lifecycle event kind");
+  }
+  out.playerId = value.at("playerId").get<PlayerId>();
+  out.spawnSlot = value.value("spawnSlot", std::uint32_t{0});
+  out.controlledEntityId = value.value("controlledEntityId", std::string{});
+  out.team = value.value("team", std::string{});
+  return out;
+}
+
+Json playerLifecycleEventToJson(const PlayerLifecycleEvent &event) {
+  const char *kind = "join";
+  if (event.kind == PlayerLifecycleEventKind::Leave) {
+    kind = "leave";
+  } else if (event.kind == PlayerLifecycleEventKind::Resume) {
+    kind = "resume";
+  }
+  Json out = {
+      {"kind", kind},
+      {"playerId", event.playerId},
+      {"spawnSlot", event.spawnSlot},
+      {"controlledEntityId", event.controlledEntityId},
+  };
+  if (!event.team.empty()) {
+    out["team"] = event.team;
+  }
+  return out;
+}
+
+PlayerRosterEntry playerRosterEntryFromJson(const Json &value) {
+  if (!value.is_object()) {
+    throw Error("snapshot_error", "Invalid player roster entry");
+  }
+  PlayerRosterEntry out;
+  out.playerId = value.at("playerId").get<PlayerId>();
+  out.spawnSlot = value.at("spawnSlot").get<std::uint32_t>();
+  out.controlledEntityId = value.value("controlledEntityId", std::string{});
+  out.team = value.value("team", std::string{});
+  if (value.contains("previousInput") && value.at("previousInput").is_object()) {
+    out.previousInput = tickInputFromJson(value.at("previousInput"));
+  }
+  out.lastProcessedSeq = value.value("lastProcessedSeq", std::uint32_t{0});
+  const auto state = value.value("connectionState", std::string("connected"));
+  if (state == "connected") {
+    out.connectionState = PlayerConnectionState::Connected;
+  } else if (state == "disconnectedGrace") {
+    out.connectionState = PlayerConnectionState::DisconnectedGrace;
+  } else {
+    throw Error("snapshot_error", "Unknown player connection state");
+  }
+  out.reconnectDeadlineTick = value.value("reconnectDeadlineTick", std::uint64_t{0});
+  out.missingInputTicks = value.value("missingInputTicks", std::uint8_t{0});
+  if (value.contains("cameraYawPitch") && value.at("cameraYawPitch").is_object()) {
+    const auto &cam = value.at("cameraYawPitch");
+    if (cam.contains("yaw") && cam.contains("pitch")) {
+      out.cameraYawPitch =
+          std::pair<double, double>{cam.at("yaw").get<double>(), cam.at("pitch").get<double>()};
+    }
+  }
+  out.playerScore = value.value("playerScore", 0.0);
+  if (value.contains("privateUiOverrides") && value.at("privateUiOverrides").is_object()) {
+    for (const auto &[wid, ov] : value.at("privateUiOverrides").items()) {
+      auto parsed = uiWidgetOverrideFromJson(ov);
+      if (!parsed.empty()) {
+        out.privateUiOverrides.emplace(wid, std::move(parsed));
+      }
+    }
+  }
+  return out;
+}
+
+Json playerRosterEntryToJson(const PlayerRosterEntry &entry) {
+  Json privateUi = Json::object();
+  for (const auto &[wid, ov] : entry.privateUiOverrides) {
+    if (!ov.empty()) {
+      privateUi[wid] = uiWidgetOverrideToJson(ov);
+    }
+  }
+  Json out = {
+      {"playerId", entry.playerId},
+      {"spawnSlot", entry.spawnSlot},
+      {"controlledEntityId", entry.controlledEntityId},
+      {"team", entry.team},
+      {"previousInput", tickInputToJson(entry.previousInput)},
+      {"lastProcessedSeq", entry.lastProcessedSeq},
+      {"connectionState", entry.connectionState == PlayerConnectionState::DisconnectedGrace
+                              ? "disconnectedGrace"
+                              : "connected"},
+      {"reconnectDeadlineTick", entry.reconnectDeadlineTick},
+      {"missingInputTicks", entry.missingInputTicks},
+      {"playerScore", entry.playerScore},
+      {"privateUiOverrides", std::move(privateUi)},
+  };
+  if (entry.cameraYawPitch.has_value()) {
+    out["cameraYawPitch"] = {
+        {"yaw", entry.cameraYawPitch->first},
+        {"pitch", entry.cameraYawPitch->second},
+    };
   }
   return out;
 }

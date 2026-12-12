@@ -78,6 +78,15 @@ Json tickTimingsToJson(const TickTimings &timings);
 UiWidgetOverride uiWidgetOverrideFromJson(const Json &value);
 Json uiWidgetOverrideToJson(const UiWidgetOverride &overrideValue);
 
+PlayerInputFrame playerInputFrameFromJson(const Json &value);
+Json playerInputFrameToJson(const PlayerInputFrame &frame);
+MultiplayerTickInput multiplayerTickInputFromJson(const Json &value);
+Json multiplayerTickInputToJson(const MultiplayerTickInput &input);
+PlayerLifecycleEvent playerLifecycleEventFromJson(const Json &value);
+Json playerLifecycleEventToJson(const PlayerLifecycleEvent &event);
+PlayerRosterEntry playerRosterEntryFromJson(const Json &value);
+Json playerRosterEntryToJson(const PlayerRosterEntry &entry);
+
 Json sessionInspectionToJson(const SessionInspection &inspection);
 
 } // namespace nodetool::game::boundary
