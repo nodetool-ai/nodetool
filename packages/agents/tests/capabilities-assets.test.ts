@@ -785,4 +785,261 @@ describe("view_image", () => {
     expect(direct.error).toBe("invalid_tool_arguments");
     expect(executed).toEqual(direct);
   });
+
+  it("save_asset forwards resolved project_id (full and 12-char prefix) and directory, and rejects unowned or ambiguous projects", async () => {
+    const target = await Project.create<Project>({
+      id: "aaaa1111222233334444555566667777",
+      user_id: USER,
+      name: "Episode 01"
+    });
+    const dupA = await Project.create<Project>({
+      id: "bbbb11112222aaaaaaaaaaaaaaaaaaaa",
+      user_id: USER,
+      name: "Dup A"
+    });
+    const dupB = await Project.create<Project>({
+      id: "bbbb11112222bbbbbbbbbbbbbbbbbbbb",
+      user_id: USER,
+      name: "Dup B"
+    });
+    const otherUsers = await Project.create<Project>({
+      id: "cccc1111222233334444555566667777",
+      user_id: "other-user",
+      name: "Theirs"
+    });
+
+    const createCalls: Array<Record<string, unknown>> = [];
+    const ctx = makeContext({
+      hasModelInterface: (name: string) => name === "createAsset",
+      createAsset: vi.fn(async (args: Record<string, unknown>) => {
+        createCalls.push(args);
+        return {
+          id: "0123456789abcdef0123456789abcdef",
+          project_id: args.projectId
+        };
+      })
+    });
+
+    const byPrefix = (await asTool("save_asset", ctx).process(ctx, {
+      name: "shot.png",
+      content_base64: Buffer.from("png").toString("base64"),
+      project_id: target.id.slice(0, 12),
+      directory: "refs/animatic"
+    })) as Record<string, unknown>;
+    expect(byPrefix.success).toBe(true);
+    expect(byPrefix.project_id).toBe(target.id);
+    expect(createCalls[0]).toMatchObject({
+      projectId: target.id,
+      directory: "refs/animatic"
+    });
+
+    const ambiguous = (await asTool("save_asset", ctx).process(ctx, {
+      name: "dup.txt",
+      content: "hi",
+      project_id: dupA.id.slice(0, 12)
+    })) as Record<string, unknown>;
+    expect(ambiguous.success).toBe(false);
+    expect(String(ambiguous.error)).toContain("matches more than one");
+    expect(dupB.id.slice(0, 12)).toBe(dupA.id.slice(0, 12));
+
+    const unowned = (await asTool("save_asset", ctx).process(ctx, {
+      name: "nope.txt",
+      content: "hi",
+      project_id: otherUsers.id
+    })) as Record<string, unknown>;
+    expect(unowned.success).toBe(false);
+    expect(String(unowned.error)).toContain("was not found");
+    expect(createCalls).toHaveLength(1);
+  });
+
+  it("update_asset moves an asset to another owned project and read tools honor explicit project_id", async () => {
+    const target = await Project.create<Project>({
+      id: "dddd1111222233334444555566667777",
+      user_id: USER,
+      name: "Target Project"
+    });
+    const asset = await Asset.create<Asset>({
+      user_id: USER,
+      name: "animatic.png",
+      content_type: "image/png"
+    });
+    const ctx = makeContext();
+
+    const moved = (await asTool("update_asset", ctx).process(ctx, {
+      asset_id: asset.id,
+      project_id: target.id.slice(0, 12)
+    })) as Record<string, unknown>;
+    expect(moved.id).toBe(asset.id);
+    expect(moved.project_id).toBe(target.id);
+    expect((await Asset.find(USER, asset.id))?.project_id).toBe(target.id);
+
+    const listed = (await asTool("list_assets", ctx).process(ctx, {
+      project_id: target.id.slice(0, 12)
+    })) as { assets: Array<{ id: string; project_id: string }> };
+    expect(listed.assets.map((entry) => entry.id)).toEqual([asset.id]);
+    expect(listed.assets[0]?.project_id).toBe(target.id);
+
+    const got = (await asTool("get_asset", ctx).process(ctx, {
+      asset_id: asset.id,
+      project_id: target.id.slice(0, 12)
+    })) as Record<string, unknown>;
+    expect(got.id).toBe(asset.id);
+    expect(got.project_id).toBe(target.id);
+
+    const searched = (await asTool("asset_search", ctx).process(ctx, {
+      query: "animatic",
+      project_id: target.id.slice(0, 12)
+    })) as { assets: Array<{ asset_id: string }> };
+    expect(searched.assets.map((entry) => entry.asset_id)).toEqual([asset.id]);
+  });
+
+  it("move_to_project moves an asset through run.store when getProject and updateAsset are wired", async () => {
+    const projectId = "eeee1111222233334444555566667777";
+    const assetId = "ffff1111222233334444555566667777";
+    const updateAssetSpy = vi.fn(async ({ id, projectId: nextProjectId }) => ({
+      id,
+      user_id: USER,
+      project_id: nextProjectId,
+      name: "vo.wav",
+      content_type: "audio/wav",
+      created_at: "2026-01-01T00:00:00.000Z"
+    }));
+    const run = createCapabilityRun({
+      context: makeContext(),
+      gate: UNGATED,
+      store: {
+        getProject: async ({ id }) =>
+          id === projectId || id === projectId.slice(0, 12)
+            ? {
+                id: projectId,
+                name: "Episode 01",
+                kind: "video",
+                isPersonal: false,
+                threadId: null,
+                archivedAt: null,
+                createdAt: "2026-01-01T00:00:00.000Z",
+                updatedAt: "2026-01-01T00:00:00.000Z"
+              }
+            : null,
+        updateAsset: updateAssetSpy
+      }
+    });
+
+    const moved = (await run.invoke("move_to_project", {
+      type: "asset",
+      id: assetId,
+      project_id: projectId.slice(0, 12)
+    })) as Record<string, unknown>;
+    expect(moved).toEqual({
+      moved: true,
+      type: "asset",
+      id: assetId,
+      project_id: projectId
+    });
+    expect(updateAssetSpy).toHaveBeenCalledWith({
+      userId: USER,
+      id: assetId,
+      projectId,
+      parentId: USER
+    });
+  });
+
+  it("resets parent_id to user root when moving a nested asset to another project and refuses moving folders across projects", async () => {
+    const target = await Project.create<Project>({
+      id: "abcd1111222233334444555566667777",
+      user_id: USER,
+      name: "Destination"
+    });
+    const folder = await Asset.create<Asset>({
+      user_id: USER,
+      name: "Subfolder",
+      content_type: "folder"
+    });
+    const nested = await Asset.create<Asset>({
+      user_id: USER,
+      name: "nested.png",
+      content_type: "image/png",
+      parent_id: folder.id
+    });
+    const ctx = makeContext();
+
+    const folderMove = (await asTool("update_asset", ctx).process(ctx, {
+      asset_id: folder.id,
+      project_id: target.id
+    })) as Record<string, unknown>;
+    expect(String(folderMove.error)).toContain("Folders cannot be moved");
+
+    const moved = (await asTool("update_asset", ctx).process(ctx, {
+      asset_id: nested.id,
+      project_id: target.id
+    })) as Record<string, unknown>;
+    expect(moved.project_id).toBe(target.id);
+    expect(moved.parent_id).toBe(USER);
+    expect((await Asset.find(USER, nested.id))?.parent_id).toBe(USER);
+  });
+
+  it("refuses explicit project_id when store lacks getProject instead of passing an unresolved prefix", async () => {
+    const run = createCapabilityRun({
+      context: makeContext({
+        hasModelInterface: (name: string) => name === "createAsset",
+        createAsset: vi.fn()
+      }),
+      gate: UNGATED,
+      store: {
+        ownsProject: async () => true
+      }
+    });
+
+    const result = (await run.invoke("save_asset", {
+      name: "note.txt",
+      content: "hello",
+      project_id: "abcd12345678"
+    })) as Record<string, unknown>;
+    expect(result.success).toBe(false);
+    expect(String(result.error)).toContain("Project lookup is not available");
+  });
+
+  it("storage-only save_asset and read_asset honor explicit project_id and reject directory traversal", async () => {
+    const target = await Project.create<Project>({
+      id: "99991111222233334444555566667777",
+      user_id: USER,
+      name: "Storage Project"
+    });
+    const stored = new Map<string, Uint8Array>();
+    const ctx = makeContext({
+      hasModelInterface: () => false,
+      storage: {
+        store: vi.fn(async (key: string, data: Uint8Array) => {
+          stored.set(`memory://${key}`, data);
+          return `memory://${key}`;
+        }),
+        retrieve: vi.fn(async (uri: string) => stored.get(uri) ?? null)
+      }
+    });
+
+    const traversal = (await asTool("save_asset", ctx).process(ctx, {
+      name: "bad.txt",
+      content: "nope",
+      project_id: target.id,
+      directory: "../escape"
+    })) as Record<string, unknown>;
+    expect(traversal.success).toBe(false);
+    expect(String(traversal.error)).toContain("Invalid directory");
+
+    const saved = (await asTool("save_asset", ctx).process(ctx, {
+      name: "ok.txt",
+      content: "in-target-project",
+      project_id: target.id.slice(0, 12),
+      directory: "notes"
+    })) as Record<string, unknown>;
+    expect(saved.success).toBe(true);
+    expect(saved.uri).toBe(`memory://projects/${target.id}/assets/notes/ok.txt`);
+
+    const readBack = (await asTool("read_asset", ctx).process(ctx, {
+      name: "notes/ok.txt",
+      project_id: target.id.slice(0, 12)
+    })) as Record<string, unknown>;
+    expect(readBack.success).toBe(true);
+    expect(readBack.content).toBe("in-target-project");
+  });
 });

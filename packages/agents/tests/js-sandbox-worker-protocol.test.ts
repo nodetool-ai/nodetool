@@ -1,7 +1,12 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   SandboxWorkerPool,
+  createSandboxWorkerFactory,
   runInWorker,
   type SandboxWorkerHandle
 } from "../src/js-sandbox-worker/host.js";
@@ -582,5 +587,121 @@ describe("SandboxWorkerPool", () => {
     // Handed over without ever going idle, so it must not have been unref'd.
     expect(worker.refLog).toEqual(["ref", "ref"]);
     pool.destroy();
+  });
+
+  it("aborts a queued acquire without stranding later callers or leaking slots", async () => {
+    const worker = new FakeWorker();
+    const pool = poolOf(worker);
+    const first = await pool.acquire();
+
+    const controller = new AbortController();
+    const cancelledWait = pool.acquire(controller.signal);
+    const healthyWait = pool.acquire();
+
+    controller.abort();
+    expect(await cancelledWait).toBeNull();
+
+    first?.release(false);
+    const leased = await healthyWait;
+    expect(leased?.handle).toBe(worker);
+    leased?.release(false);
+    pool.destroy();
+  });
+
+  it("wakes queued waiters with null when an in-flight spawn returns null", async () => {
+    let resolveSpawn!: (handle: SandboxWorkerHandle | null) => void;
+    const pool = new SandboxWorkerPool(
+      () =>
+        new Promise<SandboxWorkerHandle | null>((resolve) => {
+          resolveSpawn = resolve;
+        }),
+      1
+    );
+
+    const first = pool.acquire();
+    const second = pool.acquire();
+    await Promise.resolve();
+    await Promise.resolve();
+    resolveSpawn(null);
+
+    expect(await first).toBeNull();
+    expect(await second).toBeNull();
+  });
+
+  it("returns cancelled immediately when runInWorker aborts while queued on the pool", async () => {
+    const worker = new FakeWorker();
+    const pool = poolOf(worker);
+    const lease = await pool.acquire();
+
+    const controller = new AbortController();
+    const runPromise = runInWorker({
+      run: baseRun,
+      dispatch: {},
+      onLog: () => {},
+      onProgress: () => {},
+      signal: controller.signal,
+      pool
+    });
+
+    controller.abort();
+    expect(await runPromise).toMatchObject({
+      type: "result",
+      runId: baseRun.runId,
+      evalOk: false,
+      failure: "cancelled"
+    });
+
+    lease?.release(false);
+    pool.destroy();
+  });
+});
+
+describe("worker readiness handshake", () => {
+  it("recognizes ready as a valid WorkerToHostMessage", () => {
+    expect(isWorkerToHostMessage({ type: "ready" })).toBe(true);
+  });
+
+  it("returns null after readyTimeoutMs instead of hanging when a worker never emits ready", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "nodetool-worker-hang-"));
+    try {
+      const hungEntry = join(dir, "hung-worker.mjs");
+      writeFileSync(
+        hungEntry,
+        "setInterval(() => {}, 60_000);\n",
+        "utf8"
+      );
+      const factory = createSandboxWorkerFactory({
+        readyTimeoutMs: 120,
+        resolveEntry: async () => ({
+          kind: "file",
+          href: pathToFileURL(hungEntry).href
+        })
+      });
+      const started = performance.now();
+      const handle = await factory();
+      const elapsed = performance.now() - started;
+      expect(handle).toBeNull();
+      expect(elapsed).toBeLessThan(3_000);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("returns null immediately when a worker crashes during startup", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "nodetool-worker-crash-"));
+    try {
+      const crashEntry = join(dir, "crash-worker.mjs");
+      writeFileSync(crashEntry, 'throw new Error("boom at startup");\n', "utf8");
+      const factory = createSandboxWorkerFactory({
+        readyTimeoutMs: 5_000,
+        resolveEntry: async () => ({
+          kind: "file",
+          href: pathToFileURL(crashEntry).href
+        })
+      });
+      expect(await factory()).toBeNull();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

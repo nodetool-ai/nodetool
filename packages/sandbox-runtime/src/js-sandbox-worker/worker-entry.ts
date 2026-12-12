@@ -17,7 +17,11 @@
  * only as a worker entry.
  */
 
-import { createLogger, importNodeBuiltin } from "@nodetool-ai/config";
+import {
+  createLogger,
+  getNodeBuiltinSync,
+  importNodeBuiltin
+} from "@nodetool-ai/config";
 
 import { loadSandboxEngine } from "./engine.js";
 import { toGuestBytes } from "../sandbox-bytes.js";
@@ -388,6 +392,8 @@ export async function startWorker(port: Port): Promise<void> {
         }
     }
   });
+
+  port.postMessage({ type: "ready" });
 }
 
 /**
@@ -396,10 +402,24 @@ export async function startWorker(port: Port): Promise<void> {
  * Importing this module on the main thread — a stray import, a bundler that
  * pulled it into a graph — must do nothing rather than install a message
  * handler on a port that is not a worker's.
+ *
+ * Avoid top-level await here: attaching `parentPort` synchronously via
+ * `getNodeBuiltinSync` prevents ESM worker-thread startup deadlocks on Windows
+ * and lets the host complete its readiness handshake immediately.
  */
-const threads = await importNodeBuiltin<{ parentPort: Port | null }>(
+const syncThreads = getNodeBuiltinSync<{ parentPort: Port | null }>(
   "node:worker_threads"
 );
-if (threads?.parentPort != null) {
-  await startWorker(threads.parentPort);
+if (syncThreads !== null) {
+  if (syncThreads.parentPort != null) {
+    void startWorker(syncThreads.parentPort);
+  }
+} else {
+  void importNodeBuiltin<{ parentPort: Port | null }>(
+    "node:worker_threads"
+  ).then((threads) => {
+    if (threads?.parentPort != null) {
+      void startWorker(threads.parentPort);
+    }
+  });
 }

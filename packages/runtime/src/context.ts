@@ -378,6 +378,10 @@ export interface GenerationRequest extends ProviderPredictionRequest {
     name?: string;
     mime?: string;
     parentId?: string | null;
+    /** Target project id override; defaults to the run's bound project. */
+    projectId?: string | null;
+    /** Project-relative subdirectory when `path` is unset (defaults to `Generated/`). */
+    directory?: string | null;
     /**
      * Exact path in the run's project folder for the saved file, when the
      * caller named one. A result with several buffers numbers the rest
@@ -2838,7 +2842,7 @@ export class ProcessingContext implements RuntimeNodeContext {
       userId: this.userId,
       workflowId: this.workflowId,
       jobId: this.jobId,
-      projectId: this.projectId,
+      projectId: args.projectId !== undefined ? args.projectId : this.projectId,
       name: args.name,
       contentType: args.contentType,
       content,
@@ -2847,6 +2851,7 @@ export class ProcessingContext implements RuntimeNodeContext {
       metadata: args.metadata ?? null
     };
     if (args.path) createArgs.path = args.path;
+    if (args.directory !== undefined) createArgs.directory = args.directory;
     return fn(createArgs);
   }
 
@@ -2864,13 +2869,14 @@ export class ProcessingContext implements RuntimeNodeContext {
       userId: this.userId,
       workflowId: this.workflowId,
       jobId: this.jobId,
-      projectId: this.projectId,
+      projectId: args.projectId !== undefined ? args.projectId : this.projectId,
       name: args.name,
       contentType: args.contentType,
       stream: args.stream,
       parentId: args.parentId,
       nodeId: args.nodeId,
       metadata: args.metadata,
+      ...(args.directory !== undefined && { directory: args.directory }),
       ...(args.signal && { signal: args.signal }),
       ...(args.id !== undefined && { id: args.id }),
       ...(args.onStaged && { onStaged: args.onStaged })

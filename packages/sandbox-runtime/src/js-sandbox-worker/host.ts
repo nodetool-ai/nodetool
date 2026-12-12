@@ -32,6 +32,11 @@ export const MAX_SANDBOX_WORKERS = 4;
 /** Slack on top of the run's own budget before the backstop fires. */
 export const DEADLINE_MARGIN_MS = 5_000;
 
+/** Max time to wait for a newly spawned worker thread to emit `ready`. */
+export const WORKER_READY_TIMEOUT_MS = 15_000;
+/** Extra startup budget when the worker boots through tsx (dev / vitest). */
+export const WORKER_BOOTSTRAP_READY_TIMEOUT_MS = 30_000;
+
 const log = createLogger("nodetool.agents.sandbox-host");
 const SLOW_WORKER_ACQUIRE_MS = 1_000;
 const SLOW_WORKER_ROUND_TRIP_MS = 1_000;
@@ -187,69 +192,189 @@ type NodeWorkerInstance = {
 type NodeWorkerThreads = {
   Worker: new (
     entry: URL | string,
-    options?: { execArgv?: string[]; eval?: boolean; workerData?: unknown }
+    options?: {
+      execArgv?: string[];
+      eval?: boolean;
+      workerData?: unknown;
+      env?: Record<string, string | undefined>;
+    }
   ) => NodeWorkerInstance;
 };
 
-/** Spawn a real `worker_threads` worker at the resolved entry. */
-export const defaultSandboxWorkerFactory: SandboxWorkerFactory = async () => {
-  const threads = await importNodeBuiltin<NodeWorkerThreads>("node:worker_threads");
-  if (threads === null) return null;
-  const entry = await resolveWorkerEntry();
-  if (entry === null) return null;
+/**
+ * Environment passed to sandbox worker threads.
+ *
+ * Strip `NODE_COMPILE_CACHE` and disable the V8 compile cache in worker
+ * threads: Electron Desktop sets a shared `NODE_COMPILE_CACHE` directory for
+ * the backend process, and concurrent worker startup contending on that cache
+ * directory can wedge worker initialization on Windows.
+ */
+function sandboxWorkerEnv(): Record<string, string | undefined> | undefined {
+  if (typeof process === "undefined" || !process.env) return undefined;
+  const env: Record<string, string | undefined> = { ...process.env };
+  delete env["NODE_COMPILE_CACHE"];
+  env["NODE_DISABLE_COMPILE_CACHE"] = "1";
+  return env;
+}
 
-  const worker =
-    entry.kind === "file"
-      ? new threads.Worker(new URL(entry.href), {})
-      : new threads.Worker(TS_BOOTSTRAP, {
-          eval: true,
-          workerData: { tsxApiHref: entry.tsxApiHref, entryHref: entry.href },
-          execArgv: [...entry.execArgv]
-        });
-  let sink: ((message: WorkerToHostMessage) => void) | undefined;
-  let death: ((error: Error) => void) | undefined;
-  let dead = false;
-  const die = (error: Error): void => {
-    if (dead) return;
-    dead = true;
-    death?.(error);
-  };
+export interface SandboxWorkerFactoryOptions {
+  /** Override the readiness handshake timeout in ms (mainly for tests). */
+  readonly readyTimeoutMs?: number;
+  /** Override entry resolution (mainly for tests). */
+  readonly resolveEntry?: () => Promise<WorkerEntry | null>;
+}
 
-  worker.on("message", (raw: never) => {
-    if (isWorkerToHostMessage(raw)) sink?.(raw);
-  });
-  worker.on("error", (raw: never) => {
-    const error: unknown = raw;
-    die(error instanceof Error ? error : new Error(String(error)));
-  });
-  worker.on("exit", (code: never) => {
-    die(new Error(`the sandbox worker exited with code ${String(code)}`));
-  });
+/**
+ * Build a worker factory that spawns `worker_threads` workers and waits for a
+ * bounded `{ type: "ready" }` handshake before returning the handle. If the
+ * worker fails to become ready in time (or exits/errors during startup), it is
+ * terminated and the factory returns `null` so the caller falls back cleanly
+ * to in-process QuickJS instead of hanging for the full action timeout.
+ */
+export function createSandboxWorkerFactory(
+  options: SandboxWorkerFactoryOptions = {}
+): SandboxWorkerFactory {
+  return async () => {
+    const threads = await importNodeBuiltin<NodeWorkerThreads>("node:worker_threads");
+    if (threads === null) return null;
+    const entry = await (options.resolveEntry ?? resolveWorkerEntry)();
+    if (entry === null) return null;
 
-  // A pooled worker must never hold the process open on its own — and this has
-  // to come *after* the listeners above. Attaching a `message` listener starts
-  // the worker's public port, which re-refs it, so unreffing first is silently
-  // undone: a CLI run that left a worker pooled then hung until its 45-minute
-  // CI job timeout instead of exiting.
-  worker.unref();
+    const env = sandboxWorkerEnv();
+    const worker =
+      entry.kind === "file"
+        ? new threads.Worker(new URL(entry.href), {
+            // Never inherit parent CLI flags such as --input-type=module or
+            // inspector options into the compiled worker entry.
+            execArgv: [],
+            ...(env !== undefined && { env })
+          })
+        : new threads.Worker(TS_BOOTSTRAP, {
+            eval: true,
+            workerData: { tsxApiHref: entry.tsxApiHref, entryHref: entry.href },
+            execArgv: [...entry.execArgv],
+            ...(env !== undefined && { env })
+          });
 
-  return {
-    postMessage: (message) => worker.postMessage(message),
-    onMessage: (handler) => {
-      sink = handler;
-    },
-    onDeath: (handler) => {
-      death = handler;
-      if (dead) handler(new Error("the sandbox worker is already dead"));
-    },
-    terminate: () => {
+    let sink: ((message: WorkerToHostMessage) => void) | undefined;
+    let death: ((error: Error) => void) | undefined;
+    let dead = false;
+    const failureState: { error: Error | null } = { error: null };
+    let readySettled = false;
+    let resolveReady: ((ok: boolean) => void) | undefined;
+
+    const settleReady = (ok: boolean): void => {
+      if (readySettled) return;
+      readySettled = true;
+      resolveReady?.(ok);
+    };
+
+    const die = (error: Error): void => {
+      if (dead) return;
       dead = true;
+      failureState.error = error;
+      settleReady(false);
+      death?.(error);
+    };
+
+    worker.on("message", (raw: never) => {
+      const msg: unknown = raw;
+      if (!isWorkerToHostMessage(msg)) return;
+      if (msg.type === "ready") {
+        settleReady(true);
+        return;
+      }
+      sink?.(msg);
+    });
+    worker.on("messageerror", (raw: never) => {
+      const error: unknown = raw;
+      die(
+        error instanceof Error
+          ? error
+          : new Error("the sandbox worker message could not be deserialized")
+      );
+    });
+    worker.on("error", (raw: never) => {
+      const error: unknown = raw;
+      die(error instanceof Error ? error : new Error(String(error)));
+    });
+    worker.on("exit", (code: never) => {
+      die(new Error(`the sandbox worker exited with code ${String(code)}`));
+    });
+
+    const readyTimeoutMs =
+      options.readyTimeoutMs ??
+      (entry.kind === "file"
+        ? WORKER_READY_TIMEOUT_MS
+        : WORKER_BOOTSTRAP_READY_TIMEOUT_MS);
+
+    const ready = await new Promise<boolean>((resolve) => {
+      if (readySettled) {
+        resolve(!dead);
+        return;
+      }
+      resolveReady = resolve;
+      const timer = setTimeout(() => {
+        if (readySettled) return;
+        failureState.error = new Error(
+          `the sandbox worker did not become ready within ${readyTimeoutMs} ms`
+        );
+        settleReady(false);
+      }, readyTimeoutMs);
+      timer.unref?.();
+      const origResolve = resolveReady;
+      resolveReady = (ok: boolean) => {
+        clearTimeout(timer);
+        origResolve(ok);
+      };
+    });
+
+    if (!ready) {
+      dead = true;
+      log.warn(
+        "Sandbox worker failed to become ready; falling back to in-process execution",
+        {
+          entry: entry.href,
+          reason: failureState.error?.message ?? "unknown startup failure"
+        }
+      );
       void worker.terminate();
-    },
-    ref: () => worker.ref(),
-    unref: () => worker.unref()
+      return null;
+    }
+
+    // A pooled worker must never hold the process open on its own — and this has
+    // to come *after* the listeners above. Attaching a `message` listener starts
+    // the worker's public port, which re-refs it, so unreffing first is silently
+    // undone: a CLI run that left a worker pooled then hung until its 45-minute
+    // CI job timeout instead of exiting.
+    worker.unref();
+
+    return {
+      postMessage: (message) => worker.postMessage(message),
+      onMessage: (handler) => {
+        sink = handler;
+      },
+      onDeath: (handler) => {
+        death = handler;
+        if (dead) {
+          handler(
+            failureState.error ?? new Error("the sandbox worker is already dead")
+          );
+        }
+      },
+      terminate: () => {
+        dead = true;
+        void worker.terminate();
+      },
+      ref: () => worker.ref(),
+      unref: () => worker.unref()
+    };
   };
-};
+}
+
+/** Spawn a real `worker_threads` worker at the resolved entry. */
+export const defaultSandboxWorkerFactory: SandboxWorkerFactory =
+  createSandboxWorkerFactory();
 
 type Lease = {
   readonly handle: SandboxWorkerHandle;
@@ -267,7 +392,10 @@ type Lease = {
  */
 export class SandboxWorkerPool {
   private readonly idle: SandboxWorkerHandle[] = [];
-  private readonly waiting: Array<(handle: SandboxWorkerHandle | null) => void> = [];
+  private readonly waiting: Array<{
+    resolve: (handle: SandboxWorkerHandle | null) => void;
+    aborted: boolean;
+  }> = [];
   private live = 0;
 
   constructor(
@@ -275,9 +403,14 @@ export class SandboxWorkerPool {
     private readonly max: number = MAX_SANDBOX_WORKERS
   ) {}
 
-  async acquire(): Promise<Lease | null> {
-    const handle = await this.take();
+  async acquire(signal?: AbortSignal): Promise<Lease | null> {
+    if (signal?.aborted) return null;
+    const handle = await this.take(signal);
     if (handle === null) return null;
+    if (signal?.aborted) {
+      this.give(handle, false);
+      return null;
+    }
     // Leased: hold the process until the run gives it back.
     handle.ref?.();
     return {
@@ -295,61 +428,141 @@ export class SandboxWorkerPool {
     }
   }
 
-  private async take(): Promise<SandboxWorkerHandle | null> {
+  private spawnSerialized(): Promise<SandboxWorkerHandle | null> {
+    // One spawn at a time. A burst of runs would otherwise start several
+    // workers in parallel, and under tsx each spawn recompiles the whole
+    // sandbox graph — four contending compiles turn a 500 ms warm-up into
+    // several seconds. Serialized, the first worker comes up while the
+    // rest of the burst queues behind it, then drains at per-run cost.
+    const next = this.spawnChain
+      .catch(() => null)
+      .then(async () => {
+        try {
+          return await this.factory();
+        } catch {
+          return null;
+        }
+      });
+    this.spawnChain = next;
+    return next;
+  }
+
+  private releaseFailedSpawn(): void {
+    this.live--;
+    // A failed spawn frees the slot; wake any queued waiters with `null` so
+    // none stay stranded behind a worker that failed to start (callers fall
+    // back to in-process execution).
+    let waiter = this.nextLiveWaiter();
+    while (waiter !== undefined) {
+      waiter.resolve(null);
+      waiter = this.nextLiveWaiter();
+    }
+  }
+
+  private async take(
+    signal?: AbortSignal
+  ): Promise<SandboxWorkerHandle | null> {
     const idle = this.idle.pop();
     if (idle !== undefined) return idle;
     if (this.live < this.max) {
       this.live++;
-      let handle: SandboxWorkerHandle | null;
-      try {
-        // One spawn at a time. A burst of runs would otherwise start several
-        // workers in parallel, and under tsx each spawn recompiles the whole
-        // sandbox graph — four contending compiles turn a 500 ms warm-up into
-        // several seconds. Serialized, the first worker comes up while the
-        // rest of the burst queues behind it, then drains at per-run cost.
-        this.spawnChain = this.spawnChain
-          .catch(() => undefined)
-          .then(() => this.factory());
-        handle = await this.spawnChain;
-      } catch {
-        handle = null;
+      const spawn = this.spawnSerialized();
+      if (signal === undefined) {
+        const handle = await spawn;
+        if (handle === null) this.releaseFailedSpawn();
+        return handle;
       }
-      if (handle === null) this.live--;
+      let abortedEarly = false;
+      const handle = await new Promise<SandboxWorkerHandle | null>((resolve) => {
+        const onAbort = (): void => {
+          abortedEarly = true;
+          resolve(null);
+        };
+        if (signal.aborted) {
+          onAbort();
+          return;
+        }
+        signal.addEventListener("abort", onAbort, { once: true });
+        void spawn.then((created) => {
+          signal.removeEventListener("abort", onAbort);
+          if (abortedEarly) {
+            if (created === null) {
+              this.releaseFailedSpawn();
+            } else {
+              this.give(created, false);
+            }
+            return;
+          }
+          if (created === null) this.releaseFailedSpawn();
+          resolve(created);
+        });
+      });
       return handle;
     }
     return new Promise<SandboxWorkerHandle | null>((resolve) => {
-      this.waiting.push(resolve);
+      const waiter = { resolve, aborted: false };
+      if (signal === undefined) {
+        this.waiting.push(waiter);
+        return;
+      }
+      if (signal.aborted) {
+        resolve(null);
+        return;
+      }
+      const onAbort = (): void => {
+        waiter.aborted = true;
+        const idx = this.waiting.indexOf(waiter);
+        if (idx >= 0) this.waiting.splice(idx, 1);
+        resolve(null);
+      };
+      waiter.resolve = (handle) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(handle);
+      };
+      signal.addEventListener("abort", onAbort, { once: true });
+      this.waiting.push(waiter);
     });
   }
 
   private spawnChain: Promise<SandboxWorkerHandle | null> =
     Promise.resolve(null);
 
+  private nextLiveWaiter() {
+    while (this.waiting.length > 0) {
+      const waiter = this.waiting.shift();
+      if (waiter !== undefined && !waiter.aborted) return waiter;
+    }
+    return undefined;
+  }
+
   private give(handle: SandboxWorkerHandle, discard: boolean): void {
     if (discard) {
       this.live--;
       handle.terminate();
       // A waiter must not be stranded behind a worker that no longer exists;
-      // wake it so it spawns the replacement itself.
-      const waiter = this.waiting.shift();
+      // wake it so it gets a replacement.
+      const waiter = this.nextLiveWaiter();
       if (waiter !== undefined) {
         this.live++;
-        void this.factory()
-          .then((replacement) => {
-            if (replacement === null) this.live--;
-            waiter(replacement);
-          })
-          .catch(() => {
-            this.live--;
-            waiter(null);
-          });
+        void this.spawnSerialized().then((replacement) => {
+          if (replacement === null) {
+            if (!waiter.aborted) waiter.resolve(null);
+            this.releaseFailedSpawn();
+            return;
+          }
+          if (waiter.aborted) {
+            this.give(replacement, false);
+            return;
+          }
+          waiter.resolve(replacement);
+        });
       }
       return;
     }
-    const waiter = this.waiting.shift();
+    const waiter = this.nextLiveWaiter();
     if (waiter !== undefined) {
       // Straight into the next run, so it stays leased and stays ref'd.
-      waiter(handle);
+      waiter.resolve(handle);
       return;
     }
     // Idle again: stop holding the process open.
@@ -447,16 +660,23 @@ async function dispatchRpc(
 export async function runInWorker(
   options: RunInWorkerOptions
 ): Promise<ResultMessage | null> {
+  if (options.signal?.aborted) {
+    return cancelled(options.run.runId);
+  }
   const runStartedAt = performance.now();
   const pool = options.pool ?? defaultSandboxWorkerPool();
   const acquireStartedAt = performance.now();
-  const lease = await pool.acquire();
+  const lease = await pool.acquire(options.signal);
   const acquireMs = performance.now() - acquireStartedAt;
   if (acquireMs >= SLOW_WORKER_ACQUIRE_MS) {
     log.warn("Slow sandbox worker acquisition", {
       runId: options.run.runId,
       acquireMs
     });
+  }
+  if (options.signal?.aborted) {
+    lease?.release(false);
+    return cancelled(options.run.runId);
   }
   if (lease === null) return null;
 
@@ -513,6 +733,8 @@ export async function runInWorker(
     handle.onMessage((message) => {
       if (settled) return;
       switch (message.type) {
+        case "ready":
+          return;
         case "log":
           options.onLog(message.line);
           return;

@@ -636,6 +636,8 @@ function generationMediaSink(
         parentId: persist.parentId ?? null,
         nodeId: req.nodeId ?? null,
         metadata: { ...metadata },
+        ...(persist.projectId !== undefined && { projectId: persist.projectId }),
+        ...(persist.directory !== undefined && { directory: persist.directory }),
         ...(signal && { signal }),
         ...(outputAsset && {
           id: outputAsset.id,
@@ -706,7 +708,13 @@ async function persistGenerationBytes(
       content: bytes,
       parentId: req.persist?.parentId ?? null,
       nodeId: req.nodeId ?? null,
-      metadata: { ...metadata }
+      metadata: { ...metadata },
+      ...(req.persist?.projectId !== undefined && {
+        projectId: req.persist.projectId
+      }),
+      ...(req.persist?.directory !== undefined && {
+        directory: req.persist.directory
+      })
     };
     if (path) createArgs.path = path;
     try {
@@ -732,6 +740,12 @@ async function persistGenerationBytes(
             parentId: createArgs.parentId,
             nodeId: createArgs.nodeId,
             metadata: createArgs.metadata,
+            ...(createArgs.projectId !== undefined && {
+              projectId: createArgs.projectId
+            }),
+            ...(createArgs.directory !== undefined && {
+              directory: createArgs.directory
+            }),
             ...(outputAsset && { id: outputAsset.id, onStaged: outputAsset.onStaged })
           })
         : await context.createAsset(createArgs);

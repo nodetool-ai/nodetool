@@ -85,6 +85,7 @@ import {
   getSecret,
   Asset,
   ImageDocument,
+  Project,
   TimelineSequence
 } from "@nodetool-ai/models";
 import { WORKFLOW_DOCUMENT_TOOL_NAMES } from "@nodetool-ai/node-sdk";
@@ -109,8 +110,8 @@ import { registerDslFlowBackend } from "./flow-backend.js";
 import { normalizeAssetContentType } from "@nodetool-ai/asset-services/asset-paths";
 import { toAssetResponse } from "./lib/asset-response.js";
 import {
-  IMPORTED_DIRECTORY,
-  saveProjectAsset
+  saveProjectAsset,
+  uploadDirectory
 } from "@nodetool-ai/asset-services/project-asset";
 import type { McpServerOptions } from "./mcp-server.js";
 import type { FrontendRendererService } from "./frontend-renderer-registry.js";
@@ -499,6 +500,27 @@ async function executeFrontendTool(
   });
 }
 
+/**
+ * Resolve an optional caller-supplied `project_id` on MCP asset import/upload
+ * tools. Accepts full 32-char hex ids, `personal:<user_id>`, and unique 12-char
+ * hex prefixes within the user's owned projects. Returns `fallback` when
+ * omitted.
+ */
+async function resolveMcpAssetProjectId(
+  userId: string,
+  rawProjectId: unknown,
+  fallback: string | null = null
+): Promise<string | null> {
+  if (rawProjectId === undefined || rawProjectId === null) {
+    return fallback;
+  }
+  if (!isString(rawProjectId) || rawProjectId.trim() === "") {
+    throw new Error("project_id must be a non-empty string.");
+  }
+  const project = await Project.requireOwned(userId, rawProjectId.trim());
+  return project.id;
+}
+
 /** Import a local file or a URL into the current user's asset library. */
 class ImportAssetTool extends Tool {
   readonly name = "import_asset";
@@ -513,7 +535,17 @@ class ImportAssetTool extends Tool {
       },
       url: { type: "string", description: "HTTP or HTTPS URL to fetch." },
       name: { type: "string", description: "Optional asset name." },
-      content_type: { type: "string", description: "Optional MIME type." }
+      content_type: { type: "string", description: "Optional MIME type." },
+      project_id: {
+        type: "string",
+        description:
+          "Optional destination project id (full id, 12-char prefix, or personal:<user_id>). Defaults to Personal."
+      },
+      directory: {
+        type: "string",
+        description:
+          "Optional project-relative subfolder (e.g. 'refs/animatic', or '.' for the project root). Defaults to 'Imported'."
+      }
     },
     required: []
   };
@@ -542,6 +574,13 @@ class ImportAssetTool extends Tool {
     if (isString(url) && !/^https?:\/\//.test(url)) {
       throw new Error("url must be an HTTP or HTTPS URL.");
     }
+    const rawDirectory = params["directory"];
+    if (rawDirectory !== undefined && rawDirectory !== null && !isString(rawDirectory)) {
+      throw new Error("directory must be a string.");
+    }
+    const directory = uploadDirectory(
+      isString(rawDirectory) ? rawDirectory : undefined
+    );
     const sourceName = isString(path)
       ? basename(path)
       : basename(new URL(url as string).pathname) || "download";
@@ -551,30 +590,40 @@ class ImportAssetTool extends Tool {
         : sourceName;
     let result: unknown;
     if (isString(path)) {
-      // An imported file: copied once into `Imported/` of the project.
+      const targetProjectId = await resolveMcpAssetProjectId(
+        context.userId,
+        params["project_id"],
+        context.projectId
+      );
+      // An imported file: copied once into `Imported/` (or the named subfolder) of the project.
       const asset = await saveProjectAsset({
-        projectId: context.projectId,
+        projectId: targetProjectId,
         userId: context.userId,
         name,
         contentType: isString(params["content_type"])
           ? params["content_type"]
           : "",
         localPath: path,
-        directory: IMPORTED_DIRECTORY,
+        directory,
         parentId: context.userId
       });
       result = {
         asset_id: asset.id,
         asset_uri: `asset://${asset.id}`,
+        project_id: asset.project_id,
         size: asset.size
       };
     } else {
       const saveParams: Record<string, unknown> = {
         name,
-        source: url
+        source: url,
+        directory: directory || "."
       };
       if (isString(params["content_type"])) {
         saveParams["content_type"] = params["content_type"];
+      }
+      if (params["project_id"] !== undefined && params["project_id"] !== null) {
+        saveParams["project_id"] = params["project_id"];
       }
       result = await this.saveAsset(saveParams);
     }
@@ -584,6 +633,7 @@ class ImportAssetTool extends Tool {
     return {
       ...result,
       asset_uri: `asset://${asset.id}`,
+      project_id: asset.project_id,
       content_type: normalizeAssetContentType(asset.content_type, asset.name),
       size: asset.size,
       duration: asset.duration
@@ -1012,7 +1062,19 @@ const UPLOAD_ASSET_SCHEMA = z.object({
   content_type: z
     .string()
     .optional()
-    .describe("MIME type; inferred from file_path or name when omitted.")
+    .describe("MIME type; inferred from file_path or name when omitted."),
+  project_id: z
+    .string()
+    .optional()
+    .describe(
+      "Destination project id (full id, 12-char prefix, or personal:<user_id>). Defaults to Personal."
+    ),
+  directory: z
+    .string()
+    .optional()
+    .describe(
+      "Optional project-relative subfolder (e.g. 'refs/animatic', or '.' for the project root). Defaults to 'Imported'."
+    )
 });
 
 const DOWNLOAD_ASSET_SCHEMA = z.object({
@@ -1392,7 +1454,7 @@ export function registerAgentMcpTools(
     executeTool: async (call: ChatCodeActToolCall) => {
       const tool = byName.get(call.name);
       if (!tool) throw new Error(`Unknown tool: ${call.name}`);
-      return runBridgedTool(tool, call.args);
+      return runBridgedTool(tool, call.args, call.signal);
     },
     capabilityRun
   });
@@ -1440,12 +1502,17 @@ export function registerAgentMcpTools(
       description: `${MCP_GUEST_CONTRACT}\n\n${session.providerTool.description}\n\n${session.systemPromptSection}`,
       inputSchema: actionShape
     },
-    async (args: Record<string, unknown>) => {
+    async (
+      args: Record<string, unknown>,
+      extra?: { signal?: AbortSignal }
+    ) => {
       try {
         // The session already returns the observation envelope as JSON text.
         // Passing it through `toToolResponse` would encode it a second time
         // and hand the caller a quoted string instead of an object.
-        const observation = await session.executeAction(args ?? {});
+        const observation = await session.executeAction(args ?? {}, {
+          ...(extra?.signal !== undefined && { signal: extra.signal })
+        });
         return {
           content: [{ type: "text" as const, text: observation }]
         };
@@ -1475,7 +1542,14 @@ export function registerAgentMcpTools(
         "The path is on the NodeTool server, not on a remote MCP client's machine.",
       inputSchema: UPLOAD_ASSET_SCHEMA
     },
-    async ({ name, content_base64, file_path, content_type }) => {
+    async ({
+      name,
+      content_base64,
+      file_path,
+      content_type,
+      project_id,
+      directory
+    }) => {
       try {
         if (Boolean(content_base64) === Boolean(file_path)) {
           throw new Error(
@@ -1499,12 +1573,17 @@ export function registerAgentMcpTools(
         ) {
           throw new Error("content_base64 must be valid base64.");
         }
+        const targetProjectId = await resolveMcpAssetProjectId(
+          scope.userId,
+          project_id,
+          null
+        );
         const bytes = file_path
           ? await readFile(file_path)
           : Buffer.from(content_base64 ?? "", "base64");
-        // An upload: one file in `Imported/` of the user's Personal project.
+        // An upload: one file in `Imported/` (or the named subfolder) of the target project (or Personal).
         const asset = await saveProjectAsset({
-          projectId: null,
+          projectId: targetProjectId,
           userId: scope.userId,
           name: assetName,
           contentType: normalizeAssetContentType(
@@ -1512,12 +1591,13 @@ export function registerAgentMcpTools(
             file_path ?? assetName
           ),
           bytes,
-          directory: IMPORTED_DIRECTORY,
+          directory: uploadDirectory(directory),
           parentId: scope.userId
         });
         return toToolResponse({
           asset_id: asset.id,
           asset_uri: `asset://${asset.id}`,
+          project_id: asset.project_id,
           name: asset.name,
           content_type: asset.content_type,
           size: bytes.length

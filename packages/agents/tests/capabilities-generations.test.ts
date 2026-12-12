@@ -27,7 +27,7 @@ import {
   type TextToImageParams
 } from "@nodetool-ai/runtime";
 import { attachRunCostLedger } from "@nodetool-ai/execution";
-import { ungatedCapabilityRun } from "../src/capabilities/invoke.js";
+import { UNGATED, createCapabilityRun, ungatedCapabilityRun } from "../src/capabilities/invoke.js";
 import { module as generations } from "../src/capabilities/generations.js";
 import { module as media } from "../src/capabilities/media.js";
 import type { CapabilityExport } from "../src/capabilities/types.js";
@@ -482,6 +482,61 @@ describe("generations capabilities", () => {
     expect(refused.error).toContain("16 background generations");
     for (const id of generationRegistry.runningFor(USER))
       generationRegistry.cancel(id, USER);
+  });
+
+  it("generate_music resolves 12-char project_id and forwards projectId and directory to createAsset", async () => {
+    const projectId = "abcd1234567890abcdef1234567890ab";
+    const createdArgs: Array<{ projectId?: string | null; directory?: string | null }> = [];
+    const ctx = contextWithAssets(1);
+    ctx.setModelInterfaces({
+      createAsset: async (args) => {
+        createdArgs.push({
+          projectId: args.projectId,
+          directory: args.directory
+        });
+        return { id: "asset-music", content_type: args.contentType };
+      }
+    });
+    const run = createCapabilityRun({
+      context: ctx,
+      gate: UNGATED,
+      store: {
+        getProject: async ({ id }) =>
+          id === projectId || id === projectId.slice(0, 12)
+            ? {
+                id: projectId,
+                name: "Episode 01",
+                kind: "video",
+                isPersonal: false,
+                threadId: null,
+                archivedAt: null,
+                createdAt: "2026-01-01T00:00:00.000Z",
+                updatedAt: "2026-01-01T00:00:00.000Z"
+              }
+            : null
+      }
+    });
+
+    const result = (await capability(media, "generate_music").impl(run, {
+      provider: "fake",
+      model: "m",
+      prompt: "warm analog synth",
+      project_id: projectId.slice(0, 12),
+      directory: "audio/score"
+    })) as { asset_id?: string; error?: string };
+
+    expect(result.error).toBeUndefined();
+    expect(result.asset_id).toBe("asset-music");
+    expect(createdArgs).toEqual([{ projectId, directory: "audio/score" }]);
+
+    const refused = (await capability(media, "generate_music").impl(run, {
+      provider: "fake",
+      model: "m",
+      prompt: "never billed",
+      project_id: "999999999999"
+    })) as { error?: string };
+    expect(String(refused.error)).toContain("was not found");
+    expect(createdArgs).toHaveLength(1);
   });
 });
 

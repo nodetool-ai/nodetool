@@ -62,12 +62,18 @@ import {
   MAX_LIMIT
 } from "./assets.specs.js";
 import {
+  isNonBlankString,
   isNumber,
   isObjectLike,
   isRecord,
   isString
 } from "../utils/type-guards.js";
-import { resolveProjectId, resolveReadProjectId } from "./project-scope.js";
+import {
+  parseOptionalDirectoryParam,
+  resolveOwnedProjectIdParam,
+  resolveProjectId,
+  resolveReadProjectId
+} from "./project-scope.js";
 import { storageRoutePathOfUrl } from "./storage-reference.js";
 import { hasTemporaryImageHandle } from "../tools/image-injection.js";
 
@@ -90,6 +96,7 @@ function assetRecord(asset: AssetRow) {
   return {
     id: asset.id,
     user_id: asset.user_id,
+    project_id: asset.project_id ?? null,
     workflow_id: asset.workflow_id ?? null,
     parent_id: asset.parent_id ?? null,
     name: asset.name,
@@ -143,28 +150,48 @@ function resolveLimit(raw: unknown): number {
     : DEFAULT_LIMIT;
 }
 
+async function resolveAssetReadScope(
+  run: Parameters<CapabilityImpl>[0],
+  params: Record<string, unknown>
+): Promise<{ projectId: string } | { error: string }> {
+  const named = await resolveOwnedProjectIdParam(run, params);
+  if ("error" in named) return named;
+  if (named.projectId !== undefined) {
+    return { projectId: named.projectId };
+  }
+  return { projectId: await resolveReadProjectId(run, {}) };
+}
+
+function assetMatchesProject(
+  asset: AssetRow,
+  projectId: string,
+  userId: string
+): boolean {
+  if (asset.project_id === projectId) return true;
+  if (
+    projectId === `personal:${userId}` &&
+    (!asset.project_id || asset.project_id === "default")
+  ) {
+    return true;
+  }
+  return false;
+}
+
 async function findRunAsset(
   run: Parameters<CapabilityImpl>[0],
-  assetId: string
+  assetId: string,
+  overrideProjectId?: string
 ): Promise<AssetRow | null> {
   // Resolve first: it may move the row into Personal before it is read.
   const userId = userIdOf(run.context);
-  const projectId = await resolveReadProjectId(run, {});
+  const projectId =
+    overrideProjectId ?? (await resolveReadProjectId(run, {}));
   const getAssetFn = await requireCapabilityMethod(run, "getAsset");
   const asset = await getAssetFn({ userId, id: assetId });
   if (!asset) {
     return null;
   }
-  if (asset.project_id === projectId) {
-    return asset;
-  }
-  if (
-    projectId === `personal:${userId}` &&
-    (!asset.project_id || asset.project_id === "default")
-  ) {
-    return asset;
-  }
-  return null;
+  return assetMatchesProject(asset, projectId, userId) ? asset : null;
 }
 
 function assetIdFromReference(value: string): string | null {
@@ -190,10 +217,35 @@ function assetIdFromReference(value: string): string | null {
   return base.replace(/_thumb(?=\.[^.]+$)/, "").replace(/\.[^.]+$/, "") || null;
 }
 
+function sanitizeFallbackDirectory(directory: string): string | null {
+  if (!directory) return "";
+  if (
+    directory.startsWith("/") ||
+    directory.includes("\\") ||
+    /[\u0000-\u001f]/.test(directory)
+  ) {
+    return null;
+  }
+  const segments = directory.split("/").filter((part) => part.length > 0);
+  if (segments.length === 0) return "";
+  for (const seg of segments) {
+    if (seg === "." || seg === ".." || seg === ".nodetool") {
+      return null;
+    }
+  }
+  return segments.join("/");
+}
+
 const scopedAssetStorageKey = (
   run: Parameters<CapabilityImpl>[0],
-  name: string
-): string => `projects/${resolveProjectId(run, {})}/assets/${name}`;
+  name: string,
+  projectId?: string,
+  directory?: string
+): string => {
+  const scope = projectId ?? resolveProjectId(run, {});
+  const prefix = directory ? `${directory}/` : "";
+  return `projects/${scope}/assets/${prefix}${name}`;
+};
 
 const requiresStoredAssetOwnership = (value: string): boolean =>
   value.startsWith("asset://") ||
@@ -312,7 +364,9 @@ const listAssets: CapabilityExport = {
     }
     // Resolved after the package branch: package assets are files, and
     // resolving the read project touches the database.
-    const projectId = await resolveReadProjectId(run, {});
+    const scope = await resolveAssetReadScope(run, params);
+    if ("error" in scope) return { error: scope.error };
+    const { projectId } = scope;
 
     if (query) {
       const result = await searchRunAssets(run, userId, {
@@ -361,8 +415,10 @@ const listAssets: CapabilityExport = {
 const getAsset: CapabilityExport = {
   spec: getAssetSpec,
   impl: async (run, params) => {
+    const scope = await resolveAssetReadScope(run, params);
+    if ("error" in scope) return { error: scope.error };
     const assetId = String(params["asset_id"]);
-    const asset = await findRunAsset(run, assetId);
+    const asset = await findRunAsset(run, assetId, scope.projectId);
     return asset
       ? assetRecord(asset)
       : { error: `Asset ${assetId} was not found.` };
@@ -464,6 +520,11 @@ const saveAsset: CapabilityExport = {
           error: "name is required and must be a string"
         };
       }
+
+      const scope = await resolveAssetReadScope(run, params);
+      if ("error" in scope) {
+        return { success: false, error: scope.error };
+      }
       const source = params.source;
       const hasText = isString(content);
       const hasBinary = isString(contentBase64) && contentBase64;
@@ -486,6 +547,17 @@ const saveAsset: CapabilityExport = {
         };
       }
 
+      const resolvedProject = await resolveOwnedProjectIdParam(run, params);
+      if ("error" in resolvedProject) {
+        return { success: false, error: resolvedProject.error };
+      }
+      const targetProjectId = resolvedProject.projectId;
+      const parsedDir = parseOptionalDirectoryParam(params);
+      if ("error" in parsedDir) {
+        return { success: false, error: parsedDir.error };
+      }
+      const targetDirectory = parsedDir.directory;
+
       let data: Uint8Array;
       let mime: string;
       if (hasSource) {
@@ -498,7 +570,12 @@ const saveAsset: CapabilityExport = {
           !isRunProjectStorageReference(run, sourceRef)
         ) {
           const sourceAssetId = assetIdFromReference(sourceRef);
-          if (!sourceAssetId || !(await findRunAsset(run, sourceAssetId))) {
+          const readable =
+            sourceAssetId &&
+            ((await findRunAsset(run, sourceAssetId)) ||
+              (targetProjectId !== undefined &&
+                (await findRunAsset(run, sourceAssetId, targetProjectId))));
+          if (!readable) {
             return {
               success: false,
               error: "Source not found in this project."
@@ -547,20 +624,26 @@ const saveAsset: CapabilityExport = {
         const asset = (await context.createAsset({
           name,
           contentType: mime,
-          content: data
-        })) as { id?: string };
+          content: data,
+          ...(targetProjectId !== undefined && { projectId: targetProjectId }),
+          ...(targetDirectory !== undefined && { directory: targetDirectory })
+        })) as { id?: string; project_id?: string };
         if (asset && isString(asset.id)) {
           // With the extension: a chat embed of `asset://<id>` alone has no
           // way to tell a video from an image and renders it as one, which
           // is how a saved mp4 came back as a broken image. `generate_*`
           // already returns the suffixed form.
           const savedUri = `asset://${asset.id}${assetUriSuffix(name, mime)}`;
+          const savedProjectId = isString(asset.project_id)
+            ? asset.project_id
+            : targetProjectId;
           return {
             success: true,
             name,
             asset_id: asset.id,
             asset_uri: savedUri,
             url: savedUri,
+            ...(savedProjectId !== undefined && { project_id: savedProjectId }),
             content_type: mime,
             size: data.byteLength
           };
@@ -575,12 +658,28 @@ const saveAsset: CapabilityExport = {
             "No storage adapter or createAsset interface available — cannot persist asset"
         };
       }
-      const key = scopedAssetStorageKey(run, name);
+      const safeDirectory =
+        targetDirectory !== undefined
+          ? sanitizeFallbackDirectory(targetDirectory)
+          : "";
+      if (safeDirectory === null) {
+        return {
+          success: false,
+          error: `Invalid directory path: ${targetDirectory}`
+        };
+      }
+      const key = scopedAssetStorageKey(
+        run,
+        name,
+        targetProjectId,
+        safeDirectory
+      );
       const uri = await context.storage.store(key, data, mime);
       return {
         success: true,
         name,
         uri,
+        ...(targetProjectId !== undefined && { project_id: targetProjectId }),
         content_type: mime,
         size: data.byteLength
       };
@@ -611,6 +710,11 @@ const readAsset: CapabilityExport = {
         };
       }
 
+      const scope = await resolveAssetReadScope(run, params);
+      if ("error" in scope) {
+        return { success: false, error: scope.error };
+      }
+
       let data: Uint8Array | null = null;
       let matchedUri: string | null = null;
 
@@ -618,14 +722,26 @@ const readAsset: CapabilityExport = {
       // so a filename can never cross a project boundary.
       const looksLikeUri = name.includes("://") || name.startsWith("/api/");
       if (!looksLikeUri && context.storage) {
-        const key = scopedAssetStorageKey(run, name);
-        for (const uri of [`memory://${key}`, `file://${key}`, `s3://${key}`]) {
-          const result = await context.storage.retrieve(uri);
-          if (result) {
-            data = result;
-            matchedUri = uri;
-            break;
+        const hasExplicitProject =
+          params["project_id"] !== undefined && params["project_id"] !== null;
+        const candidateKeys = hasExplicitProject
+          ? [scopedAssetStorageKey(run, name, scope.projectId)]
+          : [
+              scopedAssetStorageKey(run, name),
+              ...(scope.projectId !== resolveProjectId(run, {})
+                ? [scopedAssetStorageKey(run, name, scope.projectId)]
+                : [])
+            ];
+        for (const key of candidateKeys) {
+          for (const uri of [`memory://${key}`, `file://${key}`, `s3://${key}`]) {
+            const result = await context.storage.retrieve(uri);
+            if (result) {
+              data = result;
+              matchedUri = uri;
+              break;
+            }
           }
+          if (data) break;
         }
       }
 
@@ -646,7 +762,7 @@ const readAsset: CapabilityExport = {
           if (
             assetId &&
             !isRunProjectStorageReference(run, name) &&
-            !(await findRunAsset(run, assetId))
+            !(await findRunAsset(run, assetId, scope.projectId))
           ) {
             throw new Error(`Asset ${assetId} was not found`);
           }
@@ -925,9 +1041,13 @@ const assetSearch: CapabilityExport = {
     const limit = resolveLimit(params.limit);
 
     try {
+      const scope = await resolveAssetReadScope(run, params);
+      if ("error" in scope) {
+        return { success: false, error: scope.error };
+      }
       const result = await searchRunAssets(run, userId, {
         query,
-        projectId: await resolveReadProjectId(run, {}),
+        projectId: scope.projectId,
         ...(contentType !== undefined && { contentType }),
         limit
       });
@@ -972,9 +1092,13 @@ const assetList: CapabilityExport = {
     const limit = resolveLimit(params.limit);
 
     try {
+      const scope = await resolveAssetReadScope(run, params);
+      if ("error" in scope) {
+        return { success: false, error: scope.error };
+      }
       const result = await searchRunAssets(run, userId, {
         query: "",
-        projectId: await resolveReadProjectId(run, {}),
+        projectId: scope.projectId,
         ...(contentType !== undefined && { contentType }),
         limit
       });
@@ -1015,10 +1139,14 @@ const listImagesImpl: CapabilityImpl = async (run, params) => {
   const query = isString(params["query"]) ? params["query"].trim() : "";
 
   try {
+    const scope = await resolveAssetReadScope(run, params);
+    if ("error" in scope) {
+      return { error: scope.error };
+    }
     const result = await searchRunAssets(run, userId, {
       query,
       contentType: "image/",
-      projectId: await resolveReadProjectId(run, {}),
+      projectId: scope.projectId,
       limit
     });
     if (!result.ok) {
@@ -1399,7 +1527,14 @@ const updateAsset: CapabilityExport = {
   impl: async (run, params) => {
     const userId = userIdOf(run.context);
     const assetId = String(params["asset_id"]);
-    const asset = await findRunAsset(run, assetId);
+    // A run bound to a project (a project's chat panel) can only mutate assets
+    // inside that project. An unbound session (e.g. MCP) owns all of the
+    // caller's projects, so `getAsset` (which enforces user ownership) allows
+    // updating or moving an owned asset from Personal or any owned project.
+    const getAssetFn = await requireCapabilityMethod(run, "getAsset");
+    const asset = isNonBlankString(run.projectId)
+      ? await findRunAsset(run, assetId)
+      : await getAssetFn({ userId, id: assetId });
     if (!asset) return { error: `Asset ${assetId} was not found.` };
     if (isSystemEntityMetadata(asset.metadata)) {
       return {
@@ -1414,15 +1549,36 @@ const updateAsset: CapabilityExport = {
       touched = true;
     }
 
+    let nextProjectId: string | undefined;
+    if (params["project_id"] !== undefined && params["project_id"] !== null) {
+      const resolvedProject = await resolveOwnedProjectIdParam(run, params);
+      if ("error" in resolvedProject) return resolvedProject;
+      nextProjectId = resolvedProject.projectId;
+      if (
+        nextProjectId !== undefined &&
+        nextProjectId !== asset.project_id &&
+        asset.content_type === "folder"
+      ) {
+        return {
+          error:
+            "Folders cannot be moved to another project directly — move their assets instead."
+        };
+      }
+      if (nextProjectId !== undefined) touched = true;
+    }
+
     let nextParentId: string | undefined;
     if (isString(params["parent_id"]) && params["parent_id"]) {
       let parentId = params["parent_id"];
-      const getAssetFn = await requireCapabilityMethod(run, "getAsset");
+      const parentProjectId = nextProjectId ?? asset.project_id ?? undefined;
       if (parentId !== userId) {
         if (parentId === asset.id) {
           return { error: "An asset cannot be its own parent" };
         }
-        const parent = await findRunAsset(run, parentId);
+        const parent =
+          isNonBlankString(run.projectId) && nextProjectId === undefined
+            ? await findRunAsset(run, parentId)
+            : await findRunAsset(run, parentId, parentProjectId);
         if (!parent) return { error: "Parent folder not found" };
         if (parent.id === asset.id) {
           return { error: "An asset cannot be its own parent" };
@@ -1445,6 +1601,14 @@ const updateAsset: CapabilityExport = {
       }
       nextParentId = parentId;
       touched = true;
+    } else if (
+      nextProjectId !== undefined &&
+      nextProjectId !== asset.project_id
+    ) {
+      // Moving an asset across projects resets its folder parent to the
+      // destination project's Home root so it is never left attached to a
+      // folder in its previous project.
+      nextParentId = userId;
     }
 
     let nextMetadata: Record<string, unknown> | undefined;
@@ -1457,7 +1621,9 @@ const updateAsset: CapabilityExport = {
       touched = true;
     }
     if (!touched) {
-      return { error: "Nothing to update — pass name, parent_id or tags." };
+      return {
+        error: "Nothing to update — pass name, parent_id, project_id or tags."
+      };
     }
 
     const updateAssetFn = await requireCapabilityMethod(run, "updateAsset");
@@ -1467,6 +1633,7 @@ const updateAsset: CapabilityExport = {
         id: asset.id,
         ...(nextName !== undefined && { name: nextName }),
         ...(nextParentId !== undefined && { parentId: nextParentId }),
+        ...(nextProjectId !== undefined && { projectId: nextProjectId }),
         ...(nextMetadata !== undefined && { metadata: nextMetadata })
       });
       if (!updated) return { error: `Asset ${assetId} was not found.` };

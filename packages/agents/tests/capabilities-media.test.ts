@@ -1563,3 +1563,133 @@ describe("generate_video_from_references", () => {
     expect(sentParams(context)["aspect_ratio"]).toBe("9:16");
   });
 });
+
+describe("media project_id and directory routing", () => {
+  const PNG = new Uint8Array([
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13
+  ]);
+  const PROJECT_ID = "abcd1234567890abcdef1234567890ab";
+
+  function makeStore() {
+    return {
+      getProject: async ({ id }: { userId: string; id: string }) =>
+        id === PROJECT_ID || id === PROJECT_ID.slice(0, 12)
+          ? {
+              id: PROJECT_ID,
+              name: "Episode 01",
+              kind: "video",
+              isPersonal: false,
+              threadId: null,
+              archivedAt: null,
+              createdAt: "2026-01-01T00:00:00.000Z",
+              updatedAt: "2026-01-01T00:00:00.000Z"
+            }
+          : null
+    };
+  }
+
+  it("resolves 12-char project_id and forwards projectId + directory to generation persist on generate_image and edit_image", async () => {
+    const capturedRequests: Array<{ persist?: Record<string, unknown> }> = [];
+    const predict = vi.fn(async () => PNG);
+    const context = {
+      userId: "user-1",
+      runProviderPrediction: predict,
+      hasModelInterface: (name: string) => name === "createAsset",
+      resolveAssetBytes: vi.fn(async () => ({ bytes: PNG, attempts: [] })),
+      runGeneration: vi.fn(async (req: { persist?: Record<string, unknown> }) => {
+        capturedRequests.push(req);
+        return {
+          id: "gen-1",
+          output: PNG,
+          assets: [
+            {
+              asset_id: "11112222333344445555666677778888",
+              uri: "asset://11112222333344445555666677778888.png"
+            }
+          ]
+        };
+      })
+    } as unknown as ProcessingContext;
+
+    const run = createCapabilityRun({
+      context,
+      gate: UNGATED,
+      store: makeStore()
+    });
+
+    const generated = (await run.invoke("generate_image", {
+      provider: "fal_ai",
+      model: "flux",
+      prompt: "stormy coastline",
+      project_id: PROJECT_ID.slice(0, 12),
+      directory: "renders/ep01"
+    })) as Record<string, unknown>;
+    expect(generated.asset_id).toBe("11112222333344445555666677778888");
+    expect(capturedRequests[0]?.persist).toMatchObject({
+      projectId: PROJECT_ID,
+      directory: "renders/ep01"
+    });
+
+    const edited = (await run.invoke("edit_image", {
+      provider: "fal_ai",
+      model: "flux-edit",
+      input_file: "asset://11112222333344445555666677778888.png",
+      prompt: "add rain",
+      project_id: PROJECT_ID,
+      directory: "."
+    })) as Record<string, unknown>;
+    expect(edited.asset_id).toBe("11112222333344445555666677778888");
+    expect(capturedRequests[1]?.persist).toMatchObject({
+      projectId: PROJECT_ID,
+      directory: ""
+    });
+  });
+
+  it("refuses an unknown or unowned project_id before calling the provider", async () => {
+    const runGeneration = vi.fn();
+    const context = {
+      userId: "user-1",
+      runGeneration
+    } as unknown as ProcessingContext;
+
+    const run = createCapabilityRun({
+      context,
+      gate: UNGATED,
+      store: makeStore()
+    });
+
+    const result = (await run.invoke("generate_image", {
+      provider: "fal_ai",
+      model: "flux",
+      prompt: "never billed",
+      project_id: "999999999999"
+    })) as Record<string, unknown>;
+    expect(String(result.error)).toContain("was not found");
+    expect(runGeneration).not.toHaveBeenCalled();
+  });
+
+  it("refuses custom directory placement on a daemon-backed store before calling the provider", async () => {
+    const runGeneration = vi.fn();
+    const context = {
+      userId: "user-1",
+      hasModelInterface: (name: string) => name === "createAssetFromStream",
+      runGeneration
+    } as unknown as ProcessingContext;
+
+    const run = createCapabilityRun({
+      context,
+      gate: UNGATED,
+      store: makeStore()
+    });
+
+    const result = (await run.invoke("generate_image", {
+      provider: "fal_ai",
+      model: "flux",
+      prompt: "should fail before billing",
+      project_id: PROJECT_ID,
+      directory: "renders/ep01"
+    })) as Record<string, unknown>;
+    expect(String(result.error)).toContain("daemon-backed store");
+    expect(runGeneration).not.toHaveBeenCalled();
+  });
+});

@@ -2,7 +2,14 @@
  * The `/mcp` surface: direct tools, capability + sandbox resources,
  * guest-contract instructions, and a session that must be bound to a user.
  */
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
@@ -24,7 +31,7 @@ import {
   PROVIDER_TOOL_NAMES,
   loadSystemSkills
 } from "@nodetool-ai/agents";
-import { Asset, Skill, initTestDb } from "@nodetool-ai/models";
+import { Asset, Project, Skill, Workspace, initTestDb } from "@nodetool-ai/models";
 import {
   DIRECT_TOOL_NAMES,
   SDK_NATIVE_TOOL_REPLACEMENTS
@@ -1484,5 +1491,205 @@ describe("session scope", () => {
     const body = (await response!.json()) as { error: { message: string } };
     expect(body.error.message).toBe(MCP_SCOPE_REQUIRED_MESSAGE);
     expect(body.error.message).toContain("nodetool mcp serve");
+  });
+});
+
+describe("MCP project_id routing and execute_code cancellation", () => {
+  function parseJsonToolResult(res: { content: Array<{ text: string }> }): unknown {
+    return JSON.parse(res.content[0].text);
+  }
+
+  async function createProjectWithFolder(
+    id: string,
+    userId: string,
+    name: string
+  ): Promise<{ project: Project; dir: string }> {
+    const project = await Project.insertNew({
+      id,
+      user_id: userId,
+      name,
+      kind: "video"
+    });
+    expect(project).not.toBeNull();
+    const dir = join(dataDir, `project-${id.slice(0, 12)}`);
+    mkdirSync(dir, { recursive: true });
+    const folder = await Workspace.create<Workspace>({
+      user_id: userId,
+      project_id: project!.id,
+      name,
+      path: dir
+    });
+    await Project.claimWorkspace(userId, project!.id, folder.id);
+    return { project: project!, dir };
+  }
+
+  it("upload_asset targets an owned project by full id or 12-char prefix, supports directory, and rejects unowned or ambiguous projects", async () => {
+    const { project: target, dir: targetDir } = await createProjectWithFolder(
+      "aa112233445566778899aabbccddeeff",
+      scope.userId,
+      "Episode 01"
+    );
+    const { project: dupA } = await createProjectWithFolder(
+      "bb1122334455aaaaaaaaaaaaaaaaaaaa",
+      scope.userId,
+      "Dup A"
+    );
+    await createProjectWithFolder(
+      "bb1122334455bbbbbbbbbbbbbbbbbbbb",
+      scope.userId,
+      "Dup B"
+    );
+    const { project: foreign } = await createProjectWithFolder(
+      "cc112233445566778899aabbccddeeff",
+      "other-user",
+      "Other"
+    );
+
+    const server = createMcpServer({ agentToolsScope: scope });
+
+    const byPrefix = await callTool(server, "upload_asset", {
+      name: "animatic-01.txt",
+      content_type: "text/plain",
+      content_base64: Buffer.from("frame-1").toString("base64"),
+      project_id: target.id.slice(0, 12),
+      directory: "refs/animatic"
+    });
+    expect(byPrefix.isError).toBeFalsy();
+    const uploaded = parseJsonToolResult(byPrefix) as {
+      asset_id: string;
+      project_id: string;
+    };
+    expect(uploaded.project_id).toBe(target.id);
+    const row = await Asset.find(scope.userId, uploaded.asset_id);
+    expect(row?.project_id).toBe(target.id);
+    expect(row?.workspace_path).toMatch(/^refs\/animatic\/animatic-01\.txt$/);
+    expect(existsSync(join(targetDir, "refs", "animatic", "animatic-01.txt"))).toBe(
+      true
+    );
+
+    const ambiguous = await callTool(server, "upload_asset", {
+      name: "ambig.txt",
+      content_base64: Buffer.from("x").toString("base64"),
+      project_id: dupA.id.slice(0, 12)
+    });
+    expect(ambiguous.isError).toBe(true);
+    expect(parseJsonToolResult(ambiguous)).toMatchObject({
+      error: expect.stringContaining("matches more than one")
+    });
+
+    const unowned = await callTool(server, "upload_asset", {
+      name: "foreign.txt",
+      content_base64: Buffer.from("x").toString("base64"),
+      project_id: foreign.id
+    });
+    expect(unowned.isError).toBe(true);
+    expect(parseJsonToolResult(unowned)).toMatchObject({
+      error: expect.stringContaining("Project not found")
+    });
+  });
+
+  it("import_asset, update_asset, and move_to_project place and re-home assets into a target project over MCP execute_code", async () => {
+    const { project: target, dir: targetDir } = await createProjectWithFolder(
+      "dd112233445566778899aabbccddeeff",
+      scope.userId,
+      "Feature Film"
+    );
+    const shortId = target.id.slice(0, 12);
+
+    const localFile = join(dataDir, "vo-take.txt");
+    writeFileSync(localFile, "voiceover script line");
+
+    const server = createMcpServer({ agentToolsScope: scope });
+
+    const imported = await act(
+      server,
+      'import { import_asset } from "@nodetool-ai/sandbox-nodetool/session";\n' +
+        `return await import_asset({ path: ${JSON.stringify(localFile)}, project_id: ${JSON.stringify(shortId)}, directory: "audio/vo" });`
+    );
+    expect(imported.ok, JSON.stringify(imported)).toBe(true);
+    const importedResult = imported.result as {
+      asset_id: string;
+      project_id: string;
+    };
+    const importedRow = await Asset.find(scope.userId, importedResult.asset_id);
+    expect(importedRow?.project_id).toBe(target.id);
+    expect(importedRow?.workspace_path).toMatch(/^audio\/vo\//);
+    expect(existsSync(join(targetDir, importedRow!.workspace_path!))).toBe(true);
+
+    // Upload to Personal (no project_id), then move into target via update_asset
+    const personalUpload = parseJsonToolResult(
+      await callTool(server, "upload_asset", {
+        name: "spill-1.txt",
+        content_base64: Buffer.from("spill-1").toString("base64")
+      })
+    ) as { asset_id: string; project_id: string };
+    expect(personalUpload.project_id).toBe(`personal:${scope.userId}`);
+
+    const updated = await act(
+      server,
+      'import { update_asset } from "@nodetool-ai/sandbox-nodetool/assets";\n' +
+        `return await update_asset({ asset_id: ${JSON.stringify(personalUpload.asset_id)}, project_id: ${JSON.stringify(shortId)} });`
+    );
+    expect(updated.ok, JSON.stringify(updated)).toBe(true);
+    const movedRow1 = await Asset.find(scope.userId, personalUpload.asset_id);
+    expect(movedRow1?.project_id).toBe(target.id);
+    expect(existsSync(join(targetDir, movedRow1!.workspace_path!))).toBe(true);
+
+    // Upload a second asset to Personal, then move via move_to_project
+    const personalUpload2 = parseJsonToolResult(
+      await callTool(server, "upload_asset", {
+        name: "spill-2.txt",
+        content_base64: Buffer.from("spill-2").toString("base64")
+      })
+    ) as { asset_id: string };
+
+    const moved = await act(
+      server,
+      'import { move_to_project } from "@nodetool-ai/sandbox-nodetool/projects";\n' +
+        `return await move_to_project({ type: "asset", id: ${JSON.stringify(personalUpload2.asset_id)}, project_id: ${JSON.stringify(shortId)} });`
+    );
+    expect(moved.ok, JSON.stringify(moved)).toBe(true);
+    const movedRow2 = await Asset.find(scope.userId, personalUpload2.asset_id);
+    expect(movedRow2?.project_id).toBe(target.id);
+    expect(existsSync(join(targetDir, movedRow2!.workspace_path!))).toBe(true);
+  });
+
+  it("cancels an in-flight execute_code call promptly when the MCP request aborts", async () => {
+    const server = createMcpServer({ agentToolsScope: scope });
+    const client = new Client({ name: "cancel-test", version: "1.0.0" });
+    const [clientTransport, serverTransport] =
+      InMemoryTransport.createLinkedPair();
+    await Promise.all([
+      client.connect(clientTransport),
+      server.connect(serverTransport)
+    ]);
+    try {
+      const controller = new AbortController();
+      const started = performance.now();
+      const pending = client.callTool(
+        {
+          name: "execute_code",
+          arguments: {
+            code: "while (true) {}"
+          }
+        },
+        undefined,
+        { signal: controller.signal }
+      );
+      setTimeout(() => controller.abort(), 150);
+      await expect(pending).rejects.toThrow();
+      expect(performance.now() - started).toBeLessThan(5_000);
+
+      // The worker slot is released cleanly: a follow-up execute_code succeeds.
+      const followUp = await client.callTool({
+        name: "execute_code",
+        arguments: { code: "return 40 + 2;" }
+      });
+      const text = (followUp.content as Array<{ text?: string }>)[0]?.text ?? "{}";
+      expect(JSON.parse(text)).toMatchObject({ ok: true, result: 42 });
+    } finally {
+      await client.close();
+      await server.close();
+    }
   });
 });
