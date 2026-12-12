@@ -229,6 +229,38 @@ void failedPartLeavesWithWriter() {
     CHECK(!admission.value().lease.complete());
     CHECK(parts() == 0);
 }
+
+// STOR-2: concurrent file access/removal during evict() must not violate strict weak ordering.
+void evictConcurrent() {
+    Directory directory;
+    cache::Cache unlimited({directory.path, "server", "user", 0});
+    constexpr int kFiles = 64;
+    std::vector<fs::path> paths;
+    paths.reserve(kFiles);
+    for (int i = 0; i < kFiles; ++i) {
+        auto admission = unlimited.acquire(key("item-" + std::to_string(i), "v1"));
+        CHECK(admission);
+        publish(admission.value());
+        paths.push_back(unlimited.pathFor(key("item-" + std::to_string(i), "v1")));
+    }
+    std::atomic<bool> stop = false;
+    std::jthread mutator([&] {
+        int tick = 0;
+        while (!stop.load(std::memory_order_relaxed)) {
+            const auto& path = paths[static_cast<std::size_t>(tick++) % paths.size()];
+            std::error_code ec;
+            fs::last_write_time(path, fs::file_time_type::clock::now(), ec);
+            if ((tick % 17) == 0) {
+                fs::remove(path, ec);
+            }
+        }
+    });
+    cache::Cache bounded({directory.path, "server", "user", 50});
+    for (int i = 0; i < 40; ++i) bounded.evict();
+    stop.store(true, std::memory_order_relaxed);
+    mutator.join();
+    CHECK(bounded.bytes() <= 50);
+}
 } // namespace
 
 int main(int argc, char** argv) {
@@ -243,6 +275,7 @@ int main(int argc, char** argv) {
         else if (test == "lru") lru();
         else if (test == "publish-lock") publishLock();
         else if (test == "failed-part") failedPartLeavesWithWriter();
+        else if (test == "evict-concurrent") evictConcurrent();
         else throw std::runtime_error("unknown case");
         std::cout << "PASS media_cache_" << test << '\n';
         return 0;

@@ -1620,6 +1620,136 @@ void runRangeLoopback(const std::string& test) {
         reader.reset();
         store.reset();
         CHECK(oneWorker->shutdown(Clock::now() + std::chrono::seconds(2)) == ShutdownStatus::Complete);
+    } else if (test == "range-refresh-revision-changed") {
+        // STOR-6: ranged URL refresh after initial 403 must reject a newer revision (even same size)
+        // with Errc::Conflict and never cache new revision bytes under the old revision's cache key.
+        const fs::path dir = fs::temp_directory_path() / ("media-refresh-rev-" + std::to_string(std::random_device{}()));
+        fs::create_directories(dir);
+        struct DirGuard {
+            explicit DirGuard(fs::path p) : path(std::move(p)) {}
+            fs::path path;
+            DirGuard(const DirGuard&) = delete;
+            DirGuard& operator=(const DirGuard&) = delete;
+            ~DirGuard() { std::error_code ec; fs::remove_all(path, ec); }
+        } guard{dir};
+        const std::string newBody = pattern(kBlock, 41);
+        std::atomic<int> getCalls{0};
+        std::atomic<int> v2Fetches{0};
+        class RevisionChangeTransport final : public remote::Transport {
+        public:
+            RevisionChangeTransport(std::string newBody, std::atomic<int>& getCalls, std::atomic<int>& v2Fetches)
+                : m_newBody(std::move(newBody)), m_getCalls(getCalls), m_v2Fetches(v2Fetches), m_net(2) {}
+            void send(remote::Request request, remote::Sink sink, remote::Reply reply, std::stop_token) override {
+                (void)m_net.post(request.priority, [this, request = std::move(request), sink = std::move(sink), reply = std::move(reply)](std::stop_token) mutable {
+                    const std::string path = urlPath(request.url);
+                    if (path == "/trpc/assets.get") {
+                        const int call = m_getCalls.fetch_add(1) + 1;
+                        const std::string updatedAt = call == 1 ? "2026-01-01T00:00:00Z" : "2026-01-02T00:00:00Z";
+                        const std::string mediaUrl = call == 1 ? "/media/v1" : "/media/v2";
+                        const Json obj{{"id", "rev-asset"}, {"updated_at", updatedAt}, {"size", double(m_newBody.size())},
+                                       {"get_url", mediaUrl}, {"content_type", "video/mp4"}};
+                        reply(remote::Response{200, {{"content-type", "application/json"}}, envelope(obj), true});
+                        return;
+                    }
+                    if (path == "/media/v1") {
+                        if (request.accept) (void)request.accept(403, {});
+                        reply(remote::Response{403, {}, {}, true});
+                        return;
+                    }
+                    if (path != "/media/v2") {
+                        reply(remote::Response{404, {}, {}, true});
+                        return;
+                    }
+                    m_v2Fetches.fetch_add(1);
+                    const std::map<std::string, std::string> headers{
+                        {"etag", "\"v2\""},
+                        {"content-length", std::to_string(m_newBody.size())},
+                        {"content-range", "bytes 0-" + std::to_string(m_newBody.size() - 1) + "/" + std::to_string(m_newBody.size())}};
+                    if (request.accept && !request.accept(206, headers)) { reply(detail::cancelled()); return; }
+                    if (sink) {
+                        const auto span = std::as_bytes(std::span(m_newBody));
+                        sink(Bytes(std::vector<std::byte>(span.begin(), span.end())),
+                             [reply = std::move(reply), headers](Result<void> ack) mutable {
+                                 if (!ack) reply(ack.error());
+                                 else reply(remote::Response{206, headers, {}, true});
+                             });
+                        return;
+                    }
+                    reply(remote::Response{206, headers, m_newBody, true});
+                });
+            }
+            ShutdownStatus shutdown(Clock::time_point deadline) override { return m_net.shutdown(deadline); }
+            void watchSession(std::function<bool()>, std::function<void()>) override {}
+        private:
+            std::string m_newBody;
+            std::atomic<int>& m_getCalls;
+            std::atomic<int>& m_v2Fetches;
+            Lane m_net;
+        };
+        remote::Options opts;
+        opts.baseUrl = "http://127.0.0.1:1";
+        opts.cacheRoot = dir / "cache-rev";
+        opts.sharedFolders = {dir / "no-shared"};
+        opts.accountKey = "account";
+        opts.transport = std::make_unique<RevisionChangeTransport>(newBody, getCalls, v2Fetches);
+        auto opened = remote::open(std::move(opts), MediaGrants{"", "", true, true, {}});
+        CHECK(opened);
+        auto store = std::move(opened).value();
+        auto lease = std::move(store->acquire({MediaRef::Kind::Asset, "rev-asset"}, {MediaUse::Picture, Priority::Interactive})).wait();
+        CHECK(lease);
+        auto reader = lease.value().openReader();
+        auto data = readAt(*reader, 0, 100);
+        CHECK(!data && data.error().code == Errc::Conflict);
+        auto done = std::move(lease.value().whenComplete()).wait();
+        CHECK(!done && done.error().code == Errc::Conflict);
+        CHECK(getCalls.load() >= 2);
+        CHECK(v2Fetches.load() == 0);
+        for (const auto& entry : fs::recursive_directory_iterator(dir / "cache-rev")) {
+            CHECK(entry.path().extension() != ".media");
+        }
+        reader.reset();
+        lease = Error{};
+        CHECK(store->shutdown(Clock::now() + std::chrono::seconds(2)) == ShutdownStatus::Complete);
+    } else if (test == "range-unframed-unknown") {
+        // STOR-1: unframed close-delimited HTTP 200 without Content-Length through TransportRangeFetcher
+        // must fail with Errc::Corrupt rather than looping or treating a cut stream as complete.
+        const fs::path dir = fs::temp_directory_path() / ("media-range-unframed-" + std::to_string(std::random_device{}()));
+        fs::create_directories(dir);
+        struct DirGuard {
+            explicit DirGuard(fs::path p) : path(std::move(p)) {}
+            fs::path path;
+            DirGuard(const DirGuard&) = delete;
+            DirGuard& operator=(const DirGuard&) = delete;
+            ~DirGuard() { std::error_code ec; fs::remove_all(path, ec); }
+        } guard{dir};
+        std::atomic<int> calls{0};
+        remote::Send send = [&calls](remote::Request request, remote::Sink sink, remote::Reply reply, std::stop_token) {
+            calls.fetch_add(1);
+            const std::map<std::string, std::string> headers{};
+            if (request.accept && !request.accept(200, headers)) { reply(detail::cancelled()); return; }
+            const std::string body = "truncated-close-delimited";
+            const auto span = std::as_bytes(std::span(body));
+            sink(Bytes(std::vector<std::byte>(span.begin(), span.end())),
+                 [reply = std::move(reply), headers](Result<void> ack) mutable {
+                     if (!ack) reply(ack.error());
+                     else reply(remote::Response{200, headers, {}, false});
+                 });
+        };
+        auto scheduler = std::make_shared<cache::RangeScheduler>(2);
+        cache::PartialOptions pOpts;
+        pOpts.part = dir / "u.part";
+        pOpts.final = dir / "u.media";
+        pOpts.key = "u";
+        pOpts.fetcher = remote::makeRangeFetcher(std::move(send), "http://example.invalid/u");
+        pOpts.scheduler = scheduler;
+        pOpts.fill = true;
+        auto opened = cache::Partial::open(std::move(pOpts));
+        CHECK(opened);
+        auto lease = opened.value()->lease();
+        auto done = std::move(lease.whenComplete()).wait();
+        CHECK(!done && done.error().code == Errc::Corrupt);
+        CHECK(calls.load() == 1);
+        CHECK(!fs::exists(dir / "u.media"));
     } else if (test == "metadata-size-cap") {
         // A4-17: media-store metadata requests cap buffered responses at 8 MiB and reject > 8 MiB with Corrupt.
         const fs::path dir = fs::temp_directory_path() / ("media-meta-cap-" + std::to_string(std::random_device{}()));
@@ -1725,7 +1855,8 @@ int main(int argc, char** argv) {
         (void)winsock;
         CHECK(argc == 2);
         const std::string test = argv[1];
-        if (test.starts_with("loopback-range-") || test == "refresh-single-worker" || test == "metadata-size-cap") {
+        if (test.starts_with("loopback-range-") || test == "refresh-single-worker" ||
+            test == "range-refresh-revision-changed" || test == "range-unframed-unknown" || test == "metadata-size-cap") {
             runRangeLoopback(test);
         } else if (test.starts_with("loopback-")) {
             runProtocol(test.substr(9), true);

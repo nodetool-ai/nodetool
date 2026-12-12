@@ -46,6 +46,8 @@ struct Origin {
     std::string etag = "\"v1\"";
     bool ranges = true;
     bool weak = false;
+    bool omitContentLength = false;
+    bool chunkedHeader = false;
     std::size_t cutAfter = SIZE_MAX;  // the next body ends after this many bytes
     int refuse = 0;                   // next requests answer 403
     double bandwidth = 0;             // bytes per second on one shared link, 0 for no limit
@@ -75,6 +77,8 @@ public:
             // The call's bytes only. A copy of the whole body for each call costs more than the read under test.
             std::string body, etag;
             bool weak = false;
+            bool omitLength = false;
+            bool chunked = false;
             std::size_t cut = SIZE_MAX;
             int status = 0;
             Clock::duration rtt{};
@@ -90,28 +94,34 @@ public:
                 std::lock_guard lock(origin->mutex);
                 const std::size_t total = origin->body.size();
                 etag = origin->etag; weak = origin->weak;
+                omitLength = origin->omitContentLength;
+                chunked = origin->chunkedHeader;
                 cut = std::exchange(origin->cutAfter, SIZE_MAX);
                 if (origin->refuse > 0) { --origin->refuse; status = 403; }
-                last = total - 1;
+                last = total > 0 ? total - 1 : 0;
                 if (status == 0 && !call.ifMatch.empty() && call.ifMatch != etag) status = 412;
                 if (status == 0 && call.last && origin->ranges) {
-                    first = call.start; last = std::min<std::size_t>(*call.last, total - 1);
+                    first = call.start; last = total > 0 ? std::min<std::size_t>(*call.last, total - 1) : 0;
                     if (first >= total) status = 416;
                     else {
                         status = 206;
                         head.headers["content-range"] = "bytes " + std::to_string(first) + "-" + std::to_string(last) + "/" + std::to_string(total);
                     }
                 } else if (status == 0) status = 200;
-                if ((status == 200 || status == 206) && first <= last && last < total) body = origin->body.substr(first, last - first + 1);
+                if ((status == 200 || status == 206) && total > 0 && first <= last && last < total) body = origin->body.substr(first, last - first + 1);
             }
             if (!etag.empty()) head.headers["etag"] = weak ? "W/" + etag : etag;
             head.status = status;
-            if (status == 200 || status == 206) head.headers["content-length"] = std::to_string(last - first + 1);
+            if (status == 200 && omitLength) {
+                if (chunked) head.headers["transfer-encoding"] = "chunked";
+            } else if (status == 200 || status == 206) {
+                head.headers["content-length"] = std::to_string(body.size());
+            }
             if (!handlers.head(head) || (status != 200 && status != 206)) { handlers.done({}); return; }
             std::size_t sent = 0;
-            for (std::size_t at = first; at <= last; at += 65536) {
+            for (std::size_t at = 0; at < body.size(); at += 65536) {
                 if (stop.stop_requested()) { handlers.done(Error{Errc::Cancelled, "stopped", {}}); return; }
-                const auto size = std::min<std::size_t>(65536, last + 1 - at);
+                const auto size = std::min<std::size_t>(65536, body.size() - at);
                 if (sent + size > cut) { handlers.done(Error{Errc::Offline, "connection closed", {}, true}); return; }
                 Clock::time_point due{};
                 {
@@ -123,7 +133,7 @@ public:
                     }
                 }
                 std::this_thread::sleep_until(due);
-                if (!handlers.data(std::as_bytes(std::span(body.data() + (at - first), size)))) { handlers.done({}); return; }
+                if (!handlers.data(std::as_bytes(std::span(body.data() + at, size)))) { handlers.done({}); return; }
                 sent += size;
             }
             handlers.done({});
@@ -651,6 +661,180 @@ void cacheSignOut() {
     CHECK(left.empty());
     CHECK(!cache.acquireRanged(key, rangeSource(store)));
 }
+
+// STOR-1: unknown-length sequential HTTP 200 (chunked, no Content-Length, no options.size)
+// must establish total on clean framed EOF, complete once, and wake EOF readers.
+void unknownLengthSequential() {
+    {
+        Store store;
+        store.origin->body = pattern(2 * cache::kBlockSize + 13, 31);
+        store.origin->ranges = false;
+        store.origin->omitContentLength = true;
+        store.origin->chunkedHeader = true;
+        auto entry = store.open(store.options());
+        auto lease = entry->lease();
+        auto reader = lease.openReader();
+        auto body = readAt(*reader, 0, store.origin->body.size() + 1024);
+        CHECK(body && body.value() == store.origin->body);
+        CHECK(lease.whenComplete().wait());
+        CHECK(store.requests() == 1);
+        CHECK(entry->stats().promoted);
+        CHECK(fs::exists(store.dir.path / "a.media"));
+        std::ifstream file(store.dir.path / "a.media", std::ios::binary);
+        std::string disk((std::istreambuf_iterator<char>(file)), {});
+        CHECK(disk == store.origin->body);
+    }
+    {
+        Store store;
+        store.origin->body.clear();
+        store.origin->ranges = false;
+        store.origin->omitContentLength = true;
+        store.origin->chunkedHeader = true;
+        auto opts = store.options("empty");
+        opts.fill = true;
+        auto entry = store.open(std::move(opts));
+        auto lease = entry->lease();
+        CHECK(lease.whenComplete().wait());
+        CHECK(store.requests() == 1);
+        CHECK(entry->stats().promoted);
+        CHECK(fs::exists(store.dir.path / "empty.media") && fs::file_size(store.dir.path / "empty.media") == 0);
+    }
+}
+
+// STOR-3: failed promotion must clear promoting, record error, fail current waiters,
+// and settle subsequent whenComplete() waiters with the error instead of stranding.
+void promoteFailure() {
+    // Part A: direct rename failure (parent path of final is an existing regular file).
+    {
+        Store store;
+        store.origin->body = pattern(cache::kBlockSize, 32);
+        {
+            std::ofstream blocker(store.dir.path / "blocker", std::ios::binary);
+            blocker << "file";
+        }
+        auto options = store.options("direct");
+        options.fill = true;
+        options.final = store.dir.path / "blocker" / "direct.media";
+        auto entry = store.open(std::move(options));
+        auto lease = entry->lease();
+        auto first = lease.whenComplete().wait();
+        CHECK(!first && first.error().code == Errc::Internal);
+        CHECK(!entry->stats().promoted && entry->stats().failed);
+        // Subsequent waiter must settle immediately with the recorded error.
+        auto second = lease.whenComplete().wait();
+        CHECK(!second && second.error().code == Errc::Internal);
+    }
+    // Part B: publish callback failure.
+    {
+        Store store;
+        store.origin->body = pattern(cache::kBlockSize, 33);
+        auto options = store.options("hook");
+        options.fill = true;
+        options.publish = [](const fs::path&, const fs::path&, std::uint64_t) -> Result<std::shared_ptr<const void>> {
+            return Error{Errc::Busy, "simulated publish failure", {}};
+        };
+        auto entry = store.open(std::move(options));
+        auto lease = entry->lease();
+        auto first = lease.whenComplete().wait();
+        CHECK(!first && first.error().code == Errc::Busy);
+        CHECK(!entry->stats().promoted && entry->stats().failed);
+        auto second = lease.whenComplete().wait();
+        CHECK(!second && second.error().code == Errc::Busy);
+    }
+}
+
+// STOR-4: zero-byte partial files and fully recovered partial files must schedule promote()
+// when whenComplete() is called instead of stranding waiters.
+void recoveredAndEmptyComplete() {
+    // Part A: options.size == 0.
+    {
+        Store store;
+        auto options = store.options("zero");
+        options.size = 0;
+        auto entry = store.open(std::move(options));
+        auto lease = entry->lease();
+        CHECK(lease.whenComplete().wait());
+        CHECK(store.requests() == 0);
+        CHECK(entry->stats().promoted);
+        CHECK(fs::exists(store.dir.path / "zero.media") && fs::file_size(store.dir.path / "zero.media") == 0);
+    }
+    // Part B: crash between bitmap persist (all blocks durable) and final rename.
+    {
+        Store store;
+        store.origin->body = pattern(2 * cache::kBlockSize, 34);
+        auto options = store.options("recovered");
+        options.fill = true;
+        options.publish = [](const fs::path&, const fs::path&, std::uint64_t) -> Result<std::shared_ptr<const void>> {
+            return Error{Errc::Internal, "simulated crash before rename", {}};
+        };
+        {
+            auto crashed = store.open(options);
+            auto res = crashed->lease().whenComplete().wait();
+            CHECK(!res);
+            CHECK(!fs::exists(store.dir.path / "recovered.media"));
+            CHECK(fs::exists(store.dir.path / "recovered.part.bitmap"));
+        }
+        const auto requestsBefore = store.requests();
+        options.publish = {};
+        auto resumed = store.open(std::move(options));
+        CHECK(resumed->present() == store.origin->body.size());
+        auto lease = resumed->lease();
+        CHECK(lease.whenComplete().wait());
+        CHECK(store.requests() == requestsBefore);
+        CHECK(resumed->stats().promoted);
+        CHECK(fs::exists(store.dir.path / "recovered.media"));
+        std::ifstream file(store.dir.path / "recovered.media", std::ios::binary);
+        std::string disk((std::istreambuf_iterator<char>(file)), {});
+        CHECK(disk == store.origin->body);
+    }
+}
+
+// STOR-5: ranged promotion through Cache must hold cache locks, retain a shared .pin for
+// live ranged leases, clean up unpinned old revisions, and enforce budget eviction.
+void cacheRangedBudgetPin() {
+    Store store;
+    const std::uint64_t itemSize = 2 * cache::kBlockSize;
+    store.origin->body = pattern(itemSize, 35);
+    auto opts = cacheOptions(store);
+    opts.budget = itemSize;
+    cache::Cache cache(std::move(opts));
+
+    const cache::Key keyA1{"assetA", MediaVariant::Original, "r1", "video/mp4", itemSize};
+    const cache::Key keyA2{"assetA", MediaVariant::Original, "r2", "video/mp4", itemSize};
+    const cache::Key keyB1{"assetB", MediaVariant::Original, "r1", "video/mp4", itemSize};
+
+    // 1. Live promoted ranged lease holds a shared .pin, protecting its file from eviction.
+    auto leaseA1 = cache.acquireRanged(keyA1, rangeSource(store));
+    CHECK(leaseA1);
+    CHECK(leaseA1.value().whenComplete().wait());
+    CHECK(fs::exists(cache.pathFor(keyA1)));
+    cache.evict();
+    CHECK(fs::exists(cache.pathFor(keyA1)));
+
+    // 2. While A1 is pinned, promoting A2 keeps A1 intact; once A1 is released, a new revision
+    //    or budget eviction removes unpinned old revisions / entries.
+    leaseA1 = Error{};
+    auto leaseA2 = cache.acquireRanged(keyA2, rangeSource(store));
+    CHECK(leaseA2);
+    CHECK(leaseA2.value().whenComplete().wait());
+    CHECK(fs::exists(cache.pathFor(keyA2)));
+    // Old revision r1 of assetA was unpinned, so r2's publication cleaned it up automatically.
+    CHECK(!fs::exists(cache.pathFor(keyA1)));
+
+    // 3. Drop A2 lease, promote B1: budget eviction runs automatically during B1's promotion
+    //    and evicts unpinned A2 so cache.bytes() stays within budget while live B1 stays pinned.
+    leaseA2 = Error{};
+    auto leaseB1 = cache.acquireRanged(keyB1, rangeSource(store));
+    CHECK(leaseB1);
+    CHECK(leaseB1.value().whenComplete().wait());
+    CHECK(fs::exists(cache.pathFor(keyB1)));
+    CHECK(!fs::exists(cache.pathFor(keyA2)));
+    CHECK(cache.bytes() <= itemSize);
+
+    // Explicit evict while B1 lease is still alive cannot delete B1.
+    cache.evict();
+    CHECK(fs::exists(cache.pathFor(keyB1)));
+}
 } // namespace
 
 int main(int argc, char** argv) {
@@ -662,7 +846,11 @@ int main(int argc, char** argv) {
         {"stop", stopBlocked}, {"promote", promote}, {"t5a-faststart", [] { t5a(false); }},
         {"t5a-trailing", [] { t5a(true); }}, {"t5b", t5b}, {"t5c", t5c}, {"t11", t11},
         {"work-lane", workLane}, {"prefetch", prefetch}, {"priority", priority}, {"cache-ranged", cacheRanged},
-        {"cache-stop", cacheStop}, {"cache-signout", cacheSignOut}};
+        {"cache-stop", cacheStop}, {"cache-signout", cacheSignOut},
+        {"unknown-length-sequential", unknownLengthSequential},
+        {"promote-failure", promoteFailure},
+        {"recovered-and-empty-complete", recoveredAndEmptyComplete},
+        {"cache-ranged-budget-pin", cacheRangedBudgetPin}};
     try {
         if (argc != 2 || !cases.contains(argv[1])) throw std::runtime_error("unknown case");
         cases.at(argv[1])();

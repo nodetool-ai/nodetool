@@ -450,6 +450,9 @@ struct Partial::State {
     std::uint64_t lastRead = 0;
     std::chrono::steady_clock::time_point persisted{};
     std::vector<Completion<void>> waiters;
+    // Opaque RAII pin handle returned by options.publish, retained for the Partial's lifetime.
+    // Shared ownership is not shared externally; shared_ptr<const void> carries the type-erased deleter.
+    std::shared_ptr<const void> publishedPin;
     PartialStats stats;
     // Hints that prefetch() and setPriority() could not apply. Atomic, because
     // the failure can come from the mutex itself.
@@ -745,27 +748,72 @@ void drainWaiters(Partial::State& state) {
 
 void promote(const std::shared_ptr<Partial>& self, Partial::State& state) {
     (void)self;
-    if (auto saved = persist(state, true); !saved) { { std::lock_guard lock(state.mutex); state.fail(saved.error()); } drainWaiters(state); return; }
-    if (!state.fd.sync()) { { std::lock_guard lock(state.mutex); state.fail(disk("cannot sync part file")); } drainWaiters(state); return; }
-    std::error_code error;
-    // The version is in the final name, so an existing final file holds the same bytes.
-    if (fs::exists(state.options.final, error)) fs::remove(state.options.part, error);
-    else {
-        fs::create_directories(state.options.final.parent_path(), error);
-        fs::rename(state.options.part, state.options.final, error);
-    }
-    std::error_code removed;
-    if (!error) fs::remove(state.bitmapPath(), removed);
-    std::vector<Completion<void>> pending;
+    const auto failPromote = [&](Error failure) {
+        std::vector<Completion<void>> pending;
+        Error settled = failure;
+        {
+            std::lock_guard lock(state.mutex);
+            state.promoting = false;
+            state.fail(std::move(failure));
+            settled = *state.error;
+            pending.swap(state.waiters);
+        }
+        state.changed.notify_all();
+        for (auto& waiter : pending) waiter.complete(settled);
+    };
+    if (auto saved = persist(state, true); !saved) { failPromote(saved.error()); return; }
+    std::uint64_t expectedSize = 0;
     {
         std::lock_guard lock(state.mutex);
-        // A rename refused by another program keeps the part name readable. Open readers keep the descriptor.
-        state.promoted = !error;
-        state.stats.promoted = state.promoted;
+        if (state.error) { failPromote(*state.error); return; }
+        if (state.stop.stop_requested()) { failPromote(detail::cancelled()); return; }
+        if (!state.total) { failPromote(disk("cannot promote partial entry without total size")); return; }
+        expectedSize = *state.total;
+    }
+    std::uint64_t diskSize = 0;
+    if (!state.fd.fileSize(diskSize) || (diskSize != expectedSize && !state.fd.truncate(expectedSize))) {
+        failPromote(disk("cannot size part file for promotion"));
+        return;
+    }
+    if (!state.fd.sync()) { failPromote(disk("cannot sync part file")); return; }
+
+    std::shared_ptr<const void> publishedPin;
+    if (state.options.publish) {
+        auto published = state.options.publish(state.options.part, state.options.final, expectedSize);
+        if (!published) { failPromote(published.error()); return; }
+        publishedPin = std::move(published).value();
+    } else {
+        std::error_code error;
+        // The version is in the final name, so an existing final file holds the same bytes.
+        const bool exists = fs::is_regular_file(state.options.final, error);
+        if (!error && exists) {
+            std::error_code removed;
+            fs::remove(state.options.part, removed);
+        } else {
+            error.clear();
+            fs::create_directories(state.options.final.parent_path(), error);
+            if (!error) fs::rename(state.options.part, state.options.final, error);
+        }
+        if (error) { failPromote(disk("cannot promote part file: " + error.message())); return; }
+    }
+    std::error_code removed;
+    fs::remove(state.bitmapPath(), removed);
+    std::vector<Completion<void>> pending;
+    std::optional<Error> settledError;
+    {
+        std::lock_guard lock(state.mutex);
+        state.promoting = false;
+        if (state.error) {
+            settledError = *state.error;
+        } else {
+            state.publishedPin = std::move(publishedPin);
+            state.promoted = true;
+            state.stats.promoted = true;
+        }
         pending.swap(state.waiters);
     }
     state.changed.notify_all();
-    for (auto& waiter : pending) waiter.complete({});
+    for (auto& waiter : pending) waiter.complete(settledError ? Result<void>(*settledError) : Result<void>{});
 }
 
 // Validates the head before any byte is exposed. Caller holds the entry mutex.
@@ -862,6 +910,19 @@ void finish(const std::shared_ptr<Partial>& entry, std::uint64_t id, std::uint64
                 if (call.shortRetries == UINT32_MAX) {
                     if (call.refreshed) state.fail(Error{Errc::Unauthorized, "fresh media URL refused", state.options.key});
                     else { refresh = true; retry = call; }
+                } else if (state.sequential && call.reader < 0 && !state.total && call.end == UINT64_MAX) {
+                    if (!result) {
+                        if (written == 0 && result.error().retryable && call.shortRetries < 3) {
+                            retry = call;
+                            retry->start = 0;
+                            ++retry->shortRetries;
+                        } else {
+                            state.fail(result.error());
+                        }
+                    } else {
+                        state.total = written;
+                        state.changed.notify_all();
+                    }
                 } else if (call.start + written < call.end && (state.total || call.end != UINT64_MAX)) {
                     // A short body keeps its received bytes. The rest is requested again.
                     if (call.shortRetries >= 3) state.fail(result ? Error{Errc::Offline, "media body ended early", state.options.key, true} : result.error());
@@ -870,7 +931,7 @@ void finish(const std::shared_ptr<Partial>& entry, std::uint64_t id, std::uint64
                         retry->start = state.sequential ? 0 : call.start + written;
                         ++retry->shortRetries;
                     }
-                } else if (!result && !state.sequential) state.fail(result.error());
+                } else if (!result && (!state.sequential || call.reader < 0)) state.fail(result.error());
             }
         }
         complete = !state.error && state.complete() && !state.promoted && !state.promoting && state.calls.empty();
@@ -889,7 +950,10 @@ void finish(const std::shared_ptr<Partial>& entry, std::uint64_t id, std::uint64
                     std::lock_guard lock(state.mutex);
                     state.refreshing = false;
                     ++state.stats.refreshed;
-                    if (!refreshed) state.fail(refreshed.error());
+                    if (!refreshed) {
+                        if (refreshed.error().code == Errc::Conflict) state.superseded = state.stats.superseded = true;
+                        state.fail(refreshed.error());
+                    }
                     else if (retry && !state.error) issue(entry, state, retry->start, retry->end, retry->priority, retry->reader, true);
                 }
                 state.changed.notify_all();
@@ -933,8 +997,16 @@ void issue(const std::shared_ptr<Partial>& self, Partial::State& state, std::uin
             if (entry) {
                 // A cancelled call leaves the table so its bytes can be planned again.
                 auto& state = entry->stateForFetch();
-                std::lock_guard lock(state.mutex);
-                state.calls.erase(id);
+                bool shouldPromote = false;
+                {
+                    std::lock_guard lock(state.mutex);
+                    state.calls.erase(id);
+                    if (!state.error && !state.stop.stop_requested() && state.complete() && !state.promoted && !state.promoting && state.calls.empty()) {
+                        state.promoting = true;
+                        shouldPromote = true;
+                    }
+                }
+                if (shouldPromote) enqueue(entry, state, Priority::Default, [entry] { promote(entry, entry->stateForFetch()); });
             }
             return;
         }
@@ -1189,10 +1261,25 @@ public:
         Completion<void> completion;
         auto op = completion.operation();
         auto& state = m_entry->stateForFetch();
-        std::lock_guard lock(state.mutex);
-        if (state.error) completion.complete(*state.error);
-        else if (state.promoted) completion.complete({});
-        else { state.waiters.push_back(completion); plan(m_entry, state); }
+        bool shouldPromote = false;
+        {
+            std::lock_guard lock(state.mutex);
+            if (state.error) completion.complete(*state.error);
+            else if (state.promoted) completion.complete({});
+            else {
+                state.waiters.push_back(completion);
+                if (state.complete() && !state.promoting && state.calls.empty() && !state.stop.stop_requested()) {
+                    state.promoting = true;
+                    shouldPromote = true;
+                } else {
+                    plan(m_entry, state);
+                }
+            }
+        }
+        if (shouldPromote) {
+            auto entry = m_entry;
+            enqueue(entry, state, Priority::Default, [entry] { promote(entry, entry->stateForFetch()); });
+        }
         return op;
     }
 private:

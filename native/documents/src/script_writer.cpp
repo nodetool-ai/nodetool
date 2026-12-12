@@ -11,6 +11,7 @@
 #include <map>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -210,20 +211,106 @@ Ordered mergeIdArray(const Ordered& baseArr, const Ordered& diskArr, const Order
         mergedItems.emplace(id, *disk.byId.at(id));
     }
 
-    // Build output in deterministic merged order.
-    Ordered out = Ordered::array();
-    std::unordered_set<std::string> emitted;
-    const auto& primary = diskReordered ? disk.order : incoming.order;
-    const auto& secondary = diskReordered ? incoming.order : disk.order;
-    for (const auto& id : primary) {
-        if (keptIds.contains(id) && emitted.insert(id).second) {
-            out.push_back(std::move(mergedItems.at(id)));
+    // Build output preserving insertion positions anchored to surviving neighbors.
+    const std::vector<std::string>& backbone = diskReordered ? diskShared : incomingShared;
+    std::unordered_map<std::string, std::size_t> backboneIndex;
+    backboneIndex.reserve(backbone.size());
+    for (std::size_t idx = 0; idx < backbone.size(); ++idx) backboneIndex.emplace(backbone[idx], idx);
+
+    auto collectSlots = [&](const std::vector<std::string>& order,
+                            std::vector<std::vector<std::string>>& slots,
+                            std::unordered_map<std::string, std::size_t>& slotOf) -> bool {
+        slots.assign(backbone.size() + 1, {});
+        bool hasPrev = false;
+        std::size_t prevIdx = 0;
+        std::vector<std::string> pending;
+        const auto flushPending = [&](bool hasNext, std::size_t nextIdx) -> bool {
+            if (pending.empty()) return true;
+            const std::size_t targetSlot = hasNext ? nextIdx : backbone.size();
+            if (!hasPrev) {
+                if (hasNext && nextIdx != 0) return false;
+            } else if (!hasNext) {
+                if (prevIdx + 1 != backbone.size()) return false;
+            } else {
+                if (prevIdx + 1 != nextIdx) return false;
+            }
+            for (auto& id : pending) {
+                slotOf.emplace(id, targetSlot);
+                slots[targetSlot].push_back(std::move(id));
+            }
+            pending.clear();
+            return true;
+        };
+        for (const auto& id : order) {
+            const auto it = backboneIndex.find(id);
+            if (it != backboneIndex.end()) {
+                if (!flushPending(true, it->second)) return false;
+                hasPrev = true;
+                prevIdx = it->second;
+            } else if (keptIds.contains(id)) {
+                pending.push_back(id);
+            }
+        }
+        return flushPending(false, backbone.size());
+    };
+
+    std::vector<std::vector<std::string>> diskSlots;
+    std::vector<std::vector<std::string>> incomingSlots;
+    std::unordered_map<std::string, std::size_t> diskSlotOf;
+    std::unordered_map<std::string, std::size_t> incomingSlotOf;
+    if (!collectSlots(disk.order, diskSlots, diskSlotOf) ||
+        !collectSlots(incoming.order, incomingSlots, incomingSlotOf)) {
+        conflicts.push_back(path + ".order");
+        return Ordered::array();
+    }
+    for (const auto& [id, dSlot] : diskSlotOf) {
+        const auto it = incomingSlotOf.find(id);
+        if (it != incomingSlotOf.end() && it->second != dSlot) {
+            conflicts.push_back(path + ".order");
+            return Ordered::array();
         }
     }
-    for (const auto& id : secondary) {
-        if (keptIds.contains(id) && emitted.insert(id).second) {
-            out.push_back(std::move(mergedItems.at(id)));
+
+    Ordered out = Ordered::array();
+    std::unordered_set<std::string> emitted;
+    const auto emitId = [&](const std::string& id) {
+        if (keptIds.contains(id) && emitted.insert(id).second) out.push_back(std::move(mergedItems.at(id)));
+    };
+    const auto emitSlot = [&](std::size_t s) -> bool {
+        const auto& d = diskSlots[s];
+        const auto& i = incomingSlots[s];
+        if (d.empty()) {
+            for (const auto& id : i) emitId(id);
+            return true;
         }
+        if (i.empty() || d == i) {
+            for (const auto& id : d) emitId(id);
+            return true;
+        }
+        if (s != backbone.size()) return false;
+        std::vector<std::string> dShared;
+        std::vector<std::string> iShared;
+        for (const auto& id : d) {
+            if (incomingSlotOf.contains(id)) dShared.push_back(id);
+        }
+        for (const auto& id : i) {
+            if (diskSlotOf.contains(id)) iShared.push_back(id);
+        }
+        if (dShared != iShared) return false;
+        for (const auto& id : i) emitId(id);
+        for (const auto& id : d) emitId(id);
+        return true;
+    };
+    for (std::size_t idx = 0; idx < backbone.size(); ++idx) {
+        if (!emitSlot(idx)) {
+            conflicts.push_back(path + ".order");
+            return Ordered::array();
+        }
+        emitId(backbone[idx]);
+    }
+    if (!emitSlot(backbone.size())) {
+        conflicts.push_back(path + ".order");
+        return Ordered::array();
     }
     return out;
 }

@@ -24,6 +24,7 @@ constexpr std::string_view kDocumentEntry = "nodetool/sketch.json";
 constexpr std::string_view kThumbnailEntry = "Thumbnails/thumbnail.png";
 constexpr int kThumbnailSize = 256;
 constexpr std::uint64_t kMaxArchiveBytes = 256ULL * 1024 * 1024;
+constexpr std::size_t kMaxArchiveEntries = 10000;
 constexpr std::uint64_t kMaxReconstructedBytes = kMaxArchiveBytes;
 
 struct DecodeBudget {
@@ -211,10 +212,14 @@ public:
         m_list.emplace_back(path, std::move(bytes));
     }
     std::vector<std::pair<std::string, std::string>>& list() noexcept { return m_list; }
+    const std::string* find(std::string_view path) const noexcept {
+        const auto it = m_index.find(path);
+        return it == m_index.end() ? nullptr : &m_list[it->second].second;
+    }
 
 private:
     std::vector<std::pair<std::string, std::string>> m_list;
-    std::map<std::string, std::size_t> m_index;
+    std::map<std::string, std::size_t, std::less<>> m_index;
 };
 
 // externalize: takes the raster out of a layer `data` value. Returns the path
@@ -383,6 +388,38 @@ std::string dataUrlOf(std::string_view path, std::string_view bytes) {
     const std::string ext = lower(std::string(path.substr(path.rfind('.') + 1)));
     const std::string_view type = ext == "jpg" ? "image/jpeg" : ext == "webp" ? "image/webp" : "image/png";
     return "data:" + std::string(type) + ";base64," + sketchrender::toBase64(bytes);
+}
+
+std::uint64_t dataUrlLength(std::string_view path, std::size_t rawBytes) noexcept {
+    const std::string ext = lower(std::string(path.substr(path.rfind('.') + 1)));
+    const std::string_view type = ext == "jpg" ? "image/jpeg" : ext == "webp" ? "image/webp" : "image/png";
+    return 5ULL + type.size() + 8ULL + DecodeBudget::base64Size(rawBytes);
+}
+
+// Mirrors internalize() decode budget accounting without allocating the expanded base64 strings.
+bool chargeInternalized(const Ordered& data, const Images& images, DecodeBudget& budget, std::string& error) {
+    if (data.is_string()) {
+        const auto& path = data.get_ref<const std::string&>();
+        if (!imagePath(path)) return true;
+        if (const std::string* bytes = images.find(path)) {
+            if (!budget.charge(32ULL + DecodeBudget::base64Size(bytes->size()), error)) return false;
+        }
+        return true;
+    }
+    const Ordered* envelope = memberOf(data, "ntlayer");
+    if (envelope == nullptr || !envelope->is_object()) return true;
+    std::uint64_t serializedSize = sketchjson::stringify(*envelope).size();
+    const Ordered* image = memberOf(*envelope, "image");
+    if (image != nullptr && image->is_string() && imagePath(image->get_ref<const std::string&>())) {
+        const std::string& path = image->get_ref<const std::string&>();
+        const std::string* bytes = images.find(path);
+        if (bytes == nullptr) return true;
+        if (!budget.charge(32ULL + DecodeBudget::base64Size(bytes->size()), error)) return false;
+        const std::uint64_t oldImageJsonSize = sketchjson::stringify(*image).size();
+        const std::uint64_t newImageJsonSize = 2ULL + dataUrlLength(path, bytes->size());
+        serializedSize = serializedSize - oldImageJsonSize + newImageJsonSize;
+    }
+    return budget.charge(kEnvelopePrefix.size() + DecodeBudget::base64Size(serializedSize), error);
 }
 
 // internalize: puts the raster back into a layer `data` value. A path whose
@@ -685,6 +722,28 @@ std::optional<std::string> encodeImpl(std::string_view text, std::string& error)
         }
     }
 
+    if (images.list().size() + 5 > kMaxArchiveEntries) {
+        error = "The sketch exceeds the maximum archive entry count (limit " + std::to_string(kMaxArchiveEntries) + ")";
+        return std::nullopt;
+    }
+    std::string documentEntry = sketchjson::stringify(file, 2) + "\n";
+    {
+        DecodeBudget budget;
+        if (!budget.charge(documentEntry.size(), error)) return std::nullopt;
+        for (const Ordered* layer : recordsOf(file, "layers")) {
+            if (const Ordered* data = memberOf(*layer, "data")) {
+                if (!chargeInternalized(*data, images, budget, error)) return std::nullopt;
+            }
+        }
+        for (const Ordered* entry : recordsOf(file, "history")) {
+            const Ordered* snapshots = memberOf(*entry, "layerSnapshots");
+            if (snapshots == nullptr || !snapshots->is_object()) continue;
+            for (const auto& [key, value] : snapshots->items()) {
+                if (!chargeInternalized(value, images, budget, error)) return std::nullopt;
+            }
+        }
+    }
+
     auto merged = renderPng(rendered, {}, error);
     if (!merged) return std::nullopt;
     const double scale = std::min(1.0, kThumbnailSize / std::max(width, height));
@@ -706,7 +765,19 @@ std::optional<std::string> encodeImpl(std::string_view text, std::string& error)
     entries.push_back({"mergedimage.png", std::move(*merged), true});
     entries.push_back({std::string(kThumbnailEntry), std::move(*thumbnail), true});
     for (auto& [path, bytes] : images.list()) entries.push_back({path, std::move(bytes), true});
-    entries.push_back({std::string(kDocumentEntry), sketchjson::stringify(file, 2) + "\n", false});
+    entries.push_back({std::string(kDocumentEntry), std::move(documentEntry), false});
+    if (entries.size() > kMaxArchiveEntries) {
+        error = "The sketch exceeds the maximum archive entry count (limit " + std::to_string(kMaxArchiveEntries) + ")";
+        return std::nullopt;
+    }
+    std::uint64_t totalArchiveBytes = 0;
+    for (const auto& entry : entries) {
+        if (entry.bytes.size() > kMaxArchiveBytes || totalArchiveBytes > kMaxArchiveBytes - entry.bytes.size()) {
+            error = "The sketch archive exceeds the maximum decompressed size (" + std::to_string(kMaxArchiveBytes) + " bytes)";
+            return std::nullopt;
+        }
+        totalArchiveBytes += entry.bytes.size();
+    }
     auto zip = sketchzip::write(entries);
     if (!zip) error = "the sketch is too large for a zip";
     return zip;
@@ -714,7 +785,7 @@ std::optional<std::string> encodeImpl(std::string_view text, std::string& error)
 
 std::optional<std::string> decodeImpl(std::string_view bytes, std::string& error) {
     std::string reason;
-    const auto archive = sketchzip::read(bytes, {kMaxArchiveBytes, 10000}, reason);
+    const auto archive = sketchzip::read(bytes, {kMaxArchiveBytes, kMaxArchiveEntries}, reason);
     if (!archive) {
         error = "The file is not a zip: " + reason;
         return std::nullopt;
