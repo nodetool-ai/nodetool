@@ -933,11 +933,11 @@ private slots:
     const QImage firstImage = renderScene(frame, report);
     QVERIFY(!firstImage.isNull());
     QCOMPARE(report.entitiesRendered, std::size_t(33));
-    QVERIFY2(report.drawCalls <= std::size_t(3),
-             qPrintable(QString("Expected <= 3 batched draw calls for 32+1 sprites + HUD, got %1")
+    QVERIFY2(report.drawCalls <= std::size_t(2),
+             qPrintable(QString("Expected <= 2 batched draw calls for 32+1 sprites (empty HUD skipped), got %1")
                             .arg(report.drawCalls)));
-    QCOMPARE(report.drawCalls, std::size_t(3));
-    QCOMPARE(report.vertices.value_or(0), std::size_t(34 * 6));
+    QCOMPARE(report.drawCalls, std::size_t(2));
+    QCOMPARE(report.vertices.value_or(0), std::size_t(33 * 6));
 
     // Verify overlapping sprite_0 (#ff0000) + additive_top (#00ff00) produced yellow (#ffff00).
     // World (-7.0, -4.5) maps to screen x = (-7 + 8)/16 * 128 = 8, y = (6 - (-4.5))/12 * 96 = 84.
@@ -956,7 +956,7 @@ private slots:
                             .arg(batched.blue())));
 
     // Second frame reuses dynamic GPU buffers and verifies an interleaved additive sprite
-    // splits batches cleanly without violating painter's order (16 alpha + 1 additive + 16 alpha + HUD = 4).
+    // splits batches cleanly without violating painter's order (16 alpha + 1 additive + 16 alpha = 3, empty HUD skipped).
     schema::NativeFrame2D splitFrame = frame;
     auto additiveEntity = splitFrame.entities.back();
     splitFrame.entities.pop_back();
@@ -967,7 +967,7 @@ private slots:
     const QImage secondImage = renderScene(splitFrame, splitReport);
     QVERIFY(!secondImage.isNull());
     QCOMPARE(splitReport.entitiesRendered, std::size_t(33));
-    QCOMPARE(splitReport.drawCalls, std::size_t(4));
+    QCOMPARE(splitReport.drawCalls, std::size_t(3));
   }
 };
 QTEST_MAIN(PostFXTest)

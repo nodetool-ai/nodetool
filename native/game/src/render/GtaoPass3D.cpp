@@ -193,9 +193,7 @@ struct GtaoPass3D::State {
              {QRhiShaderStage::Fragment, loadSceneShader(fragPath)}});
         pipe->setShaderResourceBindings(srb);
         pipe->setRenderPassDescriptor(rp);
-        QRhiGraphicsPipeline::TargetBlend blend;
-        blend.enable = false;
-        pipe->setTargetBlends({blend});
+        pipe->setTargetBlends({makeOpaqueTargetBlend()});
         if (!pipe->create()) {
           throw Error("render", "GTAO graphics pipeline creation failed");
         }

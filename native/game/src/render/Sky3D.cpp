@@ -200,21 +200,23 @@ struct FilterVertex {
 std::unique_ptr<QRhiGraphicsPipeline>
 pipeline(QRhi *rhi, QRhiShaderResourceBindings *bindings,
          QRhiRenderPassDescriptor *pass, const char *vertex,
-         const char *fragment, int attachments = 1) {
+         const char *fragment, int attachments = 1,
+         bool withFilterVertexInput = true) {
   std::unique_ptr<QRhiGraphicsPipeline> result(rhi->newGraphicsPipeline());
   result->setTopology(QRhiGraphicsPipeline::Triangles);
   result->setCullMode(QRhiGraphicsPipeline::None);
   result->setDepthTest(false);
   result->setDepthWrite(false);
   if (attachments == 2) {
-    result->setTargetBlends({QRhiGraphicsPipeline::TargetBlend{},
-                             QRhiGraphicsPipeline::TargetBlend{}});
+    result->setTargetBlends({makeOpaqueTargetBlend(), makeOpaqueTargetBlend()});
+  } else {
+    result->setTargetBlends({makeOpaqueTargetBlend()});
   }
   result->setShaderStages(
       {{QRhiShaderStage::Vertex, loadSceneShader(vertex)},
        {QRhiShaderStage::Fragment, loadSceneShader(fragment)}});
   result->setShaderResourceBindings(bindings);
-  if (attachments == 1) {
+  if (withFilterVertexInput) {
     QRhiVertexInputLayout layout;
     layout.setBindings({{sizeof(FilterVertex)}});
     layout.setAttributes(
@@ -247,8 +249,10 @@ struct Sky3D::State {
   std::unique_ptr<QRhiGraphicsPipeline> cubePipeline, filterPipeline;
   std::unique_ptr<QRhiBuffer> backgroundUniform;
   std::unique_ptr<QRhiShaderResourceBindings> backgroundBindings;
-  std::unique_ptr<QRhiGraphicsPipeline> backgroundPipeline;
-  QVector<quint32> backgroundPassFormat;
+  // [0] = 1 color attachment (color only), [1] = 2 attachments (color + linearDepth).
+  std::array<std::unique_ptr<QRhiGraphicsPipeline>, 2> backgroundPipelines;
+  std::array<QVector<quint32>, 2> backgroundPassFormats;
+  std::size_t activeBackgroundSlot = 1;
   QSize backgroundSize;
   std::size_t builds = 0;
 };
@@ -372,7 +376,8 @@ void Sky3D::prepareTyped(QRhi *rhi, QRhiCommandBuffer *commands,
     return;
   }
   if (s.cube->pixelSize() != QSize(CubeSize, CubeSize)) {
-    s.backgroundPipeline.reset();
+    s.backgroundPipelines[0].reset();
+    s.backgroundPipelines[1].reset();
     s.backgroundBindings.reset();
     s.cube.reset(rhi->newTexture(QRhiTexture::RGBA16F, {CubeSize, CubeSize}, 1,
                                  QRhiTexture::CubeMap |
@@ -518,7 +523,8 @@ void Sky3D::prepareTyped(QRhi *rhi, QRhiCommandBuffer *commands,
 }
 void Sky3D::prepareBackground(QRhiResourceUpdateBatch *updates,
                               QRhiRenderPassDescriptor *pass,
-                              const SkyCamera3D &camera) {
+                              const SkyCamera3D &camera,
+                              int colorAttachmentCount) {
   auto &s = *state_;
   if (!s.rhi || !s.cube) {
     throw Error("render", "Sky background not prepared");
@@ -530,11 +536,14 @@ void Sky3D::prepareBackground(QRhiResourceUpdateBatch *updates,
       throw Error("render", "Sky camera buffer unavailable");
     }
   }
+  const int attachments = colorAttachmentCount == 1 ? 1 : 2;
+  const std::size_t slot = attachments == 1 ? 0U : 1U;
+  s.activeBackgroundSlot = slot;
   const auto nextPassFormat =
       pass ? pass->serializedFormat() : QVector<quint32>{};
-  if (s.backgroundPassFormat != nextPassFormat) {
-    s.backgroundPipeline.reset();
-    s.backgroundPassFormat = nextPassFormat;
+  if (s.backgroundPassFormats[slot] != nextPassFormat) {
+    s.backgroundPipelines[slot].reset();
+    s.backgroundPassFormats[slot] = nextPassFormat;
   }
   if (!s.backgroundBindings) {
     s.backgroundBindings.reset(s.rhi->newShaderResourceBindings());
@@ -551,11 +560,14 @@ void Sky3D::prepareBackground(QRhiResourceUpdateBatch *updates,
       throw Error("render", "Sky background bindings unavailable");
     }
   }
-  if (!s.backgroundPipeline) {
-    s.backgroundPipeline =
+  if (!s.backgroundPipelines[slot]) {
+    const char *fragShader = attachments == 1
+                                 ? ":/game/shaders/sky_background_color.frag.qsb"
+                                 : ":/game/shaders/sky_background.frag.qsb";
+    s.backgroundPipelines[slot] =
         pipeline(s.rhi, s.backgroundBindings.get(), pass,
-                 ":/game/shaders/sky_background.vert.qsb",
-                 ":/game/shaders/sky_background.frag.qsb", 2);
+                 ":/game/shaders/sky_background.vert.qsb", fragShader,
+                 attachments, /*withFilterVertexInput=*/false);
   }
   std::array<float, 44> values{};
   std::copy_n(s.rhi->clipSpaceCorrMatrix().constData(), 16, values.begin());
@@ -576,10 +588,11 @@ void Sky3D::prepareBackground(QRhiResourceUpdateBatch *updates,
 }
 void Sky3D::drawBackground(QRhiCommandBuffer *commands) {
   const auto &s = *state_;
-  if (!s.backgroundPipeline) {
+  auto *bgPipeline = s.backgroundPipelines[s.activeBackgroundSlot].get();
+  if (!bgPipeline) {
     throw Error("render", "Sky draw requires background preparation");
   }
-  commands->setGraphicsPipeline(s.backgroundPipeline.get());
+  commands->setGraphicsPipeline(bgPipeline);
   commands->setShaderResources(s.backgroundBindings.get());
   commands->setViewport({0, 0, static_cast<float>(s.backgroundSize.width()),
                          static_cast<float>(s.backgroundSize.height())});

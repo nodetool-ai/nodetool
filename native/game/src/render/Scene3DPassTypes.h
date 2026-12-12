@@ -3,8 +3,8 @@
 #include "assets/PreparedAssets.h"
 #include "core/Error.h"
 #include "render/Decals3D.h"
+#include "render/RenderCommon.h"
 #include <QColor>
-#include <QFile>
 #include <QMatrix4x4>
 #include <QSize>
 #include <QVarLengthArray>
@@ -72,8 +72,11 @@ static_assert(sizeof(SceneGpuMatrix3D) == 64);
 
 struct alignas(16) SceneInstanceData3D {
   SceneGpuMatrix3D model;
+  std::uint32_t entityPickId = 0;
+  std::array<std::uint32_t, 3> padding{};
 };
-static_assert(sizeof(SceneInstanceData3D) == 64);
+static_assert(sizeof(SceneInstanceData3D) == 80);
+static_assert(offsetof(SceneInstanceData3D, entityPickId) == 64);
 
 // Instances of one forward batch are packed shadow casters first, so the
 // shadow pass draws the leading `castInstanceCount` instances of the same
@@ -188,28 +191,22 @@ inline SceneVec4 parseLinearColor(const std::string &hex, float alpha = 1.F) {
           srgbChannelToLinear(static_cast<float>(c.blueF())), alpha};
 }
 
-inline QShader loadSceneShader(const char *path) {
-  QFile file(QString::fromUtf8(path));
-  if (!file.open(QIODevice::ReadOnly)) {
-    throw Error("render", std::string("Scene shader unavailable: ") + path);
-  }
-  auto result = QShader::fromSerialized(file.readAll());
-  if (!result.isValid()) {
-    throw Error("render", "Invalid scene shader");
-  }
-  return result;
-}
-
-enum class SceneVertexStreams3D { Static, Skinned, Instanced };
+enum class SceneVertexStreams3D {
+  Static,
+  Skinned,
+  Instanced,
+  InstancedWithEntityId
+};
 
 // Vertex input layout shared by the scene passes. Binding 0 is SceneVertex3D
 // (location 0 position, 1 normal when withNormal, 2 uv, 3 color). Binding 1 is
 // SceneSkinVertex3D (locations 4-5) or per-instance SceneInstanceData3D
-// (locations 4-7, one model matrix column each).
+// (locations 4-7 model matrix columns, plus location 8 entityPickId for
+// InstancedWithEntityId).
 inline QRhiVertexInputLayout makeSceneVertexLayout(SceneVertexStreams3D streams,
                                                    bool withNormal) {
   QRhiVertexInputLayout layout;
-  QVarLengthArray<QRhiVertexInputAttribute, 8> attributes;
+  QVarLengthArray<QRhiVertexInputAttribute, 9> attributes;
   attributes.append({0, 0, QRhiVertexInputAttribute::Float3, 0});
   if (withNormal) {
     attributes.append(
@@ -228,12 +225,18 @@ inline QRhiVertexInputLayout makeSceneVertexLayout(SceneVertexStreams3D streams,
         {1, 5, QRhiVertexInputAttribute::Float4, 4 * sizeof(float)});
     break;
   case SceneVertexStreams3D::Instanced:
+  case SceneVertexStreams3D::InstancedWithEntityId:
     layout.setBindings(
         {{sizeof(SceneVertex3D)},
          {sizeof(SceneInstanceData3D), QRhiVertexInputBinding::PerInstance, 1}});
     for (int column = 0; column < 4; ++column) {
       attributes.append({1, 4 + column, QRhiVertexInputAttribute::Float4,
                          static_cast<quint32>(column * 4 * sizeof(float))});
+    }
+    if (streams == SceneVertexStreams3D::InstancedWithEntityId) {
+      attributes.append(
+          {1, 8, QRhiVertexInputAttribute::UInt,
+           static_cast<quint32>(offsetof(SceneInstanceData3D, entityPickId))});
     }
     break;
   }
@@ -334,7 +337,8 @@ struct PrepassInput3D {
   bool writeEntityIds = true;
   QRhiBuffer *materialBuffer = nullptr;
   int materialStride = 0;
-  // Depth-only mode draws these batches instanced; members are skipped.
+  // Both depth-only and entity-ID modes draw eligible batches instanced;
+  // instanced members are skipped from the non-instanced loop.
   QRhiBuffer *instanceBuffer = nullptr;
   const std::vector<SceneInstancedBatch3D> *instancedBatches = nullptr;
 };

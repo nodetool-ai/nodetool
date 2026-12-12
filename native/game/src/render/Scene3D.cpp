@@ -364,78 +364,11 @@ FramePickSignature computeFramePickSignature(const schema::NativeGame3dDocument 
 }
 
 QImage decodeImage(const ModelImage &source) {
-  QByteArray bytes(reinterpret_cast<const char *>(source.bytes.data()),
-                   qsizetype(source.bytes.size()));
-  QBuffer buffer(&bytes);
-  buffer.open(QIODevice::ReadOnly);
-  QImageReader reader(&buffer);
-  const auto dimensions = reader.size();
-  if (!dimensions.isValid() || dimensions.width() > 8192 || dimensions.height() > 8192 ||
-      qint64(dimensions.width()) * dimensions.height() > 16'777'216) {
-    throw Error("resource_limit", "Scene image exceeds decoded pixel budget");
-  }
-  const auto image = reader.read();
-  if (image.isNull() || image.size() != dimensions) {
-    throw Error("asset", "Scene image decode failed");
-  }
-  return image.convertToFormat(QImage::Format_RGBA8888);
-}
-
-schema::NativeGameFixedCamera resolveCamera3D(const schema::NativeGame3dDocument &document,
-                                              const schema::NativeFrame3D &frame) {
-  if (!frame.omittedFields_.test(17)) {
-    if (const auto *fc = std::get_if<schema::NativeGameFixedCamera>(&frame.camera)) {
-      if (!fc->omittedFields_.all() || fc->up.has_value() || fc->near.has_value() ||
-          fc->far.has_value()) {
-        return *fc;
-      }
-    }
-  }
-  if (document.camera.has_value()) {
-    if (const auto *fc = std::get_if<schema::NativeGameFixedCamera>(&*document.camera)) {
-      return *fc;
-    }
-    if (const auto *fp = std::get_if<schema::NativeGameFirstPersonCamera>(&*document.camera)) {
-      schema::NativeGameFixedCamera fallback;
-      fallback.fov = fp->fov;
-      fallback.near = fp->near;
-      fallback.far = fp->far;
-      return fallback;
-    }
-  }
-  return {};
-}
-
-struct PreparedCamera3D {
-  schema::NativeGameFixedCamera camera;
-  QVector3D eye;
-  QVector3D destination;
-  QVector3D up;
-  float near = 0.05F;
-  float far = 10000.0F;
-  QMatrix4x4 view;
-  QMatrix4x4 projection;
-  QMatrix4x4 projectionView;
-  QMatrix4x4 viewProjection;
-};
-
-PreparedCamera3D prepareCamera3D(const QRhi *rhi, QSize viewportSize,
-                                 const schema::NativeGame3dDocument &document,
-                                 const schema::NativeFrame3D &frame) {
-  PreparedCamera3D out;
-  out.camera = resolveCamera3D(document, frame);
-  out.eye = vector(out.camera.position);
-  out.destination = vector(out.camera.target);
-  out.up = out.camera.up.has_value() ? vector(*out.camera.up) : QVector3D(0, 1, 0);
-  out.near = static_cast<float>(out.camera.near.value_or(.05));
-  out.far = static_cast<float>(out.camera.far.value_or(10000.0));
-  out.view.lookAt(out.eye, out.destination, out.up);
-  out.projection.perspective(static_cast<float>(out.camera.fov),
-                             float(viewportSize.width()) / std::max(1, viewportSize.height()),
-                             out.near, out.far);
-  out.projectionView = out.projection * out.view;
-  out.viewProjection = rhi->clipSpaceCorrMatrix() * out.projectionView;
-  return out;
+  BoundedImageDecodeOptions opts;
+  opts.budgetErrorCode = "resource_limit";
+  opts.budgetErrorMessage = "Scene image exceeds decoded pixel budget";
+  opts.decodeErrorMessage = "Scene image decode failed";
+  return decodeBoundedImageRgba8888(source.bytes, opts);
 }
 
 std::optional<std::string> readEntityIdFromReadback(const QRhiReadbackResult &rb, bool yUp,
@@ -1062,11 +995,11 @@ struct Scene3D::State {
     input.entityIdTable = &entityIdTable;
     input.requestReadback = requestReadback;
     input.writeEntityIds = writeEntityIds;
+    input.instanceBuffer = instanceBuffer.get();
+    input.instancedBatches = &instancedBatches;
     if (!writeEntityIds) {
       input.materialBuffer = materialBuffer.get();
       input.materialStride = materialStride;
-      input.instanceBuffer = instanceBuffer.get();
-      input.instancedBatches = &instancedBatches;
     }
     return input;
   }
@@ -1202,7 +1135,7 @@ struct Scene3D::State {
     // QRhi GLES 6.12 does not implement the sRGB flag for RGBA8. Decode
     // before filtering so every backend interpolates and builds mips in linear
     // space. Half floats preserve the authored dark values without 8-bit loss.
-    const auto image = source.convertToFormat(QImage::Format_RGBA8888);
+    const auto image = ensureImageFormat(source, QImage::Format_RGBA8888);
     std::size_t bytes = 0;
     for (int width = image.width(), height = image.height();;
          width = std::max(1, width / 2), height = std::max(1, height / 2)) {
@@ -1536,10 +1469,14 @@ struct Scene3D::State {
     const std::size_t grown =
         std::max(requiredBytes, std::max(kInitialInstanceBufferBytes, instanceBufferCapacity * 2));
     const std::size_t newCapacity = std::min(kMaxInstanceBufferBytes, grown);
+    const bool replacing = instanceBuffer != nullptr;
     std::unique_ptr<QRhiBuffer> next(rhi->newBuffer(QRhiBuffer::Dynamic, QRhiBuffer::VertexBuffer,
                                                     static_cast<int>(newCapacity)));
     if (!next->create()) {
       throw Error("render", "Scene instance buffer allocation failed");
+    }
+    if (replacing && rhi->isRecordingFrame()) {
+      deferredRetiredBuffers.push_back(std::move(instanceBuffer));
     }
     instanceBuffer = std::move(next);
     instanceBufferCapacity = newCapacity;
@@ -1637,7 +1574,8 @@ struct Scene3D::State {
           }
           draw.instanced = true;
           representativeScratch[drawIdx] = group.firstDraw;
-          instanceUploadScratch.push_back(SceneInstanceData3D{draw.material.model});
+          instanceUploadScratch.push_back(
+              SceneInstanceData3D{draw.material.model, draw.entityPickId, {}});
           if (casters) {
             ++batch.castInstanceCount;
           }
@@ -1741,7 +1679,7 @@ struct Scene3D::State {
     outputSamples = sampleCount;
   }
 
-  void resize(QSize outputDimensions, QSize internalRenderDimensions) {
+  void resize(QSize outputDimensions, QSize internalRenderDimensions, bool needLinearDepth) {
     if (size != outputDimensions) {
       hudFingerprint.reset();
       hudBindings.reset();
@@ -1750,10 +1688,10 @@ struct Scene3D::State {
       size = outputDimensions;
     }
     if (renderSize != internalRenderDimensions) {
-      forwardPass.resize(rhi, internalRenderDimensions);
       copiedTextureId = 0;
       renderSize = internalRenderDimensions;
     }
+    forwardPass.resize(rhi, internalRenderDimensions, needLinearDepth);
   }
 
   void ensureHudTexture() {
@@ -2466,13 +2404,8 @@ struct Scene3D::State {
            {QRhiShaderStage::Fragment, blend ? hudFragShader : copyFragShader}});
       next->setShaderResourceBindings(outputLayoutSrb.get());
       next->setRenderPassDescriptor(outputPassDescriptor.get());
-      QRhiGraphicsPipeline::TargetBlend b;
-      b.enable = blend;
-      b.srcColor = QRhiGraphicsPipeline::One;
-      b.dstColor = QRhiGraphicsPipeline::OneMinusSrcAlpha;
-      b.srcAlpha = QRhiGraphicsPipeline::One;
-      b.dstAlpha = QRhiGraphicsPipeline::OneMinusSrcAlpha;
-      next->setTargetBlends({b});
+      next->setTargetBlends(
+          {blend ? makePremultipliedTargetBlend(false) : makeOpaqueTargetBlend()});
       if (!next->create()) {
         throw Error("render", "Scene final pipeline creation failed");
       }
@@ -2640,6 +2573,10 @@ bool Scene3D::hasGpuResources() const noexcept {
   return state_ != nullptr && state_->rhi != nullptr;
 }
 
+bool Scene3D::hasForwardLinearDepth() const noexcept {
+  return state_ != nullptr && state_->forwardPass.linearDepthActive();
+}
+
 std::uint64_t Scene3D::gpuSuspendCount() const noexcept { return gpuSuspendCount_; }
 
 std::uint64_t Scene3D::gpuRecreateCount() const noexcept { return gpuRecreateCount_; }
@@ -2711,6 +2648,7 @@ std::optional<std::string> Scene3D::pickEntity(QRhi *rhi, QSize viewportSize,
     std::vector<const schema::NativeFrameEntity3D *> orderedEntities;
     resolveWorldTransformsAndOrder(frame, world, orderedEntities, s.worldOrderScratch);
     (void)s.collectEntityDraws(frame, orderedEntities, world, cam.view, tx);
+    s.buildInstancedBatches(tx.batch());
 
     const auto prepassInput =
         s.buildPrepassInput(cb, viewportSize, cam.viewProjection, /*writeEntityIds=*/true,
@@ -2821,6 +2759,7 @@ void Scene3D::requestPickInFrame(QRhi *rhi, QRhiCommandBuffer *cb, QSize viewpor
       std::vector<const schema::NativeFrameEntity3D *> orderedEntities;
       resolveWorldTransformsAndOrder(frame, world, orderedEntities, s.worldOrderScratch);
       (void)s.collectEntityDraws(frame, orderedEntities, world, cam.view, tx);
+      s.buildInstancedBatches(tx.batch());
 
       const auto prepassInput =
           s.buildPrepassInput(cb, viewportSize, cam.viewProjection, /*writeEntityIds=*/true,
@@ -2942,7 +2881,8 @@ RenderReport Scene3D::renderTyped(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTa
     }
   }
 
-  s.resize(outputSize, internalRenderSize);
+  const bool linearDepthNeeded = Effects3D::particlesRequireLinearDepth(frame.particles);
+  s.resize(outputSize, internalRenderSize, linearDepthNeeded);
   State::UploadTransaction tx(s, rhi->nextResourceUpdateBatch());
   s.syncAssetCaches(models, images, document, frame, tx, true);
   if (s.pendingProfileTrim) {
@@ -3004,12 +2944,17 @@ RenderReport Scene3D::renderTyped(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTa
   }
   scene.environment = {s.skyTextureId != 0 ? 1.F : 0.F, s.sky.intensity(), 8, 0};
 
-  SkyCamera3D skyCamera;
-  skyCamera.inverseViewProjection = scene.inverseViewProjection.matrix();
-  skyCamera.cameraPosition = cam.eye;
-  skyCamera.pixelSize = s.renderSize;
-  skyCamera.far = cam.far;
-  s.sky.prepareBackground(tx.batch(), s.forwardPass.hdrPassDescriptor(), skyCamera);
+  const auto background = parseLinearColor(env.background);
+  const QColor backgroundColor = QColor::fromRgbF(background[0], background[1], background[2], 1);
+  if (s.sky.backgroundDrawChangesColor(backgroundColor) || linearDepthNeeded) {
+    SkyCamera3D skyCamera;
+    skyCamera.inverseViewProjection = scene.inverseViewProjection.matrix();
+    skyCamera.cameraPosition = cam.eye;
+    skyCamera.pixelSize = s.renderSize;
+    skyCamera.far = cam.far;
+    s.sky.prepareBackground(tx.batch(), s.forwardPass.hdrPassDescriptor(), skyCamera,
+                            linearDepthNeeded ? 2 : 1);
+  }
 
   ForwardPbrPass3D::packLights(scene, orderedEntities, world);
   State::DrawCollectOptions collectOpts;
@@ -3066,8 +3011,7 @@ RenderReport Scene3D::renderTyped(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTa
         false, true);
     const std::string decalTexKey = "image:" + decal.assetId + ":srgb";
     if (!s.textures.contains(decalTexKey)) {
-      s.texture(decalTexKey, images->at(decal.assetId).convertToFormat(QImage::Format_RGBA8888),
-                true, tx);
+      s.texture(decalTexKey, images->at(decal.assetId), true, tx);
     }
     draw.baseTexture = s.textureFor(decalTexKey);
   }
@@ -3080,7 +3024,8 @@ RenderReport Scene3D::renderTyped(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTa
   particleCamera.up = inverseView.mapVector({0, 1, 0});
   particleCamera.position = cam.eye;
   particleCamera.pixelSize = s.renderSize;
-  particleCamera.linearDepth = s.forwardPass.linearDepthTexture();
+  particleCamera.linearDepth =
+      linearDepthNeeded ? s.forwardPass.linearDepthTexture() : s.textureFor("white");
   particleCamera.depthSampler = s.clampSampler.get();
   particleCamera.fogColor = {scene.fogColorEnabled[0], scene.fogColorEnabled[1],
                              scene.fogColorEnabled[2], scene.fogColorEnabled[3]};
@@ -3237,8 +3182,6 @@ RenderReport Scene3D::renderTyped(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTa
     s.lastGtaoTextureId = nextGtaoTexId;
   }
 
-  const auto background = parseLinearColor(env.background);
-  const QColor backgroundColor = QColor::fromRgbF(background[0], background[1], background[2], 1);
   ForwardPbrPassInput3D forwardInput;
   forwardInput.rhi = rhi;
   forwardInput.cb = cb;

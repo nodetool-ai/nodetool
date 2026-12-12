@@ -3,7 +3,7 @@ if(Qt6_VERSION VERSION_GREATER_EQUAL 6.13)
   message(FATAL_ERROR "Native game QRhi renderer requires the tested Qt 6.12 minor version")
 endif()
 set(CMAKE_AUTOMOC ON)
-add_library(game_render src/render/GameViewport.cpp src/render/GameViewport.h src/render/RenderProfile.cpp src/render/RenderProfile.h src/render/Scene2D.cpp src/render/Scene2D.h)
+add_library(game_render src/render/GameViewport.cpp src/render/GameViewport.h src/render/RenderCommon.h src/render/RenderProfile.cpp src/render/RenderProfile.h src/render/Scene2D.cpp src/render/Scene2D.h)
 target_include_directories(game_render PUBLIC src)
 target_link_libraries(game_render PUBLIC game_document Qt6::Quick Qt6::GuiPrivate)
 qt_add_shaders(game_render game_shaders PREFIX "/game" BASE "${CMAKE_CURRENT_SOURCE_DIR}/src/render" FILES
@@ -78,10 +78,10 @@ target_sources(game_render PRIVATE
   src/render/PostFX3D.cpp src/render/PostFX3D.h)
 qt_add_shaders(game_render game_pbr_shaders GLSL "300 es,330" PREFIX "/game" BASE "${CMAKE_CURRENT_SOURCE_DIR}/src/render" FILES
   src/render/shaders/sky_filter.vert src/render/shaders/sky_cube_to_uv.frag src/render/shaders/sky_pmrem.frag
-  src/render/shaders/sky_background.vert src/render/shaders/sky_background.frag
-  src/render/shaders/pbr.vert src/render/shaders/pbr_skinned.vert src/render/shaders/pbr_instanced.vert src/render/shaders/pbr.frag src/render/shaders/pbr_transparent.frag
+  src/render/shaders/sky_background.vert src/render/shaders/sky_background.frag src/render/shaders/sky_background_color.frag
+  src/render/shaders/pbr.vert src/render/shaders/pbr_skinned.vert src/render/shaders/pbr_instanced.vert src/render/shaders/pbr.frag src/render/shaders/pbr_opaque.frag src/render/shaders/pbr_transparent.frag
   src/render/shaders/pbr_shadow.vert src/render/shaders/pbr_shadow_skinned.vert src/render/shaders/pbr_shadow_instanced.vert src/render/shaders/pbr_shadow.frag
-  src/render/shaders/entity_id.vert src/render/shaders/entity_id_skinned.vert src/render/shaders/entity_id.frag
+  src/render/shaders/entity_id.vert src/render/shaders/entity_id_skinned.vert src/render/shaders/entity_id_instanced.vert src/render/shaders/entity_id.frag
   src/render/shaders/gtao.frag src/render/shaders/gtao_denoise.frag
   src/render/shaders/scene_copy.vert src/render/shaders/scene_copy.frag src/render/shaders/scene_hud.frag
   src/render/shaders/particles.vert src/render/shaders/particles.frag

@@ -20,6 +20,7 @@ layout(location = 5) in vec4 weights;
 
 layout(location = 0) out vec2 texcoord;
 layout(location = 1) out float vertexAlpha;
+layout(location = 2) flat out uint entityId;
 
 void main() {
   vec3 skinnedPosition = position;
@@ -30,6 +31,7 @@ void main() {
 
   texcoord = uv;
   vertexAlpha = color.a;
+  entityId = prepassDraw.entityInfo.x;
   gl_Position = prepassScene.viewProjection * prepassDraw.model *
                 vec4(skinnedPosition, 1.0);
 }

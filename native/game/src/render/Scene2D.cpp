@@ -1,11 +1,9 @@
 #include "Scene2D.h"
+#include "RenderCommon.h"
 #include "ResourceUpdateBatchGuard.h"
 #include "document/Document.h"
-#include <QBuffer>
 #include <QColor>
-#include <QFile>
 #include <QFont>
-#include <QImageReader>
 #include <QMatrix4x4>
 #include <QPainter>
 #include <QRectF>
@@ -120,47 +118,29 @@ void decodePreparedImage(PreparedAssets &assets, const std::string &id,
                          const std::optional<schema::NativeGame2dAssetTrim> &trim,
                          RenderImages &result, std::size_t &total) {
   const auto bytes = assets.bytes(id);
-  // Non-owning view over `bytes` (kept alive on stack for the duration of synchronous decode).
-  QByteArray encoded = QByteArray::fromRawData(reinterpret_cast<const char *>(bytes->data()),
-                                               static_cast<qsizetype>(bytes->size()));
-  QBuffer buffer(&encoded);
-  buffer.open(QIODevice::ReadOnly);
-  QImageReader reader(&buffer);
-  const auto format = reader.format();
-  if (format != "png" && format != "jpeg" && format != "jpg") {
-    throw Error("asset", "Native 2D images must be PNG or JPEG: " + id);
-  }
-  const auto size = reader.size();
-  const auto pixels = qint64(size.width()) * size.height();
-  if (!size.isValid() || pixels > 16'777'216 || size.width() > 8192 || size.height() > 8192 ||
-      total + std::size_t(pixels) > 64 * 1024 * 1024 || result.size() >= 256) {
-    throw Error("resource_limit", "2D image decode budget exceeded: " + id);
-  }
-  if (trim.has_value()) {
-    if (double(trim->x) + size.width() > double(trim->sourceWidth) ||
-        double(trim->y) + size.height() > double(trim->sourceHeight)) {
-      throw Error("asset", "Trim rectangle exceeds source canvas: " + id);
-    }
-  }
-  auto image = reader.read();
-  if (image.isNull() || image.size() != size) {
-    throw Error("asset", "Cannot decode raster image: " + id);
-  }
-  total += std::size_t(pixels);
-  result.emplace(id, image.convertToFormat(QImage::Format_RGBA8888_Premultiplied));
-}
-
-QShader loadShader(const char *path) {
-  initializeScene2DShaders();
-  QFile file(QString::fromUtf8(path));
-  if (!file.open(QIODevice::ReadOnly)) {
-    throw Error("render", std::string("2D shader unavailable: ") + path);
-  }
-  auto result = QShader::fromSerialized(file.readAll());
-  if (!result.isValid()) {
-    throw Error("render", std::string("Invalid 2D shader: ") + path);
-  }
-  return result;
+  BoundedImageDecodeOptions opts;
+  opts.requirePngOrJpeg = true;
+  opts.targetFormat = QImage::Format_RGBA8888_Premultiplied;
+  opts.currentCachedCount = result.size();
+  opts.maxCachedCount = kMaxCachedImageCount;
+  opts.currentCachedPixels = total;
+  opts.maxCachedPixels = kMaxCachedImagePixels;
+  opts.assetId = id;
+  opts.budgetErrorCode = "resource_limit";
+  opts.budgetErrorMessage = "2D image decode budget exceeded";
+  opts.cacheBudgetErrorMessage = "2D image decode budget exceeded";
+  opts.decodeErrorMessage = "Cannot decode raster image";
+  QImage decoded = decodeBoundedImage(
+      *bytes, opts, [&](QSize size) {
+        if (trim.has_value()) {
+          if (double(trim->x) + size.width() > double(trim->sourceWidth) ||
+              double(trim->y) + size.height() > double(trim->sourceHeight)) {
+            throw Error("asset", "Trim rectangle exceeds source canvas: " + id);
+          }
+        }
+      });
+  total += static_cast<std::size_t>(decoded.width()) * static_cast<std::size_t>(decoded.height());
+  result.emplace(id, std::move(decoded));
 }
 
 ColorRgba parseColorRgba(std::string_view value) {
@@ -534,8 +514,9 @@ RenderReport Scene2D::renderTypedImpl(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRend
       return;
     }
     if (!n.shadersLoaded) {
-      n.vertShader = loadShader(":/game/shaders/sprite.vert.qsb");
-      n.fragShader = loadShader(":/game/shaders/sprite.frag.qsb");
+      initializeScene2DShaders();
+      n.vertShader = loadSceneShader(":/game/shaders/sprite.vert.qsb");
+      n.fragShader = loadSceneShader(":/game/shaders/sprite.frag.qsb");
       n.shadersLoaded = true;
     }
     std::unique_ptr<QRhiGraphicsPipeline> pipeline(rhi->newGraphicsPipeline());
@@ -560,13 +541,7 @@ RenderReport Scene2D::renderTypedImpl(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRend
     pipeline->setVertexInputLayout(layout);
     pipeline->setShaderResourceBindings(n.layoutSrb.get());
     pipeline->setRenderPassDescriptor(rpDesc);
-    QRhiGraphicsPipeline::TargetBlend blend;
-    blend.enable = true;
-    blend.srcColor = QRhiGraphicsPipeline::One;
-    blend.dstColor = additive ? QRhiGraphicsPipeline::One : QRhiGraphicsPipeline::OneMinusSrcAlpha;
-    blend.srcAlpha = QRhiGraphicsPipeline::One;
-    blend.dstAlpha = QRhiGraphicsPipeline::OneMinusSrcAlpha;
-    pipeline->setTargetBlends({blend});
+    pipeline->setTargetBlends({makePremultipliedTargetBlend(additive)});
     if (!pipeline->create()) {
       throw Error("render", "2D pipeline unavailable");
     }
@@ -705,59 +680,16 @@ RenderReport Scene2D::renderTypedImpl(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRend
     return it->second.bindings[modeIdx].get();
   };
 
-  // 5. Resolve camera projection and clip-space affine coefficients once per frame (R4-7).
-  double zoom = 1.0;
-  double cx = 0.0;
-  double cy = 0.0;
-  double cameraWidth = 16.0;
-  double cameraHeight = 9.0;
-  if (document.camera2d.has_value()) {
-    const auto &docCam = *document.camera2d;
-    if (!docCam.omittedFields_.test(0) && docCam.zoom > 0.0) {
-      zoom = docCam.zoom;
-    }
-    if (!docCam.omittedFields_.test(1) && docCam.width > 0.0) {
-      cameraWidth = docCam.width;
-    }
-    if (!docCam.omittedFields_.test(2) && docCam.height > 0.0) {
-      cameraHeight = docCam.height;
-    }
-  }
-  const bool frameHasCamera =
-      !frame.omittedFields_.test(16) &&
-      ((!frame.camera.omittedFields_.test(1) && frame.camera.width > 0.0) ||
-       (!frame.camera.omittedFields_.test(2) && frame.camera.height > 0.0) ||
-       (!frame.camera.omittedFields_.test(3) && frame.camera.x != 0.0) ||
-       (!frame.camera.omittedFields_.test(4) && frame.camera.y != 0.0) ||
-       (!frame.camera.omittedFields_.test(0) && frame.camera.zoom > 0.0 &&
-        frame.camera.zoom != 1.0));
-  if (frameHasCamera) {
-    const auto &cam = frame.camera;
-    if (!cam.omittedFields_.test(0) && cam.zoom > 0.0) {
-      zoom = cam.zoom;
-    }
-    if (!cam.omittedFields_.test(1) && cam.width > 0.0) {
-      cameraWidth = cam.width;
-    }
-    if (!cam.omittedFields_.test(2) && cam.height > 0.0) {
-      cameraHeight = cam.height;
-    }
-    if (!cam.omittedFields_.test(3)) {
-      cx = cam.x;
-    }
-    if (!cam.omittedFields_.test(4)) {
-      cy = cam.y;
-    }
-  }
-  const double viewWidth = cameraWidth / zoom;
-  const double viewHeight = cameraHeight / zoom;
-  // Fit the authored camera without stretching its coordinate system.
-  const double aspect = double(size.width()) / std::max(1, size.height());
-  const double width = std::max(viewWidth, viewHeight * aspect);
-  const double height = std::max(viewHeight, viewWidth / aspect);
-  const double halfViewW = width * 0.5;
-  const double halfViewH = height * 0.5;
-  const double invHalfW = 2.0 / width;
+  // 5. Resolve camera projection and clip-space affine coefficients once per frame (R4-7, R4-20).
+  const ResolvedCamera2D cam2d =
+      resolveCamera2D(document, frame, double(size.width()), double(size.height()));
+  const double cx = cam2d.x;
+  const double cy = cam2d.y;
+  const double width = cam2d.worldWidth;
+  const double height = cam2d.worldHeight;
+  const double halfViewW = cam2d.halfWidth;
+  const double halfViewH = cam2d.halfHeight;
+  const double invHalfW = cam2d.invHalfWidth;
   const double invHalfH = 2.0 / height;
 
   const float corrXX = correction(0, 0);

@@ -36,7 +36,8 @@ public:
                     QVector3D sunDirection);
   void prepareBackground(QRhiResourceUpdateBatch *updates,
                          QRhiRenderPassDescriptor *pass,
-                         const SkyCamera3D &camera);
+                         const SkyCamera3D &camera,
+                         int colorAttachmentCount = 2);
   void drawBackground(QRhiCommandBuffer *commands);
   // After prepareTyped. False when drawBackground() would write exactly the
   // RGBA16F color that a pass cleared to `clearColor` already holds: a color

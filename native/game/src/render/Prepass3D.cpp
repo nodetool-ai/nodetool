@@ -305,27 +305,28 @@ struct Prepass3D::State {
                        : ":/game/shaders/pbr_shadow.vert.qsb";
       fragmentShaderPath = ":/game/shaders/pbr_shadow.frag.qsb";
     } else {
-      vertexShaderPath = draw.skinned
-                             ? ":/game/shaders/entity_id_skinned.vert.qsb"
-                             : ":/game/shaders/entity_id.vert.qsb";
+      vertexShaderPath =
+          draw.skinned ? ":/game/shaders/entity_id_skinned.vert.qsb"
+          : instanced  ? ":/game/shaders/entity_id_instanced.vert.qsb"
+                       : ":/game/shaders/entity_id.vert.qsb";
       fragmentShaderPath = ":/game/shaders/entity_id.frag.qsb";
     }
     value->setShaderStages(
         {{QRhiShaderStage::Vertex, loadSceneShader(vertexShaderPath)},
          {QRhiShaderStage::Fragment, loadSceneShader(fragmentShaderPath)}});
-    value->setVertexInputLayout(makeSceneVertexLayout(
+    const SceneVertexStreams3D streams =
         draw.skinned ? SceneVertexStreams3D::Skinned
-                     : (instanced ? SceneVertexStreams3D::Instanced
-                                  : SceneVertexStreams3D::Static),
-        false));
+        : instanced
+            ? (depthOnly ? SceneVertexStreams3D::Instanced
+                         : SceneVertexStreams3D::InstancedWithEntityId)
+            : SceneVertexStreams3D::Static;
+    value->setVertexInputLayout(makeSceneVertexLayout(streams, false));
     value->setShaderResourceBindings(layoutSrb(depthOnly, draw.skinned));
     value->setRenderPassDescriptor(depthOnly ? depthPass.get() : pass.get());
     if (!depthOnly) {
       // Integer attachments (R32UI) require blending disabled across all
       // QRhi backends.
-      QRhiGraphicsPipeline::TargetBlend colorBlend;
-      colorBlend.enable = false;
-      value->setTargetBlends({colorBlend});
+      value->setTargetBlends({makeOpaqueTargetBlend()});
     }
     if (!value->create()) {
       throw Error("render", "Prepass graphics pipeline creation failed");
@@ -436,10 +437,30 @@ struct Prepass3D::State {
                         QRhiResourceUpdateBatch *updates,
                         PrepassOutput3D &output) {
     drawScratch.clear();
+    const bool useInstancing =
+        input.draws != nullptr && input.instanceBuffer != nullptr &&
+        input.instancedBatches != nullptr && !input.instancedBatches->empty() &&
+        std::none_of(input.draws->begin(), input.draws->end(),
+                     [](const auto &draw) {
+                       return draw.instanced && !prepassEligible(draw);
+                     });
+    std::size_t nonInstancedCount = 0;
     if (input.draws) {
       for (const auto &draw : *input.draws) {
+        if (useInstancing && draw.instanced) {
+          continue;
+        }
         if (prepassEligible(draw)) {
           drawScratch.push_back(&draw);
+        }
+      }
+      nonInstancedCount = drawScratch.size();
+      if (useInstancing) {
+        for (const auto &batch : *input.instancedBatches) {
+          if (batch.instanceCount == 0) {
+            continue;
+          }
+          drawScratch.push_back(&(*input.draws)[batch.representativeDraw]);
         }
       }
     }
@@ -466,7 +487,7 @@ struct Prepass3D::State {
     const QRhiViewport viewport(0, 0, float(size.width()),
                                 float(size.height()));
     QRhiTexture *fallbackTexture = resolveFallbackTexture(input);
-    for (std::size_t i = 0; i < drawScratch.size(); ++i) {
+    for (std::size_t i = 0; i < nonInstancedCount; ++i) {
       const auto &draw = *drawScratch[i];
       auto *srb = binding(input, draw, false, fallbackTexture);
       input.cb->setGraphicsPipeline(pipeline(draw, false, false));
@@ -476,6 +497,31 @@ struct Prepass3D::State {
       drawMesh(input, draw, 1);
       ++output.drawCalls;
       output.triangles += triangleCount(draw);
+    }
+    if (useInstancing) {
+      std::size_t uniformSlot = nonInstancedCount;
+      for (const auto &batch : *input.instancedBatches) {
+        if (batch.instanceCount == 0) {
+          continue;
+        }
+        const auto &draw = (*input.draws)[batch.representativeDraw];
+        auto *srb = binding(input, draw, false, fallbackTexture);
+        input.cb->setGraphicsPipeline(pipeline(draw, false, true));
+        input.cb->setViewport(viewport);
+        const QRhiCommandBuffer::DynamicOffset offset{
+            1, quint32(static_cast<int>(uniformSlot++) * drawStride)};
+        input.cb->setShaderResources(srb, 1, &offset);
+        // The batch byte offset keeps firstInstance at 0 on every backend.
+        const QRhiCommandBuffer::VertexInput vertexInputs[] = {
+            {draw.mesh->vertices.get(), 0},
+            {input.instanceBuffer, batch.instanceOffsetBytes}};
+        input.cb->setVertexInput(0, 2, vertexInputs, draw.mesh->indices.get(),
+                                 0, QRhiCommandBuffer::IndexUInt32);
+        drawMesh(input, draw, batch.instanceCount);
+        ++output.drawCalls;
+        output.triangles +=
+            static_cast<std::size_t>(batch.instanceCount) * triangleCount(draw);
+      }
     }
     input.cb->endPass();
   }

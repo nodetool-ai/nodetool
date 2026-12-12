@@ -60,18 +60,9 @@ struct alignas(16) OverlayCameraUniform {
 };
 static_assert(sizeof(OverlayCameraUniform) == 64);
 
-QVector3D toVec3(const std::array<double, 3> &v) {
-  return {static_cast<float>(v[0]), static_cast<float>(v[1]), static_cast<float>(v[2])};
-}
+QVector3D toVec3(const std::array<double, 3> &v) { return vec3FromArray(v); }
 
-QMatrix4x4 transformMatrix(const schema::NativeGameTransform &t) {
-  QMatrix4x4 m;
-  m.translate(toVec3(t.position));
-  m.rotate(QQuaternion(static_cast<float>(t.rotation[3]), static_cast<float>(t.rotation[0]),
-                       static_cast<float>(t.rotation[1]), static_cast<float>(t.rotation[2])));
-  m.scale(toVec3(t.scale));
-  return m;
-}
+QMatrix4x4 transformMatrix(const schema::NativeGameTransform &t) { return transformMatrix3D(t); }
 
 void resolveWorldMatrices(const schema::NativeFrame3D &frame,
                           std::map<std::string, QMatrix4x4> &out) {
@@ -655,8 +646,16 @@ struct EditorOverlayPass3D::State {
       targetHasDepth = hasDepthAttachment;
     }
 
+    const bool needOverlay = !overlayPipeline;
+    const bool needDepth = hasDepthAttachment && !depthPipeline;
+    if (!needOverlay && !needDepth) {
+      return;
+    }
+    initializeOverlay3DShaders();
+    const QShader vertShader = loadSceneShader(":/game/shaders/editor_overlay.vert.qsb");
+    const QShader fragShader = loadSceneShader(":/game/shaders/editor_overlay.frag.qsb");
+
     const auto createLinePipeline = [&](bool depthTest) {
-      initializeOverlay3DShaders();
       std::unique_ptr<QRhiGraphicsPipeline> p(rhi->newGraphicsPipeline());
       p->setTopology(QRhiGraphicsPipeline::Lines);
       p->setDepthTest(depthTest);
@@ -664,9 +663,7 @@ struct EditorOverlayPass3D::State {
       p->setCullMode(QRhiGraphicsPipeline::None);
       p->setSampleCount(sampleCount);
       p->setShaderStages(
-          {{QRhiShaderStage::Vertex, loadSceneShader(":/game/shaders/editor_overlay.vert.qsb")},
-           {QRhiShaderStage::Fragment,
-            loadSceneShader(":/game/shaders/editor_overlay.frag.qsb")}});
+          {{QRhiShaderStage::Vertex, vertShader}, {QRhiShaderStage::Fragment, fragShader}});
       QRhiVertexInputLayout layout;
       layout.setBindings({{sizeof(EditorOverlayVertex3D)}});
       layout.setAttributes({{0, 0, QRhiVertexInputAttribute::Float3, 0},
@@ -674,23 +671,17 @@ struct EditorOverlayPass3D::State {
       p->setVertexInputLayout(layout);
       p->setShaderResourceBindings(bindings.get());
       p->setRenderPassDescriptor(passDescriptor.get());
-      QRhiGraphicsPipeline::TargetBlend blend;
-      blend.enable = true;
-      blend.srcColor = QRhiGraphicsPipeline::SrcAlpha;
-      blend.dstColor = QRhiGraphicsPipeline::OneMinusSrcAlpha;
-      blend.srcAlpha = QRhiGraphicsPipeline::One;
-      blend.dstAlpha = QRhiGraphicsPipeline::OneMinusSrcAlpha;
-      p->setTargetBlends({blend});
+      p->setTargetBlends({makeAlphaTargetBlend(false)});
       if (!p->create()) {
         throw Error("render", "Editor overlay pipeline creation failed");
       }
       return p;
     };
 
-    if (!overlayPipeline) {
+    if (needOverlay) {
       overlayPipeline = createLinePipeline(false);
     }
-    if (hasDepthAttachment && !depthPipeline) {
+    if (needDepth) {
       depthPipeline = createLinePipeline(true);
     }
   }

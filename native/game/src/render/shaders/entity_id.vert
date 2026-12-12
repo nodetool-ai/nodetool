@@ -12,9 +12,11 @@ layout(location = 2) in vec2 uv;
 layout(location = 3) in vec4 color;
 layout(location = 0) out vec2 texcoord;
 layout(location = 1) out float vertexAlpha;
+layout(location = 2) flat out uint entityId;
 void main() {
   texcoord = uv;
   vertexAlpha = color.a;
+  entityId = prepassDraw.entityInfo.x;
   gl_Position =
       prepassScene.viewProjection * prepassDraw.model * vec4(position, 1.0);
 }

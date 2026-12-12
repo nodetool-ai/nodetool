@@ -1,12 +1,10 @@
 #include "GameViewport.h"
 #include "EditorOverlayPass3D.h"
+#include "RenderCommon.h"
 #include "ResourceUpdateBatchGuard.h"
 #include "SelectedModelNodes.h"
-#include <QBuffer>
 #include <QCursor>
-#include <QFile>
 #include <QFont>
-#include <QImageReader>
 #include <QKeyEvent>
 #include <QMatrix3x3>
 #include <QMatrix4x4>
@@ -69,30 +67,10 @@ struct Geometry {
 constexpr int MaxVertices = 1'000'000;
 constexpr std::size_t kInitialFallbackVertices = 4096;
 
-QVector3D vector3(const std::array<double, 3> &value) noexcept {
-  return {static_cast<float>(value[0]), static_cast<float>(value[1]), static_cast<float>(value[2])};
-}
-
-QShader loadShader(const QString &path) {
-  QFile file(path);
-  if (!file.open(QIODevice::ReadOnly)) {
-    throw Error("render", "Shader asset is unavailable: " + path.toStdString());
-  }
-  auto result = QShader::fromSerialized(file.readAll());
-  if (!result.isValid()) {
-    throw Error("render", "Shader asset is invalid: " + path.toStdString());
-  }
-  return result;
-}
+QVector3D vector3(const std::array<double, 3> &value) noexcept { return vec3FromArray(value); }
 
 QMatrix4x4 transformMatrix(const schema::NativeGameTransform &value) {
-  QMatrix4x4 m;
-  m.translate(vector3(value.position));
-  m.rotate(QQuaternion(static_cast<float>(value.rotation[3]), static_cast<float>(value.rotation[0]),
-                       static_cast<float>(value.rotation[1]),
-                       static_cast<float>(value.rotation[2])));
-  m.scale(vector3(value.scale));
-  return m;
+  return transformMatrix3D(value);
 }
 
 QVector3D applyNormalMatrix(const QMatrix3x3 &normalMat, QVector3D normal) noexcept {
@@ -385,31 +363,6 @@ void buildFallbackGeometry(
   }
 }
 
-schema::NativeGameFixedCamera resolveCamera3D(const schema::NativeGame3dDocument &document,
-                                              const schema::NativeFrame3D &frame) {
-  if (!frame.omittedFields_.test(17)) {
-    if (const auto *fc = std::get_if<schema::NativeGameFixedCamera>(&frame.camera)) {
-      if (!fc->omittedFields_.all() || fc->up.has_value() || fc->near.has_value() ||
-          fc->far.has_value()) {
-        return *fc;
-      }
-    }
-  }
-  if (document.camera.has_value()) {
-    if (const auto *fc = std::get_if<schema::NativeGameFixedCamera>(&*document.camera)) {
-      return *fc;
-    }
-    if (const auto *fp = std::get_if<schema::NativeGameFirstPersonCamera>(&*document.camera)) {
-      schema::NativeGameFixedCamera fallback;
-      fallback.fov = fp->fov;
-      fallback.near = fp->near;
-      fallback.far = fp->far;
-      return fallback;
-    }
-  }
-  return {};
-}
-
 const schema::NativeGameEnvironment3D *
 findActiveSceneEnvironment(const schema::NativeGame3dDocument &doc3d,
                            const schema::NativeFrame3D &f3d, std::string_view &resolvedSceneId) {
@@ -673,25 +626,18 @@ public:
         throw Error("asset", "Referenced model image unavailable: " + batch.texture);
       }
       const auto &bytes = batch.model->images[batch.imageIndex].bytes;
-      QByteArray encoded = QByteArray::fromRawData(reinterpret_cast<const char *>(bytes.data()),
-                                                   static_cast<qsizetype>(bytes.size()));
-      QBuffer buffer(&encoded);
-      buffer.open(QIODevice::ReadOnly);
-      QImageReader reader(&buffer);
-      const auto dimensions = reader.size();
-      if (!dimensions.isValid() ||
-          qint64(dimensions.width()) * dimensions.height() > 16'777'216) {
-        throw Error("asset", "Decoded image exceeds pixel budget");
-      }
+      BoundedImageDecodeOptions decodeOpts;
+      decodeOpts.currentCachedCount = surfaces_.size();
+      decodeOpts.maxCachedCount = kMaxCachedImageCount;
+      decodeOpts.currentCachedPixels = decodedPixels_;
+      decodeOpts.maxCachedPixels = kMaxCachedImagePixels;
+      decodeOpts.budgetErrorCode = "asset";
+      decodeOpts.budgetErrorMessage = "Decoded image exceeds pixel budget";
+      decodeOpts.cacheBudgetErrorMessage = "Model texture cache exceeds GPU budget";
+      decodeOpts.decodeErrorMessage = "Invalid or over-budget decoded image";
+      const QImage image = decodeBoundedImageRgba8888(bytes, decodeOpts);
       const auto pixels =
-          static_cast<std::size_t>(dimensions.width()) * static_cast<std::size_t>(dimensions.height());
-      if (surfaces_.size() >= 256U || decodedPixels_ + pixels > 64U * 1024U * 1024U) {
-        throw Error("resource_limit", "Model texture cache exceeds GPU budget");
-      }
-      const auto image = reader.read().convertToFormat(QImage::Format_RGBA8888);
-      if (image.isNull() || qint64(image.width()) * image.height() > 16'777'216) {
-        throw Error("asset", "Invalid or over-budget decoded image");
-      }
+          static_cast<std::size_t>(image.width()) * static_cast<std::size_t>(image.height());
       Surface surface;
       surface.texture.reset(rhi->newTexture(QRhiTexture::RGBA8, image.size()));
       if (!surface.texture->create()) {
@@ -715,22 +661,13 @@ public:
       stagedSurfaces.emplace_back(batch.texture, pixels);
     }
 
-    // 3. Camera/light uniform upload and geometric dynamic vertex buffer growth (R3-11).
-    QMatrix4x4 view;
-    QMatrix4x4 projection;
-    const auto camera = resolveCamera3D(doc3d, f3d);
-    const auto up = camera.up.has_value() ? vector3(*camera.up) : QVector3D(0.0F, 1.0F, 0.0F);
-    view.lookAt(vector3(camera.position), vector3(camera.target), up);
-    projection.perspective(static_cast<float>(camera.fov),
-                           float(size.width()) / std::max(1, size.height()),
-                           static_cast<float>(camera.near.value_or(0.05)),
-                           static_cast<float>(camera.far.value_or(10000.0)));
-    const auto vp = rhi->clipSpaceCorrMatrix() * projection * view;
-    QMatrix4x4 lightView;
-    QMatrix4x4 lightProjection;
-    lightView.lookAt({20.0F, 40.0F, 25.0F}, {0.0F, 0.0F, 0.0F}, {0.0F, 1.0F, 0.0F});
-    lightProjection.ortho(-40.0F, 40.0F, -40.0F, 40.0F, 0.1F, 150.0F);
-    const auto light = rhi->clipSpaceCorrMatrix() * lightProjection * lightView;
+    // 3. Camera/light uniform upload and geometric dynamic vertex buffer growth (R3-11, R4-20).
+    const auto cam = prepareCamera3D(rhi, size, doc3d, f3d);
+    const auto &camera = cam.camera;
+    const auto &vp = cam.viewProjection;
+    const auto light = orthoViewProjection3D(rhi, {20.0F, 40.0F, 25.0F}, {0.0F, 0.0F, 0.0F},
+                                             {0.0F, 1.0F, 0.0F}, -40.0F, 40.0F, -40.0F, 40.0F,
+                                             0.1F, 150.0F);
     std::array<float, 36> uniforms{};
     std::copy_n(vp.constData(), 16, uniforms.data());
     std::copy_n(light.constData(), 16, uniforms.data() + 16);
@@ -885,12 +822,12 @@ private:
     if (shadersLoaded_) {
       return;
     }
-    meshVert_ = loadShader(QStringLiteral(":/game/shaders/mesh.vert.qsb"));
-    meshFrag_ = loadShader(QStringLiteral(":/game/shaders/mesh.frag.qsb"));
-    shadowVert_ = loadShader(QStringLiteral(":/game/shaders/shadow.vert.qsb"));
-    shadowFrag_ = loadShader(QStringLiteral(":/game/shaders/shadow.frag.qsb"));
-    hudVert_ = loadShader(QStringLiteral(":/game/shaders/hud.vert.qsb"));
-    hudFrag_ = loadShader(QStringLiteral(":/game/shaders/hud.frag.qsb"));
+    meshVert_ = loadSceneShader(":/game/shaders/mesh.vert.qsb");
+    meshFrag_ = loadSceneShader(":/game/shaders/mesh.frag.qsb");
+    shadowVert_ = loadSceneShader(":/game/shaders/shadow.vert.qsb");
+    shadowFrag_ = loadSceneShader(":/game/shaders/shadow.frag.qsb");
+    hudVert_ = loadSceneShader(":/game/shaders/hud.vert.qsb");
+    hudFrag_ = loadSceneShader(":/game/shaders/hud.frag.qsb");
     shadersLoaded_ = true;
   }
 
@@ -1066,13 +1003,7 @@ private:
     // descriptor so resizing target/hud_ never rebuilds or dangles hudPipeline_.
     pipeline->setShaderResourceBindings(hudLayoutBindings_.get());
     pipeline->setRenderPassDescriptor(ownedPassDesc.get());
-    QRhiGraphicsPipeline::TargetBlend blend;
-    blend.enable = true;
-    blend.srcColor = QRhiGraphicsPipeline::One;
-    blend.dstColor = QRhiGraphicsPipeline::OneMinusSrcAlpha;
-    blend.srcAlpha = QRhiGraphicsPipeline::One;
-    blend.dstAlpha = QRhiGraphicsPipeline::OneMinusSrcAlpha;
-    pipeline->setTargetBlends({blend});
+    pipeline->setTargetBlends({makePremultipliedTargetBlend(false)});
     if (!pipeline->create()) {
       throw Error("render", "HUD pipeline creation failed");
     }
@@ -2087,17 +2018,9 @@ const GameViewport::GizmoHitCache &GameViewport::cachedGizmoHit() const {
     if (!f3d) {
       return gizmoHitCache_;
     }
-    const auto camera = resolveCamera3D(*doc3d, *f3d);
-    const QVector3D eye = vector3(camera.position);
-    const QVector3D target = vector3(camera.target);
-    const QVector3D up = camera.up.has_value() ? vector3(*camera.up) : QVector3D(0.0F, 1.0F, 0.0F);
-    QMatrix4x4 view;
-    QMatrix4x4 projection;
-    view.lookAt(eye, target, up);
-    projection.perspective(static_cast<float>(camera.fov), w / std::max(1.0F, h),
-                           static_cast<float>(camera.near.value_or(0.05)),
-                           static_cast<float>(camera.far.value_or(10000.0)));
-    const QMatrix4x4 vp = projection * view;
+    const auto cam = prepareCamera3D(nullptr, w, h, *doc3d, *f3d);
+    const QVector3D &eye = cam.eye;
+    const QMatrix4x4 &vp = cam.projectionView;
 
     const auto basis = resolveGizmoBasis3DFast(*f3d, editorOverlay_, eye);
     if (!basis.has_value()) {
@@ -2158,54 +2081,9 @@ const GameViewport::GizmoHitCache &GameViewport::cachedGizmoHit() const {
     if (!f2d) {
       return gizmoHitCache_;
     }
-    double zoom = 1.0;
-    double cx = 0.0;
-    double cy = 0.0;
-    double cameraWidth = 16.0;
-    double cameraHeight = 9.0;
-    if (doc2d->camera2d.has_value()) {
-      const auto &docCam = *doc2d->camera2d;
-      if (!docCam.omittedFields_.test(0) && docCam.zoom > 0.0) {
-        zoom = docCam.zoom;
-      }
-      if (!docCam.omittedFields_.test(1) && docCam.width > 0.0) {
-        cameraWidth = docCam.width;
-      }
-      if (!docCam.omittedFields_.test(2) && docCam.height > 0.0) {
-        cameraHeight = docCam.height;
-      }
-    }
-    const bool frameHasCamera =
-        !f2d->omittedFields_.test(16) &&
-        ((!f2d->camera.omittedFields_.test(1) && f2d->camera.width > 0.0) ||
-         (!f2d->camera.omittedFields_.test(2) && f2d->camera.height > 0.0) ||
-         (!f2d->camera.omittedFields_.test(3) && f2d->camera.x != 0.0) ||
-         (!f2d->camera.omittedFields_.test(4) && f2d->camera.y != 0.0) ||
-         (!f2d->camera.omittedFields_.test(0) && f2d->camera.zoom > 0.0 &&
-          f2d->camera.zoom != 1.0));
-    if (frameHasCamera) {
-      const auto &cam = f2d->camera;
-      if (!cam.omittedFields_.test(0) && cam.zoom > 0.0) {
-        zoom = cam.zoom;
-      }
-      if (!cam.omittedFields_.test(1) && cam.width > 0.0) {
-        cameraWidth = cam.width;
-      }
-      if (!cam.omittedFields_.test(2) && cam.height > 0.0) {
-        cameraHeight = cam.height;
-      }
-      if (!cam.omittedFields_.test(3)) {
-        cx = cam.x;
-      }
-      if (!cam.omittedFields_.test(4)) {
-        cy = cam.y;
-      }
-    }
-    const double viewWidth = cameraWidth / zoom;
-    const double viewHeight = cameraHeight / zoom;
-    const double aspect = double(w) / std::max(1.0, double(h));
-    const double worldW = std::max(viewWidth, viewHeight * aspect);
-    const double worldH = std::max(viewHeight, viewWidth / aspect);
+    const ResolvedCamera2D cam2d = resolveCamera2D(*doc2d, *f2d, double(w), double(h));
+    const double worldW = cam2d.worldWidth;
+    const double worldH = cam2d.worldHeight;
 
     const auto transformOpt = resolveEntityWorldTransform2D(*f2d, editorOverlay_.selectedEntityId);
     if (!transformOpt.has_value()) {
@@ -2213,9 +2091,7 @@ const GameViewport::GizmoHitCache &GameViewport::cachedGizmoHit() const {
     }
     const auto &t = *transformOpt;
     const auto worldToScreen = [&](double wx, double wy) -> QPointF {
-      const double nx = (wx - cx) * 2.0 / worldW;
-      const double ny = (wy - cy) * 2.0 / worldH;
-      return QPointF((nx * 0.5 + 0.5) * double(w), (0.5 - ny * 0.5) * double(h));
+      return cam2d.worldToScreen(wx, wy, double(w), double(h));
     };
     // Match Scene2D physical-pixel minimum arm length at elevated DPR (R3-20).
     const double physW = std::max(1.0, double(w) * dpr);

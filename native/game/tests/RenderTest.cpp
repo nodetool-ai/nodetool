@@ -660,8 +660,10 @@ private slots:
       explicitFrame.authoredOrder["far"] = 131;
       RenderReport tiledReport;
       runRender(tiledDoc, explicitFrame, tiledReport);
-      // Mirror mode covers camera with multiple background tiles (> 1 bg + 2 entities + 1 HUD).
-      QVERIFY(tiledReport.drawCalls > std::size_t(4));
+      // Mirror mode covers camera with multiple repeated background quads batched
+      // into 1 draw call (1 batched mirror bg + 1 tilemap + 1 additive sprite + 1 HUD = 4).
+      QCOMPARE(tiledReport.drawCalls, std::size_t(4));
+      QVERIFY(tiledReport.vertices.value_or(0) > std::size_t(24));
       QCOMPARE(tiledReport.entitiesRendered, std::size_t(2));
     }
 
@@ -794,8 +796,8 @@ private slots:
           scene2d.renderTyped(rhi.get(), cb, target.get(), decodedDoc, decodedFrame, images);
       QCOMPARE(rhi->endOffscreenFrame(), QRhi::FrameOpSuccess);
       const Json reportJson = boundary::renderReportToJson(partialReport);
-      QCOMPARE(reportJson.at("vertices").get<std::size_t>(), std::size_t(12));
-      QCOMPARE(reportJson.at("drawCalls").get<std::size_t>(), std::size_t(2));
+      QCOMPARE(reportJson.at("vertices").get<std::size_t>(), std::size_t(6));
+      QCOMPARE(reportJson.at("drawCalls").get<std::size_t>(), std::size_t(1));
       QCOMPARE(reportJson.at("pointLights").get<std::size_t>(), std::size_t(0));
       QCOMPARE(reportJson.at("preparedImages").get<std::size_t>(), std::size_t(1));
     }
@@ -3032,8 +3034,8 @@ private slots:
     // Baseline: mask == 0.
     RenderReport baseReport;
     renderOnce(baseReport);
-    QCOMPARE(baseReport.drawCalls, std::size_t(2)); // 1 sprite + 1 HUD
-    QCOMPARE(baseReport.vertices.value_or(0), std::size_t(12));
+    QCOMPARE(baseReport.drawCalls, std::size_t(1)); // 1 sprite (empty HUD skipped)
+    QCOMPARE(baseReport.vertices.value_or(0), std::size_t(6));
 
     // Overlays enabled: extra vertices emitted in a single batched draw call.
     EditorOverlayState ov;
@@ -3313,7 +3315,7 @@ private slots:
       QRhiReadbackResult recoveredRb;
       const RenderReport recoveredReport = renderAndRead(scene2d, doc, validFrame, recoveredRb);
       QCOMPARE(recoveredReport.entitiesRendered, std::size_t(1));
-      QCOMPARE(recoveredReport.drawCalls, std::size_t(2));
+      QCOMPARE(recoveredReport.drawCalls, std::size_t(1));
 
       if (checkPixels) {
         Scene2D cleanScene2d;
@@ -3362,7 +3364,7 @@ private slots:
 
       QRhiReadbackResult overlayRecoveredRb;
       const RenderReport ovRep = renderAndRead(scene2d, doc, emptyFrame, overlayRecoveredRb);
-      QCOMPARE(ovRep.drawCalls, std::size_t(2)); // 1 overlay batch + 1 HUD
+      QCOMPARE(ovRep.drawCalls, std::size_t(1)); // 1 overlay batch (empty HUD skipped)
       if (checkPixels) {
         Scene2D cleanOverlay2d;
         cleanOverlay2d.setEditorOverlay(gridOverlay);
@@ -4095,6 +4097,251 @@ private slots:
     renderOnce(hudFrame, visibleHudRep);
     QCOMPARE(visibleHudRep.fullscreenDrawCalls.value_or(0),
              emptyHudRep.fullscreenDrawCalls.value_or(0) + 1);
+  }
+
+  void scene3dInstancedEntityPickingAndConditionalLinearDepth() {
+    initializePbrShaders();
+    const int tested = runOnGpuBackends(QRhi::Flags{}, [&](QRhi *rhi) {
+      try {
+      constexpr int kW = 160;
+      constexpr int kH = 120;
+      std::unique_ptr<QRhiTexture> colorTex(
+          rhi->newTexture(QRhiTexture::RGBA8, {kW, kH}, 1,
+                          QRhiTexture::RenderTarget | QRhiTexture::UsedAsTransferSource));
+      QVERIFY(colorTex->create());
+      QRhiTextureRenderTargetDescription rtDesc{QRhiColorAttachment(colorTex.get())};
+      std::unique_ptr<QRhiTextureRenderTarget> target(rhi->newTextureRenderTarget(rtDesc));
+      std::unique_ptr<QRhiRenderPassDescriptor> pass(target->newCompatibleRenderPassDescriptor());
+      target->setRenderPassDescriptor(pass.get());
+      QVERIFY(target->create());
+
+      schema::NativeGame3dDocument doc;
+      doc.schemaVersion = 5;
+      doc.engine = "native-cpp-1";
+      doc.dimension = "3d";
+      doc.id = "instanced-pick-linear-depth";
+      doc.title = "Instanced Pick & Linear Depth";
+      doc.initialSceneId = "main";
+      schema::NativeGameFixedCamera cam;
+      cam.position = {0.0, 0.0, 10.0};
+      cam.target = {0.0, 0.0, 0.0};
+      cam.fov = 50.0;
+      cam.near = 0.1;
+      cam.far = 100.0;
+      doc.camera = cam;
+
+      schema::NativeGameEnvironment3D env;
+      env.background = "#101824";
+      env.ambient.color = "#ffffff";
+      env.ambient.intensity = 0.8;
+      env.shadows.enabled = false;
+      env.postProcessing.toneMapping = "agx";
+      env.postProcessing.exposure = 1.0;
+      env.postProcessing.antialias = "smaa";
+      schema::NativeGameScene sc;
+      sc.id = "main";
+      sc.environment = env;
+      doc.scenes.push_back(sc);
+
+      schema::NativeFrame3D frame;
+      frame.tick = 1;
+      frame.sceneId = "main";
+      frame.camera = cam;
+      frame.environment = env;
+
+      // 4 identical opaque cubes (instanced into 1 batch) + 1 differently colored unique cube.
+      const std::array<double, 4> instX = {-4.5, -1.5, 1.5, 4.5};
+      for (std::size_t i = 0; i < instX.size(); ++i) {
+        schema::NativeFrameEntity3D ent;
+        ent.id = "inst_" + std::to_string(i);
+        ent.transform.position = {instX[i], 1.2, 0.0};
+        schema::NativeGameVisualPrimitive prim;
+        prim.kind = "primitive";
+        prim.shape = schema::NativeGameVisualPrimitiveShape::Box;
+        prim.size = {1.2, 1.2, 1.2};
+        prim.color = {0.75, 0.35, 0.25, 1.0};
+        prim.castShadow = false;
+        prim.receiveShadow = false;
+        ent.visual = prim;
+        frame.entities.push_back(std::move(ent));
+      }
+      {
+        schema::NativeFrameEntity3D uniqueEnt;
+        uniqueEnt.id = "unique_cube";
+        uniqueEnt.transform.position = {0.0, -1.6, 0.0};
+        schema::NativeGameVisualPrimitive prim;
+        prim.kind = "primitive";
+        prim.shape = schema::NativeGameVisualPrimitiveShape::Box;
+        prim.size = {1.4, 1.4, 1.4};
+        prim.color = {0.2, 0.75, 0.45, 1.0};
+        prim.castShadow = false;
+        prim.receiveShadow = false;
+        uniqueEnt.visual = prim;
+        frame.entities.push_back(std::move(uniqueEnt));
+      }
+
+      auto models = std::make_shared<SceneModels3D>();
+      auto images = std::make_shared<RenderImages>();
+      auto fonts = std::make_shared<RenderFonts>();
+
+      const auto projectCenter = [&](const QVector3D &worldPos) -> QPoint {
+        QMatrix4x4 view;
+        QMatrix4x4 proj;
+        view.lookAt({0.0F, 0.0F, 10.0F}, {0.0F, 0.0F, 0.0F}, {0.0F, 1.0F, 0.0F});
+        proj.perspective(50.0F, float(kW) / float(kH), 0.1F, 100.0F);
+        const QVector4D clip = proj * view * QVector4D(worldPos, 1.0F);
+        const float ndcX = clip.x() / clip.w();
+        const float ndcY = clip.y() / clip.w();
+        return QPoint(int((ndcX * 0.5F + 0.5F) * float(kW)),
+                      int((0.5F - ndcY * 0.5F) * float(kH)));
+      };
+
+      Scene3D scene;
+      scene.setEntityPickingEnabled(true);
+
+      auto renderAndRead = [&](const schema::NativeFrame3D &f, RenderReport &outRep,
+                               QRhiReadbackResult &rb) {
+        QRhiCommandBuffer *cb = nullptr;
+        QCOMPARE(rhi->beginOffscreenFrame(&cb), QRhi::FrameOpSuccess);
+        outRep = scene.renderTyped(rhi, cb, target.get(), doc, f, models, images, fonts);
+        ResourceUpdateBatchGuard readBatch(rhi->nextResourceUpdateBatch());
+        readBatch->readBackTexture(QRhiReadbackDescription(colorTex.get()), &rb);
+        cb->resourceUpdate(readBatch.take());
+        QCOMPARE(rhi->endOffscreenFrame(), QRhi::FrameOpSuccess);
+        rhi->finish();
+      };
+
+      // 1) R1-27 / R2-23: Instanced entity-ID prepass collapses the 4 instanced
+      // cubes into 1 prepass draw call and preserves exact per-instance pick IDs.
+      RenderReport pickRep;
+      QRhiReadbackResult pickColorRb;
+      renderAndRead(frame, pickRep, pickColorRb);
+      QCOMPARE(pickRep.instancedBatches.value_or(0), std::size_t(1));
+      QCOMPARE(pickRep.instancedEntities.value_or(0), std::size_t(4));
+      QCOMPARE(pickRep.sceneDrawCalls.value_or(0), std::size_t(2));
+      // totalDrawCalls = scene(2) + shadow(0) + prepass(2: 1 instanced + 1 unique) + fullscreen.
+      QCOMPARE(pickRep.totalDrawCalls.value_or(0),
+               pickRep.sceneDrawCalls.value_or(0) + pickRep.shadowDrawCalls.value_or(0) +
+                   std::size_t(2) + pickRep.fullscreenDrawCalls.value_or(0));
+      QVERIFY(!scene.hasForwardLinearDepth());
+
+      for (std::size_t i = 0; i < instX.size(); ++i) {
+        const QPoint px = projectCenter({float(instX[i]), 1.2F, 0.0F});
+        const auto picked = scene.pickEntityId(px.x(), px.y());
+        QVERIFY2(picked.has_value(),
+                 qPrintable(QString("Missing pick for inst_%1 at (%2,%3)")
+                                .arg(i)
+                                .arg(px.x())
+                                .arg(px.y())));
+        QCOMPARE(*picked, "inst_" + std::to_string(i));
+      }
+      {
+        const QPoint uniquePx = projectCenter({0.0F, -1.6F, 0.0F});
+        const auto pickedUnique = scene.pickEntityId(uniquePx.x(), uniquePx.y());
+        QVERIFY(pickedUnique.has_value());
+        QCOMPARE(*pickedUnique, std::string("unique_cube"));
+        QVERIFY(!scene.pickEntityId(2, 2).has_value());
+      }
+      // Verify on-demand offscreen pickEntity() also picks instanced meshes accurately.
+      {
+        const QPoint p0 = projectCenter({float(instX[0]), 1.2F, 0.0F});
+        const QPoint p2 = projectCenter({float(instX[2]), 1.2F, 0.0F});
+        const auto off0 = scene.pickEntity(rhi, {kW, kH}, doc, frame, models, images, p0.x(), p0.y());
+        const auto off2 = scene.pickEntity(rhi, {kW, kH}, doc, frame, models, images, p2.x(), p2.y());
+        QVERIFY(off0.has_value());
+        QCOMPARE(*off0, std::string("inst_0"));
+        QVERIFY(off2.has_value());
+        QCOMPARE(*off2, std::string("inst_2"));
+      }
+      // Verify in-frame async 1x1 pick on instanced meshes.
+      {
+        std::optional<std::string> asyncPick1;
+        std::optional<std::string> asyncPick3;
+        const QPoint p1 = projectCenter({float(instX[1]), 1.2F, 0.0F});
+        const QPoint p3 = projectCenter({float(instX[3]), 1.2F, 0.0F});
+        QRhiCommandBuffer *cb = nullptr;
+        QCOMPARE(rhi->beginOffscreenFrame(&cb), QRhi::FrameOpSuccess);
+        (void)scene.renderTyped(rhi, cb, target.get(), doc, frame, models, images, fonts);
+        scene.requestPickInFrame(rhi, cb, {kW, kH}, doc, frame, models, images, p1.x(), p1.y(),
+                                 [&](std::optional<std::string> id) { asyncPick1 = std::move(id); });
+        scene.requestPickInFrame(rhi, cb, {kW, kH}, doc, frame, models, images, p3.x(), p3.y(),
+                                 [&](std::optional<std::string> id) { asyncPick3 = std::move(id); });
+        QCOMPARE(rhi->endOffscreenFrame(), QRhi::FrameOpSuccess);
+        rhi->finish();
+        QVERIFY(asyncPick1.has_value());
+        QCOMPARE(*asyncPick1, std::string("inst_1"));
+        QVERIFY(asyncPick3.has_value());
+        QCOMPARE(*asyncPick3, std::string("inst_3"));
+      }
+
+      // 2) R2-6: Conditional forward linear depth & single-pass forward with
+      // transparent PBR + hard particles vs soft particles.
+      scene.setEntityPickingEnabled(false);
+      schema::NativeFrame3D hardFrame = frame;
+      hardFrame.tick = 2;
+      {
+        schema::NativeFrameEntity3D glass;
+        glass.id = "glass";
+        glass.transform.position = {0.0, 0.0, 2.0};
+        schema::NativeGameVisualPrimitive prim;
+        prim.kind = "primitive";
+        prim.shape = schema::NativeGameVisualPrimitiveShape::Box;
+        prim.size = {2.0, 1.2, 0.2};
+        schema::NativeGameMaterial3D mat;
+        mat.color = "#40c0ff";
+        mat.opacity = 0.45;
+        mat.alphaMode = schema::NativeGameMaterial3DAlphaMode::Blend;
+        prim.material = mat;
+        prim.castShadow = false;
+        prim.receiveShadow = false;
+        glass.visual = prim;
+        hardFrame.entities.push_back(std::move(glass));
+      }
+      {
+        schema::NativeGameParticleSample hardP;
+        hardP.entityId = "fx";
+        hardP.emitterId = "smoke";
+        hardP.position = {0.0, 0.0, 1.0};
+        hardP.size = 2.0;
+        hardP.opacity = 0.7;
+        hardP.color = {1.0, 0.85, 0.3};
+        hardP.softness = 0.0;
+        hardP.render = schema::NativeGameParticleRenderBillboard{};
+        hardFrame.particles.push_back(hardP);
+      }
+
+      RenderReport hardRep1;
+      QRhiReadbackResult hardRb1;
+      renderAndRead(hardFrame, hardRep1, hardRb1);
+      QVERIFY(!scene.hasForwardLinearDepth());
+      QVERIFY(!hardRb1.data.isEmpty());
+
+      // Toggle soft particle on at the same resolution -> allocates linear depth.
+      schema::NativeFrame3D softFrame = hardFrame;
+      softFrame.tick = 3;
+      softFrame.particles[0].softness = 2.0;
+      RenderReport softRep;
+      QRhiReadbackResult softRb;
+      renderAndRead(softFrame, softRep, softRb);
+      QVERIFY(scene.hasForwardLinearDepth());
+      QVERIFY(!softRb.data.isEmpty());
+
+      // Toggle back to hard particle -> drops linear depth and reproduces
+      // single-pass pixels bit-for-bit.
+      schema::NativeFrame3D hardFrame2 = hardFrame;
+      hardFrame2.tick = 4;
+      RenderReport hardRep2;
+      QRhiReadbackResult hardRb2;
+      renderAndRead(hardFrame2, hardRep2, hardRb2);
+      QVERIFY(!scene.hasForwardLinearDepth());
+      QCOMPARE(hardRb2.data, hardRb1.data);
+      } catch (const Error &e) {
+        QFAIL(qPrintable(QString("Error(%1): %2")
+                             .arg(QString::fromStdString(e.code),
+                                  QString::fromUtf8(e.what()))));
+      }
+    });
+    QVERIFY2(tested > 0, "Expected Metal/GPU backend for instanced picking & linear depth test");
   }
 };
 int main(int argc, char **argv) {

@@ -66,6 +66,10 @@ public:
   void drawBatchRange(QRhiCommandBuffer *commands, int firstVertex,
                       int vertexCount, bool additive) const;
   std::size_t vertexBytes() const;
+  // True when any active quad particle has softness > 0 (fast pre-check before
+  // allocating ForwardPbrPass3D's R32F linear-depth attachment).
+  static bool particlesRequireLinearDepth(
+      std::span<const schema::NativeGameParticleSample> particles) noexcept;
   // True when the last prepared geometry has a quad particle with softness
   // above zero, the only case in which the particle shader samples the scene
   // linear depth.

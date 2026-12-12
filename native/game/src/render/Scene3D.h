@@ -77,6 +77,7 @@ public:
   void clearTransientPresentationState();
 
   [[nodiscard]] bool hasGpuResources() const noexcept;
+  [[nodiscard]] bool hasForwardLinearDepth() const noexcept;
   [[nodiscard]] std::uint64_t gpuSuspendCount() const noexcept;
   [[nodiscard]] std::uint64_t gpuRecreateCount() const noexcept;
   [[nodiscard]] std::size_t inFlightPickReadbackCount() const noexcept;

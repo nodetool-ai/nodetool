@@ -174,14 +174,7 @@ struct Effects3D::State {
         pipeline->setDepthTest(true);
         pipeline->setDepthWrite(false);
         pipeline->setDepthOp(QRhiGraphicsPipeline::LessOrEqual);
-        QRhiGraphicsPipeline::TargetBlend blend;
-        blend.enable = true;
-        blend.srcColor = QRhiGraphicsPipeline::One;
-        blend.dstColor = i ? QRhiGraphicsPipeline::One
-                           : QRhiGraphicsPipeline::OneMinusSrcAlpha;
-        blend.srcAlpha = QRhiGraphicsPipeline::One;
-        blend.dstAlpha = QRhiGraphicsPipeline::OneMinusSrcAlpha;
-        pipeline->setTargetBlends({blend});
+        pipeline->setTargetBlends({makePremultipliedTargetBlend(i != 0)});
         pipeline->setShaderResourceBindings(layoutSrb.get());
         pipeline->setRenderPassDescriptor(targetPass);
         if (!pipeline->create()) {
@@ -398,6 +391,20 @@ const std::vector<MeshParticleBatch3D> &Effects3D::meshBatches() const {
 }
 const std::vector<ParticleVertex3D> &Effects3D::quadVertices() const {
   return state_->data;
+}
+bool Effects3D::particlesRequireLinearDepth(
+    std::span<const schema::NativeGameParticleSample> particles) noexcept {
+  for (const auto &p : particles) {
+    if (p.size <= 0.0 || p.opacity <= 0.0) {
+      continue;
+    }
+    if (!std::holds_alternative<schema::NativeGameParticleRenderMesh>(
+            p.render) &&
+        static_cast<float>(p.softness) > 0.F) {
+      return true;
+    }
+  }
+  return false;
 }
 bool Effects3D::requiresLinearDepth() const { return state_->softParticles; }
 std::size_t Effects3D::vertexBytes() const {
