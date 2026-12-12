@@ -813,12 +813,6 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => ({
         screenplay: merged.screenplay
           ? sanitizeScreenplayModelRefs(merged.screenplay)
           : null,
-        ...(merged.oneTake
-          ? { oneTake: sanitizeOneTakeDirection(merged.oneTake) }
-          : {}),
-        ...(merged.sceneClips
-          ? { sceneClips: merged.sceneClips.map(sanitizeSceneClipDirection) }
-          : {}),
         // A shot can carry an entity the board was never cast with — agents
         // write shots one at a time and forget the board. Widen the cast on
         // load so the chips, the pickers and the prompts agree.
@@ -865,6 +859,12 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => ({
         }),
         updatedAt: Date.now()
       };
+      if (merged.oneTake) {
+        next.oneTake = sanitizeOneTakeDirection(merged.oneTake);
+      }
+      if (merged.sceneClips) {
+        next.sceneClips = merged.sceneClips.map(sanitizeSceneClipDirection);
+      }
       const patch: Partial<StoryboardStoreState> = {
         boards: { ...state.boards, [id]: next }
       };
@@ -890,17 +890,17 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => ({
         screenplay: board.screenplay
           ? sanitizeScreenplayModelRefs(board.screenplay)
           : null,
-        ...(board.oneTake
-          ? { oneTake: sanitizeOneTakeDirection(board.oneTake) }
-          : {}),
-        ...(board.sceneClips
-          ? { sceneClips: board.sceneClips.map(sanitizeSceneClipDirection) }
-          : {}),
         updatedAt: Date.now(),
         // Merged shots keep the draft's order but can carry stale or
         // duplicate indices; renumber so shot N is always index N.
         shots: renumberShots(sanitizeShotsModelRefs(board.shots))
       };
+      if (board.oneTake) {
+        nextBoard.oneTake = sanitizeOneTakeDirection(board.oneTake);
+      }
+      if (board.sceneClips) {
+        nextBoard.sceneClips = board.sceneClips.map(sanitizeSceneClipDirection);
+      }
       const rebasedHistory = previous
         ? rebaseHistoryForMerge(state.history, id, (checkpoint) => {
             const [rebased] = rebaseDocumentSnapshots(

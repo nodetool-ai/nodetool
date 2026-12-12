@@ -117,14 +117,12 @@ export function createExtensionTab(
     const { createExtensionPage } = await import("@nodetool-ai/browser");
     const sessionId = options.multiSession ? randomUUID() : undefined;
     const excludeTabIds = options.excludeTabIds?.().filter((id) => id !== rememberedTabId);
-    const next = await createExtensionPage(undefined, {
-      urlMatch: host,
-      signal,
-      ...(sessionId ? { sessionId } : {}),
-      ...(rememberedTabId !== null ? { tabId: rememberedTabId } : {}),
-      ...(excludeTabIds && excludeTabIds.length > 0 ? { excludeTabIds } : {}),
-      ...(options.createUrl ? { createUrl: options.createUrl } : {})
-    });
+    const pageOptions: NonNullable<Parameters<typeof createExtensionPage>[1]> = { urlMatch: host, signal };
+    if (sessionId) pageOptions.sessionId = sessionId;
+    if (rememberedTabId !== null) pageOptions.tabId = rememberedTabId;
+    if (excludeTabIds && excludeTabIds.length > 0) pageOptions.excludeTabIds = excludeTabIds;
+    if (options.createUrl) pageOptions.createUrl = options.createUrl;
+    const next = await createExtensionPage(undefined, pageOptions);
     try {
       const attachedHost = await next.page.evaluate<string>("location.hostname");
       if (attachedHost !== host) {

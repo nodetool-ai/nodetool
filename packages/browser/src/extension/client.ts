@@ -16,9 +16,11 @@
  */
 
 import type {
+  AttachFrame,
   CdpCommandFrame,
   CdpEventFrame,
   CdpResultFrame,
+  DetachFrame,
   ExtensionFrame,
   ExtensionHostToExtFrame
 } from "./protocol.js";
@@ -193,14 +195,12 @@ export class ExtensionCdpClient {
       };
       this.updateBusy();
       log.debug("Sending attach frame", { sessionId: this.sessionId, urlMatch: opts.urlMatch, tabId: opts.tabId });
-      this.channel.send({
-        kind: "attach",
-        sessionId: this.sessionId,
-        ...(opts.urlMatch !== undefined ? { urlMatch: opts.urlMatch } : {}),
-        ...(opts.tabId !== undefined ? { tabId: opts.tabId } : {}),
-        ...(opts.excludeTabIds && opts.excludeTabIds.length > 0 ? { excludeTabIds: opts.excludeTabIds } : {}),
-        ...(opts.createUrl !== undefined ? { createUrl: opts.createUrl } : {})
-      });
+      const frame: AttachFrame = { kind: "attach", sessionId: this.sessionId };
+      if (opts.urlMatch !== undefined) frame.urlMatch = opts.urlMatch;
+      if (opts.tabId !== undefined) frame.tabId = opts.tabId;
+      if (opts.excludeTabIds && opts.excludeTabIds.length > 0) frame.excludeTabIds = opts.excludeTabIds;
+      if (opts.createUrl !== undefined) frame.createUrl = opts.createUrl;
+      this.channel.send(frame);
     });
   }
 
@@ -221,12 +221,9 @@ export class ExtensionCdpClient {
   /** Send a `detach` control frame. Does not close the transport. */
   detach(reason?: string, options?: { closeTab?: boolean }): void {
     if (this.closed) return;
-    this.channel.send({
-      kind: "detach",
-      sessionId: this.sessionId,
-      reason,
-      ...(options?.closeTab ? { closeTab: true } : {})
-    });
+    const frame: DetachFrame = { kind: "detach", sessionId: this.sessionId, reason };
+    if (options?.closeTab) frame.closeTab = true;
+    this.channel.send(frame);
   }
 
   /**

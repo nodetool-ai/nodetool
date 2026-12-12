@@ -98,16 +98,10 @@ const AppBuilderShell: React.FC<AppBuilderShellProps> = ({
     const seeded = (document.ui as Data | undefined) ?? createEmptyData();
     const rootProps = seeded.root?.props;
     if (!document.theme && rootProps) return seeded;
-    return {
-      ...seeded,
-      root: {
-        ...seeded.root,
-        props: {
-          ...(document.theme ? { theme: document.theme.id } : {}),
-          ...(rootProps ?? {})
-        }
-      }
-    };
+    const props: Record<string, unknown> = {};
+    if (document.theme) props.theme = document.theme.id;
+    Object.assign(props, rootProps);
+    return { ...seeded, root: { ...seeded.root, props } };
   });
   const [liveData, setLiveData] = useState(data);
   const [meta, setMeta] = useState<AppDocMeta>(() => ({
