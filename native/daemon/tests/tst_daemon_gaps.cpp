@@ -1364,8 +1364,9 @@ void fsHardeningRegressions() {
                 "FS-15 rescan with pruneMissing").result;
             require(rowCount(f, lockedId) == "1", "FS-15: EACCES asset row was NOT pruned: " + scan.dump());
             require(rowCount(f, goneId) == "0", "FS-15: confirmed ENOENT asset row WAS pruned: " + scan.dump());
-            require(scan.at("pruned").get<int>() == 1, "FS-15: pruned count is 1: " + scan.dump());
-            require(scan.at("errors").get<int>() >= 1, "FS-15: indeterminate error counted: " + scan.dump());
+            require(scan.at("pruned").get<int>() >= 1 && scan.at("pruned").get<int>() == scan.at("missing").get<int>(),
+                    "FS-15: only confirmed missing rows were pruned: " + scan.dump());
+            require(scan.at("errors").get<int>() == 1, "FS-15: exactly one indeterminate EACCES error counted: " + scan.dump());
         } catch (...) {
             fs::permissions(lockedDir, fs::perms::owner_all, fs::perm_options::replace);
             throw;
