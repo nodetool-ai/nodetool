@@ -157,6 +157,16 @@ def module_policy(module):
             },
             'forbidden': FORBIDDEN,
         }
+    # Shared editor chrome libraries: each builds only on the primitives.
+    if module.name in {'commands', 'log-panel'}:
+        stem = 'nodetool_' + module.name.replace('-', '_')
+        uri = {'commands': 'NodeTool.Commands', 'log-panel': 'NodeTool.LogPanel'}[module.name]
+        return {
+            'subdirs': {'../ui_primitives'},
+            'qml_imports': {'NodeTool.UiPrimitives', uri},
+            'targets': {'nodetool_ui_primitives', 'nodetool_ui_primitivesplugin', stem, stem + 'plugin'},
+            'forbidden': FORBIDDEN,
+        }
     if module.name == 'files':
         return {
             'subdirs': {'../ui_primitives'},
@@ -662,7 +672,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--module-root', type=Path, default=None)
     args = parser.parse_args()
-    roots = [args.module_root] if args.module_root is not None else [MODULE, MODULE.parent / 'activity', MODULE.parent / 'provider-settings', MODULE.parent / 'media', MODULE.parent / 'entities', MODULE.parent / 'storyboard', MODULE.parent / 'files', MODULE.parent / 'workers', MODULE.parent / 'run-trace', MODULE.parent / 'output-views', MODULE.parent / 'project-folder', MODULE.parent / 'timeline-player', MODULE.parent / 'media-player', MODULE.parent / 'script', MODULE.parent / 'document-editor', MODULE.parent / 'model-picker', MODULE.parent / 'chat', MODULE.parent / 'chat-local']
+    roots = [args.module_root] if args.module_root is not None else [MODULE, MODULE.parent / 'activity', MODULE.parent / 'provider-settings', MODULE.parent / 'media', MODULE.parent / 'entities', MODULE.parent / 'storyboard', MODULE.parent / 'files', MODULE.parent / 'workers', MODULE.parent / 'run-trace', MODULE.parent / 'output-views', MODULE.parent / 'project-folder', MODULE.parent / 'timeline-player', MODULE.parent / 'media-player', MODULE.parent / 'script', MODULE.parent / 'document-editor', MODULE.parent / 'model-picker', MODULE.parent / 'chat', MODULE.parent / 'chat-local', MODULE.parent / 'commands', MODULE.parent / 'log-panel']
     files = []
     errors = []
     for root in roots:

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <nodetool/core/deadline_mutex.h>
 #include <nodetool/core/lane.h>
 #include <nodetool/core/result.h>
 #include <nodetool/net/client.h>
@@ -193,7 +194,7 @@ private:
     std::unordered_map<std::uint64_t, Completion<std::string>> m_pendingTrpc; // guarded by m_mutex
     std::atomic<bool> m_stopRequested{false};
     std::stop_source m_stop;
-    std::timed_mutex m_shutdownMutex;
+    DeadlineMutex m_shutdownMutex;
 };
 
 } // namespace nodetool::session

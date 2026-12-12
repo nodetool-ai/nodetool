@@ -1,6 +1,7 @@
 #include "nodetool/net/websocket.h"
 #include "ws_outbound_queue.h"
 
+#include "nodetool/core/deadline_mutex.h"
 #include "nodetool/core/detail/thread_role.h"
 
 #include <curl/curl.h>
@@ -879,7 +880,7 @@ struct WsState {
 
     std::mutex mutex;
     std::condition_variable ended;
-    std::timed_mutex shutdownMutex;
+    DeadlineMutex shutdownMutex;
     std::deque<OutboundFrame> sendQueue;  // guarded by mutex
     std::size_t queuedSendBytes = 0;      // guarded by mutex
     std::size_t queuedSendFrames = 0;     // guarded by mutex

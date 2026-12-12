@@ -5,6 +5,7 @@
 #include <map>
 #include <mutex>
 #include <optional>
+#include <string>
 #include <tuple>
 
 namespace nodetool::documents::fake {
@@ -59,7 +60,10 @@ struct DocumentServer::State {
     std::vector<std::string> versionCalls;
     std::vector<ThreadRole> roles;
 
-    static std::string name(unsigned revision) { return "r" + std::to_string(revision); }
+    // A native game revision is its integer document revision (R3). Other kinds use r<n>.
+    static std::string name(DocumentKind kind, unsigned revision) {
+        return kind == DocumentKind::NativeGame ? std::to_string(revision) : "r" + std::to_string(revision);
+    }
 
     static std::string text(const Bytes& bytes) {
         const auto view = bytes.view();
@@ -104,14 +108,29 @@ struct DocumentServer::State {
             }
         }
         auto& existing = found->second;
-        if (request.base.updatedAt != name(existing.revision)) {
-            return Error{Errc::Conflict, "document changed", name(existing.revision)};
+        if (request.base.updatedAt != name(request.kind, existing.revision)) {
+            return Error{Errc::Conflict, "document changed", name(request.kind, existing.revision)};
         }
-        existing.body = text(request.body);
-        ++existing.revision;
+        // A native game candidate carries the revision it writes, as on the
+        // local and server backends. Other kinds advance by one.
+        unsigned revision = existing.revision + 1;
+        std::string body = text(request.body);
+        if (request.kind == DocumentKind::NativeGame) {
+            // The server stores the candidate, not the save input, and a load answers it.
+            auto document = detail::nativeGameDocumentOf(request.body.view());
+            if (!document) return Error{Errc::Invalid, "native game save has no document", request.id};
+            body = std::move(*document);
+            const auto candidate = detail::nativeGameRevisionOf(request.body.view());
+            if (!candidate || *candidate <= static_cast<std::int64_t>(existing.revision)) {
+                return Error{Errc::Invalid, "native game candidate revision does not advance", request.id};
+            }
+            revision = static_cast<unsigned>(*candidate);
+        }
+        existing.body = std::move(body);
+        existing.revision = revision;
         ++existing.writes;
         existing.saveTypes.push_back(options.saveType);
-        SaveResult result{{name(existing.revision), 0}, existing.projectId, false};
+        SaveResult result{{name(request.kind, existing.revision), 0}, existing.projectId, false};
         mutations.insert_or_assign(key, result);
         if (auto code = std::exchange(lose, std::nullopt)) return Error{*code, "scripted lost reply", {}, true};
         return result;
@@ -216,7 +235,7 @@ std::string DocumentServer::body(DocumentKind kind, const std::string& id) const
 
 std::string DocumentServer::revision(DocumentKind kind, const std::string& id) const {
     std::lock_guard lock(m_state->mutex);
-    return State::name(m_state->row(kind, id).revision);
+    return State::name(kind, m_state->row(kind, id).revision);
 }
 
 std::vector<ThreadRole> DocumentServer::saveRoles() const {
@@ -249,7 +268,13 @@ public:
                 std::lock_guard lock(rows->mutex);
                 auto found = rows->rows.find({kind, id});
                 if (found == rows->rows.end()) return Error{Errc::NotFound, "document not found", id};
-                return DocumentEnvelope{kind, id, {DocumentServer::State::name(found->second.revision), 0},
+                if (kind == DocumentKind::NativeGame) {
+                    // As nativeGames.get: the row answers its workspace beside the document.
+                    auto reply = detail::splitNativeGameReply(found->second.body);
+                    return DocumentEnvelope{kind, id, {DocumentServer::State::name(kind, found->second.revision), 0},
+                                            DocumentServer::State::bytes(reply.document), std::move(reply.workspaceId)};
+                }
+                return DocumentEnvelope{kind, id, {DocumentServer::State::name(kind, found->second.revision), 0},
                                         DocumentServer::State::bytes(found->second.body)};
             });
     }
@@ -268,7 +293,7 @@ public:
                 const auto id = "doc" + std::to_string(rows->rows.size() + 1);
                 rows->rows.insert_or_assign(
                     {kind, id}, DocumentServer::State::Row{DocumentServer::State::text(input), std::move(projectId), 0, 0});
-                return DocumentEnvelope{kind, id, {"r0", 0}, input};
+                return DocumentEnvelope{kind, id, {DocumentServer::State::name(kind, 0), 0}, input};
             });
     }
 

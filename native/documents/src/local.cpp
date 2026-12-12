@@ -44,10 +44,18 @@ Bytes bytesOf(const std::string& text) {
 }
 
 // A row's revision, camelCase or, for a workflow row, snake_case. A workflow
-// load answers {role, workflow}, so the revision is in the nested row.
-Revision revisionOf(const Json& reply) {
-    const Json& row = reply.contains("workflow") && reply["workflow"].is_object() ? reply["workflow"] : reply;
+// load answers {role, workflow}, so the revision is in the nested row. A native
+// game loads as its document, whose integer revision is the Documents revision (R3).
+Revision revisionOf(const Json& reply, DocumentKind kind = DocumentKind::Timeline) {
+    const bool nested = kind != DocumentKind::NativeGame && reply.contains("workflow") && reply["workflow"].is_object();
+    const Json& row = nested ? reply["workflow"] : reply;
     Revision revision;
+    if (kind == DocumentKind::NativeGame && !row.contains("updatedAt")) {
+        if (row.contains("revision") && row["revision"].is_number_integer()) {
+            revision.updatedAt = std::to_string(row["revision"].get<long long>());
+        }
+        return revision;
+    }
     if (row.contains("updatedAt") && row["updatedAt"].is_string()) revision.updatedAt = row["updatedAt"];
     else if (row.contains("updated_at") && row["updated_at"].is_string()) revision.updatedAt = row["updated_at"];
     const char* versionKey = row.contains("schemaVersion") ? "schemaVersion" : "schema_version";
@@ -65,6 +73,7 @@ std::optional<DocumentKind> documentKindFromChangeKind(std::string_view kind) no
     if (kind == "storyboard") return DocumentKind::Storyboard;
     if (kind == "sketch" || kind == "image_document") return DocumentKind::ImageDocument;
     if (kind == "timeline") return DocumentKind::Timeline;
+    if (kind == "nativegame" || kind == "native_game") return DocumentKind::NativeGame;
     if (kind == "jsscript") return DocumentKind::JsScript;
     if (kind == "application") return DocumentKind::Application;
     return std::nullopt;
@@ -395,7 +404,7 @@ Op<DocumentEnvelope> LocalDocuments::load(DocumentKind kind, std::string id, Pri
                    done.complete(Error{Errc::Corrupt, "load reply is not a JSON object", {}});
                    return;
                }
-               done.complete(DocumentEnvelope{kind, std::move(id), revisionOf(row), bytesOf(text)});
+               done.complete(DocumentEnvelope{kind, std::move(id), revisionOf(row, kind), bytesOf(text)});
            });
     return op;
 }

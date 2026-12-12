@@ -16,9 +16,9 @@ Consumers are `native/timeline` (local, server, and fake), `native/timeline-play
 | `nodetool_documents_server` | `STATIC` library (`BUILD_SERVER`) | `PUBLIC`: `nodetool_documents`, `nodetool_server_session`<br>`PRIVATE`: `nlohmann_json::nlohmann_json`, `Threads::Threads` | Remote tRPC and WebSocket backend (`src/server.cpp`). |
 | `documents_compile_module` | Executable (`BUILD_LOCAL`) | `PRIVATE`: `nodetool_graph_runner` | Compiles bundled JS into QuickJS bytecode (`tests/compile_module.cpp`). |
 | `documents_write_module_bundle` | Custom target (`BUILD_LOCAL`) | `documents_compile_module`, `node` | Runs `../graph-runner/guest/modules/documents/build.mjs` to emit `modules/documents.bin` and `modules/documents.manifest.json`. |
-| `tst_documents_fake` | Test executable (`BUILD_TESTING`) | `PRIVATE`: `nodetool_documents_fake` | Runs 8 CTest cases covering fake CRUD, replay, conflict, codec, grants, watch, and shutdown. |
+| `tst_documents_fake` | Test executable (`BUILD_TESTING`) | `PRIVATE`: `nodetool_documents_fake` | Runs 11 CTest cases covering fake CRUD, replay, conflict, codec, grants, watch, shutdown, workflow autosaves and versions, and the native game revision mapping. |
 | `tst_writer_lock` | Test executable (`BUILD_TESTING` + `BUILD_LOCAL`) | `PRIVATE`: `nodetool_documents_local`, `nlohmann_json::nlohmann_json` (`ws2_32` on Win32) | Runs 6 CTest cases (and child helper modes) for `WriterLock` contention, crash recovery, and symlink refusal. |
-| `tst_documents_local` | Test executable (`BUILD_TESTING` + `BUILD_LOCAL`) | `PRIVATE`: `nodetool_documents_local`, `nodetool_graph_runner`, `gr_sqlite`, `nlohmann_json::nlohmann_json`, `Threads::Threads`; depends on `documents_write_module_bundle`, `tst_writer_lock` | Runs 10 CTest cases against live SQLite, QuickJS bytecode, and `ChangeBus`. |
+| `tst_documents_local` | Test executable (`BUILD_TESTING` + `BUILD_LOCAL`) | `PRIVATE`: `nodetool_documents_local`, `nodetool_graph_runner`, `gr_sqlite`, `nlohmann_json::nlohmann_json`, `Threads::Threads`; depends on `documents_write_module_bundle`, `tst_writer_lock` | Runs 12 CTest cases against live SQLite, QuickJS bytecode, and `ChangeBus`. |
 | `tst_documents_server_loopback` | Test executable (`BUILD_TESTING` + `BUILD_SERVER`) | `PRIVATE`: `nodetool_documents_server`, `nlohmann_json::nlohmann_json`, `Threads::Threads` (`ws2_32` on Win32) | Runs 18 `loopback`-labeled CTest cases against an in-process HTTP/1.1 + WebSocket server. |
 
 Standalone builds automatically add `../core`, `../datastore` (`EXCLUDE_FROM_ALL`, `BUILD_TESTING OFF`), and `../server-session` (`EXCLUDE_FROM_ALL`, `BUILD_TESTING OFF`) when absent. `nlohmann_json` is located via `find_package` or fetched (v3.11.3) via `FetchContent`. `NODETOOL_DOCUMENTS_BUILD_LOCAL` requires `node` on `PATH` and built JS outputs under `packages/*/dist/`.
@@ -44,6 +44,7 @@ Core types live in `namespace nodetool::documents`, with backend APIs in `::fake
 | `Storyboard` | `"storyboard"` | `"storyboard"` | `"storyboards"` | `"storyboard"` |
 | `ImageDocument` | `"image_document"` | `"sketch"` | `"sketch"` | `"imagedocument"` |
 | `Timeline` | `"timeline"` | `"timeline"` | `"timeline"` | `"timelinesequence"` |
+| `NativeGame` | `"native_game"` | `"nativegame"` | `"nativeGames"` | `"game"` |
 | `JsScript` | `"jsscript"` | `"jsscript"` | `"jsScripts"` | `"jsscript"` |
 | `Application` | `"application"` | `"application"` | `"applications"` | `"application"` |
 
@@ -51,6 +52,8 @@ Core types live in `namespace nodetool::documents`, with backend APIs in `::fake
 `validateSaveRequest` checks the save input of `Timeline`, `JsScript` and `Application` with the
 `nodetool_protocol` validators. The local write module saves a JS script and a mini app, and its `load`,
 `create` and `remove` do not know the two kinds. The daemon and the server serve all four operations for them.
+
+`NativeGame` maps its integer document revision to `Revision::updatedAt` as a decimal string, with `schemaVersion` 0, on every backend. A save writes the revision its candidate carries, also on the fake backend, which refuses a candidate that does not advance with `Errc::Invalid`. `refsOf` returns no refs for it: a native game is no reference-set kind. The server backend calls `nativeGames.get`, `nativeGames.create` and `nativeGames.save` (`{id, expectedRevision, document}`, no mutation id: the server derives one from the payload and replays a retry) and reads the revision from the answered document. Its save body is `{"document": {...}}`. `remove` returns `Errc::Unsupported`. Server watch events for a game carry no revision, because the `game` change event holds the row's timestamp. The local backend loads the game's source from its granted workspace folder and saves through the write guest's `documents.save`, which records the mutation id in `document_mutations`.
 
 ### Backend Protocols & Boundaries
 
@@ -139,7 +142,7 @@ sub = {};
 
 ## Build & Test
 
-Configure, build, and run all 38 CTest cases standalone from the repository root (pass `-DNODETOOL_DOCUMENTS_BUILD_LOCAL=OFF` to build without Node.js / `documents.bin`):
+Configure, build, and run all 53 CTest cases standalone from the repository root (pass `-DNODETOOL_DOCUMENTS_BUILD_LOCAL=OFF` to build without Node.js / `documents.bin`):
 
 ```bash
 cmake -S native/documents -B native/documents/build -G Ninja \
@@ -177,10 +180,10 @@ npm run lint:native -- --build native/documents/build
 
 ### Test Coverage (38 CTest Cases)
 
-- **`tst_documents_fake`** (11 cases, 20 s timeout): `documents_fake_{replay,conflict,invalid,shutdown,crud,codec,watch,grants,autosave,versions,kinds}` plus a `#define emit` Qt macro regression check.
+- **`tst_documents_fake`** (12 cases, 20 s timeout): `documents_fake_{replay,conflict,invalid,shutdown,crud,codec,watch,grants,autosave,versions,native_game,kinds}` plus a `#define emit` Qt macro regression check.
 - **`tst_writer_lock`** (6 cases, 30 s timeout): `documents_writer_lock_{basic,move,contention,cross_process,crash_recovery,symlink_refusal}`.
-- **`tst_documents_local`** (11 cases, 180 s timeout): `documents_local_{save,schema,settings,create,lock,watch,validate,autosave,workflow,versions,history}` (`autosave` checks the version row of a workflow autosave and checkpoint; `workflow` checks the load revision, `create` with a retry and refusals, and a checkpoint save of the new row; `versions` creates, lists, gets, restores and deletes a version, uses a 12-character ID prefix, then removes the workflow; `history` reads versions as a viewer with and without the history option, and refuses a restore over a newer schema version; also includes UTF-8 DB paths, pre-`left_file_json` schema rejection, cross-process lock recovery, owner/project watch isolation, borrowed-`Datastore` shutdown, and undropped-subscription non-leak checks).
-- **`tst_documents_server_loopback`** (21 cases, label `loopback`, 30 s timeout): `documents_server_loopback_{autosave,versions,drop,conflict,notfound,replayed,unknownfields,forward-compat,wire,crud,codec,grants,identity,identity-wrong,identity-close,transport,transport-reentrant,transport-watcher,watch,pin-conflict,app-kinds}`. `drop` drops 50 loads parked behind an authorizer and checks that each drop cancels it.
+- **`tst_documents_local`** (12 cases, 180 s timeout): `documents_local_{save,schema,settings,create,lock,watch,validate,autosave,workflow,versions,history,native_game}` (`autosave` checks the version row of a workflow autosave and checkpoint; `workflow` checks the load revision, `create` with a retry and refusals, and a checkpoint save of the new row; `versions` creates, lists, gets, restores and deletes a version, uses a 12-character ID prefix, then removes the workflow; `history` reads versions as a viewer with and without the history option, and refuses a restore over a newer schema version; also includes UTF-8 DB paths, pre-`left_file_json` schema rejection, cross-process lock recovery, owner/project watch isolation, borrowed-`Datastore` shutdown, and undropped-subscription non-leak checks).
+- **`tst_documents_server_loopback`** (22 cases, label `loopback`, 30 s timeout): `documents_server_loopback_{native-game,autosave,versions,drop,conflict,notfound,replayed,unknownfields,forward-compat,wire,crud,codec,grants,identity,identity-wrong,identity-close,transport,transport-reentrant,transport-watcher,watch,pin-conflict,app-kinds}`. `drop` drops 50 loads parked behind an authorizer and checks that each drop cancels it.
 
 ## Related
 

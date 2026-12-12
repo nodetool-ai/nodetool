@@ -52,6 +52,8 @@ QString versionRouterFor(DocumentKind kind) {
         return QStringLiteral("image_document");
     case DocumentKind::Timeline:
         return QStringLiteral("timeline");
+    case DocumentKind::NativeGame:
+        return {};
     case DocumentKind::JsScript:
         return QStringLiteral("jsscript");
     case DocumentKind::Application:
@@ -72,7 +74,8 @@ nodetool::rows::Kind rowKindFor(DocumentKind kind) noexcept {
         return nodetool::rows::Kind::ImageDocument;
     case DocumentKind::Timeline:
         return nodetool::rows::Kind::Timeline;
-    // Rows has no kind for these, and the editor opens neither.
+    // Rows has no kind for these, and the editor opens none of them.
+    case DocumentKind::NativeGame:
     case DocumentKind::JsScript:
     case DocumentKind::Application:
         break;

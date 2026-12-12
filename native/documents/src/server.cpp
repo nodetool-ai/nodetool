@@ -112,6 +112,7 @@ std::string_view resourceTypeOf(DocumentKind kind) noexcept {
     case DocumentKind::Storyboard: return "storyboard";
     case DocumentKind::ImageDocument: return "imagedocument";
     case DocumentKind::Timeline: return "timelinesequence";
+    case DocumentKind::NativeGame: return "game";
     case DocumentKind::JsScript: return "jsscript";
     case DocumentKind::Application: return "application";
     }
@@ -134,10 +135,17 @@ std::string field(const Json& object, std::string_view camel, std::string_view s
     return jsonString(object, snake);
 }
 
+// A native game answers its document, whose integer revision is the Documents revision (R3).
+Revision gameRevisionOf(const Json& document) {
+    if (!document.is_object() || !document.contains("revision") || !document["revision"].is_number_integer()) return {};
+    return {std::to_string(document["revision"].get<long long>()), 0};
+}
+
 // workflows.autosave's AUTOSAVE_RATE_LIMIT_MS in packages/websocket.
 constexpr std::int64_t kAutosaveRateLimitMs = 30000;
 
-Revision revisionOf(const Json& row) {
+Revision revisionOf(DocumentKind kind, const Json& row) {
+    if (kind == DocumentKind::NativeGame) return gameRevisionOf(row);
     int version = 0;
     if (row.is_object()) {
         version = row.contains("schemaVersion") ? jsonInt(row, "schemaVersion", 0)
@@ -366,8 +374,16 @@ public:
                     completion.complete(data.error());
                     return;
                 }
-                const Json row = data.value().is_object() ? data.value() : Json::object();
-                completion.complete(DocumentEnvelope{kind, id, revisionOf(row), jsonBytes(row)});
+                Json row = data.value().is_object() ? data.value() : Json::object();
+                std::string workspaceId;
+                if (kind == DocumentKind::NativeGame) {
+                    // nativeGames.get answers the workspace beside the document. The body stays the document.
+                    if (auto found = row.find("workspaceId"); found != row.end()) {
+                        if (found->is_string()) workspaceId = found->get<std::string>();
+                        row.erase(found);
+                    }
+                }
+                completion.complete(DocumentEnvelope{kind, id, revisionOf(kind, row), jsonBytes(row), std::move(workspaceId)});
             },
             completion.stopToken(), !m_state->expectedInstance.empty());
         return op;
@@ -400,7 +416,7 @@ public:
                                   }
                                   const Json row = data.value().is_object() ? data.value() : Json::object();
                                   completion.complete(DocumentEnvelope{
-                                      kind, jsonString(row, "id"), revisionOf(row), jsonBytes(row)});
+                                      kind, jsonString(row, "id"), revisionOf(kind, row), jsonBytes(row)});
                               });
             },
             [completion](Error error) { completion.complete(std::move(error)); });
@@ -415,6 +431,10 @@ public:
         m_state->track(completion);
         if (auto error = denied(*m_state, kind, true)) {
             completion.complete(*error);
+            return op;
+        }
+        if (kind == DocumentKind::NativeGame) {
+            completion.complete(Error{Errc::Unsupported, "nativeGames has no delete procedure", id});
             return op;
         }
         m_state->mutate(routerOf(kind) + ".delete", Json{{"id", id}}, completion.stopToken(),
@@ -532,7 +552,9 @@ public:
                 docEvent.kind = kind;
                 docEvent.id = ev.id;
                 docEvent.event = mapEventKind(ev.event);
-                if (docEvent.event != ChangeEvent::Deleted) {
+                // A game event carries the row's timestamp, not the integer revision. The
+                // consumer loads the game to read its revision.
+                if (docEvent.event != ChangeEvent::Deleted && kind != DocumentKind::NativeGame) {
                     docEvent.revision.updatedAt = ev.updatedAt;
                     docEvent.revision.schemaVersion = ev.schemaVersion;
                 }
@@ -631,6 +653,37 @@ private:
         return {};
     }
 
+    // nativeGames.save keeps its inputs (R2): the integer base revision and the document.
+    // It takes no mutation id. The server derives one from the payload and replays a
+    // retry, so a lost reply answers the candidate it committed and its revision, not
+    // a conflict and not a newer document (G3). The reply carries neither the project
+    // nor whether it replayed, so SaveResult leaves both empty.
+    static void sendGame(const std::shared_ptr<State>& state, const Completion<SaveResult>& completion,
+                         const SaveRequest& request, const Json& body) {
+        long long expected = -1;
+        const auto& base = request.base.updatedAt;
+        if (!base.empty() && base.size() <= 18 && std::all_of(base.begin(), base.end(), [](char c) { return c >= '0' && c <= '9'; })) {
+            expected = std::stoll(base);
+        }
+        if (expected < 0 || !body.contains("document") || !body["document"].is_object()) {
+            completion.complete(Error{Errc::Invalid, "a native game save needs an integer base revision and a document", {}});
+            return;
+        }
+        const Json input{{"id", request.id}, {"expectedRevision", expected}, {"document", body["document"]}};
+        state->mutate("nativeGames.save", input, completion.stopToken(), [completion](Result<Json> data) {
+            if (!data) {
+                completion.complete(data.error());
+                return;
+            }
+            SaveResult result{gameRevisionOf(data.value()), {}, false};
+            if (result.revision.updatedAt.empty()) {
+                completion.complete(Error{Errc::Corrupt, "save reply has no revision", {}});
+                return;
+            }
+            completion.complete(std::move(result));
+        });
+    }
+
     static Op<SaveResult> send(const std::shared_ptr<State>& state, const std::string& instance, SaveRequest request) {
         Completion<SaveResult> completion;
         auto op = completion.operation();
@@ -652,6 +705,10 @@ private:
                 const Json body = Json::parse(text, nullptr, false);
                 if (body.is_discarded() || !body.is_object()) {
                     completion.complete(Error{Errc::Invalid, "save input is not a JSON object", {}});
+                    return;
+                }
+                if (request.kind == DocumentKind::NativeGame) {
+                    sendGame(state, completion, request, body);
                     return;
                 }
                 const bool workflow = request.kind == DocumentKind::Workflow;
@@ -676,7 +733,7 @@ private:
                 input[workflow ? "mutation_id" : "mutationId"] = request.mutationId;
                 input[workflow ? "editing_instance" : "editingInstance"] = request.editingInstance;
                 state->mutate(routerOf(request.kind) + (versioned ? ".autosave" : ".update"), input, completion.stopToken(),
-                              [completion](Result<Json> data) {
+                              [completion, kind = request.kind](Result<Json> data) {
                                   if (!data) {
                                       completion.complete(data.error());
                                       return;
@@ -689,7 +746,7 @@ private:
                                       completion.complete(std::move(busy));
                                       return;
                                   }
-                                  SaveResult result{revisionOf(row), field(row, "projectId", "project_id"),
+                                  SaveResult result{revisionOf(kind, row), field(row, "projectId", "project_id"),
                                                     jsonBool(row, "replayed", false)};
                                   if (result.revision.updatedAt.empty()) {
                                       completion.complete(Error{Errc::Corrupt, "save reply has no updatedAt", {}});

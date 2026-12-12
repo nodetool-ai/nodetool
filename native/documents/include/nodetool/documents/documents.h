@@ -18,14 +18,16 @@
 namespace nodetool::documents {
 
 // Immutable values, safe to hand to another thread.
-enum class DocumentKind : std::uint8_t { Workflow, Script, Storyboard, ImageDocument, Timeline, JsScript, Application };
+enum class DocumentKind : std::uint8_t { Workflow, Script, Storyboard, ImageDocument, Timeline, NativeGame, JsScript, Application };
 
 // Every kind, in declaration order. A new kind is added here and to each switch over the enum.
-inline constexpr std::array<DocumentKind, 7> kDocumentKinds = {
-    DocumentKind::Workflow, DocumentKind::Script,   DocumentKind::Storyboard,  DocumentKind::ImageDocument,
-    DocumentKind::Timeline, DocumentKind::JsScript, DocumentKind::Application,
+inline constexpr std::array<DocumentKind, 8> kDocumentKinds = {
+    DocumentKind::Workflow,   DocumentKind::Script,   DocumentKind::Storyboard, DocumentKind::ImageDocument,
+    DocumentKind::Timeline,   DocumentKind::NativeGame, DocumentKind::JsScript, DocumentKind::Application,
 };
 
+// For NativeGame, updatedAt is the integer document revision as a decimal string
+// ("0", "1", ...) and schemaVersion is 0. Every backend uses this mapping.
 struct Revision {
     std::string updatedAt;
     int schemaVersion = 0;
@@ -49,6 +51,9 @@ struct DocumentEnvelope {
     std::string id;
     Revision revision;
     Bytes body;  // the kind's response JSON, UTF-8
+    // NativeGame on the server backend: the workspace that holds the game's
+    // assets, which nativeGames.get answers beside the document. Empty elsewhere.
+    std::string workspaceId;
 };
 
 using Document = DocumentEnvelope;
@@ -172,6 +177,23 @@ template<class A, class B, class F> void link(Op<A> op, Completion<B> out, F map
         if (auto state = inner.lock()) state->cancel(false);
     }));
 }
+
+// The integer revision of the candidate in a native game save body
+// ({"document": {"revision": N, ...}}), or nullopt when it has none. Pure function.
+std::optional<std::int64_t> nativeGameRevisionOf(std::span<const std::byte> saveBody);
+
+// The serialized candidate in a native game save body, the form a load answers,
+// or nullopt when the body has no document object. Pure function.
+std::optional<std::string> nativeGameDocumentOf(std::span<const std::byte> saveBody);
+
+// Splits a nativeGames.get reply into the document and its workspaceId. The
+// document is the reply without the workspaceId field. A reply that is not a
+// JSON object comes back unchanged with no workspace. Pure function.
+struct NativeGameReply {
+    std::string document;
+    std::string workspaceId;
+};
+NativeGameReply splitNativeGameReply(std::string_view reply);
 
 } // namespace detail
 

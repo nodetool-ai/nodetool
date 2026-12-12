@@ -657,7 +657,7 @@ SqlOutcome runMutationsFind(sqlite3* db, const Json& params) {
         if (err) { outcome.error = std::move(*err); return outcome; }
 
         savesql::Statement query(
-            db, "SELECT result_updated_at, schema_version, left_file_json FROM document_mutations "
+            db, "SELECT result_updated_at, schema_version, left_file_json, result_digest FROM document_mutations "
                 "WHERE kind = ? AND document_id = ? AND mutation_id = ?");
         if (query.text(*kind).text(*documentId).text(*mutationId).row()) {
             const auto row = query.all();
@@ -673,6 +673,9 @@ SqlOutcome runMutationsFind(sqlite3* db, const Json& params) {
                 {"schemaVersion", savesql::integerOf(row, "schema_version")},
                 {"leftFile", std::move(leftFile)},
             };
+            if (const auto digestOpt = savesql::optionalText(row, "result_digest"); digestOpt.has_value()) {
+                outcome.result["digest"] = sanitizeUtf8(*digestOpt);
+            }
         } else if (query.failed()) {
             outcome.error = makeSqlError(db);
         } else {
@@ -723,6 +726,15 @@ SqlOutcome runMutationsWrite(sqlite3* db, const std::filesystem::path& database,
                 leftFileJson = dumpJsonSafe(*it);
             }
 
+            std::optional<std::string> resultDigest;
+            if (const auto it = params.find("digest"); it != params.end() && !it->is_null()) {
+                if (!it->is_string()) {
+                    outcome.error = WireError::make(ErrorCode::Validation, "mutations.record digest must be a string or null");
+                    return outcome;
+                }
+                resultDigest = it->get<std::string>();
+            }
+
             std::string createdAt;
             if (const auto it = params.find("createdAt"); it != params.end() && !it->is_null()) {
                 if (!it->is_string() || it->get_ref<const std::string&>().empty()) {
@@ -736,7 +748,8 @@ SqlOutcome runMutationsWrite(sqlite3* db, const std::filesystem::path& database,
 
             savesql::Statement insert(
                 db, "INSERT INTO document_mutations (id, kind, document_id, mutation_id, result_updated_at, "
-                    "schema_version, stripped_json, left_file_json, created_at) VALUES (?, ?, ?, ?, ?, ?, '[]', ?, ?)");
+                    "schema_version, stripped_json, left_file_json, result_digest, created_at) "
+                    "VALUES (?, ?, ?, ?, ?, ?, '[]', ?, ?, ?)");
             insert.text(transport::randomHex32())
                 .text(*kind)
                 .text(*documentId)
@@ -744,6 +757,8 @@ SqlOutcome runMutationsWrite(sqlite3* db, const std::filesystem::path& database,
                 .text(*updatedAt)
                 .integer(schemaVersion);
             if (leftFileJson) insert.text(*leftFileJson);
+            else insert.cell(savesql::Cell(nullptr));
+            if (resultDigest) insert.text(*resultDigest);
             else insert.cell(savesql::Cell(nullptr));
             if (!insert.text(createdAt).done()) {
                 outcome.error = makeSqlError(db);

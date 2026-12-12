@@ -533,6 +533,18 @@ class DocumentEditorHostTests : public QObject {
     Q_OBJECT
 
 private slots:
+    void openDocumentRefusesANativeGame() {
+        DocumentController controller;
+        DocumentEditorHost host(&controller);
+        QSignalSpy opened(&host, &DocumentEditorHost::documentOpened);
+        QSignalSpy failed(&host, &DocumentEditorHost::documentOpenFailed);
+        host.openDocument(QStringLiteral("game"), nodetool::documents::DocumentKind::NativeGame);
+        QCOMPARE(failed.size(), 1);
+        QCOMPARE(failed.at(0).at(0).toString(), QStringLiteral("game"));
+        QVERIFY(failed.at(0).at(1).toString().contains(QStringLiteral("native games")));
+        QCOMPARE(opened.size(), 0);
+    }
+
     void localDatastoreOpenEditSaveConflictAndWatch() {
         QTemporaryDir tempDir;
         QVERIFY(tempDir.isValid());

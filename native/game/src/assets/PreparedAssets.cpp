@@ -16,6 +16,16 @@ void require(bool condition, const std::string &message) {
     throw std::runtime_error("Asset: " + message);
   }
 }
+// The error_code overloads keep every file system failure an asset error. A
+// std::filesystem_error comes from libc++, and in a binary that links Jolt's
+// -fno-rtti objects no catch (const std::exception &) matches it.
+std::filesystem::path canonicalOrThrow(const std::filesystem::path &path,
+                                       const std::string &what) {
+  std::error_code error;
+  auto result = std::filesystem::canonical(path, error);
+  require(!error, "missing " + what + " " + path.string() + ": " + error.message());
+  return result;
+}
 void checkpoint(const std::function<bool()> &stop) {
   require(!stop || !stop(), "preparation cancelled");
 }
@@ -148,7 +158,7 @@ Matrix4 multiplyMatrix(const Matrix4 &a, const Matrix4 &b) {
 PreparedAssets::PreparedAssets(std::filesystem::path root,
                                std::vector<AssetManifestEntry> manifest,
                                AssetLimits limits)
-    : root_(std::filesystem::canonical(root)), manifest_(std::move(manifest)),
+    : root_(canonicalOrThrow(root, "asset root")), manifest_(std::move(manifest)),
       limits_(limits) {
   require(manifest_.size() <= 10000, "invalid manifest");
   for (const auto &entry : manifest_) {
@@ -186,11 +196,15 @@ PreparedAssets::bytes(const std::string &id,
   for (const auto &part : relative) {
     require(part != ".." && part != ".", "path traversal");
   }
-  auto path = std::filesystem::canonical(root_ / relative);
+  auto path = canonicalOrThrow(root_ / relative, "asset file");
   auto within = path.lexically_relative(root_);
   require(!within.empty() && *within.begin() != "..",
           "asset symlink escapes root");
-  auto size = std::filesystem::file_size(path);
+  std::error_code sizeError;
+  require(std::filesystem::is_regular_file(path, sizeError) && !sizeError,
+          "asset is not a file " + entry.path);
+  const auto size = std::filesystem::file_size(path, sizeError);
+  require(!sizeError, "cannot read asset size " + entry.path);
   require(size <= limits_.maxBytes && size == entry.size,
           "asset size mismatch or limit");
   require(size <= limits_.maxTotalBytes - loadedBytes_,

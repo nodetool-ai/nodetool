@@ -274,6 +274,52 @@ provisions Qt, Mesa Vulkan, and Xvfb and runs the player, GPU validation
 (`scripts/check-native-game-delivery.mjs`), and browser checks for changes to
 native game code.
 
+## Game editor modes
+
+`game-editor` opens a game in one of three modes. The mode comes from the
+command line at startup and does not change while the editor runs.
+
+| Mode | Command line | Store | Drafts |
+|---|---|---|---|
+| File | `game-editor path/to/game.json` | `FileGameStore`: the JSON file | `<path>.draft.json` beside the file |
+| Host remote | `game-editor --game-id <id> --server <url>`, or `--game-id` when a server answers the probe | `HostGameStore` over the server's `nativeGames` procedures | `<id>.<revision>.draft.json` in `game-drafts` |
+| Host local | `game-editor --game-id <id>` when no server answers | `HostGameStore` over the local `documents` module | as host remote |
+
+Flags:
+
+- `--game-id <id>` selects host mode. A path and `--game-id` together are an
+  error.
+- `--server <url>` selects remote mode and skips the probe. It takes an
+  `http` or `https` URL. In file mode it only connects the assistant.
+- `--data-dir <path>` is the local NodeTool data folder, the one that holds
+  `nodetool.sqlite3` and `writer.lock`. The default is the server's data
+  folder: `$XDG_DATA_HOME/nodetool` (fallback `~/.local/share/nodetool`), or
+  `%APPDATA%/nodetool` on Windows.
+- `--project-folder <path>` grants a folder that holds `games/<id>`. It is
+  repeatable. The default grants the data folder.
+
+Without `--server`, the editor probes `GET /health` on
+`NODETOOL_SERVER_URL` (default `http://127.0.0.1:7777`) for 750 ms. An
+`https` URL is probed over TLS. When no server answers, the editor opens
+local data. If `writer.lock` is held, it probes again for 5 s and opens
+remote mode when the server answers. `NODETOOL_TOKEN` is the bearer token of
+remote mode.
+
+Host-mode drafts live in `game-drafts` under `QStandardPaths::AppDataLocation`,
+for example `~/Library/Application Support/game-editor/game-drafts` on macOS.
+On open, a draft on the current revision is recovered. A draft on another
+revision is renamed `<id>.<revision>.conflict.json` and the editor reports it.
+The `exportConflictDraft` socket command copies that file to `path`:
+`{"op": "exportConflictDraft", "path": "/tmp/mine.json"}`. It answers when the
+copy completes.
+
+Read-only mode: when another app holds `writer.lock` and no server answers,
+local mode opens a copy of the database in the session folder and shows the
+writer-lock notice. Every save is refused. The editor reads no drafts and
+removes or renames none, because the drafts belong to the app that holds the
+lock. The external player starts without `NODETOOL_TOKEN` and provider key
+variables.
+
 ## Agent creation and command line
 
 Use `nodetool game native` for `native-cpp-1` documents. Run `schema` to read

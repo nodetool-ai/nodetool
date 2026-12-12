@@ -2,22 +2,28 @@
 #include "AddableComponentModel.h"
 #include "AnimationGraphModel.h"
 #include "AssetBrowserModel.h"
-#include "ConsoleLogModel.h"
+#include "LogModel.h"
 #include "EntityTreeModel.h"
+#include "GameAppMenu.h"
 #include "GameAssetThumbnailProvider.h"
-#include "GameCommandRegistry.h"
+#include "GameCommands.h"
 #include "InspectorModel.h"
 #include "ParticleEmitterModel.h"
 #include "ProfilerSampleModel.h"
 #include "SceneListModel.h"
 #include "ScriptListModel.h"
 #include "core/Session.h"
+#include "editor/host/GameStore.h"
+#include "editor/host/GameWorkspaceModel.h"
+#include <nodetool/qt/receiver.h>
 #include "player/JsonSaveHost.h"
 #include "player/PlayerInput.h"
 #include "render/GameViewport.h"
 #include <QImage>
 #include <QLocalServer>
+#include <QLocalSocket>
 #include <QObject>
+#include <QProcessEnvironment>
 #include <QPointer>
 #include <QProcess>
 #include <QQuaternion>
@@ -31,7 +37,7 @@
 #include <chrono>
 #include <cstdint>
 #include <deque>
-#include <future>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -42,6 +48,7 @@
 #include <vector>
 
 namespace nodetool::game {
+class GameAssetStage;
 // Thread affinity: Qt GUI thread only (playback_ worker communicates via playInput_ and
 // FrameMailbox).
 class EditorController final : public QObject {
@@ -55,14 +62,16 @@ class EditorController final : public QObject {
                  CONSTANT)
   Q_PROPERTY(nodetool::game::ScriptListModel *scriptListModel READ scriptListModel CONSTANT)
   Q_PROPERTY(nodetool::game::AssetBrowserModel *assetBrowserModel READ assetBrowserModel CONSTANT)
-  Q_PROPERTY(nodetool::game::ConsoleLogModel *consoleLogModel READ consoleLogModel CONSTANT)
+  Q_PROPERTY(nodetool::logpanel::LogModel *consoleLogModel READ consoleLogModel CONSTANT)
   Q_PROPERTY(
       nodetool::game::ProfilerSampleModel *profilerSampleModel READ profilerSampleModel CONSTANT)
   Q_PROPERTY(
       nodetool::game::ParticleEmitterModel *particleEmitterModel READ particleEmitterModel CONSTANT)
   Q_PROPERTY(
       nodetool::game::AnimationGraphModel *animationGraphModel READ animationGraphModel CONSTANT)
-  Q_PROPERTY(nodetool::game::GameCommandRegistry *commandRegistry READ commandRegistry CONSTANT)
+  Q_PROPERTY(nodetool::commands::CommandRegistry *commandRegistry READ commandRegistry CONSTANT)
+  Q_PROPERTY(nodetool::game::GameWorkspaceModel *workspace READ workspace CONSTANT)
+  Q_PROPERTY(nodetool::game::GameAppMenu *appMenu READ appMenu CONSTANT)
 
   // Active scene and selection state
   Q_PROPERTY(QString activeSceneId READ activeSceneId WRITE selectScene NOTIFY activeSceneChanged)
@@ -91,6 +100,7 @@ class EditorController final : public QObject {
   Q_PROPERTY(bool hasSelection READ hasSelection NOTIFY selectionChanged)
 
   // Document and save state
+  Q_PROPERTY(bool hasDocument READ hasDocument NOTIFY documentChanged)
   Q_PROPERTY(QString documentId READ documentId NOTIFY documentChanged)
   Q_PROPERTY(QString documentTitle READ documentTitle NOTIFY documentChanged)
   Q_PROPERTY(int documentSeed READ documentSeed NOTIFY documentChanged)
@@ -108,7 +118,10 @@ class EditorController final : public QObject {
   Q_PROPERTY(QString saveState READ saveState NOTIFY saveStateChanged)
   Q_PROPERTY(QString path READ path NOTIFY saveStateChanged)
   Q_PROPERTY(bool dirty READ dirty NOTIFY saveStateChanged)
+  Q_PROPERTY(bool saving READ saving NOTIFY saveStateChanged)
   Q_PROPERTY(QString diagnostic READ diagnostic NOTIFY diagnosticChanged)
+  // Why the store refuses every save (A6c), for the notices bar. Empty when writable.
+  Q_PROPERTY(QString readOnlyNotice READ readOnlyNotice NOTIFY storageChanged)
 
   // Isolated script diagnostic runner
   Q_PROPERTY(
@@ -159,11 +172,30 @@ class EditorController final : public QObject {
       int activeDragAxis READ activeDragAxis WRITE setActiveDragAxis NOTIFY viewportSettingsChanged)
 
 public:
+  // One asset load: built on the stage lane, applied on the UI thread. The
+  // caches are immutable and shared with GameViewport across threads.
+  struct AssetResult {
+    std::shared_ptr<const RenderModels> models;
+    std::shared_ptr<const RenderImages> images;
+    std::shared_ptr<const RenderFonts> fonts;
+    QString error;
+    // Read on the lane. applyAssets registers them on the GUI thread.
+    HudFontBytes fontBytes;
+  };
+
   explicit EditorController(QObject *parent = nullptr);
   ~EditorController() override;
   void openDocumentTyped(schema::NativeGameDocument document, QString path = {});
+  // Replaces the file store and stage with host-mode ones (A4). Call before
+  // the first open. A null stage keeps the current one.
+  void useStorage(std::unique_ptr<GameStore> store, std::unique_ptr<GameAssetStage> stage = {});
+  GameStore *store() const { return store_.get(); }
+  GameAssetStage *assetStage() const { return stage_.get(); }
   void openDocument(Json document, QString path = {});
   const schema::NativeGameDocument &typedDocument() const;
+  // True when the current document's asset load delivered its result.
+  bool assetsLoaded() const { return images_ != nullptr && fonts_ != nullptr; }
+  int loadedFontCount() const;
   Json document() const;
 
   // Row-level models
@@ -173,11 +205,13 @@ public:
   AddableComponentModel *addableComponentModel() noexcept { return &addableComponentModel_; }
   ScriptListModel *scriptListModel() noexcept { return &scriptListModel_; }
   AssetBrowserModel *assetBrowserModel() noexcept { return &assetBrowserModel_; }
-  ConsoleLogModel *consoleLogModel() noexcept { return &consoleLogModel_; }
+  logpanel::LogModel *consoleLogModel() noexcept { return &consoleLogModel_; }
   ProfilerSampleModel *profilerSampleModel() noexcept { return &profilerSampleModel_; }
   ParticleEmitterModel *particleEmitterModel() noexcept { return &particleEmitterModel_; }
   AnimationGraphModel *animationGraphModel() noexcept { return &animationGraphModel_; }
-  GameCommandRegistry *commandRegistry() noexcept { return &commandRegistry_; }
+  commands::CommandRegistry *commandRegistry() noexcept { return &commandRegistry_; }
+  GameWorkspaceModel *workspace() noexcept { return &workspace_; }
+  GameAppMenu *appMenu() noexcept { return &appMenu_; }
   std::unique_ptr<GameAssetThumbnailProvider> createThumbnailProvider() const;
 
   // Legacy QVariant accessors
@@ -222,6 +256,7 @@ public:
   QStringList collisionLayerNames() const;
   int entityCount() const;
   QString diagnostic() const { return diagnostic_; }
+  QString readOnlyNotice() const;
   QString saveState() const;
   QString path() const { return path_; }
   qulonglong revision() const;
@@ -229,6 +264,7 @@ public:
     return document_ && std::holds_alternative<schema::NativeGame2dDocument>(document_->typed());
   }
   bool dirty() const { return dirty_; }
+  bool saving() const { return saving_; }
   QString editEffect() const { return editEffect_; }
   bool needsPlayRestart() const;
   bool canUndo() const;
@@ -253,6 +289,11 @@ public:
   // Capabilities, assistant session & server config
   bool externalPlayerAvailable() const;
   QString resolveExternalPlayerExecutable() const;
+  // `parent` without NODETOOL_TOKEN, SECRETS_MASTER_KEY and the provider keys
+  // (the known secret names and any *_API_KEY, *_API_TOKEN, *_SECRET,
+  // *_KEY_ID or *_KEY_SECRET name). The external player gets this
+  // environment. Pure function.
+  static QProcessEnvironment externalPlayerEnvironment(const QProcessEnvironment &parent);
   QString prepareExternalPlayerDocument();
   bool hasMediaPlayer() const noexcept {
 #ifdef GAME_EDITOR_HAS_MEDIA_PLAYER
@@ -314,11 +355,27 @@ public:
   QImage grabEditorWindowImage() const;
   static std::span<const std::string_view> supportedRpcOperations() noexcept;
   Json dispatch(const Json &request);
+  // Answers every RPC operation, `save` when its write lands (game-editor-migration
+  // D9). `done` runs on the UI thread, at once for every other operation.
+  using RpcDone = std::function<void(const Json *result, const Error *error)>;
+  void dispatch(const Json &request, RpcDone done);
   bool listen(const QString &name);
 
   // Document & scene actions
+  // open, save and discardDraft are asynchronous (game-editor-migration A1c).
+  // The bool result says whether the request started. The outcome arrives in
+  // openFinished or saveFinished, and in `done`, on the UI thread. A save
+  // made while a save runs waits for it.
   Q_INVOKABLE bool open(const QString &path, bool recover = true);
   Q_INVOKABLE bool save(const QString &path = {});
+  Q_INVOKABLE void newDocument(bool is2D = false);
+  Q_INVOKABLE QString addScene(const QString &name = {});
+  void open(const QString &path, bool recover, std::function<void(bool)> done);
+  void save(const QString &path, std::function<void(bool)> done);
+  void discardDraft(std::function<void(bool)> done);
+  // Copies the draft that the last open kept as a conflict to `path`.
+  void exportConflictDraft(const QString &path, std::function<void(bool)> done);
+  Q_INVOKABLE bool exportConflictDraft(const QString &path);
   Q_INVOKABLE void selectScene(const QString &sceneId);
 
   // Selection, clipboard, hierarchy & preset actions
@@ -378,6 +435,8 @@ public:
   Q_INVOKABLE bool moveBehaviorScript(const QString &entityId, int fromIndex, int toIndex);
   Q_INVOKABLE bool isScriptAttachedToSelected(const QString &scriptId) const;
   Q_INVOKABLE void jumpToEntity(const QString &sceneId, const QString &entityId);
+  // Jumps to the entity that a console targetId names (see ConsoleTarget.h).
+  Q_INVOKABLE void jumpToConsoleTarget(const QString &targetId);
 
   // Scene, world, document settings & collision matrix
   Q_INVOKABLE bool editDocumentSetting(const QString &key, const QVariant &value);
@@ -421,6 +480,12 @@ public:
   Q_INVOKABLE void setAction(const QString &action, bool active);
   Q_INVOKABLE void clearPlayInputs();
   Q_INVOKABLE bool discardDraft();
+  // The close dialog's actions. Each emits closeReady once its own save or
+  // discard finished, with whether the window may close.
+  Q_INVOKABLE bool saveThenClose();
+  Q_INVOKABLE bool discardThenClose();
+  // Emits idleForClose once no save runs or waits, so a close can proceed.
+  Q_INVOKABLE void requestCloseWhenIdle();
 
 signals:
   void changed();
@@ -429,7 +494,12 @@ signals:
   void selectionChanged();
   void playbackChanged();
   void saveStateChanged();
+  void openFinished(bool ok);
+  void saveFinished(bool ok);
+  void closeReady(bool ok);
+  void idleForClose();
   void diagnosticChanged();
+  void storageChanged();
   void viewportSettingsChanged();
   void cameraChanged();
   void scriptDiagnosticChanged();
@@ -469,11 +539,11 @@ private:
   AddableComponentModel addableComponentModel_;
   ScriptListModel scriptListModel_;
   AssetBrowserModel assetBrowserModel_;
-  ConsoleLogModel consoleLogModel_;
+  logpanel::LogModel consoleLogModel_;
   ProfilerSampleModel profilerSampleModel_;
   ParticleEmitterModel particleEmitterModel_;
   AnimationGraphModel animationGraphModel_;
-  GameCommandRegistry commandRegistry_;
+  commands::CommandRegistry commandRegistry_{QString::fromLatin1(kGameShortcutsSettingsGroup)};
   // Shared with QQmlEngine-owned GameAssetThumbnailProvider instances.
   std::shared_ptr<AssetPathStore> thumbnailPathStore_ = std::make_shared<AssetPathStore>();
 
@@ -487,6 +557,12 @@ private:
   std::vector<AuthoredEntity> clipboard_;
   bool clipboardIs2D_ = false;
   bool dirty_ = false;
+  // Advances on every edit, undo and redo. A reload that started before an
+  // edit must not replace the edited document.
+  quint64 editGeneration_ = 0;
+  // A reload found an external change, but the user edited first. The
+  // document no longer matches the store's base, so a save is a conflict.
+  bool staleBase_ = false;
   std::size_t undoDepth_ = 0;
   std::size_t redoDepth_ = 0;
 
@@ -553,6 +629,9 @@ private:
   struct ExternalPlayerRun {
     QPointer<QProcess> process;
     QString tempDocumentPath;
+    // The asset leases the child reads through the staged directory. Held
+    // until the child exits (D30 of host-interface-native.md).
+    std::shared_ptr<const void> assetPin;
   };
   std::vector<ExternalPlayerRun> externalPlayers_;
   void cleanupExternalPlayers();
@@ -564,6 +643,41 @@ private:
   std::atomic<bool> advancing_ = false;
   std::string playbackError_;
   std::optional<schema::NativeGameDocument> savedBase_;
+  // Owned storage seam. Its completions capture a QPointer to this object.
+  std::unique_ptr<GameStore> store_;
+  GameWorkspaceModel workspace_;
+  GameAppMenu appMenu_;
+  void connectStore();
+  void onStoreChanged(const QString &location, bool external);
+  void onStoreRemoved(const QString &location);
+  // `editGuard` is the edit generation a reload started at. An edit since
+  // then keeps the document and reports the conflict instead.
+  void openDocumentFromStore(const QString &path, bool recover, std::function<void(bool)> done,
+                             std::optional<quint64> editGuard);
+  // UI thread. Owns the asset load lane. Destroyed with the controller, which
+  // cancels a running load.
+  std::unique_ptr<GameAssetStage> stage_;
+  // Delivers script diagnostic results to the UI thread. Shared because the
+  // diagnostic thread holds a reference while it posts.
+  std::shared_ptr<nodetool::qt::Receiver> diagnosticReceiver_ = nodetool::qt::Receiver::create(this);
+  std::uint64_t openRequest_ = 0;
+  bool saving_ = false;
+  struct QueuedSave {
+    QString path;
+    std::vector<std::function<void(bool)>> done;
+  };
+  std::optional<QueuedSave> queuedSave_;
+  // Waiting for requestCloseWhenIdle.
+  bool closeWhenIdle_ = false;
+  // Set only while dispatch(request, done) runs: the save branch takes it.
+  std::function<void(bool)> *rpcSaveDone_ = nullptr;
+  // RPC requests whose answer waits for a save, with the sockets that asked.
+  struct PendingRpc {
+    Json request;
+    std::vector<QPointer<QLocalSocket>> sockets;
+  };
+  std::map<std::string, PendingRpc> pendingRequests_;
+  void answerRpc(QLocalSocket *socket, const Json &request, const Json &response);
   bool externalEdit_ = false;
   std::optional<std::uint64_t> localRevision_;
   std::map<std::string, std::pair<Json, Json>> requests_;
@@ -580,15 +694,7 @@ private:
   void prepareAssets();
   JsonSaveHost jsonSaves_;
   void launchAssets();
-  struct AssetResult {
-    std::string key;
-    std::shared_ptr<const RenderModels> models;
-    std::shared_ptr<const RenderImages> images;
-    QString error;
-  };
-  std::future<AssetResult> assetLoad_;
-  std::shared_ptr<std::atomic<bool>> assetCancel_;
-  QTimer assetTimer_;
+  void applyAssets(AssetResult loaded);
 
   std::string resolveActiveSceneId(const schema::NativeGameDocument &doc) const;
   AuthoredEntity findActiveAuthoredEntity(const schema::NativeGameDocument &doc,
@@ -614,7 +720,11 @@ private:
   void publish();
   void draft();
   bool fail(const std::exception &error);
-  static Json read(const QString &path);
-  static void write(const QString &path, const Json &value);
+  // Validates a save request. Fails with a diagnostic when it cannot start.
+  bool canStartSave(const QString &requested);
+  void startSave(const QString &requested, std::vector<std::function<void(bool)>> done);
+  void finishSave(const nodetool::Result<GameStoreSaved> &result, quint64 generation,
+                  const schema::NativeGameDocument &saved,
+                  std::vector<std::function<void(bool)>> done);
 };
 } // namespace nodetool::game

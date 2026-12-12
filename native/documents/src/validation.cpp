@@ -153,6 +153,8 @@ Result<void> validateSaveInputJson(DocumentKind kind, const Json& input) {
     case DocumentKind::Workflow: return validateWorkflowUpdateJson(input);
     case DocumentKind::ImageDocument:
         return toDocumentsResult(protocol::sketch::validate_imageDocumentUpdateInput(input));
+    // No native save schema yet: the backend checks this.
+    case DocumentKind::NativeGame: return {};
     }
     return {};
 }
@@ -201,6 +203,7 @@ Result<void> validateSaveRequest(const SaveRequest& request) {
     case DocumentKind::Application:
     case DocumentKind::Workflow:
     case DocumentKind::ImageDocument: break;
+    case DocumentKind::NativeGame: return {};
     }
     const Json body = Json::parse(viewAsString(request.body.view()), nullptr, false);
     if (body.is_discarded() || !body.is_object()) {
@@ -220,6 +223,35 @@ Result<void> validateSaveRequest(const SaveRequest& request) {
 
 std::vector<std::string> refsOf(std::string_view json) {
     return protocol::refsOf(json);
+}
+
+std::optional<std::int64_t> detail::nativeGameRevisionOf(std::span<const std::byte> saveBody) {
+    const Json parsed = Json::parse(viewAsString(saveBody), nullptr, false);
+    if (parsed.is_discarded() || !parsed.is_object()) return std::nullopt;
+    const auto document = parsed.find("document");
+    if (document == parsed.end() || !document->is_object()) return std::nullopt;
+    const auto revision = document->find("revision");
+    if (revision == document->end() || !revision->is_number_integer()) return std::nullopt;
+    return revision->get<std::int64_t>();
+}
+
+std::optional<std::string> detail::nativeGameDocumentOf(std::span<const std::byte> saveBody) {
+    const Json parsed = Json::parse(viewAsString(saveBody), nullptr, false);
+    if (parsed.is_discarded() || !parsed.is_object()) return std::nullopt;
+    const auto document = parsed.find("document");
+    if (document == parsed.end() || !document->is_object()) return std::nullopt;
+    return document->dump();
+}
+
+detail::NativeGameReply detail::splitNativeGameReply(std::string_view reply) {
+    Json parsed = Json::parse(reply, nullptr, false);
+    if (parsed.is_discarded() || !parsed.is_object()) return {std::string(reply), {}};
+    std::string workspaceId;
+    if (const auto found = parsed.find("workspaceId"); found != parsed.end()) {
+        if (found->is_string()) workspaceId = found->get<std::string>();
+        parsed.erase(found);
+    }
+    return {parsed.dump(), std::move(workspaceId)};
 }
 
 std::vector<std::string> refsOf(std::span<const std::byte> json) {
@@ -287,6 +319,10 @@ std::vector<std::string> refsOf(const DocumentEnvelope& envelope) {
             }
             return protocol::refsOf(projected.dump());
         }
+        case DocumentKind::NativeGame:
+            // A native game is no reference-set kind (REF_KIND_SOURCES has no
+            // entry). Its assets are digests in its workspace, not asset ids.
+            return {};
     }
     return {};
 }

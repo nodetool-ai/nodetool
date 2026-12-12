@@ -13,6 +13,8 @@ Rectangle {
     required property Dock.DockLayoutStore dockStore
     property bool hierarchyVisible: true
     property bool inspectorVisible: true
+    property bool filesVisible: false
+    property bool libraryVisible: false
     property bool scriptsVisible: true
     property bool assetsVisible: false
     property bool consoleVisible: false
@@ -21,12 +23,15 @@ Rectangle {
     property bool assistantVisible: false
 
     signal openRequested()
+    signal openProjectFolderRequested()
     signal saveRequested()
     signal launchExternalPlayerRequested()
     signal savePlayStateRequested()
     signal loadPlayStateRequested()
     signal toggleHierarchyRequested()
     signal toggleInspectorRequested()
+    signal toggleFilesRequested()
+    signal toggleLibraryRequested()
     signal toggleScriptsRequested()
     signal toggleAssetsRequested()
     signal toggleConsoleRequested()
@@ -53,6 +58,16 @@ Rectangle {
             Layout.fillWidth: true
             Layout.minimumWidth: 0
             spacing: Ui.Metrics.micro
+
+            ProjectSelector {
+                workspace: root.editor.workspace
+                onOpenFolderRequested: root.openProjectFolderRequested()
+            }
+
+            Ui.Separator {
+                orientation: Qt.Vertical
+                Layout.preferredHeight: Ui.Metrics.iconMd
+            }
 
             Ui.Icon {
                 name: "viewInAr"
@@ -227,6 +242,22 @@ Rectangle {
                 accessibleName: qsTr("Toggle inspector panel")
                 active: root.inspectorVisible
                 onClicked: root.toggleInspectorRequested()
+            }
+
+            Ui.ToolbarIconButton {
+                objectName: "toggleFilesButton"
+                iconName: "folderOutlined"
+                accessibleName: qsTr("Toggle files panel")
+                active: root.filesVisible
+                onClicked: root.toggleFilesRequested()
+            }
+
+            Ui.ToolbarIconButton {
+                objectName: "toggleLibraryButton"
+                iconName: "collectionsOutlined"
+                accessibleName: qsTr("Toggle library panel")
+                active: root.libraryVisible
+                onClicked: root.toggleLibraryRequested()
             }
 
             Ui.ToolbarIconButton {

@@ -1,6 +1,6 @@
 #pragma once
 // Fuzzy command scoring matching the web command palette's cmdk command-score
-// algorithm (node_modules/cmdk/dist/command-score). Pure stateless functions;
+// algorithm (the cmdk package's command-score). Pure stateless functions;
 // safe on any thread.
 #include <QString>
 #include <QStringList>
@@ -8,7 +8,7 @@
 #include <cmath>
 #include <vector>
 
-namespace nodetool::command_menu {
+namespace nodetool::commands {
 
 namespace detail {
 constexpr double kScoreContinueMatch = 1.0;
@@ -154,4 +154,4 @@ inline double commandScore(const QString &value, const QString &query, const QSt
     return detail::scoreInner(candidate, boundedQuery, lowerCandidate, lowerQuery, 0, 0, memo);
 }
 
-} // namespace nodetool::command_menu
+} // namespace nodetool::commands

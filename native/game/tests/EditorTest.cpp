@@ -1,5 +1,8 @@
+#include "editor/ConsoleTarget.h"
+#include <QSet>
 #include "editor/EditorController.h"
 #include "player/QtPlayerInput.h"
+#include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -8,6 +11,7 @@
 #include <QLocalSocket>
 #include <QSignalSpy>
 #include <QTemporaryDir>
+#include <QProcessEnvironment>
 #include <QtTest>
 #include <algorithm>
 #include <atomic>
@@ -38,6 +42,20 @@ Json fixture() {
                         {"visual", {{"kind", "primitive"}, {"shape", "box"}}}}})}}})}};
 }
 Json title(const char *value) { return Json::array({{{"kind", "setTitle"}, {"title", value}}}); }
+// open and save complete on the UI thread after the store's lane finishes.
+bool openAndWait(EditorController &editor, const QString &path, bool recover = true) {
+  auto ok = std::make_shared<std::optional<bool>>();
+  editor.open(path, recover, [ok](bool value) { *ok = value; });
+  return QTest::qWaitFor([ok] { return ok->has_value(); }, 10000) && ok->value();
+}
+bool saveAndWait(EditorController &editor, const QString &path = {}) {
+  auto ok = std::make_shared<std::optional<bool>>();
+  editor.save(path, [ok](bool value) { *ok = value; });
+  return QTest::qWaitFor([ok] { return ok->has_value(); }, 10000) && ok->value();
+}
+bool draftWritten(const QString &path) {
+  return QTest::qWaitFor([&path] { return QFile::exists(path + ".draft.json"); }, 10000);
+}
 } // namespace
 class EditorTest final : public QObject {
   Q_OBJECT
@@ -464,14 +482,15 @@ private slots:
     const auto path = dir.filePath("game.json");
     EditorController editor;
     editor.openDocument(fixture());
-    QVERIFY(editor.save(path));
+    QVERIFY(saveAndWait(editor, path));
     editor.select("cube");
     QVERIFY(editor.beginDrag("translate"));
     editor.previewDrag(2, 0, 0, 0);
     QVERIFY(editor.endDrag());
     QVERIFY(editor.dirty());
+    QVERIFY(draftWritten(path));
     EditorController recovered;
-    QVERIFY(recovered.open(path));
+    QVERIFY(openAndWait(recovered, path));
     QVERIFY(recovered.dirty());
     QCOMPARE(recovered.revision(), 1ULL);
     QVERIFY(recovered.start());
@@ -479,9 +498,9 @@ private slots:
     QVERIFY(recovered.step());
     recovered.stop();
     QVERIFY(recovered.document() == before);
-    QVERIFY(recovered.save());
+    QVERIFY(saveAndWait(recovered));
     EditorController reopened;
-    QVERIFY(reopened.open(path));
+    QVERIFY(openAndWait(reopened, path));
     QCOMPARE(reopened.revision(), 1ULL);
     QVERIFY(!reopened.dirty());
   }
@@ -522,7 +541,7 @@ private slots:
     QVERIFY(luauFile.open(QIODevice::WriteOnly));
     luauFile.write(QByteArray::fromStdString(luauDoc.dump()));
     luauFile.close();
-    QVERIFY(!luauEditor.open(luauPath));
+    QVERIFY(!openAndWait(luauEditor, luauPath));
     QVERIFY(luauEditor.diagnostic().contains("Luau"));
 
     // Legacy v4 3D omitted-language JS document rejected explicitly while preserving source bytes
@@ -550,7 +569,7 @@ private slots:
     QVERIFY(legacyFile.open(QIODevice::WriteOnly));
     legacyFile.write(legacyBytes);
     legacyFile.close();
-    QVERIFY(!legacyEditor.open(legacyPath));
+    QVERIFY(!openAndWait(legacyEditor, legacyPath));
     QVERIFY(legacyEditor.diagnostic().contains("legacy_ctrl"));
     QVERIFY(legacyEditor.diagnostic().contains("Luau"));
     QFile legacyVerify(legacyPath);
@@ -563,7 +582,7 @@ private slots:
     const auto path = dir.filePath("game.json");
     EditorController editor;
     editor.openDocument(fixture());
-    QVERIFY(editor.save(path));
+    QVERIFY(saveAndWait(editor, path));
     QVERIFY(editor.transact(QString::fromStdString(title("Local").dump()), 0));
     auto foreign = editor.document();
     foreign["title"] = "External";
@@ -571,7 +590,7 @@ private slots:
     QVERIFY(file.open(QIODevice::WriteOnly));
     file.write(QByteArray::fromStdString(foreign.dump()));
     file.close();
-    QVERIFY(!editor.save());
+    QVERIFY(!saveAndWait(editor));
     QVERIFY(editor.diagnostic().contains("externally"));
     auto doc = fixture();
     doc["assets"] = Json::array({{{"id", "model"},
@@ -580,7 +599,41 @@ private slots:
                                   {"digest", std::string(64, '0')},
                                   {"size", 1}}});
     editor.openDocument(doc, path);
-    QTRY_VERIFY_WITH_TIMEOUT(!editor.diagnostic().isEmpty(), 2000);
+    QTRY_VERIFY_WITH_TIMEOUT(editor.diagnostic().contains("missing.gltf"), 2000);
+  }
+  void assetLoad3DPreparesHudFontsOnTheGuiThread() {
+    const QString fontSource =
+        QFileInfo(QStringLiteral(__FILE__)).dir().filePath(
+            QStringLiteral("../../ui_primitives/resources/fonts/inter-latin-400-normal.ttf"));
+    QFile font(fontSource);
+    QVERIFY(font.open(QIODevice::ReadOnly));
+    const auto bytes = font.readAll();
+    const auto digest =
+        QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex().toStdString();
+    QTemporaryDir first;
+    QTemporaryDir second;
+    for (const auto *dir : {&first, &second}) {
+      QFile copy(dir->filePath("hud.ttf"));
+      QVERIFY(copy.open(QIODevice::WriteOnly));
+      copy.write(bytes);
+    }
+    auto doc = fixture();
+    doc["assets"] = Json::array({{{"id", "hud"},
+                                  {"kind", "font"},
+                                  {"path", "hud.ttf"},
+                                  {"digest", digest},
+                                  {"size", bytes.size()}}});
+    EditorController editor;
+    editor.openDocument(doc, first.filePath("game.json"));
+    QTRY_VERIFY_WITH_TIMEOUT(editor.assetsLoaded(), 10000);
+    QCOMPARE(editor.diagnostic(), QString());
+    QCOMPARE(editor.loadedFontCount(), 1);
+
+    // Save As to another directory restarts the load against the new root.
+    QVERIFY(saveAndWait(editor, second.filePath("game.json")));
+    QTRY_VERIFY_WITH_TIMEOUT(editor.assetsLoaded(), 10000);
+    QCOMPARE(editor.diagnostic(), QString());
+    QCOMPARE(editor.loadedFontCount(), 1);
   }
   void agentEditProtectsLocalHistory() {
     EditorController editor;
@@ -613,6 +666,46 @@ private slots:
     QCOMPARE(editor.revision(), 1ULL);
     QVERIFY(!editor.transact(QString::fromStdString(title("Stale UI").dump()), 0));
     QCOMPARE(editor.document().at("title").get<std::string>(), std::string("Socket edit"));
+
+    // save answers once the file is written (D9). A retry with the same ID while it
+    // runs gets the same answer.
+    QTemporaryDir dir;
+    const auto savePath = dir.filePath("socket.json");
+    const auto save =
+        Json{{"requestId", "socket-save"}, {"operation", "save"}, {"path", savePath.toStdString()}};
+    socket.write(QByteArray::fromStdString(save.dump()) + '\n');
+    socket.write(QByteArray::fromStdString(save.dump()) + '\n');
+    socket.flush();
+    QByteArray received;
+    QTRY_VERIFY_WITH_TIMEOUT((received += socket.readAll()).count('\n') >= 2, 10000);
+    for (const auto &line : received.split('\n')) {
+      if (line.isEmpty()) {
+        continue;
+      }
+      const auto answer = Json::parse(line.toStdString());
+      QCOMPARE(answer.at("requestId").get<std::string>(), std::string("socket-save"));
+      QCOMPARE(answer.at("status").get<std::string>(), std::string("ok"));
+    }
+    QVERIFY(QFile::exists(savePath));
+    QVERIFY(!editor.dirty());
+
+    // A reused ID with another payload while the first request waits gets a
+    // conflict. A later replay still gets the first request's answer.
+    const auto save2 =
+        Json{{"requestId", "socket-save-2"}, {"operation", "save"}, {"path", savePath.toStdString()}};
+    auto other = save2;
+    other["path"] = dir.filePath("other.json").toStdString();
+    socket.write(QByteArray::fromStdString(save2.dump()) + '\n');
+    socket.write(QByteArray::fromStdString(other.dump()) + '\n');
+    socket.flush();
+    received.clear();
+    QTRY_VERIFY_WITH_TIMEOUT((received += socket.readAll()).count('\n') >= 2, 10000);
+    socket.write(QByteArray::fromStdString(save2.dump()) + '\n');
+    socket.flush();
+    received.clear();
+    QTRY_VERIFY_WITH_TIMEOUT((received += socket.readAll()).count('\n') >= 1, 10000);
+    const auto replay = Json::parse(received.split('\n').front().toStdString());
+    QCOMPARE(replay.at("status").get<std::string>(), std::string("ok"));
   }
   void schemaDrivenInspectorFieldsAndEdits() {
     auto doc = fixture();
@@ -1402,9 +1495,21 @@ private slots:
       QTemporaryDir tempDir;
       QVERIFY(tempDir.isValid());
       const QString savePath = tempDir.filePath("rpc-saved.json");
-      const auto saved = editor.dispatch(
+      // save answers when the write lands (D9). The plain form refuses it.
+      expectErrorCode([&] { (void)editor.dispatch({{"operation", "save"}}); }, "unavailable",
+                      "save without a completion");
+      const auto dispatchAndWait = [&](const Json &request) {
+        auto answer = std::make_shared<std::optional<Json>>();
+        editor.dispatch(request, [answer](const Json *result, const Error *error) {
+          *answer = result ? *result : Json{{"error", error->code}};
+        });
+        [&] { QVERIFY(QTest::qWaitFor([answer] { return answer->has_value(); }, 10000)); }();
+        return answer->value_or(Json{});
+      };
+      const auto saved = dispatchAndWait(
           {{"operation", "save"}, {"documentId", "game"}, {"path", savePath.toStdString()}});
       QCOMPARE(saved.at("revision").get<std::uint64_t>(), 7ULL);
+      QVERIFY(!editor.saving());
       QVERIFY(!editor.dirty());
       QVERIFY(QFile::exists(savePath));
       QFile file(savePath);
@@ -1413,9 +1518,17 @@ private slots:
       QCOMPARE(onDisk.at("title").get<std::string>(), std::string("RPC Title"));
       QCOMPARE(onDisk.at("revision").get<std::uint64_t>(), 7ULL);
 
-      const auto resaved = editor.dispatch({{"operation", "save"}, {"documentId", "game"}});
+      const auto resaved = dispatchAndWait({{"operation", "save"}, {"documentId", "game"}});
       QCOMPARE(resaved.at("revision").get<std::uint64_t>(), 7ULL);
       exercisedOperations.insert("save");
+
+      // exportConflictDraft answers on completion. A file store keeps no conflict draft.
+      expectErrorCode([&] { (void)editor.dispatch({{"operation", "exportConflictDraft"}, {"path", "x.json"}}); },
+                      "unavailable", "exportConflictDraft without a completion");
+      const auto exported = dispatchAndWait(
+          {{"operation", "exportConflictDraft"}, {"path", (savePath + ".conflict").toStdString()}});
+      QVERIFY(exported.contains("error"));
+      exercisedOperations.insert("exportConflictDraft");
     }
 
     // 13. start, step, stop
@@ -1663,10 +1776,10 @@ private slots:
     QCOMPARE(editor.document().at("scripts")[1].at("language"), Json("luau"));
     // Save and reopen preserves explicit language="luau" and executes cleanly.
     QVERIFY(editor.addBehaviorScript("cube", "hero_ctrl"));
-    QVERIFY(editor.save());
+    QVERIFY(saveAndWait(editor));
     {
       EditorController reopened;
-      QVERIFY(reopened.open(docPath));
+      QVERIFY(openAndWait(reopened, docPath));
       QCOMPARE(reopened.scriptListModel()->languageForScript("hero_ctrl"), QString("luau"));
       QCOMPARE(reopened.document().at("scripts")[1].at("language"), Json("luau"));
       QVERIFY(reopened.start());
@@ -1734,14 +1847,49 @@ private slots:
     QCOMPARE(assetsModel->rowCount(), 1);
     QCOMPARE(assetsModel->data(assetsModel->index(0, 0), AssetBrowserModel::ItemIdRole).toString(),
              QString("hero_tex"));
+    {
+      // NodeTool.Media AssetGrid reads rows through the asset role, get() and indexOf().
+      QCOMPARE(assetsModel->indexOf("hero_tex"), 0);
+      QCOMPARE(assetsModel->indexOf("missing"), -1);
+      QCOMPARE(assetsModel->indexOf(""), -1);
+      const QVariantMap asset =
+          assetsModel->data(assetsModel->index(0, 0), AssetBrowserModel::AssetRole).toMap();
+      QCOMPARE(asset.value("id").toString(), QString("hero_tex"));
+      QCOMPARE(asset.value("kind").toString(), QString("image"));
+      QCOMPARE(asset.value("content_type").toString(), QString("game/image"));
+      QCOMPARE(asset.value("thumb_url").toString(),
+               assetsModel->data(assetsModel->index(0, 0), AssetBrowserModel::ThumbnailUrlRole)
+                   .toUrl()
+                   .toString());
+      QCOMPARE(assetsModel->get("hero_tex"), asset);
+      QVERIFY(assetsModel->get("missing").isEmpty());
+      QCOMPARE(assetsModel->roleNames().value(AssetBrowserModel::AssetRole), QByteArray("asset"));
+    }
+    const int revisionBefore = assetsModel->revision();
     assetsModel->setKindFilter("");
+    QVERIFY(assetsModel->revision() > revisionBefore);
 
     assetsModel->setActiveTab("prefabs");
     QCOMPARE(assetsModel->rowCount(), 1);
     QCOMPARE(assetsModel->data(assetsModel->index(0, 0), AssetBrowserModel::ItemIdRole).toString(),
              QString("crate_prefab"));
 
-    assetsModel->setActiveTab("scenes");
+    assetsModel->setActiveTab("assets");
+    {
+      // A tab switch with an equal row count: filterChanged fires after the rows
+      // change, and the revision steps once for the whole diff.
+      QCOMPARE(assetsModel->rowCount(), 2);
+      QString firstIdAtFilterChanged;
+      const auto connection = connect(assetsModel, &AssetBrowserModel::filterChanged, this, [&] {
+        firstIdAtFilterChanged =
+            assetsModel->data(assetsModel->index(0, 0), AssetBrowserModel::RowTabRole).toString();
+      });
+      const int revisionBeforeTab = assetsModel->revision();
+      assetsModel->setActiveTab("scenes");
+      disconnect(connection);
+      QCOMPARE(firstIdAtFilterChanged, QString("scenes"));
+      QCOMPARE(assetsModel->revision(), revisionBeforeTab + 1);
+    }
     QCOMPARE(assetsModel->rowCount(), 2);
     assetsModel->setSearchText("Second");
     QCOMPARE(assetsModel->rowCount(), 1);
@@ -1769,20 +1917,20 @@ private slots:
     // Mutating document after provider destruction must not dangle.
     QVERIFY(editor.editDocumentSetting("title", QString("After Thumbnail Provider")));
 
-    // 3. ConsoleLogModel validation diagnostics, consecutive collapse, filtering & clearStored
+    // 3. LogModel validation diagnostics, consecutive collapse, filtering & clearStored
     auto *console = editor.consoleLogModel();
     QCOMPARE(console->errorCount(), 0);
-    console->setValidationDiagnostics(
-        {{QStringLiteral("Missing mesh asset"), QStringLiteral("scene"), QStringLiteral("cube"),
+    console->setPinnedDiagnostics(
+        {{QStringLiteral("Missing mesh asset"), ConsoleTarget::encodeId("scene", "cube"),
           QStringLiteral("Cube"), QStringLiteral("error")}});
     QCOMPARE(console->errorCount(), 1);
-    console->appendEntry("warning", "script", "Low ammo", "scene", "cube", "Cube", 10);
-    console->appendEntry("warning", "script", "Low ammo", "scene", "cube", "Cube", 11);
-    console->appendEntry("log", "runtime", "Spawned", "scene", "cube", "Cube", 12);
+    console->appendEntry("warning", "script", "Low ammo", ConsoleTarget::encodeId("scene", "cube"), "Cube", 10);
+    console->appendEntry("warning", "script", "Low ammo", ConsoleTarget::encodeId("scene", "cube"), "Cube", 11);
+    console->appendEntry("log", "runtime", "Spawned", ConsoleTarget::encodeId("scene", "cube"), "Cube", 12);
     QCOMPARE(console->warningCount(), 2);
     QCOMPARE(console->logCount(), 1);
     QCOMPARE(console->rowCount(), 3); // 1 validation + 1 collapsed warning + 1 log
-    QCOMPARE(console->data(console->index(1, 0), ConsoleLogModel::RepeatCountRole).toInt(), 2);
+    QCOMPARE(console->data(console->index(1, 0), nodetool::logpanel::LogModel::RepeatCountRole).toInt(), 2);
     console->setShowLogs(false);
     QCOMPARE(console->rowCount(), 2);
     console->setSearchText("ammo");
@@ -1793,8 +1941,45 @@ private slots:
     QCOMPARE(console->warningCount(), 0);
     QCOMPARE(console->logCount(), 0);
     QCOMPARE(console->errorCount(), 1); // validation entry remains
-    console->clearValidationDiagnostics();
+    console->clearPinnedDiagnostics();
     QCOMPARE(console->totalCount(), 0);
+    const ConsoleTarget decoded = ConsoleTarget::decode(ConsoleTarget::encodeId("scene", "cube"));
+    QCOMPARE(decoded.sceneId, QStringLiteral("scene"));
+    QCOMPARE(decoded.entityId, QStringLiteral("cube"));
+    QCOMPARE(ConsoleTarget::label("cube", ""), QStringLiteral("cube"));
+    QVERIFY(ConsoleTarget::label("", "Cube").isEmpty());
+    // The codec is injective: empty, scene-only and separator-bearing ids round-trip.
+    QVERIFY(ConsoleTarget::encodeId("", "").isEmpty());
+    QVERIFY(ConsoleTarget::decode({}).sceneId.isEmpty());
+    const QString sep(QChar(0x1f));
+    const QList<QPair<QString, QString>> ids{
+        {"scene", ""}, {"", "cube"}, {"a" + sep, "b"}, {"a", sep + "b"}, {"1:x", "y"}, {"12", ":3"}};
+    QSet<QString> encodedIds;
+    for (const auto &[sceneId, entityId] : ids) {
+      const QString encoded = ConsoleTarget::encodeId(sceneId, entityId);
+      QVERIFY(!encoded.isEmpty());
+      encodedIds.insert(encoded);
+      const ConsoleTarget roundTrip = ConsoleTarget::decode(encoded);
+      QCOMPARE(roundTrip.sceneId, sceneId);
+      QCOMPARE(roundTrip.entityId, entityId);
+    }
+    QCOMPARE(encodedIds.size(), ids.size());
+    QVERIFY(ConsoleTarget::decode("9:abc").entityId.isEmpty());
+    QVERIFY(ConsoleTarget::decode("scene").sceneId.isEmpty());
+
+    // A consecutive repeat that brings the entity name upgrades the label.
+    console->appendEntry("log", "runtime", "Hit", ConsoleTarget::encodeId("scene", "cube"),
+                         ConsoleTarget::label("cube", ""), 1, "");
+    QCOMPARE(console->data(console->index(0, 0), nodetool::logpanel::LogModel::TargetLabelRole).toString(),
+             QStringLiteral("cube"));
+    console->appendEntry("log", "runtime", "Hit", ConsoleTarget::encodeId("scene", "cube"),
+                         ConsoleTarget::label("cube", "Cube"), 2, "Cube");
+    QCOMPARE(console->rowCount(), 1);
+    QCOMPARE(console->data(console->index(0, 0), nodetool::logpanel::LogModel::TargetLabelRole).toString(),
+             QStringLiteral("Cube"));
+    QCOMPARE(console->data(console->index(0, 0), nodetool::logpanel::LogModel::TargetNameRole).toString(),
+             QStringLiteral("Cube"));
+    console->clearAll();
 
     // 4. ProfilerSampleModel rolling window, capture mode, missing GPU timestamp, exportJson
     auto *profiler = editor.profilerSampleModel();
@@ -1831,16 +2016,16 @@ private slots:
     profiler->showLive();
     QVERIFY(!profiler->viewingCapture());
 
-    // 5. GameCommandRegistry defaults, matchShortcut (2D/3D, playing/paused), conflicts, overrides
+    // 5. Game command registry defaults, matchShortcut (2D/3D, playing/paused), conflicts, overrides
     auto *commands = editor.commandRegistry();
     commands->resetAllShortcuts();
     QVERIFY(commands->rowCount() > 10);
-    QCOMPARE(commands->matchShortcut("W", false, false), QString("tool.move"));
-    QCOMPARE(commands->matchShortcut("W", true, false), QString("tool.move"));
-    QCOMPARE(commands->matchShortcut("W", false, true), QString());
-    QCOMPARE(commands->matchShortcut("Ctrl+S", false, true), QString("editor.save"));
-    QCOMPARE(commands->matchShortcut("Num+1", false, false), QString("view.front"));
-    QCOMPARE(commands->matchShortcut("Num+1", true, false), QString());
+    QCOMPARE(commands->matchShortcutIn("W", gameCommandContexts(false, false)), QString("tool.move"));
+    QCOMPARE(commands->matchShortcutIn("W", gameCommandContexts(true, false)), QString("tool.move"));
+    QCOMPARE(commands->matchShortcutIn("W", gameCommandContexts(false, true)), QString());
+    QCOMPARE(commands->matchShortcutIn("Ctrl+S", gameCommandContexts(false, true)), QString("editor.save"));
+    QCOMPARE(commands->matchShortcutIn("Num+1", gameCommandContexts(false, false)), QString("view.front"));
+    QCOMPARE(commands->matchShortcutIn("Num+1", gameCommandContexts(true, false)), QString());
     QCOMPARE(commands->shortcutConflict("tool.rotate", "W"), QString("tool.move"));
     QVERIFY(commands->setShortcut("play.toggle", "F5"));
     QCOMPARE(commands->shortcutForCommand("play.toggle"), QString("F5"));
@@ -1926,7 +2111,19 @@ private slots:
     QCOMPARE(editor.selectedEntityScripts(), QStringList{QStringLiteral("valid")});
 
     // jumpToEntity switches scene and selects entity
+    const QString firstScene = editor.activeSceneId();
     editor.jumpToEntity("scene2", "target_ent");
+    QCOMPARE(editor.activeSceneId(), QString("scene2"));
+    QCOMPARE(editor.selectedId(), QString("target_ent"));
+
+    // jumpToConsoleTarget decodes the console target; a scene-only target does nothing.
+    editor.jumpToConsoleTarget(ConsoleTarget::encodeId(firstScene, "cube"));
+    QCOMPARE(editor.activeSceneId(), firstScene);
+    QCOMPARE(editor.selectedId(), QString("cube"));
+    editor.jumpToConsoleTarget(ConsoleTarget::encodeId("scene2", ""));
+    QCOMPARE(editor.activeSceneId(), firstScene);
+    QCOMPARE(editor.selectedId(), QString("cube"));
+    editor.jumpToConsoleTarget(ConsoleTarget::encodeId("scene2", "target_ent"));
     QCOMPARE(editor.activeSceneId(), QString("scene2"));
     QCOMPARE(editor.selectedId(), QString("target_ent"));
   }
@@ -2359,11 +2556,29 @@ private slots:
     }
     editor.stop();
   }
+  // F5: the external player gets no server token and no provider key.
+  void externalPlayerEnvironmentDropsSecrets() {
+    QProcessEnvironment parent;
+    parent.insert("PATH", "/usr/bin");
+    parent.insert("HOME", "/home/me");
+    parent.insert("NODETOOL_TOKEN", "t");
+    parent.insert("OPENAI_API_KEY", "k");
+    parent.insert("FAL_KEY", "k");
+    parent.insert("HF_TOKEN", "k");
+    parent.insert("REPLICATE_API_TOKEN", "k");
+    parent.insert("HIGGSFIELD_API_KEY_ID", "k");
+    parent.insert("SECRETS_MASTER_KEY", "k");
+    parent.insert("SOME_NEW_PROVIDER_API_KEY", "k");
+    const auto child = EditorController::externalPlayerEnvironment(parent);
+    QCOMPARE(child.keys().size(), 2);
+    QCOMPARE(child.value("PATH"), QString("/usr/bin"));
+    QCOMPARE(child.value("HOME"), QString("/home/me"));
+  }
   void externalPlayerResolutionAndTempDocument() {
     EditorController editor;
-    QCOMPARE(editor.commandRegistry()->matchShortcut("Ctrl+Shift+P", false, false),
+    QCOMPARE(editor.commandRegistry()->matchShortcutIn("Ctrl+Shift+P", gameCommandContexts(false, false)),
              QString("play.external"));
-    QCOMPARE(editor.commandRegistry()->matchShortcut("Ctrl+Shift+P", true, true),
+    QCOMPARE(editor.commandRegistry()->matchShortcutIn("Ctrl+Shift+P", gameCommandContexts(true, true)),
              QString("play.external"));
 
     const QString playerExe = editor.resolveExternalPlayerExecutable();
@@ -2377,7 +2592,7 @@ private slots:
     doc["title"] = "External Launch Check";
     editor.openDocument(doc);
     const QString savedPath = dir.filePath("game.json");
-    QVERIFY(editor.save(savedPath));
+    QVERIFY(saveAndWait(editor, savedPath));
 
     const QString tempDocPath = editor.prepareExternalPlayerDocument();
     QVERIFY(!tempDocPath.isEmpty());

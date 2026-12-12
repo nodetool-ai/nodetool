@@ -1,4 +1,5 @@
 #include <nodetool/session/transport.h>
+#include <nodetool/core/deadline_mutex.h>
 #include <nodetool/core/stop_link.h>
 
 #include "egress_util.h"
@@ -902,7 +903,7 @@ private:
     std::shared_ptr<net::Client> m_client;
     std::shared_ptr<const net::EgressPolicy> m_defaultEgress;
     const bool m_ownsClientShutdown;
-    std::timed_mutex m_shutdownMutex;
+    DeadlineMutex m_shutdownMutex;
 };
 
 } // namespace

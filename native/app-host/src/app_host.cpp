@@ -51,6 +51,7 @@ nodetool::documents::DocumentGrants allDocumentGrants(const std::string& ownerId
         DocumentKind::Storyboard,
         DocumentKind::ImageDocument,
         DocumentKind::Timeline,
+        DocumentKind::NativeGame,
         DocumentKind::JsScript,
         DocumentKind::Application,
     };

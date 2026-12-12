@@ -39,7 +39,7 @@ In standalone builds, `CMakeLists.txt` adds `../core` and `../server-session` wi
 
 ### Remote Protocol & Co-located Proof
 
-- **Resolution endpoints**: `MediaRef::Kind::Asset` queries tRPC `GET /trpc/assets.get` (selecting `Proxy` or `Thumbnail` when present for `Picture`/`Thumbnail` requests); `Package` issues `HEAD /api/assets/packages/<key>`; `File` resolves locally. Metadata responses are capped at 8 MiB.
+- **Resolution endpoints**: `MediaRef::Kind::Asset` queries tRPC `GET /trpc/assets.get` (selecting `Proxy` or `Thumbnail` when present for `Picture`/`Thumbnail` requests); `Package` issues `HEAD /api/assets/packages/<key>`; `File` resolves locally. A `File` ref named `workspace://<workspaceId>/games/<gameId>/assets/<sha256>`, with both ids in the 32-hex resource id shape, downloads whole from `GET /api/workspaces/<workspaceId>/download/<path>` with the digest as its revision and needs `MediaGrants::projectId`. The store refuses any other workspace path, and it refuses downloaded bytes whose SHA-256 differs from the digest before the cache keeps them. The local store refuses such refs with `Errc::Unsupported`, because a local host names the file by its absolute path under a media root. Metadata responses are capped at 8 MiB.
 - **Co-located folder proof**: For loopback base URLs with `sharedFolders`, the remote store reads 0600 `server.instance.json`, sends `GET /ready` with a fresh 256-bit hex `x-nodetool-folder-nonce`, and verifies HMAC-SHA256 (`folder-v1` derived key over `<nonce>\n<path>`) in `x-nodetool-folder-proof`. Proved stores batch up to 200 URIs per `storage.localPaths` query and wrap verified files via `Cache::inPlace`. Disconnects or `Errc::WrongServer` advance `proofEpoch` and clear cached resolutions.
 - **Transfer modes**: `MediaUse::Picture` and `MediaUse::Audio` use `Cache::acquireRanged` unless the origin previously answered `200`; `Export` and `Thumbnail` use whole-file download (up to 3 retries on retryable/5xx/429 errors before the first byte, up to 5 redirects). Expired signed URLs (`401`/`403`) trigger one asynchronous `refreshAsync` without blocking a single-worker `Lane`.
 
@@ -130,12 +130,12 @@ ctest --test-dir native/media-store/build-tsan --output-on-failure
 
 From the repository root, run affected native tests with `npm run test:affected:native` and run `clang-tidy` checks on changed translation units with `npm run lint:native -- --build native/media-store/build`.
 
-### Test Coverage (95 CTest Cases)
+### Test Coverage (96 CTest Cases)
 
 - **`tst_media_store` (7 tests)**: `media_store`, `media_store_wrong_thread_{open,read}`, and `media_store_fake_wrong_thread_{Ui,Render,Realtime,HostLane}` verify replacement-safe descriptor pinning, positional reads, local/fake grant enforcement, external-lane drain, progress subscription races, thread-role guards, and `RangeFetcher` back-pressure.
 - **`tst_cache` (8 tests, `media_cache_*`, 20s timeout)**: Covers path sanitization, cancellation, sign-out cleanup, crash recovery of orphan staging directories, cross-process locking, LRU eviction, publish lock contention, and failed part-file cleanup.
 - **`tst_partial` (22 tests, `media_partial_*`, 60s timeout)**: Covers ETag/`Last-Modified` validation, weak/missing validator fallback, `200` sequential fallback, short-body retries, signed URL refresh (`401`/`403`), bitmap crash recovery, stop, promotion, fast-start and trailing-index read patterns (`t5a-faststart`, `t5a-trailing`, `t5b`, `t5c`, `t11`), work-lane offloading, prefetch, priority preemption, and `Cache::acquireRanged`.
-- **`tst_remote_media_store` (58 tests, `media_remote_*`, 60s timeout)**: Covers grants, local-folder HMAC proof/reprove/forged/replay/symlink checks, tRPC errors, batching and deduplication, 8 MiB metadata cap, single-worker async URL refresh, shared external `Lane`, cancellation, shutdown, sign-out, and TCP loopback tests (proxy, chunked/unframed transfers, inactivity timeout, priority, and ranged streaming).
+- **`tst_remote_media_store` (59 tests, `media_remote_*`, 60s timeout)**: Covers grants, local-folder HMAC proof/reprove/forged/replay/symlink checks, workspace file downloads, tRPC errors, batching and deduplication, 8 MiB metadata cap, single-worker async URL refresh, shared external `Lane`, cancellation, shutdown, sign-out, and TCP loopback tests (proxy, chunked/unframed transfers, inactivity timeout, priority, and ranged streaming).
 
 ## Related
 
