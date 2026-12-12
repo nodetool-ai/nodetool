@@ -159,4 +159,174 @@ describe("native bridge", () => {
     await expect(cdp.attach(5_000)).rejects.toThrow("Settings → Integrations → Browser extension");
     await cdp.close();
   });
+
+  it("multiplexes concurrent multi-session clients on separate tabs with isolated events and detach", async () => {
+    const cdpA = new ExtensionCdpClient(createSocketChannel(), { sessionId: "slot-a" });
+    const cdpB = new ExtensionCdpClient(createSocketChannel(), { sessionId: "slot-b" });
+
+    const attachA = cdpA.attach(5_000, { urlMatch: "flow.google.com" });
+    const attachB = cdpB.attach(5_000, { urlMatch: "flow.google.com", createUrl: "https://flow.google.com/" });
+    await wait(80);
+
+    // First attach probes multi-session support before flushing queued attaches.
+    const firstAttach = received.find((f) => f.kind === "attach")!;
+    expect(typeof firstAttach.sessionId).toBe("string");
+    extensionSend({ kind: "attached", tabId: 101, sessionId: firstAttach.sessionId });
+    await attachA;
+    expect(cdpA.isMultiSessionSupported()).toBe(true);
+    expect(cdpA.getTabId()).toBe(101);
+
+    // Once multi-session is confirmed, the second attach flushes immediately without waiting for A to detach.
+    await wait(80);
+    const secondAttach = received.filter((f) => f.kind === "attach")[1]!;
+    expect(secondAttach.createUrl).toBe("https://flow.google.com/");
+    expect(secondAttach.sessionId).not.toBe(firstAttach.sessionId);
+    extensionSend({ kind: "attached", tabId: 102, sessionId: secondAttach.sessionId });
+    await attachB;
+    expect(cdpB.isMultiSessionSupported()).toBe(true);
+    expect(cdpB.getTabId()).toBe(102);
+
+    // Both clients run CDP commands concurrently and receive only their own events.
+    const eventsA: unknown[] = [];
+    const eventsB: unknown[] = [];
+    cdpA.client.Page.loadEventFired((p) => eventsA.push(p));
+    cdpB.client.Page.loadEventFired((p) => eventsB.push(p));
+
+    const evalA = cdpA.client.Runtime.evaluate({ expression: "'A'" });
+    const evalB = cdpB.client.Runtime.evaluate({ expression: "'B'" });
+    await wait(80);
+
+    const cmds = received.filter((f) => f.kind === "cdp");
+    expect(cmds).toHaveLength(2);
+    const cmdA = cmds.find((c) => c.sessionId === firstAttach.sessionId)!;
+    const cmdB = cmds.find((c) => c.sessionId === secondAttach.sessionId)!;
+    extensionSend({ kind: "cdp_result", id: cmdB.id, sessionId: secondAttach.sessionId, result: { value: "B" } });
+    extensionSend({ kind: "cdp_result", id: cmdA.id, sessionId: firstAttach.sessionId, result: { value: "A" } });
+    expect(await evalA).toEqual({ value: "A" });
+    expect(await evalB).toEqual({ value: "B" });
+
+    extensionSend({ kind: "cdp_event", sessionId: secondAttach.sessionId, method: "Page.loadEventFired", params: { tab: 102 } });
+    await wait(50);
+    expect(eventsA).toEqual([]);
+    expect(eventsB).toEqual([{ tab: 102 }]);
+
+    // Detaching B does not disrupt A.
+    cdpB.detach("done", { closeTab: true });
+    await wait(50);
+    const detachB = received.find((f) => f.kind === "detach" && f.sessionId === secondAttach.sessionId);
+    expect(detachB).toMatchObject({ kind: "detach", closeTab: true });
+    extensionSend({ kind: "detach", sessionId: secondAttach.sessionId, reason: "done" });
+
+    const evalA2 = cdpA.client.Runtime.evaluate({ expression: "'still-alive'" });
+    await wait(50);
+    const cmdA2 = received.filter((f) => f.kind === "cdp").at(-1)!;
+    extensionSend({ kind: "cdp_result", id: cmdA2.id, sessionId: firstAttach.sessionId, result: { value: "still-alive" } });
+    expect(await evalA2).toEqual({ value: "still-alive" });
+
+    await cdpA.close();
+    await cdpB.close();
+  });
+
+  it("degrades to single-owner FIFO leasing when an older extension omits sessionId on attached", async () => {
+    const cdpA = new ExtensionCdpClient(createSocketChannel(), { sessionId: "slot-a" });
+    const cdpB = new ExtensionCdpClient(createSocketChannel(), { sessionId: "slot-b" });
+
+    const attachA = cdpA.attach(5_000, { urlMatch: "flow.google.com" });
+    const attachB = cdpB.attach(5_000, { urlMatch: "flow.google.com" });
+    await wait(80);
+
+    // Legacy extension omits `sessionId`.
+    extensionSend({ kind: "attached", tabId: 55 });
+    await attachA;
+    expect(cdpA.isMultiSessionSupported()).toBe(false);
+
+    await wait(80);
+    // Client B stays queued until A detaches.
+    expect(received.filter((f) => f.kind === "attach")).toHaveLength(1);
+
+    cdpA.detach("done");
+    await wait(50);
+    extensionSend({ kind: "detach" });
+    await wait(80);
+    expect(received.filter((f) => f.kind === "attach")).toHaveLength(2);
+    extensionSend({ kind: "attached", tabId: 55 });
+    await attachB;
+    expect(cdpB.isMultiSessionSupported()).toBe(false);
+
+    await cdpA.close();
+    await cdpB.close();
+  });
+
+  it("ignores late tagged frames from expired sessions and does not starve waiting legacy clients", async () => {
+    // 1. F2: A late tagged attached frame from an expired wire session must not corrupt an active probe.
+    const a = createSocketChannel();
+    const b = createSocketChannel();
+    const gotA: unknown[] = [];
+    const gotB: unknown[] = [];
+    a.onMessage((frame) => gotA.push(frame));
+    b.onMessage((frame) => gotB.push(frame));
+
+    a.send({ kind: "attach", sessionId: "a" });
+    b.send({ kind: "attach", sessionId: "b" });
+    await wait(60);
+    const firstWire = received.find((f) => f.kind === "attach")!.sessionId as string;
+
+    // A detaches and Chrome acknowledges detach; probe moves to B.
+    a.send({ kind: "detach" });
+    await wait(50);
+    extensionSend({ kind: "detach", sessionId: firstWire });
+    await wait(60);
+    const secondWire = received.filter((f) => f.kind === "attach")[1]!.sessionId as string;
+    expect(secondWire).not.toBe(firstWire);
+
+    // Late tagged `attached` for expired `firstWire` must be ignored (not misclassified as legacy for B).
+    extensionSend({ kind: "attached", tabId: 11, sessionId: firstWire });
+    await wait(50);
+    expect(gotB).toEqual([]);
+
+    // Now B's real tagged `attached` succeeds in multi-session mode.
+    extensionSend({ kind: "attached", tabId: 22, sessionId: secondWire });
+    await wait(50);
+    expect(gotB).toContainEqual({ kind: "attached", tabId: 22, sessionId: "b" });
+
+    // 2. F6: While a legacy client is waiting, new multi-session attaches must wait behind it.
+    const legacy = createSocketChannel();
+    const c = createSocketChannel();
+    const gotLegacy: unknown[] = [];
+    const gotC: unknown[] = [];
+    legacy.onMessage((frame) => gotLegacy.push(frame));
+    c.onMessage((frame) => gotC.push(frame));
+
+    legacy.send({ kind: "attach", urlMatch: "example.com" });
+    c.send({ kind: "attach", sessionId: "c", urlMatch: "flow.google.com" });
+    await wait(60);
+    expect(received.filter((f) => f.kind === "attach")).toHaveLength(2);
+
+    // Once B detaches, legacy gets ownership first, and C attaches after legacy detaches.
+    b.send({ kind: "detach" });
+    await wait(50);
+    extensionSend({ kind: "detach", sessionId: secondWire });
+    await wait(60);
+    const legacyAttach = received.filter((f) => f.kind === "attach")[2]!;
+    expect(legacyAttach.sessionId).toBeUndefined();
+    expect(legacyAttach.urlMatch).toBe("example.com");
+    extensionSend({ kind: "attached", tabId: 33 });
+    await wait(50);
+    expect(gotLegacy).toContainEqual({ kind: "attached", tabId: 33 });
+
+    legacy.send({ kind: "detach" });
+    await wait(50);
+    extensionSend({ kind: "detach" });
+    await wait(60);
+    const cAttach = received.filter((f) => f.kind === "attach")[3]!;
+    expect(typeof cAttach.sessionId).toBe("string");
+    extensionSend({ kind: "attached", tabId: 44, sessionId: cAttach.sessionId });
+    await wait(50);
+    expect(gotC).toContainEqual({ kind: "attached", tabId: 44, sessionId: "c" });
+
+    a.close();
+    b.close();
+    c.close();
+    legacy.close();
+  });
 });

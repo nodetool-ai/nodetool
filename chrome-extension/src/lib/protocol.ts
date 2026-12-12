@@ -34,6 +34,8 @@ export interface CdpResultFrame {
   kind: "cdp_result";
   /** Echoes the {@link CdpCommandFrame.id} this responds to. */
   id: number;
+  /** Logical session key, echoing {@link CdpCommandFrame.sessionId} when set. */
+  sessionId?: string;
   /** CDP command result. Present when the command succeeded. */
   result?: Record<string, unknown>;
   /**
@@ -54,16 +56,25 @@ export interface CdpEventFrame {
   sessionId?: string;
 }
 
-/** Request the extension to attach the debugger to the active tab. host→ext. */
+/** Request the extension to attach the debugger to a tab. host→ext. */
 export interface AttachFrame {
   kind: "attach";
-  /** Logical session key the host uses to route frames. */
+  /** Logical session key the host uses to route frames concurrently across tabs. */
   sessionId?: string;
   /**
    * Prefer a tab whose URL contains this text (e.g. `dreamina.capcut.com`).
    * Without it the extension attaches the active tab.
    */
   urlMatch?: string;
+  /** Attach directly to this Chrome tab id when still open and debuggable. */
+  tabId?: number;
+  /** Skip these Chrome tab ids when searching for a tab matching `urlMatch`. */
+  excludeTabIds?: number[];
+  /**
+   * Open a new background tab at this URL when no unexcluded tab matches
+   * `urlMatch` (multi-session attaches only).
+   */
+  createUrl?: string;
 }
 
 /** Acknowledges a successful {@link AttachFrame}. ext→host. */
@@ -82,6 +93,8 @@ export interface DetachFrame {
   sessionId?: string;
   /** Optional human-readable reason (e.g. user closed the tab). */
   reason?: string;
+  /** Close the tab on detach when it was created by this session. */
+  closeTab?: boolean;
 }
 
 /** Heartbeat. host→ext. */
@@ -105,6 +118,8 @@ export interface PongFrame {
  */
 export interface ErrorFrame {
   kind: "error";
+  /** Logical session key when the error applies to a single multi-session tab. */
+  sessionId?: string;
   /** Human-readable description of the fatal condition. */
   message: string;
 }

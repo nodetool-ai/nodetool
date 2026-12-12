@@ -10,8 +10,10 @@
  * multiplexes any number of clients onto the one extension:
  *
  *  - `cdp` ids are rewritten per client and restored on the `cdp_result`.
- *  - Attach requests acquire exclusive ownership in FIFO order.
- *  - Commands and events belong to that owner until detach or disconnect.
+ *  - Legacy clients (no `sessionId`) acquire exclusive ownership in FIFO order.
+ *  - Multi-session clients (with `sessionId`) run concurrently on separate tabs
+ *    when the extension supports it, and fall back to FIFO leasing on older
+ *    single-tab extensions.
  *  - Heartbeat `ping` frames are answered here.
  */
 
@@ -29,6 +31,16 @@ interface Client {
   id: number;
   socket: net.Socket;
   attached: boolean;
+  wireSessionId: string | null;
+}
+
+interface MultiSession {
+  wireSessionId: string;
+  clientSessionId: string;
+  client: Client;
+  attached: boolean;
+  releasing: boolean;
+  releaseTimer?: ReturnType<typeof setTimeout>;
 }
 
 export interface NativeHostOptions {
@@ -54,10 +66,15 @@ export class NativeHost {
   private readonly routes = new Map<number, { clientId: number; id: number }>();
   private owner: Client | null = null;
   private readonly waiting: Array<{ client: Client; frame: Frame }> = [];
+  private readonly sessionsByWire = new Map<string, MultiSession>();
+  private readonly pendingMultiAttaches: Array<{ client: Client; frame: Frame }> = [];
+  private multiSessionSupport: "unknown" | "supported" | "legacy" = "unknown";
+  private probeSessionId: string | null = null;
   private releasing = false;
   private releaseTimer: ReturnType<typeof setTimeout> | undefined;
   private nextClientId = 1;
   private nextRouteId = 1;
+  private nextSessionSeq = 1;
   private closed = false;
 
   constructor(options: NativeHostOptions = {}) {
@@ -109,6 +126,9 @@ export class NativeHost {
     if (this.closed) return;
     this.closed = true;
     clearTimeout(this.releaseTimer);
+    for (const session of this.sessionsByWire.values()) clearTimeout(session.releaseTimer);
+    this.sessionsByWire.clear();
+    this.pendingMultiAttaches.length = 0;
     for (const client of this.clients.values()) client.socket.destroy();
     this.clients.clear();
     await new Promise<void>((resolve) => this.server.close(() => resolve()));
@@ -119,35 +139,104 @@ export class NativeHost {
   private fromChrome(message: unknown): void {
     if (typeof message !== "object" || message === null) return;
     const frame = message as Frame;
+    const wireSessionId = typeof frame.sessionId === "string" ? frame.sessionId : undefined;
     switch (frame.kind) {
       case "cdp_result": {
         const route = this.routes.get(frame.id);
         if (!route) return;
         this.routes.delete(frame.id);
-        this.sendTo(route.clientId, { ...frame, id: route.id });
+        const { sessionId: _wire, ...rest } = frame;
+        this.sendTo(route.clientId, { ...rest, id: route.id });
         return;
       }
-      case "attached":
+      case "attached": {
+        if (wireSessionId !== undefined) {
+          const session = this.sessionsByWire.get(wireSessionId);
+          if (!session) return;
+          this.multiSessionSupport = "supported";
+          if (this.probeSessionId === wireSessionId) this.probeSessionId = null;
+          session.attached = true;
+          this.sendTo(session.client.id, { ...frame, sessionId: session.clientSessionId });
+          this.dispatchMultiAttaches();
+          return;
+        }
+        if (this.probeSessionId !== null) {
+          // Connected extension omitted `sessionId` on `attached`: legacy single-tab relay.
+          const session = this.sessionsByWire.get(this.probeSessionId);
+          this.sessionsByWire.delete(this.probeSessionId);
+          this.probeSessionId = null;
+          this.multiSessionSupport = "legacy";
+          if (session) {
+            clearTimeout(session.releaseTimer);
+            session.client.wireSessionId = null;
+            session.client.attached = true;
+            this.owner = session.client;
+            this.sendTo(session.client.id, frame);
+          }
+          for (const queued of this.pendingMultiAttaches.splice(0)) {
+            this.waiting.push(queued);
+          }
+          if (!this.owner) this.attachNext();
+          return;
+        }
         if (this.owner) {
           this.owner.attached = true;
           this.sendTo(this.owner.id, frame);
         }
         return;
+      }
       case "detach":
-      case "error":
+      case "error": {
+        if (wireSessionId !== undefined) {
+          const session = this.sessionsByWire.get(wireSessionId);
+          if (!session) return;
+          clearTimeout(session.releaseTimer);
+          this.sessionsByWire.delete(wireSessionId);
+          if (this.probeSessionId === wireSessionId) this.probeSessionId = null;
+          session.client.wireSessionId = null;
+          session.client.attached = false;
+          this.sendTo(session.client.id, { ...frame, sessionId: session.clientSessionId });
+          if (this.sessionsByWire.size === 0) this.attachNext();
+          this.dispatchMultiAttaches();
+          return;
+        }
+        if (this.probeSessionId !== null) {
+          const session = this.sessionsByWire.get(this.probeSessionId);
+          this.sessionsByWire.delete(this.probeSessionId);
+          this.probeSessionId = null;
+          if (session) {
+            clearTimeout(session.releaseTimer);
+            session.client.wireSessionId = null;
+            session.client.attached = false;
+            this.sendTo(session.client.id, frame);
+          }
+          if (this.sessionsByWire.size === 0) this.attachNext();
+          this.dispatchMultiAttaches();
+          return;
+        }
         if (this.owner) this.sendTo(this.owner.id, frame);
         this.owner = null;
         clearTimeout(this.releaseTimer);
         this.releasing = false;
         this.attachNext();
+        if (!this.owner) this.dispatchMultiAttaches();
         return;
-      default:
+      }
+      default: {
+        if (wireSessionId) {
+          const session = this.sessionsByWire.get(wireSessionId);
+          if (session?.attached) {
+            this.sendTo(session.client.id, { ...frame, sessionId: session.clientSessionId });
+          }
+          return;
+        }
         if (this.owner?.attached) this.sendTo(this.owner.id, frame);
+      }
     }
   }
 
   private onClient(socket: net.Socket): void {
-    const client: Client = { id: this.nextClientId++, socket, attached: false };
+    const client: Client = { id: this.nextClientId++, socket, attached: false, wireSessionId: null };
     this.clients.set(client.id, client);
     let buffered = "";
     socket.setEncoding("utf8");
@@ -175,6 +264,17 @@ export class NativeHost {
         this.sendTo(client.id, { kind: "pong", ts: frame.ts });
         return;
       case "cdp": {
+        if (client.wireSessionId) {
+          const session = this.sessionsByWire.get(client.wireSessionId);
+          if (!session || !session.attached) {
+            this.sendTo(client.id, { kind: "cdp_result", id: frame.id, error: { message: "Client does not own the browser tab" } });
+            return;
+          }
+          const routeId = this.nextRouteId++;
+          this.routes.set(routeId, { clientId: client.id, id: frame.id });
+          this.toChrome({ ...frame, id: routeId, sessionId: session.wireSessionId });
+          return;
+        }
         if (client !== this.owner || !client.attached) {
           this.sendTo(client.id, { kind: "cdp_result", id: frame.id, error: { message: "Client does not own the browser tab" } });
           return;
@@ -184,16 +284,33 @@ export class NativeHost {
         this.toChrome({ ...frame, id: routeId });
         return;
       }
-      case "attach":
+      case "attach": {
+        const clientSessionId = typeof frame.sessionId === "string" && frame.sessionId.length > 0 ? frame.sessionId : null;
+        if (clientSessionId && this.multiSessionSupport !== "legacy") {
+          if (client.wireSessionId !== null || this.pendingMultiAttaches.some((entry) => entry.client === client)) return;
+          this.pendingMultiAttaches.push({ client, frame });
+          this.dispatchMultiAttaches();
+          return;
+        }
         if (client === this.owner || this.waiting.some((entry) => entry.client === client)) return;
         this.waiting.push({ client, frame });
         this.attachNext();
         return;
+      }
       case "detach":
-        this.release(client, typeof frame.reason === "string" ? frame.reason : undefined);
+        this.release(
+          client,
+          typeof frame.reason === "string" ? frame.reason : undefined,
+          frame.closeTab === true
+        );
         return;
       default:
-        if (client === this.owner && client.attached) this.toChrome(frame);
+        if (client.wireSessionId) {
+          const session = this.sessionsByWire.get(client.wireSessionId);
+          if (session?.attached) this.toChrome({ ...frame, sessionId: session.wireSessionId });
+        } else if (client === this.owner && client.attached) {
+          this.toChrome(frame);
+        }
     }
   }
 
@@ -205,9 +322,34 @@ export class NativeHost {
     this.release(client, "Client disconnected");
   }
 
-  private release(client: Client, reason?: string): void {
+  private release(client: Client, reason?: string, closeTab = false): void {
     for (let i = this.waiting.length - 1; i >= 0; i--) {
       if (this.waiting[i].client === client) this.waiting.splice(i, 1);
+    }
+    for (let i = this.pendingMultiAttaches.length - 1; i >= 0; i--) {
+      if (this.pendingMultiAttaches[i].client === client) this.pendingMultiAttaches.splice(i, 1);
+    }
+    if (client.wireSessionId) {
+      const session = this.sessionsByWire.get(client.wireSessionId);
+      if (!session || session.releasing) return;
+      session.releasing = true;
+      session.attached = false;
+      this.toChrome({
+        kind: "detach",
+        sessionId: session.wireSessionId,
+        reason,
+        ...(closeTab ? { closeTab: true } : {})
+      });
+      session.releaseTimer = setTimeout(() => {
+        if (this.sessionsByWire.get(session.wireSessionId) !== session) return;
+        this.sessionsByWire.delete(session.wireSessionId);
+        if (this.probeSessionId === session.wireSessionId) this.probeSessionId = null;
+        session.client.wireSessionId = null;
+        if (this.sessionsByWire.size === 0) this.attachNext();
+        this.dispatchMultiAttaches();
+      }, 5_000);
+      session.releaseTimer.unref();
+      return;
     }
     if (client !== this.owner || this.releasing) return;
     this.releasing = true;
@@ -217,16 +359,59 @@ export class NativeHost {
       for (const entry of this.waiting.splice(0)) {
         this.sendTo(entry.client.id, { kind: "error", message: "Browser extension did not acknowledge tab release. Update the NodeTool extension and reconnect it." });
       }
+      for (const entry of this.pendingMultiAttaches.splice(0)) {
+        this.sendTo(entry.client.id, { kind: "error", message: "Browser extension did not acknowledge tab release. Update the NodeTool extension and reconnect it." });
+      }
     }, 5_000);
     this.releaseTimer.unref();
   }
 
-  private attachNext(): void {
+  private dispatchMultiAttaches(): void {
     if (this.owner || this.releasing) return;
-    const next = this.waiting.shift();
-    if (!next) return;
-    this.owner = next.client;
-    this.toChrome(next.frame);
+    if (this.multiSessionSupport === "legacy") {
+      for (const queued of this.pendingMultiAttaches.splice(0)) {
+        this.waiting.push(queued);
+      }
+      this.attachNext();
+      return;
+    }
+    // Do not starve a waiting exclusive legacy client behind continuous multi-session attaches.
+    if (this.waiting.length > 0) return;
+    while (this.pendingMultiAttaches.length > 0) {
+      if (this.multiSessionSupport === "unknown" && this.probeSessionId !== null) return;
+      const next = this.pendingMultiAttaches.shift()!;
+      if (!this.clients.has(next.client.id)) continue;
+      const wireSessionId = `s${this.nextSessionSeq++}`;
+      const clientSessionId = next.frame.sessionId as string;
+      next.client.wireSessionId = wireSessionId;
+      this.sessionsByWire.set(wireSessionId, {
+        wireSessionId,
+        clientSessionId,
+        client: next.client,
+        attached: false,
+        releasing: false
+      });
+      if (this.multiSessionSupport === "unknown") {
+        this.probeSessionId = wireSessionId;
+      }
+      this.toChrome({ ...next.frame, sessionId: wireSessionId });
+    }
+  }
+
+  private attachNext(): void {
+    if (this.owner || this.releasing || this.sessionsByWire.size > 0) return;
+    while (this.waiting.length > 0) {
+      const next = this.waiting.shift()!;
+      if (!this.clients.has(next.client.id)) continue;
+      this.owner = next.client;
+      if (this.multiSessionSupport === "legacy" && "sessionId" in next.frame) {
+        const { sessionId: _ignored, ...legacyFrame } = next.frame;
+        this.toChrome(legacyFrame);
+      } else {
+        this.toChrome(next.frame);
+      }
+      return;
+    }
   }
 
   private toChrome(frame: unknown): void {

@@ -199,9 +199,24 @@ export { ClaudeAgentProvider } from "./claude-agent-provider.js";
 export { AntigravityProvider } from "./antigravity-provider.js";
 export { CopilotProvider } from "./copilot-provider.js";
 export { DreaminaProvider, setDreaminaPageRunner, type DreaminaPageRunner } from "./dreamina-provider.js";
-export { ChatGPTProvider, setChatGPTTab } from "./chatgpt-provider.js";
-export { GeminiWebProvider, setGeminiWebTab } from "./gemini-web-provider.js";
-export { GoogleFlowProvider, setGoogleFlowTab } from "./google-flow-provider.js";
+export {
+  ChatGPTProvider,
+  setChatGPTMaxConcurrency,
+  setChatGPTTab,
+  setChatGPTTabFactory
+} from "./chatgpt-provider.js";
+export {
+  GeminiWebProvider,
+  setGeminiWebMaxConcurrency,
+  setGeminiWebTab,
+  setGeminiWebTabFactory
+} from "./gemini-web-provider.js";
+export {
+  GoogleFlowProvider,
+  setGoogleFlowMaxConcurrency,
+  setGoogleFlowTab,
+  setGoogleFlowTabFactory
+} from "./google-flow-provider.js";
 export { GOOGLE_FLOW_IMAGE_MODELS, GOOGLE_FLOW_VIDEO_MODELS } from "./google-flow-models.js";
 export { GeminiVertexProvider } from "./gemini-vertex-provider.js";
 export {

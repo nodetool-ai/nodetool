@@ -4,7 +4,9 @@ import {
   flowVideoDownloadUrl,
   GoogleFlowProvider,
   resolveAspectRatio,
+  setGoogleFlowMaxConcurrency,
   setGoogleFlowTab,
+  setGoogleFlowTabFactory,
   stripFlowMediaSuffix
 } from "../../src/providers/google-flow-provider.js";
 import type { ExtensionTab } from "../../src/providers/extension-tab.js";
@@ -352,6 +354,8 @@ beforeEach(() => {
 
 afterEach(() => {
   setGoogleFlowTab(null);
+  setGoogleFlowTabFactory(null);
+  setGoogleFlowMaxConcurrency(null);
   vi.useRealTimers();
 });
 
@@ -816,5 +820,445 @@ describe("GoogleFlowProvider safety, CAPTCHA, dialog, and error handling", () =>
     const failAssert = expect(failPromise).rejects.toThrow(/Something went wrong/);
     await vi.runAllTimersAsync();
     await failAssert;
+  });
+});
+
+describe("GoogleFlowProvider concurrent multi-tab generation", () => {
+  interface ConcurrentSlotTracker {
+    slotIndex: number;
+    projectPath: string;
+    typedPrompts: string[];
+    downloads: string[];
+    releases: number;
+    closed: boolean;
+  }
+
+  function createConcurrentFlowRig(options: {
+    initialPathname?: string;
+    pendingPollsPerJob?: number;
+    failPromptMatch?: RegExp;
+    captchaPromptMatch?: RegExp;
+  } = {}) {
+    const events: Array<{ type: string; slot: number; prompt?: string }> = [];
+    const trackers: ConcurrentSlotTracker[] = [];
+    let activeSubmits = 0;
+    let peakSubmits = 0;
+    let activeWaits = 0;
+    let peakWaits = 0;
+    let nextProjectNum = 100;
+    let nextMediaNum = 1;
+
+    setGoogleFlowTabFactory((slotIndex) => {
+      let pathname = options.initialPathname ?? "/project/proj-shared";
+      let currentModel = "🍌 Nano Banana 3";
+      let boxImages = 0;
+      let submitted = false;
+      let activePrompt = "";
+      let pendingRemaining = 0;
+      let waitingForJob = false;
+      let activeJobUrl = "";
+      let activeJobMediaId = "";
+      let inSubmitPhase = false;
+      const completedTiles: FakeTile[] = [];
+      const tracker: ConcurrentSlotTracker = {
+        slotIndex,
+        projectPath: pathname,
+        typedPrompts: [],
+        downloads: [],
+        releases: 0,
+        closed: false
+      };
+      trackers.push(tracker);
+
+      const bytesForPrompt = (prompt: string): Uint8Array =>
+        new Uint8Array(Buffer.from(`FLOW:${prompt}`));
+
+      const tab: ExtensionTab = {
+        async release() {
+          tracker.releases += 1;
+        },
+        async close() {
+          tracker.closed = true;
+        },
+        async navigate(url) {
+          pathname = new URL(url).pathname;
+          tracker.projectPath = pathname;
+        },
+        async clickAt() {
+          submitted = true;
+          if (inSubmitPhase) {
+            inSubmitPhase = false;
+            activeSubmits -= 1;
+          }
+          waitingForJob = true;
+          activeWaits += 1;
+          peakWaits = Math.max(peakWaits, activeWaits);
+          events.push({ type: "submit-clicked", slot: slotIndex, prompt: activePrompt });
+        },
+        async download(url) {
+          tracker.downloads.push(url);
+          const match = /\/asb\/job-([^=]+)=s0$/.exec(url);
+          const decoded = match ? decodeURIComponent(match[1]!) : "unknown";
+          return bytesForPrompt(decoded);
+        },
+        async evaluate(expression: string) {
+          if (!/^\/\*nt:flow:/.test(expression) && /window\.__ntStage\[/.test(expression)) return true;
+          const tag = /^\/\*nt:flow:([^*]+)\*\//.exec(expression)?.[1] ?? "unknown";
+          switch (tag) {
+            case "status":
+              if (!inSubmitPhase) {
+                inSubmitPhase = true;
+                activeSubmits += 1;
+                peakSubmits = Math.max(peakSubmits, activeSubmits);
+                events.push({ type: "submit-start", slot: slotIndex });
+              }
+              return {
+                href: `https://flow.google.com${pathname}`,
+                pathname,
+                signedIn: true,
+                firstProjectHref: "https://flow.google.com/project/proj-shared",
+                projectHrefs: ["https://flow.google.com/project/proj-shared"],
+                hasNewProjectButton: true
+              };
+            case "new-project":
+              pathname = `/project/proj-isolated-${nextProjectNum++}`;
+              tracker.projectPath = pathname;
+              return true;
+            case "project-url":
+              return /^\/project\/[^/]+/.test(pathname) ? pathname : null;
+            case "project-ready":
+            case "composer":
+            case "all-media":
+            case "settings-open":
+            case "settings-ready":
+            case "close-overlays":
+            case "clear-attachments":
+            case "model-open":
+            case "ingredients-open":
+            case "ingredients-ready":
+            case "submit-ready":
+              return true;
+            case "disable-agent":
+              return false;
+            case "direct-mode":
+              return "already-direct";
+            case "check-block": {
+              const captcha =
+                submitted &&
+                Boolean(options.captchaPromptMatch?.test(activePrompt));
+              return { captcha, dialog: null, snackbar: null };
+            }
+            case "model-current":
+              return currentModel;
+            case "model-items":
+              return ["🍌 Nano Banana 3", "🍌 Nano Banana 2.1"];
+            case "model-pick":
+              currentModel = "🍌 Nano Banana 3";
+              return true;
+            case "aspect-current":
+              return { present: true, current: "16:9" };
+            case "box-imgs":
+              return boxImages;
+            case "picker-before":
+              return [];
+            case "upload-trigger":
+              boxImages += 1;
+              return { ok: true };
+            case "type": {
+              const inserted = /insertText", false, ("(?:[^"\\]|\\.)*")/.exec(expression)?.[1];
+              activePrompt = inserted ? (JSON.parse(inserted) as string) : "";
+              tracker.typedPrompts.push(activePrompt);
+              pendingRemaining = options.pendingPollsPerJob ?? 3;
+              activeJobMediaId = `media-${nextMediaNum++}`;
+              activeJobUrl = `https://flow.google.com/asb/job-${encodeURIComponent(activePrompt)}`;
+              return true;
+            }
+            case "rect":
+              return { x: 937, y: 840 };
+            case "started":
+              return submitted;
+            case "grid": {
+              if (!submitted) {
+                return { tiles: [...completedTiles], pendingCount: 0, snackbar: null };
+              }
+              events.push({ type: "poll", slot: slotIndex, prompt: activePrompt });
+              if (options.failPromptMatch?.test(activePrompt)) {
+                if (waitingForJob) {
+                  waitingForJob = false;
+                  activeWaits -= 1;
+                }
+                submitted = false;
+                return {
+                  tiles: [
+                    ...completedTiles,
+                    { kind: "image", mediaId: null, baseUrl: null, pending: false, failedText: `Failed: ${activePrompt}` }
+                  ],
+                  pendingCount: 0,
+                  snackbar: null
+                };
+              }
+              if (pendingRemaining > 0) {
+                pendingRemaining -= 1;
+                return {
+                  tiles: [
+                    ...completedTiles,
+                    { kind: "image", mediaId: activeJobMediaId, baseUrl: null, pending: true, failedText: null }
+                  ],
+                  pendingCount: 1,
+                  snackbar: null
+                };
+              }
+              const doneTile: FakeTile = {
+                kind: "image",
+                mediaId: activeJobMediaId,
+                baseUrl: activeJobUrl,
+                pending: false,
+                failedText: null
+              };
+              completedTiles.push(doneTile);
+              submitted = false;
+              if (waitingForJob) {
+                waitingForJob = false;
+                activeWaits -= 1;
+              }
+              return { tiles: [...completedTiles], pendingCount: 0, snackbar: null };
+            }
+            default:
+              if (tag.startsWith("radio:")) return true;
+              throw new Error(`Unhandled concurrent fake Flow script: ${tag}`);
+          }
+        }
+      };
+      return tab;
+    });
+
+    return {
+      events,
+      trackers,
+      getPeakSubmits: () => peakSubmits,
+      getPeakWaits: () => peakWaits
+    };
+  }
+
+  it("submits 4 concurrent textToImage and imageToImage prompts back-to-back on isolated projects, polls in parallel, and returns exact images with zero cross-shot mixing", async () => {
+    const rig = createConcurrentFlowRig({ initialPathname: "/project/proj-shared", pendingPollsPerJob: 4 });
+    const provider = new GoogleFlowProvider();
+
+    const p1 = provider.textToImage({ model: imageModel("nano-banana-3"), prompt: "shot-1-sunrise", aspectRatio: "16:9" });
+    const p2 = provider.imageToImage([PNG], { model: imageModel("nano-banana-3"), prompt: "shot-2-alley", aspectRatio: "16:9" });
+    const p3 = provider.textToImage({ model: imageModel("nano-banana-3"), prompt: "shot-3-ocean", aspectRatio: "16:9" });
+    const p4 = provider.imageToImage([JPEG], { model: imageModel("nano-banana-3"), prompt: "shot-4-forest", aspectRatio: "16:9" });
+
+    await vi.runAllTimersAsync();
+    const results = await Promise.all([p1, p2, p3, p4]);
+
+    // Exact 1:1 prompt-to-bytes mapping (zero cross-shot swaps).
+    expect(results.map((b) => Buffer.from(b).toString())).toEqual([
+      "FLOW:shot-1-sunrise",
+      "FLOW:shot-2-alley",
+      "FLOW:shot-3-ocean",
+      "FLOW:shot-4-forest"
+    ]);
+
+    // Interactive composer steps NEVER overlapped, while generation waits overlapped across all 4 tabs.
+    expect(rig.getPeakSubmits()).toBe(1);
+    expect(rig.getPeakWaits()).toBe(4);
+
+    // Every concurrent tab isolated onto its own distinct Flow project URL.
+    expect(rig.trackers).toHaveLength(4);
+    const distinctProjects = new Set(rig.trackers.map((t) => t.projectPath));
+    expect(distinctProjects.size).toBe(4);
+
+    // All 4 tabs released cleanly once the batch became idle.
+    expect(rig.trackers.every((t) => t.releases === 1)).toBe(true);
+  });
+
+  it("caps concurrent tabs to MAX_CONCURRENT_IMAGE_TABS and reuses warm slots for a 6-shot batch", async () => {
+    const rig = createConcurrentFlowRig({ pendingPollsPerJob: 3 });
+    const provider = new GoogleFlowProvider();
+    const prompts = ["s1", "s2", "s3", "s4", "s5", "s6"];
+
+    const pending = prompts.map((prompt) =>
+      provider.textToImage({ model: imageModel("nano-banana-3"), prompt, aspectRatio: "16:9" })
+    );
+    await vi.runAllTimersAsync();
+    const results = await Promise.all(pending);
+
+    expect(results.map((b) => Buffer.from(b).toString())).toEqual(prompts.map((p) => `FLOW:${p}`));
+    expect(rig.trackers).toHaveLength(4);
+    expect(rig.getPeakWaits()).toBe(4);
+    expect(rig.getPeakSubmits()).toBe(1);
+  });
+
+  it("isolates CAPTCHA, tile failure, and AbortSignal on one slot without breaking sibling generations", async () => {
+    const rig = createConcurrentFlowRig({
+      pendingPollsPerJob: 3,
+      failPromptMatch: /boom/,
+      captchaPromptMatch: /captcha-shot/
+    });
+    const provider = new GoogleFlowProvider();
+    const abortController = new AbortController();
+
+    const ok1 = provider.textToImage({ model: imageModel("nano-banana-3"), prompt: "healthy-1", aspectRatio: "16:9" });
+    const failing = provider.textToImage({ model: imageModel("nano-banana-3"), prompt: "boom-shot", aspectRatio: "16:9" });
+    const captcha = provider.textToImage({ model: imageModel("nano-banana-3"), prompt: "captcha-shot", aspectRatio: "16:9" });
+    const aborted = provider.textToImage({
+      model: imageModel("nano-banana-3"),
+      prompt: "abort-shot",
+      aspectRatio: "16:9",
+      signal: abortController.signal
+    });
+    const ok2 = provider.textToImage({ model: imageModel("nano-banana-3"), prompt: "healthy-2", aspectRatio: "16:9" });
+
+    // Abort slot 4 after all 4 submits have finished and slot 4 is actively polling.
+    setTimeout(() => abortController.abort(new Error("user cancelled shot")), 9_000);
+
+    const settled = Promise.allSettled([ok1, failing, captcha, aborted, ok2]);
+    await vi.runAllTimersAsync();
+    const outcomes = await settled;
+
+    expect(outcomes[0]).toEqual({ status: "fulfilled", value: new Uint8Array(Buffer.from("FLOW:healthy-1")) });
+    expect(outcomes[1].status).toBe("rejected");
+    expect((outcomes[1] as PromiseRejectedResult).reason.message).toMatch(/Failed: boom-shot/);
+    expect(outcomes[2].status).toBe("rejected");
+    expect((outcomes[2] as PromiseRejectedResult).reason.message).toMatch(/CAPTCHA verification/i);
+    expect(outcomes[3].status).toBe("rejected");
+    expect((outcomes[3] as PromiseRejectedResult).reason.message).toMatch(/user cancelled shot/);
+    expect(outcomes[4]).toEqual({ status: "fulfilled", value: new Uint8Array(Buffer.from("FLOW:healthy-2")) });
+    // Aborted slot was invalidated & closed so it does not leave an abandoned pending tile for later callers.
+    expect(rig.trackers.some((t) => t.closed)).toBe(true);
+  });
+
+  it("canonicalizes trailing-slash project URLs, fails fast on detached tabs during polling, and yields submitLock while waiting on a stale pending tile", async () => {
+    const seenProjects = new Set<string>();
+    const submitOrder: string[] = [];
+    let slot0AnonymousPolls = 2;
+
+    setGoogleFlowTabFactory((slotIndex) => {
+      // Slot 0 starts on /project/same, slot 1 starts on /project/same/ (trailing slash must collide and isolate!).
+      let pathname = slotIndex === 0 ? "/project/same" : "/project/same/";
+      let submitted = false;
+      let activePrompt = "";
+      let polls = 0;
+      let closed = false;
+
+      return {
+        async release() {},
+        async close() {
+          closed = true;
+        },
+        async navigate(url) {
+          pathname = new URL(url).pathname;
+        },
+        async clickAt() {
+          submitted = true;
+          submitOrder.push(`slot-${slotIndex}:${activePrompt}`);
+        },
+        async download(url) {
+          const decoded = decodeURIComponent(/\/asb\/job-([^=]+)=s0$/.exec(url)![1]!);
+          return new Uint8Array(Buffer.from(`FLOW:${decoded}`));
+        },
+        async evaluate(expression) {
+          const tag = /^\/\*nt:flow:([^*]+)\*\//.exec(expression)?.[1] ?? "unknown";
+          switch (tag) {
+            case "status":
+              return {
+                href: `https://flow.google.com${pathname}`,
+                pathname,
+                signedIn: true,
+                firstProjectHref: "https://flow.google.com/project/same/",
+                projectHrefs: ["https://flow.google.com/project/same/"],
+                hasNewProjectButton: true
+              };
+            case "new-project":
+              pathname = `/project/fresh-${slotIndex}`;
+              return true;
+            case "project-url":
+              return /^\/project\/[^/]+/.test(pathname) ? pathname : null;
+            case "project-ready":
+            case "composer":
+            case "all-media":
+            case "settings-open":
+            case "settings-ready":
+            case "close-overlays":
+            case "clear-attachments":
+            case "model-open":
+            case "submit-ready":
+              return true;
+            case "disable-agent":
+              return false;
+            case "direct-mode":
+              return "already-direct";
+            case "check-block":
+              return { captcha: false, dialog: null, snackbar: null };
+            case "model-current":
+              return "🍌 Nano Banana 3";
+            case "aspect-current":
+              return { present: true, current: "16:9" };
+            case "type": {
+              const inserted = /insertText", false, ("(?:[^"\\]|\\.)*")/.exec(expression)?.[1];
+              activePrompt = inserted ? (JSON.parse(inserted) as string) : "";
+              seenProjects.add(pathname.replace(/\/+$/, ""));
+              return true;
+            }
+            case "rect":
+              return { x: 937, y: 840 };
+            case "started":
+              return submitted;
+            case "grid": {
+              if (!submitted) {
+                if (slotIndex === 0 && slot0AnonymousPolls > 0) {
+                  slot0AnonymousPolls -= 1;
+                  return {
+                    tiles: [{ kind: "image", mediaId: null, baseUrl: null, pending: true, failedText: null }],
+                    pendingCount: 1,
+                    snackbar: null
+                  };
+                }
+                return { tiles: [], pendingCount: 0, snackbar: null };
+              }
+              polls += 1;
+              if (activePrompt === "detach-me") {
+                throw new Error("Extension detached: target_closed");
+              }
+              return {
+                tiles: [
+                  {
+                    kind: "image",
+                    mediaId: `m-${slotIndex}-${polls}`,
+                    baseUrl: `https://flow.google.com/asb/job-${encodeURIComponent(activePrompt)}`,
+                    pending: false,
+                    failedText: null
+                  }
+                ],
+                pendingCount: 0,
+                snackbar: null
+              };
+            }
+            default:
+              if (tag.startsWith("radio:")) return true;
+              throw new Error(`Unhandled script: ${tag}`);
+          }
+        }
+      };
+    });
+
+    const provider = new GoogleFlowProvider();
+    // Slot 0 encounters a stale anonymous pending tile and yields submitLock so slot 1 submits FIRST!
+    const p0 = provider.textToImage({ model: imageModel("nano-banana-3"), prompt: "after-stale", aspectRatio: "16:9" });
+    const p1 = provider.textToImage({ model: imageModel("nano-banana-3"), prompt: "fast-sibling", aspectRatio: "16:9" });
+    await vi.runAllTimersAsync();
+    const [r0, r1] = await Promise.all([p0, p1]);
+
+    expect(Buffer.from(r0).toString()).toBe("FLOW:after-stale");
+    expect(Buffer.from(r1).toString()).toBe("FLOW:fast-sibling");
+    expect(submitOrder[0]).toBe("slot-1:fast-sibling");
+    expect(seenProjects.size).toBe(2);
+
+    // Detached tab during polling must fail immediately (single poll attempt, no reattach retry).
+    const detached = provider.textToImage({ model: imageModel("nano-banana-3"), prompt: "detach-me", aspectRatio: "16:9" });
+    const detachedAssert = expect(detached).rejects.toThrow(/Extension detached: target_closed/);
+    await vi.runAllTimersAsync();
+    await detachedAssert;
   });
 });

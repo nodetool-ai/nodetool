@@ -20,6 +20,7 @@
  */
 
 import {
+  type AttachFrame,
   type AttachedFrame,
   type CdpEventFrame,
   type CdpResultFrame,
@@ -29,6 +30,16 @@ import {
   type ExtensionFrame,
   type PongFrame,
 } from "./protocol.js";
+
+/** One host-owned multi-session debugger attachment. */
+interface RelaySession {
+  sessionId: string;
+  tabId: number;
+  createdByHost: boolean;
+}
+
+/** How long a newly created background tab has to commit an attachable URL. */
+const CREATED_TAB_READY_TIMEOUT_MS = 15_000;
 
 /** CDP protocol version requested when attaching the debugger. */
 const CDP_PROTOCOL_VERSION = "1.3";
@@ -67,9 +78,12 @@ type StatusListener = (status: RelayStatus) => void;
  */
 export class CdpRelay {
   private port: chrome.runtime.Port | null = null;
+  private portGeneration = 0;
   private connection: RelayConnectionState = "disconnected";
   private attachedTabId: number | null = null;
   private hostOwnsTab = false;
+  private readonly sessions = new Map<string, RelaySession>();
+  private readonly hostCreatedTabIds = new Set<number>();
   private controlQueue: Promise<void> = Promise.resolve();
   private lastError: string | null = null;
   private reconnectDelay = RECONNECT_MIN_MS;
@@ -86,11 +100,22 @@ export class CdpRelay {
     method: string,
     params?: object,
   ): void => {
-    if (source.tabId !== this.attachedTabId) {
+    if (source.tabId === this.attachedTabId) {
+      const frame: CdpEventFrame = {
+        kind: "cdp_event",
+        method,
+        params: (params ?? {}) as Record<string, unknown>,
+      };
+      this.send(frame);
+      return;
+    }
+    const session = this.sessionByTabId(source.tabId);
+    if (!session) {
       return;
     }
     const frame: CdpEventFrame = {
       kind: "cdp_event",
+      sessionId: session.sessionId,
       method,
       params: (params ?? {}) as Record<string, unknown>,
     };
@@ -101,12 +126,23 @@ export class CdpRelay {
     source: chrome.debugger.Debuggee,
     reason: string,
   ): void => {
-    if (source.tabId !== this.attachedTabId) {
+    if (source.tabId === this.attachedTabId) {
+      this.attachedTabId = null;
+      this.hostOwnsTab = false;
+      this.sendFatal(`Debugger detached: ${reason}`);
+      this.emitStatus();
       return;
     }
-    this.attachedTabId = null;
-    this.hostOwnsTab = false;
-    this.sendFatal(`Debugger detached: ${reason}`);
+    const session = this.sessionByTabId(source.tabId);
+    if (!session) {
+      return;
+    }
+    this.sessions.delete(session.sessionId);
+    this.send<ErrorFrame>({
+      kind: "error",
+      sessionId: session.sessionId,
+      message: `Debugger detached: ${reason}`,
+    });
     this.emitStatus();
   };
 
@@ -121,6 +157,9 @@ export class CdpRelay {
       this.started = true;
       chrome.debugger.onEvent.addListener(this.onDebuggerEvent);
       chrome.debugger.onDetach.addListener(this.onDebuggerDetach);
+      chrome.tabs.onRemoved?.addListener((tabId) => {
+        this.hostCreatedTabIds.delete(tabId);
+      });
       this.ensureKeepalive();
     }
     this.connect();
@@ -128,9 +167,10 @@ export class CdpRelay {
 
   /** Current status snapshot. */
   getStatus(): RelayStatus {
+    const firstSessionTab = this.sessions.values().next().value?.tabId ?? null;
     return {
       connection: this.connection,
-      attachedTabId: this.attachedTabId,
+      attachedTabId: this.attachedTabId ?? firstSessionTab,
       lastError: this.lastError,
     };
   }
@@ -152,7 +192,7 @@ export class CdpRelay {
    * reason spelled out — not a silent jump to some other tab.
    */
   async attachActiveTab(): Promise<number> {
-    if (this.hostOwnsTab) throw new Error("A browser client owns the tab. Stop its request before attaching another tab.");
+    if (this.hostOwnsTab || this.sessions.size > 0) throw new Error("A browser client owns the tab. Stop its request before attaching another tab.");
     const [tab] = await chrome.tabs.query({
       active: true,
       currentWindow: true,
@@ -166,15 +206,18 @@ export class CdpRelay {
         `Cannot attach to the active tab: ${reason} Switch to a normal web page, then attach again.`,
       );
     }
-    if (this.hostOwnsTab) throw new Error("A browser client owns the tab. Stop its request before attaching another tab.");
+    if (this.hostOwnsTab || this.sessions.size > 0) throw new Error("A browser client owns the tab. Stop its request before attaching another tab.");
     await this.attachTab(tab.id);
     return tab.id;
   }
 
-  /** Detach the debugger from the current tab, if attached. */
+  /** Detach the debugger from the current tab (and any multi-session tabs), if attached. */
   async detach(reason = "User detached"): Promise<void> {
     this.hostOwnsTab = false;
     await this.teardownDebugger(reason, true);
+    for (const session of [...this.sessions.values()]) {
+      await this.teardownSession(session.sessionId, reason, true, false);
+    }
     this.emitStatus();
   }
 
@@ -201,13 +244,29 @@ export class CdpRelay {
       return;
     }
     this.port = port;
+    const expectedGeneration = ++this.portGeneration;
 
     port.onMessage.addListener((message: unknown) => {
+      if (this.port !== port || this.portGeneration !== expectedGeneration) {
+        return;
+      }
       const frame = asFrame(message);
       if (frame?.kind === "attach" || frame?.kind === "detach") {
-        this.controlQueue = this.controlQueue.then(() => this.handleMessage(message)).catch((error) => this.sendFatal(errorMessage(error)));
+        this.controlQueue = this.controlQueue
+          .then(() => {
+            if (this.port !== port || this.portGeneration !== expectedGeneration) return;
+            return this.handleMessage(message, expectedGeneration);
+          })
+          .catch((error) => {
+            if (this.port !== port || this.portGeneration !== expectedGeneration) return;
+            if (frame.sessionId) {
+              this.send<ErrorFrame>({ kind: "error", sessionId: frame.sessionId, message: errorMessage(error) });
+            } else {
+              this.sendFatal(errorMessage(error));
+            }
+          });
       } else {
-        void this.handleMessage(message);
+        void this.handleMessage(message, expectedGeneration);
       }
     });
 
@@ -216,6 +275,10 @@ export class CdpRelay {
       const reason = chrome.runtime.lastError?.message ?? null;
       if (this.port === port) {
         this.port = null;
+        this.portGeneration += 1;
+      }
+      for (const session of [...this.sessions.values()]) {
+        void this.teardownSession(session.sessionId, "Native host disconnected", false, false);
       }
       this.lastError = reason;
       this.setConnection(reason ? "error" : "disconnected");
@@ -239,24 +302,41 @@ export class CdpRelay {
     }, delay);
   }
 
-  private async handleMessage(raw: unknown): Promise<void> {
+  private async handleMessage(raw: unknown, expectedGeneration: number): Promise<void> {
+    if (this.portGeneration !== expectedGeneration) {
+      return;
+    }
     const frame = asFrame(raw);
     if (!frame) {
       return;
     }
     switch (frame.kind) {
       case "cdp":
-        await this.handleCdpCommand(frame.id, frame.method, frame.params);
+        await this.handleCdpCommand(frame.id, frame.method, frame.params, frame.sessionId, expectedGeneration);
         break;
       case "attach":
-        this.hostOwnsTab = true;
-        await this.handleAttachRequest(frame.urlMatch);
+        if (frame.sessionId) {
+          await this.handleSessionAttachRequest(frame, expectedGeneration);
+        } else {
+          this.hostOwnsTab = true;
+          await this.handleAttachRequest(frame.urlMatch, expectedGeneration);
+        }
         break;
       case "detach":
-        this.hostOwnsTab = false;
-        await this.teardownDebugger(frame.reason ?? "Host detached", false);
-        this.send<DetachFrame>({ kind: "detach", reason: frame.reason ?? "Host detached" });
-        this.emitStatus();
+        if (frame.sessionId) {
+          await this.teardownSession(
+            frame.sessionId,
+            frame.reason ?? "Host detached",
+            true,
+            frame.closeTab === true,
+          );
+          this.emitStatus();
+        } else {
+          this.hostOwnsTab = false;
+          await this.teardownDebugger(frame.reason ?? "Host detached", false);
+          this.send<DetachFrame>({ kind: "detach", reason: frame.reason ?? "Host detached" });
+          this.emitStatus();
+        }
         break;
       case "ping":
         this.send<PongFrame>({ kind: "pong", ts: frame.ts });
@@ -272,32 +352,248 @@ export class CdpRelay {
     id: number,
     method: string,
     params: Record<string, unknown> | undefined,
+    sessionId?: string,
+    expectedGeneration?: number,
   ): Promise<void> {
-    if (this.attachedTabId === null) {
+    const tabId = sessionId ? (this.sessions.get(sessionId)?.tabId ?? null) : this.attachedTabId;
+    if (tabId === null) {
+      if (expectedGeneration !== undefined && this.portGeneration !== expectedGeneration) return;
       this.send<CdpResultFrame>({
         kind: "cdp_result",
         id,
+        ...(sessionId ? { sessionId } : {}),
         error: { message: "Debugger is not attached to any tab." },
       });
       return;
     }
     try {
       const result = await chrome.debugger.sendCommand(
-        { tabId: this.attachedTabId },
+        { tabId },
         method,
         params ?? {},
       );
+      if (expectedGeneration !== undefined && this.portGeneration !== expectedGeneration) return;
       this.send<CdpResultFrame>({
         kind: "cdp_result",
         id,
+        ...(sessionId ? { sessionId } : {}),
         result: (result ?? {}) as Record<string, unknown>,
       });
     } catch (err) {
+      if (expectedGeneration !== undefined && this.portGeneration !== expectedGeneration) return;
       this.send<CdpResultFrame>({
         kind: "cdp_result",
         id,
+        ...(sessionId ? { sessionId } : {}),
         error: { message: errorMessage(err) },
       });
+    }
+  }
+
+  private sessionByTabId(tabId: number | undefined): RelaySession | null {
+    if (tabId === undefined) return null;
+    for (const session of this.sessions.values()) {
+      if (session.tabId === tabId) return session;
+    }
+    return null;
+  }
+
+  private activeTabIds(exceptSessionId?: string): Set<number> {
+    const used = new Set<number>();
+    if (this.attachedTabId !== null) used.add(this.attachedTabId);
+    for (const session of this.sessions.values()) {
+      if (session.sessionId !== exceptSessionId) used.add(session.tabId);
+    }
+    return used;
+  }
+
+  private async handleSessionAttachRequest(
+    frame: AttachFrame,
+    expectedGeneration: number,
+  ): Promise<void> {
+    const sessionId = frame.sessionId!;
+    const isStale = (): boolean => this.portGeneration !== expectedGeneration;
+    try {
+      if (isStale()) return;
+      const existing = this.sessions.get(sessionId);
+      if (existing) {
+        const stillMatches = await this.tabMatchesRequest(
+          existing.tabId,
+          frame.urlMatch,
+          frame.tabId,
+        );
+        if (isStale()) return;
+        if (stillMatches) {
+          this.send<AttachedFrame>({ kind: "attached", sessionId, tabId: existing.tabId });
+          return;
+        }
+        await this.teardownSession(sessionId, "Re-attaching to a new tab", false, false);
+        if (isStale()) return;
+      }
+
+      const excluded = this.activeTabIds(sessionId);
+      for (const id of frame.excludeTabIds ?? []) excluded.add(id);
+
+      // 1. Prefer the exact requested tab id when still open, matching, and unowned.
+      if (frame.tabId !== undefined && !excluded.has(frame.tabId)) {
+        const reusable = await this.tabMatchesRequest(frame.tabId, frame.urlMatch, frame.tabId);
+        if (isStale()) return;
+        if (reusable) {
+          try {
+            await this.attachSessionTab(sessionId, frame.tabId, false, expectedGeneration);
+            return;
+          } catch (err) {
+            if (!(err instanceof ForeignFrameError)) {
+              // Tab may have closed or become unattachable; fall through to search/create.
+              excluded.add(frame.tabId);
+            } else {
+              excluded.add(frame.tabId);
+            }
+          }
+        }
+      }
+
+      // 2. Otherwise search for an existing unowned tab matching `urlMatch`.
+      let tab = await findAttachableTab(frame.urlMatch, excluded);
+      while (tab) {
+        if (isStale()) return;
+        try {
+          await this.attachSessionTab(sessionId, tab.id, false, expectedGeneration);
+          return;
+        } catch (err) {
+          if (!(err instanceof ForeignFrameError)) {
+            throw err;
+          }
+          excluded.add(tab.id);
+          tab = await findAttachableTab(frame.urlMatch, excluded);
+        }
+      }
+
+      if (isStale()) return;
+
+      // 3. When no unowned tab is open and `createUrl` was supplied, open a new background tab.
+      if (frame.createUrl) {
+        const blocked = attachBlockReason(frame.createUrl);
+        if (blocked) {
+          throw new Error(`Cannot open background tab ${frame.createUrl}: ${blocked}`);
+        }
+        const created = await chrome.tabs.create({ url: frame.createUrl, active: false });
+        if (created.id === undefined) {
+          throw new Error("Chrome did not return a tab id for the newly created tab.");
+        }
+        if (isStale()) {
+          await chrome.tabs.remove(created.id).catch(() => undefined);
+          return;
+        }
+        try {
+          await waitForCreatedTabReady(created.id, frame.urlMatch);
+          if (isStale()) {
+            await chrome.tabs.remove(created.id).catch(() => undefined);
+            return;
+          }
+          await this.attachSessionTab(sessionId, created.id, true, expectedGeneration);
+          return;
+        } catch (err) {
+          await chrome.tabs.remove(created.id).catch(() => undefined);
+          throw err;
+        }
+      }
+
+      if (frame.urlMatch) {
+        throw new Error(
+          `No open tab matches ${frame.urlMatch}. Open it in Chrome, sign in, and try again.`,
+        );
+      }
+      throw new Error(
+        "No debuggable tab is open. Chrome blocks debugging of its own pages, other extensions' pages and the Web Store — open a normal web page and try again.",
+      );
+    } catch (err) {
+      if (isStale()) return;
+      this.send<ErrorFrame>({
+        kind: "error",
+        sessionId,
+        message: errorMessage(err),
+      });
+    }
+  }
+
+  private async tabMatchesRequest(
+    tabId: number,
+    urlMatch?: string,
+    expectedTabId?: number,
+  ): Promise<boolean> {
+    if (expectedTabId !== undefined && tabId !== expectedTabId) return false;
+    try {
+      const tab = await chrome.tabs.get(tabId);
+      if (attachBlockReason(tab.url)) return false;
+      if (urlMatch && !tab.url?.includes(urlMatch)) return false;
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  private async attachSessionTab(
+    sessionId: string,
+    tabId: number,
+    createdByHost: boolean,
+    expectedGeneration: number,
+  ): Promise<void> {
+    if (this.portGeneration !== expectedGeneration) {
+      if (createdByHost) {
+        await chrome.tabs.remove(tabId).catch(() => undefined);
+      }
+      return;
+    }
+    try {
+      await chrome.debugger.attach({ tabId }, CDP_PROTOCOL_VERSION);
+    } catch (err) {
+      if (errorMessage(err).includes("chrome-extension://")) {
+        throw new ForeignFrameError();
+      }
+      throw err;
+    }
+    if (this.portGeneration !== expectedGeneration) {
+      await chrome.debugger.detach({ tabId }).catch(() => undefined);
+      if (createdByHost) {
+        await chrome.tabs.remove(tabId).catch(() => undefined);
+      }
+      return;
+    }
+    if (createdByHost) {
+      this.hostCreatedTabIds.add(tabId);
+    }
+    this.sessions.set(sessionId, {
+      sessionId,
+      tabId,
+      createdByHost: createdByHost || this.hostCreatedTabIds.has(tabId),
+    });
+    this.lastError = null;
+    this.send<AttachedFrame>({ kind: "attached", sessionId, tabId });
+    this.emitStatus();
+  }
+
+  private async teardownSession(
+    sessionId: string,
+    reason: string,
+    notifyHost: boolean,
+    closeTab: boolean,
+  ): Promise<void> {
+    const session = this.sessions.get(sessionId);
+    this.sessions.delete(sessionId);
+    if (session) {
+      try {
+        await chrome.debugger.detach({ tabId: session.tabId });
+      } catch {
+        // Tab may already be gone; detaching is best-effort.
+      }
+      if (closeTab && (session.createdByHost || this.hostCreatedTabIds.has(session.tabId))) {
+        this.hostCreatedTabIds.delete(session.tabId);
+        await chrome.tabs.remove(session.tabId).catch(() => undefined);
+      }
+    }
+    if (notifyHost) {
+      this.send<DetachFrame>({ kind: "detach", sessionId, reason });
     }
   }
 
@@ -312,8 +608,12 @@ export class CdpRelay {
    * different extension") that reaches the agent as an unexplained tool
    * error. Falling back to a real web page is what the host asked for anyway.
    */
-  private async handleAttachRequest(urlMatch?: string): Promise<void> {
+  private async handleAttachRequest(urlMatch?: string, expectedGeneration?: number): Promise<void> {
+    const isStale = (): boolean =>
+      expectedGeneration !== undefined && this.portGeneration !== expectedGeneration;
+    if (isStale()) return;
     if (this.attachedTabId !== null && (await this.attachedTabMatches(urlMatch))) {
+      if (isStale()) return;
       this.send<AttachedFrame>({
         kind: "attached",
         tabId: this.attachedTabId,
@@ -325,6 +625,7 @@ export class CdpRelay {
       // embeds a frame in it, so a refused tab moves the search to the next.
       const refused = new Set<number>();
       let tab = await findAttachableTab(urlMatch, refused);
+      if (isStale()) return;
       if (!tab) {
         if (urlMatch) {
           throw new Error(
@@ -336,8 +637,9 @@ export class CdpRelay {
         );
       }
       for (;;) {
+        if (isStale()) return;
         try {
-          await this.attachTab(tab.id);
+          await this.attachTab(tab.id, expectedGeneration);
           return;
         } catch (err) {
           if (!(err instanceof ForeignFrameError)) {
@@ -352,6 +654,7 @@ export class CdpRelay {
         }
       }
     } catch (err) {
+      if (isStale()) return;
       this.sendFatal(errorMessage(err));
     }
   }
@@ -369,7 +672,10 @@ export class CdpRelay {
     }
   }
 
-  private async attachTab(tabId: number): Promise<void> {
+  private async attachTab(tabId: number, expectedGeneration?: number): Promise<void> {
+    const isStale = (): boolean =>
+      expectedGeneration !== undefined && this.portGeneration !== expectedGeneration;
+    if (isStale()) return;
     if (this.attachedTabId === tabId) {
       this.send<AttachedFrame>({ kind: "attached", tabId });
       this.emitStatus();
@@ -377,6 +683,7 @@ export class CdpRelay {
     }
     if (this.attachedTabId !== null) {
       await this.teardownDebugger("Re-attaching to a new tab", false);
+      if (isStale()) return;
     }
     try {
       await chrome.debugger.attach({ tabId }, CDP_PROTOCOL_VERSION);
@@ -385,6 +692,11 @@ export class CdpRelay {
         throw new ForeignFrameError();
       }
       throw err;
+    }
+    if (isStale()) {
+      await chrome.debugger.detach({ tabId }).catch(() => undefined);
+      this.hostOwnsTab = false;
+      return;
     }
     this.attachedTabId = tabId;
     this.lastError = null;
@@ -536,6 +848,58 @@ export async function findAttachableTab(
       : a,
   );
   return { id: best.id as number };
+}
+
+/**
+ * Wait until a newly opened background tab has committed a non-blocked URL
+ * (and, if `urlMatch` is given, matches it or finishes loading) before
+ * attaching `chrome.debugger` so `location.hostname` sees the target host.
+ */
+async function waitForCreatedTabReady(
+  tabId: number,
+  urlMatch?: string,
+  timeoutMs = CREATED_TAB_READY_TIMEOUT_MS,
+): Promise<void> {
+  const isReady = (tab: chrome.tabs.Tab): boolean => {
+    const url = tab.url;
+    if (!url || attachBlockReason(url)) return false;
+    if (urlMatch && !url.includes(urlMatch)) return tab.status === "complete";
+    return true;
+  };
+  try {
+    const initial = await chrome.tabs.get(tabId);
+    if (isReady(initial)) return;
+  } catch {
+    throw new Error("The newly opened tab closed before loading.");
+  }
+  if (!chrome.tabs.onUpdated) {
+    return;
+  }
+  await new Promise<void>((resolve, reject) => {
+    const cleanup = (): void => {
+      clearTimeout(timer);
+      chrome.tabs.onUpdated?.removeListener(onUpdated);
+      chrome.tabs.onRemoved?.removeListener(onRemoved);
+    };
+    const onUpdated = (updatedId: number, _info: chrome.tabs.TabChangeInfo, tab: chrome.tabs.Tab): void => {
+      if (updatedId !== tabId) return;
+      if (isReady(tab)) {
+        cleanup();
+        resolve();
+      }
+    };
+    const onRemoved = (removedId: number): void => {
+      if (removedId !== tabId) return;
+      cleanup();
+      reject(new Error("The newly opened tab closed before loading."));
+    };
+    const timer = setTimeout(() => {
+      cleanup();
+      resolve();
+    }, timeoutMs);
+    chrome.tabs.onUpdated.addListener(onUpdated);
+    chrome.tabs.onRemoved?.addListener(onRemoved);
+  });
 }
 
 /** The keepalive alarm name, exported for the service worker's alarm router. */

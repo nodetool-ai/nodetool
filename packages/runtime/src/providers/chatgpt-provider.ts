@@ -14,14 +14,27 @@
  * history clean, but ChatGPT can neither reopen them nor generate images in
  * them.
  *
- * One tab serves every call, so calls run one at a time.
+ * Calls run across a pool of isolated `chatgpt.com` tabs (up to 4 by default),
+ * serializing only the short interactive submit phase while polling and image
+ * downloads run in parallel across tabs.
  */
 import { createHash } from "node:crypto";
 import { createLogger } from "@nodetool-ai/config";
 import { PROVIDER_IDS } from "@nodetool-ai/protocol";
 import { fetchExternalMedia } from "../external-media-fetch.js";
 import { BaseProvider, type ProviderCapability } from "./base-provider.js";
-import { createExtensionTab, pollTab, stageBytesInTab, type ExtensionTab } from "./extension-tab.js";
+import {
+  createExtensionTabPool,
+  createKeyedLock,
+  DEFAULT_MAX_CONCURRENT_TABS,
+  isFatalTabError,
+  pollTab,
+  sleepWithSignal,
+  stageBytesInTab,
+  type ExtensionTab,
+  type ExtensionTabFactory,
+  type ExtensionTabSlot
+} from "./extension-tab.js";
 import { detectImageMime } from "./image-mime.js";
 import { parseToolCalls, toolCallText, toolsPromptSection, toToolSpecs } from "./text-tool-calls.js";
 import type {
@@ -63,34 +76,43 @@ const DOWNLOAD_TIMEOUT_MS = 120_000;
 const MAX_POLL_FAILURES = 5;
 const MODELS_TTL_MS = 10 * 60_000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-
-let tab: ExtensionTab | null = null;
-
-/** Replace the tab. Tests use this to avoid a real browser. */
-export function setChatGPTTab(next: ExtensionTab | null): void {
-  tab = next;
-  liveModels = null;
-}
-
-function currentTab(): ExtensionTab {
-  return (tab ??= createExtensionTab(HOST));
-}
-
-/** Calls share one tab, so each waits for the previous one. */
-let activeSignal: AbortSignal | undefined;
-let queue: Promise<unknown> = Promise.resolve();
-function serialized<T>(run: () => Promise<T>): Promise<T> {
-  const owned = async (): Promise<T> => {
-    try { return await run(); }
-    finally { activeSignal = undefined; await tab?.release?.(); }
-  };
-  const next = queue.then(owned, owned);
-  queue = next.catch(() => undefined);
-  return next;
-}
+/** Default maximum concurrent ChatGPT tabs. */
+export const MAX_CONCURRENT_CHATGPT_TABS = DEFAULT_MAX_CONCURRENT_TABS;
 
 /** Models read from the page during an earlier call, so listing never attaches. */
 let liveModels: { at: number; models: LanguageModel[] } | null = null;
+
+const chatgptPool = createExtensionTabPool({
+  host: HOST,
+  createUrl: `${BASE_URL}/`,
+  maxConcurrency: MAX_CONCURRENT_CHATGPT_TABS,
+  envVar: "NODETOOL_CHATGPT_CONCURRENCY",
+  onReset: () => {
+    liveModels = null;
+  }
+});
+
+const lockConversation = createKeyedLock();
+
+/** Replace the pool with a single injected tab (concurrency = 1). Tests use this to avoid a real browser. */
+export function setChatGPTTab(next: ExtensionTab | null): void {
+  chatgptPool.setSingleTab(next);
+}
+
+/** Inject a tab factory creating one isolated tab per concurrent slot. Pass `null` to restore real tabs. */
+export function setChatGPTTabFactory(factory: ExtensionTabFactory | null): void {
+  chatgptPool.setTabFactory(factory);
+}
+
+/** Override maximum concurrent ChatGPT tabs (clamped to >= 1). Pass `null` to restore default/env. */
+export function setChatGPTMaxConcurrency(max: number | null): void {
+  chatgptPool.setMaxConcurrency(max);
+}
+
+interface ChatGPTTabContext {
+  readonly slot: ExtensionTabSlot;
+  readonly signal?: AbortSignal;
+}
 
 /** One message on the conversation's current branch, as the page script reports it. */
 interface PathNode {
@@ -138,48 +160,43 @@ function signInError(): Error {
 }
 
 function sleep(ms: number, signal?: AbortSignal): Promise<void> {
-  return new Promise((resolve, reject) => {
-    if (signal?.aborted) return reject(signal.reason ?? new Error("Aborted"));
-    const timer = setTimeout(() => { signal?.removeEventListener("abort", onAbort); resolve(); }, ms);
-    const onAbort = () => { clearTimeout(timer); reject(signal?.reason ?? new Error("Aborted")); };
-    signal?.addEventListener("abort", onAbort, { once: true });
-  });
+  return sleepWithSignal(ms, signal);
 }
 
-async function evaluate<T>(expression: string, timeoutMs?: number): Promise<T> {
-  activeSignal?.throwIfAborted();
+async function evaluate<T>(ctx: ChatGPTTabContext, expression: string, timeoutMs?: number): Promise<T> {
+  ctx.signal?.throwIfAborted();
   try {
-    return (await currentTab().evaluate(expression, timeoutMs, activeSignal)) as T;
+    return (await ctx.slot.tab.evaluate(expression, timeoutMs, ctx.signal)) as T;
   } catch (error) {
     if (signedOut(error)) throw signInError();
     throw error;
   }
 }
 
-/** {@link pollTab} on the ChatGPT tab, with the sign-in check of {@link evaluate}. */
-async function poll<T>(expression: string, timeoutMs: number): Promise<T | null> {
+/** {@link pollTab} on one ChatGPT tab, with the sign-in check of {@link evaluate}. */
+async function poll<T>(ctx: ChatGPTTabContext, expression: string, timeoutMs: number): Promise<T | null> {
   try {
-    return await pollTab<T>(currentTab(), expression, timeoutMs, activeSignal);
+    return await pollTab<T>(ctx.slot.tab, expression, timeoutMs, ctx.signal);
   } catch (error) {
     if (signedOut(error)) throw signInError();
     throw error;
   }
 }
 
-async function waitForComposer(): Promise<void> {
+async function waitForComposer(ctx: ChatGPTTabContext): Promise<void> {
   const deadline = Date.now() + READY_TIMEOUT_MS;
   while (Date.now() < deadline) {
-    if (await evaluate<boolean>(`/*nt:ready*/ !!document.querySelector(${JSON.stringify(COMPOSER)})`)) return;
-    await sleep(250, activeSignal);
+    if (await evaluate<boolean>(ctx, `/*nt:ready*/ !!document.querySelector(${JSON.stringify(COMPOSER)})`)) return;
+    await sleep(250, ctx.signal);
   }
   // A signed-out page has no composer, so tell that apart from a layout change.
-  await evaluate(`/*nt:session*/ (async () => { ${AUTH} return true; })()`);
+  await evaluate(ctx, `/*nt:session*/ (async () => { ${AUTH} return true; })()`);
   throw new Error("The ChatGPT composer did not appear. The chatgpt.com page layout may have changed");
 }
 
 /** Read the conversation's current branch, root first, compacted in the page. */
-async function readConversation(conversationId: string): Promise<ConversationState> {
-  return evaluate<ConversationState>(`/*nt:conversation*/ (async () => {
+async function readConversation(ctx: ChatGPTTabContext, conversationId: string): Promise<ConversationState> {
+  return evaluate<ConversationState>(ctx, `/*nt:conversation*/ (async () => {
     ${AUTH}
     const response = await fetch("/backend-api/conversation/" + ${JSON.stringify(conversationId)}, { headers: __auth });
     if (!response.ok) throw new Error("ChatGPT conversation request failed: HTTP " + response.status);
@@ -211,12 +228,12 @@ async function readConversation(conversationId: string): Promise<ConversationSta
  * page drops files that arrive before it is ready, so set them again until
  * the previews show.
  */
-async function attachImages(images: Uint8Array[]): Promise<void> {
+async function attachImages(ctx: ChatGPTTabContext, images: Uint8Array[]): Promise<void> {
   if (images.length === 0) return;
   const files: Array<{ id: string; name: string; type: string }> = [];
   for (const [index, image] of images.entries()) {
     const type = detectImageMime(image);
-    const id = await stageBytesInTab(currentTab(), image, activeSignal);
+    const id = await stageBytesInTab(ctx.slot.tab, image, ctx.signal);
     files.push({ id, name: `image-${index + 1}.${type.split("/")[1] ?? "png"}`, type });
   }
   const pick = `/*nt:attach*/ (() => {
@@ -235,10 +252,10 @@ async function attachImages(images: Uint8Array[]): Promise<void> {
   })()`;
   let attached = false;
   for (let attempt = 1; !attached && attempt <= ATTACH_ATTEMPTS; attempt++) {
-    await evaluate(pick);
-    attached = !!(await poll<boolean>(`/*nt:attached*/ document.querySelectorAll("form img").length >= ${files.length}`, ATTACH_TIMEOUT_MS));
+    await evaluate(ctx, pick);
+    attached = !!(await poll<boolean>(ctx, `/*nt:attached*/ document.querySelectorAll("form img").length >= ${files.length}`, ATTACH_TIMEOUT_MS));
   }
-  await evaluate(`/*nt:unstage*/ (() => { for (const id of ${JSON.stringify(files.map((f) => f.id))}) delete window.__ntStage[id]; return true; })()`);
+  await evaluate(ctx, `/*nt:unstage*/ (() => { for (const id of ${JSON.stringify(files.map((f) => f.id))}) delete window.__ntStage[id]; return true; })()`);
   if (!attached) throw new Error("ChatGPT did not take the images: no attachment preview appeared");
 }
 
@@ -250,8 +267,8 @@ async function attachImages(images: Uint8Array[]): Promise<void> {
  * from here: Chrome throttles the timers of a page hidden for a while to one
  * wake-up a minute, so a wait inside the page could take minutes per step.
  */
-async function submit(text: string, attachments: number): Promise<void> {
-  await evaluate(`/*nt:send*/ (() => {
+async function submit(ctx: ChatGPTTabContext, text: string, attachments: number): Promise<void> {
+  await evaluate(ctx, `/*nt:send*/ (() => {
     const composer = document.querySelector(${JSON.stringify(COMPOSER)});
     composer.focus();
     document.execCommand("insertText", false, ${JSON.stringify(text)});
@@ -259,13 +276,13 @@ async function submit(text: string, attachments: number): Promise<void> {
   })()`);
   const deadline = Date.now() + SEND_TIMEOUT_MS;
   while (Date.now() < deadline) {
-    const ready = await poll<boolean>(`/*nt:sendready*/ (() => {
+    const ready = await poll<boolean>(ctx, `/*nt:sendready*/ (() => {
       const button = document.querySelector(${JSON.stringify(SUBMIT)});
       return !!button && !button.disabled && document.querySelectorAll("form img").length >= ${attachments};
     })()`, Math.max(0, deadline - Date.now()));
     if (!ready) break;
-    await evaluate(`/*nt:click*/ (() => { document.querySelector(${JSON.stringify(SUBMIT)}).click(); return true; })()`);
-    const accepted = await poll<boolean>(`/*nt:accepted*/ (() => {
+    await evaluate(ctx, `/*nt:click*/ (() => { document.querySelector(${JSON.stringify(SUBMIT)}).click(); return true; })()`);
+    const accepted = await poll<boolean>(ctx, `/*nt:accepted*/ (() => {
       const box = document.querySelector(${JSON.stringify(COMPOSER)});
       return !box || box.innerText.trim() === "";
     })()`, SEND_ACCEPT_TIMEOUT_MS);
@@ -274,12 +291,12 @@ async function submit(text: string, attachments: number): Promise<void> {
   throw new Error("ChatGPT did not accept the message: the send button stayed disabled or ignored the click");
 }
 
-async function waitForConversationId(signal?: AbortSignal): Promise<string> {
+async function waitForConversationId(ctx: ChatGPTTabContext): Promise<string> {
   const deadline = Date.now() + CONVERSATION_ID_TIMEOUT_MS;
   while (Date.now() < deadline) {
-    await sleep(500, signal);
+    await sleep(500, ctx.signal);
     // A new chat first shows a placeholder id (`local-…`); only a UUID is real.
-    const id = (await evaluate<string>(`/*nt:location*/ location.pathname`)).match(/\/c\/([0-9a-f-]{36})/)?.[1];
+    const id = (await evaluate<string>(ctx, `/*nt:location*/ location.pathname`)).match(/\/c\/([0-9a-f-]{36})/)?.[1];
     if (id && UUID.test(id)) return id;
   }
   throw new Error("ChatGPT did not start a conversation after the message was sent");
@@ -293,16 +310,26 @@ class ThreadUnavailableError extends Error {}
  * `end_turn`. `before` is the current node before the send, whose finished
  * reply must not count.
  */
-async function waitForReply(conversationId: string, timeoutMs: number, signal?: AbortSignal, before: string | null = null): Promise<ConversationState> {
+async function waitForReply(
+  ctx: ChatGPTTabContext,
+  conversationId: string,
+  timeoutMs: number,
+  before: string | null = null
+): Promise<ConversationState> {
   const started = Date.now();
   let failures = 0;
   let last: ConversationState | null = null;
   for (;;) {
-    await sleep(POLL_INTERVAL_MS, signal);
+    await sleep(POLL_INTERVAL_MS, ctx.signal);
     try {
-      last = await readConversation(conversationId);
+      last = await readConversation(ctx, conversationId);
       failures = 0;
     } catch (error) {
+      if (isFatalTabError(error)) {
+        ctx.slot.invalidate();
+        throw error;
+      }
+      if (ctx.signal?.aborted) throw error;
       if (error instanceof Error && error.message.startsWith("ChatGPT is not signed in")) throw error;
       log.warn("ChatGPT poll failed", { conversationId, failures: failures + 1, error: error instanceof Error ? error.message : String(error) });
       if (++failures > MAX_POLL_FAILURES) throw error;
@@ -310,43 +337,69 @@ async function waitForReply(conversationId: string, timeoutMs: number, signal?: 
     const tail = last?.path.at(-1);
     if (tail && tail.role === "assistant" && tail.endTurn === true && last!.currentNode !== before) return last!;
     if (Date.now() - started > timeoutMs) {
+      ctx.slot.invalidate();
       throw new Error(`ChatGPT did not finish within ${timeoutMs / 1000}s (last message: ${tail ? `${tail.role} ${tail.contentType} ${tail.status ?? ""}`.trim() : "none"}). The conversation is ${BASE_URL}/c/${conversationId}`);
     }
   }
 }
 
-/** Run one turn, in a new thread or a continued one, and return the reply. The caller holds the tab. */
-async function runTurnHoldingTab(request: TurnRequest): Promise<TurnResult> {
-  activeSignal = request.signal;
-  activeSignal?.throwIfAborted();
+interface SubmittedTurn {
+  conversationId: string;
+  before: string | null;
+}
+
+/** Navigate, attach images, type/send prompt, and resolve the conversation id inside the short submit lock. */
+async function submitTurn(ctx: ChatGPTTabContext, request: TurnRequest): Promise<SubmittedTurn> {
+  ctx.signal?.throwIfAborted();
   const query = new URLSearchParams();
   if (request.model && request.model !== CHATGPT_AUTO_MODEL && request.model !== CHATGPT_IMAGE_MODEL) query.set("model", request.model);
   const search = query.toString() ? `?${query}` : "";
   let before: string | null = null;
   if (request.conversationId) {
-    await currentTab().navigate(`${BASE_URL}/c/${request.conversationId}${search}`, activeSignal);
-    await waitForComposer();
+    await ctx.slot.tab.navigate(`${BASE_URL}/c/${request.conversationId}${search}`, ctx.signal);
+    await waitForComposer(ctx);
     // A deleted or foreign thread redirects to a new chat.
-    const pathname = await evaluate<string>(`/*nt:location*/ location.pathname`);
+    const pathname = await evaluate<string>(ctx, `/*nt:location*/ location.pathname`);
     if (!pathname.includes(request.conversationId)) throw new ThreadUnavailableError(`ChatGPT thread ${request.conversationId} is no longer available`);
     try {
-      before = (await readConversation(request.conversationId)).currentNode;
+      before = (await readConversation(ctx, request.conversationId)).currentNode;
     } catch (error) {
       throw new ThreadUnavailableError(error instanceof Error ? error.message : String(error));
     }
   } else {
-    await currentTab().navigate(`${BASE_URL}/${search}`, activeSignal);
-    await waitForComposer();
+    await ctx.slot.tab.navigate(`${BASE_URL}/${search}`, ctx.signal);
+    await waitForComposer(ctx);
   }
-  activeSignal?.throwIfAborted();
-  await attachImages(request.images);
-  activeSignal?.throwIfAborted();
-  await submit(request.text, request.images.length);
-  const conversationId = request.conversationId ?? (await waitForConversationId(request.signal));
+  ctx.signal?.throwIfAborted();
+  await attachImages(ctx, request.images);
+  ctx.signal?.throwIfAborted();
+  await submit(ctx, request.text, request.images.length);
+  const conversationId = request.conversationId ?? (await waitForConversationId(ctx));
   log.info("ChatGPT turn submitted", { conversationId, model: request.model, continued: Boolean(request.conversationId), images: request.images.length });
-  const state = await waitForReply(conversationId, request.timeoutMs, request.signal, before);
-  await refreshModels();
-  return collectReply(conversationId, state);
+  return { conversationId, before };
+}
+
+/** Poll for a submitted turn's reply and collect its text and image pointers. */
+async function awaitTurnReply(
+  ctx: ChatGPTTabContext,
+  submitted: SubmittedTurn,
+  timeoutMs: number
+): Promise<TurnResult> {
+  const state = await waitForReply(ctx, submitted.conversationId, timeoutMs, submitted.before);
+  await refreshModels(ctx);
+  return collectReply(submitted.conversationId, state);
+}
+
+/** Run one turn in a pooled tab, serializing same-thread continuations while parallelizing distinct threads. */
+function runTurn(request: TurnRequest): Promise<TurnResult> {
+  const execute = (): Promise<TurnResult> =>
+    chatgptPool.run({
+      signal: request.signal,
+      submit: async (slot) => submitTurn({ slot, signal: request.signal }, request),
+      waitAndDownload: async (slot, submitted) =>
+        awaitTurnReply({ slot, signal: request.signal }, submitted, request.timeoutMs)
+    });
+  return request.conversationId ? lockConversation(request.conversationId, execute, request.signal) : execute();
 }
 
 /** The reply is everything after the last user message on the branch. */
@@ -361,9 +414,9 @@ function collectReply(conversationId: string, state: ConversationState): TurnRes
 }
 
 /** Resolve an image pointer (`sediment://file_…` or `file-service://file-…`) and fetch it in the tab. */
-async function downloadImage(conversationId: string, pointer: string): Promise<Uint8Array> {
+async function downloadImage(ctx: ChatGPTTabContext, conversationId: string, pointer: string): Promise<Uint8Array> {
   const fileId = pointer.replace(/^[a-z-]+:\/\//, "");
-  const base64 = await evaluate<string>(`/*nt:download*/ (async () => {
+  const base64 = await evaluate<string>(ctx, `/*nt:download*/ (async () => {
     ${AUTH}
     const meta = await fetch("/backend-api/files/download/" + ${JSON.stringify(fileId)} + "?conversation_id=" + ${JSON.stringify(conversationId)} + "&inline=false", { headers: __auth });
     if (!meta.ok) throw new Error("ChatGPT file lookup failed: HTTP " + meta.status);
@@ -380,10 +433,10 @@ async function downloadImage(conversationId: string, pointer: string): Promise<U
 }
 
 /** Read the account's model picker while the tab is attached anyway. */
-async function refreshModels(): Promise<void> {
+async function refreshModels(ctx: ChatGPTTabContext): Promise<void> {
   if (liveModels && Date.now() - liveModels.at < MODELS_TTL_MS) return;
   try {
-    const listed = await evaluate<Array<{ slug: string; title: string }>>(`/*nt:models*/ (async () => {
+    const listed = await evaluate<Array<{ slug: string; title: string }>>(ctx, `/*nt:models*/ (async () => {
       ${AUTH}
       const response = await fetch("/backend-api/models", { headers: __auth });
       if (!response.ok) return [];
@@ -576,7 +629,7 @@ export class ChatGPTProvider extends BaseProvider {
       const delta = args.messages.slice(prior.checkpoint);
       const request = await this.turnRequest(args.model, composeDelta(delta), delta, args.signal);
       try {
-        result = await serialized(() => runTurnHoldingTab({ ...request, conversationId: prior.token }));
+        result = await runTurn({ ...request, conversationId: prior.token });
       } catch (error) {
         if (!(error instanceof ThreadUnavailableError)) throw error;
         log.warn("ChatGPT thread cannot continue; starting a new one", { conversationId: prior.token, error: error.message });
@@ -586,7 +639,7 @@ export class ChatGPTProvider extends BaseProvider {
       // The caller may have sent only the delta; a new thread needs the whole conversation.
       const messages = args.loadFullHistory ? await args.loadFullHistory() : args.messages;
       const request = await this.turnRequest(args.model, composePrompt(messages, tools), messages, args.signal);
-      result = await serialized(() => runTurnHoldingTab(request));
+      result = await runTurn(request);
     }
     const session: ProviderSession = {
       providerId: this.provider,
@@ -631,16 +684,28 @@ export class ChatGPTProvider extends BaseProvider {
       aspectHint(params.aspectRatio, params.width, params.height),
       params.negativePrompt ? `Avoid: ${params.negativePrompt}.` : ""
     ].filter(Boolean).join("\n\n");
-    // The download runs in the same turn on the tab, so no other call can
-    // navigate the tab away in between.
-    return serialized(async () => {
-      const result = await runTurnHoldingTab({ model: CHATGPT_IMAGE_MODEL, text, images, timeoutMs: IMAGE_TIMEOUT_MS, signal: params.signal });
-      const pointer = result.images.at(-1);
-      if (!pointer) {
-        const said = result.text.trim();
-        throw new Error(`ChatGPT finished without an image${said ? `: ${said.slice(0, 300)}` : ""}. The conversation is ${BASE_URL}/c/${result.conversationId}`);
+    // Each call owns its isolated tab from submit through in-tab image download,
+    // while sibling calls submit and poll concurrently on other pool tabs.
+    const request: TurnRequest = {
+      model: CHATGPT_IMAGE_MODEL,
+      text,
+      images,
+      timeoutMs: IMAGE_TIMEOUT_MS,
+      signal: params.signal
+    };
+    return chatgptPool.run({
+      signal: params.signal,
+      submit: async (slot) => submitTurn({ slot, signal: params.signal }, request),
+      waitAndDownload: async (slot, submitted) => {
+        const ctx: ChatGPTTabContext = { slot, signal: params.signal };
+        const result = await awaitTurnReply(ctx, submitted, IMAGE_TIMEOUT_MS);
+        const pointer = result.images.at(-1);
+        if (!pointer) {
+          const said = result.text.trim();
+          throw new Error(`ChatGPT finished without an image${said ? `: ${said.slice(0, 300)}` : ""}. The conversation is ${BASE_URL}/c/${result.conversationId}`);
+        }
+        return downloadImage(ctx, result.conversationId, pointer);
       }
-      return downloadImage(result.conversationId, pointer);
     });
   }
 

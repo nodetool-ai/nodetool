@@ -28,15 +28,28 @@
  * Image and video turns start a new Gemini chat. A chat records its Gemini
  * chat as the provider session and the next turn continues it, sending only
  * the new messages. Every turn shows in the user's history. No selector
- * depends on interface text, so a localized Gemini works. One tab serves
- * every call, so calls run one at a time.
+ * depends on interface text, so a localized Gemini works. Calls run across a
+ * pool of isolated `gemini.google.com` tabs (up to 4 by default), serializing
+ * only the short interactive submit phase while polling and downloads run in
+ * parallel.
  */
 import { createLogger } from "@nodetool-ai/config";
 import { PROVIDER_IDS } from "@nodetool-ai/protocol";
 import { fetchExternalMedia } from "../external-media-fetch.js";
 import { BaseProvider, type ProviderCapability } from "./base-provider.js";
 import { composeDelta, composePrompt, hashSystemPrompt, replyMessage, replyStreamItems } from "./chatgpt-provider.js";
-import { createExtensionTab, pollTab, stageBytesInTab, type ExtensionTab } from "./extension-tab.js";
+import {
+  createExtensionTabPool,
+  createKeyedLock,
+  DEFAULT_MAX_CONCURRENT_TABS,
+  isFatalTabError,
+  pollTab,
+  sleepWithSignal,
+  stageBytesInTab,
+  type ExtensionTab,
+  type ExtensionTabFactory,
+  type ExtensionTabSlot
+} from "./extension-tab.js";
 import { detectImageMime } from "./image-mime.js";
 import type {
   ImageModel,
@@ -103,30 +116,42 @@ const VIDEO_TIMEOUT_MS = 15 * 60_000;
 const DOWNLOAD_TIMEOUT_MS = 180_000;
 const MAX_POLL_FAILURES = 5;
 const MODELS_TTL_MS = 10 * 60_000;
+/** Default maximum concurrent Gemini web tabs. */
+export const MAX_CONCURRENT_GEMINI_TABS = DEFAULT_MAX_CONCURRENT_TABS;
 
-let tab: ExtensionTab | null = null;
+/** Modes read from the page during an earlier call, so listing never attaches. */
+let liveModes: { at: number; modes: GeminiMode[] } | null = null;
 
-/** Replace the tab. Tests use this to avoid a real browser. */
+const geminiPool = createExtensionTabPool({
+  host: HOST,
+  createUrl: `${BASE_URL}/app`,
+  maxConcurrency: MAX_CONCURRENT_GEMINI_TABS,
+  envVar: "NODETOOL_GEMINI_WEB_CONCURRENCY",
+  onReset: () => {
+    liveModes = null;
+  }
+});
+
+const lockConversation = createKeyedLock();
+
+/** Replace the pool with a single injected tab (concurrency = 1). Tests use this to avoid a real browser. */
 export function setGeminiWebTab(next: ExtensionTab | null): void {
-  tab = next;
-  liveModes = null;
+  geminiPool.setSingleTab(next);
 }
 
-function currentTab(): ExtensionTab {
-  return (tab ??= createExtensionTab(HOST));
+/** Inject a tab factory creating one isolated tab per concurrent slot. Pass `null` to restore real tabs. */
+export function setGeminiWebTabFactory(factory: ExtensionTabFactory | null): void {
+  geminiPool.setTabFactory(factory);
 }
 
-/** Calls share one tab, so each waits for the previous one. */
-let activeSignal: AbortSignal | undefined;
-let queue: Promise<unknown> = Promise.resolve();
-function serialized<T>(run: () => Promise<T>): Promise<T> {
-  const owned = async (): Promise<T> => {
-    try { return await run(); }
-    finally { activeSignal = undefined; await tab?.release?.(); }
-  };
-  const next = queue.then(owned, owned);
-  queue = next.catch(() => undefined);
-  return next;
+/** Override maximum concurrent Gemini web tabs (clamped to >= 1). Pass `null` to restore default/env. */
+export function setGeminiWebMaxConcurrency(max: number | null): void {
+  geminiPool.setMaxConcurrency(max);
+}
+
+interface GeminiTabContext {
+  readonly slot: ExtensionTabSlot;
+  readonly signal?: AbortSignal;
 }
 
 interface GeminiMode {
@@ -147,31 +172,23 @@ const KNOWN_MODES: readonly GeminiMode[] = [
   { id: "95a4c0abcba24364", name: "4 Argon" }
 ];
 
-/** Modes read from the page during an earlier call, so listing never attaches. */
-let liveModes: { at: number; modes: GeminiMode[] } | null = null;
-
 /** The live modes when a call has read them, else {@link KNOWN_MODES}. */
 function listedModes(): readonly GeminiMode[] {
   return liveModes?.modes ?? KNOWN_MODES;
 }
 
 function sleep(ms: number, signal?: AbortSignal): Promise<void> {
-  return new Promise((resolve, reject) => {
-    if (signal?.aborted) return reject(signal.reason ?? new Error("Aborted"));
-    const timer = setTimeout(() => { signal?.removeEventListener("abort", onAbort); resolve(); }, ms);
-    const onAbort = () => { clearTimeout(timer); reject(signal?.reason ?? new Error("Aborted")); };
-    signal?.addEventListener("abort", onAbort, { once: true });
-  });
+  return sleepWithSignal(ms, signal);
 }
 
-async function evaluate<T>(expression: string, timeoutMs?: number): Promise<T> {
-  activeSignal?.throwIfAborted();
-  return (await currentTab().evaluate(expression, timeoutMs, activeSignal)) as T;
+async function evaluate<T>(ctx: GeminiTabContext, expression: string, timeoutMs?: number): Promise<T> {
+  ctx.signal?.throwIfAborted();
+  return (await ctx.slot.tab.evaluate(expression, timeoutMs, ctx.signal)) as T;
 }
 
-/** {@link pollTab} on the Gemini tab. */
-function poll<T>(expression: string, timeoutMs: number): Promise<T | null> {
-  return pollTab<T>(currentTab(), expression, timeoutMs, activeSignal);
+/** {@link pollTab} on one Gemini tab. */
+function poll<T>(ctx: GeminiTabContext, expression: string, timeoutMs: number): Promise<T | null> {
+  return pollTab<T>(ctx.slot.tab, expression, timeoutMs, ctx.signal);
 }
 
 /** The page path of a chat drops the `c_` prefix of its id. */
@@ -185,41 +202,41 @@ function chatLink(conversationId: string | null): string {
 }
 
 /** Wait for the composer, then check that a Google account is signed in. */
-async function waitForComposer(): Promise<void> {
+async function waitForComposer(ctx: GeminiTabContext): Promise<void> {
   const deadline = Date.now() + READY_TIMEOUT_MS;
   let ready = false;
   while (!ready && Date.now() < deadline) {
-    ready = await evaluate<boolean>(`/*nt:ready*/ !!document.querySelector(${JSON.stringify(COMPOSER)})`);
-    if (!ready) await sleep(250, activeSignal);
+    ready = await evaluate<boolean>(ctx, `/*nt:ready*/ !!document.querySelector(${JSON.stringify(COMPOSER)})`);
+    if (!ready) await sleep(250, ctx.signal);
   }
   // `oPEP7c` holds the signed-in account. A signed-out page has a composer but no account.
-  const signedIn = await evaluate<boolean>(`/*nt:session*/ !!(window.WIZ_global_data && WIZ_global_data.oPEP7c)`);
+  const signedIn = await evaluate<boolean>(ctx, `/*nt:session*/ !!(window.WIZ_global_data && WIZ_global_data.oPEP7c)`);
   if (!signedIn) throw new Error("Gemini is not signed in. Open https://gemini.google.com in Chrome, sign in, and try again");
   if (!ready) throw new Error("The Gemini composer did not appear. The gemini.google.com page layout may have changed");
   // A background tab renders the rest of the composer seconds later, and a
   // click before that starts no request. The mode picker is the last part.
   const settled = Date.now() + APP_SETTLE_TIMEOUT_MS;
-  while (Date.now() < settled && !(await evaluate<boolean>(`/*nt:settled*/ !!document.querySelector(${JSON.stringify(MODE_BUTTON)})`))) {
-    await sleep(250, activeSignal);
+  while (Date.now() < settled && !(await evaluate<boolean>(ctx, `/*nt:settled*/ !!document.querySelector(${JSON.stringify(MODE_BUTTON)})`))) {
+    await sleep(250, ctx.signal);
   }
 }
 
 /** Wait until the open chat shows its earlier turns. */
-async function waitForHistory(): Promise<void> {
+async function waitForHistory(ctx: GeminiTabContext): Promise<void> {
   const deadline = Date.now() + READY_TIMEOUT_MS;
   while (Date.now() < deadline) {
-    if (await evaluate<boolean>(`/*nt:history*/ document.querySelectorAll("user-query").length > 0`)) return;
-    await sleep(250, activeSignal);
+    if (await evaluate<boolean>(ctx, `/*nt:history*/ document.querySelectorAll("user-query").length > 0`)) return;
+    await sleep(250, ctx.signal);
   }
   throw new ChatUnavailableError("The Gemini chat did not load its earlier turns");
 }
 
 /** Open a new chat with no tool selected. */
-async function openNewChat(): Promise<void> {
-  await currentTab().navigate(`${BASE_URL}/app`, activeSignal);
-  await waitForComposer();
+async function openNewChat(ctx: GeminiTabContext): Promise<void> {
+  await ctx.slot.tab.navigate(`${BASE_URL}/app`, ctx.signal);
+  await waitForComposer(ctx);
   // A selected tool shows as a chip with a close icon.
-  await evaluate(`/*nt:clear-tools*/ (async () => {
+  await evaluate(ctx, `/*nt:clear-tools*/ (async () => {
     const chips = [...document.querySelectorAll(${JSON.stringify(`${INPUT_AREA} button`)})]
       .filter((b) => b.querySelector('mat-icon[fonticon="close"]') && !b.closest(${JSON.stringify(ATTACHMENT)}));
     for (const chip of chips) chip.click();
@@ -228,30 +245,30 @@ async function openNewChat(): Promise<void> {
 }
 
 /** Turn on the tool whose menu item shows `icon`. */
-async function enableTool(icon: string): Promise<void> {
-  const tools = await poll<boolean>(`/*nt:tool-menu*/ !!document.querySelector(${JSON.stringify(TOOLS_BUTTON)})`, MENU_TIMEOUT_MS);
+async function enableTool(ctx: GeminiTabContext, icon: string): Promise<void> {
+  const tools = await poll<boolean>(ctx, `/*nt:tool-menu*/ !!document.querySelector(${JSON.stringify(TOOLS_BUTTON)})`, MENU_TIMEOUT_MS);
   if (!tools) throw new Error("The Gemini composer has no tools menu");
-  await evaluate(`/*nt:tool-open*/ (() => { document.querySelector(${JSON.stringify(TOOLS_BUTTON)}).click(); return true; })()`);
-  const item = await poll<"on" | "off">(`/*nt:tool-item*/ (() => {
+  await evaluate(ctx, `/*nt:tool-open*/ (() => { document.querySelector(${JSON.stringify(TOOLS_BUTTON)}).click(); return true; })()`);
+  const item = await poll<"on" | "off">(ctx, `/*nt:tool-item*/ (() => {
     const item = [...document.querySelectorAll(${JSON.stringify(`${OVERLAY} [role=menuitemcheckbox]`)})].find((b) => b.querySelector(${JSON.stringify(`mat-icon[fonticon="${icon}"]`)}));
     return item ? (item.getAttribute("aria-checked") === "true" ? "on" : "off") : null;
   })()`, MENU_ITEM_TIMEOUT_MS);
   if (!item) throw new Error(`The Gemini tools menu has no ${icon} tool. The account may not offer it`);
   if (item === "off") {
-    await evaluate(`/*nt:tool-pick*/ (() => {
+    await evaluate(ctx, `/*nt:tool-pick*/ (() => {
       const item = [...document.querySelectorAll(${JSON.stringify(`${OVERLAY} [role=menuitemcheckbox]`)})].find((b) => b.querySelector(${JSON.stringify(`mat-icon[fonticon="${icon}"]`)}));
       if (item) item.click();
       return true;
     })()`);
   }
-  const chip = await poll<boolean>(`/*nt:tool-chip*/ [...document.querySelectorAll(${JSON.stringify(`${INPUT_AREA} button`)})].some((b) => b.querySelector(${JSON.stringify(`mat-icon[fonticon="${icon}"]`)}))`, MENU_ITEM_TIMEOUT_MS);
+  const chip = await poll<boolean>(ctx, `/*nt:tool-chip*/ [...document.querySelectorAll(${JSON.stringify(`${INPUT_AREA} button`)})].some((b) => b.querySelector(${JSON.stringify(`mat-icon[fonticon="${icon}"]`)}))`, MENU_ITEM_TIMEOUT_MS);
   if (!chip) throw new Error(`The Gemini ${icon} tool did not turn on`);
 }
 
 /** Pick a video aspect ratio in the composer's aspect menu. */
-async function selectVideoAspect(aspectRatio: "16:9" | "9:16"): Promise<void> {
+async function selectVideoAspect(ctx: GeminiTabContext, aspectRatio: "16:9" | "9:16"): Promise<void> {
   const icon = aspectRatio === "9:16" ? "crop_9_16" : "crop_16_9";
-  const state = await evaluate<"selected" | "opened">(`/*nt:aspect*/ (() => {
+  const state = await evaluate<"selected" | "opened">(ctx, `/*nt:aspect*/ (() => {
     const button = [...document.querySelectorAll(${JSON.stringify(`${INPUT_AREA} button`)})].find((b) => b.querySelector('mat-icon[fonticon^="crop_"]'));
     if (!button) throw new Error("The Gemini video composer has no aspect ratio menu");
     if (button.querySelector(${JSON.stringify(`mat-icon[fonticon="${icon}"]`)})) return "selected";
@@ -259,7 +276,7 @@ async function selectVideoAspect(aspectRatio: "16:9" | "9:16"): Promise<void> {
     return "opened";
   })()`);
   if (state === "selected") return;
-  const picked = await poll<boolean>(`/*nt:aspect-pick*/ (() => {
+  const picked = await poll<boolean>(ctx, `/*nt:aspect-pick*/ (() => {
     const option = [...document.querySelectorAll(${JSON.stringify(`${OVERLAY} [role=menuitemradio]`)})].find((b) => b.querySelector(${JSON.stringify(`mat-icon[fonticon="${icon}"]`)}));
     if (!option) return false;
     option.click();
@@ -272,18 +289,18 @@ async function selectVideoAspect(aspectRatio: "16:9" | "9:16"): Promise<void> {
  * Open the mode picker, record its modes, and pick `modeId` unless it is
  * {@link GEMINI_WEB_AUTO_MODEL}. Modes carry a stable `data-mode-id`.
  */
-async function selectMode(modeId: string): Promise<void> {
+async function selectMode(ctx: GeminiTabContext, modeId: string): Promise<void> {
   // A background tab renders the mode picker seconds after the composer.
-  const toggle = await poll<boolean>(`/*nt:mode-menu*/ !!document.querySelector(${JSON.stringify(MODE_BUTTON)})`, MENU_TIMEOUT_MS);
+  const toggle = await poll<boolean>(ctx, `/*nt:mode-menu*/ !!document.querySelector(${JSON.stringify(MODE_BUTTON)})`, MENU_TIMEOUT_MS);
   let modes: Array<{ id: string; name: string }> = [];
   if (toggle) {
-    await evaluate(`/*nt:mode-open*/ (() => {
+    await evaluate(ctx, `/*nt:mode-open*/ (() => {
       const toggle = document.querySelector(${JSON.stringify(MODE_BUTTON)});
       if (toggle.getAttribute("aria-expanded") !== "true") toggle.click();
       return true;
     })()`);
     // The first open after a page load can take a few seconds.
-    modes = (await poll<Array<{ id: string; name: string }>>(`/*nt:modes*/ (() => {
+    modes = (await poll<Array<{ id: string; name: string }>>(ctx, `/*nt:modes*/ (() => {
       const items = [...document.querySelectorAll("[data-mode-id]")];
       if (items.length === 0) return null;
       const modes = items.map((item) => ({ id: item.getAttribute("data-mode-id"), name: item.innerText.split("\\n")[0].trim() }));
@@ -294,7 +311,7 @@ async function selectMode(modeId: string): Promise<void> {
       else if (toggle && toggle.getAttribute("aria-expanded") === "true") toggle.click();
       return modes;
     })()`, MODE_LIST_TIMEOUT_MS)) ?? [];
-    await sleep(300);
+    await sleep(300, ctx.signal);
   }
   if (modes.length > 0) {
     liveModes = { at: Date.now(), modes: modes.filter((m) => m.id).map((m) => ({ id: m.id, name: m.name || m.id })) };
@@ -309,12 +326,12 @@ async function selectMode(modeId: string): Promise<void> {
  * drops a paste that arrives before its uploader is ready, and the mode
  * button can appear before that. So paste again until the previews show.
  */
-async function attachImages(images: Uint8Array[]): Promise<void> {
+async function attachImages(ctx: GeminiTabContext, images: Uint8Array[]): Promise<void> {
   if (images.length === 0) return;
   const files: Array<{ id: string; name: string; type: string }> = [];
   for (const [index, image] of images.entries()) {
     const type = detectImageMime(image);
-    const id = await stageBytesInTab(currentTab(), image, activeSignal);
+    const id = await stageBytesInTab(ctx.slot.tab, image, ctx.signal);
     files.push({ id, name: `image-${index + 1}.${type.split("/")[1] ?? "png"}`, type });
   }
   const paste = `/*nt:attach*/ (() => {
@@ -331,10 +348,10 @@ async function attachImages(images: Uint8Array[]): Promise<void> {
   })()`;
   let attached = false;
   for (let attempt = 1; !attached && attempt <= PASTE_ATTEMPTS; attempt++) {
-    await evaluate(paste);
-    attached = !!(await poll<boolean>(`/*nt:attached*/ document.querySelectorAll(${JSON.stringify(ATTACHMENT)}).length >= ${files.length}`, PASTE_TIMEOUT_MS));
+    await evaluate(ctx, paste);
+    attached = !!(await poll<boolean>(ctx, `/*nt:attached*/ document.querySelectorAll(${JSON.stringify(ATTACHMENT)}).length >= ${files.length}`, PASTE_TIMEOUT_MS));
   }
-  await evaluate(`/*nt:unstage*/ (() => { for (const id of ${JSON.stringify(files.map((f) => f.id))}) delete window.__ntStage[id]; return true; })()`);
+  await evaluate(ctx, `/*nt:unstage*/ (() => { for (const id of ${JSON.stringify(files.map((f) => f.id))}) delete window.__ntStage[id]; return true; })()`);
   if (!attached) throw new Error("Gemini did not take the pasted images: no attachment preview appeared");
 }
 
@@ -346,8 +363,8 @@ class NotSentError extends Error {}
  * previews and an enabled button. Then the page must show the new turn: a
  * new user query or the stop button.
  */
-async function submit(text: string, attachments: number): Promise<void> {
-  await evaluate(`/*nt:send*/ (() => {
+async function submit(ctx: GeminiTabContext, text: string, attachments: number): Promise<void> {
+  await evaluate(ctx, `/*nt:send*/ (() => {
     window.__ntGemini = { queries: document.querySelectorAll("user-query").length };
     const composer = document.querySelector(${JSON.stringify(COMPOSER)});
     composer.focus();
@@ -356,22 +373,22 @@ async function submit(text: string, attachments: number): Promise<void> {
   })()`);
   // The send button slides in after the first character. A click during
   // that animation starts no request.
-  await sleep(500, activeSignal);
-  const ready = await poll<boolean>(`/*nt:send-ready*/ (() => {
+  await sleep(500, ctx.signal);
+  const ready = await poll<boolean>(ctx, `/*nt:send-ready*/ (() => {
     const button = document.querySelector(${JSON.stringify(SUBMIT)});
     const previews = document.querySelectorAll(${JSON.stringify(ATTACHMENT)});
     const uploading = [...previews].some((p) => p.querySelector("mat-progress-spinner, [role=progressbar]"));
     return !!button && !button.disabled && button.getAttribute("aria-disabled") !== "true" && previews.length >= ${attachments} && !uploading;
   })()`, SEND_READY_TIMEOUT_MS);
   if (!ready) throw new Error("Gemini did not accept the message: the send button stayed disabled or the upload did not finish");
-  await evaluate(`/*nt:click*/ (() => { document.querySelector(${JSON.stringify(SUBMIT)}).click(); return true; })()`);
-  const started = await poll<boolean>(`/*nt:sent*/ !!window.__ntGemini && (document.querySelectorAll("user-query").length > window.__ntGemini.queries || !!document.querySelector(${JSON.stringify(STOP)}))`, SEND_START_TIMEOUT_MS);
+  await evaluate(ctx, `/*nt:click*/ (() => { document.querySelector(${JSON.stringify(SUBMIT)}).click(); return true; })()`);
+  const started = await poll<boolean>(ctx, `/*nt:sent*/ !!window.__ntGemini && (document.querySelectorAll("user-query").length > window.__ntGemini.queries || !!document.querySelector(${JSON.stringify(STOP)}))`, SEND_START_TIMEOUT_MS);
   if (!started) throw new NotSentError("Gemini did not start a request after the send click");
 }
 
 /** The chat id in the page path, or null on a new chat that has none yet. */
-async function currentChatId(): Promise<string | null> {
-  const pathname = await evaluate<string>(`/*nt:location*/ location.pathname`);
+async function currentChatId(ctx: GeminiTabContext): Promise<string | null> {
+  const pathname = await evaluate<string>(ctx, `/*nt:location*/ location.pathname`);
   const id = /^\/app\/([0-9a-f]+)$/.exec(pathname)?.[1];
   return id ? `c_${id}` : null;
 }
@@ -381,53 +398,66 @@ async function currentChatId(): Promise<string | null> {
  * The stop button shows while the turn runs. The read finds the turn only
  * once Gemini has stored it, a moment after the button goes away.
  */
-async function waitForReply(priorTurnId: string | null, timeoutMs: number, signal?: AbortSignal): Promise<GeminiWebReply> {
+async function waitForReply(ctx: GeminiTabContext, priorTurnId: string | null, timeoutMs: number): Promise<GeminiWebReply> {
   const started = Date.now();
   let endedAt: number | null = null;
   let failures = 0;
   for (;;) {
-    await sleep(POLL_INTERVAL_MS, signal);
+    await sleep(POLL_INTERVAL_MS, ctx.signal);
     try {
-      const running = await evaluate<boolean>(`/*nt:running*/ !!document.querySelector(${JSON.stringify(STOP)})`);
-      const conversationId = running ? null : await currentChatId();
+      const running = await evaluate<boolean>(ctx, `/*nt:running*/ !!document.querySelector(${JSON.stringify(STOP)})`);
+      const conversationId = running ? null : await currentChatId(ctx);
       if (conversationId) {
-        const reply = parseChatTurn(await readChat(conversationId));
+        const reply = parseChatTurn(await readChat(ctx, conversationId));
         if (reply.turnId && reply.turnId !== priorTurnId) return reply;
       }
       failures = 0;
       if (running) endedAt = null;
       else endedAt ??= Date.now();
     } catch (error) {
+      if (isFatalTabError(error)) {
+        ctx.slot.invalidate();
+        throw error;
+      }
+      if (ctx.signal?.aborted) throw error;
       log.warn("Gemini poll failed", { failures: failures + 1, error: error instanceof Error ? error.message : String(error) });
       if (++failures > MAX_POLL_FAILURES) throw error;
     }
     if (endedAt !== null && Date.now() - endedAt > TURN_STORED_TIMEOUT_MS) {
-      const conversationId = await currentChatId().catch(() => null);
+      const conversationId = await currentChatId(ctx).catch(() => null);
       throw new Error(`Gemini ended the turn, but its chat shows no reply.${chatLink(conversationId)}`);
     }
-    if (Date.now() - started > timeoutMs) throw new Error(`Gemini did not finish within ${timeoutMs / 1000}s`);
+    if (Date.now() - started > timeoutMs) {
+      ctx.slot.invalidate();
+      throw new Error(`Gemini did not finish within ${timeoutMs / 1000}s`);
+    }
   }
 }
 
 /**
- * Prepare the page with `setup`, paste the images, send the text, and read
- * the reply. When the click starts no request, `setup` runs again, which
+ * Prepare the page with `setup`, paste the images, and submit the turn. Runs
+ * inside the pool's short serialized submit lock so concurrent tabs never fight
+ * over focus/paste. When the click starts no request, `setup` runs again, which
  * reloads the page and drops the pending click, and the send is retried once.
  */
-async function sendAndRead(setup: () => Promise<void>, text: string, images: Uint8Array[], timeoutMs: number, signal?: AbortSignal): Promise<GeminiWebReply> {
-  activeSignal = signal;
+async function submitTurn(
+  ctx: GeminiTabContext,
+  setup: (ctx: GeminiTabContext) => Promise<void>,
+  text: string,
+  images: Uint8Array[]
+): Promise<string | null> {
   let priorTurnId: string | null;
   for (let attempt = 1; ; attempt++) {
-    activeSignal?.throwIfAborted();
-    await setup();
-    activeSignal?.throwIfAborted();
+    ctx.signal?.throwIfAborted();
+    await setup(ctx);
+    ctx.signal?.throwIfAborted();
     // A continued chat already has turns. The reply is the next one.
-    const conversationId = await currentChatId();
-    priorTurnId = conversationId ? parseChatTurn(await readChat(conversationId)).turnId : null;
-    await attachImages(images);
+    const conversationId = await currentChatId(ctx);
+    priorTurnId = conversationId ? parseChatTurn(await readChat(ctx, conversationId)).turnId : null;
+    await attachImages(ctx, images);
     try {
-      activeSignal?.throwIfAborted();
-      await submit(text, images.length);
+      ctx.signal?.throwIfAborted();
+      await submit(ctx, text, images.length);
       break;
     } catch (error) {
       if (!(error instanceof NotSentError)) throw error;
@@ -436,12 +466,12 @@ async function sendAndRead(setup: () => Promise<void>, text: string, images: Uin
     }
   }
   log.info("Gemini turn submitted", { images: images.length });
-  return waitForReply(priorTurnId, timeoutMs, signal);
+  return priorTurnId;
 }
 
 /** Read a chat the way the page does, with the `hNvQHb` call. Returns the raw response body. */
-async function readChat(conversationId: string): Promise<string> {
-  return evaluate<string>(`/*nt:read*/ (async () => {
+async function readChat(ctx: GeminiTabContext, conversationId: string): Promise<string> {
+  return evaluate<string>(ctx, `/*nt:read*/ (async () => {
     const w = window.WIZ_global_data;
     const params = new URLSearchParams({
       rpcids: "hNvQHb",
@@ -606,29 +636,41 @@ interface ChatTurn {
   signal?: AbortSignal;
 }
 
-/** Run one chat turn, in a new chat or a continued one. The caller holds the tab. */
-async function runChatTurnHoldingTab(turn: ChatTurn): Promise<{ conversationId: string; text: string }> {
-  const setup = async (): Promise<void> => {
-    if (turn.conversationId) {
-      const path = chatPath(turn.conversationId);
-      await currentTab().navigate(`${BASE_URL}${path}`, activeSignal);
-      await waitForComposer();
-      // A deleted or foreign chat redirects to a new one.
-      const pathname = await evaluate<string>(`/*nt:location*/ location.pathname`);
-      if (pathname !== path) throw new ChatUnavailableError(`Gemini chat ${turn.conversationId} is no longer available`);
-      // The history loads after the composer. A send before it starts a new chat.
-      await waitForHistory();
-    } else {
-      await openNewChat();
-    }
-    if (turn.model !== GEMINI_WEB_AUTO_MODEL || !liveModes || Date.now() - liveModes.at > MODELS_TTL_MS) {
-      await selectMode(turn.model);
-    }
-  };
-  const reply = await sendAndRead(setup, turn.text, turn.images, CHAT_TIMEOUT_MS, turn.signal);
-  const conversationId = reply.conversationId ?? turn.conversationId;
-  if (!conversationId) throw new Error("Gemini replied without a chat id");
-  return { conversationId, text: reply.text };
+/** Run one chat turn in a pooled tab, serializing only the interactive submit phase. */
+async function runChatTurn(turn: ChatTurn): Promise<{ conversationId: string; text: string }> {
+  const execute = (): Promise<{ conversationId: string; text: string }> =>
+    geminiPool.run({
+      signal: turn.signal,
+      submit: async (slot) => {
+        const ctx: GeminiTabContext = { slot, signal: turn.signal };
+        const setup = async (setupCtx: GeminiTabContext): Promise<void> => {
+          if (turn.conversationId) {
+            const path = chatPath(turn.conversationId);
+            await setupCtx.slot.tab.navigate(`${BASE_URL}${path}`, setupCtx.signal);
+            await waitForComposer(setupCtx);
+            // A deleted or foreign chat redirects to a new one.
+            const pathname = await evaluate<string>(setupCtx, `/*nt:location*/ location.pathname`);
+            if (pathname !== path) throw new ChatUnavailableError(`Gemini chat ${turn.conversationId} is no longer available`);
+            // The history loads after the composer. A send before it starts a new chat.
+            await waitForHistory(setupCtx);
+          } else {
+            await openNewChat(setupCtx);
+          }
+          if (turn.model !== GEMINI_WEB_AUTO_MODEL || !liveModes || Date.now() - liveModes.at > MODELS_TTL_MS) {
+            await selectMode(setupCtx, turn.model);
+          }
+        };
+        return submitTurn(ctx, setup, turn.text, turn.images);
+      },
+      waitAndDownload: async (slot, priorTurnId) => {
+        const ctx: GeminiTabContext = { slot, signal: turn.signal };
+        const reply = await waitForReply(ctx, priorTurnId, CHAT_TIMEOUT_MS);
+        const conversationId = reply.conversationId ?? turn.conversationId;
+        if (!conversationId) throw new Error("Gemini replied without a chat id");
+        return { conversationId, text: reply.text };
+      }
+    });
+  return turn.conversationId ? lockConversation(turn.conversationId, execute, turn.signal) : execute();
 }
 
 export class GeminiWebProvider extends BaseProvider {
@@ -729,7 +771,7 @@ export class GeminiWebProvider extends BaseProvider {
       const delta = args.messages.slice(prior.checkpoint);
       const images = await this.lastUserImages(delta, args.signal);
       try {
-        result = await serialized(() => runChatTurnHoldingTab({ model: args.model, text: composeDelta(delta), images, conversationId: prior.token, signal: args.signal }));
+        result = await runChatTurn({ model: args.model, text: composeDelta(delta), images, conversationId: prior.token, signal: args.signal });
       } catch (error) {
         if (!(error instanceof ChatUnavailableError)) throw error;
         log.warn("Gemini chat cannot continue; starting a new one", { conversationId: prior.token, error: error.message });
@@ -739,7 +781,7 @@ export class GeminiWebProvider extends BaseProvider {
       // The caller may have sent only the delta; a new chat needs the whole conversation.
       const messages = args.loadFullHistory ? await args.loadFullHistory() : args.messages;
       const images = await this.lastUserImages(messages, args.signal);
-      result = await serialized(() => runChatTurnHoldingTab({ model: args.model, text: composePrompt(messages, tools), images, signal: args.signal }));
+      result = await runChatTurn({ model: args.model, text: composePrompt(messages, tools), images, signal: args.signal });
     }
     const session: ProviderSession = {
       providerId: this.provider,
@@ -786,9 +828,9 @@ export class GeminiWebProvider extends BaseProvider {
   ): Promise<Uint8Array> {
     // `gemini-web-image:<mode id>` runs the image tool in that mode.
     const modeId = params.model?.id.startsWith(`${GEMINI_WEB_IMAGE_MODEL}:`) ? params.model.id.slice(GEMINI_WEB_IMAGE_MODEL.length + 1) : null;
-    const setup = async (): Promise<void> => {
-      await openNewChat();
-      if (modeId) await selectMode(modeId);
+    const setup = async (ctx: GeminiTabContext): Promise<void> => {
+      await openNewChat(ctx);
+      if (modeId) await selectMode(ctx, modeId);
     };
     const text = [
       images.length > 0
@@ -798,15 +840,23 @@ export class GeminiWebProvider extends BaseProvider {
       aspectHint(params.aspectRatio, params.width, params.height),
       params.negativePrompt ? `Avoid: ${params.negativePrompt}.` : ""
     ].filter(Boolean).join("\n\n");
-    // The download runs in the same turn on the tab, so no other call can
-    // navigate the tab away in between.
-    return serialized(async () => {
-      const reply = await sendAndRead(setup, text, images, IMAGE_TIMEOUT_MS, params.signal);
-      const url = reply.images.at(-1);
-      if (!url) {
-        throw new Error(`Gemini finished without an image${reply.text ? `: ${reply.text.slice(0, 300)}` : ""}.${chatLink(reply.conversationId)}`);
+    // Each call owns its isolated tab from submit through full-size download,
+    // while sibling calls submit and poll concurrently on other pool tabs.
+    return geminiPool.run({
+      signal: params.signal,
+      submit: async (slot) => {
+        const ctx: GeminiTabContext = { slot, signal: params.signal };
+        return submitTurn(ctx, setup, text, images);
+      },
+      waitAndDownload: async (slot, priorTurnId) => {
+        const ctx: GeminiTabContext = { slot, signal: params.signal };
+        const reply = await waitForReply(ctx, priorTurnId, IMAGE_TIMEOUT_MS);
+        const url = reply.images.at(-1);
+        if (!url) {
+          throw new Error(`Gemini finished without an image${reply.text ? `: ${reply.text.slice(0, 300)}` : ""}.${chatLink(reply.conversationId)}`);
+        }
+        return slot.tab.download(`${url}${FULL_SIZE_SUFFIX}`, DOWNLOAD_TIMEOUT_MS, params.signal);
       }
-      return currentTab().download(`${url}${FULL_SIZE_SUFFIX}`, DOWNLOAD_TIMEOUT_MS);
     });
   }
 
@@ -822,36 +872,50 @@ export class GeminiWebProvider extends BaseProvider {
     ].filter(Boolean).join("\n\n");
     if (!text) throw new Error("A Gemini video needs a prompt or a start image");
     const timeoutMs = params.timeoutSeconds ? params.timeoutSeconds * 1000 : VIDEO_TIMEOUT_MS;
-    return serialized(async () => {
-      const setup = async (): Promise<void> => {
-        await openNewChat();
-        await enableTool(VIDEO_TOOL_ICON);
-        await selectVideoAspect(params.aspectRatio === "9:16" ? "9:16" : "16:9");
-      };
-      const reply = await sendAndRead(setup, text, image ? [image] : [], CHAT_TIMEOUT_MS, params.signal);
-      if (!reply.conversationId) throw new Error("Gemini replied without a chat id");
-      if (!reply.videoPending) {
-        throw new Error(`Gemini did not start a video${reply.text ? `: ${reply.text.slice(0, 300)}` : ""}.${chatLink(reply.conversationId)}`);
-      }
-      const started = Date.now();
-      let failures = 0;
-      let lastText = reply.text;
-      for (;;) {
-        await sleep(VIDEO_POLL_INTERVAL_MS, params.signal);
-        try {
-          const found = findGeneratedVideo(await readChat(reply.conversationId));
-          failures = 0;
-          lastText = found.text || lastText;
-          if (found.url) {
-            log.info("Gemini video ready", { conversationId: reply.conversationId, seconds: Math.round((Date.now() - started) / 1000) });
-            return currentTab().download(found.url, DOWNLOAD_TIMEOUT_MS);
-          }
-        } catch (error) {
-          log.warn("Gemini video poll failed", { failures: failures + 1, error: error instanceof Error ? error.message : String(error) });
-          if (++failures > MAX_POLL_FAILURES) throw error;
+    return geminiPool.run({
+      signal: params.signal,
+      submit: async (slot) => {
+        const ctx: GeminiTabContext = { slot, signal: params.signal };
+        const setup = async (setupCtx: GeminiTabContext): Promise<void> => {
+          await openNewChat(setupCtx);
+          await enableTool(setupCtx, VIDEO_TOOL_ICON);
+          await selectVideoAspect(setupCtx, params.aspectRatio === "9:16" ? "9:16" : "16:9");
+        };
+        return submitTurn(ctx, setup, text, image ? [image] : []);
+      },
+      waitAndDownload: async (slot, priorTurnId) => {
+        const ctx: GeminiTabContext = { slot, signal: params.signal };
+        const reply = await waitForReply(ctx, priorTurnId, CHAT_TIMEOUT_MS);
+        if (!reply.conversationId) throw new Error("Gemini replied without a chat id");
+        if (!reply.videoPending) {
+          throw new Error(`Gemini did not start a video${reply.text ? `: ${reply.text.slice(0, 300)}` : ""}.${chatLink(reply.conversationId)}`);
         }
-        if (Date.now() - started > timeoutMs) {
-          throw new Error(`Gemini did not finish the video within ${timeoutMs / 1000}s${lastText ? ` (last reply: ${lastText.slice(0, 200)})` : ""}.${chatLink(reply.conversationId)}`);
+        const started = Date.now();
+        let failures = 0;
+        let lastText = reply.text;
+        for (;;) {
+          await sleep(VIDEO_POLL_INTERVAL_MS, params.signal);
+          try {
+            const found = findGeneratedVideo(await readChat(ctx, reply.conversationId));
+            failures = 0;
+            lastText = found.text || lastText;
+            if (found.url) {
+              log.info("Gemini video ready", { conversationId: reply.conversationId, seconds: Math.round((Date.now() - started) / 1000) });
+              return slot.tab.download(found.url, DOWNLOAD_TIMEOUT_MS, params.signal);
+            }
+          } catch (error) {
+            if (isFatalTabError(error)) {
+              slot.invalidate();
+              throw error;
+            }
+            if (params.signal?.aborted) throw error;
+            log.warn("Gemini video poll failed", { failures: failures + 1, error: error instanceof Error ? error.message : String(error) });
+            if (++failures > MAX_POLL_FAILURES) throw error;
+          }
+          if (Date.now() - started > timeoutMs) {
+            slot.invalidate();
+            throw new Error(`Gemini did not finish the video within ${timeoutMs / 1000}s${lastText ? ` (last reply: ${lastText.slice(0, 200)})` : ""}.${chatLink(reply.conversationId)}`);
+          }
         }
       }
     });

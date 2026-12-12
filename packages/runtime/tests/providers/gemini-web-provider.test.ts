@@ -1,5 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { findGeneratedVideo, GeminiWebProvider, parseChatTurn, setGeminiWebTab } from "../../src/providers/gemini-web-provider.js";
+import {
+  findGeneratedVideo,
+  GeminiWebProvider,
+  parseChatTurn,
+  setGeminiWebMaxConcurrency,
+  setGeminiWebTab,
+  setGeminiWebTabFactory
+} from "../../src/providers/gemini-web-provider.js";
 import type { ExtensionTab } from "../../src/providers/extension-tab.js";
 import type { ProviderStreamItem } from "../../src/providers/types.js";
 
@@ -199,6 +206,8 @@ beforeEach(() => {
 
 afterEach(() => {
   setGeminiWebTab(null);
+  setGeminiWebTabFactory(null);
+  setGeminiWebMaxConcurrency(null);
   vi.useRealTimers();
 });
 
@@ -508,5 +517,175 @@ describe("GeminiWebProvider", () => {
     expect((await pending)[0]).toEqual({ type: "session", session: expect.objectContaining({ token: "c_1111111111111111", checkpoint: 3 }) });
     expect(page.sent).toHaveLength(1);
     expect(page.sent[0]).toContain("Conversation so far:");
+  });
+});
+
+describe("GeminiWebProvider concurrent multi-tab generation", () => {
+  function installConcurrentGeminiTabs(options: {
+    runningPolls?: number;
+    failPromptMatch?: RegExp;
+  } = {}) {
+    let activeSubmits = 0;
+    let peakSubmits = 0;
+    let activeWaits = 0;
+    let peakWaits = 0;
+    let nextChatSeq = 1;
+    const slotCount = { created: 0, closed: 0, released: 0 };
+
+    setGeminiWebTabFactory((slotIndex) => {
+      slotCount.created += 1;
+      let pathname = "/app";
+      let inSubmit = false;
+      let waiting = false;
+      let runningRemaining = 0;
+      let previews = 0;
+      let lastPrompt = "";
+      let activeChatId = "";
+      let turnSeq = 0;
+
+      const extractUserPrompt = (text: string): string => text.split("\n\n").at(1) ?? text;
+
+      return {
+        async release() {
+          slotCount.released += 1;
+        },
+        async close() {
+          slotCount.closed += 1;
+        },
+        async navigate(url) {
+          if (!inSubmit) {
+            inSubmit = true;
+            activeSubmits += 1;
+            peakSubmits = Math.max(peakSubmits, activeSubmits);
+          }
+          pathname = new URL(url).pathname;
+          previews = 0;
+        },
+        async download(url) {
+          const match = /\/gg\/img-([^=]+)=s0-d-I$/.exec(url);
+          const decoded = match ? decodeURIComponent(match[1]!) : "unknown";
+          return new Uint8Array(Buffer.from(`GEMINI:${decoded}`));
+        },
+        async evaluate(expression) {
+          const op = /\/\*nt:([\w-]+)\*\//.exec(expression)?.[1] ?? "stage";
+          switch (op) {
+            case "ready":
+            case "settled":
+            case "session":
+            case "clear-tools":
+            case "send-ready":
+            case "click":
+            case "unstage":
+            case "stage":
+              return true;
+            case "location":
+              return pathname;
+            case "attach": {
+              const count = JSON.parse(/const files = (\[.*?\]);/s.exec(expression)![1]).length;
+              previews = count;
+              return true;
+            }
+            case "attached":
+              return previews > 0;
+            case "send":
+              lastPrompt = extractUserPrompt(
+                JSON.parse(/insertText", false, ("(?:[^"\\]|\\.)*")\)/.exec(expression)![1])
+              );
+              return true;
+            case "sent":
+              if (inSubmit) {
+                inSubmit = false;
+                activeSubmits -= 1;
+              }
+              activeChatId = `c_${(slotIndex + 1).toString(16).padStart(4, "0")}${(nextChatSeq++).toString(16).padStart(12, "0")}`;
+              pathname = `/app/${activeChatId.slice(2)}`;
+              runningRemaining = options.runningPolls ?? 3;
+              if (!waiting) {
+                waiting = true;
+                activeWaits += 1;
+                peakWaits = Math.max(peakWaits, activeWaits);
+              }
+              return true;
+            case "running":
+              return runningRemaining-- > 0;
+            case "read": {
+              if (waiting) {
+                waiting = false;
+                activeWaits -= 1;
+              }
+              turnSeq += 1;
+              if (options.failPromptMatch?.test(lastPrompt)) {
+                return turnRead(`Refused: ${lastPrompt}`, {
+                  chatId: activeChatId,
+                  turnId: `r_${slotIndex}_${turnSeq}`
+                });
+              }
+              return turnRead("Done.", {
+                chatId: activeChatId,
+                turnId: `r_${slotIndex}_${turnSeq}`,
+                images: [`https://lh3.googleusercontent.com/gg/img-${encodeURIComponent(lastPrompt)}`]
+              });
+            }
+            default:
+              return true;
+          }
+        }
+      };
+    });
+
+    return {
+      slotCount,
+      getPeakSubmits: () => peakSubmits,
+      getPeakWaits: () => peakWaits
+    };
+  }
+
+  it("submits 4 concurrent textToImage and imageToImage calls back-to-back across isolated tabs and downloads exact images in parallel", async () => {
+    const rig = installConcurrentGeminiTabs({ runningPolls: 4 });
+    const provider = new GeminiWebProvider();
+
+    const p1 = provider.textToImage({ model: IMAGE_MODEL, prompt: "gem-shot-1" });
+    const p2 = provider.imageToImage([PNG], { model: IMAGE_MODEL, prompt: "gem-shot-2" });
+    const p3 = provider.textToImage({ model: IMAGE_MODEL, prompt: "gem-shot-3" });
+    const p4 = provider.imageToImage([PNG], { model: IMAGE_MODEL, prompt: "gem-shot-4" });
+
+    await vi.runAllTimersAsync();
+    const results = await Promise.all([p1, p2, p3, p4]);
+
+    expect(results.map((b) => Buffer.from(b).toString())).toEqual([
+      "GEMINI:gem-shot-1",
+      "GEMINI:gem-shot-2",
+      "GEMINI:gem-shot-3",
+      "GEMINI:gem-shot-4"
+    ]);
+    expect(rig.slotCount.created).toBe(4);
+    expect(rig.getPeakSubmits()).toBe(1);
+    expect(rig.getPeakWaits()).toBe(4);
+    expect(rig.slotCount.released).toBe(4);
+  });
+
+  it("isolates errors and AbortSignal on one slot without breaking sibling Gemini generations", async () => {
+    const rig = installConcurrentGeminiTabs({ runningPolls: 3, failPromptMatch: /refuse-me/ });
+    const provider = new GeminiWebProvider();
+    const controller = new AbortController();
+
+    const ok1 = provider.textToImage({ model: IMAGE_MODEL, prompt: "ok-1" });
+    const refused = provider.textToImage({ model: IMAGE_MODEL, prompt: "refuse-me" });
+    const aborted = provider.textToImage({ model: IMAGE_MODEL, prompt: "abort-me", signal: controller.signal });
+    const ok2 = provider.textToImage({ model: IMAGE_MODEL, prompt: "ok-2" });
+
+    setTimeout(() => controller.abort(new Error("aborted gem")), 2_000);
+
+    const settled = Promise.allSettled([ok1, refused, aborted, ok2]);
+    await vi.runAllTimersAsync();
+    const outcomes = await settled;
+
+    expect(outcomes[0]).toEqual({ status: "fulfilled", value: new Uint8Array(Buffer.from("GEMINI:ok-1")) });
+    expect(outcomes[1].status).toBe("rejected");
+    expect((outcomes[1] as PromiseRejectedResult).reason.message).toMatch(/Refused: refuse-me/);
+    expect(outcomes[2].status).toBe("rejected");
+    expect((outcomes[2] as PromiseRejectedResult).reason.message).toMatch(/aborted gem/);
+    expect(outcomes[3]).toEqual({ status: "fulfilled", value: new Uint8Array(Buffer.from("GEMINI:ok-2")) });
+    expect(rig.slotCount.closed).toBeGreaterThanOrEqual(1);
   });
 });

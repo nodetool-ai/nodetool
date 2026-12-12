@@ -1,5 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ChatGPTProvider, composeDelta, composePrompt, setChatGPTTab } from "../../src/providers/chatgpt-provider.js";
+import {
+  ChatGPTProvider,
+  composeDelta,
+  composePrompt,
+  setChatGPTMaxConcurrency,
+  setChatGPTTab,
+  setChatGPTTabFactory
+} from "../../src/providers/chatgpt-provider.js";
 import type { ExtensionTab } from "../../src/providers/extension-tab.js";
 import type { ProviderStreamItem } from "../../src/providers/types.js";
 
@@ -98,6 +105,8 @@ beforeEach(() => {
 
 afterEach(() => {
   setChatGPTTab(null);
+  setChatGPTTabFactory(null);
+  setChatGPTMaxConcurrency(null);
   vi.useRealTimers();
 });
 
@@ -321,6 +330,159 @@ describe("ChatGPTProvider", () => {
     // The second send only starts after the first turn's poll finished.
     expect(order.indexOf("send", 1)).toBeGreaterThan(order.indexOf("conversation"));
     expect(page.sent).toEqual(["one", "two"]);
+  });
+
+  it("submits 4 concurrent ChatGPT image generations back-to-back across isolated tabs and downloads exact images in parallel", async () => {
+    let activeSubmits = 0;
+    let peakSubmits = 0;
+    let activeWaits = 0;
+    let peakWaits = 0;
+    let tabsCreated = 0;
+    let closedTabs = 0;
+
+    setChatGPTTabFactory((slotIndex) => {
+      tabsCreated += 1;
+      let pathname = "/";
+      let inSubmit = false;
+      let waiting = false;
+      let pollsLeft = 0;
+      let previews = 0;
+      let activePrompt = "";
+      let activeConvId = "";
+      let convSeq = 1;
+
+      const extractPrompt = (text: string): string => text.split("\n\n").at(1) ?? text;
+
+      return {
+        async release() {},
+        async close() {
+          if (waiting) {
+            waiting = false;
+            activeWaits -= 1;
+          }
+          closedTabs += 1;
+        },
+        async download() {
+          throw new Error("ChatGPT downloads in the page");
+        },
+        async navigate(url) {
+          if (!inSubmit) {
+            inSubmit = true;
+            activeSubmits += 1;
+            peakSubmits = Math.max(peakSubmits, activeSubmits);
+          }
+          pathname = new URL(url).pathname;
+          previews = 0;
+        },
+        async evaluate(expression) {
+          const op = /\/\*nt:(\w+)\*\//.exec(expression)?.[1] ?? "stage";
+          switch (op) {
+            case "ready":
+            case "sendready":
+            case "click":
+            case "accepted":
+            case "unstage":
+            case "stage":
+              return true;
+            case "attach": {
+              const count = JSON.parse(/const files = (\[.*?\]);/s.exec(expression)![1]).length;
+              previews = count;
+              return true;
+            }
+            case "attached":
+              return previews > 0;
+            case "send":
+              activePrompt = extractPrompt(
+                JSON.parse(/insertText", false, ("(?:[^"\\]|\\.)*")\)/.exec(expression)![1])
+              );
+              activeConvId = `${String(slotIndex + 1).padStart(8, "0")}-e42c-83eb-a5d0-${String(convSeq++).padStart(12, "0")}`;
+              pathname = `/c/${activeConvId}`;
+              pollsLeft = 3;
+              return true;
+            case "location":
+              if (inSubmit) {
+                inSubmit = false;
+                activeSubmits -= 1;
+              }
+              if (!waiting) {
+                waiting = true;
+                activeWaits += 1;
+                peakWaits = Math.max(peakWaits, activeWaits);
+              }
+              return pathname;
+            case "conversation": {
+              if (pollsLeft > 0) {
+                pollsLeft -= 1;
+                return {
+                  currentNode: "thinking",
+                  path: [node("user", activePrompt), node("assistant", "", { contentType: "thoughts", endTurn: false })]
+                };
+              }
+              if (waiting) {
+                waiting = false;
+                activeWaits -= 1;
+              }
+              if (activePrompt.includes("no-image")) {
+                return {
+                  currentNode: "done-text",
+                  path: [node("user", activePrompt), node("assistant", "Policy refused", { endTurn: true })]
+                };
+              }
+              return {
+                currentNode: `done-${activeConvId}`,
+                path: [
+                  node("user", activePrompt),
+                  node("tool", "", {
+                    contentType: "multimodal_text",
+                    images: [`sediment://file_${encodeURIComponent(activePrompt)}`]
+                  }),
+                  node("assistant", "", { endTurn: true })
+                ]
+              };
+            }
+            case "download": {
+              const match = /download\/" \+ ("[^"]+")/.exec(expression);
+              const fileId = match ? (JSON.parse(match[1]!) as string) : "file_unknown";
+              const decoded = decodeURIComponent(fileId.replace(/^file_/, ""));
+              return Buffer.from(`CHATGPT:${decoded}`).toString("base64");
+            }
+            case "models":
+              return [];
+            default:
+              return true;
+          }
+        }
+      };
+    });
+
+    const provider = new ChatGPTProvider();
+    const imgModel = { id: "chatgpt-image", name: "ChatGPT Images", provider: "chatgpt" as const };
+    const abortCtrl = new AbortController();
+
+    const p1 = provider.textToImage({ model: imgModel, prompt: "gpt-shot-1" });
+    const p2 = provider.imageToImage([PNG], { model: imgModel, prompt: "gpt-shot-2" });
+    const p3 = provider.textToImage({ model: imgModel, prompt: "no-image-shot" });
+    const p4 = provider.textToImage({ model: imgModel, prompt: "abort-shot", signal: abortCtrl.signal });
+    const p5 = provider.textToImage({ model: imgModel, prompt: "gpt-shot-5" });
+
+    setTimeout(() => abortCtrl.abort(new Error("cancelled gpt")), 2_500);
+
+    const settled = Promise.allSettled([p1, p2, p3, p4, p5]);
+    await vi.runAllTimersAsync();
+    const outcomes = await settled;
+
+    expect(outcomes[0]).toEqual({ status: "fulfilled", value: new Uint8Array(Buffer.from("CHATGPT:gpt-shot-1")) });
+    expect(outcomes[1]).toEqual({ status: "fulfilled", value: new Uint8Array(Buffer.from("CHATGPT:gpt-shot-2")) });
+    expect(outcomes[2].status).toBe("rejected");
+    expect((outcomes[2] as PromiseRejectedResult).reason.message).toMatch(/Policy refused/);
+    expect(outcomes[3].status).toBe("rejected");
+    expect((outcomes[3] as PromiseRejectedResult).reason.message).toMatch(/cancelled gpt/);
+    expect(outcomes[4]).toEqual({ status: "fulfilled", value: new Uint8Array(Buffer.from("CHATGPT:gpt-shot-5")) });
+    // 4 initial slots + 1 fresh replacement after the aborted slot was closed.
+    expect(tabsCreated).toBe(5);
+    expect(peakSubmits).toBe(1);
+    expect(peakWaits).toBe(4);
+    expect(closedTabs).toBe(1);
   });
 });
 

@@ -28,8 +28,12 @@ export interface ExtensionPageHandle {
    * page directly and don't need this).
    */
   client: ExtensionCdpClientApi;
+  /** Chrome tab id attached by the extension, when known. */
+  tabId?: number | null;
+  /** Whether the extension acknowledged multi-session concurrent tab support. */
+  multiSessionSupported?: boolean;
   /** Detach the debugger and tear down the transport. */
-  close(): Promise<void>;
+  close(options?: { closeTab?: boolean }): Promise<void>;
 }
 
 interface CreateExtensionPageOptions extends ExtensionCdpClientOptions {
@@ -37,6 +41,12 @@ interface CreateExtensionPageOptions extends ExtensionCdpClientOptions {
   signal?: AbortSignal;
   /** Attach a tab whose URL contains this text instead of the active tab. */
   urlMatch?: string;
+  /** Attach directly to this Chrome tab id when still open and debuggable. */
+  tabId?: number;
+  /** Skip these Chrome tab ids when searching for a tab matching `urlMatch`. */
+  excludeTabIds?: number[];
+  /** Open a new background tab at this URL when no unexcluded tab matches `urlMatch`. */
+  createUrl?: string;
 }
 
 /**
@@ -59,7 +69,12 @@ export async function createExtensionPage(
   options.signal?.addEventListener("abort", abort, { once: true });
   let attached = false;
   try {
-    await cdp.attach(undefined, options.urlMatch);
+    await cdp.attach(undefined, {
+      urlMatch: options.urlMatch,
+      tabId: options.tabId,
+      excludeTabIds: options.excludeTabIds,
+      createUrl: options.createUrl
+    });
     attached = true;
     await cdp.checkHealth();
 
@@ -74,9 +89,11 @@ export async function createExtensionPage(
     return {
       page,
       client: cdp.client,
-      close: async () => {
+      tabId: cdp.getTabId(),
+      multiSessionSupported: cdp.isMultiSessionSupported(),
+      close: async (closeOptions?: { closeTab?: boolean }) => {
         options.signal?.removeEventListener("abort", abort);
-        cdp.detach();
+        cdp.detach(undefined, closeOptions);
         await cdp.close();
       }
     };
