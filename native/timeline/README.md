@@ -1359,14 +1359,15 @@ scripts/build-ffmpeg-lgpl.sh      # FFmpeg 8.0 as LGPL shared libraries
 
 ### Releases
 
-[NodeTool release workflow](../../.github/workflows/release.yaml), on a `v*`
-tag or a nightly, calls the
-[timeline release workflow](../../.github/workflows/native-timeline-release.yml).
-The desktop release publishes as soon as its own checks pass. The Timeline
-downloads join it once every Timeline package has passed its checks. A desktop
-recovery run with `source_tag` builds another commit than its own and skips the
-timeline. The NodeTool release
-version names the downloads. `--version` reports `PROJECT_VERSION` from
+The [native release workflow](../../.github/workflows/release-native.yml),
+on a `native-v<version>` tag, calls the
+[timeline release workflow](../../.github/workflows/native-timeline-release.yml)
+and publishes a separate GitHub release once every Timeline package has passed
+its checks. The desktop `v*` releases do not carry the Timeline. To recover a
+failed native release, dispatch the native release workflow on the same tag: it
+rebuilds that tag and uploads only the missing downloads. A fix to the release
+itself needs a new tag, because the timeline release builds only its own
+commit. The version in the tag names the downloads. `--version` reports `PROJECT_VERSION` from
 `CMakeLists.txt`.
 
 Each platform has one download, `nodetool-timeline-<version>-<platform>`,
