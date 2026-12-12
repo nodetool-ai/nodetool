@@ -787,17 +787,17 @@ std::string Write::moveProjectDirectory(const std::string& projectId, const std:
         if (ec) throw refuse(ErrorCode::Internal, "cannot move the folder " + from + ": " + ec.message());
     }
     // Asset.moveWorkspaceDirectory: every row with a file under `from`, in one statement.
+    // FS-16: compute prefix character length in SQL with length(?) rather than UTF-8 byte
+    // count prefix.size(), because SQLite substr() counts Unicode characters.
     const std::string prefix = from + "/";
     const std::string now = store::nowIso();
     std::vector<Asset> moved;
     try {
-        moved = selectAssets(m_db, "SELECT * FROM nodetool_assets WHERE user_id = ? AND project_id = ? AND substr(workspace_path, 1, " +
-                                       std::to_string(prefix.size()) + ") = ?",
-                             {m_userId, projectId, prefix});
-        execute(m_db, "UPDATE nodetool_assets SET workspace_path = ? || substr(workspace_path, " + std::to_string(prefix.size() + 1) +
-                          "), updated_at = ? WHERE user_id = ? AND project_id = ? AND substr(workspace_path, 1, " + std::to_string(prefix.size()) +
-                          ") = ?",
-                {*target + "/", now, m_userId, projectId, prefix}, "the rows of the moved folder");
+        moved = selectAssets(m_db, "SELECT * FROM nodetool_assets WHERE user_id = ? AND project_id = ? AND substr(workspace_path, 1, length(?)) = ?",
+                             {m_userId, projectId, prefix, prefix});
+        execute(m_db, "UPDATE nodetool_assets SET workspace_path = ? || substr(workspace_path, length(?) + 1), updated_at = ? "
+                      "WHERE user_id = ? AND project_id = ? AND substr(workspace_path, 1, length(?)) = ?",
+                {*target + "/", prefix, now, m_userId, projectId, prefix, prefix}, "the rows of the moved folder");
     } catch (...) {
         // The rows could not be rewritten: the directory moves back.
         if (onDisk) {
@@ -859,10 +859,13 @@ void Write::deleteAssetWithObjects(const Asset& asset) {
         });
         if (!index.root) throw refuse(ErrorCode::Unavailable, std::string(kFolderUnreachable));
         // A file in the folder of another project is that project's: the row keeps no file of its own.
+        // FS-12: walk parent components via pinned no-follow directory handles and unlink
+        // relative to the verified parent so symlinked parents never redirect deletion outside the project.
         if (!holds(index, asset.file())) {
-            if (const auto file = gapnames::pathUnder(index.folder(), asset.file())) {
-                std::error_code ec;
-                if (!fs::is_directory(fs::symlink_status(*file, ec))) gapfiles::removeFile(*file);
+            if (gapnames::pathUnder(index.folder(), asset.file())) {
+                if (const auto rootDir = gapfiles::PinnedDir::openNoFollow(index.folder())) {
+                    (void)rootDir->unlinkRelativeNoFollow(wire::pathFromUtf8(asset.file()));
+                }
             }
         }
     }

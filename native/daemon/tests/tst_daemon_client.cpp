@@ -17,7 +17,9 @@
 #include <future>
 
 #if !defined(_WIN32)
+#include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/un.h>
 #endif
 
 using namespace dt;
@@ -4362,6 +4364,172 @@ void runtimeFolderRules() {
 }
 #endif
 
+// FS-17, FS-18, FS-19, FS-20 regression tests.
+void fs17To20ClientHardening() {
+    // FS-17: destroying a Subscription whose watcher callback owns another Subscription
+    // on the same Client must NOT self-deadlock Client::State::mutex.
+    {
+        const fs::path dir = freshDir("client-fs17-unwatch-deadlock");
+        const fs::path db = dir / "nodetool.sqlite3";
+        FakeDaemon daemon(db, {[](FakeSession& s) {
+            s.welcome();
+            s.serveUntilClosed();
+        }});
+        auto client = okValue(Client::connect(fakeOptions(db)), "FS-17 connect");
+        auto receiver = std::make_shared<QueueReceiver>();
+        auto inner = std::make_shared<Subscription>(
+            client->watch("asset", "inner", receiver, [](const wire::ChangeEvent&) {}));
+        {
+            Subscription outer = client->watch(
+                "asset", "outer", receiver, [owned = std::move(inner)](const wire::ChangeEvent&) { (void)owned; });
+            (void)outer;
+            // Dropping `outer` calls unwatch(), which destroys the watcher callback owning
+            // the last reference to `inner`, re-entering unwatch() on the same Client.
+        }
+        (void)okValue(client->call("daemon.status").wait(), "FS-17 client responsive after nested unwatch");
+        close(client);
+        const FakeOutcome out = daemon.finish();
+        require(out.failure.empty(), "FS-17 fake daemon: " + out.failure);
+        fs::remove_all(dir);
+    }
+
+    // FS-18: reconnecting after a slow handshake must NOT dispatch already-expired writes.
+    {
+        const fs::path dir = freshDir("client-fs18-expired-reconnect");
+        const fs::path db = dir / "nodetool.sqlite3";
+        std::atomic<bool> conn2Accepted{false};
+        std::atomic<bool> allowConn2Welcome{false};
+        FakeDaemon daemon(db, {
+            [&](FakeSession& s) {
+                s.welcome();
+                // Wait for the watcher subscribe request so the client definitely has a filter
+                // keeping wantsConnection() true, then drop connection 1 to trigger reconnect.
+                (void)s.request();
+                s.close();
+            },
+            [&](FakeSession& s) {
+                conn2Accepted.store(true);
+                // Hold handshake until the queued write's deadline has definitely elapsed.
+                (void)waitFor([&] { return allowConn2Welcome.load(); }, milliseconds(5000));
+                std::this_thread::sleep_for(milliseconds(250));
+                s.welcome();
+                s.serveUntilClosed();
+            },
+        });
+        auto client = okValue(Client::connect(fakeOptions(db)), "FS-18 connect");
+        auto receiver = std::make_shared<QueueReceiver>();
+        Subscription keepAlive = client->watch("asset", "fs18", receiver, [](const wire::ChangeEvent&) {});
+        require(waitFor([&] { return conn2Accepted.load(); }, milliseconds(5000)),
+                "FS-18 client entered reconnect handshake on conn2");
+
+        // Queue a write with a short 100ms timeout while discover()/handshake is blocked on conn2.
+        CallOptions shortOpts;
+        shortOpts.timeout = milliseconds(100);
+        const std::string mutId = hex32();
+        auto expiredWrite = client->call("rows.write", {{"mutationId", mutId}},
+                                         bytes(Json{{"mutationId", mutId}, {"ops", Json::array()}}.dump()), shortOpts);
+        allowConn2Welcome.store(true);
+
+        const auto writeRes = std::move(expiredWrite).wait();
+        require(!writeRes && writeRes.error().code == Errc::Timeout,
+                "FS-18: expired write failed with Timeout: " + (writeRes ? std::string("ok") : describe(writeRes.error())));
+        (void)okValue(client->call("daemon.status").wait(), "FS-18 subsequent request succeeds after reconnect");
+        close(client);
+        const FakeOutcome out = daemon.finish();
+        require(out.failure.empty(), "FS-18 fake daemon: " + out.failure);
+        require(out.seen.size() == 2, "FS-18 saw 2 connections");
+        for (const std::string& method : out.seen[1]) {
+            require(method != "rows.write", "FS-18: expired rows.write must NOT be dispatched on reconnect");
+        }
+        fs::remove_all(dir);
+    }
+
+    // FS-19: frame encoding failure must fail the Pending entry immediately without leaking
+    // request credits or stalling the client.
+    {
+        const fs::path dir = freshDir("client-fs19-encode-credit-leak");
+        const fs::path db = dir / "nodetool.sqlite3";
+        FakeDaemon daemon(db, {[](FakeSession& s) {
+            s.welcome([](wire::Welcome& w) { w.limits.maxRequests = 2; });
+            s.serveUntilClosed();
+        }});
+        auto client = okValue(Client::connect(fakeOptions(db)), "FS-19 connect");
+
+        const Json oversizedParams = {{"blob", std::string(wire::kMaxHeaderBytes + 4096U, 'a')}};
+        for (int i = 0; i < 4; ++i) {
+            const auto res = client->call("daemon.status", oversizedParams).wait();
+            require(!res && res.error().code == Errc::Invalid,
+                    "FS-19: oversized header rejected with Invalid on attempt " + std::to_string(i));
+        }
+        require(client->stats().openIds == 0,
+                "FS-19: no request credits leaked after encoding failures");
+        (void)okValue(client->call("daemon.status").wait(), "FS-19: normal request succeeds without stalling");
+        close(client);
+        const FakeOutcome out = daemon.finish();
+        require(out.failure.empty(), "FS-19 fake daemon: " + out.failure);
+        fs::remove_all(dir);
+    }
+
+    // FS-20: non-blocking Unix socket connect() times out cleanly on a stalled listener with
+    // a full backlog instead of blocking indefinitely.
+#if !defined(_WIN32)
+    {
+        const fs::path base = fs::path("/tmp") / ("nt-fs20-backlog-" + std::to_string(transport::selfPid()));
+        fs::remove_all(base);
+        const fs::path rt = base / "rt";
+        const fs::path sockDir = rt / "nodetool-daemon";
+        fs::create_directories(sockDir);
+        fs::permissions(base, fs::perms::owner_all);
+        fs::permissions(rt, fs::perms::owner_all);
+        fs::permissions(sockDir, fs::perms::owner_all);
+
+        transport::Endpoint ep;
+        ep.socketDir = sockDir;
+        ep.socket = sockDir / "stalled.sock";
+
+        transport::Fd listener(::socket(AF_UNIX, SOCK_STREAM, 0));
+        require(listener.valid(), "FS-20 listener socket");
+        sockaddr_un addr{};
+        addr.sun_family = AF_UNIX;
+        const std::string sockStr = ep.socket.native();
+        require(sockStr.size() < sizeof(addr.sun_path), "FS-20 socket path fits sun_path");
+        std::memcpy(addr.sun_path, sockStr.data(), sockStr.size());
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): sockaddr idiom
+        require(::bind(listener.get(), reinterpret_cast<const sockaddr*>(&addr), sizeof(addr)) == 0, "FS-20 bind");
+        require(::listen(listener.get(), 1) == 0, "FS-20 listen(1)");
+
+        // Saturate the accept queue without ever calling accept().
+        std::vector<transport::Fd> fillers;
+        bool saturated = false;
+        for (int i = 0; i < 512; ++i) {
+            transport::Fd c(::socket(AF_UNIX, SOCK_STREAM, 0));
+            if (!c.valid()) break;
+            (void)transport::setNonBlocking(c.get());
+            // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): sockaddr idiom
+            const int rc = ::connect(c.get(), reinterpret_cast<const sockaddr*>(&addr), sizeof(addr));
+            if (rc != 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINPROGRESS)) {
+                saturated = true;
+                break;
+            }
+            if (rc == 0) fillers.push_back(std::move(c));
+        }
+        if (saturated) {
+            const auto t0 = Clock::now();
+            const auto res = transport::connectEndpoint(ep);
+            const auto elapsed = std::chrono::duration_cast<milliseconds>(Clock::now() - t0);
+            require(!res && res.error().code == Errc::Offline && res.error().retryable,
+                    "FS-20: full backlog returns retryable Offline timeout: " +
+                        (res ? std::string("connected") : describe(res.error())));
+            require(elapsed < milliseconds(5000),
+                    "FS-20: connectEndpoint returned within bounded timeout (" + std::to_string(elapsed.count()) + " ms)");
+        }
+        fillers.clear();
+        listener.reset();
+        fs::remove_all(base);
+    }
+#endif
+}
+
 } // namespace
 
 int main(int argc, char** argv) try {
@@ -4382,6 +4550,7 @@ int main(int argc, char** argv) try {
                                  {"wave3-pass2-fixes", wave3Pass2Fixes},
                                  {"wave3-pass3-fixes", wave3Pass3Fixes},
                                  {"wave4-pass2-fixes", wave4Pass2Fixes},
+                                 {"fs17-to-20-client-hardening", fs17To20ClientHardening},
 #if !defined(_WIN32)
                                  {"runtime-folder-rules", runtimeFolderRules},
 #endif

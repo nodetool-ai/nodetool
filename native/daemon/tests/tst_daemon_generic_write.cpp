@@ -4198,6 +4198,139 @@ void sqlHardeningGenericWriteRegressions() {
     }
 }
 
+// FS-13: Publish atomically captures/verifies expected target during apply and
+// verifies placed (device, inode) + hash during rollback without clobbering concurrent edits.
+void fs13PublishAtomicityAndRollback() {
+    // 1. Concurrent edit between prepare() and apply() on Publish with expectHash returns
+    //    FileChanged and preserves the concurrent edit without overwriting it.
+    {
+        const Fixture f = makeFixture("gw-fs13-pub-apply-race", 1);
+        const fs::path folder = f.folder("1");
+        FolderRoots roots;
+        roots.set({folder});
+        const fs::path target = folder / "fs13_target.txt";
+        const fs::path staged = folder / "fs13_staged.txt";
+        writeFile(target, "v1-original");
+        writeFile(staged, "v2-staged");
+
+        server::filebatch::FileOp op;
+        op.kind = server::filebatch::FileOp::Kind::Publish;
+        op.path = target;
+        op.staged = wire::pathUtf8(staged);
+        op.checkExpectHash = true;
+        op.expectHash = sha256Text("v1-original");
+
+        auto hooks = std::make_shared<server::filebatch::Hooks>();
+        hooks->setOnApplyStep([&](std::string_view event, const fs::path& p) {
+            if (event == "before_publish_capture" && p == target) {
+                writeFile(target, "concurrent-external-edit");
+            }
+        });
+
+        auto prepared = server::filebatch::PreparedBatch::prepare(
+            nullptr, f.database, "__rows_write__", "doc1", "mut-fs13-1", {op}, roots, "1", {}, hooks);
+        require(std::holds_alternative<server::filebatch::PreparedBatch>(prepared), "FS-13(1): prepare succeeds");
+        auto& batch = std::get<server::filebatch::PreparedBatch>(prepared);
+        const auto err = batch.apply();
+        require(err.has_value() && err->code == ErrorCode::FileChanged,
+                "FS-13(1): concurrent edit before publish capture returns FileChanged");
+        require(readFile(target) == "concurrent-external-edit",
+                "FS-13(1): concurrent edit preserved instead of overwritten");
+        require(journalDirClean(f), "FS-13(1): journal cleaned after clean conflict restore");
+        finish(f);
+    }
+
+    // 2. Concurrent arrival before placement on Publish with expectHash=null returns
+    //    FileChanged and preserves the newly arrived file.
+    {
+        const Fixture f = makeFixture("gw-fs13-pub-absent-race", 1);
+        const fs::path folder = f.folder("1");
+        FolderRoots roots;
+        roots.set({folder});
+        const fs::path target = folder / "fs13_new.txt";
+        const fs::path staged = folder / "fs13_new_staged.txt";
+        writeFile(staged, "v2-new");
+
+        server::filebatch::FileOp op;
+        op.kind = server::filebatch::FileOp::Kind::Publish;
+        op.path = target;
+        op.staged = wire::pathUtf8(staged);
+        op.checkExpectHash = true;
+        op.expectHash = std::nullopt;
+
+        auto hooks = std::make_shared<server::filebatch::Hooks>();
+        hooks->setOnApplyStep([&](std::string_view event, const fs::path& p) {
+            if (event == "before_publish_place" && p == target) {
+                writeFile(target, "concurrent-arrival");
+            }
+        });
+
+        auto prepared = server::filebatch::PreparedBatch::prepare(
+            nullptr, f.database, "__rows_write__", "doc1", "mut-fs13-2", {op}, roots, "1", {}, hooks);
+        require(std::holds_alternative<server::filebatch::PreparedBatch>(prepared), "FS-13(2): prepare succeeds");
+        auto& batch = std::get<server::filebatch::PreparedBatch>(prepared);
+        const auto err = batch.apply();
+        require(err.has_value() && err->code == ErrorCode::FileChanged,
+                "FS-13(2): concurrent arrival on expectHash=null returns FileChanged");
+        require(readFile(target) == "concurrent-arrival",
+                "FS-13(2): concurrent arrival preserved instead of clobbered");
+        require(journalDirClean(f), "FS-13(2): journal cleaned after exclusive placement refusal");
+        finish(f);
+    }
+
+    // 3. Rollback (undoRange) preserves external edits made after apply() for both
+    //    pre-existing and newly created Publish targets, and retains the journal.
+    {
+        const Fixture f = makeFixture("gw-fs13-pub-rollback-preserve", 1);
+        const fs::path folder = f.folder("1");
+        FolderRoots roots;
+        roots.set({folder});
+        const fs::path existingTarget = folder / "fs13_existing.txt";
+        const fs::path newTarget = folder / "fs13_created.txt";
+        const fs::path stagedA = folder / "fs13_staged_a.txt";
+        const fs::path stagedB = folder / "fs13_staged_b.txt";
+        writeFile(existingTarget, "orig-existing");
+        writeFile(stagedA, "pub-existing");
+        writeFile(stagedB, "pub-new");
+
+        server::filebatch::FileOp opA;
+        opA.kind = server::filebatch::FileOp::Kind::Publish;
+        opA.path = existingTarget;
+        opA.staged = wire::pathUtf8(stagedA);
+        opA.checkExpectHash = true;
+        opA.expectHash = sha256Text("orig-existing");
+
+        server::filebatch::FileOp opB;
+        opB.kind = server::filebatch::FileOp::Kind::Publish;
+        opB.path = newTarget;
+        opB.staged = wire::pathUtf8(stagedB);
+        opB.checkExpectHash = true;
+        opB.expectHash = std::nullopt;
+
+        auto hooks = std::make_shared<server::filebatch::Hooks>();
+        auto prepared = server::filebatch::PreparedBatch::prepare(
+            nullptr, f.database, "__rows_write__", "doc1", "mut-fs13-3", {opA, opB}, roots, "1", {}, hooks);
+        require(std::holds_alternative<server::filebatch::PreparedBatch>(prepared), "FS-13(3): prepare succeeds");
+        auto& batch = std::get<server::filebatch::PreparedBatch>(prepared);
+        require(!batch.apply().has_value(), "FS-13(3): apply succeeds");
+        require(readFile(existingTarget) == "pub-existing" && readFile(newTarget) == "pub-new",
+                "FS-13(3): both targets published");
+
+        // External writer modifies both published targets before rollbackApplied() runs.
+        writeFile(existingTarget, "user-edit-on-existing");
+        writeFile(newTarget, "user-edit-on-new");
+
+        batch.rollbackApplied();
+        require(readFile(existingTarget) == "user-edit-on-existing",
+                "FS-13(3): rollback preserved external edit on pre-existing target");
+        require(fs::exists(newTarget) && readFile(newTarget) == "user-edit-on-new",
+                "FS-13(3): rollback preserved external edit on newly created target instead of unlinking");
+        require(!hooks->conflictsCopy().empty(), "FS-13(3): rollback recorded external-edit conflicts");
+        require(!journalDirClean(f), "FS-13(3): journal retained when rollback encountered external edits");
+        finish(f);
+    }
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -4220,5 +4353,6 @@ int main(int argc, char** argv) {
         {"wave3Pass6OwnershipAndVerification", wave3Pass6OwnershipAndVerification},
         {"wave3Pass7FinalHardening", wave3Pass7FinalHardening},
         {"sqlHardeningGenericWriteRegressions", sqlHardeningGenericWriteRegressions},
+        {"fs13PublishAtomicityAndRollback", fs13PublishAtomicityAndRollback},
     });
 }

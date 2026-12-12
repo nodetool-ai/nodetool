@@ -1216,6 +1216,204 @@ void importAudioTypes() {
     finish(f);
 }
 
+// FS-11, FS-12, FS-14, FS-15, FS-16 regression tests.
+void fsHardeningRegressions() {
+    // FS-11: startup recovery must NOT follow symlinked .nodetool or .nodetool/staging.
+#if !defined(_WIN32)
+    {
+        const Fixture f = makeFixture("gaps-fs11-symlink-staging");
+        const fs::path outsideA = f.dir / "fs11-outside-nodetool";
+        fs::create_directories(outsideA / "staging");
+        writeFile(outsideA / "staging" / "keep.json", R"({"state":"staged"})");
+        writeFile(outsideA / "staging" / "keep.part", "part");
+        writeFile(outsideA / "staging" / "keep.tmp", "tmp");
+        fs::create_directory_symlink(outsideA, f.folder() / ".nodetool");
+        {
+            auto client = connect(f.database);
+            close(client);
+            stopDaemon(f.database);
+        }
+        require(fs::exists(outsideA / "staging" / "keep.json"), "FS-11: symlinked .nodetool kept outside .json");
+        require(fs::exists(outsideA / "staging" / "keep.part"), "FS-11: symlinked .nodetool kept outside .part");
+        require(fs::exists(outsideA / "staging" / "keep.tmp"), "FS-11: symlinked .nodetool kept outside .tmp");
+        fs::remove(f.folder() / ".nodetool");
+
+        const fs::path outsideB = f.dir / "fs11-outside-staging";
+        fs::create_directories(outsideB);
+        writeFile(outsideB / "keep.json", R"({"state":"staged"})");
+        writeFile(outsideB / "keep.part", "part");
+        writeFile(outsideB / "keep.tmp", "tmp");
+        fs::create_directories(f.folder() / ".nodetool");
+        fs::create_directory_symlink(outsideB, f.folder() / ".nodetool" / "staging");
+        {
+            auto client = connect(f.database);
+            close(client);
+            stopDaemon(f.database);
+        }
+        require(fs::exists(outsideB / "keep.json"), "FS-11: symlinked staging kept outside .json");
+        require(fs::exists(outsideB / "keep.part"), "FS-11: symlinked staging kept outside .part");
+        require(fs::exists(outsideB / "keep.tmp"), "FS-11: symlinked staging kept outside .tmp");
+        fs::remove(f.folder() / ".nodetool" / "staging");
+        finish(f);
+    }
+
+    // FS-12: assets.delete must NOT follow a symlinked parent directory inside the project folder.
+    {
+        const Fixture f = makeFixture("gaps-fs12-delete-symlink-parent");
+        const std::string project = f.users.at("1").at("projectId");
+        const fs::path outsideDir = f.dir / "fs12-outside";
+        fs::create_directories(outsideDir);
+        const fs::path outsideFile = outsideDir / "secret.txt";
+        writeFile(outsideFile, "do-not-delete");
+        fs::create_directory_symlink(outsideDir, f.folder() / "LinkedParent");
+
+        const std::string assetId = hex32();
+        sql(f.database,
+            "INSERT INTO nodetool_assets (id, user_id, project_id, parent_id, name, content_type, workspace_path, size, favorite, created_at, updated_at) "
+            "VALUES ('" + assetId + "', '1', '" + project + "', '1', 'secret.txt', 'text/plain', 'LinkedParent/secret.txt', 13, 0, "
+            "'2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')");
+
+        auto client = connect(f.database);
+        (void)okValue(client->call("assets.delete", {{"id", assetId}}).wait(), "FS-12 assets.delete");
+        require(fs::exists(outsideFile) && readFile(outsideFile) == "do-not-delete",
+                "FS-12: symlinked parent did not redirect asset deletion outside project folder");
+        require(rowCount(f, assetId) == "0", "FS-12: asset row removed");
+        close(client);
+        finish(f);
+    }
+#endif
+
+    // FS-14: failed assets.replaceBytes preserves previous bytes on DB failure and crash recovery.
+    {
+        const Fixture f = makeFixture("gaps-fs14-replace-rollback");
+        auto client = connect(f.database);
+        const Json staged = stage(*client, f, "KeepMe.txt", "original-bytes");
+        const std::string id = staged.at("handle");
+        (void)okValue(client->call("assets.import", {{"handle", id}}).wait(), "FS-14 import");
+        require(readFile(imported(f, "KeepMe.txt")) == "original-bytes", "FS-14 initial bytes");
+
+        // (a) SQLite UPDATE failure restores original bytes on disk and cleans staging.
+        sql(f.database,
+            "CREATE TRIGGER test_fs14_fail_update BEFORE UPDATE ON nodetool_assets "
+            "BEGIN SELECT RAISE(ABORT, 'fs14-boom'); END");
+        const Json next = stage(*client, f, "KeepMe.txt", "corrupted-new-bytes");
+        const auto failRes = client->call("assets.replaceBytes", {{"id", id}, {"handle", next.at("handle")}}).wait();
+        require(!failRes && failRes.error().code == Errc::Internal,
+                "FS-14: DB failure returns Internal: " + (failRes ? std::string("ok") : describe(failRes.error())));
+        require(readFile(imported(f, "KeepMe.txt")) == "original-bytes",
+                "FS-14: failed replaceBytes restored original asset bytes on disk");
+        require(stagingEmpty(f), "FS-14: staging cleaned after rollback");
+        sql(f.database, "DROP TRIGGER test_fs14_fail_update");
+        close(client);
+        stopDaemon(f.database);
+
+        // (b) Crash after disk replacement before DB commit restores original bytes on restart.
+        const std::string recHandle = hex32();
+        const fs::path stagingDir = f.folder() / ".nodetool" / "staging";
+        fs::create_directories(stagingDir);
+        writeFile(imported(f, "KeepMe.txt"), "crashed-new-bytes");
+        writeFile(stagingDir / (recHandle + ".bak"), "original-bytes");
+        const Json recEntry = {
+            {"handle", recHandle},
+            {"assetId", id},
+            {"target", "Imported/KeepMe.txt"},
+            {"state", "replaced"},
+            {"existedBefore", true},
+            {"backup", recHandle + ".bak"},
+            {"nextUpdatedAt", "2099-01-01T00:00:00.000Z"},
+            {"newSha256", wire::sha256Hex("crashed-new-bytes")},
+            {"origSha256", wire::sha256Hex("original-bytes")},
+        };
+        writeFile(stagingDir / (recHandle + ".json"), recEntry.dump());
+
+        auto reopened = connect(f.database);
+        require(readFile(imported(f, "KeepMe.txt")) == "original-bytes",
+                "FS-14: startup recovery restored original asset bytes from backup");
+        require(stagingEmpty(f), "FS-14: startup recovery cleaned staging backup and journal");
+        close(reopened);
+        finish(f);
+    }
+
+    // FS-15: assets.rescan with pruneMissing=true must NOT delete rows on EACCES,
+    // while still pruning confirmed ENOENT rows.
+#if !defined(_WIN32)
+    if (::geteuid() != 0) {
+        const Fixture f = makeFixture("gaps-fs15-rescan-eacces");
+        const std::string project = f.users.at("1").at("projectId");
+        const fs::path lockedDir = f.folder() / "LockedDir";
+        const fs::path goneDir = f.folder() / "GoneDir";
+        fs::create_directories(lockedDir);
+        fs::create_directories(goneDir);
+        writeFile(lockedDir / "protected.txt", "keep-me");
+        const std::string lockedId = hex32();
+        const std::string goneId = hex32();
+        sql(f.database,
+            "INSERT INTO nodetool_assets (id, user_id, project_id, parent_id, name, content_type, workspace_path, size, favorite, created_at, updated_at) "
+            "VALUES ('" + lockedId + "', '1', '" + project + "', '1', 'protected.txt', 'text/plain', 'LockedDir/protected.txt', 7, 0, "
+            "'2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')");
+        sql(f.database,
+            "INSERT INTO nodetool_assets (id, user_id, project_id, parent_id, name, content_type, workspace_path, size, favorite, created_at, updated_at) "
+            "VALUES ('" + goneId + "', '1', '" + project + "', '1', 'removed.txt', 'text/plain', 'GoneDir/removed.txt', 4, 0, "
+            "'2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')");
+
+        auto client = connect(f.database);
+        fs::permissions(lockedDir, fs::perms::none, fs::perm_options::replace);
+        try {
+            const Json scan = okValue(
+                client->call("assets.rescan", {{"projectId", project}, {"pruneMissing", true}}).wait(),
+                "FS-15 rescan with pruneMissing").result;
+            require(rowCount(f, lockedId) == "1", "FS-15: EACCES asset row was NOT pruned: " + scan.dump());
+            require(rowCount(f, goneId) == "0", "FS-15: confirmed ENOENT asset row WAS pruned: " + scan.dump());
+            require(scan.at("pruned").get<int>() == 1, "FS-15: pruned count is 1: " + scan.dump());
+            require(scan.at("errors").get<int>() >= 1, "FS-15: indeterminate error counted: " + scan.dump());
+        } catch (...) {
+            fs::permissions(lockedDir, fs::perms::owner_all, fs::perm_options::replace);
+            throw;
+        }
+        fs::permissions(lockedDir, fs::perms::owner_all, fs::perm_options::replace);
+        close(client);
+        finish(f);
+    }
+#endif
+
+    // FS-16: Unicode folder renames must update descendant asset rows (multibyte UTF-8 length != char count).
+    {
+        const Fixture f = makeFixture("gaps-fs16-unicode-rename");
+        const std::string project = f.users.at("1").at("projectId");
+        auto client = connect(f.database);
+        const Json created = okValue(
+            client->call("assets.createFolder", {{"name", "Caf\xC3\xA9"}, {"projectId", project}, {"parentId", "1"}}).wait(),
+            "FS-16 createFolder Cafe").result;
+        const std::string cafeId = created.at("id").get<std::string>();
+        const fs::path cafeDir = f.folder() / wire::pathFromUtf8("Caf\xC3\xA9");
+        writeFile(cafeDir / "clip.txt", "cafe-bytes");
+        const std::string assetId = hex32();
+        sql(f.database,
+            "INSERT INTO nodetool_assets (id, user_id, project_id, parent_id, name, content_type, workspace_path, size, favorite, created_at, updated_at) "
+            "VALUES ('" + assetId + "', '1', '" + project + "', '" + cafeId + "', 'clip.txt', 'text/plain', 'Caf\xC3\xA9/clip.txt', 10, 0, "
+            "'2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')");
+
+        const Json renamed1 = okValue(
+            client->call("assets.updateMetadata", {{"id", cafeId}, {"name", "\xE9\x9F\xB3\xE6\xA5\xBD"}}).wait(),
+            "FS-16 rename Cafe -> Ongaku").result;
+        const std::string ongakuId = renamed1.at("id").get<std::string>();
+        require(fs::exists(f.folder() / wire::pathFromUtf8("\xE9\x9F\xB3\xE6\xA5\xBD") / "clip.txt"),
+                "FS-16: file moved on disk to Unicode folder");
+        require(sqlText(f.database, "SELECT workspace_path FROM nodetool_assets WHERE id = '" + assetId + "'") ==
+                    "\xE9\x9F\xB3\xE6\xA5\xBD/clip.txt",
+                "FS-16: descendant asset row rewritten after 2-byte UTF-8 folder rename");
+
+        (void)okValue(
+            client->call("assets.updateMetadata", {{"id", ongakuId}, {"name", "ASCII"}}).wait(),
+            "FS-16 rename Ongaku -> ASCII");
+        require(fs::exists(f.folder() / "ASCII" / "clip.txt"), "FS-16: file moved on disk to ASCII folder");
+        require(sqlText(f.database, "SELECT workspace_path FROM nodetool_assets WHERE id = '" + assetId + "'") == "ASCII/clip.txt",
+                "FS-16: descendant asset row rewritten after 3-byte UTF-8 folder rename");
+        close(client);
+        finish(f);
+    }
+}
+
 } // namespace
 
 int main(int argc, char** argv) try {
@@ -1248,7 +1446,8 @@ int main(int argc, char** argv) try {
                      {"nodeOracle", nodeOracle},
                      {"manageWrites", manageWrites},
                      {"manageRefusals", manageRefusals},
-                     {"manageOracle", manageOracle}});
+                     {"manageOracle", manageOracle},
+                     {"fsHardeningRegressions", fsHardeningRegressions}});
 } catch (...) {
     return EXIT_FAILURE;
 }

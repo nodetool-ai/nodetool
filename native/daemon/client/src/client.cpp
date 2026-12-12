@@ -296,18 +296,26 @@ struct Client::State : std::enable_shared_from_this<Client::State> {
                 pending.erase(it);
             } else {
                 it->second.finished = true;
-                enqueueLocked(wire::FrameType::Cancel, wire::toJson(wire::Cancel{it->second.wireId}));
+                (void)enqueueLocked(wire::FrameType::Cancel, wire::toJson(wire::Cancel{it->second.wireId}));
             }
         }
         if (dead) dead->done.complete(Error{Errc::Cancelled, "operation cancelled", {}});
         wakeIo();
     }
 
-    void enqueueLocked(wire::FrameType type, Json header, std::span<const std::byte> payload = {}) {
-        if (!connected) return;
+    Result<void> enqueueLocked(wire::FrameType type, Json header, std::span<const std::byte> payload = {}) {
+        if (!connected) return Error{Errc::Offline, "the daemon client is not connected", {}, true};
         wire::Frame frame{type, std::move(header), std::vector<std::byte>(payload.begin(), payload.end())};
         auto encoded = wire::encodeFrame(frame, wire::FrameBounds::afterWelcome(welcome.limits.maxPayloadBytes));
-        if (encoded) outbound.push_back(std::move(encoded).value());
+        if (!encoded) {
+            const std::string subject =
+                (encoded.error().code == wire::FrameErrc::FrameTooLong || encoded.error().code == wire::FrameErrc::HeaderTooLong)
+                    ? "too_large"
+                    : "protocol";
+            return Error{Errc::Invalid, encoded.error().message, subject, false};
+        }
+        outbound.push_back(std::move(encoded).value());
+        return {};
     }
 
     std::optional<std::string> missingCapabilityLocked(const std::vector<std::string>& required) const {
@@ -326,10 +334,22 @@ struct Client::State : std::enable_shared_from_this<Client::State> {
     }
 
     // Sends waiting requests while the credits of 4.7 allow it. IO thread, under the mutex.
-    // Returns any requests rejected for missing required capabilities so the caller
-    // completes them after releasing the mutex.
+    // Returns any requests rejected for expiration, missing required capabilities, or frame
+    // encoding failures so the caller completes them after releasing the mutex.
     std::vector<std::pair<Pending, Error>> pumpLocked() {
         std::vector<std::pair<Pending, Error>> rejected;
+        const auto now = Clock::now();
+        // FS-18: expire overdue unsent requests before assigning wireId or dispatching
+        // them (for example after a blocking discover/reconnect).
+        for (auto it = pending.begin(); it != pending.end();) {
+            Pending& entry = it->second;
+            if (entry.wireId == 0 && !entry.finished && entry.repeat != Repeat::Internal && now >= entry.deadline) {
+                rejected.emplace_back(std::move(entry), Error{Errc::Timeout, "the daemon did not answer in time", {}});
+                it = pending.erase(it);
+            } else {
+                ++it;
+            }
+        }
         while (connected) {
             Pending* best = nullptr;
             std::uint64_t bestId = 0;
@@ -370,12 +390,30 @@ struct Client::State : std::enable_shared_from_this<Client::State> {
                 break;
             }
             if (!open.empty() && openBytes + best->payload.size() > welcome.limits.maxInboundBytes) break;
-            best->wireId = nextWireId++;
+            // FS-19: encode BEFORE reserving wireId/open/openBytes so frame encoding errors
+            // fail the Pending entry immediately without permanently leaking request credits.
+            const std::uint64_t candidateWireId = nextWireId;
+            wire::Request request{candidateWireId, best->method, best->priority, best->params};
+            auto enqueued = enqueueLocked(wire::FrameType::Request, wire::toJson(request), best->payload.view());
+            if (!enqueued) {
+                Error err = (best->everSent && best->repeat != Repeat::Read)
+                                ? Error{Errc::Offline,
+                                        "the connection was lost and the request cannot be encoded for the reconnected daemon: " +
+                                            enqueued.error().message,
+                                        "outcome_unknown", false}
+                                : enqueued.error();
+                auto it = pending.find(bestId);
+                if (it != pending.end()) {
+                    rejected.emplace_back(std::move(it->second), std::move(err));
+                    pending.erase(it);
+                }
+                continue;
+            }
+            nextWireId = candidateWireId + 1;
+            best->wireId = candidateWireId;
             best->everSent = true;
             open.emplace(best->wireId, best->localId);
             openBytes += best->payload.size();
-            wire::Request request{best->wireId, best->method, best->priority, best->params};
-            enqueueLocked(wire::FrameType::Request, wire::toJson(request), best->payload.view());
         }
         return rejected;
     }
@@ -611,22 +649,36 @@ Subscription Client::State::watch(std::string kind, std::string id, std::shared_
 }
 
 void Client::State::unwatch(const FilterKey& key, std::uint64_t watcherId) {
+    // FS-17: destroy removed Watcher callbacks outside `mutex` so a callback owning
+    // another Subscription on this Client cannot re-enter unwatch() and self-deadlock.
+    std::vector<Watcher> removed;
+    bool shouldWake = false;
     {
         std::lock_guard lock(mutex);
         auto it = filters.find(key);
         if (it == filters.end()) return;
         auto& watchers = it->second.watchers;
-        watchers.erase(std::remove_if(watchers.begin(), watchers.end(),
-                                      [watcherId](const Watcher& w) { return w.id == watcherId; }),
-                       watchers.end());
-        if (!watchers.empty()) return;
-        if (it->second.wireSub != 0) {
-            subs.erase(it->second.wireSub);
-            unsubscribeLocked(it->second.wireSub);
+        auto write = watchers.begin();
+        for (auto read = watchers.begin(); read != watchers.end(); ++read) {
+            if (read->id == watcherId) {
+                removed.push_back(std::move(*read));
+            } else {
+                if (write != read) *write = std::move(*read);
+                ++write;
+            }
         }
-        filters.erase(it);
+        watchers.erase(write, watchers.end());
+        if (watchers.empty()) {
+            if (it->second.wireSub != 0) {
+                subs.erase(it->second.wireSub);
+                unsubscribeLocked(it->second.wireSub);
+            }
+            filters.erase(it);
+            shouldWake = true;
+        }
     }
-    wakeIo();
+    removed.clear();
+    if (shouldWake) wakeIo();
 }
 
 void Client::State::adopt(const detail::Connected& session) {
@@ -722,7 +774,7 @@ void Client::State::expire() {
             }
             // The id stays open, and counted, until its response arrives.
             entry.finished = true;
-            enqueueLocked(wire::FrameType::Cancel, wire::toJson(wire::Cancel{entry.wireId}));
+            (void)enqueueLocked(wire::FrameType::Cancel, wire::toJson(wire::Cancel{entry.wireId}));
             Pending copy;
             copy.done = entry.done;
             ended.push_back(std::move(copy));

@@ -1165,6 +1165,8 @@ std::variant<PreparedBatch, WireError> PreparedBatch::prepare(sqlite3* db,
         entry.kind = op.kind;
         entry.target = resolvedTargets[i].full;
         entry.checkExpectHash = op.checkExpectHash;
+        entry.expectAbsent = op.checkExpectHash && !op.expectHash.has_value();
+        if (op.expectHash) entry.expectHash = *op.expectHash;
 
         std::optional<std::string> actualHash;
         const std::string_view primaryOperand = (op.kind == FileOp::Kind::Move) ? "source" : "target";
@@ -1262,6 +1264,17 @@ std::variant<PreparedBatch, WireError> PreparedBatch::prepare(sqlite3* db,
                 return WireError::make(ErrorCode::GrantDenied, "staged file failed confinement check or could not be copied: " + ops[i].staged);
             }
             entry.newHash = std::move(*copiedHash);
+            // FS-13: reserve deterministic batch-owned sibling paths in journal.json BEFORE mutating disk,
+            // matching Move's zero-TOCTOU capture, private 0700 stage dir, and undo-capture pattern.
+            entry.destStageDir = entry.target.parent_path() /
+                (".nodetool-batch-" + batchTag + "-" + std::to_string(i));
+            entry.destStagePath = entry.destStageDir / "stage.tmp";
+            entry.destUndoCapturePath = entry.target.parent_path() /
+                (".nodetool-pubundo-" + batchTag + "-" + std::to_string(i) + ".tmp");
+            if (entry.checkExpectHash && !entry.expectAbsent) {
+                entry.capturedPath = entry.target.parent_path() /
+                    (".nodetool-pub-" + batchTag + "-" + std::to_string(i) + ".tmp");
+            }
         } else if (entry.kind == FileOp::Kind::Move) {
             if (entry.destExistedBefore) {
                 entry.destBackupPath = backupsDir / ("op_" + std::to_string(i) + "_dest");
@@ -1301,6 +1314,12 @@ std::variant<PreparedBatch, WireError> PreparedBatch::prepare(sqlite3* db,
         if (entry.kind == FileOp::Kind::Publish) {
             j["stagedCopy"] = wire::pathUtf8(entry.stagedCopy);
             j["newHash"] = entry.newHash;
+            j["expectAbsent"] = entry.expectAbsent;
+            j["destStageDir"] = wire::pathUtf8(entry.destStageDir);
+            j["destStagePath"] = wire::pathUtf8(entry.destStagePath);
+            j["destUndoCapturePath"] = wire::pathUtf8(entry.destUndoCapturePath);
+            if (!entry.expectHash.empty()) j["expectHash"] = entry.expectHash;
+            if (!entry.capturedPath.empty()) j["capturedPath"] = wire::pathUtf8(entry.capturedPath);
             if (!entry.origStagedPart.empty()) j["origStagedPart"] = wire::pathUtf8(entry.origStagedPart);
             if (!entry.origStagedJson.empty()) j["origStagedJson"] = wire::pathUtf8(entry.origStagedJson);
         } else if (entry.kind == FileOp::Kind::Move) {
@@ -1763,7 +1782,8 @@ bool undoMoveDestination(const fs::path& dest,
                          std::uint64_t placedDevice,
                          std::uint64_t placedInode,
                          const std::shared_ptr<Hooks>& hooks,
-                         const std::function<void(std::string, bool)>& onIssue) {
+                         const std::function<void(std::string, bool)>& onIssue,
+                         bool allowHashOnlyProof = false) {
     // W3P5-5: verify live destination is genuinely absent (not occupied by a concurrent arrival)
     // before marking absence restored.
     const auto verifyDestinationAbsent = [&]() -> bool {
@@ -1836,9 +1856,12 @@ bool undoMoveDestination(const fs::path& dest,
         ? gapfiles::sha256FileChecked(undoCapture)
         : gapfiles::FileHashResult{gapfiles::HashStatus::IoError, {}};
 
-    const bool provenOurs = hasPlacedProof && undoFacts && undoFacts->regular &&
-        undoFacts->device == placedDevice && undoFacts->inode == placedInode &&
-        undoHash.status == gapfiles::HashStatus::Ok && undoHash.hash == origHash;
+    const bool provenOurs =
+        (hasPlacedProof && undoFacts && undoFacts->regular &&
+         undoFacts->device == placedDevice && undoFacts->inode == placedInode &&
+         undoHash.status == gapfiles::HashStatus::Ok && undoHash.hash == origHash) ||
+        (allowHashOnlyProof && !hasPlacedProof && undoFacts && undoFacts->regular &&
+         undoHash.status == gapfiles::HashStatus::Ok && undoHash.hash == origHash);
 
     if (provenOurs) {
         // Dispose ONLY of the verified captured file; never unlink live `dest` by pathname.
@@ -1890,7 +1913,11 @@ bool undoMoveDestination(const fs::path& dest,
         ? gapfiles::moveFileNoOverwrite(undoCapture, dest)
         : gapfiles::PlaceResult::Failed;
     if (res == gapfiles::PlaceResult::Done || res == gapfiles::PlaceResult::Exists) {
-        onIssue("external modification preserved during move rollback/recovery at " + wire::pathUtf8(dest), false);
+        if (undoHash.status == gapfiles::HashStatus::IoError) {
+            onIssue("incomplete recovery (unreadable file) at " + wire::pathUtf8(dest), true);
+        } else {
+            onIssue("external modification preserved during rollback/recovery at " + wire::pathUtf8(dest), false);
+        }
         return false;
     }
     onIssue("incomplete recovery (restore failed) at " + wire::pathUtf8(dest), true);
@@ -1906,8 +1933,207 @@ std::optional<WireError> PreparedBatch::apply() {
         const std::size_t touchedCount = i + 1;
         bool ok = false;
         if (entry.kind == FileOp::Kind::Publish) {
-            ok = ensureParentDir(entry.target) && gapfiles::copyFileDurable(entry.stagedCopy, entry.target);
-            if (ok && m_hooks && m_hooks->consumeFailOp("sync_dir")) ok = false;
+            // FS-13: atomically capture & verify expected target BEFORE staging/placing, and stage
+            // into a private 0700 dir with placed_op_<i>.json identity proof (matching Move's pattern).
+            if (entry.checkExpectHash && !entry.expectAbsent) {
+#if defined(NODETOOL_DAEMON_TEST_HOOKS)
+                if (m_hooks) m_hooks->fireOnApplyStep("before_publish_capture", entry.target);
+#endif
+                gapfiles::PlaceResult targetCap = gapfiles::moveFileNoOverwrite(entry.target, entry.capturedPath);
+#if defined(NODETOOL_DAEMON_TEST_HOOKS)
+                if (targetCap == gapfiles::PlaceResult::Done && m_hooks && m_hooks->consumeFailOp("publish_capture_sync_dir")) {
+                    targetCap = gapfiles::PlaceResult::SyncFailed;
+                }
+#endif
+                if (targetCap == gapfiles::PlaceResult::Missing) {
+                    const bool restored = undoRange(i);
+                    m_applied = 0;
+                    if (restored) (void)cleanupJournalDir();
+                    return WireError::make(ErrorCode::FileChanged,
+                                           "file changed on disk at " + wire::pathUtf8(entry.target),
+                                           {{"path", wire::pathUtf8(entry.target)},
+                                            {"actualHash", nullptr},
+                                            {"operand", "target"}});
+                }
+                if (targetCap == gapfiles::PlaceResult::SyncFailed) {
+                    entry.destCaptured = true;
+                    const bool restored = undoRange(touchedCount);
+                    m_applied = 0;
+                    if (restored) (void)cleanupJournalDir();
+                    return WireError::make(ErrorCode::Internal, "file batch operation " + std::to_string(i) + " failed");
+                }
+                if (targetCap != gapfiles::PlaceResult::Done) {
+                    const bool restored = undoRange(i);
+                    m_applied = 0;
+                    if (restored) (void)cleanupJournalDir();
+                    return WireError::make(ErrorCode::Internal, "file batch operation " + std::to_string(i) + " failed");
+                }
+                entry.destCaptured = true;
+
+                const auto capFacts = gapfiles::factsOf(entry.capturedPath);
+                const auto capHash = (capFacts && capFacts->regular)
+                    ? gapfiles::sha256FileChecked(entry.capturedPath)
+                    : gapfiles::FileHashResult{gapfiles::HashStatus::IoError, {}};
+                if (capHash.status != gapfiles::HashStatus::Ok || capHash.hash != entry.expectHash) {
+#if defined(NODETOOL_DAEMON_TEST_HOOKS)
+                    if (m_hooks) m_hooks->fireOnApplyStep("before_publish_mismatch_restore", entry.target);
+#endif
+                    const gapfiles::PlaceResult restoreRes =
+                        ensureParentDir(entry.target)
+                            ? gapfiles::moveFileNoOverwrite(entry.capturedPath, entry.target)
+                            : gapfiles::PlaceResult::Failed;
+                    bool canCleanJournal = (restoreRes == gapfiles::PlaceResult::Done);
+                    if (restoreRes == gapfiles::PlaceResult::Exists) {
+                        if (m_hooks) {
+                            m_hooks->recordConflict("external modification preserved during publish conflict restore at " +
+                                                    wire::pathUtf8(entry.target));
+                        }
+                        canCleanJournal = false;
+                    }
+                    const bool earlierRestored = undoRange(i);
+                    m_applied = 0;
+                    if (canCleanJournal && earlierRestored) (void)cleanupJournalDir();
+                    std::optional<std::string> reportedHash;
+                    if (restoreRes == gapfiles::PlaceResult::Exists) {
+                        reportedHash = gapfiles::sha256File(entry.target);
+                    } else if (capHash.status == gapfiles::HashStatus::Ok) {
+                        reportedHash = capHash.hash;
+                    }
+                    return WireError::make(ErrorCode::FileChanged,
+                                           "file changed on disk at " + wire::pathUtf8(entry.target),
+                                           {{"path", wire::pathUtf8(entry.target)},
+                                            {"actualHash", reportedHash ? Json(*reportedHash) : Json(nullptr)},
+                                            {"operand", "target"}});
+                }
+            }
+
+#if defined(NODETOOL_DAEMON_TEST_HOOKS)
+            if (m_hooks) m_hooks->fireOnApplyStep("before_publish_place", entry.target);
+#endif
+            if (!ensureParentDir(entry.target)) {
+                const bool restored = undoRange(touchedCount);
+                m_applied = 0;
+                if (restored) (void)cleanupJournalDir();
+                return WireError::make(ErrorCode::Internal, "file batch operation " + std::to_string(i) + " failed");
+            }
+
+            const gapfiles::Created dirCreated = gapfiles::makePrivateDirectory(entry.destStageDir);
+            if (dirCreated == gapfiles::Created::Exists) {
+                entry.stageDirCreatedByUs = false;
+                entry.stageCreatedByUs = false;
+                entry.stageCollision = true;
+                const bool restored = undoRange(touchedCount);
+                m_applied = 0;
+                if (restored) (void)cleanupJournalDir();
+                return WireError::make(ErrorCode::Internal, "file batch stage dir collision at " + wire::pathUtf8(entry.destStageDir));
+            }
+            if (dirCreated != gapfiles::Created::Done || !gapfiles::syncDirectory(entry.destStageDir.parent_path())) {
+                if (dirCreated == gapfiles::Created::Done) entry.stageDirCreatedByUs = true;
+                const bool restored = undoRange(touchedCount);
+                m_applied = 0;
+                if (restored) (void)cleanupJournalDir();
+                return WireError::make(ErrorCode::Internal, "file batch operation " + std::to_string(i) + " failed");
+            }
+            entry.stageDirCreatedByUs = true;
+
+            const gapfiles::StageCopyResult stageRes = gapfiles::stageFileCopyToPathDurable(
+                entry.stagedCopy, entry.destStagePath,
+                [&](const gapfiles::FileFacts& createdFacts) -> bool {
+                    if (!writeStageRecord(m_journalDir, i,
+                                          StageOwnershipRecord{createdFacts.device, createdFacts.inode,
+                                                               entry.destStagePath, entry.destStageDir})) {
+                        return false;
+                    }
+                    entry.stageCreatedByUs = true;
+                    entry.stageDevice = createdFacts.device;
+                    entry.stageInode = createdFacts.inode;
+                    return true;
+                });
+            if (stageRes.status == gapfiles::StageCopyStatus::Exists) {
+                entry.stageCreatedByUs = false;
+                entry.stageCollision = true;
+                const bool restored = undoRange(touchedCount);
+                m_applied = 0;
+                if (restored) (void)cleanupJournalDir();
+                return WireError::make(ErrorCode::Internal, "file batch stage path collision at " + wire::pathUtf8(entry.destStagePath));
+            }
+            if (stageRes.status != gapfiles::StageCopyStatus::Done || stageRes.sha256 != entry.newHash) {
+                const bool restored = undoRange(touchedCount);
+                m_applied = 0;
+                if (restored) (void)cleanupJournalDir();
+                return WireError::make(ErrorCode::Internal, "file batch operation " + std::to_string(i) + " failed");
+            }
+            const gapfiles::FileFacts& tempFacts = stageRes.facts;
+            if (!writePlacedRecord(m_journalDir, i, PlacedRecord{tempFacts.device, tempFacts.inode, entry.newHash, entry.destStagePath})) {
+                const bool restored = undoRange(touchedCount);
+                m_applied = 0;
+                if (restored) (void)cleanupJournalDir();
+                return WireError::make(ErrorCode::Internal, "file batch operation " + std::to_string(i) + " failed");
+            }
+            if (!matchesPlacedIdentity(entry.destStagePath, entry.stageDevice, entry.stageInode)) {
+                emitLiveConflict(m_hooks, "stage file identity changed before placement at " + wire::pathUtf8(entry.destStagePath));
+                const bool restored = undoRange(touchedCount);
+                m_applied = 0;
+                if (restored) (void)cleanupJournalDir();
+                return WireError::make(ErrorCode::Internal, "file batch stage identity mismatch at " + wire::pathUtf8(entry.destStagePath));
+            }
+
+            const bool useExclusivePlace = entry.expectAbsent || entry.checkExpectHash;
+            gapfiles::PlaceResult placed = useExclusivePlace
+                ? gapfiles::moveFileNoOverwrite(entry.destStagePath, entry.target)
+                : gapfiles::replaceFileDurable(entry.destStagePath, entry.target);
+#if defined(NODETOOL_DAEMON_TEST_HOOKS)
+            if (placed == gapfiles::PlaceResult::Done && m_hooks && m_hooks->consumeFailOp("publish_place_sync_dir")) {
+                placed = gapfiles::PlaceResult::SyncFailed;
+            }
+#endif
+            if (placed == gapfiles::PlaceResult::Exists) {
+                const auto recordConflict = [this](std::string msg, bool) {
+                    emitLiveConflict(m_hooks, std::move(msg));
+                };
+                bool stageCleaned = cleanupOwnedStagePath(
+                    entry.destStagePath, entry.destStageDir, entry.stageCreatedByUs,
+                    entry.stageDevice, entry.stageInode, entry.stageDirCreatedByUs,
+                    recordConflict, m_hooks);
+                if (stageCleaned) {
+                    if (!gapfiles::unlinkFile(stageRecordPath(m_journalDir, i)) ||
+                        !gapfiles::unlinkFile(placedRecordPath(m_journalDir, i)) ||
+                        !gapfiles::syncDirectory(m_journalDir)) {
+                        stageCleaned = false;
+                    }
+                }
+                if (entry.destCaptured) {
+                    emitLiveConflict(m_hooks, "external modification preserved during publish placement at " +
+                                                  wire::pathUtf8(entry.target));
+                }
+                const bool earlierRestored = undoRange(i);
+                m_applied = 0;
+                if (stageCleaned && !entry.destCaptured && earlierRestored) (void)cleanupJournalDir();
+                const auto actualTarget = gapfiles::sha256File(entry.target);
+                return WireError::make(ErrorCode::FileChanged,
+                                       "file exists at " + wire::pathUtf8(entry.target),
+                                       {{"path", wire::pathUtf8(entry.target)},
+                                        {"actualHash", actualTarget ? Json(*actualTarget) : Json(nullptr)},
+                                        {"operand", "target"}});
+            }
+            if (placed == gapfiles::PlaceResult::SyncFailed) {
+                entry.destPlaced = true;
+                entry.destPlacedDevice = tempFacts.device;
+                entry.destPlacedInode = tempFacts.inode;
+                ok = false;
+            } else if (placed != gapfiles::PlaceResult::Done) {
+                const bool restored = undoRange(touchedCount);
+                m_applied = 0;
+                if (restored) (void)cleanupJournalDir();
+                return WireError::make(ErrorCode::Internal, "file batch operation " + std::to_string(i) + " failed");
+            } else {
+                entry.destPlaced = true;
+                entry.destPlacedDevice = tempFacts.device;
+                entry.destPlacedInode = tempFacts.inode;
+                (void)removeEmptyDirAndSync(entry.destStageDir);
+                ok = true;
+                if (m_hooks && m_hooks->consumeFailOp("sync_dir")) ok = false;
+            }
         } else if (entry.kind == FileOp::Kind::Move) {
             // W3P4-3: atomically capture Move source BEFORE copying/placing so an external edit
             // to source after copy never commits stale bytes or gets deleted by a trailing unlink.
@@ -2415,8 +2641,9 @@ bool PreparedBatch::afterDurableCommit(sqlite3* db, bool deletePrivateMutationRo
         }
         // W3P6-3: NEVER unlink destUndoCapturePath at commit unless an undo-capture sidecar proves ownership + verified hash!
         if (!entry.destUndoCapturePath.empty()) {
+            const std::string& altUndoHash = (entry.kind == FileOp::Kind::Publish) ? entry.newHash : entry.destOrigHash;
             const auto disp = cleanupCommittedUndoCapture(
-                entry.destUndoCapturePath, m_journalDir, i, entry.origHash, entry.destOrigHash);
+                entry.destUndoCapturePath, m_journalDir, i, entry.origHash, altUndoHash);
             if (disp != CaptureDisposeResult::Clean) {
                 if (disp == CaptureDisposeResult::Divergent) {
                     emitLiveConflict(m_hooks, "unowned or divergent file preserved at undo capture path: " +
@@ -2461,14 +2688,21 @@ bool PreparedBatch::undoRange(std::size_t count) {
     for (std::size_t i = count; i-- > 0;) {
         const Entry& entry = m_entries[i];
         if (entry.kind == FileOp::Kind::Publish) {
-            if (entry.existedBefore) {
-                if (!ensureParentDir(entry.target) || !gapfiles::copyFileDurable(entry.backupPath, entry.target)) {
-                    allOk = false;
-                }
-            } else {
-                if (!gapfiles::unlinkFile(entry.target) || !gapfiles::syncDirectory(entry.target.parent_path())) {
-                    allOk = false;
-                }
+            // FS-13: clean owned stage path/dir, then atomically capture target and verify
+            // placed (device, inode) + newHash before unlinking or restoring original bytes.
+            if (entry.stageCollision) {
+                recordUndoIssue("pre-existing entry preserved at stage path " + wire::pathUtf8(entry.destStagePath), false);
+                allOk = false;
+            } else if (!cleanupOwnedStagePath(entry.destStagePath, entry.destStageDir, entry.stageCreatedByUs,
+                                              entry.stageDevice, entry.stageInode, entry.stageDirCreatedByUs,
+                                              recordUndoIssue, m_hooks)) {
+                allOk = false;
+            }
+            if (!undoMoveDestination(entry.target, entry.destUndoCapturePath, m_journalDir, i,
+                                     entry.existedBefore, entry.origHash, entry.backupPath,
+                                     entry.capturedPath, entry.newHash, entry.destPlaced,
+                                     entry.destPlacedDevice, entry.destPlacedInode, m_hooks, recordUndoIssue)) {
+                allOk = false;
             }
         } else if (entry.kind == FileOp::Kind::Move) {
             // W3P5-1 & W3P6-1: unlink destStagePath/destStageDir ONLY if created by us and (device, inode) matches!
@@ -3044,12 +3278,14 @@ RecoveryReport recoverAll(const fs::path& database, const fs::path& dbDir, std::
                     }
                 }
                 // W3P6-3: NEVER unlink destUndoCapturePath during committed recovery unless undo_capture_op_<i>.json
-                // proves this batch created it AND its hash matches origHash or destOrigHash!
+                // proves this batch created it AND its hash matches origHash or destOrigHash/newHash!
+                const std::string newHash = op.value("newHash", std::string());
+                const std::string altUndoHash = (op.value("op", std::string()) == "publish") ? newHash : destOrigHash;
                 const fs::path undoCap = !destUndoCapturePath.empty()
                     ? wire::pathFromUtf8(destUndoCapturePath)
                     : (!destStr.empty() ? deterministicUndoCapturePath(wire::pathFromUtf8(destStr), dir, i) : fs::path());
                 if (!undoCap.empty()) {
-                    const auto disp = cleanupCommittedUndoCapture(undoCap, dir, i, origHash, destOrigHash);
+                    const auto disp = cleanupCommittedUndoCapture(undoCap, dir, i, origHash, altUndoHash);
                     if (disp == CaptureDisposeResult::Divergent) {
                         hasDivergentCommitCapture = true;
                         recordIssue("unowned or divergent file preserved at undo capture path: " + wire::pathUtf8(undoCap), false);
@@ -3096,42 +3332,62 @@ RecoveryReport recoverAll(const fs::path& database, const fs::path& dbDir, std::
 
             if (*opKind == FileOp::Kind::Publish) {
                 const std::string newHash = op.value("newHash", std::string());
-                const auto cur = gapfiles::sha256FileChecked(target);
-                if (cur.status == gapfiles::HashStatus::IoError) {
+                const fs::path capturedPath = wire::pathFromUtf8(op.value("capturedPath", std::string()));
+                const fs::path destStageDir = wire::pathFromUtf8(op.value("destStageDir", std::string()));
+                const fs::path destStagePath = wire::pathFromUtf8(op.value("destStagePath", std::string()));
+                const fs::path destUndoCapturePath = wire::pathFromUtf8(op.value("destUndoCapturePath", std::string()));
+
+                StageOwnershipRecord stageRec;
+                const PlacedReadStatus stageStatus = readStageRecord(dir, i, stageRec);
+                PlacedRecord placedRec;
+                const PlacedReadStatus placedStatus = readPlacedRecord(dir, i, placedRec);
+
+                if (stageStatus == PlacedReadStatus::Error) {
                     hasIssue = true;
-                    recordIssue("incomplete recovery (unreadable file) at " + wire::pathUtf8(target), true);
-                } else if (cur.status == gapfiles::HashStatus::Ok) {
-                    if (existedBefore && cur.hash == origHash) {
-                        if (!ensureDurableRestoredFile(target, hooks)) {
+                    recordIssue("incomplete recovery (corrupt stage record) at " + wire::pathUtf8(stageRecordPath(dir, i)), true);
+                } else if (!destStagePath.empty() || !destStageDir.empty()) {
+                    const bool stageOwned = (stageStatus == PlacedReadStatus::Present) ||
+                        (placedStatus == PlacedReadStatus::Present && placedRec.tempPath == destStagePath);
+                    const std::uint64_t ownDev = (stageStatus == PlacedReadStatus::Present) ? stageRec.device : placedRec.device;
+                    const std::uint64_t ownIno = (stageStatus == PlacedReadStatus::Present) ? stageRec.inode : placedRec.inode;
+                    if (!cleanupOwnedStagePath(destStagePath, destStageDir, stageOwned, ownDev, ownIno, stageOwned,
+                                               [&](std::string msg, bool fatal) {
+                                                   hasIssue = true;
+                                                   recordIssue(std::move(msg), fatal);
+                                               },
+                                               hooks)) {
+                        hasIssue = true;
+                    }
+                }
+
+                if (placedStatus == PlacedReadStatus::Error) {
+                    hasIssue = true;
+                    recordIssue("incomplete recovery (corrupt placement record) at " + wire::pathUtf8(placedRecordPath(dir, i)), true);
+                } else if (placedStatus == PlacedReadStatus::Present && !placedRec.tempPath.empty() &&
+                           placedRec.tempPath != destStagePath &&
+                           matchesPlacedIdentity(placedRec.tempPath, placedRec.device, placedRec.inode)) {
+                    if (!unlinkAndSyncIfPresent(placedRec.tempPath)) {
+                        hasIssue = true;
+                        recordIssue("incomplete recovery (temp cleanup failed) at " + wire::pathUtf8(placedRec.tempPath), true);
+                    }
+                }
+
+                // FS-13: atomically capture live target and verify placed (device, inode) + newHash
+                // before unlinking or restoring original bytes (preserving hash-only fallback solely
+                // for pre-FS-13 legacy journals that have no stage/undo-capture/placed metadata).
+                if (placedStatus != PlacedReadStatus::Error) {
+                    const bool isLegacyPublish = destStagePath.empty() && destUndoCapturePath.empty() &&
+                                                 placedStatus == PlacedReadStatus::Absent;
+                    const bool targetOk = undoMoveDestination(
+                        target, destUndoCapturePath, dir, i, existedBefore, origHash, backupPath,
+                        capturedPath, newHash, placedStatus == PlacedReadStatus::Present,
+                        placedRec.device, placedRec.inode, hooks,
+                        [&](std::string msg, bool fatal) {
                             hasIssue = true;
-                            recordIssue("incomplete recovery (sync failed) at " + wire::pathUtf8(target), true);
-                        }
-                    } else if (cur.hash == newHash) {
-                        if (existedBefore) {
-                            if (!ensureParentDir(target) || !gapfiles::copyFileDurable(backupPath, target)) {
-                                hasIssue = true;
-                                recordIssue("incomplete recovery (restore failed) at " + wire::pathUtf8(target), true);
-                            }
-                        } else {
-                            if (!gapfiles::unlinkFile(target) || !ensureDurableAbsentFile(target, hooks)) {
-                                hasIssue = true;
-                                recordIssue("incomplete recovery (unlink/sync failed) at " + wire::pathUtf8(target), true);
-                            }
-                        }
-                    } else {
-                        hasIssue = true;
-                        recordIssue("external modification preserved at " + wire::pathUtf8(target), false);
-                    }
-                } else if (existedBefore) {
-                    if (!ensureParentDir(target) || !gapfiles::copyFileDurable(backupPath, target)) {
-                        hasIssue = true;
-                        recordIssue("incomplete recovery (restore failed) at " + wire::pathUtf8(target), true);
-                    }
-                } else {
-                    if (!ensureDurableAbsentFile(target, hooks)) {
-                        hasIssue = true;
-                        recordIssue("incomplete recovery (parent sync failed) at " + wire::pathUtf8(target), true);
-                    }
+                            recordIssue(std::move(msg), fatal);
+                        },
+                        isLegacyPublish);
+                    if (!targetOk) hasIssue = true;
                 }
             } else if (*opKind == FileOp::Kind::Move) {
                 const fs::path dest = wire::pathFromUtf8(op.value("destination", std::string()));

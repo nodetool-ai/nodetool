@@ -188,6 +188,8 @@ public:
         std::filesystem::path destBackupPath;
         std::string destOrigHash;
         bool checkExpectHash = false;
+        bool expectAbsent = false;
+        std::string expectHash;
         bool checkExpectDestHash = false;
         bool expectDestAbsent = false;
         std::string expectDestHash;

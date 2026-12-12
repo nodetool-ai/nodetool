@@ -27,6 +27,15 @@ struct FileFacts {
 };
 std::optional<FileFacts> factsOf(const std::filesystem::path& path);
 
+// Tri-state file facts check distinguishing confirmed absence (ENOENT/ENOTDIR)
+// from permission, I/O, or symlink-loop errors (FS-15).
+enum class FileFactsStatus : std::uint8_t { Ok, NotFound, Error };
+struct FileFactsResult {
+    FileFactsStatus status = FileFactsStatus::Error;
+    FileFacts facts{};
+};
+FileFactsResult factsOfChecked(const std::filesystem::path& path);
+
 // Every chunk of the file, in order. False: the file was not read to its end.
 bool readChunks(const std::filesystem::path& path, const std::function<void(const char*, std::size_t)>& chunk);
 
@@ -206,6 +215,53 @@ DisposeResult disposeRegularFileIfHashMatches(const std::filesystem::path& path,
 // symlinks/reparse points along `folder`, at `childName`, or inside `childName`.
 // Returns true if absent or removed cleanly; false if symlink/reparse detected or failed.
 [[nodiscard]] bool removeChildDirNoFollow(const std::filesystem::path& folder, std::string_view childName);
+
+// Move-only RAII handle to a directory opened step-by-step without following
+// symlinks/reparse points along any component (FS-11, FS-12, FS-14).
+// Single owning thread.
+class PinnedDir {
+public:
+    PinnedDir() = default;
+    PinnedDir(const PinnedDir&) = delete;
+    PinnedDir& operator=(const PinnedDir&) = delete;
+    PinnedDir(PinnedDir&& other) noexcept;
+    PinnedDir& operator=(PinnedDir&& other) noexcept;
+    ~PinnedDir();
+
+    [[nodiscard]] bool valid() const noexcept;
+
+    // Opens `dir` without following symlinks/reparse points at any component
+    // (allowing macOS OS root symlinks /var, /tmp, /etc).
+    static std::optional<PinnedDir> openNoFollow(const std::filesystem::path& dir);
+
+    // Opens a single direct child directory without following symlinks/reparse points.
+    [[nodiscard]] std::optional<PinnedDir> openChildDir(std::string_view name) const;
+
+    // Lists direct entry names in this directory (excluding "." and "..").
+    [[nodiscard]] std::optional<std::vector<std::string>> listEntryNames() const;
+
+    // Reads a direct regular child file without following symlinks/reparse points.
+    [[nodiscard]] std::optional<std::string> readRegularFile(std::string_view name) const;
+
+    // Unlinks a direct non-directory child entry without following symlinks/reparse points.
+    // Returns true if removed or already absent; false on failure or if entry is a directory.
+    [[nodiscard]] bool unlinkEntry(std::string_view name) const noexcept;
+
+    // Walks relative parent components via no-follow handles and unlinks the leaf entry
+    // if it is not a directory (never following symlinks in parents or leaf).
+    [[nodiscard]] bool unlinkRelativeNoFollow(const std::filesystem::path& relative) const;
+
+    // Walks relative parent components via no-follow handles and durably writes `data`
+    // to the leaf regular file via temp file + sync + atomic rename + parent dir sync.
+    [[nodiscard]] bool writeRelativeDurable(const std::filesystem::path& relative, std::string_view data) const;
+
+private:
+    PinnedDir(std::intptr_t handle, std::filesystem::path path) noexcept;
+    void reset() noexcept;
+
+    std::intptr_t m_handle = -1;
+    std::filesystem::path m_path;
+};
 
 // Whether the current user can make an entry in the directory.
 bool writableDirectory(const std::filesystem::path& path);
