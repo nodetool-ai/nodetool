@@ -36,10 +36,13 @@ struct BatchKey {
 } // namespace
 struct Effects3D::State {
   QRhi *rhi = nullptr;
-  QRhiTexture *depth = nullptr;
-  QRhiSampler *sampler = nullptr;
+  quint64 depthId = 0;
+  quint64 samplerId = 0;
   QVector<quint32> passFormat;
   std::unique_ptr<QRhiBuffer> vertices, uniforms;
+  // Device-lifetime layout-only SRB declared before pipelines so resizing and
+  // rebuilding `bindings` never leaves pipeline SRB pointers dangling.
+  std::unique_ptr<QRhiShaderResourceBindings> layoutSrb;
   std::unique_ptr<QRhiShaderResourceBindings> bindings;
   std::array<std::unique_ptr<QRhiGraphicsPipeline>, 2> pipelines;
   std::vector<Vertex> data;
@@ -51,7 +54,13 @@ struct Effects3D::State {
   std::uint64_t tick = 0, generation = 0;
   std::string scene;
   ParticleCamera3D previousCamera;
-  QRhiRenderPassDescriptor *cachedPass = nullptr;
+  quint64 cachedDepthId = 0;
+  quint64 cachedSamplerId = 0;
+  quint64 cachedPassId = 0;
+
+  static quint64 resourceId(const QRhiResource *res) noexcept {
+    return res ? res->globalResourceId() : 0;
+  }
 
   bool matchesCache(std::uint64_t nextTick, std::uint64_t nextGeneration,
                     const std::string &nextScene,
@@ -59,9 +68,9 @@ struct Effects3D::State {
                     const ParticleCamera3D &camera) const {
     const auto &previous = previousCamera;
     return cached && tick == nextTick && generation == nextGeneration &&
-           scene == nextScene && cachedPass == nextPass &&
-           previous.linearDepth == camera.linearDepth &&
-           previous.depthSampler == camera.depthSampler &&
+           scene == nextScene && cachedPassId == resourceId(nextPass) &&
+           cachedDepthId == resourceId(camera.linearDepth) &&
+           cachedSamplerId == resourceId(camera.depthSampler) &&
            previous.view == camera.view &&
            previous.viewProjection == camera.viewProjection &&
            previous.pixelSize == camera.pixelSize &&
@@ -81,7 +90,9 @@ struct Effects3D::State {
     generation = nextGeneration;
     scene = nextScene;
     previousCamera = camera;
-    cachedPass = nextPass;
+    cachedDepthId = resourceId(camera.linearDepth);
+    cachedSamplerId = resourceId(camera.depthSampler);
+    cachedPassId = resourceId(nextPass);
   }
 
   void upload(QRhi *targetRhi, QRhiResourceUpdateBatch *updates,
@@ -103,11 +114,26 @@ struct Effects3D::State {
         throw Error("render", "Particle buffer allocation failed");
       }
     }
-    if (!bindings || depth != camera.linearDepth ||
-        sampler != camera.depthSampler) {
+    if (!layoutSrb) {
+      layoutSrb.reset(targetRhi->newShaderResourceBindings());
+      layoutSrb->setBindings(
+          {QRhiShaderResourceBinding::uniformBuffer(
+               0,
+               QRhiShaderResourceBinding::VertexStage |
+                   QRhiShaderResourceBinding::FragmentStage,
+               nullptr),
+           QRhiShaderResourceBinding::sampledTexture(
+               1, QRhiShaderResourceBinding::FragmentStage, nullptr, nullptr)});
+      if (!layoutSrb->create()) {
+        throw Error("render", "Particle layout bindings unavailable");
+      }
+    }
+    const quint64 nextDepthId = resourceId(camera.linearDepth);
+    const quint64 nextSamplerId = resourceId(camera.depthSampler);
+    if (!bindings || depthId != nextDepthId || samplerId != nextSamplerId) {
       bindings.reset();
-      depth = camera.linearDepth;
-      sampler = camera.depthSampler;
+      depthId = nextDepthId;
+      samplerId = nextSamplerId;
       bindings.reset(targetRhi->newShaderResourceBindings());
       bindings->setBindings(
           {QRhiShaderResourceBinding::uniformBuffer(
@@ -116,7 +142,8 @@ struct Effects3D::State {
                    QRhiShaderResourceBinding::FragmentStage,
                uniforms.get()),
            QRhiShaderResourceBinding::sampledTexture(
-               1, QRhiShaderResourceBinding::FragmentStage, depth, sampler)});
+               1, QRhiShaderResourceBinding::FragmentStage, camera.linearDepth,
+               camera.depthSampler)});
       if (!bindings->create()) {
         throw Error("render", "Particle bindings unavailable");
       }
@@ -155,7 +182,7 @@ struct Effects3D::State {
         blend.srcAlpha = QRhiGraphicsPipeline::One;
         blend.dstAlpha = QRhiGraphicsPipeline::OneMinusSrcAlpha;
         pipeline->setTargetBlends({blend});
-        pipeline->setShaderResourceBindings(bindings.get());
+        pipeline->setShaderResourceBindings(layoutSrb.get());
         pipeline->setRenderPassDescriptor(targetPass);
         if (!pipeline->create()) {
           throw Error("render", "Particle pipeline unavailable");

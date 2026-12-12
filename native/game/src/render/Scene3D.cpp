@@ -857,12 +857,14 @@ struct Scene3D::State {
   // Reused CPU conversion storage for dynamic vertices (decals, particles,
   // CPU-skinned fallback). Qt copies updateDynamicBuffer data before return.
   std::vector<SceneVertex3D> vertexScratch;
-  // Device-lifetime layout SRB shared by copyPipeline and hudPipeline so
-  // source/HUD texture swaps never force pipeline recreation (declared before
-  // pipelines for safe reverse destruction).
+  // Device-lifetime layout SRB and owned compatible render-pass descriptor
+  // shared by copyPipeline and hudPipeline (declared before pipelines for safe
+  // reverse destruction so retained pipelines never reference an ephemeral
+  // caller descriptor or rebuilt binding).
   std::unique_ptr<QRhiShaderResourceBindings> outputLayoutSrb;
   std::unique_ptr<QRhiShaderResourceBindings> copyBindings;
   std::unique_ptr<QRhiShaderResourceBindings> hudBindings;
+  std::unique_ptr<QRhiRenderPassDescriptor> outputPassDescriptor;
   std::unique_ptr<QRhiGraphicsPipeline> copyPipeline;
   std::unique_ptr<QRhiGraphicsPipeline> hudPipeline;
   int outputPipelineSamples = 0;
@@ -880,8 +882,8 @@ struct Scene3D::State {
   std::uint64_t dynamicAccessOrder = 0;
   bool defaultsUploaded = false;
   bool pendingProfileTrim = false;
-  QRhiTexture *copiedTexture = nullptr;
-  QRhiTexture *boundHudTexture = nullptr;
+  quint64 copiedTextureId = 0;
+  quint64 boundHudTextureId = 0;
   std::optional<Hud3DFingerprint> hudFingerprint;
   bool hudVisible = false;
 
@@ -889,10 +891,10 @@ struct Scene3D::State {
   Prepass3D prepass;
   GtaoPass3D gtaoPass;
   ForwardPbrPass3D forwardPass;
-  QRhiTexture *lastGtaoTexture = nullptr;
+  quint64 lastGtaoTextureId = 0;
   PostFX3D post;
   Sky3D sky;
-  QRhiTexture *skyTexture = nullptr;
+  quint64 skyTextureId = 0;
   Decals3D decals;
   Effects3D effects;
   EditorOverlayPass3D editorOverlayPass;
@@ -926,11 +928,11 @@ struct Scene3D::State {
   // requests referencing the same prepared frame.
   std::shared_ptr<const std::vector<std::string>> entityIdTableSnapshot;
   WorldOrderScratch3D worldOrderScratch;
-  // Deferred retirement for resources replaced while a command buffer is
-  // actively recording (cleared on next frame boundary or idle device).
+  // Deferred retirement for dynamic buffers replaced while a command buffer is
+  // actively recording (cleared unconditionally at each new renderTyped/pickEntity
+  // frame boundary so buffers are never pinned across frames).
   QRhiCommandBuffer *activeRecordingCb = nullptr;
   std::vector<std::unique_ptr<QRhiBuffer>> deferredRetiredBuffers;
-  std::vector<std::unique_ptr<QRhiTexture>> deferredRetiredTextures;
   std::uint64_t resourceGeneration = 0;
 
   // Render-thread-only skeletal animation evaluation state (R13 GPU skinning).
@@ -1021,10 +1023,18 @@ struct Scene3D::State {
   };
   LastRenderCache lastRenderCache;
 
+  static quint64 textureId(const QRhiTexture *tex) noexcept {
+    return tex ? tex->globalResourceId() : 0;
+  }
+
+  void releaseRetiredResourcesForNewFrame(QRhiCommandBuffer *cb) {
+    deferredRetiredBuffers.clear();
+    activeRecordingCb = cb;
+  }
+
   void releaseRetiredResourcesIfSafe(QRhiCommandBuffer *cb) {
     if (!rhi || !rhi->isRecordingFrame() || (cb != nullptr && activeRecordingCb != cb)) {
       deferredRetiredBuffers.clear();
-      deferredRetiredTextures.clear();
       activeRecordingCb = cb;
     }
   }
@@ -1736,12 +1746,12 @@ struct Scene3D::State {
       hudFingerprint.reset();
       hudBindings.reset();
       hud.reset();
-      boundHudTexture = nullptr;
+      boundHudTextureId = 0;
       size = outputDimensions;
     }
     if (renderSize != internalRenderDimensions) {
       forwardPass.resize(rhi, internalRenderDimensions);
-      copiedTexture = nullptr;
+      copiedTextureId = 0;
       renderSize = internalRenderDimensions;
     }
   }
@@ -1751,7 +1761,7 @@ struct Scene3D::State {
       return;
     }
     hudBindings.reset();
-    boundHudTexture = nullptr;
+    boundHudTextureId = 0;
     hud.reset(rhi->newTexture(QRhiTexture::RGBA8, size));
     if (!hud->create()) {
       throw Error("render", "Scene HUD texture allocation failed");
@@ -2402,14 +2412,18 @@ struct Scene3D::State {
                               bool drawEditorOverlay = false) {
     const int samples = output->sampleCount();
     const auto passFormat = output->renderPassDescriptor()->serializedFormat();
-    if (samples != outputPipelineSamples || passFormat != outputPassFormat) {
+    if (samples != outputPipelineSamples || passFormat != outputPassFormat ||
+        !outputPassDescriptor) {
       copyPipeline.reset();
       hudPipeline.reset();
+      auto *rpDesc = output->renderPassDescriptor();
+      outputPassDescriptor.reset(rpDesc ? rpDesc->newCompatibleRenderPassDescriptor() : nullptr);
       outputPipelineSamples = samples;
       outputPassFormat = passFormat;
       outputSamples = samples;
     }
-    if (copiedTexture != source || !copyBindings) {
+    const quint64 nextSourceId = textureId(source);
+    if (copiedTextureId != nextSourceId || !copyBindings) {
       std::unique_ptr<QRhiShaderResourceBindings> nextCopyBindings(
           rhi->newShaderResourceBindings());
       nextCopyBindings->setBindings(
@@ -2422,9 +2436,10 @@ struct Scene3D::State {
         throw Error("render", "Scene final copy bindings creation failed");
       }
       copyBindings = std::move(nextCopyBindings);
-      copiedTexture = source;
+      copiedTextureId = nextSourceId;
     }
-    if (drawHud && (boundHudTexture != hud.get() || !hudBindings)) {
+    const quint64 nextHudId = textureId(hud.get());
+    if (drawHud && (boundHudTextureId != nextHudId || !hudBindings)) {
       std::unique_ptr<QRhiShaderResourceBindings> nextHudBindings(
           rhi->newShaderResourceBindings());
       nextHudBindings->setBindings(
@@ -2437,7 +2452,7 @@ struct Scene3D::State {
         throw Error("render", "Scene HUD bindings creation failed");
       }
       hudBindings = std::move(nextHudBindings);
-      boundHudTexture = hud.get();
+      boundHudTextureId = nextHudId;
     }
     const auto create = [&](std::unique_ptr<QRhiGraphicsPipeline> &p, bool blend) {
       if (p) {
@@ -2450,7 +2465,7 @@ struct Scene3D::State {
           {{QRhiShaderStage::Vertex, copyVertShader},
            {QRhiShaderStage::Fragment, blend ? hudFragShader : copyFragShader}});
       next->setShaderResourceBindings(outputLayoutSrb.get());
-      next->setRenderPassDescriptor(output->renderPassDescriptor());
+      next->setRenderPassDescriptor(outputPassDescriptor.get());
       QRhiGraphicsPipeline::TargetBlend b;
       b.enable = blend;
       b.srcColor = QRhiGraphicsPipeline::One;
@@ -2565,11 +2580,11 @@ void Scene3D::setRenderProfile(RenderProfile profile) {
       }
       if (!profile_.postProcessingEnabled || !profile_.smaaEnabled) {
         state_->post.reset();
-        state_->copiedTexture = nullptr;
+        state_->copiedTextureId = 0;
       }
       if (!profile_.gtaoAllowed) {
         state_->gtaoPass.reset();
-        state_->lastGtaoTexture = nullptr;
+        state_->lastGtaoTextureId = 0;
         state_->forwardPass.invalidateBindings();
       }
       if (!profile_.shadowsEnabled && state_->shadowPass.shadowLayerCount() > 0) {
@@ -2679,7 +2694,7 @@ std::optional<std::string> Scene3D::pickEntity(QRhi *rhi, QSize viewportSize,
   }
   State::ensure(state_, rhi, 1, false, profile_, gpuRecreateCount_);
   auto &s = *state_;
-  s.releaseRetiredResourcesIfSafe(nullptr);
+  s.releaseRetiredResourcesForNewFrame(nullptr);
   s.lastRenderCache.valid = false;
   s.lastRenderCache.prepassReady = false;
 
@@ -2901,9 +2916,9 @@ RenderReport Scene3D::renderTyped(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTa
   }
   State::ensure(state_, rhi, output->sampleCount(), false, profile_, gpuRecreateCount_);
   auto &s = *state_;
-  s.releaseRetiredResourcesIfSafe(cb);
+  s.releaseRetiredResourcesForNewFrame(cb);
   if (pickState_) {
-    pickState_->releaseRetiredResourcesIfSafe(cb);
+    pickState_->releaseRetiredResourcesForNewFrame(cb);
   }
   s.lastRenderCache.valid = false;
   s.lastRenderCache.prepassReady = false;
@@ -2982,11 +2997,12 @@ RenderReport Scene3D::renderTyped(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTa
     break;
   }
   s.sky.prepareTyped(rhi, cb, env, sunDirection);
-  if (s.skyTexture != s.sky.environmentTexture()) {
+  const quint64 nextSkyTexId = State::textureId(s.sky.environmentTexture());
+  if (s.skyTextureId != nextSkyTexId) {
     s.forwardPass.invalidateBindings();
-    s.skyTexture = s.sky.environmentTexture();
+    s.skyTextureId = nextSkyTexId;
   }
-  scene.environment = {s.skyTexture ? 1.F : 0.F, s.sky.intensity(), 8, 0};
+  scene.environment = {s.skyTextureId != 0 ? 1.F : 0.F, s.sky.intensity(), 8, 0};
 
   SkyCamera3D skyCamera;
   skyCamera.inverseViewProjection = scene.inverseViewProjection.matrix();
@@ -3163,7 +3179,7 @@ RenderReport Scene3D::renderTyped(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTa
     if (s.hud) {
       s.hudBindings.reset();
       s.hud.reset();
-      s.boundHudTexture = nullptr;
+      s.boundHudTextureId = 0;
     }
     s.hudFingerprint.reset();
   }
@@ -3215,9 +3231,10 @@ RenderReport Scene3D::renderTyped(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTa
       activeGtaoTexture = gtaoOut.aoTexture;
     }
   }
-  if (s.lastGtaoTexture != activeGtaoTexture) {
+  const quint64 nextGtaoTexId = State::textureId(activeGtaoTexture);
+  if (s.lastGtaoTextureId != nextGtaoTexId) {
     s.forwardPass.invalidateBindings();
-    s.lastGtaoTexture = activeGtaoTexture;
+    s.lastGtaoTextureId = nextGtaoTexId;
   }
 
   const auto background = parseLinearColor(env.background);

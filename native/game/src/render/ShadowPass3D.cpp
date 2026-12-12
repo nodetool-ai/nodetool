@@ -131,11 +131,13 @@ struct ShadowPass3D::State {
   int passStride = 0;
   std::unique_ptr<QRhiTexture> directionalDepth;
   std::unique_ptr<QRhiTexture> pointDepth;
-  std::vector<ShadowTarget> directionalTargets;
-  std::vector<ShadowTarget> pointTargets;
   // Every shadow target is a single D32F layer, so one descriptor and two
   // layout-only SRBs serve all pipelines across resizes and binding clears.
+  // Declared before directionalTargets/pointTargets so render targets are
+  // destroyed before the render pass descriptor they reference.
   std::unique_ptr<QRhiRenderPassDescriptor> shadowPass;
+  std::vector<ShadowTarget> directionalTargets;
+  std::vector<ShadowTarget> pointTargets;
   std::unique_ptr<QRhiShaderResourceBindings> layoutStatic;
   std::unique_ptr<QRhiShaderResourceBindings> layoutSkinned;
   std::map<BindingKey, std::unique_ptr<QRhiShaderResourceBindings>>

@@ -585,6 +585,9 @@ struct EditorOverlayPass3D::State {
   std::unique_ptr<QRhiBuffer> vertexBuffer;
   std::size_t vertexCapacity = 0;
   std::unique_ptr<QRhiShaderResourceBindings> bindings;
+  // Owned compatible render pass descriptor declared before pipelines so
+  // retained pipelines never reference an ephemeral caller output descriptor.
+  std::unique_ptr<QRhiRenderPassDescriptor> passDescriptor;
   std::unique_ptr<QRhiGraphicsPipeline> depthPipeline;
   std::unique_ptr<QRhiGraphicsPipeline> overlayPipeline;
 
@@ -603,6 +606,7 @@ struct EditorOverlayPass3D::State {
   void releaseAll() {
     depthPipeline.reset();
     overlayPipeline.reset();
+    passDescriptor.reset();
     bindings.reset();
     vertexBuffer.reset();
     uniformBuffer.reset();
@@ -641,10 +645,11 @@ struct EditorOverlayPass3D::State {
     const auto rpFormat = rpDesc ? rpDesc->serializedFormat() : QVector<quint32>{};
     const int sampleCount = output->sampleCount();
     const bool rpChanged = (samples != sampleCount) || (renderPassFormat != rpFormat) ||
-                           (targetHasDepth != hasDepthAttachment);
+                           (targetHasDepth != hasDepthAttachment) || !passDescriptor;
     if (rpChanged) {
       depthPipeline.reset();
       overlayPipeline.reset();
+      passDescriptor.reset(rpDesc ? rpDesc->newCompatibleRenderPassDescriptor() : nullptr);
       samples = sampleCount;
       renderPassFormat = rpFormat;
       targetHasDepth = hasDepthAttachment;
@@ -668,7 +673,7 @@ struct EditorOverlayPass3D::State {
                             {0, 1, QRhiVertexInputAttribute::Float4, 3 * sizeof(float)}});
       p->setVertexInputLayout(layout);
       p->setShaderResourceBindings(bindings.get());
-      p->setRenderPassDescriptor(rpDesc);
+      p->setRenderPassDescriptor(passDescriptor.get());
       QRhiGraphicsPipeline::TargetBlend blend;
       blend.enable = true;
       blend.srcColor = QRhiGraphicsPipeline::SrcAlpha;
