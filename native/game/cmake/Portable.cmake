@@ -67,11 +67,22 @@ target_link_libraries(game_core PUBLIC
 add_library(game_service STATIC ${GAME_SOURCE_DIR}/src/service/Dispatcher.cpp)
 target_link_libraries(game_service PUBLIC game_core)
 
+# Portable multiplayer wire protocol, replication codec, prediction, interpolation, and client
+# (zero Qt, zero GPU, zero JSON, zero POSIX sockets, zero native threads).
+add_library(game_multiplayer_client STATIC
+  ${GAME_SOURCE_DIR}/src/network/Protocol.cpp
+  ${GAME_SOURCE_DIR}/src/replication/ReplicationCodec.cpp
+  ${GAME_SOURCE_DIR}/src/multiplayer/ClockSync.cpp
+  ${GAME_SOURCE_DIR}/src/multiplayer/ClientPredictor.cpp
+  ${GAME_SOURCE_DIR}/src/multiplayer/RemoteInterpolator.cpp
+  ${GAME_SOURCE_DIR}/src/multiplayer/MultiplayerClient.cpp)
+target_link_libraries(game_multiplayer_client PUBLIC game_types game_physics)
+
 add_library(game_browser_bridge STATIC
   ${GAME_SOURCE_DIR}/src/browser/BinaryFrame.cpp
   ${GAME_SOURCE_DIR}/src/browser/Bridge.cpp
   ${GAME_SOURCE_DIR}/src/browser/Model.cpp)
-target_link_libraries(game_browser_bridge PUBLIC game_service)
+target_link_libraries(game_browser_bridge PUBLIC game_service game_multiplayer_client)
 
 if(BUILD_TESTING)
   add_executable(game-scene-registry-tests ${GAME_SOURCE_DIR}/tests/SceneRegistryTest.cpp)

@@ -2,11 +2,18 @@ import { z } from "zod";
 import { nativeRuntimeRequest } from "@nodetool-ai/protocol/native-game";
 import { nativeAssetPath } from "./assets.js";
 import {
+  BrowserMultiplayerTransport,
+  type BrowserWebSocketLike
+} from "./multiplayer-transport.js";
+import {
   BinaryFrameBufferPool,
   NATIVE_BINARY_SECTION,
   NativeWasmDispatcher,
   nativeWasmResponse,
   type BinaryFrameHeaderSummary,
+  type NativeBinaryWasmPollResult,
+  type NativeMultiplayerConnectConfig,
+  type NativeMultiplayerDiagnostics,
   type NativeWasmModule
 } from "./wasm.js";
 import type { NativeBrowserMetrics } from "./session.js";
@@ -15,12 +22,30 @@ interface WorkerScope {
   postMessage(message: unknown, transfer?: Transferable[]): void;
   addEventListener(type: "message", listener: (event: MessageEvent<unknown>) => void): void;
 }
+export interface InstallNativeBrowserWorkerOptions {
+  readonly createWebSocket?: (url: string) => BrowserWebSocketLike;
+  readonly importModule?: (url: string) => Promise<unknown>;
+}
 type ModuleFactory = (options: { locateFile: (path: string) => string; noInitialRun: boolean }) => Promise<NativeWasmModule>;
 const factorySchema = z.custom<ModuleFactory>((value) => typeof value === "function");
 const initialization = z.strictObject({
   type: z.literal("initialize"), moduleUrl: z.url(), wasmUrl: z.url(),
   assets: z.array(z.strictObject({ path: z.string(), bytes: z.instanceof(Uint8Array) })).max(4096),
   binaryPoolSize: z.number().int().min(1).max(16).optional()
+});
+const mpConnectCommand = z.strictObject({
+  type: z.literal("mpConnect"),
+  requestId: z.string().min(1).max(128),
+  endpoint: z.string().min(1).max(2048),
+  sessionId: z.string().min(1).max(128).optional(),
+  buildIdentity: z.string().max(256).optional(),
+  documentDigest: z.string().max(256).optional(),
+  assetManifestDigest: z.string().max(256).optional(),
+  nowMs: z.number().finite().nonnegative(),
+  pingIntervalMs: z.number().int().min(50).max(60000).optional(),
+  baselineRetryIntervalMs: z.number().int().min(50).max(30000).optional(),
+  reconnectGraceMs: z.number().int().min(1000).max(300000).optional(),
+  autoReconnect: z.boolean().optional()
 });
 
 function hasSkippedFrameSideEffects(header: BinaryFrameHeaderSummary, lastGeneration: number): boolean {
@@ -34,14 +59,71 @@ function hasSkippedFrameSideEffects(header: BinaryFrameHeaderSummary, lastGenera
 }
 
 /** Worker scope injection permits transport tests without importing Node hosting. */
-export function installNativeBrowserWorker(scope: WorkerScope): void {
+export function installNativeBrowserWorker(scope: WorkerScope, options: InstallNativeBrowserWorkerOptions = {}): void {
   let dispatcher: NativeWasmDispatcher | undefined;
   let pool: BinaryFrameBufferPool | undefined;
+  let mpTransport: BrowserMultiplayerTransport | undefined;
   let lastGeneration = -1;
   let initializing = false;
   let failed = false;
   let releaseAssets: () => void = () => {};
   let observeMetrics: (dispatchMs: number) => NativeBrowserMetrics = () => { throw new Error("Native module is not ready"); };
+
+  const postPollResult = (
+    requestId: string,
+    result: NativeBinaryWasmPollResult,
+    nextMetrics: NativeBrowserMetrics,
+    diagnostics: NativeMultiplayerDiagnostics
+  ): void => {
+    if (result.status === "error") {
+      scope.postMessage({ type: "binaryError", requestId, message: result.message, metrics: nextMetrics, diagnostics });
+      return;
+    }
+    if (result.status === "no_frame") {
+      scope.postMessage({ type: "mpNoFrame", requestId, metrics: nextMetrics, diagnostics });
+      return;
+    }
+    lastGeneration = result.header.generation;
+    if (!result.visualSkipped) {
+      scope.postMessage({
+        type: "binaryFrame",
+        requestId,
+        frameSeq: result.frameSeq,
+        byteLength: result.byteLength,
+        buffer: result.buffer,
+        visualSkipped: false,
+        metrics: nextMetrics,
+        diagnostics
+      }, [result.buffer]);
+      return;
+    }
+    if (result.sideEffectBuffer) {
+      scope.postMessage({
+        type: "binaryFrame",
+        requestId,
+        frameSeq: result.frameSeq,
+        tick: result.header.tick,
+        generation: result.header.generation,
+        byteLength: result.byteLength,
+        buffer: result.sideEffectBuffer,
+        visualSkipped: true,
+        metrics: nextMetrics,
+        diagnostics
+      }, [result.sideEffectBuffer]);
+      return;
+    }
+    scope.postMessage({
+      type: "binaryFrameSkipped",
+      requestId,
+      frameSeq: result.frameSeq,
+      tick: result.header.tick,
+      generation: result.header.generation,
+      byteLength: result.byteLength,
+      metrics: nextMetrics,
+      diagnostics
+    });
+  };
+
   scope.addEventListener("message", (event) => {
     void (async () => {
       if (failed) { return; }
@@ -63,7 +145,9 @@ export function installNativeBrowserWorker(scope: WorkerScope): void {
           if (total > 256 * 1024 * 1024) { throw new Error("Staged assets exceed byte budget"); }
           // Emscripten uses actual worker crypto for snapshot entropy. No deterministic substitute is installed.
           if (!globalThis.crypto?.getRandomValues) { throw new Error("Secure browser entropy is unavailable"); }
-          const imported: unknown = await import(/* @vite-ignore */ input.moduleUrl);
+          const imported: unknown = options.importModule
+            ? await options.importModule(input.moduleUrl)
+            : await import(/* @vite-ignore */ input.moduleUrl);
           const factory = z.object({ default: factorySchema }).parse(imported).default;
           const moduleStarted = performance.now();
           const module = await factory({ locateFile: (path) => {
@@ -88,7 +172,13 @@ export function installNativeBrowserWorker(scope: WorkerScope): void {
           releaseAssets = () => { for (const path of paths) { module.FS.unlink(path); } paths.clear(); };
           dispatcher = new NativeWasmDispatcher(module);
           pool = new BinaryFrameBufferPool(input.binaryPoolSize ?? 3);
-          scope.postMessage({ type: "ready", supportsBinary: dispatcher.supportsBinary(), metrics: observeMetrics(0) }); return;
+          scope.postMessage({
+            type: "ready",
+            supportsBinary: dispatcher.supportsBinary(),
+            supportsMultiplayer: dispatcher.supportsMultiplayer(),
+            metrics: observeMetrics(0)
+          });
+          return;
         }
         if (value.type === "returnBuffer") {
           if ("buffer" in value && value.buffer instanceof ArrayBuffer && pool) {
@@ -226,13 +316,203 @@ export function installNativeBrowserWorker(scope: WorkerScope): void {
           }
           return;
         }
+        if (value.type === "mpConnect" && dispatcher) {
+          const cmd = mpConnectCommand.parse(value);
+          if (!dispatcher.supportsMultiplayer()) {
+            scope.postMessage({ type: "mpError", requestId: cmd.requestId, message: "Native WASM module does not support multiplayer" });
+            return;
+          }
+          mpTransport?.close(1000, "reconnect_override");
+          mpTransport = undefined;
+          const connectConfig: NativeMultiplayerConnectConfig = {
+            nowMs: cmd.nowMs,
+            ...(cmd.sessionId !== undefined ? { sessionId: cmd.sessionId } : {}),
+            ...(cmd.buildIdentity !== undefined ? { buildIdentity: cmd.buildIdentity } : {}),
+            ...(cmd.documentDigest !== undefined ? { documentDigest: cmd.documentDigest } : {}),
+            ...(cmd.assetManifestDigest !== undefined ? { assetManifestDigest: cmd.assetManifestDigest } : {}),
+            ...(cmd.pingIntervalMs !== undefined ? { pingIntervalMs: cmd.pingIntervalMs } : {}),
+            ...(cmd.baselineRetryIntervalMs !== undefined ? { baselineRetryIntervalMs: cmd.baselineRetryIntervalMs } : {})
+          };
+          const started = performance.now();
+          let initialSettled = false;
+          const activeDispatcher = dispatcher;
+          let transport!: BrowserMultiplayerTransport;
+          try {
+            transport = new BrowserMultiplayerTransport({
+              endpoint: cmd.endpoint,
+              ...(cmd.autoReconnect !== undefined ? { autoReconnect: cmd.autoReconnect } : {}),
+              ...(cmd.reconnectGraceMs !== undefined ? { reconnectGraceMs: cmd.reconnectGraceMs } : {}),
+              ...(options.createWebSocket ? { createWebSocket: options.createWebSocket } : {}),
+              onOpen: (isReconnect) => {
+                if (failed || mpTransport !== transport) { return; }
+                try {
+                  if (!isReconnect) {
+                    activeDispatcher.mpConnect(connectConfig);
+                  } else {
+                    activeDispatcher.mpResume(performance.now(), true);
+                  }
+                  transport.flushOutbound(() => activeDispatcher.popPacket());
+                  if (!initialSettled) {
+                    initialSettled = true;
+                    const diagnostics = activeDispatcher.mpDiagnostics(cmd.nowMs);
+                    scope.postMessage({
+                      type: "mpConnected",
+                      requestId: cmd.requestId,
+                      diagnostics,
+                      metrics: observeMetrics(performance.now() - started)
+                    });
+                  }
+                } catch (error) {
+                  if (!initialSettled) {
+                    initialSettled = true;
+                    transport.close(1011, "mp_connect_failed");
+                    if (mpTransport === transport) { mpTransport = undefined; }
+                    scope.postMessage({
+                      type: "mpError",
+                      requestId: cmd.requestId,
+                      message: error instanceof Error ? error.message : String(error)
+                    });
+                  }
+                }
+              },
+              onPacket: (bytes) => {
+                if (failed || mpTransport !== transport) { return; }
+                activeDispatcher.pushPacket(bytes);
+              },
+              onClose: ({ unexpected }) => {
+                if (failed || mpTransport !== transport) { return; }
+                if (!initialSettled) {
+                  initialSettled = true;
+                  transport.close(1006, "connect_closed");
+                  if (mpTransport === transport) { mpTransport = undefined; }
+                  scope.postMessage({
+                    type: "mpError",
+                    requestId: cmd.requestId,
+                    message: "Multiplayer WebSocket closed before connection completed"
+                  });
+                  return;
+                }
+                try { activeDispatcher.mpDisconnect(unexpected ? 8 : 1); }
+                catch { /* Ignore disconnect notification errors during shutdown. */ }
+              },
+              onError: (error) => {
+                if (!initialSettled && mpTransport === transport) {
+                  initialSettled = true;
+                  transport.close(1006, "connect_error");
+                  mpTransport = undefined;
+                  scope.postMessage({
+                    type: "mpError",
+                    requestId: cmd.requestId,
+                    message: error.message
+                  });
+                }
+              }
+            });
+            mpTransport = transport;
+            transport.connect();
+          } catch (error) {
+            if (!initialSettled) {
+              initialSettled = true;
+              scope.postMessage({
+                type: "mpError",
+                requestId: cmd.requestId,
+                message: error instanceof Error ? error.message : String(error)
+              });
+            }
+          }
+          return;
+        }
+        if (value.type === "mpPoll" && "requestId" in value && typeof value.requestId === "string" &&
+            "nowMs" in value && typeof value.nowMs === "number" &&
+            "renderDt" in value && typeof value.renderDt === "number" && dispatcher && pool) {
+          const started = performance.now();
+          mpTransport?.drainInbound((bytes) => dispatcher!.pushPacket(bytes));
+          const result = dispatcher.mpPoll(
+            value.nowMs,
+            value.renderDt,
+            (needed) => pool!.acquire(needed),
+            (header) => hasSkippedFrameSideEffects(header, lastGeneration)
+          );
+          mpTransport?.flushOutbound(() => dispatcher!.popPacket());
+          const diagnostics = dispatcher.mpDiagnostics(value.nowMs);
+          postPollResult(value.requestId, result, observeMetrics(performance.now() - started), diagnostics);
+          return;
+        }
+        if (value.type === "mpSubmitInput" && "requestId" in value && typeof value.requestId === "string" &&
+            "inputBuffer" in value && value.inputBuffer instanceof ArrayBuffer &&
+            "nowMs" in value && typeof value.nowMs === "number" &&
+            "fixedDt" in value && typeof value.fixedDt === "number" && dispatcher && pool) {
+          const byteLength = "byteLength" in value && typeof value.byteLength === "number"
+            ? value.byteLength : value.inputBuffer.byteLength;
+          if (!Number.isSafeInteger(byteLength) || byteLength < 1 || byteLength > value.inputBuffer.byteLength) {
+            throw new Error("Invalid multiplayer binary input byteLength");
+          }
+          const started = performance.now();
+          mpTransport?.drainInbound((bytes) => dispatcher!.pushPacket(bytes));
+          const result = dispatcher.mpSubmitInput(
+            new Uint8Array(value.inputBuffer, 0, byteLength),
+            value.nowMs,
+            value.fixedDt,
+            (needed) => pool!.acquire(needed),
+            (header) => hasSkippedFrameSideEffects(header, lastGeneration)
+          );
+          mpTransport?.flushOutbound(() => dispatcher!.popPacket());
+          const diagnostics = dispatcher.mpDiagnostics(value.nowMs);
+          postPollResult(value.requestId, result, observeMetrics(performance.now() - started), diagnostics);
+          return;
+        }
+        if (value.type === "mpSuspend" && "requestId" in value && typeof value.requestId === "string" &&
+            "nowMs" in value && typeof value.nowMs === "number" && dispatcher) {
+          const disconnectTransport = "disconnectTransport" in value && value.disconnectTransport === true;
+          const started = performance.now();
+          dispatcher.mpSuspend(value.nowMs, disconnectTransport);
+          mpTransport?.flushOutbound(() => dispatcher!.popPacket());
+          mpTransport?.suspend(disconnectTransport);
+          const diagnostics = dispatcher.mpDiagnostics(value.nowMs);
+          scope.postMessage({ type: "mpAck", requestId: value.requestId, diagnostics, metrics: observeMetrics(performance.now() - started) });
+          return;
+        }
+        if (value.type === "mpResume" && "requestId" in value && typeof value.requestId === "string" &&
+            "nowMs" in value && typeof value.nowMs === "number" && dispatcher) {
+          const started = performance.now();
+          if (mpTransport) {
+            const reusedOpen = mpTransport.resume();
+            if (reusedOpen) {
+              dispatcher.mpResume(value.nowMs, false);
+              mpTransport.flushOutbound(() => dispatcher!.popPacket());
+            }
+          } else {
+            dispatcher.mpResume(value.nowMs, false);
+          }
+          const diagnostics = dispatcher.mpDiagnostics(value.nowMs);
+          scope.postMessage({ type: "mpAck", requestId: value.requestId, diagnostics, metrics: observeMetrics(performance.now() - started) });
+          return;
+        }
+        if (value.type === "mpDiagnostics" && "requestId" in value && typeof value.requestId === "string" &&
+            "nowMs" in value && typeof value.nowMs === "number" && dispatcher) {
+          const diagnostics = dispatcher.mpDiagnostics(value.nowMs);
+          scope.postMessage({ type: "mpDiagnostics", requestId: value.requestId, diagnostics });
+          return;
+        }
+        if (value.type === "mpDisconnect" && "requestId" in value && typeof value.requestId === "string" && dispatcher) {
+          const nowMs = "nowMs" in value && typeof value.nowMs === "number" ? value.nowMs : performance.now();
+          mpTransport?.close(1000, "client_disconnect");
+          mpTransport = undefined;
+          dispatcher.mpDisconnect(1);
+          const diagnostics = dispatcher.mpDiagnostics(nowMs);
+          scope.postMessage({ type: "mpAck", requestId: value.requestId, diagnostics });
+          return;
+        }
         if (value.type !== "request" || !("request" in value) || !dispatcher) { throw new Error("Native worker is not ready"); }
         const request = nativeRuntimeRequest.parse(value.request);
         const started = performance.now();
         const response = nativeWasmResponse(dispatcher.dispatch(request), request.requestId);
         scope.postMessage({ type: "response", response, metrics: observeMetrics(performance.now() - started) });
       } catch (error) {
-        failed = true; dispatcher?.close();
+        failed = true;
+        mpTransport?.close(1011, "worker_fatal");
+        mpTransport = undefined;
+        dispatcher?.close();
         scope.postMessage({ type: "fatal", message: error instanceof Error ? error.message : String(error) });
       }
     })();

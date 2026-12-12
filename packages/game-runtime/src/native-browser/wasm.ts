@@ -217,12 +217,68 @@ export interface NativeWasmModule {
   _ng_pop_packet?(context: number): number;
   _ng_packet_pointer?(context: number): number;
   _ng_packet_length?(context: number): number;
+  _ng_mp_connect?(context: number, configPointer: number, configBytes: number): number;
+  _ng_mp_disconnect?(context: number, reasonCode: number): number;
+  _ng_mp_poll?(context: number, nowMs: number, renderDt: number): number;
+  _ng_mp_submit_input?(context: number, inputPointer: number, inputBytes: number, nowMs: number, fixedDt: number): number;
+  _ng_mp_suspend?(context: number, nowMs: number, disconnectTransport: number): number;
+  _ng_mp_resume?(context: number, nowMs: number, transportReconnected: number): number;
+  _ng_mp_diagnostics?(context: number, nowMs: number): number;
   readonly FS: {
     mkdirTree(path: string): void;
     writeFile(path: string, bytes: Uint8Array): void;
     unlink(path: string): void;
   };
 }
+
+export const nativeMultiplayerConnectionState = z.enum(["disconnected", "joining", "joined", "suspended", "rejected"]);
+export type NativeMultiplayerConnectionState = z.infer<typeof nativeMultiplayerConnectionState>;
+
+export const nativeMultiplayerDiagnostics = z.strictObject({
+  active: z.boolean(),
+  connected: z.boolean(),
+  connectionState: nativeMultiplayerConnectionState,
+  playerId: z.number().int().nonnegative(),
+  spawnSlot: z.number().int().nonnegative(),
+  matchEpoch: z.number().int().nonnegative(),
+  serverTick: z.number().int().nonnegative(),
+  snapshotId: z.number().int().nonnegative(),
+  sceneId: z.string(),
+  controlledEntityId: z.string(),
+  rttMs: z.number().finite().nonnegative(),
+  jitterMs: z.number().finite().nonnegative(),
+  correctionMeters: z.number().finite().nonnegative(),
+  maxCorrectionMeters: z.number().finite().nonnegative(),
+  p95CorrectionMeters: z.number().finite().nonnegative(),
+  downstreamBytesPerSec: z.number().int().nonnegative(),
+  upstreamBytesPerSec: z.number().int().nonnegative(),
+  bytesReceived: z.number().int().nonnegative(),
+  bytesSent: z.number().int().nonnegative(),
+  packetsReceived: z.number().int().nonnegative(),
+  packetsSent: z.number().int().nonnegative(),
+  baselinesReceived: z.number().int().nonnegative(),
+  deltasReceived: z.number().int().nonnegative(),
+  baselineRequestsSent: z.number().int().nonnegative(),
+  lastInputSeqSent: z.number().int().nonnegative(),
+  lastAckedInputSeq: z.number().int().nonnegative(),
+  inboundQueueDepth: z.number().int().nonnegative(),
+  outboundQueueDepth: z.number().int().nonnegative(),
+  rejectReason: z.string().nullable(),
+  lastError: z.string()
+});
+export type NativeMultiplayerDiagnostics = z.infer<typeof nativeMultiplayerDiagnostics>;
+
+export interface NativeMultiplayerConnectConfig {
+  readonly sessionId?: string;
+  readonly buildIdentity?: string;
+  readonly documentDigest?: string;
+  readonly assetManifestDigest?: string;
+  readonly nowMs: number;
+  readonly pingIntervalMs?: number;
+  readonly baselineRetryIntervalMs?: number;
+}
+
+export type NativeBinaryWasmPollResult = NativeBinaryWasmStepResult | { readonly status: "no_frame" };
 
 export type NativeBinaryWasmStepResult =
   | {
@@ -262,6 +318,21 @@ export class NativeWasmDispatcher {
       typeof this.module._ng_binary_frame_pointer === "function" &&
       typeof this.module._ng_binary_frame_length === "function" &&
       typeof this.module._ng_binary_frame_seq === "function";
+  }
+
+  supportsMultiplayer(): boolean {
+    return this.supportsBinary() &&
+      typeof this.module._ng_push_packet === "function" &&
+      typeof this.module._ng_pop_packet === "function" &&
+      typeof this.module._ng_packet_pointer === "function" &&
+      typeof this.module._ng_packet_length === "function" &&
+      typeof this.module._ng_mp_connect === "function" &&
+      typeof this.module._ng_mp_disconnect === "function" &&
+      typeof this.module._ng_mp_poll === "function" &&
+      typeof this.module._ng_mp_submit_input === "function" &&
+      typeof this.module._ng_mp_suspend === "function" &&
+      typeof this.module._ng_mp_resume === "function" &&
+      typeof this.module._ng_mp_diagnostics === "function";
   }
 
   private readBinaryError(): string {
@@ -405,6 +476,108 @@ export class NativeWasmDispatcher {
     const pointer = this.module._ng_packet_pointer(this.context);
     const length = this.module._ng_packet_length(this.context);
     return readCheckedWasmSlice(this.module, pointer, length, NATIVE_BINARY_MAX_PACKET_BYTES).slice().buffer;
+  }
+
+  mpConnect(config: NativeMultiplayerConnectConfig): void {
+    if (!this.context) { throw new Error("Native WASM dispatcher is closed"); }
+    if (!this.supportsMultiplayer()) { throw new Error("Native WASM module does not support multiplayer"); }
+    const bytes = encoder.encode(JSON.stringify(config));
+    if (bytes.byteLength < 2 || bytes.byteLength > 65536) {
+      throw new Error("Native multiplayer connect config exceeds byte budget");
+    }
+    const pointer = this.module._malloc(bytes.byteLength);
+    if (!pointer) { throw new Error("Native multiplayer config allocation failed"); }
+    try {
+      const writeHeap = this.module.HEAPU8;
+      if (writeHeap.buffer.byteLength === 0 || pointer < 0 || pointer + bytes.byteLength > writeHeap.byteLength) {
+        throw new Error("Invalid native multiplayer config byte range");
+      }
+      writeHeap.set(bytes, pointer);
+      const status = this.module._ng_mp_connect!(this.context, pointer, bytes.byteLength);
+      if (status === 1) { throw new Error(this.readBinaryError()); }
+      if (status !== 0) { throw new Error("Native WASM multiplayer connect rejected its context"); }
+    } finally { this.module._free(pointer); }
+  }
+
+  mpDisconnect(reasonCode: number = 8): void {
+    if (!this.context) { throw new Error("Native WASM dispatcher is closed"); }
+    if (!this.supportsMultiplayer()) { throw new Error("Native WASM module does not support multiplayer"); }
+    const status = this.module._ng_mp_disconnect!(this.context, reasonCode);
+    if (status === 1) { throw new Error(this.readBinaryError()); }
+    if (status !== 0) { throw new Error("Native WASM multiplayer disconnect rejected its context"); }
+  }
+
+  mpPoll(
+    nowMs: number,
+    renderDt: number,
+    acquireBuffer: (byteLength: number) => ArrayBuffer | null,
+    shouldDeliverSideEffects?: (header: BinaryFrameHeaderSummary) => boolean
+  ): NativeBinaryWasmPollResult {
+    if (!this.context) { throw new Error("Native WASM dispatcher is closed"); }
+    if (!this.supportsMultiplayer()) { throw new Error("Native WASM module does not support multiplayer"); }
+    const status = this.module._ng_mp_poll!(this.context, nowMs, renderDt);
+    if (status === 1) { return { status: "error", message: this.readBinaryError() }; }
+    if (status !== 0) { throw new Error("Native WASM multiplayer poll rejected its context"); }
+    const length = this.module._ng_binary_frame_length!(this.context);
+    if (length === 0) { return { status: "no_frame" }; }
+    return this.exportCurrentBinaryFrame(acquireBuffer, shouldDeliverSideEffects);
+  }
+
+  mpSubmitInput(
+    inputBytes: Uint8Array,
+    nowMs: number,
+    fixedDt: number,
+    acquireBuffer: (byteLength: number) => ArrayBuffer | null,
+    shouldDeliverSideEffects?: (header: BinaryFrameHeaderSummary) => boolean
+  ): NativeBinaryWasmPollResult {
+    if (!this.context) { throw new Error("Native WASM dispatcher is closed"); }
+    if (!this.supportsMultiplayer()) { throw new Error("Native WASM module does not support multiplayer"); }
+    if (inputBytes.byteLength < NATIVE_BINARY_INPUT_HEADER_BYTES || inputBytes.byteLength > NATIVE_BINARY_MAX_INPUT_BYTES) {
+      throw new Error("Native binary input exceeds byte budget");
+    }
+    const pointer = this.module._malloc(inputBytes.byteLength);
+    if (!pointer) { throw new Error("Native binary input allocation failed"); }
+    try {
+      const writeHeap = this.module.HEAPU8;
+      if (writeHeap.buffer.byteLength === 0 || pointer < 0 || pointer + inputBytes.byteLength > writeHeap.byteLength) {
+        throw new Error("Invalid native binary input byte range");
+      }
+      writeHeap.set(inputBytes, pointer);
+      const status = this.module._ng_mp_submit_input!(this.context, pointer, inputBytes.byteLength, nowMs, fixedDt);
+      if (status === 1) { return { status: "error", message: this.readBinaryError() }; }
+      if (status !== 0) { throw new Error("Native WASM multiplayer input rejected its context"); }
+      const length = this.module._ng_binary_frame_length!(this.context);
+      if (length === 0) { return { status: "no_frame" }; }
+      return this.exportCurrentBinaryFrame(acquireBuffer, shouldDeliverSideEffects);
+    } finally { this.module._free(pointer); }
+  }
+
+  mpSuspend(nowMs: number, disconnectTransport: boolean = false): void {
+    if (!this.context) { throw new Error("Native WASM dispatcher is closed"); }
+    if (!this.supportsMultiplayer()) { throw new Error("Native WASM module does not support multiplayer"); }
+    const status = this.module._ng_mp_suspend!(this.context, nowMs, disconnectTransport ? 1 : 0);
+    if (status === 1) { throw new Error(this.readBinaryError()); }
+    if (status !== 0) { throw new Error("Native WASM multiplayer suspend rejected its context"); }
+  }
+
+  mpResume(nowMs: number, transportReconnected: boolean = false): void {
+    if (!this.context) { throw new Error("Native WASM dispatcher is closed"); }
+    if (!this.supportsMultiplayer()) { throw new Error("Native WASM module does not support multiplayer"); }
+    const status = this.module._ng_mp_resume!(this.context, nowMs, transportReconnected ? 1 : 0);
+    if (status === 1) { throw new Error(this.readBinaryError()); }
+    if (status !== 0) { throw new Error("Native WASM multiplayer resume rejected its context"); }
+  }
+
+  mpDiagnostics(nowMs: number): NativeMultiplayerDiagnostics {
+    if (!this.context) { throw new Error("Native WASM dispatcher is closed"); }
+    if (!this.supportsMultiplayer()) { throw new Error("Native WASM module does not support multiplayer"); }
+    const status = this.module._ng_mp_diagnostics!(this.context, nowMs);
+    if (status === 1) { throw new Error(this.readBinaryError()); }
+    if (status !== 0) { throw new Error("Native WASM multiplayer diagnostics rejected its context"); }
+    const pointer = this.module._ng_response_pointer(this.context);
+    const length = this.module._ng_response_length(this.context);
+    const raw = readCheckedWasmSlice(this.module, pointer, length, 65536).slice();
+    return nativeMultiplayerDiagnostics.parse(JSON.parse(decoder.decode(raw)));
   }
 
   close(): void {

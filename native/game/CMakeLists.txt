@@ -111,6 +111,12 @@ endif()
 
 include(cmake/Delivery.cmake)
 include(cmake/Multiplayer.cmake)
+if(BUILD_TESTING)
+  target_link_libraries(game-bridge-tests PRIVATE game_server_lib Threads::Threads)
+  target_compile_definitions(game-bridge-tests PRIVATE
+    GAME_PLAYGROUND_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/benchmarks/multiplayer-playground.json"
+    GAME_ARENA2D_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/benchmarks/multiplayer-2d.json")
+endif()
 
 include(cmake/Spatial2D.cmake)
 include(cmake/Fuzz.cmake)

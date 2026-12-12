@@ -1,5 +1,12 @@
 import { nativeRuntimeRequest, nativeRuntimeResponse, type NativeRuntimeRequest, type NativeRuntimeResponse } from "@nodetool-ai/protocol/native-game";
-import { NATIVE_BINARY_MAX_INPUT_BYTES, NATIVE_BINARY_MAX_PACKET_BYTES, NATIVE_BROWSER_MAX_MESSAGE_BYTES } from "./wasm.js";
+import {
+  NATIVE_BINARY_MAX_INPUT_BYTES,
+  NATIVE_BINARY_MAX_PACKET_BYTES,
+  NATIVE_BROWSER_MAX_MESSAGE_BYTES,
+  nativeMultiplayerDiagnostics,
+  type NativeMultiplayerDiagnostics
+} from "./wasm.js";
+import { validateMultiplayerEndpoint } from "./multiplayer-transport.js";
 import { nativeAssetPath } from "./assets.js";
 import { z } from "zod";
 
@@ -27,14 +34,63 @@ export type NativeBinaryFrameReply =
       readonly sideEffectBuffer?: ArrayBuffer;
     };
 
+export type NativeMultiplayerFrameReply =
+  | {
+      readonly kind: "frame";
+      readonly frameSeq: number;
+      readonly byteLength: number;
+      readonly buffer: ArrayBuffer;
+      readonly diagnostics: NativeMultiplayerDiagnostics;
+    }
+  | {
+      readonly kind: "skipped";
+      readonly frameSeq: number;
+      readonly tick: number;
+      readonly generation: number;
+      readonly byteLength: number;
+      readonly sideEffectBuffer?: ArrayBuffer;
+      readonly diagnostics: NativeMultiplayerDiagnostics;
+    }
+  | {
+      readonly kind: "no_frame";
+      readonly diagnostics: NativeMultiplayerDiagnostics;
+    };
+
+export interface NativeBrowserMultiplayerConnectOptions {
+  readonly endpoint: string | URL;
+  readonly sessionId?: string;
+  readonly buildIdentity?: string;
+  readonly documentDigest?: string;
+  readonly assetManifestDigest?: string;
+  readonly nowMs?: number;
+  readonly pingIntervalMs?: number;
+  readonly baselineRetryIntervalMs?: number;
+  readonly reconnectGraceMs?: number;
+  readonly autoReconnect?: boolean;
+}
+
 export interface NativeBrowserSession {
   request(request: NativeRuntimeRequest, signal?: AbortSignal): Promise<NativeRuntimeResponse>;
   supportsBinary(): boolean;
+  supportsMultiplayer(): boolean;
   stepBinary(inputBuffer: ArrayBuffer, byteLength?: number, signal?: AbortSignal): Promise<NativeBinaryFrameReply>;
   frameBinary(sessionId: string, signal?: AbortSignal): Promise<NativeBinaryFrameReply>;
   returnFrameBuffer(buffer: ArrayBuffer): void;
   pushPacket(packet: ArrayBuffer, byteLength?: number, signal?: AbortSignal): Promise<void>;
   popPacket(signal?: AbortSignal): Promise<ArrayBuffer | null>;
+  connectMultiplayer(options: NativeBrowserMultiplayerConnectOptions, signal?: AbortSignal): Promise<NativeMultiplayerDiagnostics>;
+  pollMultiplayer(nowMs: number, renderDt: number, signal?: AbortSignal): Promise<NativeMultiplayerFrameReply>;
+  submitMultiplayerInput(
+    inputBuffer: ArrayBuffer,
+    byteLength: number | undefined,
+    nowMs: number,
+    fixedDt: number,
+    signal?: AbortSignal
+  ): Promise<NativeMultiplayerFrameReply>;
+  suspendMultiplayer(nowMs: number, disconnectTransport?: boolean, signal?: AbortSignal): Promise<NativeMultiplayerDiagnostics>;
+  resumeMultiplayer(nowMs: number, signal?: AbortSignal): Promise<NativeMultiplayerDiagnostics>;
+  multiplayerDiagnostics(nowMs?: number, signal?: AbortSignal): Promise<NativeMultiplayerDiagnostics>;
+  disconnectMultiplayer(signal?: AbortSignal): Promise<NativeMultiplayerDiagnostics>;
   releaseAssets(): Promise<void>;
   /** Observed WASM linear-memory extent. This does not measure live C++ allocations or GPU memory. */
   metrics(): Readonly<NativeBrowserMetrics> | null;
@@ -120,6 +176,54 @@ type Pending =
       readonly reject: (error: unknown) => void;
       readonly abort: () => void;
       timer?: ReturnType<typeof setTimeout>;
+    }
+  | {
+      readonly kind: "mpConnect";
+      readonly requestId: string;
+      readonly payload: Record<string, unknown>;
+      readonly bytes: number;
+      readonly signal?: AbortSignal;
+      readonly resolve: (value: NativeMultiplayerDiagnostics) => void;
+      readonly reject: (error: unknown) => void;
+      readonly abort: () => void;
+      timer?: ReturnType<typeof setTimeout>;
+    }
+  | {
+      readonly kind: "mpPoll";
+      readonly requestId: string;
+      readonly nowMs: number;
+      readonly renderDt: number;
+      readonly bytes: number;
+      readonly signal?: AbortSignal;
+      readonly resolve: (value: NativeMultiplayerFrameReply) => void;
+      readonly reject: (error: unknown) => void;
+      readonly abort: () => void;
+      timer?: ReturnType<typeof setTimeout>;
+    }
+  | {
+      readonly kind: "mpSubmitInput";
+      readonly requestId: string;
+      readonly inputBuffer: ArrayBuffer;
+      readonly nowMs: number;
+      readonly fixedDt: number;
+      readonly bytes: number;
+      readonly signal?: AbortSignal;
+      readonly resolve: (value: NativeMultiplayerFrameReply) => void;
+      readonly reject: (error: unknown) => void;
+      readonly abort: () => void;
+      timer?: ReturnType<typeof setTimeout>;
+    }
+  | {
+      readonly kind: "mpControl";
+      readonly commandType: "mpSuspend" | "mpResume" | "mpDiagnostics" | "mpDisconnect";
+      readonly requestId: string;
+      readonly payload: Record<string, unknown>;
+      readonly bytes: number;
+      readonly signal?: AbortSignal;
+      readonly resolve: (value: NativeMultiplayerDiagnostics) => void;
+      readonly reject: (error: unknown) => void;
+      readonly abort: () => void;
+      timer?: ReturnType<typeof setTimeout>;
     };
 
 /** One live dispatcher, one in-flight call. Terminating it invalidates its authenticated snapshots. */
@@ -149,6 +253,7 @@ export async function createNativeBrowserSession(options: NativeBrowserSessionOp
   let queuedBytes = 0;
   let closed = false;
   let binarySupported = false;
+  let multiplayerSupported = false;
   let binarySeq = 0;
   let metrics: NativeBrowserMetrics | null = null;
   let readyResolve: () => void = () => {};
@@ -177,8 +282,23 @@ export async function createNativeBrowserSession(options: NativeBrowserSessionOp
         worker.postMessage({ type: "frameBinary", requestId: active.requestId, sessionId: active.sessionId });
       } else if (active.kind === "pushPacket") {
         worker.postMessage({ type: "pushPacket", requestId: active.requestId, buffer: active.buffer, byteLength: active.bytes }, [active.buffer]);
-      } else {
+      } else if (active.kind === "popPacket") {
         worker.postMessage({ type: "popPacket", requestId: active.requestId });
+      } else if (active.kind === "mpConnect") {
+        worker.postMessage({ type: "mpConnect", requestId: active.requestId, ...active.payload });
+      } else if (active.kind === "mpPoll") {
+        worker.postMessage({ type: "mpPoll", requestId: active.requestId, nowMs: active.nowMs, renderDt: active.renderDt });
+      } else if (active.kind === "mpSubmitInput") {
+        worker.postMessage({
+          type: "mpSubmitInput",
+          requestId: active.requestId,
+          inputBuffer: active.inputBuffer,
+          byteLength: active.bytes,
+          nowMs: active.nowMs,
+          fixedDt: active.fixedDt
+        }, [active.inputBuffer]);
+      } else {
+        worker.postMessage({ type: active.commandType, requestId: active.requestId, ...active.payload });
       }
     }
     catch (error) { fail(new NativeBrowserSessionError("session_lost", `Worker dispatch failed: ${String(error)}`)); }
@@ -193,6 +313,7 @@ export async function createNativeBrowserSession(options: NativeBrowserSessionOp
     }
     if (value.type === "ready") {
       binarySupported = "supportsBinary" in value && value.supportsBinary === true;
+      multiplayerSupported = "supportsMultiplayer" in value && value.supportsMultiplayer === true;
       readyResolve();
       return;
     }
@@ -204,33 +325,88 @@ export async function createNativeBrowserSession(options: NativeBrowserSessionOp
       const item = active; active = undefined; dispose(item);
       item.resolve({ protocolVersion: 1, requestId: item.requestId, status: "ok", result: { closed: true } }); pump(); return;
     }
-    if (value.type === "binaryFrame" && (active?.kind === "stepBinary" || active?.kind === "frameBinary") &&
+    if (value.type === "mpConnected" && active?.kind === "mpConnect" && "requestId" in value && value.requestId === active.requestId && "diagnostics" in value) {
+      const parsed = nativeMultiplayerDiagnostics.safeParse(value.diagnostics);
+      if (!parsed.success) { fail(new NativeBrowserSessionError("protocol", "Invalid multiplayer diagnostics")); return; }
+      const item = active; active = undefined; dispose(item);
+      item.resolve(parsed.data); pump(); return;
+    }
+    if (value.type === "mpError" && active && (active.kind === "mpConnect" || active.kind === "mpControl" || active.kind === "mpPoll" || active.kind === "mpSubmitInput") &&
+        "requestId" in value && value.requestId === active.requestId && "message" in value && typeof value.message === "string") {
+      const item = active; active = undefined; dispose(item);
+      item.reject(new Error(value.message)); pump(); return;
+    }
+    if ((value.type === "mpAck" || value.type === "mpDiagnostics") && active?.kind === "mpControl" &&
+        "requestId" in value && value.requestId === active.requestId && "diagnostics" in value) {
+      const parsed = nativeMultiplayerDiagnostics.safeParse(value.diagnostics);
+      if (!parsed.success) { fail(new NativeBrowserSessionError("protocol", "Invalid multiplayer diagnostics")); return; }
+      const item = active; active = undefined; dispose(item);
+      item.resolve(parsed.data); pump(); return;
+    }
+    if (value.type === "mpNoFrame" && (active?.kind === "mpPoll" || active?.kind === "mpSubmitInput") &&
+        "requestId" in value && value.requestId === active.requestId && "diagnostics" in value) {
+      const parsed = nativeMultiplayerDiagnostics.safeParse(value.diagnostics);
+      if (!parsed.success) { fail(new NativeBrowserSessionError("protocol", "Invalid multiplayer diagnostics")); return; }
+      const item = active; active = undefined; dispose(item);
+      item.resolve({ kind: "no_frame", diagnostics: parsed.data }); pump(); return;
+    }
+    if (value.type === "binaryFrame" && (active?.kind === "stepBinary" || active?.kind === "frameBinary" || active?.kind === "mpPoll" || active?.kind === "mpSubmitInput") &&
         "requestId" in value && value.requestId === active.requestId &&
         "buffer" in value && value.buffer instanceof ArrayBuffer &&
         "frameSeq" in value && typeof value.frameSeq === "number" &&
         "byteLength" in value && typeof value.byteLength === "number" &&
         Number.isSafeInteger(value.byteLength) && value.byteLength > 0 && value.byteLength <= value.buffer.byteLength) {
-      const item = active; active = undefined; dispose(item);
+      const item = active;
+      const isMp = item.kind === "mpPoll" || item.kind === "mpSubmitInput";
+      let diag: NativeMultiplayerDiagnostics | undefined;
+      if (isMp) {
+        if (!("diagnostics" in value)) { fail(new NativeBrowserSessionError("protocol", "Missing multiplayer diagnostics")); return; }
+        const parsed = nativeMultiplayerDiagnostics.safeParse(value.diagnostics);
+        if (!parsed.success) { fail(new NativeBrowserSessionError("protocol", "Invalid multiplayer diagnostics")); return; }
+        diag = parsed.data;
+      }
+      active = undefined; dispose(item);
       if ("visualSkipped" in value && value.visualSkipped === true) {
         const tick = "tick" in value && typeof value.tick === "number" ? value.tick : 0;
         const generation = "generation" in value && typeof value.generation === "number" ? value.generation : 0;
-        item.resolve({ kind: "skipped", frameSeq: value.frameSeq, tick, generation, byteLength: value.byteLength, sideEffectBuffer: value.buffer });
+        if (item.kind === "mpPoll" || item.kind === "mpSubmitInput") {
+          item.resolve({ kind: "skipped", frameSeq: value.frameSeq, tick, generation, byteLength: value.byteLength, sideEffectBuffer: value.buffer, diagnostics: diag! });
+        } else {
+          item.resolve({ kind: "skipped", frameSeq: value.frameSeq, tick, generation, byteLength: value.byteLength, sideEffectBuffer: value.buffer });
+        }
       } else {
-        item.resolve({ kind: "frame", frameSeq: value.frameSeq, byteLength: value.byteLength, buffer: value.buffer });
+        if (item.kind === "mpPoll" || item.kind === "mpSubmitInput") {
+          item.resolve({ kind: "frame", frameSeq: value.frameSeq, byteLength: value.byteLength, buffer: value.buffer, diagnostics: diag! });
+        } else {
+          item.resolve({ kind: "frame", frameSeq: value.frameSeq, byteLength: value.byteLength, buffer: value.buffer });
+        }
       }
       pump(); return;
     }
-    if (value.type === "binaryFrameSkipped" && (active?.kind === "stepBinary" || active?.kind === "frameBinary") &&
+    if (value.type === "binaryFrameSkipped" && (active?.kind === "stepBinary" || active?.kind === "frameBinary" || active?.kind === "mpPoll" || active?.kind === "mpSubmitInput") &&
         "requestId" in value && value.requestId === active.requestId &&
         "frameSeq" in value && typeof value.frameSeq === "number" &&
         "tick" in value && typeof value.tick === "number" &&
         "generation" in value && typeof value.generation === "number" &&
         "byteLength" in value && typeof value.byteLength === "number") {
-      const item = active; active = undefined; dispose(item);
-      item.resolve({ kind: "skipped", frameSeq: value.frameSeq, tick: value.tick, generation: value.generation, byteLength: value.byteLength });
+      const item = active;
+      const isMp = item.kind === "mpPoll" || item.kind === "mpSubmitInput";
+      let diag: NativeMultiplayerDiagnostics | undefined;
+      if (isMp) {
+        if (!("diagnostics" in value)) { fail(new NativeBrowserSessionError("protocol", "Missing multiplayer diagnostics")); return; }
+        const parsed = nativeMultiplayerDiagnostics.safeParse(value.diagnostics);
+        if (!parsed.success) { fail(new NativeBrowserSessionError("protocol", "Invalid multiplayer diagnostics")); return; }
+        diag = parsed.data;
+      }
+      active = undefined; dispose(item);
+      if (item.kind === "mpPoll" || item.kind === "mpSubmitInput") {
+        item.resolve({ kind: "skipped", frameSeq: value.frameSeq, tick: value.tick, generation: value.generation, byteLength: value.byteLength, diagnostics: diag! });
+      } else {
+        item.resolve({ kind: "skipped", frameSeq: value.frameSeq, tick: value.tick, generation: value.generation, byteLength: value.byteLength });
+      }
       pump(); return;
     }
-    if (value.type === "binaryError" && (active?.kind === "stepBinary" || active?.kind === "frameBinary") &&
+    if (value.type === "binaryError" && (active?.kind === "stepBinary" || active?.kind === "frameBinary" || active?.kind === "mpPoll" || active?.kind === "mpSubmitInput") &&
         "requestId" in value && value.requestId === active.requestId &&
         "message" in value && typeof value.message === "string") {
       const item = active; active = undefined; dispose(item);
@@ -314,6 +490,7 @@ export async function createNativeBrowserSession(options: NativeBrowserSessionOp
   return {
     request: enqueue,
     supportsBinary: () => binarySupported,
+    supportsMultiplayer: () => multiplayerSupported,
     async stepBinary(inputBuffer, byteLength, signal) {
       const bytes = byteLength ?? inputBuffer.byteLength;
       if (!Number.isSafeInteger(bytes) || bytes < 1 || bytes > inputBuffer.byteLength || bytes > NATIVE_BINARY_MAX_INPUT_BYTES) {
@@ -351,6 +528,73 @@ export async function createNativeBrowserSession(options: NativeBrowserSessionOp
       const requestId = `pkt-pop-${binarySeq++}`;
       return admit<ArrayBuffer | null>(requestId, 1, signal, (resolve, reject, abort) => ({
         kind: "popPacket", requestId, bytes: 1, signal, resolve, reject, abort
+      }));
+    },
+    async connectMultiplayer(connectOptions, signal) {
+      const endpoint = validateMultiplayerEndpoint(connectOptions.endpoint).toString();
+      const nowMs = connectOptions.nowMs ?? performance.now();
+      const payload: Record<string, unknown> = {
+        endpoint,
+        nowMs,
+        ...(connectOptions.sessionId !== undefined ? { sessionId: connectOptions.sessionId } : {}),
+        ...(connectOptions.buildIdentity !== undefined ? { buildIdentity: connectOptions.buildIdentity } : {}),
+        ...(connectOptions.documentDigest !== undefined ? { documentDigest: connectOptions.documentDigest } : {}),
+        ...(connectOptions.assetManifestDigest !== undefined ? { assetManifestDigest: connectOptions.assetManifestDigest } : {}),
+        ...(connectOptions.pingIntervalMs !== undefined ? { pingIntervalMs: connectOptions.pingIntervalMs } : {}),
+        ...(connectOptions.baselineRetryIntervalMs !== undefined ? { baselineRetryIntervalMs: connectOptions.baselineRetryIntervalMs } : {}),
+        ...(connectOptions.reconnectGraceMs !== undefined ? { reconnectGraceMs: connectOptions.reconnectGraceMs } : {}),
+        ...(connectOptions.autoReconnect !== undefined ? { autoReconnect: connectOptions.autoReconnect } : {})
+      };
+      const bytes = new TextEncoder().encode(JSON.stringify(payload)).byteLength;
+      const requestId = `mp-connect-${binarySeq++}`;
+      return admit<NativeMultiplayerDiagnostics>(requestId, bytes, signal, (resolve, reject, abort) => ({
+        kind: "mpConnect", requestId, payload, bytes, signal, resolve, reject, abort
+      }));
+    },
+    async pollMultiplayer(nowMs, renderDt, signal) {
+      if (!Number.isFinite(nowMs) || nowMs < 0 || !Number.isFinite(renderDt) || renderDt < 0 || renderDt > 1) {
+        throw new Error("Invalid multiplayer poll timing parameters");
+      }
+      const requestId = `mp-poll-${binarySeq++}`;
+      return admit<NativeMultiplayerFrameReply>(requestId, 16, signal, (resolve, reject, abort) => ({
+        kind: "mpPoll", requestId, nowMs, renderDt, bytes: 16, signal, resolve, reject, abort
+      }));
+    },
+    async submitMultiplayerInput(inputBuffer, byteLength, nowMs, fixedDt, signal) {
+      const bytes = byteLength ?? inputBuffer.byteLength;
+      if (!Number.isSafeInteger(bytes) || bytes < 1 || bytes > inputBuffer.byteLength || bytes > NATIVE_BINARY_MAX_INPUT_BYTES) {
+        throw new Error("Invalid binary input buffer length");
+      }
+      if (!Number.isFinite(nowMs) || nowMs < 0 || !Number.isFinite(fixedDt) || fixedDt < 0 || fixedDt > 1) {
+        throw new Error("Invalid multiplayer input timing parameters");
+      }
+      const requestId = `mp-input-${binarySeq++}`;
+      return admit<NativeMultiplayerFrameReply>(requestId, bytes, signal, (resolve, reject, abort) => ({
+        kind: "mpSubmitInput", requestId, inputBuffer, nowMs, fixedDt, bytes, signal, resolve, reject, abort
+      }));
+    },
+    async suspendMultiplayer(nowMs, disconnectTransport = false, signal) {
+      const requestId = `mp-suspend-${binarySeq++}`;
+      return admit<NativeMultiplayerDiagnostics>(requestId, 16, signal, (resolve, reject, abort) => ({
+        kind: "mpControl", commandType: "mpSuspend", requestId, payload: { nowMs, disconnectTransport }, bytes: 16, signal, resolve, reject, abort
+      }));
+    },
+    async resumeMultiplayer(nowMs, signal) {
+      const requestId = `mp-resume-${binarySeq++}`;
+      return admit<NativeMultiplayerDiagnostics>(requestId, 16, signal, (resolve, reject, abort) => ({
+        kind: "mpControl", commandType: "mpResume", requestId, payload: { nowMs }, bytes: 16, signal, resolve, reject, abort
+      }));
+    },
+    async multiplayerDiagnostics(nowMs = performance.now(), signal) {
+      const requestId = `mp-diag-${binarySeq++}`;
+      return admit<NativeMultiplayerDiagnostics>(requestId, 16, signal, (resolve, reject, abort) => ({
+        kind: "mpControl", commandType: "mpDiagnostics", requestId, payload: { nowMs }, bytes: 16, signal, resolve, reject, abort
+      }));
+    },
+    async disconnectMultiplayer(signal) {
+      const requestId = `mp-disconnect-${binarySeq++}`;
+      return admit<NativeMultiplayerDiagnostics>(requestId, 16, signal, (resolve, reject, abort) => ({
+        kind: "mpControl", commandType: "mpDisconnect", requestId, payload: { nowMs: performance.now() }, bytes: 16, signal, resolve, reject, abort
       }));
     },
     metrics: () => metrics ? { ...metrics } : null,

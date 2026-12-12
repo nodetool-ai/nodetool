@@ -1,7 +1,7 @@
 #pragma once
 #include <cstdint>
 extern "C" {
-// During dispatch, create returns 0, dispatch/step/frame/packet calls return -2,
+// During dispatch, create returns 0, dispatch/step/frame/packet/mp calls return -2,
 // and destroy is ignored.
 std::uint32_t ng_create();
 int ng_dispatch(std::uint32_t context, const char *request, std::uint32_t requestBytes);
@@ -26,4 +26,18 @@ int ng_push_packet(std::uint32_t context, const std::uint8_t *packet, std::uint3
 int ng_pop_packet(std::uint32_t context);
 const std::uint8_t *ng_packet_pointer(std::uint32_t context);
 std::uint32_t ng_packet_length(std::uint32_t context);
+
+// Portable C++ MultiplayerClient C ABI over the bounded ng_push_packet / ng_pop_packet queues (A9).
+// Returns 0 on success, 1 on domain/validation error (see ng_binary_error_*),
+// -1 on invalid handle, -2 on reentrancy.
+// Timestamps use double milliseconds to remain 32-bit WASM ABI compatible without BigInt glue.
+int ng_mp_connect(std::uint32_t context, const char *configJson, std::uint32_t configBytes);
+int ng_mp_disconnect(std::uint32_t context, std::uint32_t reasonCode);
+int ng_mp_poll(std::uint32_t context, double nowMs, double renderDt);
+int ng_mp_submit_input(std::uint32_t context, const std::uint8_t *input, std::uint32_t inputBytes,
+                       double nowMs, double fixedDt);
+int ng_mp_suspend(std::uint32_t context, double nowMs, std::uint32_t disconnectTransport);
+int ng_mp_resume(std::uint32_t context, double nowMs, std::uint32_t transportReconnected);
+// Writes compact JSON diagnostics into ng_response_pointer / ng_response_length.
+int ng_mp_diagnostics(std::uint32_t context, double nowMs);
 }

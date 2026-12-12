@@ -3,6 +3,9 @@
 #include "browser/Bridge.h"
 #include "browser/Model.h"
 #include "document/Document.h"
+#include "network/InMemoryTransport.h"
+#include "network/Protocol.h"
+#include "server/MatchServer.h"
 #include "service/Dispatcher.h"
 #include <array>
 #include <bit>
@@ -764,6 +767,304 @@ void testBinaryFrameParityAndBounds() {
     ng_destroy(hBin);
   }
 }
+
+void testBrowserBridgeMultiplayerAndFixtures() {
+  using namespace nodetool::game;
+  using namespace nodetool::game::browser;
+  using namespace nodetool::game::net;
+  using namespace nodetool::game::server;
+
+  // 1. NGMP v1 canonical byte-fixture parity (PROTOCOL.md Fixtures 1 & 2).
+  {
+    Packet pingPkt;
+    pingPkt.header.flags = kPacketFlagReliable;
+    pingPkt.header.matchEpoch = 1u;
+    pingPkt.header.sequence = 7u;
+    pingPkt.header.tick = 42u;
+    pingPkt.payload = PingMessage{0x0102030405060708ULL};
+    const auto pingBytes = encodePacket(pingPkt);
+    const std::vector<std::uint8_t> expectedPing = {
+        0x4e, 0x47, 0x4d, 0x50, 0x01, 0x00, 0x0a, 0x00, 0x01, 0x00, 0x00, 0x00,
+        0x08, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x07, 0x00, 0x00, 0x00,
+        0x2a, 0x00, 0x00, 0x00, 0x08, 0x07, 0x06, 0x05, 0x04, 0x03, 0x02, 0x01};
+    require(pingBytes == expectedPing, "NGMP Ping byte-fixture parity");
+    const auto decodedPing = decodePacket(pingBytes);
+    require(decodedPing.ok() && std::holds_alternative<PingMessage>(decodedPing.packet->payload) &&
+                std::get<PingMessage>(decodedPing.packet->payload).clientSendMs ==
+                    0x0102030405060708ULL,
+            "NGMP Ping decode roundtrip");
+
+    Packet inputPkt;
+    inputPkt.header.flags = kPacketFlagReliable;
+    inputPkt.header.matchEpoch = 2u;
+    inputPkt.header.sequence = 15u;
+    inputPkt.header.tick = 120u;
+    InputFrameMessage inMsg;
+    inMsg.playerId = 1u;
+    inMsg.inputSeq = 9u;
+    inMsg.move = {1.0f, 0.0f, -0.5f};
+    inMsg.look = {0.25f, -0.25f};
+    inMsg.inputFlags = net::kInputFlagJump;
+    inMsg.actionsBitmask = 0x00000003u;
+    inMsg.actions = {ActionInput{"interact", true}};
+    inputPkt.payload = inMsg;
+    const auto inputBytes = encodePacket(inputPkt);
+    const std::vector<std::uint8_t> expectedInput = {
+        0x4e, 0x47, 0x4d, 0x50, 0x01, 0x00, 0x04, 0x00, 0x01, 0x00, 0x00, 0x00,
+        0x2e, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x0f, 0x00, 0x00, 0x00,
+        0x78, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x09, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x80, 0x3f, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xbf,
+        0x00, 0x00, 0x80, 0x3e, 0x00, 0x00, 0x80, 0xbe, 0x01, 0x03, 0x00, 0x00,
+        0x00, 0x01, 0x00, 0x08, 0x00, 0x69, 0x6e, 0x74, 0x65, 0x72, 0x61, 0x63,
+        0x74, 0x01};
+    require(inputBytes == expectedInput, "NGMP InputFrame byte-fixture parity");
+    const auto decodedInput = decodePacket(inputBytes);
+    require(decodedInput.ok() &&
+                std::holds_alternative<InputFrameMessage>(decodedInput.packet->payload) &&
+                std::get<InputFrameMessage>(decodedInput.packet->payload) == inMsg,
+            "NGMP InputFrame decode roundtrip");
+  }
+
+  // 2. End-to-end Bridge + MultiplayerClient <-> live MatchServer via ng_push_packet/ng_pop_packet.
+  {
+    auto doc = MatchServer::loadDocumentFromFile(GAME_PLAYGROUND_FIXTURE);
+    {
+      auto &d3 = std::get<schema::NativeGame3dDocument>(doc);
+      schema::NativeGameMultiplayerConfig mp;
+      mp.enabled = true;
+      mp.maxPlayers = 4;
+      mp.tickRate = 60;
+      mp.snapshotRate = 20;
+      mp.reconnectGraceSeconds = 30.0;
+      mp.omittedFields_.reset();
+      d3.multiplayer = mp;
+    }
+    const Json docJson = schema::toJson(doc);
+
+    InMemoryNetworkHub hub;
+    MatchServerConfig serverCfg;
+    serverCfg.maxPlayers = 4;
+    serverCfg.tickRate = 60;
+    serverCfg.snapshotRate = 20;
+    serverCfg.reconnectGraceMs = 30000;
+    auto sim = std::make_unique<SessionMatchSimulation>(doc, 7u);
+    MatchServer server(serverCfg, std::move(sim), hub.server());
+
+    const auto hBrowser = ng_create();
+    require(hBrowser != 0, "create multiplayer bridge context");
+
+    // Pre-connect diagnostics should report inactive cleanly.
+    require(ng_mp_diagnostics(hBrowser, 1000.0) == 0, "pre-connect diagnostics ok");
+    const auto preDiag =
+        Json::parse(std::string_view(ng_response_pointer(hBrowser), ng_response_length(hBrowser)));
+    require(preDiag.at("active") == false && preDiag.at("connected") == false,
+            "pre-connect diagnostics inactive");
+    require(ng_mp_poll(hBrowser, 1000.0, 1.0 / 60.0) == 1, "poll before connect rejected");
+    require(ng_mp_connect(99999u, "{}", 2) == -1, "mp_connect invalid handle");
+
+    // Open document in bridge so digests, colliders, visuals, and camera are derived automatically.
+    const auto openRes = dispatch(hBrowser, Json{{"protocolVersion", 1},
+                                                 {"requestId", "mp-open"},
+                                                 {"operation", "open"},
+                                                 {"sessionId", "browser"},
+                                                 {"document", docJson}});
+    require(openRes.at("status") == "ok", "bridge open multiplayer playground document");
+
+    auto wireClient = hub.connectClient(1000u);
+    const std::string connectCfg =
+        Json{{"sessionId", "browser"}, {"nowMs", 1000.0}, {"pingIntervalMs", 100}}.dump();
+    require(ng_mp_connect(hBrowser, connectCfg.data(),
+                          static_cast<std::uint32_t>(connectCfg.size())) == 0,
+            "ng_mp_connect ok");
+
+    auto pumpBrowserToServer = [&](InMemoryClientTransport &wire) {
+      int sent = 0;
+      while (ng_pop_packet(hBrowser) == 1) {
+        const auto *ptr = ng_packet_pointer(hBrowser);
+        const auto len = ng_packet_length(hBrowser);
+        require(ptr != nullptr && len > 0, "popped outbound NGMP packet valid");
+        require(wire.send(wire.connectionId(), PacketChannel::ReliableOrdered,
+                          std::span<const std::uint8_t>(ptr, len)),
+                "forward outbound packet to server");
+        ++sent;
+      }
+      return sent;
+    };
+
+    auto pumpServerToBrowser = [&](InMemoryClientTransport &wire, std::uint64_t nowMs) {
+      wire.poll(nowMs);
+      int received = 0;
+      for (const auto &ev : wire.drainEvents()) {
+        if (ev.kind == NetworkEventKind::PacketReceived && !ev.payload.empty()) {
+          require(ng_push_packet(hBrowser, ev.payload.data(),
+                                 static_cast<std::uint32_t>(ev.payload.size())) == 0,
+                  "push inbound NGMP packet into bridge");
+          ++received;
+        }
+      }
+      return received;
+    };
+
+    // Initial JoinRequest must be queued immediately by ng_mp_connect.
+    require(pumpBrowserToServer(*wireClient) == 1, "initial JoinRequest emitted");
+
+    std::uint64_t nowMs = 1000u;
+    // Pump join handshake + baseline + Pong clock sync.
+    for (int i = 0; i < 12; ++i) {
+      nowMs += 17u;
+      (void)server.stepOnce(nowMs);
+      (void)pumpServerToBrowser(*wireClient, nowMs);
+      require(ng_mp_poll(hBrowser, static_cast<double>(nowMs), 1.0 / 60.0) == 0,
+              "ng_mp_poll during join ok");
+      (void)pumpBrowserToServer(*wireClient);
+    }
+
+    require(ng_mp_diagnostics(hBrowser, static_cast<double>(nowMs)) == 0, "joined diagnostics ok");
+    const auto joinedDiag =
+        Json::parse(std::string_view(ng_response_pointer(hBrowser), ng_response_length(hBrowser)));
+    require(joinedDiag.at("active") == true && joinedDiag.at("connected") == true,
+            "bridge client joined MatchServer");
+    const std::uint32_t assignedPlayerId = joinedDiag.at("playerId").get<std::uint32_t>();
+    const std::string controlledId = joinedDiag.at("controlledEntityId").get<std::string>();
+    require(assignedPlayerId >= 1u && !controlledId.empty(),
+            "bridge client assigned playerId and controlledEntityId");
+    require(joinedDiag.at("baselinesReceived").get<std::uint64_t>() >= 1u,
+            "bridge client received baseline snapshot");
+
+    // Verify NGBF v1 binary frame emitted by ng_mp_poll is valid and visually enriched.
+    require(ng_binary_frame_length(hBrowser) >= kBinaryFrameHeaderBytes,
+            "mp_poll produced valid NGBF v1 frame");
+    const auto initialFrame = decodeBinaryFrame(std::span<const std::uint8_t>(
+        ng_binary_frame_pointer(hBrowser), ng_binary_frame_length(hBrowser)));
+    const auto *f3Initial = std::get_if<schema::NativeFrame3D>(&initialFrame);
+    require(f3Initial != nullptr && !f3Initial->entities.empty(),
+            "decoded multiplayer NGBF 3D frame has entities");
+    double initialX = 0.0;
+    bool foundControlledWithVisual = false;
+    for (const auto &ent : f3Initial->entities) {
+      if (ent.id == controlledId) {
+        initialX = ent.transform.position[0];
+        foundControlledWithVisual = ent.visual.has_value();
+      }
+    }
+    require(foundControlledWithVisual,
+            "enriched multiplayer NGBF frame preserves authored visual metadata");
+
+    // Submit 24 binary inputs moving +X and jumping, pumping server ticks and verifying prediction + reconciliation.
+    std::vector<std::uint8_t> binInput;
+    double predictedXAfterInput = initialX;
+    for (int step = 0; step < 24; ++step) {
+      nowMs += 17u;
+      TickInput ti;
+      ti.move = Vec3{1.0, 0.0, 0.0};
+      ti.jump = (step == 2);
+      encodeBinaryTickInput("browser", ti, binInput);
+      require(ng_mp_submit_input(hBrowser, binInput.data(),
+                                 static_cast<std::uint32_t>(binInput.size()),
+                                 static_cast<double>(nowMs), 1.0 / 60.0) == 0,
+              "ng_mp_submit_input ok");
+      require(ng_binary_frame_length(hBrowser) >= kBinaryFrameHeaderBytes,
+              "ng_mp_submit_input emits immediate predicted NGBF frame");
+      const auto predFrame = decodeBinaryFrame(std::span<const std::uint8_t>(
+          ng_binary_frame_pointer(hBrowser), ng_binary_frame_length(hBrowser)));
+      const auto &pred3D = std::get<schema::NativeFrame3D>(predFrame);
+      for (const auto &ent : pred3D.entities) {
+        if (ent.id == controlledId) {
+          predictedXAfterInput = ent.transform.position[0];
+        }
+      }
+      (void)pumpBrowserToServer(*wireClient);
+      (void)server.stepOnce(nowMs);
+      (void)pumpServerToBrowser(*wireClient, nowMs);
+      require(ng_mp_poll(hBrowser, static_cast<double>(nowMs), 1.0 / 60.0) == 0,
+              "ng_mp_poll after input ok");
+      (void)pumpBrowserToServer(*wireClient);
+    }
+
+    require(predictedXAfterInput > initialX + 0.25,
+            "local player predicted and moved forward along +X");
+    require(ng_mp_diagnostics(hBrowser, static_cast<double>(nowMs)) == 0,
+            "post-input diagnostics ok");
+    const auto playDiag =
+        Json::parse(std::string_view(ng_response_pointer(hBrowser), ng_response_length(hBrowser)));
+    require(playDiag.at("lastAckedInputSeq").get<std::uint32_t>() > 0u,
+            "server acknowledged submitted binary inputs");
+    require(playDiag.at("deltasReceived").get<std::uint64_t>() >= 1u,
+            "client applied authoritative delta snapshots");
+    require(playDiag.at("downstreamBytesPerSec").get<std::uint64_t>() > 0u,
+            "downstreamBytesPerSec diagnostic populated");
+    require(playDiag.at("serverTick").get<std::uint32_t>() >= 20u,
+            "serverTick diagnostic advancing");
+    const std::uint64_t baselinesBeforeSuspend =
+        playDiag.at("baselinesReceived").get<std::uint64_t>();
+
+    // Suspend with transport disconnect, advance server during grace period, then reconnect and resume!
+    nowMs += 17u;
+    require(ng_mp_suspend(hBrowser, static_cast<double>(nowMs), 1u) == 0, "ng_mp_suspend ok");
+    (void)pumpBrowserToServer(*wireClient);
+    wireClient->disconnect(wireClient->connectionId(), DisconnectReason::TransportError,
+                           "browser_suspend");
+    for (int i = 0; i < 6; ++i) {
+      nowMs += 17u;
+      (void)server.stepOnce(nowMs);
+    }
+    require(ng_mp_diagnostics(hBrowser, static_cast<double>(nowMs)) == 0,
+            "suspended diagnostics ok");
+    const auto suspDiag =
+        Json::parse(std::string_view(ng_response_pointer(hBrowser), ng_response_length(hBrowser)));
+    require(suspDiag.at("connectionState") == "suspended" && suspDiag.at("connected") == false,
+            "diagnostics reflect suspended state");
+
+    // Reconnect on a new transport wire using stored reconnectToken (same playerId, no duplicate!).
+    auto reconnectedWire = hub.connectClient(nowMs);
+    require(ng_mp_resume(hBrowser, static_cast<double>(nowMs), 1u) == 0,
+            "ng_mp_resume with reconnected transport ok");
+    require(pumpBrowserToServer(*reconnectedWire) >= 1, "reconnect JoinRequest emitted");
+    for (int i = 0; i < 12; ++i) {
+      nowMs += 17u;
+      (void)server.stepOnce(nowMs);
+      (void)pumpServerToBrowser(*reconnectedWire, nowMs);
+      require(ng_mp_poll(hBrowser, static_cast<double>(nowMs), 1.0 / 60.0) == 0,
+              "ng_mp_poll after resume ok");
+      (void)pumpBrowserToServer(*reconnectedWire);
+    }
+
+    require(ng_mp_diagnostics(hBrowser, static_cast<double>(nowMs)) == 0,
+            "resumed diagnostics ok");
+    const auto resumedDiag =
+        Json::parse(std::string_view(ng_response_pointer(hBrowser), ng_response_length(hBrowser)));
+    require(resumedDiag.at("connected") == true &&
+                resumedDiag.at("connectionState") == "joined" &&
+                resumedDiag.at("playerId").get<std::uint32_t>() == assignedPlayerId,
+            "reconnected browser client preserved playerId and rejoined");
+    require(server.joinedPlayerCount() == 1u,
+            "reconnect created zero duplicate player roster entries");
+    require(resumedDiag.at("baselinesReceived").get<std::uint64_t>() > baselinesBeforeSuspend,
+            "reconnect received fresh authoritative baseline");
+    require(ng_binary_frame_length(hBrowser) >= kBinaryFrameHeaderBytes,
+            "resumed client emits valid NGBF v1 frame");
+    const auto resumedFrame = decodeBinaryFrame(std::span<const std::uint8_t>(
+        ng_binary_frame_pointer(hBrowser), ng_binary_frame_length(hBrowser)));
+    require(std::holds_alternative<schema::NativeFrame3D>(resumedFrame),
+            "resumed NGBF v1 frame decodes as 3D");
+
+    // Verify explicit transport disconnect notification updates diagnostics cleanly.
+    require(ng_mp_disconnect(hBrowser, 8u) == 0, "ng_mp_disconnect ok");
+    nowMs += 17u;
+    require(ng_mp_poll(hBrowser, static_cast<double>(nowMs), 1.0 / 60.0) == 0,
+            "poll after disconnect ok");
+    require(ng_mp_diagnostics(hBrowser, static_cast<double>(nowMs)) == 0,
+            "disconnected diagnostics ok");
+    const auto discDiag =
+        Json::parse(std::string_view(ng_response_pointer(hBrowser), ng_response_length(hBrowser)));
+    require(discDiag.at("connected") == false &&
+                discDiag.at("connectionState") == "disconnected",
+            "transport disconnect transitions state to disconnected");
+
+    ng_destroy(hBrowser);
+    server.shutdown(nowMs + 10u);
+  }
+}
 } // namespace
 void *operator new(std::size_t size) {
   if (std::exchange(failNextAllocation, false)) {
@@ -780,6 +1081,7 @@ int main() {
   try {
     testTypedBrowserModel();
     testBinaryFrameParityAndBounds();
+    testBrowserBridgeMultiplayerAndFixtures();
     {
       nodetool::game::Dispatcher dispatcher;
       unsigned sequence = 0;
