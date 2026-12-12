@@ -55,7 +55,8 @@ void AndroidAudioAdapter::setPlaybackWanted(bool wanted) {
     }
     return;
   }
-  if (foreground_ && focusState_ == AudioFocusState::Released && !lostPermanently_) {
+  if (foreground_ && autoFocusRestoreAllowed_ && focusState_ == AudioFocusState::Released &&
+      !lostPermanently_) {
     const bool granted = focusCallback_ ? focusCallback_(true) : true;
     focusState_ = granted ? AudioFocusState::Gained : AudioFocusState::LostTransient;
   }
@@ -65,6 +66,7 @@ void AndroidAudioAdapter::setPlaybackWanted(bool wanted) {
 void AndroidAudioAdapter::onSuspend() {
   std::scoped_lock lock(mutex_);
   foreground_ = false;
+  autoFocusRestoreAllowed_ = true;
   closeStreamLocked();
   if (focusState_ != AudioFocusState::Released) {
     if (focusCallback_) {
@@ -77,6 +79,7 @@ void AndroidAudioAdapter::onSuspend() {
 void AndroidAudioAdapter::onResume(bool allowAutoFocusRestore) {
   std::scoped_lock lock(mutex_);
   foreground_ = true;
+  autoFocusRestoreAllowed_ = allowAutoFocusRestore;
   if (!playbackWanted_) {
     closeStreamLocked();
     return;

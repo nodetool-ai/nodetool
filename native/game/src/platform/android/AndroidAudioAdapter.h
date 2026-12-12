@@ -97,6 +97,7 @@ private:
   bool foreground_ = false;
   bool playbackWanted_ = false;
   bool lostPermanently_ = false;
+  bool autoFocusRestoreAllowed_ = true;
 
   std::unique_ptr<IAudioOutputStream> activeStream_;
   std::uint64_t streamGeneration_ = 0;

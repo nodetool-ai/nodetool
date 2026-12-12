@@ -52,6 +52,10 @@ public:
 std::unique_ptr<IosAudioNotificationBridge>
 createIosAudioNotificationBridge(IosAudioSession &session);
 
+// Creates AVAudioSession-backed stream activation/deactivation callbacks on iOS.
+// Outside iOS, returns empty callbacks so hosts without an audio backend report inactive.
+AudioStreamCallbacks createIosSystemAudioCallbacks();
+
 // Thread affinity: thread-safe (all mutable state guarded by mutex_).
 class IosAudioSession {
 public:
@@ -107,6 +111,7 @@ private:
   bool audioFocusHeld_ = false;
   bool suspended_ = false;
   bool interrupted_ = false;
+  bool resumeBlockedByInterruption_ = false;
 };
 
 } // namespace nodetool::game::platform::ios

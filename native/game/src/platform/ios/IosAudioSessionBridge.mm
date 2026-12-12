@@ -31,9 +31,13 @@ public:
 
     AVAudioSession *audioSession = [AVAudioSession sharedInstance];
     NSError *error = nil;
-    [audioSession setCategory:AVAudioSessionCategoryAmbient
-                  withOptions:AVAudioSessionCategoryOptionMixWithOthers
-                        error:&error];
+    const BOOL configured =
+        [audioSession setCategory:AVAudioSessionCategoryAmbient
+                      withOptions:AVAudioSessionCategoryOptionMixWithOthers
+                            error:&error];
+    if (!configured || error != nil) {
+      NSLog(@"[NodeToolGameIOS] AVAudioSession setCategory failed: %@", error);
+    }
 
     NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
     std::weak_ptr<ObserverTarget> weakInterruption = target_;
@@ -116,6 +120,45 @@ createIosAudioNotificationBridge(IosAudioSession &session) {
   return std::make_unique<AvAudioSessionNotificationBridge>(session);
 }
 
+AudioStreamCallbacks createIosSystemAudioCallbacks() {
+  AudioStreamCallbacks callbacks;
+  callbacks.onStartStream = []() -> bool {
+    @autoreleasepool {
+      AVAudioSession *audioSession = [AVAudioSession sharedInstance];
+      NSError *categoryError = nil;
+      const BOOL categoryOk =
+          [audioSession setCategory:AVAudioSessionCategoryAmbient
+                        withOptions:AVAudioSessionCategoryOptionMixWithOthers
+                              error:&categoryError];
+      if (!categoryOk || categoryError != nil) {
+        NSLog(@"[NodeToolGameIOS] AVAudioSession setCategory failed: %@", categoryError);
+        return false;
+      }
+      NSError *activateError = nil;
+      const BOOL activeOk = [audioSession setActive:YES error:&activateError];
+      if (!activeOk || activateError != nil) {
+        NSLog(@"[NodeToolGameIOS] AVAudioSession setActive(YES) failed: %@", activateError);
+        return false;
+      }
+      return true;
+    }
+  };
+  callbacks.onStopStream = []() {
+    @autoreleasepool {
+      AVAudioSession *audioSession = [AVAudioSession sharedInstance];
+      NSError *deactivateError = nil;
+      const BOOL ok = [audioSession
+            setActive:NO
+          withOptions:AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation
+                error:&deactivateError];
+      if (!ok || deactivateError != nil) {
+        NSLog(@"[NodeToolGameIOS] AVAudioSession setActive(NO) failed: %@", deactivateError);
+      }
+    }
+  };
+  return callbacks;
+}
+
 } // namespace nodetool::game::platform::ios
 
 #else
@@ -129,6 +172,10 @@ std::unique_ptr<IosAudioNotificationBridge>
 createIosAudioNotificationBridge(IosAudioSession &session) {
   (void)session;
   return std::make_unique<NullAudioNotificationBridge>();
+}
+
+AudioStreamCallbacks createIosSystemAudioCallbacks() {
+  return AudioStreamCallbacks{};
 }
 
 } // namespace nodetool::game::platform::ios

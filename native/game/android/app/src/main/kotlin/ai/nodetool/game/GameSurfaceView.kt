@@ -22,6 +22,7 @@ class GameSurfaceView(
     private val inputController = TouchInputController(bridgeProvider)
     private var frameLoopActive = false
     private var surfaceAvailable = false
+    private var activityResumed = false
 
     init {
         isFocusable = true
@@ -30,8 +31,22 @@ class GameSurfaceView(
         holder.addCallback(this)
     }
 
+    fun onActivityResumed() {
+        activityResumed = true
+        startFrameLoop()
+    }
+
+    fun onActivityPaused() {
+        activityResumed = false
+        stopFrameLoop()
+    }
+
+    fun onInputDeviceRemoved(deviceId: Int) {
+        inputController.onInputDeviceRemoved(deviceId)
+    }
+
     fun startFrameLoop() {
-        if (!frameLoopActive && surfaceAvailable) {
+        if (!frameLoopActive && surfaceAvailable && activityResumed) {
             frameLoopActive = true
             Choreographer.getInstance().postFrameCallback(this)
         }
@@ -50,13 +65,18 @@ class GameSurfaceView(
     }
 
     override fun doFrame(frameTimeNanos: Long) {
-        if (!frameLoopActive) {
+        if (!frameLoopActive || !activityResumed || !surfaceAvailable) {
+            frameLoopActive = false
             return
         }
         val bridge = bridgeProvider()
         if (bridge != null && bridge.isOpen) {
-            bridge.stepFrameNs(frameTimeNanos)
-            Choreographer.getInstance().postFrameCallback(this)
+            val stepResult = bridge.stepFrameNs(frameTimeNanos)
+            if (stepResult >= 0 && frameLoopActive && activityResumed && surfaceAvailable) {
+                Choreographer.getInstance().postFrameCallback(this)
+            } else {
+                frameLoopActive = false
+            }
         } else {
             frameLoopActive = false
         }

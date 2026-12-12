@@ -276,7 +276,16 @@ void AndroidInputAdapter::onTouchEvent(TouchAction action, std::int32_t pointerI
   if (action == TouchAction::Up || action == TouchAction::PointerUp) {
     const auto it = pointers_.find(pointerId);
     if (it != pointers_.end()) {
-      const PointerRole releasedRole = it->second.role;
+      const ActivePointer &ptr = it->second;
+      const PointerRole releasedRole = ptr.role;
+      if (releasedRole == PointerRole::CameraLook) {
+        const double dx = (safeX - ptr.lastX) * config_.lookSensitivity;
+        const double dy = (safeY - ptr.lastY) * config_.lookSensitivity;
+        if (std::isfinite(dx) && std::isfinite(dy)) {
+          pendingLookX_ += dx;
+          pendingLookY_ += dy;
+        }
+      }
       pointers_.erase(it);
       if (releasedRole == PointerRole::MoveStick) {
         touchMoveX_ = 0.0;
@@ -329,6 +338,34 @@ std::optional<std::string> AndroidInputAdapter::mapAndroidKeyCode(std::int32_t k
   }
 }
 
+bool AndroidInputAdapter::isGamepadKeyCode(std::int32_t keyCode) noexcept {
+  switch (keyCode) {
+  case keycode::kDpadUp:
+  case keycode::kDpadDown:
+  case keycode::kDpadLeft:
+  case keycode::kDpadRight:
+  case keycode::kButtonA:
+  case keycode::kButtonB:
+  case keycode::kButtonX:
+  case keycode::kButtonY:
+  case keycode::kButtonL1:
+  case keycode::kButtonR1:
+  case keycode::kButtonStart:
+    return true;
+  default:
+    return false;
+  }
+}
+
+void AndroidInputAdapter::recomputeKeyActionsLocked() {
+  keyActions_.clear();
+  for (const std::int32_t heldCode : heldKeyCodes_) {
+    if (const auto mapped = mapAndroidKeyCode(heldCode); mapped.has_value()) {
+      keyActions_[*mapped] = true;
+    }
+  }
+}
+
 void AndroidInputAdapter::onKeyEvent(std::int32_t androidKeyCode, bool pressed) {
   std::scoped_lock lock(mutex_);
   const auto action = mapAndroidKeyCode(androidKeyCode);
@@ -343,12 +380,7 @@ void AndroidInputAdapter::onKeyEvent(std::int32_t androidKeyCode, bool pressed) 
   } else {
     heldKeyCodes_.erase(androidKeyCode);
   }
-  keyActions_.clear();
-  for (const std::int32_t heldCode : heldKeyCodes_) {
-    if (const auto mapped = mapAndroidKeyCode(heldCode); mapped.has_value()) {
-      keyActions_[*mapped] = true;
-    }
-  }
+  recomputeKeyActionsLocked();
 }
 
 void AndroidInputAdapter::onGamepadAxes(const GamepadAxes &axes) {
@@ -361,6 +393,22 @@ void AndroidInputAdapter::onGamepadAxes(const GamepadAxes &axes) {
   gamepadAxes_.hatY = clampUnit(axes.hatY);
   gamepadAxes_.leftTrigger = std::clamp(sanitizeFinite(axes.leftTrigger, 0.0), 0.0, 1.0);
   gamepadAxes_.rightTrigger = std::clamp(sanitizeFinite(axes.rightTrigger, 0.0), 0.0, 1.0);
+}
+
+void AndroidInputAdapter::onGamepadDisconnected() {
+  std::scoped_lock lock(mutex_);
+  gamepadAxes_ = GamepadAxes{};
+  for (auto it = heldKeyCodes_.begin(); it != heldKeyCodes_.end();) {
+    if (isGamepadKeyCode(*it)) {
+      if (const auto mapped = mapAndroidKeyCode(*it); mapped.has_value()) {
+        pendingKeyTapPresses_.erase(*mapped);
+      }
+      it = heldKeyCodes_.erase(it);
+    } else {
+      ++it;
+    }
+  }
+  recomputeKeyActionsLocked();
 }
 
 void AndroidInputAdapter::setActionState(const std::string &action, bool pressed) {

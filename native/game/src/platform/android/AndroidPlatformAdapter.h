@@ -11,6 +11,7 @@
 #include "platform/android/AndroidAudioAdapter.h"
 #include "platform/android/AndroidGraphicsHost.h"
 #include "platform/android/AndroidInputAdapter.h"
+#include <condition_variable>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -21,6 +22,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <unordered_map>
 #include <vector>
 
@@ -183,7 +185,9 @@ public:
   void loadDocumentFromAsset(std::string_view relativeAssetPath);
 
   void setAssetReader(std::unique_ptr<IAssetReader> reader);
-  const IAssetReader *assetReader() const noexcept;
+  // Returns a shared ownership snapshot so callers remain safe if setAssetReader()
+  // replaces the reader concurrently on another thread.
+  std::shared_ptr<IAssetReader> assetReader() const noexcept;
   std::vector<std::uint8_t> readBundledAsset(std::string_view relativePath,
                                              std::size_t maxBytes = kDefaultMaxAssetBytes) const;
 
@@ -198,7 +202,7 @@ public:
 
   // Android Activity & SurfaceHolder lifecycle entry points.
   void onStart();
-  void onResume();
+  void onResume(bool audioFocusGranted = true);
   void onPause();
   void onStop();
   void onDestroy();
@@ -215,6 +219,7 @@ public:
   void onTouchEvent(TouchAction action, std::int32_t pointerId, double xPx, double yPx);
   void onKeyEvent(std::int32_t androidKeyCode, bool pressed);
   void onGamepadAxes(const GamepadAxes &axes);
+  void onGamepadDisconnected();
   void setActionState(const std::string &action, bool pressed);
   void onAudioFocusChanged(AudioFocusChange change);
 
@@ -237,13 +242,40 @@ public:
 
 private:
   struct PendingMultiplayerDispatch {
+    std::uint64_t generation = 0;
     std::function<void(double)> onPumpTransport;
     double pumpDeltaSeconds = 0.0;
     std::function<void(const PlayerInputFrame &)> onLocalInputFrame;
     std::vector<PlayerInputFrame> outboundFrames;
+
+    bool hasCallbacks() const noexcept {
+      return static_cast<bool>(onPumpTransport) ||
+             (static_cast<bool>(onLocalInputFrame) && !outboundFrames.empty());
+    }
   };
 
-  static void dispatchMultiplayerOutsideLock(PendingMultiplayerDispatch &dispatch);
+  class DispatchScopeGuard {
+  public:
+    DispatchScopeGuard(AndroidPlatformAdapter &self, bool active) noexcept
+        : self_(self), active_(active) {}
+    ~DispatchScopeGuard() {
+      if (active_) {
+        self_.endMultiplayerDispatch();
+      }
+    }
+    DispatchScopeGuard(const DispatchScopeGuard &) = delete;
+    DispatchScopeGuard &operator=(const DispatchScopeGuard &) = delete;
+
+  private:
+    AndroidPlatformAdapter &self_;
+    bool active_ = false;
+  };
+
+  void waitForOtherThreadDispatchLocked(std::unique_lock<std::mutex> &lock);
+  void beginMultiplayerDispatchLocked() noexcept;
+  void endMultiplayerDispatch() noexcept;
+  bool isDispatchGenerationValid(std::uint64_t generation) const;
+  void dispatchMultiplayerOutsideLock(PendingMultiplayerDispatch &dispatch);
   void updateInputViewportLocked(const SurfaceDescriptor &descriptor);
   StepFrameResult stepFrameLocked(double deltaSeconds, PendingMultiplayerDispatch &dispatch);
 
@@ -252,12 +284,19 @@ private:
   AndroidAudioAdapter audio_;
   AndroidGraphicsHost graphics_;
 
-  mutable std::mutex stateMutex_; // Guards lifecycle, session, accumulator, hooks, and assetReader_.
-  std::unique_ptr<IAssetReader> assetReader_;
+  mutable std::mutex stateMutex_; // Guards lifecycle, session, accumulator, hooks, dispatch state, and assetReader_.
+  std::condition_variable dispatchCv_;
+  std::size_t activeDispatchDepth_ = 0;
+  std::thread::id dispatchThreadId_{};
+  std::uint64_t transportGeneration_ = 0;
+  // std::shared_ptr is required so callers holding a snapshot from assetReader() or executing
+  // asset I/O outside stateMutex_ remain valid if setAssetReader() swaps the reader concurrently.
+  std::shared_ptr<IAssetReader> assetReader_;
   LifecycleState lifecycle_ = LifecycleState::Created;
   RuntimeMode mode_ = RuntimeMode::Offline;
   PlayerId localPlayerId_ = kNoPlayerId;
   MultiplayerTransportHooks multiplayerHooks_{};
+  bool suspendedSinceLastResume_ = false;
   bool multiplayerResyncRequired_ = false;
 
   std::unique_ptr<Session> session_;

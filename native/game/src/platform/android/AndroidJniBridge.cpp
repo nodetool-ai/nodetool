@@ -238,6 +238,9 @@ JNIEXPORT jlong JNICALL Java_ai_nodetool_game_NativeBridge_nativeCreate(
     jboolean gles3Supported, jlong deviceRamMiB, jboolean driverDenylisted,
     jboolean preferGles3Fallback) {
   return runJniBoundary<jlong>("nativeCreate", 0, [&]() -> jlong {
+    if (env == nullptr) {
+      return 0;
+    }
     AndroidPlatformConfig config;
     config.gpuCapabilities.androidApiLevel = static_cast<int>(androidApiLevel);
     config.gpuCapabilities.vulkanLoaderAvailable = vulkanLoaderAvailable == JNI_TRUE;
@@ -253,33 +256,48 @@ JNIEXPORT jlong JNICALL Java_ai_nodetool_game_NativeBridge_nativeCreate(
 
     if (internalFilesDir != nullptr) {
       ScopedJniUtfChars internalStr(env, internalFilesDir);
-      if (internalStr.valid()) {
-        config.storagePaths.internalFilesDir = std::filesystem::path(internalStr.view());
+      if (!internalStr.valid() || env->ExceptionCheck() == JNI_TRUE) {
+        return 0;
       }
+      config.storagePaths.internalFilesDir = std::filesystem::path(internalStr.view());
     }
     if (cacheDir != nullptr) {
       ScopedJniUtfChars cacheStr(env, cacheDir);
-      if (cacheStr.valid()) {
-        config.storagePaths.cacheDir = std::filesystem::path(cacheStr.view());
+      if (!cacheStr.valid() || env->ExceptionCheck() == JNI_TRUE) {
+        return 0;
       }
+      config.storagePaths.cacheDir = std::filesystem::path(cacheStr.view());
     }
 
     std::unique_ptr<IAssetReader> reader;
     if (assetManagerObj != nullptr) {
       JavaVM *vm = nullptr;
-      if (env->GetJavaVM(&vm) == JNI_OK && vm != nullptr) {
-        jobject globalRef = env->NewGlobalRef(assetManagerObj);
-        if (globalRef != nullptr) {
-          ScopedJniGlobalRef pinnedRef(vm, globalRef);
-          AAssetManager *nativeMgr = AAssetManager_fromJava(env, pinnedRef.get());
-          if (nativeMgr != nullptr) {
-            reader = std::make_unique<PinnedAndroidAssetReader>(std::move(pinnedRef), nativeMgr);
-          }
-        }
+      if (env->GetJavaVM(&vm) != JNI_OK || vm == nullptr || env->ExceptionCheck() == JNI_TRUE) {
+        return 0;
       }
+      jobject globalRef = env->NewGlobalRef(assetManagerObj);
+      ScopedJniGlobalRef pinnedRef(vm, globalRef);
+      if (globalRef == nullptr || env->ExceptionCheck() == JNI_TRUE) {
+        return 0;
+      }
+      AAssetManager *nativeMgr = AAssetManager_fromJava(env, pinnedRef.get());
+      if (nativeMgr == nullptr || env->ExceptionCheck() == JNI_TRUE) {
+        return 0;
+      }
+      reader = std::make_unique<PinnedAndroidAssetReader>(std::move(pinnedRef), nativeMgr);
     }
 
-    auto adapter = std::make_unique<AndroidPlatformAdapter>(std::move(config), std::move(reader));
+    if (env->ExceptionCheck() == JNI_TRUE) {
+      return 0;
+    }
+
+    // Kotlin's AudioManager is the sole audio-focus authority for this Android host; deny
+    // implicit native focus grants so focus is only gained via Kotlin onAudioFocusChanged/onResume.
+    // Graphics currently uses DefaultPrototypeSurface (prototype lifecycle host without scene
+    // rendering) until an external Vulkan/GLES3 SurfaceFactory is attached.
+    auto adapter = std::make_unique<AndroidPlatformAdapter>(
+        std::move(config), std::move(reader), AndroidAudioAdapter::StreamFactory{},
+        [](bool) { return false; });
     return static_cast<jlong>(jniHostRegistry().registerHost(std::move(adapter)));
   });
 }
@@ -296,11 +314,11 @@ JNIEXPORT jboolean JNICALL Java_ai_nodetool_game_NativeBridge_nativeLoadDocument
     JNIEnv *env, jclass /*clazz*/, jlong handle, jstring assetPath) {
   return runJniBoundary<jboolean>("nativeLoadDocumentFromAsset", JNI_FALSE, [&]() -> jboolean {
     auto host = jniHostRegistry().acquire(static_cast<std::int64_t>(handle));
-    if (!host || assetPath == nullptr) {
+    if (!host || env == nullptr || assetPath == nullptr) {
       return JNI_FALSE;
     }
     ScopedJniUtfChars path(env, assetPath);
-    if (!path.valid()) {
+    if (!path.valid() || env->ExceptionCheck() == JNI_TRUE) {
       return JNI_FALSE;
     }
     host->loadDocumentFromAsset(path.view());
@@ -312,11 +330,11 @@ JNIEXPORT jboolean JNICALL Java_ai_nodetool_game_NativeBridge_nativeLoadDocument
     JNIEnv *env, jclass /*clazz*/, jlong handle, jstring documentText) {
   return runJniBoundary<jboolean>("nativeLoadDocumentText", JNI_FALSE, [&]() -> jboolean {
     auto host = jniHostRegistry().acquire(static_cast<std::int64_t>(handle));
-    if (!host || documentText == nullptr) {
+    if (!host || env == nullptr || documentText == nullptr) {
       return JNI_FALSE;
     }
     ScopedJniUtfChars text(env, documentText);
-    if (!text.valid()) {
+    if (!text.valid() || env->ExceptionCheck() == JNI_TRUE) {
       return JNI_FALSE;
     }
     host->loadDocumentText(text.view());
@@ -334,12 +352,11 @@ JNIEXPORT void JNICALL Java_ai_nodetool_game_NativeBridge_nativeOnStart(JNIEnv *
   });
 }
 
-JNIEXPORT void JNICALL Java_ai_nodetool_game_NativeBridge_nativeOnResume(JNIEnv * /*env*/,
-                                                                         jclass /*clazz*/,
-                                                                         jlong handle) {
+JNIEXPORT void JNICALL Java_ai_nodetool_game_NativeBridge_nativeOnResume(
+    JNIEnv * /*env*/, jclass /*clazz*/, jlong handle, jboolean audioFocusGranted) {
   runJniVoidBoundary("nativeOnResume", [&]() {
     if (auto host = jniHostRegistry().acquire(static_cast<std::int64_t>(handle))) {
-      host->onResume();
+      host->onResume(audioFocusGranted == JNI_TRUE);
     }
   });
 }
@@ -374,7 +391,10 @@ JNIEXPORT jboolean JNICALL Java_ai_nodetool_game_NativeBridge_nativeOnSurfaceCre
       return JNI_FALSE;
     }
     ANativeWindow *nativeWindow = ANativeWindow_fromSurface(env, surface);
-    if (nativeWindow == nullptr) {
+    if (nativeWindow == nullptr || env->ExceptionCheck() == JNI_TRUE) {
+      if (nativeWindow != nullptr) {
+        ANativeWindow_release(nativeWindow);
+      }
       return JNI_FALSE;
     }
     NativeWindowHandle windowHandle(nativeWindow, &releaseAndroidNativeWindow);
@@ -493,6 +513,15 @@ JNIEXPORT void JNICALL Java_ai_nodetool_game_NativeBridge_nativeOnGamepadAxes(
       axes.leftTrigger = static_cast<double>(leftTrigger);
       axes.rightTrigger = static_cast<double>(rightTrigger);
       host->onGamepadAxes(axes);
+    }
+  });
+}
+
+JNIEXPORT void JNICALL Java_ai_nodetool_game_NativeBridge_nativeOnGamepadDisconnected(
+    JNIEnv * /*env*/, jclass /*clazz*/, jlong handle) {
+  runJniVoidBoundary("nativeOnGamepadDisconnected", [&]() {
+    if (auto host = jniHostRegistry().acquire(static_cast<std::int64_t>(handle))) {
+      host->onGamepadDisconnected();
     }
   });
 }

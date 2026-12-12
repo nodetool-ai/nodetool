@@ -107,6 +107,21 @@ void testSimultaneousMoveLookJumpTouches() {
 
   const PlayerInputFrame pFrame2 = input.consumePlayerInputFrame(/*playerId=*/7, /*is2D=*/false);
   CHECK(pFrame2.sequence == 2);
+
+  // Regression (A4-F36): Ending a camera-look touch must apply the final coordinate delta.
+  input.onTouchEnded(202, 578.0, 124.0); // final delta from (538, 134) -> (+40, -10)
+  const TickInput releaseLook = input.consumeTickInput(/*is2D=*/false);
+  CHECK(releaseLook.look.has_value());
+  CHECK(approx(releaseLook.look->x, 40.0));
+  CHECK(approx(releaseLook.look->y, -10.0));
+
+  // Direct flick (Began -> Ended with no intermediate Moved) must still produce look delta.
+  input.onTouchBegan(404, 500.0, 150.0);
+  input.onTouchEnded(404, 540.0, 155.0);
+  const TickInput flickLook = input.consumeTickInput(/*is2D=*/false);
+  CHECK(flickLook.look.has_value());
+  CHECK(approx(flickLook.look->x, 40.0));
+  CHECK(approx(flickLook.look->y, 5.0));
 }
 
 void testTouchesCancelledZeroStuckControls() {
@@ -309,7 +324,40 @@ void testAudioInterruptionNoDuplicateStreams() {
   CHECK(audio.activeStreamCount() == 1);
   CHECK(maxConcurrent == 1);
 
+  // Regression (A4-F29): onInterruptionEnded(false) received while suspended must persist so
+  // returning to the foreground does not erroneously restart audio.
+  audio.onInterruptionBegan();
+  CHECK(running == 0);
+  audio.onSuspend();
+  audio.onInterruptionEnded(/*shouldResume=*/false);
+  audio.onResume(/*allowRestoreAudio=*/true);
+  CHECK(running == 0);
+  CHECK(audio.activeStreamCount() == 0);
+  CHECK(!audio.isAudioActive());
+  CHECK(audio.telemetry().state == ios_host::AudioSessionState::Inactive);
+  // Explicit activate() clears the interruption block and starts playback again.
+  CHECK(audio.activate());
+  CHECK(running == 1);
+  CHECK(audio.isAudioActive());
+
   audio.detachSystemNotifications();
+
+  // Regression (A4-F30): Unset or failing audio stream callbacks must report inactive audio
+  // and zero active streams rather than fabricating an active session.
+  ios_host::IosAudioSession emptyAudio;
+  CHECK(!emptyAudio.activate());
+  CHECK(!emptyAudio.isAudioActive());
+  CHECK(emptyAudio.activeStreamCount() == 0);
+  CHECK(!emptyAudio.telemetry().audioFocusHeld);
+  CHECK(emptyAudio.telemetry().state == ios_host::AudioSessionState::Inactive);
+
+  ios_host::AudioStreamCallbacks failingCallbacks;
+  failingCallbacks.onStartStream = []() { return false; };
+  ios_host::IosAudioSession failingAudio(std::move(failingCallbacks));
+  CHECK(!failingAudio.activate());
+  CHECK(!failingAudio.isAudioActive());
+  CHECK(failingAudio.activeStreamCount() == 0);
+  CHECK(!failingAudio.telemetry().audioFocusHeld);
 }
 
 void testSuspendResumeOfflineAndMultiplayer() {
@@ -462,6 +510,54 @@ void testSuspendResumeOfflineAndMultiplayer() {
   CHECK(mpRecovered.ticksExecuted == 1);
   CHECK(mpRecovered.presented);
   CHECK(sentInputs.size() == 3);
+
+  // Regression (A4-F28): Delayed older-epoch resync acknowledgements must not roll matchEpoch_
+  // backward, wipe the latest authoritative frame, or admit subsequent stale frames.
+  schema::NativeFrame3D epoch8Frame;
+  epoch8Frame.tick = 80;
+  host.receiveAuthoritativeFrame(epoch8Frame, /*matchEpoch=*/8);
+  CHECK(host.status().matchEpoch == 8);
+  CHECK(host.latestFrame().has_value());
+
+  host.acknowledgeMultiplayerResync(/*matchEpoch=*/7);
+  CHECK(host.status().matchEpoch == 8);
+  CHECK(host.latestFrame().has_value());
+  const auto *preserved = std::get_if<schema::NativeFrame3D>(&*host.latestFrame());
+  CHECK(preserved != nullptr && preserved->tick == 80);
+
+  // Stale epoch 7 authoritative frame must still be rejected.
+  schema::NativeFrame3D staleEpoch7Frame;
+  staleEpoch7Frame.tick = 70;
+  host.receiveAuthoritativeFrame(staleEpoch7Frame, /*matchEpoch=*/7);
+  const auto *stillEpoch8 = std::get_if<schema::NativeFrame3D>(&*host.latestFrame());
+  CHECK(stillEpoch8 != nullptr && stillEpoch8->tick == 80);
+
+  // Delayed older-epoch ack must also not clear an active resync requirement for epoch 8.
+  host.onSuspend();
+  host.onResume(/*allowRestoreAudio=*/true);
+  CHECK(host.status().needsMultiplayerResync);
+  host.acknowledgeMultiplayerResync(/*matchEpoch=*/7);
+  CHECK(host.status().matchEpoch == 8);
+  CHECK(host.status().needsMultiplayerResync);
+  host.acknowledgeMultiplayerResync(/*matchEpoch=*/8);
+  CHECK(!host.status().needsMultiplayerResync);
+
+  // Regression (A4-F31): Failed or unattached Metal presentation must return false without
+  // incrementing presentedFrames or updating lastPresentedTick.
+  ios_host::IosMetalHost unattachedMetal;
+  CHECK(!unattachedMetal.attachMetalLayer(nullptr, vp));
+  CHECK(!unattachedMetal.presentFrame(99));
+  CHECK(unattachedMetal.state().presentedFrames == 0);
+  CHECK(unattachedMetal.state().lastPresentedTick == 0);
+  CHECK(unattachedMetal.createStandaloneMetalLayer(vp));
+  CHECK(unattachedMetal.presentFrame(100));
+  const std::uint64_t presentedBeforeDetach = unattachedMetal.state().presentedFrames;
+  CHECK(presentedBeforeDetach == 1);
+  CHECK(unattachedMetal.state().lastPresentedTick == 100);
+  unattachedMetal.detachMetalLayer();
+  CHECK(!unattachedMetal.presentFrame(101));
+  CHECK(unattachedMetal.state().presentedFrames == presentedBeforeDetach);
+  CHECK(unattachedMetal.state().lastPresentedTick == 100);
 }
 
 void testBundledAssetLoaderAndSaveStorage() {

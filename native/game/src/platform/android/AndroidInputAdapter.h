@@ -108,6 +108,8 @@ public:
   void cancelAllTouches();
   void onKeyEvent(std::int32_t androidKeyCode, bool pressed);
   void onGamepadAxes(const GamepadAxes &axes);
+  // Clears stored gamepad axes and held gamepad buttons without disturbing active touches.
+  void onGamepadDisconnected();
   void setActionState(const std::string &action, bool pressed);
 
   // Clears every held touch, key, gamepad axis, action, and pending look delta.
@@ -143,10 +145,12 @@ private:
   static double sanitizeFinite(double value, double fallback = 0.0) noexcept;
   static double clampUnit(double value) noexcept;
   static std::optional<std::string> mapAndroidKeyCode(std::int32_t keyCode);
+  static bool isGamepadKeyCode(std::int32_t keyCode) noexcept;
 
   void applyMoveStickDeltaLocked(double dx, double dy);
   std::optional<std::string> hitTestButtonLocked(double xPx, double yPx) const;
   void recomputeTouchButtonsLocked();
+  void recomputeKeyActionsLocked();
   void clearTouchesLocked();
   TickInput consumeTickInputLocked(bool is2D);
 

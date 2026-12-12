@@ -206,9 +206,21 @@ void IosInputAdapter::onTouchMoved(std::uint64_t touchId, double xPoints, double
 
 void IosInputAdapter::onTouchEnded(std::uint64_t touchId, double xPoints, double yPoints) {
   std::scoped_lock lock(mutex_);
-  (void)xPoints;
-  (void)yPoints;
-  activeTouches_.erase(touchId);
+  const auto it = activeTouches_.find(touchId);
+  if (it != activeTouches_.end()) {
+    if (it->second.role == TouchRole::LookDrag && lookTouchId_.has_value() &&
+        *lookTouchId_ == touchId) {
+      const double safeX = sanitizeFinite(xPoints);
+      const double safeY = sanitizeFinite(yPoints);
+      const double dx = (safeX - it->second.currentX) * config_.touchLookSensitivity;
+      const double dy = (safeY - it->second.currentY) * config_.touchLookSensitivity;
+      if (std::isfinite(dx) && std::isfinite(dy)) {
+        pendingLookX_ += dx;
+        pendingLookY_ += dy;
+      }
+    }
+    activeTouches_.erase(it);
+  }
   if (moveStickTouchId_.has_value() && *moveStickTouchId_ == touchId) {
     moveStickTouchId_.reset();
   }

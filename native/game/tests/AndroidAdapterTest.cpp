@@ -6,11 +6,13 @@
 
 #include <atomic>
 #include <cmath>
+#include <condition_variable>
 #include <cstdint>
 #include <filesystem>
 #include <iostream>
 #include <limits>
 #include <memory>
+#include <mutex>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -225,6 +227,62 @@ void testQuickTapAndGamepadAndKeyEvents() {
   require(pFrame2.sequence == 2, "Input sequence must advance monotonically");
   require(!pFrame2.input.jump && !hasAction(pFrame2.input, "fire") && !pFrame2.input.look.has_value(),
           "clearAll must clear every gamepad axis and held key");
+
+  // Regression (A4-F35): onGamepadDisconnected clears gamepad axes, triggers, and held gamepad
+  // buttons while preserving unrelated active touch pointers and keyboard keys.
+  input.onTouchEvent(TouchAction::Down, 50, 200.0, 300.0);
+  input.onTouchEvent(TouchAction::Move, 50, 200.0, 200.0); // forward touch stick
+  input.onKeyEvent(keycode::kE, true);                     // keyboard interact
+  input.onKeyEvent(keycode::kButtonA, true);               // gamepad jump
+  GamepadAxes pad;
+  pad.leftX = 0.9;
+  pad.rightX = 0.6;
+  pad.rightTrigger = 1.0;
+  pad.leftTrigger = 1.0;
+  input.onGamepadAxes(pad);
+
+  input.onGamepadDisconnected();
+  const TickInput afterDisconnect = input.consumeTickInput(/*is2D=*/false);
+  require(!afterDisconnect.jump && !hasAction(afterDisconnect, "jump"),
+          "Gamepad disconnect must release held gamepad jump button");
+  require(!hasAction(afterDisconnect, "fire") && !hasAction(afterDisconnect, "aim"),
+          "Gamepad disconnect must clear triggers");
+  require(!afterDisconnect.look.has_value(),
+          "Gamepad disconnect must clear right-stick look axes");
+  const auto *touchPreserved =
+      afterDisconnect.move ? std::get_if<Vec3>(&*afterDisconnect.move) : nullptr;
+  require(touchPreserved != nullptr && approx((*touchPreserved)[0], 0.0) &&
+              (*touchPreserved)[2] < -0.5,
+          "Gamepad disconnect must clear gamepad X axis while preserving touch forward stick");
+  require(hasAction(afterDisconnect, "interact"),
+          "Gamepad disconnect must preserve unrelated keyboard keys");
+  input.clearAll();
+
+  // Regression (A4-F36): Camera-look touch-up must apply the final coordinate delta before
+  // erasing the pointer, while TouchAction::Cancel continues to discard it.
+  input.onTouchEvent(TouchAction::Down, 70, 600.0, 200.0);
+  input.onTouchEvent(TouchAction::Move, 70, 620.0, 200.0);
+  input.onTouchEvent(TouchAction::Up, 70, 660.0, 190.0);
+  const TickInput finalLookTick = input.consumeTickInput(/*is2D=*/false);
+  require(finalLookTick.look.has_value() && approx(finalLookTick.look->x, 60.0) &&
+              approx(finalLookTick.look->y, -10.0),
+          "Camera drag Up event must include final delta (60, -10)");
+
+  // Direct flick (Down -> Up without intermediate Move).
+  input.onTouchEvent(TouchAction::Down, 71, 600.0, 200.0);
+  input.onTouchEvent(TouchAction::Up, 71, 640.0, 205.0);
+  const TickInput flickTick = input.consumeTickInput(/*is2D=*/false);
+  require(flickTick.look.has_value() && approx(flickTick.look->x, 40.0) &&
+              approx(flickTick.look->y, 5.0),
+          "Camera flick Down->Up must produce exact look delta");
+
+  // Cancelled camera drag discards pending delta.
+  input.onTouchEvent(TouchAction::Down, 72, 600.0, 200.0);
+  input.onTouchEvent(TouchAction::Move, 72, 635.0, 200.0);
+  input.onTouchEvent(TouchAction::Cancel, -1, 0.0, 0.0);
+  const TickInput cancelledLookTick = input.consumeTickInput(/*is2D=*/false);
+  require(!cancelledLookTick.look.has_value(),
+          "Cancelled camera drag must discard pending look delta");
 }
 
 // --- 2. AndroidAudioAdapter tests ---
@@ -314,6 +372,31 @@ void testAudioFocusStateMachineAndNoDuplicateStreams() {
 
   require(liveStreams.load() == 0, "Audio stream leaked after AndroidAudioAdapter destruction");
   require(focusRequests >= 2 && focusAbandons >= 1, "Focus callbacks must be paired");
+
+  // Regression (A4-F25): Denied audio focus on resume must not open a stream or mark focus Gained,
+  // including when no native focus callback is registered (Kotlin manages focus externally).
+  {
+    AndroidPlatformAdapter host;
+    host.audio().setPlaybackWanted(true);
+    host.onStart();
+    host.onResume(/*audioFocusGranted=*/false);
+    auto st = host.audio().state();
+    require(!st.streamOpen && st.activeStreamCount == 0 && st.focusState != AudioFocusState::Gained &&
+                approx(st.outputGain, 0.0f),
+            "onResume(false) must not treat denied audio focus as granted");
+
+    // Re-asserting playbackWanted while foregrounded with denied focus must also stay closed.
+    host.audio().setPlaybackWanted(true);
+    st = host.audio().state();
+    require(!st.streamOpen && st.activeStreamCount == 0 && st.focusState != AudioFocusState::Gained,
+            "setPlaybackWanted(true) after onResume(false) must not self-grant audio focus");
+
+    // Explicit platform AUDIOFOCUS_GAIN later opens exactly one stream cleanly.
+    host.onAudioFocusChanged(AudioFocusChange::Gain);
+    st = host.audio().state();
+    require(st.streamOpen && st.activeStreamCount == 1 && st.focusState == AudioFocusState::Gained,
+            "Explicit AUDIOFOCUS_GAIN after denied resume must open single stream");
+  }
 }
 
 // --- 3. AndroidGraphicsHost tests ---
@@ -452,6 +535,21 @@ void testGraphicsSurfaceLifecycleAndOutOfDateAndRaiiOrder() {
                 approx(host.state().descriptor.safeArea.top, 96.0),
             "Surface descriptor must reflect new portrait safe area");
 
+    // Regression (A4-F34): 180-degree same-dimension rotation where onSafeAreaChanged() arrives
+    // before onSurfaceChanged() must still detect the orientation change and recreate the surface.
+    schema::NativeGameUiFrameInsets upsideDownInsets;
+    upsideDownInsets.bottom = 96.0;
+    host.publishFrame(4, 1, 1, schema::NativeFrame3D{});
+    host.onSafeAreaChanged(upsideDownInsets, DisplayOrientation::PortraitUpsideDown);
+    SurfaceDescriptor rotated180 = rotated;
+    rotated180.orientation = DisplayOrientation::PortraitUpsideDown;
+    rotated180.safeArea = upsideDownInsets;
+    require(host.onSurfaceChanged(rotated180),
+            "180-degree same-dimension rotation after onSafeAreaChanged must rebuild surface");
+    require(host.state().surfaceGeneration == 5 && !host.state().hasPendingFrame &&
+                host.state().descriptor.orientation == DisplayOrientation::PortraitUpsideDown,
+            "onSurfaceChanged must increment generation and invalidate pending frame on 180-deg rotation");
+
     // Destroy surface: GPU surface must be destroyed strictly BEFORE ANativeWindow release.
     eventLog.clear();
     host.onSurfaceDestroyed();
@@ -506,6 +604,36 @@ void testAssetReadersStorageAndRegistry() {
   }
   require(threwTraversal, "Storage traversal must throw invalid_path");
 
+  // Regression (A4-F23): assetReader() returns shared ownership snapshot safe against concurrent
+  // setAssetReader() swaps across threads.
+  {
+    std::shared_ptr<IAssetReader> heldReader = host.assetReader();
+    require(heldReader != nullptr && heldReader->exists("hello.txt"),
+            "Initial assetReader snapshot must be valid");
+    host.setAssetReader(
+        std::make_unique<MemoryAssetReader>(MemoryAssetReader::fromStrings({{"v2.txt", "next"}})));
+    require(heldReader->readText("hello.txt") == "android-packaged",
+            "Previous assetReader snapshot must stay alive after setAssetReader swap");
+    require(host.assetReader() != nullptr && host.assetReader()->readText("v2.txt") == "next",
+            "New assetReader snapshot must reflect swapped reader");
+
+    std::atomic<bool> doneSwapping{false};
+    std::thread swapper([&]() {
+      for (int i = 0; i < 100; ++i) {
+        host.setAssetReader(std::make_unique<MemoryAssetReader>(
+            MemoryAssetReader::fromStrings({{"k.txt", std::to_string(i)}})));
+      }
+      doneSwapping.store(true);
+    });
+    while (!doneSwapping.load()) {
+      auto snap = host.assetReader();
+      if (snap) {
+        (void)snap->exists("k.txt");
+      }
+    }
+    swapper.join();
+  }
+
   // AndroidHostRegistry RAII ownership & stale-handle safety.
   AndroidHostRegistry registry;
   const std::int64_t h1 = registry.registerHost(std::make_unique<AndroidPlatformAdapter>());
@@ -555,11 +683,168 @@ void testMultiplayerHooksAndResyncLifecycle() {
   require(host.consumeMultiplayerResyncRequest(), "Resync flag must be set on resume");
   require(!host.consumeMultiplayerResyncRequest(), "Resync flag must clear after consumption");
 
+  // Regression (A4-F26): Full Android background cycle (onPause -> onStop -> onStart -> onResume)
+  // must preserve pending multiplayer resync across the Stopped -> Started transition.
+  host.onPause();
+  host.onStop();
+  host.onStart();
+  host.onResume();
+  require(resyncCalls == 2,
+          "Full background cycle (onPause->onStop->onStart->onResume) must invoke onResyncRequested");
+  require(host.consumeMultiplayerResyncRequest(),
+          "Full background cycle must set multiplayerResyncRequired");
+
   const auto r2 = host.stepFrame(1.0 / 60.0);
   require(r2.ticksSimulated == 1 && sentFrames.size() == 2,
           "Post-resume step should emit fresh input frame");
   require(!sentFrames[1].input.jump && !hasAction(sentFrames[1].input, "forward"),
           "Keys held before pause must NOT stick after resume");
+
+  // Regression (A4-F27a): If onPumpTransport synchronously suspends or leaves multiplayer mode,
+  // queued outbound input frames from the same step must NOT be dispatched.
+  {
+    int staleFrames = 0;
+    MultiplayerTransportHooks pumpSuspendHooks;
+    pumpSuspendHooks.onPumpTransport = [&](double) { host.onPause(); };
+    pumpSuspendHooks.onLocalInputFrame = [&](const PlayerInputFrame &) { ++staleFrames; };
+    host.setMultiplayerMode(42, std::move(pumpSuspendHooks));
+    (void)host.stepFrame(1.0 / 60.0);
+    require(staleFrames == 0,
+            "onLocalInputFrame must not run after onPumpTransport transitions to Paused");
+    host.onResume();
+  }
+
+  // Regression (A4-F27b): Cross-thread onPause() racing against an in-flight stepFrame() dispatch
+  // must wait for in-flight transport callbacks before firing onSuspended(), and must cancel any
+  // remaining queued outbound input frames so none fire after pause/destroy.
+  {
+    std::mutex syncMtx;
+    std::condition_variable syncCv;
+    bool inPump = false;
+    bool releasePump = false;
+    std::atomic<bool> onSuspendedCalled{false};
+    std::atomic<bool> pumpExited{false};
+    std::atomic<bool> suspendedBeforePumpExited{false};
+    std::atomic<int> staleInputAfterPause{0};
+
+    MultiplayerTransportHooks raceHooks;
+    raceHooks.onPumpTransport = [&](double) {
+      {
+        std::scoped_lock lk(syncMtx);
+        inPump = true;
+      }
+      syncCv.notify_all();
+      std::unique_lock lk(syncMtx);
+      syncCv.wait(lk, [&]() { return releasePump; });
+      pumpExited.store(true);
+    };
+    raceHooks.onLocalInputFrame = [&](const PlayerInputFrame &) {
+      staleInputAfterPause.fetch_add(1);
+    };
+    raceHooks.onSuspended = [&]() {
+      if (!pumpExited.load()) {
+        suspendedBeforePumpExited.store(true);
+      }
+      onSuspendedCalled.store(true);
+    };
+
+    host.setMultiplayerMode(42, std::move(raceHooks));
+    std::thread frameThread([&]() { (void)host.stepFrame(2.0 / 60.0); });
+
+    // Wait deterministically until frameThread is inside onPumpTransport.
+    {
+      std::unique_lock lk(syncMtx);
+      syncCv.wait(lk, [&]() { return inPump; });
+    }
+
+    // Launch UI thread onPause() while frameThread is still inside onPumpTransport.
+    std::thread pauseThread([&]() { host.onPause(); });
+
+    // Wait deterministically until onPause() has marked lifecycle Paused under stateMutex_.
+    while (host.snapshot().lifecycle != LifecycleState::Paused) {
+      std::this_thread::yield();
+    }
+    require(!onSuspendedCalled.load(),
+            "onPause() must not invoke onSuspended() while another thread is dispatching");
+
+    // Release onPumpTransport and verify serialization & cancellation of queued input frames.
+    {
+      std::scoped_lock lk(syncMtx);
+      releasePump = true;
+    }
+    syncCv.notify_all();
+
+    frameThread.join();
+    pauseThread.join();
+
+    require(onSuspendedCalled.load(), "onPause() must invoke onSuspended() once dispatch completes");
+    require(!suspendedBeforePumpExited.load(),
+            "onSuspended() must run strictly after in-flight onPumpTransport exits");
+    require(staleInputAfterPause.load() == 0,
+            "Queued onLocalInputFrame callbacks must be cancelled once onPause() runs");
+    host.onResume();
+  }
+
+  // Regression (A4-F27c): Cross-thread onDestroy() waits for in-flight dispatch and guarantees
+  // zero callbacks execute after onDestroy() returns.
+  {
+    AndroidPlatformAdapter destroyHost;
+    std::mutex syncMtx;
+    std::condition_variable syncCv;
+    bool inPump = false;
+    bool releasePump = false;
+    std::atomic<bool> destroyed{false};
+    std::atomic<int> callbacksAfterDestroy{0};
+
+    MultiplayerTransportHooks destroyHooks;
+    destroyHooks.onPumpTransport = [&](double) {
+      {
+        std::scoped_lock lk(syncMtx);
+        inPump = true;
+      }
+      syncCv.notify_all();
+      std::unique_lock lk(syncMtx);
+      syncCv.wait(lk, [&]() { return releasePump; });
+      if (destroyed.load()) {
+        callbacksAfterDestroy.fetch_add(1);
+      }
+    };
+    destroyHooks.onLocalInputFrame = [&](const PlayerInputFrame &) {
+      callbacksAfterDestroy.fetch_add(1);
+    };
+
+    destroyHost.setMultiplayerMode(9, std::move(destroyHooks));
+    destroyHost.onStart();
+    destroyHost.onResume();
+
+    std::thread frameThread([&]() { (void)destroyHost.stepFrame(1.0 / 60.0); });
+    {
+      std::unique_lock lk(syncMtx);
+      syncCv.wait(lk, [&]() { return inPump; });
+    }
+
+    std::thread destroyThread([&]() {
+      destroyHost.onDestroy();
+      destroyed.store(true);
+    });
+
+    while (destroyHost.snapshot().lifecycle != LifecycleState::Destroyed) {
+      std::this_thread::yield();
+    }
+    require(!destroyed.load(),
+            "onDestroy() must wait for in-flight dispatch to finish before returning");
+
+    {
+      std::scoped_lock lk(syncMtx);
+      releasePump = true;
+    }
+    syncCv.notify_all();
+
+    frameThread.join();
+    destroyThread.join();
+    require(callbacksAfterDestroy.load() == 0,
+            "Zero multiplayer callbacks may run after onDestroy() begins/returns");
+  }
 
   // Regression (F1): Re-entrant AndroidPlatformAdapter calls inside onPumpTransport and
   // onLocalInputFrame must not self-deadlock on stateMutex_.

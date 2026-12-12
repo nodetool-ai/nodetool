@@ -13,6 +13,7 @@ IosAudioSession::~IosAudioSession() {
   stopStreamLocked();
   wantsPlayback_ = false;
   audioFocusHeld_ = false;
+  resumeBlockedByInterruption_ = false;
   state_ = AudioSessionState::Inactive;
 }
 
@@ -45,7 +46,7 @@ bool IosAudioSession::startStreamLocked() {
     state_ = AudioSessionState::Active;
     return true;
   }
-  if (callbacks_.onStartStream && !callbacks_.onStartStream()) {
+  if (!callbacks_.onStartStream || !callbacks_.onStartStream()) {
     audioFocusHeld_ = false;
     state_ = AudioSessionState::Inactive;
     return false;
@@ -70,6 +71,7 @@ void IosAudioSession::stopStreamLocked() {
 bool IosAudioSession::activate() {
   std::scoped_lock lock(mutex_);
   wantsPlayback_ = true;
+  resumeBlockedByInterruption_ = false;
   if (suspended_) {
     state_ = AudioSessionState::Suspended;
     return false;
@@ -84,6 +86,7 @@ bool IosAudioSession::activate() {
 void IosAudioSession::deactivate() {
   std::scoped_lock lock(mutex_);
   wantsPlayback_ = false;
+  resumeBlockedByInterruption_ = false;
   stopStreamLocked();
   if (!suspended_ && !interrupted_) {
     state_ = AudioSessionState::Inactive;
@@ -103,11 +106,19 @@ void IosAudioSession::onInterruptionBegan() {
 void IosAudioSession::onInterruptionEnded(bool shouldResume) {
   std::scoped_lock lock(mutex_);
   interrupted_ = false;
+  if (!shouldResume) {
+    // Preserve the negative resume decision across suspension so returning to the
+    // foreground later does not erroneously restart audio without explicit reactivation.
+    resumeBlockedByInterruption_ = true;
+    state_ = suspended_ ? AudioSessionState::Suspended : AudioSessionState::Inactive;
+    return;
+  }
+  resumeBlockedByInterruption_ = false;
   if (suspended_) {
     state_ = AudioSessionState::Suspended;
     return;
   }
-  if (shouldResume && wantsPlayback_) {
+  if (wantsPlayback_) {
     if (startStreamLocked()) {
       ++resumeCount_;
     }
@@ -141,7 +152,7 @@ void IosAudioSession::onResume(bool allowRestoreAudio) {
     state_ = AudioSessionState::Interrupted;
     return;
   }
-  if (allowRestoreAudio && wantsPlayback_) {
+  if (allowRestoreAudio && wantsPlayback_ && !resumeBlockedByInterruption_) {
     if (startStreamLocked()) {
       ++resumeCount_;
     }

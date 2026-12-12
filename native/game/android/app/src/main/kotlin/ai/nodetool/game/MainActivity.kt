@@ -5,6 +5,7 @@ import android.app.ActivityManager
 import android.content.Context
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.hardware.input.InputManager
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
@@ -21,7 +22,8 @@ import android.view.WindowManager
  * AudioManager audio focus, bundled assets, and GPU capability probing into
  * NativeBridge.
  */
-class MainActivity : Activity(), AudioManager.OnAudioFocusChangeListener {
+class MainActivity : Activity(), AudioManager.OnAudioFocusChangeListener,
+    InputManager.InputDeviceListener {
 
     companion object {
         private const val TAG = "NodeToolGameActivity"
@@ -33,6 +35,8 @@ class MainActivity : Activity(), AudioManager.OnAudioFocusChangeListener {
     private var nativeBridge: NativeBridge? = null
     private lateinit var surfaceView: GameSurfaceView
     private lateinit var audioManager: AudioManager
+    private lateinit var inputManager: InputManager
+    private var inputDeviceListenerRegistered = false
     private var audioFocusRequest: AudioFocusRequest? = null
     private var currentSafeArea: SafeAreaInsets = SafeAreaInsets()
 
@@ -42,6 +46,7 @@ class MainActivity : Activity(), AudioManager.OnAudioFocusChangeListener {
         configureWindowCutoutAndImmersiveMode()
 
         audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        inputManager = getSystemService(Context.INPUT_SERVICE) as InputManager
         val preferGles3 = intent?.getBooleanExtra(EXTRA_PREFER_GLES3, false) ?: false
         val gpuCaps = probeGpuCapabilities(preferGles3)
 
@@ -72,6 +77,8 @@ class MainActivity : Activity(), AudioManager.OnAudioFocusChangeListener {
         )
         setContentView(surfaceView)
         installWindowInsetsListener(surfaceView)
+        inputManager.registerInputDeviceListener(this, null)
+        inputDeviceListenerRegistered = true
     }
 
     override fun onStart() {
@@ -85,25 +92,29 @@ class MainActivity : Activity(), AudioManager.OnAudioFocusChangeListener {
         if (granted) {
             nativeBridge?.onAudioFocusChanged(AudioManager.AUDIOFOCUS_GAIN)
         }
-        nativeBridge?.onResume()
-        surfaceView.startFrameLoop()
+        nativeBridge?.onResume(granted)
+        surfaceView.onActivityResumed()
     }
 
     override fun onPause() {
-        surfaceView.stopFrameLoop()
+        surfaceView.onActivityPaused()
         nativeBridge?.onPause()
         abandonAudioFocus()
         super.onPause()
     }
 
     override fun onStop() {
-        surfaceView.stopFrameLoop()
+        surfaceView.onActivityPaused()
         nativeBridge?.onStop()
         super.onStop()
     }
 
     override fun onDestroy() {
-        surfaceView.stopFrameLoop()
+        if (inputDeviceListenerRegistered) {
+            inputManager.unregisterInputDeviceListener(this)
+            inputDeviceListenerRegistered = false
+        }
+        surfaceView.onActivityPaused()
         abandonAudioFocus()
         nativeBridge?.close()
         nativeBridge = null
@@ -123,6 +134,18 @@ class MainActivity : Activity(), AudioManager.OnAudioFocusChangeListener {
 
     override fun onAudioFocusChange(focusChange: Int) {
         nativeBridge?.onAudioFocusChanged(focusChange)
+    }
+
+    override fun onInputDeviceAdded(deviceId: Int) {
+        // No-op; active gamepad tracking attaches on first gamepad input event.
+    }
+
+    override fun onInputDeviceChanged(deviceId: Int) {
+        // No-op.
+    }
+
+    override fun onInputDeviceRemoved(deviceId: Int) {
+        surfaceView.onInputDeviceRemoved(deviceId)
     }
 
     private fun configureWindowCutoutAndImmersiveMode() {

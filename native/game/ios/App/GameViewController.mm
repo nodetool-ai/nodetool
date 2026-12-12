@@ -107,10 +107,14 @@ namespace ios_host = nodetool::game::platform::ios;
 
   auto assetLoader = std::make_unique<ios_host::FilesystemAssetLoader>(bundleRoot);
   auto saveStorage = std::make_unique<ios_host::FilesystemSaveStorage>(saveRoot);
-  _adapter = std::make_unique<ios_host::IosPlatformAdapter>(std::move(assetLoader),
-                                                            std::move(saveStorage));
+  ios_host::IosPlatformConfig config;
+  config.audioCallbacks = ios_host::createIosSystemAudioCallbacks();
+  _adapter = std::make_unique<ios_host::IosPlatformAdapter>(
+      std::move(assetLoader), std::move(saveStorage), std::move(config));
   _adapter->audio().attachSystemNotifications();
-  _adapter->audio().activate();
+  if (!_adapter->audio().activate()) {
+    NSLog(@"[NodeToolGameIOS] AVAudioSession activation did not succeed on startup");
+  }
 
   const ios_host::ViewportMetrics metrics = [self currentViewportMetrics];
   _adapter->metal().initializeDevice();

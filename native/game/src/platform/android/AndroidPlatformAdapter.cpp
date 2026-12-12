@@ -246,33 +246,31 @@ void AndroidPlatformAdapter::loadDocumentText(std::string_view documentJsonText)
 }
 
 void AndroidPlatformAdapter::loadDocumentFromAsset(std::string_view relativeAssetPath) {
-  const std::string text = [&]() {
-    std::scoped_lock lock(stateMutex_);
-    if (!assetReader_) {
-      throw Error("asset_unavailable", "No asset reader configured on AndroidPlatformAdapter");
-    }
-    return assetReader_->readText(relativeAssetPath);
-  }();
+  std::shared_ptr<IAssetReader> reader = assetReader();
+  if (!reader) {
+    throw Error("asset_unavailable", "No asset reader configured on AndroidPlatformAdapter");
+  }
+  const std::string text = reader->readText(relativeAssetPath);
   loadDocumentText(text);
 }
 
 void AndroidPlatformAdapter::setAssetReader(std::unique_ptr<IAssetReader> reader) {
   std::scoped_lock lock(stateMutex_);
-  assetReader_ = std::move(reader);
+  assetReader_ = std::shared_ptr<IAssetReader>(std::move(reader));
 }
 
-const IAssetReader *AndroidPlatformAdapter::assetReader() const noexcept {
+std::shared_ptr<IAssetReader> AndroidPlatformAdapter::assetReader() const noexcept {
   std::scoped_lock lock(stateMutex_);
-  return assetReader_.get();
+  return assetReader_;
 }
 
 std::vector<std::uint8_t> AndroidPlatformAdapter::readBundledAsset(std::string_view relativePath,
                                                                    std::size_t maxBytes) const {
-  std::scoped_lock lock(stateMutex_);
-  if (!assetReader_) {
+  std::shared_ptr<IAssetReader> reader = assetReader();
+  if (!reader) {
     throw Error("asset_unavailable", "No asset reader configured on AndroidPlatformAdapter");
   }
-  return assetReader_->readBytes(relativePath, maxBytes);
+  return reader->readBytes(relativePath, maxBytes);
 }
 
 std::filesystem::path
@@ -298,19 +296,54 @@ AndroidPlatformAdapter::resolveCacheFilePath(std::string_view relativePath) cons
   return config_.storagePaths.cacheDir / std::filesystem::path(relativePath);
 }
 
-void AndroidPlatformAdapter::setOfflineMode() {
+void AndroidPlatformAdapter::waitForOtherThreadDispatchLocked(std::unique_lock<std::mutex> &lock) {
+  const auto selfId = std::this_thread::get_id();
+  dispatchCv_.wait(lock, [&]() {
+    return activeDispatchDepth_ == 0 || dispatchThreadId_ == selfId;
+  });
+}
+
+void AndroidPlatformAdapter::beginMultiplayerDispatchLocked() noexcept {
+  if (activeDispatchDepth_ == 0) {
+    dispatchThreadId_ = std::this_thread::get_id();
+  }
+  ++activeDispatchDepth_;
+}
+
+void AndroidPlatformAdapter::endMultiplayerDispatch() noexcept {
   std::scoped_lock lock(stateMutex_);
+  if (activeDispatchDepth_ > 0) {
+    --activeDispatchDepth_;
+    if (activeDispatchDepth_ == 0) {
+      dispatchThreadId_ = std::thread::id{};
+      dispatchCv_.notify_all();
+    }
+  }
+}
+
+bool AndroidPlatformAdapter::isDispatchGenerationValid(std::uint64_t generation) const {
+  std::scoped_lock lock(stateMutex_);
+  return lifecycle_ == LifecycleState::Running && mode_ == RuntimeMode::Multiplayer &&
+         transportGeneration_ == generation;
+}
+
+void AndroidPlatformAdapter::setOfflineMode() {
+  std::unique_lock lock(stateMutex_);
   mode_ = RuntimeMode::Offline;
   localPlayerId_ = kNoPlayerId;
-  multiplayerHooks_ = MultiplayerTransportHooks{};
+  ++transportGeneration_;
   multiplayerResyncRequired_ = false;
   stepAccumulator_ = 0.0;
   lastFrameTimestampNs_.reset();
+  waitForOtherThreadDispatchLocked(lock);
+  multiplayerHooks_ = MultiplayerTransportHooks{};
 }
 
 void AndroidPlatformAdapter::setMultiplayerMode(PlayerId localPlayerId,
                                                 MultiplayerTransportHooks hooks) {
-  std::scoped_lock lock(stateMutex_);
+  std::unique_lock lock(stateMutex_);
+  ++transportGeneration_;
+  waitForOtherThreadDispatchLocked(lock);
   mode_ = RuntimeMode::Multiplayer;
   localPlayerId_ = localPlayerId;
   multiplayerHooks_ = std::move(hooks);
@@ -332,18 +365,23 @@ void AndroidPlatformAdapter::onStart() {
   if (lifecycle_ == LifecycleState::Destroyed) {
     return;
   }
+  // Preserve suspendedSinceLastResume_ across Stopped -> Started -> Resumed so a full
+  // Android background cycle still triggers multiplayer resync in onResume().
   lifecycle_ = LifecycleState::Started;
 }
 
-void AndroidPlatformAdapter::onResume() {
+void AndroidPlatformAdapter::onResume(bool audioFocusGranted) {
   std::function<void()> resyncCallback;
+  bool enteredDispatch = false;
   {
-    std::scoped_lock lock(stateMutex_);
+    std::unique_lock lock(stateMutex_);
     if (lifecycle_ == LifecycleState::Destroyed) {
       return;
     }
-    const bool wasSuspended =
-        lifecycle_ == LifecycleState::Paused || lifecycle_ == LifecycleState::Stopped;
+    const bool wasSuspended = suspendedSinceLastResume_ ||
+                              lifecycle_ == LifecycleState::Paused ||
+                              lifecycle_ == LifecycleState::Stopped;
+    suspendedSinceLastResume_ = false;
     lifecycle_ = LifecycleState::Running;
     // Never carry any residual or suspended time across resume.
     stepAccumulator_ = 0.0;
@@ -351,13 +389,25 @@ void AndroidPlatformAdapter::onResume() {
     ++resumeCount_;
 
     graphics_.onResume();
-    audio_.onResume(true);
+    audio_.onResume(audioFocusGranted);
 
+    const std::uint64_t resumeGeneration = transportGeneration_;
     if (mode_ == RuntimeMode::Multiplayer && wasSuspended) {
       multiplayerResyncRequired_ = true;
       resyncCallback = multiplayerHooks_.onResyncRequested;
     }
+    if (resyncCallback) {
+      waitForOtherThreadDispatchLocked(lock);
+      if (lifecycle_ == LifecycleState::Running && mode_ == RuntimeMode::Multiplayer &&
+          transportGeneration_ == resumeGeneration) {
+        beginMultiplayerDispatchLocked();
+        enteredDispatch = true;
+      } else {
+        resyncCallback = {};
+      }
+    }
   }
+  DispatchScopeGuard guard(*this, enteredDispatch);
   if (resyncCallback) {
     resyncCallback();
   }
@@ -365,38 +415,18 @@ void AndroidPlatformAdapter::onResume() {
 
 void AndroidPlatformAdapter::onPause() {
   std::function<void()> suspendCallback;
+  bool enteredDispatch = false;
   {
-    std::scoped_lock lock(stateMutex_);
-    if (lifecycle_ == LifecycleState::Destroyed) {
-      return;
-    }
-    lifecycle_ = LifecycleState::Paused;
-    // Immediately clear all input, pause offline time, release audio focus, and stop presenting.
-    input_.clearAll();
-    stepAccumulator_ = 0.0;
-    lastFrameTimestampNs_.reset();
-    audio_.onSuspend();
-    graphics_.onSuspend();
-    ++suspendCount_;
-    if (mode_ == RuntimeMode::Multiplayer) {
-      suspendCallback = multiplayerHooks_.onSuspended;
-    }
-  }
-  if (suspendCallback) {
-    suspendCallback();
-  }
-}
-
-void AndroidPlatformAdapter::onStop() {
-  std::function<void()> suspendCallback;
-  {
-    std::scoped_lock lock(stateMutex_);
+    std::unique_lock lock(stateMutex_);
     if (lifecycle_ == LifecycleState::Destroyed) {
       return;
     }
     const bool alreadySuspended =
         lifecycle_ == LifecycleState::Paused || lifecycle_ == LifecycleState::Stopped;
-    lifecycle_ = LifecycleState::Stopped;
+    lifecycle_ = LifecycleState::Paused;
+    suspendedSinceLastResume_ = true;
+    ++transportGeneration_;
+    // Immediately clear all input, pause offline time, release audio focus, and stop presenting.
     input_.clearAll();
     stepAccumulator_ = 0.0;
     lastFrameTimestampNs_.reset();
@@ -408,23 +438,72 @@ void AndroidPlatformAdapter::onStop() {
         suspendCallback = multiplayerHooks_.onSuspended;
       }
     }
+    waitForOtherThreadDispatchLocked(lock);
+    if (lifecycle_ == LifecycleState::Destroyed) {
+      suspendCallback = {};
+    } else if (suspendCallback) {
+      beginMultiplayerDispatchLocked();
+      enteredDispatch = true;
+    }
   }
+  DispatchScopeGuard guard(*this, enteredDispatch);
+  if (suspendCallback) {
+    suspendCallback();
+  }
+}
+
+void AndroidPlatformAdapter::onStop() {
+  std::function<void()> suspendCallback;
+  bool enteredDispatch = false;
+  {
+    std::unique_lock lock(stateMutex_);
+    if (lifecycle_ == LifecycleState::Destroyed) {
+      return;
+    }
+    const bool alreadySuspended =
+        lifecycle_ == LifecycleState::Paused || lifecycle_ == LifecycleState::Stopped;
+    lifecycle_ = LifecycleState::Stopped;
+    suspendedSinceLastResume_ = true;
+    ++transportGeneration_;
+    input_.clearAll();
+    stepAccumulator_ = 0.0;
+    lastFrameTimestampNs_.reset();
+    audio_.onSuspend();
+    graphics_.onSuspend();
+    if (!alreadySuspended) {
+      ++suspendCount_;
+      if (mode_ == RuntimeMode::Multiplayer) {
+        suspendCallback = multiplayerHooks_.onSuspended;
+      }
+    }
+    waitForOtherThreadDispatchLocked(lock);
+    if (lifecycle_ == LifecycleState::Destroyed) {
+      suspendCallback = {};
+    } else if (suspendCallback) {
+      beginMultiplayerDispatchLocked();
+      enteredDispatch = true;
+    }
+  }
+  DispatchScopeGuard guard(*this, enteredDispatch);
   if (suspendCallback) {
     suspendCallback();
   }
 }
 
 void AndroidPlatformAdapter::onDestroy() {
-  std::scoped_lock lock(stateMutex_);
+  std::unique_lock lock(stateMutex_);
   if (lifecycle_ == LifecycleState::Destroyed) {
     return;
   }
   lifecycle_ = LifecycleState::Destroyed;
+  suspendedSinceLastResume_ = false;
+  ++transportGeneration_;
   input_.clearAll();
   stepAccumulator_ = 0.0;
   lastFrameTimestampNs_.reset();
   audio_.onSuspend();
   graphics_.onSurfaceDestroyed();
+  waitForOtherThreadDispatchLocked(lock);
   multiplayerHooks_ = MultiplayerTransportHooks{};
   session_.reset();
   latestFrame_.reset();
@@ -494,6 +573,10 @@ void AndroidPlatformAdapter::onGamepadAxes(const GamepadAxes &axes) {
   input_.onGamepadAxes(axes);
 }
 
+void AndroidPlatformAdapter::onGamepadDisconnected() {
+  input_.onGamepadDisconnected();
+}
+
 void AndroidPlatformAdapter::setActionState(const std::string &action, bool pressed) {
   input_.setActionState(action, pressed);
 }
@@ -504,10 +587,16 @@ void AndroidPlatformAdapter::onAudioFocusChanged(AudioFocusChange change) {
 
 void AndroidPlatformAdapter::dispatchMultiplayerOutsideLock(PendingMultiplayerDispatch &dispatch) {
   if (dispatch.onPumpTransport) {
+    if (!isDispatchGenerationValid(dispatch.generation)) {
+      return;
+    }
     dispatch.onPumpTransport(dispatch.pumpDeltaSeconds);
   }
   if (dispatch.onLocalInputFrame) {
     for (const auto &frame : dispatch.outboundFrames) {
+      if (!isDispatchGenerationValid(dispatch.generation)) {
+        return;
+      }
       dispatch.onLocalInputFrame(frame);
     }
   }
@@ -583,19 +672,35 @@ StepFrameResult AndroidPlatformAdapter::stepFrameLocked(double deltaSeconds,
 StepFrameResult AndroidPlatformAdapter::stepFrame(double deltaSeconds) {
   PendingMultiplayerDispatch dispatch;
   StepFrameResult result;
+  bool enteredDispatch = false;
   {
-    std::scoped_lock lock(stateMutex_);
+    std::unique_lock lock(stateMutex_);
+    if (lifecycle_ == LifecycleState::Running && mode_ == RuntimeMode::Multiplayer) {
+      waitForOtherThreadDispatchLocked(lock);
+    }
     result = stepFrameLocked(deltaSeconds, dispatch);
+    if (dispatch.hasCallbacks()) {
+      dispatch.generation = transportGeneration_;
+      beginMultiplayerDispatchLocked();
+      enteredDispatch = true;
+    }
   }
-  dispatchMultiplayerOutsideLock(dispatch);
+  DispatchScopeGuard guard(*this, enteredDispatch);
+  if (enteredDispatch) {
+    dispatchMultiplayerOutsideLock(dispatch);
+  }
   return result;
 }
 
 StepFrameResult AndroidPlatformAdapter::stepFrameAtTimestampNs(std::int64_t frameTimeNs) {
   PendingMultiplayerDispatch dispatch;
   StepFrameResult result;
+  bool enteredDispatch = false;
   {
-    std::scoped_lock lock(stateMutex_);
+    std::unique_lock lock(stateMutex_);
+    if (lifecycle_ == LifecycleState::Running && mode_ == RuntimeMode::Multiplayer) {
+      waitForOtherThreadDispatchLocked(lock);
+    }
     if (lifecycle_ != LifecycleState::Running) {
       lastFrameTimestampNs_.reset();
       result = stepFrameLocked(0.0, dispatch);
@@ -611,8 +716,16 @@ StepFrameResult AndroidPlatformAdapter::stepFrameAtTimestampNs(std::int64_t fram
           diffNs > 0 ? static_cast<double>(diffNs) / kNanosecondsPerSecond : 0.0;
       result = stepFrameLocked(deltaSeconds, dispatch);
     }
+    if (dispatch.hasCallbacks()) {
+      dispatch.generation = transportGeneration_;
+      beginMultiplayerDispatchLocked();
+      enteredDispatch = true;
+    }
   }
-  dispatchMultiplayerOutsideLock(dispatch);
+  DispatchScopeGuard guard(*this, enteredDispatch);
+  if (enteredDispatch) {
+    dispatchMultiplayerOutsideLock(dispatch);
+  }
   return result;
 }
 

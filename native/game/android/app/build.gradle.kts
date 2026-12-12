@@ -13,13 +13,27 @@ val optionalDocumentPath = (project.findProperty("nodetool.gameDocument") as? St
 
 val generatedAssetsDir = layout.buildDirectory.dir("generated/nodetoolAssets")
 
-val stageBundledGameDocument by tasks.registering(Copy::class) {
+val stageBundledGameDocument by tasks.registering(Sync::class) {
     val defaultFixture = rootProject.projectDir.resolve("../benchmarks/multiplayer-playground.json")
-    val sourceDoc = if (optionalDocumentPath.isNotEmpty()) file(optionalDocumentPath) else defaultFixture
-    onlyIf { sourceDoc.isFile }
-    from(sourceDoc)
+    val explicitDoc = optionalDocumentPath.isNotEmpty()
+    val sourceDoc = if (explicitDoc) file(optionalDocumentPath) else defaultFixture
+    inputs.property("explicitDocument", explicitDoc)
+    inputs.property("sourceDocumentPath", sourceDoc.absolutePath)
+    inputs.property("sourceDocumentExists", sourceDoc.isFile)
+    outputs.upToDateWhen { !(explicitDoc && !sourceDoc.isFile) }
     into(generatedAssetsDir)
-    rename { "game.json" }
+    if (sourceDoc.isFile) {
+        from(sourceDoc) {
+            rename { "game.json" }
+        }
+    }
+    doFirst {
+        if (explicitDoc && !sourceDoc.isFile) {
+            throw GradleException(
+                "Configured nodetool.gameDocument does not exist or is not a regular file: ${sourceDoc.absolutePath}"
+            )
+        }
+    }
 }
 
 android {

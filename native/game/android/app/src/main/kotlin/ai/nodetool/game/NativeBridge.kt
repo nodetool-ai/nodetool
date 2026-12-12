@@ -69,7 +69,7 @@ class NativeBridge(
         private external fun nativeOnStart(handle: Long)
 
         @JvmStatic
-        private external fun nativeOnResume(handle: Long)
+        private external fun nativeOnResume(handle: Long, audioFocusGranted: Boolean)
 
         @JvmStatic
         private external fun nativeOnPause(handle: Long)
@@ -149,6 +149,9 @@ class NativeBridge(
         )
 
         @JvmStatic
+        private external fun nativeOnGamepadDisconnected(handle: Long)
+
+        @JvmStatic
         private external fun nativeOnAudioFocusChanged(handle: Long, focusChange: Int)
 
         @JvmStatic
@@ -196,9 +199,9 @@ class NativeBridge(
         if (h != 0L) nativeOnStart(h)
     }
 
-    fun onResume() {
+    fun onResume(audioFocusGranted: Boolean = true) {
         val h = handle
-        if (h != 0L) nativeOnResume(h)
+        if (h != 0L) nativeOnResume(h, audioFocusGranted)
     }
 
     fun onPause() {
@@ -318,6 +321,11 @@ class NativeBridge(
                 rightTrigger
             )
         }
+    }
+
+    fun onGamepadDisconnected() {
+        val h = handle
+        if (h != 0L) nativeOnGamepadDisconnected(h)
     }
 
     fun onAudioFocusChanged(focusChange: Int) {

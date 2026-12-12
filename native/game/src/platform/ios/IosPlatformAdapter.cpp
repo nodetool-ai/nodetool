@@ -361,11 +361,15 @@ void IosPlatformAdapter::configureMultiplayer(bool enabled, PlayerId localPlayer
 }
 
 void IosPlatformAdapter::acknowledgeMultiplayerResync(std::uint32_t matchEpoch) {
-  if (matchEpoch != matchEpoch_) {
+  if (matchEpoch < matchEpoch_) {
+    // Ignore delayed acknowledgements from older epochs so matchEpoch_ never rolls backward.
+    return;
+  }
+  if (matchEpoch > matchEpoch_) {
     latestFrame_.reset();
     input_.resetAll();
+    matchEpoch_ = matchEpoch;
   }
-  matchEpoch_ = matchEpoch;
   needsMultiplayerResync_ = false;
 }
 
@@ -403,7 +407,7 @@ void IosPlatformAdapter::onSuspend() {
 
 void IosPlatformAdapter::onResume(bool allowRestoreAudio) {
   if (!suspended_) {
-    // Idempotent on cold-start DidBecomeActive and paired WillEnterForeground + DidBecomeActive.
+    // Idempotent on cold-start or repeated DidBecomeActive notifications.
     return;
   }
   suspended_ = false;

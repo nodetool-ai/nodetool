@@ -13,6 +13,8 @@ class TouchInputController(
     private val bridgeProvider: () -> NativeBridge?
 ) {
 
+    private var activeGamepadDeviceId: Int? = null
+
     fun onTouchEvent(event: MotionEvent): Boolean {
         val bridge = bridgeProvider() ?: return false
         when (val actionMasked = event.actionMasked) {
@@ -60,6 +62,9 @@ class TouchInputController(
             return false
         }
         val bridge = bridgeProvider() ?: return false
+        if (isGamepadSource(event.source)) {
+            activeGamepadDeviceId = event.deviceId
+        }
         if (event.repeatCount == 0) {
             bridge.onKeyEvent(keyCode, true)
         }
@@ -82,6 +87,7 @@ class TouchInputController(
             return false
         }
         val bridge = bridgeProvider() ?: return false
+        activeGamepadDeviceId = event.deviceId
         val leftX = event.getAxisValue(MotionEvent.AXIS_X).toDouble()
         val leftY = event.getAxisValue(MotionEvent.AXIS_Y).toDouble()
         val rightX = event.getAxisValue(MotionEvent.AXIS_Z).toDouble()
@@ -108,6 +114,19 @@ class TouchInputController(
             rightTrigger
         )
         return true
+    }
+
+    fun onInputDeviceRemoved(deviceId: Int) {
+        if (activeGamepadDeviceId == deviceId) {
+            activeGamepadDeviceId = null
+            bridgeProvider()?.onGamepadDisconnected()
+        }
+    }
+
+    private fun isGamepadSource(source: Int): Boolean {
+        return (source and InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD ||
+            (source and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK ||
+            (source and InputDevice.SOURCE_DPAD) == InputDevice.SOURCE_DPAD
     }
 
     private fun isHandledGameplayKey(keyCode: Int): Boolean {

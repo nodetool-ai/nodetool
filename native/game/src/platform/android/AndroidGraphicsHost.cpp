@@ -12,8 +12,9 @@ constexpr std::uint64_t kVulkanMinRamMiB = 2048;
 constexpr std::uint64_t kHighTierRamMiB = 4096;
 constexpr int kVulkanMinAndroidApi = 28; // Android 9+ with stable Vulkan 1.1 drivers
 
-// Default headless/prototype surface resource used when no external QRhi/Vulkan
-// backend factory is installed.
+// Default headless/prototype surface resource used when no external QRhi/Vulkan/GLES3
+// backend factory is installed. Validates surface lifecycle and positive dimensions without
+// creating an EGL surface, Vulkan swapchain, or rendering scene geometry.
 // Thread affinity: owned and accessed exclusively under AndroidGraphicsHost::mutex_.
 class DefaultPrototypeSurface final : public IGraphicsSurfaceResource {
 public:
@@ -133,6 +134,7 @@ SurfaceDescriptor AndroidGraphicsHost::sanitizeDescriptor(const SurfaceDescripto
 }
 
 void AndroidGraphicsHost::destroySurfaceResourceLocked() {
+  activeResourceDescriptor_.reset();
   if (surfaceResource_) {
     surfaceResource_.reset();
     ++surfaceDestructions_;
@@ -154,6 +156,7 @@ bool AndroidGraphicsHost::createSurfaceResourceLocked() {
   if (!surfaceResource_) {
     return false;
   }
+  activeResourceDescriptor_ = descriptor_;
   ++surfaceGeneration_;
   ++surfaceCreations_;
   return true;
@@ -176,9 +179,14 @@ bool AndroidGraphicsHost::onSurfaceCreated(NativeWindowHandle window,
 bool AndroidGraphicsHost::onSurfaceChanged(const SurfaceDescriptor &descriptor) {
   std::scoped_lock lock(mutex_);
   const SurfaceDescriptor sanitized = sanitizeDescriptor(descriptor);
+  // Compare against the descriptor used to build the active GPU surface resource rather
+  // than descriptor_, because onSafeAreaChanged() may already have updated descriptor_
+  // before Android delivers surfaceChanged() for a 180-degree same-dimension rotation.
   const bool dimensionsOrOrientationChanged =
-      sanitized.widthPx != descriptor_.widthPx || sanitized.heightPx != descriptor_.heightPx ||
-      sanitized.orientation != descriptor_.orientation;
+      !activeResourceDescriptor_.has_value() ||
+      sanitized.widthPx != activeResourceDescriptor_->widthPx ||
+      sanitized.heightPx != activeResourceDescriptor_->heightPx ||
+      sanitized.orientation != activeResourceDescriptor_->orientation;
   descriptor_ = sanitized;
   if (suspended_ || !window_) {
     return false;

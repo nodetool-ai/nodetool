@@ -78,19 +78,22 @@ bool IosMetalHost::attachMetalLayer(void *caMetalLayer, const ViewportMetrics &v
   if (caMetalLayer == nullptr) {
     return false;
   }
-  if (impl_->device == nil) {
+  if (impl_->device == nil || impl_->commandQueue == nil) {
     initializeDevice();
   }
   impl_->layer = (__bridge CAMetalLayer *)caMetalLayer;
   impl_->ownsLayer = false;
   impl_->state.attached = (impl_->layer != nil);
   impl_->configureLayer();
+  const bool ready = impl_->state.attached && impl_->state.deviceAvailable;
   if (!impl_->state.suspended) {
-    impl_->state.surfaceRebuildRequired = false;
-    impl_->state.presentingAllowed = impl_->state.attached;
-    ++impl_->state.surfaceGeneration;
+    impl_->state.surfaceRebuildRequired = !ready;
+    impl_->state.presentingAllowed = ready;
+    if (ready) {
+      ++impl_->state.surfaceGeneration;
+    }
   }
-  return impl_->state.attached;
+  return ready;
 #else
   (void)caMetalLayer;
   impl_->state.attached = true;
@@ -107,19 +110,22 @@ bool IosMetalHost::attachMetalLayer(void *caMetalLayer, const ViewportMetrics &v
 bool IosMetalHost::createStandaloneMetalLayer(const ViewportMetrics &viewport) {
   impl_->state.viewport = viewport;
 #if defined(__APPLE__) && defined(__OBJC__)
-  if (impl_->device == nil) {
+  if (impl_->device == nil || impl_->commandQueue == nil) {
     initializeDevice();
   }
   impl_->layer = [CAMetalLayer layer];
   impl_->ownsLayer = true;
   impl_->state.attached = (impl_->layer != nil);
   impl_->configureLayer();
+  const bool ready = impl_->state.attached && impl_->state.deviceAvailable;
   if (!impl_->state.suspended) {
-    impl_->state.surfaceRebuildRequired = false;
-    impl_->state.presentingAllowed = impl_->state.attached;
-    ++impl_->state.surfaceGeneration;
+    impl_->state.surfaceRebuildRequired = !ready;
+    impl_->state.presentingAllowed = ready;
+    if (ready) {
+      ++impl_->state.surfaceGeneration;
+    }
   }
-  return impl_->state.attached;
+  return ready;
 #else
   impl_->state.attached = true;
   impl_->configureLayer();
@@ -182,14 +188,22 @@ bool IosMetalHost::rebuildSurfaceIfNeeded() {
     return true;
   }
 #if defined(__APPLE__) && defined(__OBJC__)
-  if (impl_->device == nil) {
+  if (impl_->device == nil || impl_->commandQueue == nil) {
     initializeDevice();
   }
   if (impl_->ownsLayer && impl_->layer == nil) {
     impl_->layer = [CAMetalLayer layer];
     impl_->state.attached = (impl_->layer != nil);
   }
-#endif
+  impl_->configureLayer();
+  const bool ready = impl_->state.attached && impl_->state.deviceAvailable;
+  impl_->state.surfaceRebuildRequired = !ready;
+  impl_->state.presentingAllowed = ready;
+  if (ready) {
+    ++impl_->state.surfaceGeneration;
+  }
+  return ready;
+#else
   impl_->configureLayer();
   impl_->state.surfaceRebuildRequired = false;
   impl_->state.presentingAllowed = impl_->state.attached;
@@ -197,6 +211,7 @@ bool IosMetalHost::rebuildSurfaceIfNeeded() {
     ++impl_->state.surfaceGeneration;
   }
   return impl_->state.presentingAllowed;
+#endif
 }
 
 bool IosMetalHost::presentFrame(std::uint64_t simulationTick, std::array<float, 4> clearColor) {
@@ -210,26 +225,39 @@ bool IosMetalHost::presentFrame(std::uint64_t simulationTick, std::array<float, 
   }
 
 #if defined(__APPLE__) && defined(__OBJC__)
-  if (impl_->layer != nil && impl_->commandQueue != nil) {
-    @autoreleasepool {
-      id<CAMetalDrawable> drawable = [impl_->layer nextDrawable];
-      if (drawable != nil) {
-        MTLRenderPassDescriptor *pass = [MTLRenderPassDescriptor renderPassDescriptor];
-        pass.colorAttachments[0].texture = drawable.texture;
-        pass.colorAttachments[0].loadAction = MTLLoadActionClear;
-        pass.colorAttachments[0].storeAction = MTLStoreActionStore;
-        pass.colorAttachments[0].clearColor =
-            MTLClearColorMake(clearColor[0], clearColor[1], clearColor[2], clearColor[3]);
+  if (impl_->layer == nil || impl_->device == nil || impl_->commandQueue == nil) {
+    impl_->state.presentingAllowed = false;
+    impl_->state.surfaceRebuildRequired = true;
+    ++impl_->state.skippedFramesAwaitingRebuild;
+    return false;
+  }
+  bool submitted = false;
+  @autoreleasepool {
+    id<CAMetalDrawable> drawable = [impl_->layer nextDrawable];
+    if (drawable != nil) {
+      // Prototype clear-color pass: verifies Metal drawable acquisition and lifecycle presentation.
+      // Full 3D/2D NativeFrame scene rendering is not encoded here yet.
+      MTLRenderPassDescriptor *pass = [MTLRenderPassDescriptor renderPassDescriptor];
+      pass.colorAttachments[0].texture = drawable.texture;
+      pass.colorAttachments[0].loadAction = MTLLoadActionClear;
+      pass.colorAttachments[0].storeAction = MTLStoreActionStore;
+      pass.colorAttachments[0].clearColor =
+          MTLClearColorMake(clearColor[0], clearColor[1], clearColor[2], clearColor[3]);
 
-        id<MTLCommandBuffer> cmd = [impl_->commandQueue commandBuffer];
-        if (cmd != nil) {
-          id<MTLRenderCommandEncoder> encoder = [cmd renderCommandEncoderWithDescriptor:pass];
+      id<MTLCommandBuffer> cmd = [impl_->commandQueue commandBuffer];
+      if (cmd != nil) {
+        id<MTLRenderCommandEncoder> encoder = [cmd renderCommandEncoderWithDescriptor:pass];
+        if (encoder != nil) {
           [encoder endEncoding];
           [cmd presentDrawable:drawable];
           [cmd commit];
+          submitted = true;
         }
       }
     }
+  }
+  if (!submitted) {
+    return false;
   }
 #else
   (void)clearColor;

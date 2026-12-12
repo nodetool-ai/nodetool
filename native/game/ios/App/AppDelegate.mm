@@ -33,7 +33,7 @@
 
 - (void)applicationWillEnterForeground:(UIApplication *)application {
   (void)application;
-  [self.gameViewController handleResume];
+  // Wait for applicationDidBecomeActive before resuming simulation, audio, and CADisplayLink.
 }
 
 - (void)applicationDidBecomeActive:(UIApplication *)application {

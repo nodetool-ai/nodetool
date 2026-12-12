@@ -224,6 +224,7 @@ private:
   bool suspended_ = false;
   NativeWindowHandle window_;
   SurfaceDescriptor descriptor_{};
+  std::optional<SurfaceDescriptor> activeResourceDescriptor_;
   std::unique_ptr<IGraphicsSurfaceResource> surfaceResource_;
   std::optional<PendingPresentationFrame> pendingFrame_;
 
