@@ -10,6 +10,7 @@ import useTraceStore from "../../../stores/TraceStore";
 import { makeRecord, makeTrace } from "../../../__fixtures__/runTrace";
 import TracePanel from "../TracePanel";
 import { runKeys } from "../../../serverState/useRuns";
+import { useElementSize } from "../../../test-utils/elementSize";
 
 jest.mock("../../../trpc/client", () => ({ trpcClient: { runs: {
   list: { query: jest.fn() }, get: { query: jest.fn() }, trace: { query: jest.fn() }, logs: { query: jest.fn() }
@@ -29,15 +30,7 @@ function summary(id: string): GetRunResult {
     slowest_spans: [], counts_by_name: {}, span_count: 3, event_count: 1, generation_ids: [], document_ids: [], documents: [], documents_limited: false, summary_truncated: false } };
 }
 const renderPanel = (view: "trace" | "logs" = "trace") => render(<QueryClientProvider client={client}><ThemeProvider theme={mockTheme}><TracePanel view={view} /></ThemeProvider></QueryClientProvider>);
-const originalWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetWidth");
-const originalHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetHeight");
-beforeAll(() => Object.defineProperties(HTMLElement.prototype, {
-  offsetWidth: { configurable: true, value: 600 }, offsetHeight: { configurable: true, value: 200 }
-}));
-afterAll(() => {
-  if (originalWidth) { Object.defineProperty(HTMLElement.prototype, "offsetWidth", originalWidth); }
-  if (originalHeight) { Object.defineProperty(HTMLElement.prototype, "offsetHeight", originalHeight); }
-});
+useElementSize(600, 200);
 beforeEach(() => {
   jest.clearAllMocks();
   useTraceStore.getState().clear();

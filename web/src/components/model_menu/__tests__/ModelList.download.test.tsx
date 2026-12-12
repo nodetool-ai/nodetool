@@ -10,6 +10,7 @@ import {
   type ModelSelectorModel
 } from "../../../utils/modelNormalization";
 import { useModelDownloadStore } from "../../../stores/ModelDownloadStore";
+import { useElementSize } from "../../../test-utils/elementSize";
 
 jest.mock("../../../hooks/useModelAvailability", () => ({
   useModelAvailability: () => () => ({
@@ -62,26 +63,7 @@ const renderList = (
     </ThemeProvider>
   );
 
-// jsdom has no layout: give elements a size so the virtualizer renders rows.
-const originalSize = {
-  offsetWidth: Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetWidth"),
-  offsetHeight: Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetHeight")
-};
-
-beforeAll(() => {
-  Object.defineProperties(HTMLElement.prototype, {
-    offsetWidth: { configurable: true, value: 400 },
-    offsetHeight: { configurable: true, value: 400 }
-  });
-});
-
-afterAll(() => {
-  for (const [key, descriptor] of Object.entries(originalSize)) {
-    if (descriptor) {
-      Object.defineProperty(HTMLElement.prototype, key, descriptor);
-    }
-  }
-});
+useElementSize();
 
 const progress = (id: string, status: string) => ({
   id,

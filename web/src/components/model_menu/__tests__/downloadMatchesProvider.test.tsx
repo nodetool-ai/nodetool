@@ -9,6 +9,7 @@ import { useProviders } from "../../../hooks/useProviders";
 import { useASRModelsByProvider } from "../../../hooks/useModelsByProvider";
 import { downloadMatchesProvider } from "../shared/downloadMatchesProvider";
 import type { UnifiedModel } from "../../../stores/ApiTypes";
+import { useElementSize } from "../../../test-utils/elementSize";
 
 jest.mock("../../../hooks/useProviders");
 jest.mock("../../../hooks/useModelsByProvider", () => ({
@@ -44,25 +45,7 @@ describe("downloadMatchesProvider", () => {
   });
 });
 
-// jsdom has no layout: give elements a size so the virtualizer renders rows.
-const originalSize = {
-  offsetWidth: Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetWidth"),
-  offsetHeight: Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetHeight")
-};
-
-beforeAll(() => {
-  Object.defineProperties(HTMLElement.prototype, {
-    offsetWidth: { configurable: true, value: 400 },
-    offsetHeight: { configurable: true, value: 400 }
-  });
-});
-
-afterAll(() => {
-  Object.defineProperties(HTMLElement.prototype, {
-    offsetWidth: originalSize.offsetWidth ?? { configurable: true, value: 0 },
-    offsetHeight: originalSize.offsetHeight ?? { configurable: true, value: 0 }
-  });
-});
+useElementSize();
 
 // UX research study 4: with the OpenAI filter picked, the list still offered
 // local downloads, so people read the filter as broken.
