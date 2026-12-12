@@ -2620,6 +2620,162 @@ private slots:
     QCOMPARE(fallbackInfo.absolutePath(), QFileInfo(QDir::tempPath()).absoluteFilePath());
     QVERIFY(QFile::remove(fallbackTempPath));
   }
+
+  void previewCacheReusesPrefabsSkipsSnappedDragsAndMetadataPreservesPresentation() {
+    // Regressions for R3-2 (reuse preview data on camera & drag gestures, skip identical
+    // snapped drags), R3-1 (shared immutable doc snapshots), and R3-13 (metadata-only
+    // setTitle preserves presentation snapshot/cache).
+    auto doc = fixture();
+    doc["scenes"][0]["entities"] = Json::array({
+        {{"id", "parent"},
+         {"name", "Parent"},
+         {"transform", {{"position", {2.0, 0.0, 0.0}}}},
+         {"visual", {{"kind", "primitive"}, {"shape", "box"}}}},
+        {{"id", "child"},
+         {"name", "Child"},
+         {"parentId", "parent"},
+         {"transform", {{"position", {1.0, 0.0, 0.0}}}},
+         {"visual", {{"kind", "primitive"}, {"shape", "box"}}}},
+    });
+    for (int i = 0; i < 48; ++i) {
+      doc["scenes"][0]["entities"].push_back(
+          {{"id", "prop_" + std::to_string(i)},
+           {"name", "Prop " + std::to_string(i)},
+           {"transform", {{"position", {double(i), 0.0, -5.0}}}},
+           {"visual", {{"kind", "primitive"}, {"shape", "box"}}}});
+    }
+
+    EditorController editor;
+    GameViewport viewport;
+    editor.openDocument(doc);
+    editor.attachViewport(&viewport);
+
+    const auto prefabRebuilds0 = editor.previewPrefabRebuildCount();
+    const auto hierRebuilds0 = editor.previewHierarchyRebuildCount();
+    const auto docBuilds0 = editor.publishedDocSnapshotBuilds();
+    const void *docSnapId0 = viewport.currentDocumentSnapshotIdentity();
+    QVERIFY(prefabRebuilds0 >= 1);
+    QVERIFY(docSnapId0 != nullptr);
+
+    // Camera gestures must incur ZERO prefab rebuilds, ZERO hierarchy rebuilds, and ZERO doc copies.
+    for (int i = 0; i < 6; ++i) {
+      editor.navigateCamera(0.5, 0.25, -0.5);
+      editor.panViewport(10.0, -5.0, 640.0, 480.0);
+      editor.zoomViewport(0.1);
+    }
+    QCOMPARE(editor.previewPrefabRebuildCount(), prefabRebuilds0);
+    QCOMPARE(editor.previewHierarchyRebuildCount(), hierRebuilds0);
+    QCOMPARE(editor.publishedDocSnapshotBuilds(), docBuilds0);
+    QCOMPARE(viewport.currentDocumentSnapshotIdentity(), docSnapId0);
+
+    // Dragging leaf entity 'child': identical snapped deltas skip publication completely.
+    editor.select("child");
+    QVERIFY(editor.beginDrag("translate"));
+    const auto skipsBefore = editor.previewDragSkipCount();
+    for (int i = 0; i < 5; ++i) {
+      editor.previewDrag(0.04, 0.0, 0.0, 0.25); // snaps to 0.0 (unchanged)
+    }
+    QCOMPARE(editor.previewDragSkipCount(), skipsBefore + 5);
+
+    // Non-zero drag updates leaf world transform in O(1) without prefab or hierarchy rebuilds.
+    editor.previewDrag(1.0, 0.5, 0.0, 0.25);
+    QCOMPARE(editor.previewPrefabRebuildCount(), prefabRebuilds0);
+    QCOMPARE(editor.previewHierarchyRebuildCount(), hierRebuilds0);
+    const auto dragFrame = editor.mailbox()->latestTyped();
+    QVERIFY(dragFrame != nullptr);
+    const auto &dragF3d = std::get<schema::NativeFrame3D>(*dragFrame);
+    QCOMPARE(dragF3d.worldTransforms.at("child").position[0], 4.0); // parent(2) + local(1+1)
+    QCOMPARE(dragF3d.worldTransforms.at("child").position[1], 0.5);
+    editor.cancelDrag();
+
+    // R3-13: metadata-only setTitle updates documentTitle() without rebuilding render snapshot.
+    const auto revBeforeTitle = editor.revision();
+    QVERIFY(editor.editDocumentSetting("title", QStringLiteral("Renamed Without Eviction")));
+    QCOMPARE(editor.documentTitle(), QStringLiteral("Renamed Without Eviction"));
+    QVERIFY(editor.revision() > revBeforeTitle);
+    QCOMPARE(editor.publishedDocSnapshotBuilds(), docBuilds0);
+    QCOMPARE(viewport.currentDocumentSnapshotIdentity(), docSnapId0);
+    editor.attachViewport(nullptr);
+  }
+
+  void taggedPickDeliveryAndDetachedCancellation() {
+    // Regression for R3-18: GameViewport::entityPickedTagged must be connected to
+    // EditorController::handlePickResult, and detaching or evicting picks must complete them.
+    EditorController editor;
+    GameViewport viewport;
+    auto doc = fixture();
+    doc["scenes"][0]["entities"].push_back(
+        {{"id", "target_box"},
+         {"name", "Target Box"},
+         {"transform", {{"position", {3.0, 0.0, 0.0}}}},
+         {"visual", {{"kind", "primitive"}, {"shape", "box"}}}});
+    editor.openDocument(doc);
+    editor.attachViewport(&viewport);
+
+    QSignalSpy completedSpy(&editor, &EditorController::pickCompleted);
+    const quint64 reqId = editor.pickViewportAsync(100.0, 100.0, false);
+    QVERIFY(reqId > 0);
+    emit viewport.entityPickedTagged(reqId, QStringLiteral("target_box"));
+
+    QCOMPARE(editor.selectedId(), QStringLiteral("target_box"));
+    QCOMPARE(completedSpy.count(), 1);
+    QCOMPARE(completedSpy.at(0).at(0).toULongLong(), reqId);
+    QCOMPARE(completedSpy.at(0).at(1).toString(), QStringLiteral("target_box"));
+
+    // Evicting overflow requests (> 32) must explicitly emit pickCompleted(evicted, "").
+    completedSpy.clear();
+    std::vector<quint64> queuedIds;
+    for (int i = 0; i < 35; ++i) {
+      queuedIds.push_back(editor.pickViewportAsync(10.0, 10.0, false));
+    }
+    QCOMPARE(completedSpy.count(), 3);
+    QCOMPARE(completedSpy.at(0).at(0).toULongLong(), queuedIds[0]);
+    QCOMPARE(completedSpy.at(0).at(1).toString(), QString());
+
+    // Detaching viewport must cancel remaining pending picks so deferred callers never hang.
+    completedSpy.clear();
+    editor.attachViewport(nullptr);
+    QCOMPARE(completedSpy.count(), 32);
+  }
+
+  void advancingPlaybackSingleWriterStepReuseAndSynchronizedFailure() {
+    // Regressions for R3-3 (single writer while advancing), R3-4 (step reuses committed
+    // frame), R3-8 (coherent telemetry snapshot), and R3-10 (synchronized playback failure).
+    EditorController editor;
+    auto doc = fixture();
+    editor.openDocument(doc);
+    QVERIFY(editor.start());
+
+    // Let playback worker advance a few ticks, then test savePlayState and resumePlay.
+    QVERIFY(QTest::qWaitFor([&] { return editor.currentTick() >= 2; }, 2000));
+    const auto tickBeforeSave = editor.currentTick();
+    QVERIFY(editor.savePlayState());
+    QVERIFY(editor.currentTick() >= tickBeforeSave);
+    editor.pause();
+    QVERIFY(editor.paused());
+    const auto pausedTick = editor.currentTick();
+    QVERIFY(editor.step());
+    QCOMPARE(editor.currentTick(), pausedTick + 1);
+    QVERIFY(editor.resumePlay());
+    QVERIFY(!editor.paused());
+    QVERIFY(QTest::qWaitFor([&] { return editor.currentTick() > pausedTick + 1; }, 2000));
+    editor.stop();
+
+    // R3-10: script runtime failure during playback sets GUI-owned needsPlayRestart safely.
+    editor.openDocument(fixture());
+    QVERIFY(editor.editScript(
+        "valid", "return { onUpdate = function() error('boom_runtime_failure') end }"));
+    // Re-open committed document so editEffect_ is empty and only worker failure triggers restart.
+    editor.openDocument(editor.document());
+    QVERIFY(editor.editEffect().isEmpty());
+    QVERIFY(editor.start());
+    QVERIFY2(QTest::qWaitFor([&] { return editor.needsPlayRestart(); }, 2000),
+             "Playback runtime error must propagate to GUI-owned needsPlayRestart()");
+    QVERIFY2(editor.diagnostic().contains(QStringLiteral("boom_runtime_failure")),
+             qPrintable(editor.diagnostic()));
+    editor.stop();
+    QVERIFY(!editor.needsPlayRestart());
+  }
 };
 QTEST_MAIN(EditorTest)
 #include "EditorTest.moc"

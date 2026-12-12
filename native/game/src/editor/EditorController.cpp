@@ -672,6 +672,139 @@ QString classifyTyped(const TypedOperations &operations) {
       operations);
 }
 
+qulonglong frameTickOf(const schema::NativeFrame *frame) noexcept {
+  if (!frame) {
+    return 0;
+  }
+  if (const auto *f3d = std::get_if<schema::NativeFrame3D>(frame)) {
+    return static_cast<qulonglong>(std::max<std::int64_t>(0, f3d->tick));
+  }
+  if (const auto *f2d = std::get_if<schema::NativeFrame2D>(frame)) {
+    return static_cast<qulonglong>(std::max<std::int64_t>(0, f2d->tick));
+  }
+  return 0;
+}
+
+double frameScoreOf(const schema::NativeFrame *frame) noexcept {
+  if (!frame) {
+    return 0.0;
+  }
+  if (const auto *f3d = std::get_if<schema::NativeFrame3D>(frame)) {
+    return f3d->score;
+  }
+  if (const auto *f2d = std::get_if<schema::NativeFrame2D>(frame)) {
+    return f2d->score;
+  }
+  return 0.0;
+}
+
+std::optional<int> frameEntityCountOf(const schema::NativeFrame *frame) noexcept {
+  if (!frame) {
+    return std::nullopt;
+  }
+  if (const auto *f3d = std::get_if<schema::NativeFrame3D>(frame)) {
+    return static_cast<int>(f3d->entities.size());
+  }
+  if (const auto *f2d = std::get_if<schema::NativeFrame2D>(frame)) {
+    return static_cast<int>(f2d->entities.size());
+  }
+  return std::nullopt;
+}
+
+schema::NativeFrameEntity3D buildFrameEntity3D(const schema::NativeGameEntity &a) {
+  schema::NativeFrameEntity3D fe;
+  fe.id = a.id;
+  fe.name = a.name;
+  fe.parentId = a.parentId;
+  fe.prefabId = a.prefabId;
+  fe.prefabOverrides = a.prefabOverrides;
+  fe.body = a.body;
+  fe.collider = a.collider;
+  fe.character = a.character;
+  fe.gameplay = a.gameplay;
+  if (a.visual.has_value()) {
+    fe.visual = std::visit(
+        [](const auto &vis) -> schema::NativeFrameEntity3DVisual {
+          using T = std::decay_t<decltype(vis)>;
+          if constexpr (std::is_same_v<T, schema::NativeGameVisualModel>) {
+            schema::NativeFrameEntity3DVisualModel m;
+            m.kind = vis.kind;
+            m.assetId = vis.assetId;
+            m.cameraRelative = vis.cameraRelative;
+            m.castShadow = vis.castShadow;
+            m.receiveShadow = vis.receiveShadow;
+            m.omittedFields_ = vis.omittedFields_;
+            return m;
+          } else {
+            return vis;
+          }
+        },
+        *a.visual);
+  }
+  fe.camera3d = a.camera3d;
+  fe.animator3d = a.animator3d;
+  fe.light3d = a.light3d;
+  fe.decal3d = a.decal3d;
+  fe.particles = a.particles;
+  fe.transform = a.transform;
+  fe.props = a.props;
+  fe.assetIds = a.assetIds;
+  fe.behaviors = a.behaviors;
+  fe.omittedFields_ = a.omittedFields_;
+  return fe;
+}
+
+schema::NativeGameTransform
+composeTransform3DChecked(const schema::NativeGameTransform &parent,
+                          const schema::NativeGameTransform &local) {
+  const auto rotateVec = [](const std::array<double, 4> &q,
+                            const std::array<double, 3> &p) -> std::array<double, 3> {
+    const double x = 2.0 * (q[1] * p[2] - q[2] * p[1]);
+    const double y = 2.0 * (q[2] * p[0] - q[0] * p[2]);
+    const double z = 2.0 * (q[0] * p[1] - q[1] * p[0]);
+    return {p[0] + q[3] * x + q[1] * z - q[2] * y, p[1] + q[3] * y + q[2] * x - q[0] * z,
+            p[2] + q[3] * z + q[0] * y - q[1] * x};
+  };
+  for (std::size_t col = 0; col < 3; ++col) {
+    std::array<double, 3> axis{0.0, 0.0, 0.0};
+    axis[col] = 1.0;
+    const auto rotated = rotateVec(local.rotation, axis);
+    for (std::size_t row = 0; row < 3; ++row) {
+      const double mag = std::max(std::abs(parent.scale[row]), std::abs(parent.scale[col]));
+      if (std::abs(rotated[row] * (parent.scale[row] - parent.scale[col])) > mag * 1e-8) {
+        throw Error("validation_error",
+                    "3D hierarchy rotation crosses differently scaled parent axes",
+                    "/transform/rotation");
+      }
+    }
+  }
+  const std::array<double, 3> scaled{local.position[0] * parent.scale[0],
+                                     local.position[1] * parent.scale[1],
+                                     local.position[2] * parent.scale[2]};
+  const auto translated = rotateVec(parent.rotation, scaled);
+  const auto &a = parent.rotation;
+  const auto &b = local.rotation;
+  schema::NativeGameTransform result;
+  result.rotation = {
+      a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
+      a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
+      a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3],
+      a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2],
+  };
+  for (std::size_t i = 0; i < 3; ++i) {
+    result.position[i] = parent.position[i] + translated[i];
+    result.scale[i] = parent.scale[i] * local.scale[i];
+  }
+  const auto allFinite = [](const auto &tuple) {
+    return std::all_of(tuple.begin(), tuple.end(), [](double v) { return std::isfinite(v); });
+  };
+  if (!allFinite(result.position) || !allFinite(result.scale) || !allFinite(result.rotation)) {
+    throw Error("resource_limit", "Visual hierarchy transform overflow");
+  }
+  result.omittedFields_.reset();
+  return result;
+}
+
 std::string computeAssetKey(const QString &path, const schema::NativeGameDocument &doc) {
   std::string key = path.toStdString();
   key.push_back('\0');
@@ -981,17 +1114,26 @@ EditorController::EditorController(QObject *parent)
   consoleLogModel_.setPinnedSource(QStringLiteral("validation"));
   timer_.setInterval(16);
   connect(&timer_, &QTimer::timeout, this, [this] {
-    if (viewport_) {
+    // Acquire one coherent frame snapshot and gate redraws on mailbox serial (R3-6 / R3-8).
+    const auto snapshot = mailbox_ ? mailbox_->latestSnapshot() : FrameMailbox::LatestSnapshot{};
+    if (viewport_ && snapshot.publicationSerial != lastScheduledViewportSerial_) {
+      lastScheduledViewportSerial_ = snapshot.publicationSerial;
       viewport_->update();
     }
     drainRuntimeLogsToConsole();
     if (viewport_ || session_) {
-      recordProfilerTick();
+      recordProfilerTick(snapshot.frame);
     }
-    animationGraphModel_.syncLiveFrame(mailbox_ ? mailbox_->latestTyped().get() : nullptr,
-                                       playing());
-    const qulonglong tick = currentTick();
-    const double score = currentScore();
+    const bool isPlaying = playing();
+    if (snapshot.frame.get() != lastAnimSyncFramePtr_ || isPlaying != lastAnimSyncPlaying_ ||
+        selected_ != lastAnimSyncSelected_) {
+      lastAnimSyncFramePtr_ = snapshot.frame.get();
+      lastAnimSyncPlaying_ = isPlaying;
+      lastAnimSyncSelected_ = selected_;
+      animationGraphModel_.syncLiveFrame(snapshot.frame.get(), isPlaying);
+    }
+    const qulonglong tick = frameTickOf(snapshot.frame.get());
+    const double score = frameScoreOf(snapshot.frame.get());
     const double cpuMs = renderCpuMs();
     const double gpuMs = gpuFrameMs();
     if (tick != lastObservedTick_ || score != lastObservedScore_ || cpuMs != lastObservedCpuMs_ ||
@@ -1155,12 +1297,27 @@ void EditorController::halt() {
   advancing_ = false;
   timer_.stop();
   drainRuntimeLogsToConsole();
+  // Inspect synchronized worker failure state and session internals ONLY after
+  // joining playback_ (R3-10).
+  PlaybackFailureState failure;
+  {
+    std::scoped_lock lock(telemetryMutex_);
+    failure = workerPlaybackFailure_;
+    workerPlaybackFailure_ = PlaybackFailureState{};
+  }
+  if (failure.failed && failure.generation == playbackGeneration_) {
+    playbackError_ = std::move(failure.error);
+    sessionIrrecoverable_ = sessionIrrecoverable_ || failure.irrecoverable;
+  }
+  if (session_ && session_->irrecoverable()) {
+    sessionIrrecoverable_ = true;
+  }
   if (!playbackError_.empty()) {
     diagnostic_ = QString::fromStdString(playbackError_);
     if (lastLoggedPlaybackError_ != diagnostic_) {
       lastLoggedPlaybackError_ = diagnostic_;
-      appendConsoleEntry(consoleLogModel_, QStringLiteral("error"), QStringLiteral("runtime"), diagnostic_,
-                                   activeSceneId_, {}, {}, static_cast<qint64>(currentTick()));
+      appendConsoleEntry(consoleLogModel_, QStringLiteral("error"), QStringLiteral("runtime"),
+                         diagnostic_, activeSceneId_, {}, {}, static_cast<qint64>(currentTick()));
     }
   }
 }
@@ -1170,6 +1327,8 @@ void EditorController::resume() {
     return;
   }
   halt();
+  ++playbackGeneration_;
+  const std::uint64_t generation = playbackGeneration_;
   session_->recordTimings(true);
   playInput_.lookEnabled = GameViewport::acceptsCameraLookTyped(document_->typed());
   playInput_.paused = false;
@@ -1178,14 +1337,22 @@ void EditorController::resume() {
     viewport_->setInputEnabled(true);
   }
   playbackError_.clear();
+  sessionIrrecoverable_ = false;
   lastLoggedPlaybackError_.clear();
   lastProfilerSampleTime_.reset();
+  {
+    std::scoped_lock lock(telemetryMutex_);
+    workerPlaybackFailure_ = PlaybackFailureState{};
+  }
   setGameCommandContexts(commandRegistry_, is2D(), playing());
   timer_.start();
   const bool docIs2D = is2D();
   const auto tickPeriodUs = std::chrono::microseconds(std::max<std::int64_t>(
       1000, static_cast<std::int64_t>(std::llround(1000000.0 / documentTickRate_))));
-  playback_ = std::jthread([this, docIs2D, tickPeriodUs](std::stop_token stop) {
+  auto receiver = playbackReceiver_;
+  auto self = QPointer<EditorController>(this);
+  playback_ = std::jthread([this, self, receiver = std::move(receiver), generation, docIs2D,
+                            tickPeriodUs](std::stop_token stop) {
     auto next = std::chrono::steady_clock::now();
     while (!stop.stop_requested()) {
       try {
@@ -1203,31 +1370,41 @@ void EditorController::resume() {
         captureRuntimeFrameLogs(frame);
         mailbox_->publishTyped(std::move(frame));
       } catch (const std::exception &e) {
-        playbackError_ = e.what();
-        const auto error = QString::fromUtf8(e.what());
-        QMetaObject::invokeMethod(
-            this,
-            [self = QPointer<EditorController>(this), error] {
-              if (!self) {
-                return;
-              }
-              self->diagnostic_ = error;
-              if (self->lastLoggedPlaybackError_ != error) {
-                self->lastLoggedPlaybackError_ = error;
-                appendConsoleEntry(self->consoleLogModel_, 
-                    QStringLiteral("error"), QStringLiteral("runtime"), error, self->activeSceneId_,
-                    {}, {}, static_cast<qint64>(self->currentTick()));
-              }
-              if (self->viewport_) {
-                self->viewport_->setInputEnabled(false);
-              }
-              self->timer_.stop();
-              setGameCommandContexts(self->commandRegistry_, self->is2D(), self->playing());
-              emit self->diagnosticChanged();
-              emit self->playbackChanged();
-              emit self->changed();
-            },
-            Qt::QueuedConnection);
+        const std::string errStr = e.what();
+        const bool irrecoverable = session_->irrecoverable();
+        {
+          std::scoped_lock lock(telemetryMutex_);
+          workerPlaybackFailure_ = PlaybackFailureState{
+              .generation = generation,
+              .error = errStr,
+              .irrecoverable = irrecoverable,
+              .failed = true,
+          };
+        }
+        const auto error = QString::fromStdString(errStr);
+        receiver->post([self, generation, errStr, error, irrecoverable] {
+          if (!self || self->playbackGeneration_ != generation) {
+            return;
+          }
+          self->playbackError_ = errStr;
+          self->sessionIrrecoverable_ = self->sessionIrrecoverable_ || irrecoverable;
+          self->diagnostic_ = error;
+          if (self->lastLoggedPlaybackError_ != error) {
+            self->lastLoggedPlaybackError_ = error;
+            appendConsoleEntry(self->consoleLogModel_, QStringLiteral("error"),
+                               QStringLiteral("runtime"), error, self->activeSceneId_, {}, {},
+                               static_cast<qint64>(self->currentTick()));
+          }
+          if (self->viewport_) {
+            self->viewport_->setInputEnabled(false);
+          }
+          self->timer_.stop();
+          setGameCommandContexts(self->commandRegistry_, self->is2D(), self->playing());
+          emit self->diagnosticChanged();
+          emit self->documentChanged();
+          emit self->playbackChanged();
+          emit self->changed();
+        });
         break;
       }
       next += tickPeriodUs;
@@ -1597,16 +1774,15 @@ void EditorController::drainRuntimeLogsToConsole() {
   }
 }
 
-void EditorController::recordProfilerTick() {
+void EditorController::recordProfilerTick(
+    const std::shared_ptr<const schema::NativeFrame> &frameSnapshot) {
   TickTimings timings;
   {
     std::scoped_lock lock(telemetryMutex_);
     timings = latestTimings_;
   }
-  RenderReport report = viewport_ ? viewport_->reportTyped() : RenderReport{};
-  if (!report.gpuTimestampsSupported.value_or(false)) {
-    report.gpuFrameMs.reset();
-  }
+  static const RenderReport kEmptyReport{};
+  const RenderReport &report = viewport_ ? viewport_->reportTyped() : kEmptyReport;
 
   const auto now = std::chrono::steady_clock::now();
   double frameMs = timings.totalMs + report.renderCpuMs.value_or(0.0);
@@ -1619,17 +1795,27 @@ void EditorController::recordProfilerTick() {
   }
   lastProfilerSampleTime_ = now;
 
-  int liveEntities = entityCount();
-  if (const auto frame = mailbox_ ? mailbox_->latestTyped() : nullptr) {
-    if (const auto *f3d = std::get_if<schema::NativeFrame3D>(frame.get())) {
-      liveEntities = static_cast<int>(f3d->entities.size());
-    } else if (const auto *f2d = std::get_if<schema::NativeFrame2D>(frame.get())) {
-      liveEntities = static_cast<int>(f2d->entities.size());
-    }
-  }
+  const auto frame = frameSnapshot ? frameSnapshot : (mailbox_ ? mailbox_->latestTyped() : nullptr);
+  const int liveEntities = frameEntityCountOf(frame.get()).value_or(entityCount());
+  const std::uint64_t tick = frameTickOf(frame.get());
+
+  // Construct sample directly from const RenderReport& with zero report copy (R3-8).
+  ProfilerSampleModel::Sample sample;
+  sample.tick = tick;
+  sample.frameMs = frameMs;
+  sample.simMs = timings.totalMs;
+  sample.scriptsMs = timings.scriptsMs;
+  sample.physicsMs = timings.physicsMs;
+  sample.presentationMs = timings.presentationMs;
+  sample.renderCpuMs = report.renderCpuMs.value_or(0.0);
+  sample.gpuFrameMs =
+      report.gpuTimestampsSupported.value_or(false) ? report.gpuFrameMs : std::nullopt;
+  sample.drawCalls = static_cast<int>(report.totalDrawCalls.value_or(report.drawCalls));
+  sample.triangles = static_cast<int>(report.totalTriangles.value_or(report.triangles.value_or(0)));
+  sample.entities = liveEntities > 0 ? liveEntities : static_cast<int>(report.entitiesRendered);
 
   profilerSampleModel_.setTickRate(documentTickRate_);
-  profilerSampleModel_.recordFromTelemetry(currentTick(), frameMs, timings, report, liveEntities);
+  profilerSampleModel_.recordSample(sample);
 }
 
 void EditorController::syncModels() {
@@ -1747,8 +1933,9 @@ int EditorController::entityCount() const {
 }
 
 bool EditorController::needsPlayRestart() const {
-  return bool(session_) && (editEffect_ == QStringLiteral("restart") || !playbackError_.empty() ||
-                            session_->irrecoverable());
+  return bool(session_) &&
+         (editEffect_ == QStringLiteral("restart") || !playbackError_.empty() ||
+          sessionIrrecoverable_);
 }
 
 bool EditorController::canUndo() const {
@@ -1968,6 +2155,12 @@ void EditorController::openDocumentTyped(schema::NativeGameDocument doc, QString
   stopLocalMultiplayer();
   document_ = std::move(candidate);
   ++documentGeneration_;
+  ++renderContentGeneration_;
+  ++playbackGeneration_;
+  sessionIrrecoverable_ = false;
+  previewCache_.valid = false;
+  publishedDocSnapshot_.reset();
+  lastAnimSyncFramePtr_ = nullptr;
   path_ = std::move(path);
   store_->setLocation(path_);
   stage_->setLocation(path_);
@@ -1981,7 +2174,7 @@ void EditorController::openDocumentTyped(schema::NativeGameDocument doc, QString
   undoDepth_ = 0;
   redoDepth_ = 0;
   savedPlaySnapshot_.reset();
-  pendingPicks_.clear();
+  cancelPendingPicks();
   editEffect_.clear();
   savedBase_ = document_->typed();
   localRevision_.reset();
@@ -3307,44 +3500,57 @@ void EditorController::pickViewport2D(double x, double y, bool additive) {
     return;
   }
 
-  // Derive world transforms for entities in the active 2D scene.
-  std::unordered_map<std::string, const schema::NativeGame2dEntity *> byId;
-  for (const auto &e : activeScene->entities) {
-    byId.emplace(e.id, &e);
+  // Derive world transforms densely by index without per-entity string maps (R3-20).
+  const std::size_t entityCount2d = activeScene->entities.size();
+  std::unordered_map<std::string_view, std::size_t> byId;
+  byId.reserve(entityCount2d);
+  for (std::size_t i = 0; i < entityCount2d; ++i) {
+    byId.emplace(activeScene->entities[i].id, i);
   }
-  std::unordered_map<std::string, schema::NativeGame2dTransform> worldT;
-  for (const auto &e : activeScene->entities) {
-    std::vector<std::string> chain;
-    std::string cur = e.id;
-    while (!cur.empty() && !worldT.contains(cur) && chain.size() <= byId.size()) {
+  std::vector<schema::NativeGame2dTransform> worldT(entityCount2d);
+  std::vector<std::uint8_t> resolvedMask(entityCount2d, 0);
+  std::vector<std::size_t> chain;
+  chain.reserve(8);
+  for (std::size_t i = 0; i < entityCount2d; ++i) {
+    if (resolvedMask[i]) {
+      continue;
+    }
+    chain.clear();
+    std::size_t cur = i;
+    while (!resolvedMask[cur] && chain.size() <= entityCount2d) {
       chain.push_back(cur);
-      const auto it = byId.find(cur);
-      if (it == byId.end()) {
+      const auto &ent = activeScene->entities[cur];
+      if (!ent.parentId.has_value() || ent.parentId->empty()) {
         break;
       }
-      cur = it->second->parentId.value_or(std::string{});
+      const auto pit = byId.find(*ent.parentId);
+      if (pit == byId.end()) {
+        break;
+      }
+      cur = pit->second;
     }
     while (!chain.empty()) {
-      const std::string id = chain.back();
+      const std::size_t idx = chain.back();
       chain.pop_back();
-      const auto it = byId.find(id);
-      if (it == byId.end()) {
-        continue;
-      }
-      auto local = it->second->transform;
-      if (it->second->parentId.has_value()) {
-        if (const auto pit = worldT.find(*it->second->parentId); pit != worldT.end()) {
-          const auto &p = pit->second;
+      const auto &ent = activeScene->entities[idx];
+      auto local = ent.transform;
+      if (ent.parentId.has_value() && !ent.parentId->empty()) {
+        if (const auto pit = byId.find(*ent.parentId);
+            pit != byId.end() && resolvedMask[pit->second]) {
+          const auto &p = worldT[pit->second];
+          const double ca = std::cos(p.rotation);
+          const double sa = std::sin(p.rotation);
           const double lx = local.x * p.scaleX;
           const double ly = local.y * p.scaleY;
-          local.x = p.x + std::cos(p.rotation) * lx - std::sin(p.rotation) * ly;
-          local.y = p.y + std::sin(p.rotation) * lx + std::cos(p.rotation) * ly;
+          local.x = p.x + ca * lx - sa * ly;
+          local.y = p.y + sa * lx + ca * ly;
           local.rotation = p.rotation + local.rotation;
           local.scaleX = p.scaleX * local.scaleX;
           local.scaleY = p.scaleY * local.scaleY;
         }
       }
-      worldT.emplace(id, local);
+      worldT[idx] = local;
+      resolvedMask[idx] = 1;
     }
   }
 
@@ -3352,13 +3558,12 @@ void EditorController::pickViewport2D(double x, double y, bool additive) {
   std::int64_t bestLayer = std::numeric_limits<std::int64_t>::min();
   std::size_t bestOrder = 0;
 
-  for (std::size_t i = 0; i < activeScene->entities.size(); ++i) {
+  for (std::size_t i = 0; i < entityCount2d; ++i) {
     const auto &entity = activeScene->entities[i];
-    const auto wtIt = worldT.find(entity.id);
-    if (wtIt == worldT.end()) {
+    if (!resolvedMask[i]) {
       continue;
     }
-    const auto &t = wtIt->second;
+    const auto &t = worldT[i];
     const double dx = wx - t.x;
     const double dy = wy - t.y;
     const double c = std::cos(-t.rotation);
@@ -3400,6 +3605,17 @@ void EditorController::pickViewport2D(double x, double y, bool additive) {
   }
 }
 
+void EditorController::cancelPendingPicks() {
+  if (pendingPicks_.empty()) {
+    return;
+  }
+  auto pending = std::move(pendingPicks_);
+  pendingPicks_.clear();
+  for (const auto &p : pending) {
+    emit pickCompleted(p.requestId, {});
+  }
+}
+
 void EditorController::pickViewport(double x, double y, bool additive) {
   (void)pickViewportAsync(x, y, additive);
 }
@@ -3418,7 +3634,9 @@ quint64 EditorController::pickViewportAsync(double x, double y, bool additive) {
   constexpr std::size_t kMaxPendingPickMeta = 32;
   const quint64 reqId = ++pickRequestSeq_;
   while (pendingPicks_.size() >= kMaxPendingPickMeta) {
+    const PendingPick evicted = pendingPicks_.front();
     pendingPicks_.pop_front();
+    emit pickCompleted(evicted.requestId, {});
   }
   pendingPicks_.push_back(PendingPick{
       .requestId = reqId,
@@ -3566,13 +3784,20 @@ void EditorController::commit(const Json &operations, std::uint64_t expected) {
     redoDepth_ = 0;
     dirty_ = true;
     ++editGeneration_;
+    if (effect != QStringLiteral("presentation")) {
+      ++renderContentGeneration_;
+    }
     editEffect_ = effect;
     diagnostic_.clear();
     const bool selectionChangedNow = repairSelectionAndScene();
     syncCollisionMatrixFromDocument(false);
     syncModels();
     draft();
-    publish();
+    if (effect != QStringLiteral("presentation") || !lastPublishedViewportState_.valid) {
+      publish();
+    } else {
+      emit changed();
+    }
     emit documentChanged();
     emit activeSceneChanged();
     emit saveStateChanged();
@@ -3641,13 +3866,20 @@ void EditorController::commitTyped(const TypedOperations &operations, std::uint6
     redoDepth_ = 0;
     dirty_ = true;
     ++editGeneration_;
+    if (effect != QStringLiteral("presentation")) {
+      ++renderContentGeneration_;
+    }
     editEffect_ = effect;
     diagnostic_.clear();
     const bool selectionChangedNow = repairSelectionAndScene();
     syncCollisionMatrixFromDocument(false);
     syncModels();
     draft();
-    publish();
+    if (effect != QStringLiteral("presentation") || !lastPublishedViewportState_.valid) {
+      publish();
+    } else {
+      emit changed();
+    }
     emit documentChanged();
     emit activeSceneChanged();
     emit saveStateChanged();
@@ -4130,6 +4362,7 @@ bool EditorController::undo() {
     redoDepth_ = std::min<std::size_t>(redoDepth_ + 1, 64);
     dirty_ = true;
     ++editGeneration_;
+    ++renderContentGeneration_;
     if (!externalEdit_) {
       localRevision_ = revision();
     }
@@ -4192,6 +4425,7 @@ bool EditorController::redo() {
     undoDepth_ = std::min<std::size_t>(undoDepth_ + 1, 64);
     dirty_ = true;
     ++editGeneration_;
+    ++renderContentGeneration_;
     if (!externalEdit_) {
       localRevision_ = revision();
     }
@@ -4246,7 +4480,6 @@ void EditorController::previewDrag(double x, double y, double z, double snap) {
     return;
   }
   auto &d = *drag_;
-  d.preview = d.entity;
   double values[] = {x, y, z};
   if (activeDragAxis_ == 1) {
     values[1] = 0.0;
@@ -4263,40 +4496,57 @@ void EditorController::previewDrag(double x, double y, double z, double snap) {
       v = std::round(v / snap) * snap;
     }
   }
+  // Mutate only the preview transform and skip publishing identical snapped transforms (R3-2).
+  bool transformChanged = false;
   if (auto *e2d = std::get_if<schema::NativeGame2dEntity>(&d.preview)) {
     const auto &original = std::get<schema::NativeGame2dEntity>(d.entity).transform;
-    auto &t = e2d->transform;
+    schema::NativeGame2dTransform nextT = original;
     if (d.mode == "rotate") {
-      t.rotation = original.rotation + values[0];
+      nextT.rotation = original.rotation + values[0];
     } else if (d.mode == "scale") {
-      t.scaleX = original.scaleX + values[0];
-      t.scaleY = original.scaleY + values[1];
+      nextT.scaleX = original.scaleX + values[0];
+      nextT.scaleY = original.scaleY + values[1];
     } else {
-      t.x = original.x + values[0];
-      t.y = original.y + values[1];
+      nextT.x = original.x + values[0];
+      nextT.y = original.y + values[1];
     }
-    t.omittedFields_.reset();
-    e2d->omittedFields_.reset(schema::NativeGame2dEntity::kOmitted_transform);
+    nextT.omittedFields_.reset();
+    if (e2d->transform.x != nextT.x || e2d->transform.y != nextT.y ||
+        e2d->transform.rotation != nextT.rotation || e2d->transform.scaleX != nextT.scaleX ||
+        e2d->transform.scaleY != nextT.scaleY || e2d->transform.omittedFields_ != nextT.omittedFields_) {
+      e2d->transform = nextT;
+      e2d->omittedFields_.reset(schema::NativeGame2dEntity::kOmitted_transform);
+      transformChanged = true;
+    }
   } else if (auto *e3d = std::get_if<schema::NativeGameEntity>(&d.preview)) {
     const auto &original = std::get<schema::NativeGameEntity>(d.entity).transform;
-    auto &t = e3d->transform;
+    schema::NativeGameTransform nextT = original;
     if (d.mode == "rotate") {
       const auto &r = original.rotation;
       const auto q =
           QQuaternion::fromEulerAngles(float(values[0]), float(values[1]), float(values[2])) *
           QQuaternion(float(r[3]), float(r[0]), float(r[1]), float(r[2]));
-      t.rotation = {q.x(), q.y(), q.z(), q.scalar()};
+      nextT.rotation = {q.x(), q.y(), q.z(), q.scalar()};
     } else if (d.mode == "scale") {
       for (int i = 0; i < 3; ++i) {
-        t.scale[i] = original.scale[i] + values[i];
+        nextT.scale[i] = original.scale[i] + values[i];
       }
     } else {
       for (int i = 0; i < 3; ++i) {
-        t.position[i] = original.position[i] + values[i];
+        nextT.position[i] = original.position[i] + values[i];
       }
     }
-    t.omittedFields_.reset();
-    e3d->omittedFields_.reset(schema::NativeGameEntity::kOmitted_transform);
+    nextT.omittedFields_.reset();
+    if (e3d->transform.position != nextT.position || e3d->transform.rotation != nextT.rotation ||
+        e3d->transform.scale != nextT.scale || e3d->transform.omittedFields_ != nextT.omittedFields_) {
+      e3d->transform = nextT;
+      e3d->omittedFields_.reset(schema::NativeGameEntity::kOmitted_transform);
+      transformChanged = true;
+    }
+  }
+  if (!transformChanged) {
+    ++previewDragSkipCount_;
+    return;
   }
   try {
     mailbox_->publishTyped(buildPreviewFrame(document_->typed(), &d.preview));
@@ -4353,13 +4603,16 @@ bool EditorController::start() {
                                          static_cast<std::uint32_t>(std::max(1, documentSeed_)));
     session_->recordTimings(true);
     jsonSaves_ = JsonSaveHost{};
+    ++playbackGeneration_;
     playbackError_.clear();
+    sessionIrrecoverable_ = false;
     lastLoggedPlaybackError_.clear();
     lastProfilerSampleTime_.reset();
     {
       std::scoped_lock lock(telemetryMutex_);
       latestTimings_ = TickTimings{};
       pendingRuntimeLogs_.clear();
+      workerPlaybackFailure_ = PlaybackFailureState{};
     }
     diagnostic_ = "Play saves use temporary memory and are cleared when play restarts.";
     setGameCommandContexts(commandRegistry_, is2D(), true);
@@ -4377,7 +4630,10 @@ bool EditorController::start() {
 
 void EditorController::stop() {
   halt();
+  ++playbackGeneration_;
   session_.reset();
+  playbackError_.clear();
+  sessionIrrecoverable_ = false;
   lastProfilerSampleTime_.reset();
   clearPlayInputs();
   if (viewport_) {
@@ -4417,11 +4673,12 @@ bool EditorController::step() {
     }
     captureRuntimeFrameLogs(frame);
     drainRuntimeLogsToConsole();
-    publish();
+    // Reuse the already-built committed step frame instead of calling session_->frameTyped() again (R3-4).
+    publish(std::move(frame));
     syncViewportOverlay();
-    animationGraphModel_.syncLiveFrame(mailbox_ ? mailbox_->latestTyped().get() : nullptr,
-                                       playing());
-    recordProfilerTick();
+    const auto latest = mailbox_ ? mailbox_->latestTyped() : nullptr;
+    animationGraphModel_.syncLiveFrame(latest.get(), playing());
+    recordProfilerTick(latest);
     emit playbackChanged();
     return true;
   } catch (const std::exception &e) {
@@ -4468,9 +4725,13 @@ bool EditorController::resumePlay() {
   if (!playbackError_.empty()) {
     return fail(Error("script_error", playbackError_));
   }
+  // Sync viewport presentation BEFORE starting the worker so the simulation
+  // worker remains the exclusive mailbox writer while advancing (R3-3).
+  if (!lastPublishedViewportState_.valid) {
+    publish();
+  }
   resume();
   setGameCommandContexts(commandRegistry_, is2D(), playing());
-  publish();
   syncViewportOverlay();
   animationGraphModel_.syncLiveFrame(mailbox_ ? mailbox_->latestTyped().get() : nullptr, playing());
   emit playbackChanged();
@@ -4491,9 +4752,11 @@ bool EditorController::savePlayState() {
     diagnostic_ = QStringLiteral("Play state saved at tick %1.")
                       .arg(static_cast<qulonglong>(savedPlaySnapshot_->tick));
     if (wasAdvancing) {
+      // Restart worker directly without GUI mailbox republication (R3-3).
       resume();
+    } else if (!lastPublishedViewportState_.valid) {
+      publish();
     }
-    publish();
     emit diagnosticChanged();
     emit changed();
     return true;
@@ -4515,7 +4778,9 @@ bool EditorController::loadPlayState() {
       session_->recordTimings(true);
     }
     session_->restoreTyped(*savedPlaySnapshot_);
+    ++playbackGeneration_;
     playbackError_.clear();
+    sessionIrrecoverable_ = false;
     lastLoggedPlaybackError_.clear();
     setGameCommandContexts(commandRegistry_, is2D(), playing());
     diagnostic_ = QStringLiteral("Play state restored to tick %1.")
@@ -5470,16 +5735,27 @@ QImage EditorController::grabEditorWindowImage() const {
 }
 
 void EditorController::attachViewport(GameViewport *viewport) {
-  if (viewport_) {
+  if (viewport_ && viewport_ != viewport) {
     disconnect(viewport_, &GameViewport::entityPicked, this, nullptr);
+    disconnect(viewport_, &GameViewport::entityPickedTagged, this, nullptr);
+    viewport_->setInputHandlerTyped({});
+    viewport_->setInputEnabled(false);
+    cancelPendingPicks();
+  } else if (viewport_) {
+    disconnect(viewport_, &GameViewport::entityPicked, this, nullptr);
+    disconnect(viewport_, &GameViewport::entityPickedTagged, this, nullptr);
     viewport_->setInputHandlerTyped({});
     viewport_->setInputEnabled(false);
   }
   viewport_ = viewport;
   if (!viewport_) {
+    cancelPendingPicks();
     return;
   }
   connect(viewport_, &GameViewport::entityPicked, this, &EditorController::select);
+  // Connect tagged pick results to handlePickResult so 3D viewport selection and
+  // deferred chat pick requests receive completed picks (R3-18).
+  connect(viewport_, &GameViewport::entityPickedTagged, this, &EditorController::handlePickResult);
   viewport_->setMailbox(mailbox_);
   viewport_->setModels(models_);
   viewport_->setImages(images_);
@@ -5622,22 +5898,32 @@ void EditorController::applyAssets(AssetResult loaded) {
   emit changed();
 }
 
-schema::NativeFrame
-EditorController::buildPreviewFrame(const schema::NativeGameDocument &typedDoc,
-                                    const AuthoredEntity *overrideEntity) const {
-  const std::string activeSceneId = resolveActiveSceneId(typedDoc);
-  if (std::holds_alternative<schema::NativeGame2dDocument>(typedDoc)) {
-    const auto resolved = resolvePrefabsTyped(typedDoc, activeSceneId);
-    const auto *override2d =
-        overrideEntity ? std::get_if<schema::NativeGame2dEntity>(overrideEntity) : nullptr;
-    std::vector<schema::NativeFrameEntity2D> frameEntities;
-    frameEntities.reserve(resolved.size());
-    std::optional<schema::NativeFrame2DCamera> authoredCam2d;
-    for (const auto &entry : resolved) {
-      const auto &e2d = std::get<RuntimeEntity2D>(entry);
-      const auto &a =
-          (override2d && e2d.authored.id == override2d->id) ? *override2d : e2d.authored;
-      if (!authoredCam2d.has_value() && a.camera2d.has_value()) {
+void EditorController::ensurePreviewSceneCache(const schema::NativeGameDocument &typedDoc,
+                                               const std::string &activeSceneId) const {
+  const bool docIs2D = std::holds_alternative<schema::NativeGame2dDocument>(typedDoc);
+  if (previewCache_.valid && previewCache_.documentGeneration == documentGeneration_ &&
+      previewCache_.editGeneration == editGeneration_ &&
+      previewCache_.activeSceneId == activeSceneId && previewCache_.is2D == docIs2D) {
+    return;
+  }
+
+  PreviewSceneCache next;
+  next.documentGeneration = documentGeneration_;
+  next.editGeneration = editGeneration_;
+  next.activeSceneId = activeSceneId;
+  next.is2D = docIs2D;
+  next.valid = true;
+
+  auto resolvedPrefabs = resolvePrefabsTyped(typedDoc, activeSceneId);
+  ++previewPrefabRebuildCount_;
+
+  if (docIs2D) {
+    next.baseEntities2d.reserve(resolvedPrefabs.size());
+    next.indexById2d.reserve(resolvedPrefabs.size());
+    for (std::size_t idx = 0; idx < resolvedPrefabs.size(); ++idx) {
+      auto e2d = std::get<RuntimeEntity2D>(std::move(resolvedPrefabs[idx]));
+      const auto &a = e2d.authored;
+      if (!next.authoredCam2d.has_value() && a.camera2d.has_value()) {
         schema::NativeFrame2DCamera cam;
         cam.x = a.transform.x;
         cam.y = a.transform.y;
@@ -5645,8 +5931,10 @@ EditorController::buildPreviewFrame(const schema::NativeGameDocument &typedDoc,
         cam.height = a.camera2d->height > 0.0 ? a.camera2d->height : 9.0;
         cam.zoom = a.camera2d->zoom > 0.0 ? a.camera2d->zoom : 1.0;
         cam.omittedFields_.reset();
-        authoredCam2d = cam;
+        next.authoredCam2d = cam;
       }
+      next.authoredOrder2d.emplace(a.id, static_cast<std::int64_t>(idx));
+      next.indexById2d.emplace(a.id, idx);
       schema::NativeFrameEntity2D fe;
       fe.id = a.id;
       fe.name = a.name;
@@ -5666,8 +5954,87 @@ EditorController::buildPreviewFrame(const schema::NativeGameDocument &typedDoc,
       fe.assetIds = a.assetIds;
       fe.behaviors = a.behaviors;
       fe.omittedFields_ = a.omittedFields_;
-      frameEntities.push_back(std::move(fe));
+      next.baseEntities2d.push_back(std::move(fe));
     }
+    previewCache_ = std::move(next);
+    return;
+  }
+
+  const auto &doc3d = std::get<schema::NativeGame3dDocument>(typedDoc);
+  next.resolvedEntities3d.reserve(resolvedPrefabs.size());
+  for (auto &entry : resolvedPrefabs) {
+    auto e3d = std::get<RuntimeEntity3D>(std::move(entry));
+    if (e3d.authored.visual.has_value()) {
+      if (const auto *vm = std::get_if<schema::NativeGameVisualModel>(&*e3d.authored.visual)) {
+        if (vm->cameraRelative.value_or(false)) {
+          next.hasCameraRelativeEntities3d = true;
+        }
+      }
+    }
+    next.resolvedEntities3d.push_back(std::move(e3d));
+  }
+
+  const schema::NativeGameScene *activeScene = nullptr;
+  for (const auto &scene : doc3d.scenes) {
+    if (scene.id == activeSceneId) {
+      activeScene = &scene;
+      break;
+    }
+  }
+  next.activeCameraId3d =
+      activeScene ? activeScene->activeCameraId.value_or(std::string{}) : std::string{};
+  if (activeScene && activeScene->environment.has_value()) {
+    next.sceneEnvironment3d = activeScene->environment;
+  }
+  if (doc3d.presentation.has_value()) {
+    next.docPresentation3d = doc3d.presentation;
+  }
+  next.docHud3d = doc3d.hud;
+
+  schema::NativeGameFixedCamera fallbackCamera;
+  if (doc3d.camera.has_value()) {
+    if (const auto *fc = std::get_if<schema::NativeGameFixedCamera>(&*doc3d.camera)) {
+      fallbackCamera = *fc;
+    } else if (const auto *fp = std::get_if<schema::NativeGameFirstPersonCamera>(&*doc3d.camera)) {
+      fallbackCamera.fov = fp->fov;
+      fallbackCamera.near = fp->near;
+      fallbackCamera.far = fp->far;
+    }
+  }
+
+  auto resolved = resolveVisualHierarchy3DTyped(
+      next.resolvedEntities3d, fallbackCamera, std::string_view{next.activeCameraId3d});
+  ++previewHierarchyRebuildCount_;
+
+  next.baseEntities3d.reserve(resolved.entities.size());
+  next.indexById3d.reserve(resolved.entities.size());
+  next.hasChildren3d.assign(resolved.entities.size(), false);
+  for (std::size_t idx = 0; idx < resolved.entities.size(); ++idx) {
+    const auto &a = resolved.entities[idx].authored;
+    next.indexById3d.emplace(a.id, idx);
+    next.baseEntities3d.push_back(buildFrameEntity3D(a));
+  }
+  for (const auto &e3d : resolved.entities) {
+    if (e3d.authored.parentId.has_value()) {
+      if (const auto pit = next.indexById3d.find(*e3d.authored.parentId);
+          pit != next.indexById3d.end()) {
+        next.hasChildren3d[pit->second] = true;
+      }
+    }
+  }
+  next.resolvedEntities3d = std::move(resolved.entities);
+  next.baseWorldTransforms3d = std::move(resolved.worldTransforms);
+  next.baseResolvedCamera3d = std::move(resolved.camera);
+  previewCache_ = std::move(next);
+}
+
+schema::NativeFrame
+EditorController::buildPreviewFrame(const schema::NativeGameDocument &typedDoc,
+                                    const AuthoredEntity *overrideEntity) const {
+  const std::string activeSceneId = resolveActiveSceneId(typedDoc);
+  ensurePreviewSceneCache(typedDoc, activeSceneId);
+
+  if (previewCache_.is2D) {
     schema::NativeFrame2D frame;
     frame.omittedFields_.set();
     frame.tick = 0;
@@ -5680,10 +6047,35 @@ EditorController::buildPreviewFrame(const schema::NativeGameDocument &typedDoc,
     frame.omittedFields_.reset(schema::NativeFrame2D::kOmitted_health);
     frame.dimension = "2d";
     frame.omittedFields_.reset(schema::NativeFrame2D::kOmitted_dimension);
-    frame.entities = std::move(frameEntities);
+    frame.entities = previewCache_.baseEntities2d;
     frame.omittedFields_.reset(schema::NativeFrame2D::kOmitted_entities);
+    // Publish authored ranks already known from prefab expansion (R4-8 / R3-20).
+    frame.authoredOrder = previewCache_.authoredOrder2d;
+    frame.omittedFields_.reset(schema::NativeFrame2D::kOmitted_authoredOrder);
     // kOmitted_worldTransforms remains set so Scene2D derives world poses from
     // authored local parent hierarchies during open, stop, and drag previews.
+
+    std::optional<schema::NativeFrame2DCamera> authoredCam2d = previewCache_.authoredCam2d;
+    if (overrideEntity) {
+      if (const auto *override2d = std::get_if<schema::NativeGame2dEntity>(overrideEntity)) {
+        if (const auto it = previewCache_.indexById2d.find(override2d->id);
+            it != previewCache_.indexById2d.end()) {
+          auto &fe = frame.entities[it->second];
+          fe.transform = override2d->transform;
+          fe.omittedFields_ = override2d->omittedFields_;
+          if (override2d->camera2d.has_value()) {
+            schema::NativeFrame2DCamera cam;
+            cam.x = override2d->transform.x;
+            cam.y = override2d->transform.y;
+            cam.width = override2d->camera2d->width > 0.0 ? override2d->camera2d->width : 16.0;
+            cam.height = override2d->camera2d->height > 0.0 ? override2d->camera2d->height : 9.0;
+            cam.zoom = override2d->camera2d->zoom > 0.0 ? override2d->camera2d->zoom : 1.0;
+            cam.omittedFields_.reset();
+            authoredCam2d = cam;
+          }
+        }
+      }
+    }
     if (camera_.has_value()) {
       if (const auto *cam2d = std::get_if<schema::NativeFrame2DCamera>(&*camera_)) {
         frame.camera = *cam2d;
@@ -5696,93 +6088,11 @@ EditorController::buildPreviewFrame(const schema::NativeGameDocument &typedDoc,
     return frame;
   }
 
-  const auto &doc3d = std::get<schema::NativeGame3dDocument>(typedDoc);
-  const auto resolvedPrefabs = resolvePrefabsTyped(typedDoc, activeSceneId);
-  const auto *override3d =
-      overrideEntity ? std::get_if<schema::NativeGameEntity>(overrideEntity) : nullptr;
-  std::vector<RuntimeEntity3D> entities3d;
-  entities3d.reserve(resolvedPrefabs.size());
-  for (const auto &entry : resolvedPrefabs) {
-    auto e3d = std::get<RuntimeEntity3D>(entry);
-    if (override3d && e3d.authored.id == override3d->id) {
-      e3d.authored = *override3d;
-    }
-    entities3d.push_back(std::move(e3d));
-  }
-  const schema::NativeGameScene *activeScene = nullptr;
-  for (const auto &scene : doc3d.scenes) {
-    if (scene.id == activeSceneId) {
-      activeScene = &scene;
-      break;
-    }
-  }
-  const std::string activeCameraId =
-      activeScene ? activeScene->activeCameraId.value_or(std::string{}) : std::string{};
-  schema::NativeGameFixedCamera fallbackCamera;
-  if (doc3d.camera.has_value()) {
-    if (const auto *fc = std::get_if<schema::NativeGameFixedCamera>(&*doc3d.camera)) {
-      fallbackCamera = *fc;
-    } else if (const auto *fp = std::get_if<schema::NativeGameFirstPersonCamera>(&*doc3d.camera)) {
-      fallbackCamera.fov = fp->fov;
-      fallbackCamera.near = fp->near;
-      fallbackCamera.far = fp->far;
-    }
-  }
   const bool hasEditorCamera =
       camera_.has_value() && std::holds_alternative<schema::NativeGameFixedCamera>(*camera_);
-  if (hasEditorCamera) {
-    fallbackCamera = std::get<schema::NativeGameFixedCamera>(*camera_);
-  }
-
-  auto resolved = resolveVisualHierarchy3DTyped(entities3d, fallbackCamera,
-                                                hasEditorCamera ? std::string_view{}
-                                                                : std::string_view{activeCameraId});
-
-  std::vector<schema::NativeFrameEntity3D> frameEntities;
-  frameEntities.reserve(resolved.entities.size());
-  for (const auto &e3d : resolved.entities) {
-    const auto &a = e3d.authored;
-    schema::NativeFrameEntity3D fe;
-    fe.id = a.id;
-    fe.name = a.name;
-    fe.parentId = a.parentId;
-    fe.prefabId = a.prefabId;
-    fe.prefabOverrides = a.prefabOverrides;
-    fe.body = a.body;
-    fe.collider = a.collider;
-    fe.character = a.character;
-    fe.gameplay = a.gameplay;
-    if (a.visual.has_value()) {
-      fe.visual = std::visit(
-          [](const auto &vis) -> schema::NativeFrameEntity3DVisual {
-            using T = std::decay_t<decltype(vis)>;
-            if constexpr (std::is_same_v<T, schema::NativeGameVisualModel>) {
-              schema::NativeFrameEntity3DVisualModel m;
-              m.kind = vis.kind;
-              m.assetId = vis.assetId;
-              m.cameraRelative = vis.cameraRelative;
-              m.castShadow = vis.castShadow;
-              m.receiveShadow = vis.receiveShadow;
-              m.omittedFields_ = vis.omittedFields_;
-              return m;
-            } else {
-              return vis;
-            }
-          },
-          *a.visual);
-    }
-    fe.camera3d = a.camera3d;
-    fe.animator3d = a.animator3d;
-    fe.light3d = a.light3d;
-    fe.decal3d = a.decal3d;
-    fe.particles = a.particles;
-    fe.transform = a.transform;
-    fe.props = a.props;
-    fe.assetIds = a.assetIds;
-    fe.behaviors = a.behaviors;
-    fe.omittedFields_ = a.omittedFields_;
-    frameEntities.push_back(std::move(fe));
-  }
+  const schema::NativeGameFixedCamera effectiveCamera =
+      hasEditorCamera ? std::get<schema::NativeGameFixedCamera>(*camera_)
+                      : previewCache_.baseResolvedCamera3d;
 
   schema::NativeFrame3D frame;
   frame.omittedFields_.set();
@@ -5794,53 +6104,110 @@ EditorController::buildPreviewFrame(const schema::NativeGameDocument &typedDoc,
   frame.omittedFields_.reset(schema::NativeFrame3D::kOmitted_score);
   frame.health = 100.0;
   frame.omittedFields_.reset(schema::NativeFrame3D::kOmitted_health);
-  frame.hud = doc3d.hud;
+  frame.hud = previewCache_.docHud3d;
   frame.omittedFields_.reset(schema::NativeFrame3D::kOmitted_hud);
   frame.dimension = "3d";
   frame.omittedFields_.reset(schema::NativeFrame3D::kOmitted_dimension);
-  if (activeScene && activeScene->environment.has_value()) {
-    frame.environment = activeScene->environment;
+  if (previewCache_.sceneEnvironment3d.has_value()) {
+    frame.environment = previewCache_.sceneEnvironment3d;
   }
-  if (doc3d.presentation.has_value()) {
-    frame.presentation = doc3d.presentation;
+  if (previewCache_.docPresentation3d.has_value()) {
+    frame.presentation = previewCache_.docPresentation3d;
+  }
+
+  const auto *override3d =
+      overrideEntity ? std::get_if<schema::NativeGameEntity>(overrideEntity) : nullptr;
+
+  // Fast path: camera-only gesture with no camera-relative entities reuses the
+  // cached resolved entities and worldTransforms without re-running hierarchy (R3-2).
+  if (!override3d && !previewCache_.hasCameraRelativeEntities3d) {
+    frame.entities = previewCache_.baseEntities3d;
+    frame.worldTransforms = previewCache_.baseWorldTransforms3d;
+    frame.camera = effectiveCamera;
+    frame.omittedFields_.reset(schema::NativeFrame3D::kOmitted_worldTransforms);
+    frame.omittedFields_.reset(schema::NativeFrame3D::kOmitted_entities);
+    frame.omittedFields_.reset(schema::NativeFrame3D::kOmitted_camera);
+    return frame;
+  }
+
+  // Fast path for single leaf-entity drag: update only the dragged entity's
+  // transform and world transform in O(1) without rebuilding the hierarchy (R3-2).
+  if (override3d && !previewCache_.hasCameraRelativeEntities3d) {
+    const auto it = previewCache_.indexById3d.find(override3d->id);
+    if (it != previewCache_.indexById3d.end() && !previewCache_.hasChildren3d[it->second] &&
+        override3d->id != previewCache_.activeCameraId3d &&
+        !previewCache_.resolvedEntities3d[it->second].visualOverride.has_value()) {
+      const std::size_t idx = it->second;
+      frame.entities = previewCache_.baseEntities3d;
+      frame.worldTransforms = previewCache_.baseWorldTransforms3d;
+      frame.entities[idx].transform = override3d->transform;
+      frame.entities[idx].omittedFields_ = override3d->omittedFields_;
+
+      schema::NativeGameTransform worldT = override3d->transform;
+      worldT.omittedFields_.reset();
+      if (override3d->parentId.has_value() && !override3d->parentId->empty()) {
+        if (const auto pit = previewCache_.baseWorldTransforms3d.find(*override3d->parentId);
+            pit != previewCache_.baseWorldTransforms3d.end()) {
+          worldT = composeTransform3DChecked(pit->second, worldT);
+        }
+      }
+      frame.worldTransforms[override3d->id] = worldT;
+      frame.camera = effectiveCamera;
+      frame.omittedFields_.reset(schema::NativeFrame3D::kOmitted_worldTransforms);
+      frame.omittedFields_.reset(schema::NativeFrame3D::kOmitted_entities);
+      frame.omittedFields_.reset(schema::NativeFrame3D::kOmitted_camera);
+      return frame;
+    }
+  }
+
+  // Fallback path (entity with children, active camera drag, or camera-relative
+  // entities): mutate the single overridden entity temporarily in cached
+  // resolvedEntities3d and re-resolve hierarchy with zero prefab expansion (R3-2).
+  std::optional<std::size_t> patchedIndex;
+  schema::NativeGameTransform savedTransform;
+  if (override3d) {
+    if (const auto it = previewCache_.indexById3d.find(override3d->id);
+        it != previewCache_.indexById3d.end()) {
+      patchedIndex = it->second;
+      savedTransform = previewCache_.resolvedEntities3d[*patchedIndex].authored.transform;
+      previewCache_.resolvedEntities3d[*patchedIndex].authored.transform = override3d->transform;
+    }
+  }
+  struct RestoreTransformGuard {
+    std::vector<RuntimeEntity3D> &entities;
+    std::optional<std::size_t> index;
+    schema::NativeGameTransform saved;
+    ~RestoreTransformGuard() {
+      if (index.has_value()) {
+        entities[*index].authored.transform = saved;
+      }
+    }
+  } restoreGuard{previewCache_.resolvedEntities3d, patchedIndex, savedTransform};
+
+  auto resolved = resolveVisualHierarchy3DTyped(
+      previewCache_.resolvedEntities3d, effectiveCamera,
+      hasEditorCamera ? std::string_view{} : std::string_view{previewCache_.activeCameraId3d});
+  ++previewHierarchyRebuildCount_;
+
+  frame.entities = previewCache_.baseEntities3d;
+  if (patchedIndex.has_value()) {
+    frame.entities[*patchedIndex].transform = override3d->transform;
+    frame.entities[*patchedIndex].omittedFields_ = override3d->omittedFields_;
   }
   frame.worldTransforms = std::move(resolved.worldTransforms);
   frame.omittedFields_.reset(schema::NativeFrame3D::kOmitted_worldTransforms);
-  frame.entities = std::move(frameEntities);
   frame.omittedFields_.reset(schema::NativeFrame3D::kOmitted_entities);
   frame.camera = std::move(resolved.camera);
   frame.omittedFields_.reset(schema::NativeFrame3D::kOmitted_camera);
   return frame;
 }
 
-void EditorController::publish() {
+void EditorController::publish(std::optional<schema::NativeFrame> prebuiltFrame) {
   prepareAssets();
   if (document_) {
-    auto doc = document_->typed();
-    schema::NativeFrame frame =
-        session_ ? (advancing_ && mailbox_->latestTyped() ? *mailbox_->latestTyped()
-                                                          : session_->frameTyped())
-                 : buildPreviewFrame(doc);
-    if (camera_.has_value()) {
-      if (const auto *cam2d = std::get_if<schema::NativeFrame2DCamera>(&*camera_)) {
-        if (auto *f2d = std::get_if<schema::NativeFrame2D>(&frame)) {
-          f2d->camera = *cam2d;
-          f2d->omittedFields_.reset(schema::NativeFrame2D::kOmitted_camera);
-        }
-      } else if (const auto *cam3d = std::get_if<schema::NativeGameFixedCamera>(&*camera_)) {
-        if (auto *f3d = std::get_if<schema::NativeFrame3D>(&frame)) {
-          f3d->camera = *cam3d;
-          f3d->omittedFields_.reset(schema::NativeFrame3D::kOmitted_camera);
-        }
-        if (auto *doc3d = std::get_if<schema::NativeGame3dDocument>(&doc)) {
-          doc3d->camera = *cam3d;
-        }
-      }
-    }
     const PublishedViewportState nextViewportState{
         .documentGeneration = documentGeneration_,
-        .editGeneration = editGeneration_,
-        .documentRevision = revision(),
+        .renderContentGeneration = renderContentGeneration_,
         .activeSceneId = activeSceneId_,
         .session = session_.get(),
         .viewport = viewport_.data(),
@@ -5848,9 +6215,45 @@ void EditorController::publish() {
     };
     const bool presentationChanged = (nextViewportState != lastPublishedViewportState_);
     lastPublishedViewportState_ = nextViewportState;
-    mailbox_->publishTyped(std::move(frame));
+
+    // Rebuild immutable shared document snapshot only when render-relevant document
+    // content actually changes (R3-1 / R3-13).
+    if (!publishedDocSnapshot_ || publishedDocGen_ != documentGeneration_ ||
+        publishedDocRenderContentGen_ != renderContentGeneration_) {
+      publishedDocSnapshot_ =
+          std::make_shared<const schema::NativeGameDocument>(document_->typed());
+      publishedDocGen_ = documentGeneration_;
+      publishedDocRenderContentGen_ = renderContentGeneration_;
+      ++publishedDocSnapshotBuilds_;
+    }
+
+    // While simulation is advancing, the playback worker is the exclusive writer
+    // to FrameMailbox: never read-copy-republish the live simulation frame from
+    // the GUI thread (R3-3).
+    const bool workerOwnsMailbox = bool(session_) && advancing_.load();
+    if (!workerOwnsMailbox) {
+      schema::NativeFrame frame =
+          prebuiltFrame.has_value()
+              ? std::move(*prebuiltFrame)
+              : (session_ ? session_->frameTyped() : buildPreviewFrame(document_->typed()));
+      if (camera_.has_value()) {
+        if (const auto *cam2d = std::get_if<schema::NativeFrame2DCamera>(&*camera_)) {
+          if (auto *f2d = std::get_if<schema::NativeFrame2D>(&frame)) {
+            f2d->camera = *cam2d;
+            f2d->omittedFields_.reset(schema::NativeFrame2D::kOmitted_camera);
+          }
+        } else if (const auto *cam3d = std::get_if<schema::NativeGameFixedCamera>(&*camera_)) {
+          if (auto *f3d = std::get_if<schema::NativeFrame3D>(&frame)) {
+            f3d->camera = *cam3d;
+            f3d->omittedFields_.reset(schema::NativeFrame3D::kOmitted_camera);
+          }
+        }
+      }
+      mailbox_->publishTyped(std::move(frame));
+    }
+
     if (viewport_) {
-      viewport_->setDocumentTyped(std::move(doc), presentationChanged);
+      viewport_->setDocumentTyped(publishedDocSnapshot_, presentationChanged);
       viewport_->update();
     }
   }

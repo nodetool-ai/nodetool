@@ -587,6 +587,81 @@ private slots:
     editor.stopLocalMultiplayer();
     QVERIFY(!editor.multiplayerRunning());
   }
+
+  void multiplayerOffscreenCaptureSynchronizesWithFinalPreparedFrame() {
+    // Regression for R3-21: game-player --server ... --capture ... --tick N must complete
+    // its entire multiplayer preparation loop and join the simulation worker BEFORE
+    // capturing or serializing the audio/render report.
+    const QByteArray fixtureBytes = loadPlaygroundFixtureBytes();
+    QVERIFY2(!fixtureBytes.isEmpty(), "Failed to load multiplayer-playground.json fixture");
+    const QString serverExe = serverExecutablePath();
+    QVERIFY2(QFileInfo::exists(serverExe), "game-server executable must exist");
+    const QString playerExe =
+        QFileInfo(serverExe).dir().filePath(QStringLiteral("game-player"));
+    QVERIFY2(QFileInfo::exists(playerExe), "game-player executable must exist next to game-server");
+
+    QTemporaryDir tmpDir;
+    QVERIFY(tmpDir.isValid());
+    const QString docPath = tmpDir.filePath(QStringLiteral("playground.json"));
+    const QString capturePath = tmpDir.filePath(QStringLiteral("mp-capture.png"));
+    const QString reportPath = tmpDir.filePath(QStringLiteral("mp-report.json"));
+    {
+      QFile f(docPath);
+      QVERIFY(f.open(QIODevice::WriteOnly));
+      QCOMPARE(f.write(fixtureBytes), fixtureBytes.size());
+    }
+
+    EditorMultiplayerHost host;
+    MultiplayerLaunchConfig cfg;
+    cfg.documentBytes = fixtureBytes;
+    cfg.playerCount = 2;
+    cfg.impairment = ImpairmentProfile::None;
+    cfg.serverExecutable = serverExe;
+    cfg.spawnPlayerProcesses = true;
+    cfg.playerExecutable = sleepHelperExecutable();
+    QVERIFY2(host.launch(cfg), qPrintable(host.diagnostics().lastError));
+    QVERIFY2(QTest::qWaitFor([&] { return host.diagnostics().loopbackPort > 0u; }, 8000),
+             "Multiplayer server did not report loopback port");
+    const std::uint16_t port = host.diagnostics().loopbackPort;
+
+    QProcess player;
+    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    env.remove(QStringLiteral("QT_QPA_PLATFORM"));
+    env.remove(QStringLiteral("QT_QUICK_BACKEND"));
+    env.insert(QStringLiteral("QSG_RHI_BACKEND"), QStringLiteral("metal"));
+    player.setProcessEnvironment(env);
+    player.start(playerExe,
+                 {docPath,
+                  QStringLiteral("--server"),
+                  QStringLiteral("ws://127.0.0.1:%1/ws").arg(port),
+                  QStringLiteral("--capture"), capturePath,
+                  QStringLiteral("--tick"), QStringLiteral("6"),
+                  QStringLiteral("--width"), QStringLiteral("128"),
+                  QStringLiteral("--height"), QStringLiteral("128"),
+                  QStringLiteral("--report"), reportPath});
+    QVERIFY2(player.waitForStarted(5000), "Failed to start game-player");
+    QVERIFY2(player.waitForFinished(20000), "game-player multiplayer capture timed out");
+    const QByteArray stderrOut = player.readAllStandardError();
+    QVERIFY2(player.exitStatus() == QProcess::NormalExit && player.exitCode() == 0,
+             qPrintable(QStringLiteral("game-player failed (%1): %2")
+                            .arg(player.exitCode())
+                            .arg(QString::fromUtf8(stderrOut))));
+
+    QVERIFY(QFileInfo::exists(capturePath));
+    QImage captured(capturePath);
+    QVERIFY(!captured.isNull());
+    QCOMPARE(captured.size(), QSize(128, 128));
+
+    QFile rf(reportPath);
+    QVERIFY(rf.open(QIODevice::ReadOnly));
+    const Json report = Json::parse(rf.readAll().toStdString());
+    QVERIFY(report.contains("committedTick"));
+    QVERIFY(report.at("committedTick").get<std::uint64_t>() >= 1ULL);
+    QVERIFY(report.contains("audio"));
+    QVERIFY(report.at("audio").is_object());
+
+    host.stop();
+  }
 };
 
 QTEST_MAIN(EditorMultiplayerTest)

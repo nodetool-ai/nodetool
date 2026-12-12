@@ -46,6 +46,7 @@
 #include <span>
 #include <string_view>
 #include <thread>
+#include <unordered_map>
 #include <variant>
 #include <vector>
 
@@ -417,6 +418,19 @@ public:
   bool hasDocument() const noexcept { return bool(document_); }
   bool isDragging() const noexcept { return drag_.has_value() || activeDragAxis_ != 0; }
   quint64 documentGeneration() const noexcept { return documentGeneration_; }
+  // Read-only counters for deterministic performance and publication regression tests.
+  [[nodiscard]] std::uint64_t previewPrefabRebuildCount() const noexcept {
+    return previewPrefabRebuildCount_;
+  }
+  [[nodiscard]] std::uint64_t previewHierarchyRebuildCount() const noexcept {
+    return previewHierarchyRebuildCount_;
+  }
+  [[nodiscard]] std::uint64_t previewDragSkipCount() const noexcept {
+    return previewDragSkipCount_;
+  }
+  [[nodiscard]] std::uint64_t publishedDocSnapshotBuilds() const noexcept {
+    return publishedDocSnapshotBuilds_;
+  }
   Q_INVOKABLE void attachViewport(GameViewport *viewport);
   Q_INVOKABLE void registerShellBridge(QObject *shellRoot, QObject *dockStore);
   QObject *shellRoot() const noexcept { return shellRoot_.data(); }
@@ -644,6 +658,9 @@ private:
   // Advances on every edit, undo and redo. A reload that started before an
   // edit must not replace the edited document.
   quint64 editGeneration_ = 0;
+  // Advances only on edits that affect rendered presentation (excludes
+  // verified metadata-only edits such as setTitle; R3-13).
+  quint64 renderContentGeneration_ = 0;
   // A reload found an external change, but the user edited first. The
   // document no longer matches the store's base, so a save is a conflict.
   bool staleBase_ = false;
@@ -674,11 +691,23 @@ private:
   double lastObservedCpuMs_ = 0.0;
   double lastObservedGpuMs_ = 0.0;
   std::optional<std::chrono::steady_clock::time_point> lastProfilerSampleTime_;
-  // Guards latestTimings_ and pendingRuntimeLogs_ across playback_ and GUI threads.
+  // Guards latestTimings_, pendingRuntimeLogs_, and workerPlaybackFailure_ across
+  // playback_ and GUI threads.
   mutable std::mutex telemetryMutex_;
   TickTimings latestTimings_;
   std::deque<PendingRuntimeLog> pendingRuntimeLogs_;
+  struct PlaybackFailureState {
+    std::uint64_t generation = 0;
+    std::string error;
+    bool irrecoverable = false;
+    bool failed = false;
+  };
+  PlaybackFailureState workerPlaybackFailure_;
   QString lastLoggedPlaybackError_;
+  std::uint64_t lastScheduledViewportSerial_ = 0;
+  const void *lastAnimSyncFramePtr_ = nullptr;
+  bool lastAnimSyncPlaying_ = false;
+  QString lastAnimSyncSelected_;
 
   // Document runtime defaults, 2D scene presentation helpers, and collision matrix
   int documentSeed_ = 1;
@@ -739,8 +768,7 @@ private:
   void syncMultiplayerState();
   struct PublishedViewportState {
     quint64 documentGeneration = 0;
-    quint64 editGeneration = 0;
-    std::uint64_t documentRevision = 0;
+    quint64 renderContentGeneration = 0;
     QString activeSceneId;
     const Session *session = nullptr;
     const GameViewport *viewport = nullptr;
@@ -748,13 +776,54 @@ private:
     bool operator==(const PublishedViewportState &) const = default;
   };
   PublishedViewportState lastPublishedViewportState_;
+  // Shared immutable document snapshot reused across GUI and render threads (R3-1 / R3-13).
+  std::shared_ptr<const schema::NativeGameDocument> publishedDocSnapshot_;
+  quint64 publishedDocGen_ = 0;
+  quint64 publishedDocRenderContentGen_ = 0;
+  std::uint64_t publishedDocSnapshotBuilds_ = 0;
+
+  // Cached resolved preview scene reused across camera and drag gestures (R3-2).
+  struct PreviewSceneCache {
+    quint64 documentGeneration = 0;
+    quint64 editGeneration = 0;
+    std::string activeSceneId;
+    bool is2D = false;
+    bool valid = false;
+    // 2D base data
+    std::vector<schema::NativeFrameEntity2D> baseEntities2d;
+    std::unordered_map<std::string, std::size_t> indexById2d;
+    std::map<std::string, std::int64_t> authoredOrder2d;
+    std::optional<schema::NativeFrame2DCamera> authoredCam2d;
+    // 3D base data
+    std::vector<RuntimeEntity3D> resolvedEntities3d;
+    std::vector<schema::NativeFrameEntity3D> baseEntities3d;
+    std::unordered_map<std::string, std::size_t> indexById3d;
+    std::vector<bool> hasChildren3d;
+    std::map<std::string, schema::NativeGameTransform> baseWorldTransforms3d;
+    schema::NativeGameFixedCamera baseResolvedCamera3d;
+    std::string activeCameraId3d;
+    std::optional<schema::NativeGameEnvironment3D> sceneEnvironment3d;
+    decltype(schema::NativeGame3dDocument::presentation) docPresentation3d;
+    std::vector<schema::NativeGameHudWidget> docHud3d;
+    bool hasCameraRelativeEntities3d = false;
+  };
+  mutable PreviewSceneCache previewCache_;
+  mutable std::uint64_t previewPrefabRebuildCount_ = 0;
+  mutable std::uint64_t previewHierarchyRebuildCount_ = 0;
+  std::uint64_t previewDragSkipCount_ = 0;
+
   // Shared with GameViewport so GUI/playback/render threads can exchange immutable frames
   // lock-minimally.
   std::shared_ptr<FrameMailbox> mailbox_ = std::make_shared<FrameMailbox>();
   QPointer<GameViewport> viewport_;
   std::jthread playback_;
   std::atomic<bool> advancing_ = false;
+  // GUI-thread-owned playback generation and failure state (R3-10).
+  std::uint64_t playbackGeneration_ = 0;
   std::string playbackError_;
+  bool sessionIrrecoverable_ = false;
+  // Delivers playback failure notifications safely to the UI thread across lifetimes.
+  std::shared_ptr<nodetool::qt::Receiver> playbackReceiver_ = nodetool::qt::Receiver::create(this);
   std::optional<schema::NativeGameDocument> savedBase_;
   // Owned storage seam. Its completions capture a QPointer to this object.
   std::unique_ptr<GameStore> store_;
@@ -821,16 +890,19 @@ private:
   void syncCollisionMatrixFromDocument(bool resetDefaults);
   void captureRuntimeFrameLogs(const schema::NativeFrame &frame);
   void drainRuntimeLogsToConsole();
-  void recordProfilerTick();
+  void recordProfilerTick(const std::shared_ptr<const schema::NativeFrame> &frameSnapshot = nullptr);
   void stopScriptDiagnosticThread();
   bool pasteEntities(const std::vector<AuthoredEntity> &sourceEntities, bool sourceIs2D);
+  void cancelPendingPicks();
   void handlePickResult(quint64 requestId, const QString &entityId);
   void pickViewport2D(double x, double y, bool additive);
   void commit(const Json &operations, std::uint64_t expected);
   void commitTyped(const TypedOperations &operations, std::uint64_t expected);
+  void ensurePreviewSceneCache(const schema::NativeGameDocument &typedDoc,
+                               const std::string &activeSceneId) const;
   schema::NativeFrame buildPreviewFrame(const schema::NativeGameDocument &typedDoc,
                                         const AuthoredEntity *overrideEntity = nullptr) const;
-  void publish();
+  void publish(std::optional<schema::NativeFrame> prebuiltFrame = std::nullopt);
   void draft();
   bool fail(const std::exception &error);
   // Validates a save request. Fails with a diagnostic when it cannot start.

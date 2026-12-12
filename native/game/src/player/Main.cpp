@@ -33,7 +33,9 @@
 #include <mutex>
 #include <rhi/qrhi.h>
 #include <set>
+#include <string_view>
 #include <thread>
+#include <unordered_map>
 
 using namespace nodetool::game;
 using player::InputState;
@@ -192,8 +194,81 @@ const schema::NativeGameScene *findScene3D(const schema::NativeGame3dDocument &d
   return doc.scenes.empty() ? nullptr : &doc.scenes.front();
 }
 
+struct MultiplayerEnrichCache {
+  struct Scene3DEntry {
+    const schema::NativeGameScene *scene = nullptr;
+    std::unordered_map<std::string_view, const schema::NativeGameEntity *> entitiesById;
+  };
+  struct Scene2DEntry {
+    const schema::NativeGame2dScene *scene = nullptr;
+    std::unordered_map<std::string_view, const schema::NativeGame2dEntity *> entitiesById;
+  };
+
+  std::unordered_map<std::string_view, Scene3DEntry> scenes3d;
+  const Scene3DEntry *fallbackScene3d = nullptr;
+  std::unordered_map<std::string_view, Scene2DEntry> scenes2d;
+  const Scene2DEntry *fallbackScene2d = nullptr;
+
+  explicit MultiplayerEnrichCache(const schema::NativeGameDocument &doc) {
+    if (const auto *d3 = std::get_if<schema::NativeGame3dDocument>(&doc)) {
+      scenes3d.reserve(d3->scenes.size());
+      for (const auto &scene : d3->scenes) {
+        Scene3DEntry entry;
+        entry.scene = &scene;
+        entry.entitiesById.reserve(scene.entities.size());
+        for (const auto &ent : scene.entities) {
+          entry.entitiesById.emplace(ent.id, &ent);
+        }
+        auto [it, inserted] = scenes3d.emplace(scene.id, std::move(entry));
+        if (scene.id == d3->initialSceneId) {
+          fallbackScene3d = &it->second;
+        }
+      }
+      if (!fallbackScene3d && !d3->scenes.empty()) {
+        if (const auto it = scenes3d.find(d3->scenes.front().id); it != scenes3d.end()) {
+          fallbackScene3d = &it->second;
+        }
+      }
+    } else if (const auto *d2 = std::get_if<schema::NativeGame2dDocument>(&doc)) {
+      scenes2d.reserve(d2->scenes.size());
+      for (const auto &scene : d2->scenes) {
+        Scene2DEntry entry;
+        entry.scene = &scene;
+        entry.entitiesById.reserve(scene.entities.size());
+        for (const auto &ent : scene.entities) {
+          entry.entitiesById.emplace(ent.id, &ent);
+        }
+        auto [it, inserted] = scenes2d.emplace(scene.id, std::move(entry));
+        if (scene.id == d2->initialSceneId) {
+          fallbackScene2d = &it->second;
+        }
+      }
+      if (!fallbackScene2d && !d2->scenes.empty()) {
+        if (const auto it = scenes2d.find(d2->scenes.front().id); it != scenes2d.end()) {
+          fallbackScene2d = &it->second;
+        }
+      }
+    }
+  }
+
+  [[nodiscard]] const Scene3DEntry *find3D(std::string_view sceneId) const noexcept {
+    if (const auto it = scenes3d.find(sceneId); it != scenes3d.end()) {
+      return &it->second;
+    }
+    return fallbackScene3d;
+  }
+
+  [[nodiscard]] const Scene2DEntry *find2D(std::string_view sceneId) const noexcept {
+    if (const auto it = scenes2d.find(sceneId); it != scenes2d.end()) {
+      return &it->second;
+    }
+    return fallbackScene2d;
+  }
+};
+
 schema::NativeFrame enrichNetworkFrameForPresentation(schema::NativeFrame frame,
                                                       const schema::NativeGameDocument &doc,
+                                                      const MultiplayerEnrichCache &enrichCache,
                                                       const std::string &controlledEntityId,
                                                       double cameraYaw, double cameraPitch) {
   if (auto *f3 = std::get_if<schema::NativeFrame3D>(&frame)) {
@@ -201,15 +276,13 @@ schema::NativeFrame enrichNetworkFrameForPresentation(schema::NativeFrame frame,
     if (!d3) {
       return frame;
     }
-    const auto *scene = findScene3D(*d3, f3->sceneId);
-    if (scene != nullptr) {
+    const auto *sceneEntry = enrichCache.find3D(f3->sceneId);
+    if (sceneEntry != nullptr && sceneEntry->scene != nullptr) {
+      const auto *scene = sceneEntry->scene;
       if (scene->environment.has_value() && !f3->environment.has_value()) {
         f3->environment = scene->environment;
       }
-      std::map<std::string, const schema::NativeGameEntity *> authoredById;
-      for (const auto &ent : scene->entities) {
-        authoredById.emplace(ent.id, &ent);
-      }
+      const auto &authoredById = sceneEntry->entitiesById;
       for (auto &fe : f3->entities) {
         const auto it = authoredById.find(fe.id);
         if (it == authoredById.end()) {
@@ -267,30 +340,16 @@ schema::NativeFrame enrichNetworkFrameForPresentation(schema::NativeFrame frame,
       }
     }
   } else if (auto *f2 = std::get_if<schema::NativeFrame2D>(&frame)) {
-    const auto *d2 = std::get_if<schema::NativeGame2dDocument>(&doc);
-    if (d2 != nullptr) {
-      const schema::NativeGame2dScene *scene = nullptr;
-      for (const auto &s : d2->scenes) {
-        if (s.id == f2->sceneId || (scene == nullptr && s.id == d2->initialSceneId)) {
-          scene = &s;
-          if (s.id == f2->sceneId) {
-            break;
-          }
+    const auto *sceneEntry = enrichCache.find2D(f2->sceneId);
+    if (sceneEntry != nullptr) {
+      const auto &authoredById = sceneEntry->entitiesById;
+      for (auto &fe : f2->entities) {
+        const auto it = authoredById.find(fe.id);
+        if (it == authoredById.end()) {
+          continue;
         }
-      }
-      if (scene != nullptr) {
-        std::map<std::string, const schema::NativeGame2dEntity *> authoredById;
-        for (const auto &ent : scene->entities) {
-          authoredById.emplace(ent.id, &ent);
-        }
-        for (auto &fe : f2->entities) {
-          const auto it = authoredById.find(fe.id);
-          if (it == authoredById.end()) {
-            continue;
-          }
-          if (!fe.sprite.has_value() && it->second->sprite.has_value()) {
-            fe.sprite = it->second->sprite;
-          }
+        if (!fe.sprite.has_value() && it->second->sprite.has_value()) {
+          fe.sprite = it->second->sprite;
         }
       }
     }
@@ -348,7 +407,7 @@ int capture(GameViewport &item, QQuickRenderControl &control, QQuickWindow &wind
                 .count());
       }
     }
-    if (!item.renderError().isEmpty()) {
+    if (!item.renderError().isEmpty() && (!item.isRetryingRenderError() || frame + 1 == count)) {
       throw Error("render", item.renderError().toStdString());
     }
   }
@@ -468,8 +527,10 @@ int main(int argc, char **argv) {
       throw Error("argument", "Restore verification is only supported in local offline mode");
     }
     const auto assetStarted = std::chrono::steady_clock::now();
-    // Boundary ingress: decode document and recorded inputs JSON once.
-    const auto typedDoc = validateDocumentTyped(readJson(parser.positionalArguments().front()));
+    // Boundary ingress: decode immutable document once and share across threads (R3-1).
+    const auto typedDocPtr = std::make_shared<const schema::NativeGameDocument>(
+        validateDocumentTyped(readJson(parser.positionalArguments().front())));
+    const auto &typedDoc = *typedDocPtr;
     std::vector<TickInput> typedInputs;
     if (parser.isSet("inputs")) {
       const auto rawInputs = readJson(parser.value("inputs"));
@@ -657,16 +718,17 @@ int main(int argc, char **argv) {
           };
           syncStaticCollidersForScene(client.presentation().sceneId);
 
+          const MultiplayerEnrichCache enrichCache(typedDoc);
           PlayerAudio audio(assets, typedDoc, offscreen);
           auto initialFrame = enrichNetworkFrameForPresentation(
-              client.buildNativeFrame(), typedDoc, client.controlledEntityId(), cameraYaw,
-              cameraPitch);
+              client.buildNativeFrame(), typedDoc, enrichCache, client.controlledEntityId(),
+              cameraYaw, cameraPitch);
           audio.consumeFrameTyped(initialFrame);
-          mailbox->publishTyped(std::move(initialFrame));
-          typedAudioReport = audio.reportTyped();
-          prepared.set_value();
 
           if (offscreen) {
+            // Complete the entire multiplayer offscreen step loop and final audio
+            // report BEFORE signaling prepared so capture never races with simulation (R3-21).
+            schema::NativeFrame finalFrame = std::move(initialFrame);
             for (std::uint64_t step = 0; step < ticks && !stop.stop_requested(); ++step) {
               const std::uint64_t tMs = nowMs();
               const TickInput scripted =
@@ -698,18 +760,24 @@ int main(int argc, char **argv) {
               client.poll(nowMs(), 1.0F / 60.0F);
               syncStaticCollidersForScene(client.presentation().sceneId);
               auto frame = enrichNetworkFrameForPresentation(
-                  client.buildNativeFrame(), typedDoc, client.controlledEntityId(), cameraYaw,
-                  cameraPitch);
+                  client.buildNativeFrame(), typedDoc, enrichCache, client.controlledEntityId(),
+                  cameraYaw, cameraPitch);
               audio.consumeFrameTyped(frame);
               (void)audio.mixTick();
-              mailbox->publishTyped(std::move(frame));
+              finalFrame = std::move(frame);
             }
             transport.disconnect(transport.serverConnectionId(),
                                  net::DisconnectReason::ClientRequested, "capture_done");
             transport.poll(nowMs());
+            mailbox->publishTyped(std::move(finalFrame));
             typedAudioReport = audio.reportTyped();
+            prepared.set_value();
             return;
           }
+
+          mailbox->publishTyped(std::move(initialFrame));
+          typedAudioReport = audio.reportTyped();
+          prepared.set_value();
 
           auto deadline = std::chrono::steady_clock::now();
           while (!stop.stop_requested()) {
@@ -751,8 +819,8 @@ int main(int argc, char **argv) {
             syncStaticCollidersForScene(client.presentation().sceneId);
             if (client.presentation().valid) {
               auto frame = enrichNetworkFrameForPresentation(
-                  client.buildNativeFrame(), typedDoc, client.controlledEntityId(), cameraYaw,
-                  cameraPitch);
+                  client.buildNativeFrame(), typedDoc, enrichCache, client.controlledEntityId(),
+                  cameraYaw, cameraPitch);
               audio.consumeFrameTyped(frame);
               audio.mixTick();
               mailbox->publishTyped(std::move(frame));
@@ -771,14 +839,16 @@ int main(int argc, char **argv) {
         Session session(typedDoc);
         JsonSaveHost jsonSaves(gameId, true, parser.isSet("replay-saves"));
         PlayerAudio audio(assets, typedDoc, offscreen);
-        audio.consumeFrameTyped(session.frameTyped());
+        // Reuse committed frame from initial/final step instead of rebuilding frameTyped() (R3-4).
+        schema::NativeFrame currentFrame = session.frameTyped();
+        audio.consumeFrameTyped(currentFrame);
         for (std::uint64_t tick = 0; tick < ticks; ++tick) {
           if (stop.stop_requested()) {
             throw Error("cancelled", "Player preparation cancelled");
           }
-          const auto stepped = jsonSaves.stepTyped(
+          currentFrame = jsonSaves.stepTyped(
               session, tick < typedInputs.size() ? typedInputs[tick] : TickInput{});
-          audio.consumeFrameTyped(stepped);
+          audio.consumeFrameTyped(currentFrame);
           const auto pcm = audio.mixTick();
           if (parser.isSet("audio-capture")) {
             if (audioCapture.size() + pcm.size() > 48'000 * 2 * 300) {
@@ -788,16 +858,16 @@ int main(int argc, char **argv) {
           }
         }
         if (parser.isSet("verify-restore")) {
-          const auto committed = session.frameTyped();
           const auto checkpoint = session.snapshotTyped();
           session.stepTyped({});
           session.restoreTyped(checkpoint);
-          const auto restored = session.frameTyped();
-          if (!presentationMatches(restored, committed)) {
+          auto restored = session.frameTyped();
+          if (!presentationMatches(restored, currentFrame)) {
             throw Error("snapshot_error", "Restored committed presentation differs");
           }
+          currentFrame = std::move(restored);
         }
-        mailbox->publishTyped(session.frameTyped());
+        mailbox->publishTyped(std::move(currentFrame));
         jsonSaves.drain();
         typedAudioReport = audio.reportTyped();
         typedSaveReport = jsonSaves.reportTyped();
@@ -877,6 +947,11 @@ int main(int argc, char **argv) {
     }
 #endif
     if (offscreen) {
+      // Join the completed simulation preparation worker before capture and
+      // report serialization so mailbox and audio/save reports are fully synchronized (R3-21).
+      if (simulation.joinable()) {
+        simulation.join();
+      }
       QQuickRenderControl control;
       QQuickWindow window(&control);
 #if QT_CONFIG(vulkan)
@@ -886,7 +961,7 @@ int main(int argc, char **argv) {
 #endif
       GameViewport item;
       item.setRenderProfile(renderProfile);
-      item.setDocumentTyped(typedDoc);
+      item.setDocumentTyped(typedDocPtr);
       item.setModels(renderModels);
       item.setImages(renderImages);
       item.setFonts(renderFonts);
@@ -932,7 +1007,7 @@ int main(int argc, char **argv) {
     item.setRenderProfile(renderProfile);
     item.setParentItem(window.contentItem());
     item.setSize({double(width), double(height)});
-    item.setDocumentTyped(typedDoc);
+    item.setDocumentTyped(typedDocPtr);
     item.setModels(renderModels);
     item.setImages(renderImages);
     item.setFonts(renderFonts);
@@ -944,15 +1019,23 @@ int main(int argc, char **argv) {
                      [&]() { item.setWidth(window.width()); });
     QObject::connect(&window, &QQuickWindow::heightChanged, &item,
                      [&]() { item.setHeight(window.height()); });
+    // Gate interactive redraws on mailbox publication serial so paused local playback
+    // stops requesting redundant 62.5 Hz renders while multiplayer/resumed updates
+    // redraw immediately (R3-6). Keep quit-after and terminal render error checks independent (R3-17).
+    std::uint64_t lastScheduledSerial = mailbox->publicationSerial();
     QTimer timer;
     QObject::connect(&timer, &QTimer::timeout, &item, [&]() {
-      item.update();
+      const std::uint64_t serial = mailbox->publicationSerial();
+      if (serial != lastScheduledSerial) {
+        lastScheduledSerial = serial;
+        item.update();
+      }
       const auto latestFrame = mailbox->latestTyped();
       if (parser.isSet("quit-after") && item.reportTyped().vertices.has_value() && latestFrame &&
           frameTick(*latestFrame) >= parser.value("quit-after").toULongLong()) {
         app.quit();
       }
-      if (!item.renderError().isEmpty()) {
+      if (!item.renderError().isEmpty() && !item.isRetryingRenderError()) {
         std::cerr << item.renderError().toStdString() << '\n';
         app.exit(1);
       }

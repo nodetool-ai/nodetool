@@ -9,9 +9,11 @@
 #include "render/Scene3D.h"
 #include <QImage>
 #include <QMutex>
+#include <QPointF>
 #include <QPointer>
 #include <QQuickRhiItem>
 #include <QVector3D>
+#include <atomic>
 #include <cstdint>
 #include <deque>
 #include <functional>
@@ -19,17 +21,25 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <utility>
+#include <vector>
 
 namespace nodetool::game {
-// Thread-safe: latestTyped_ is guarded by mutex_.
+// Thread-safe: latestTyped_, epochs, and generations are guarded by mutex_.
 // Sticky (non-destructive) single-slot mailbox: publishTyped() atomically
-// replaces latestTyped_ with an immutable committed frame snapshot, and
-// latestTyped() returns a shared reference to the current snapshot without
-// clearing it (returning nullptr only before the first publishTyped() call).
-// Simulation events are consumed by their own host channel and are never
-// dropped by this mailbox.
+// replaces latestTyped_ with an immutable committed frame snapshot and destroys
+// the outgoing snapshot outside the lock. latestTyped() returns a shared
+// reference to the current snapshot without clearing it (returning nullptr only
+// before the first publishTyped() call). Simulation events are consumed by
+// their own host channel and are never dropped by this mailbox.
 class FrameMailbox {
 public:
+  struct LatestSnapshot {
+    // Shared immutable snapshot held concurrently by simulation, GUI, and render threads.
+    std::shared_ptr<const schema::NativeFrame> frame;
+    std::uint64_t publicationSerial = 0;
+  };
+
   static std::uint32_t inferredMatchEpoch(const schema::NativeFrame &frame) noexcept {
     std::int64_t generation = 0;
     if (const auto *f3 = std::get_if<schema::NativeFrame3D>(&frame)) {
@@ -46,23 +56,38 @@ public:
   }
   bool publishTyped(schema::NativeFrame frame, std::uint32_t matchEpoch) {
     auto value = std::make_shared<const schema::NativeFrame>(std::move(frame));
-    std::scoped_lock lock(mutex_);
-    if (matchEpoch < minMatchEpoch_) {
-      return false;
+    return publishShared(std::move(value), matchEpoch);
+  }
+  bool publishShared(std::shared_ptr<const schema::NativeFrame> value,
+                     std::uint32_t matchEpoch) {
+    std::shared_ptr<const schema::NativeFrame> outgoing;
+    {
+      std::scoped_lock lock(mutex_);
+      if (matchEpoch < minMatchEpoch_) {
+        return false;
+      }
+      outgoing = std::exchange(latestTyped_, std::move(value));
+      latestMatchEpoch_ = matchEpoch;
+      const auto nextSerial = publicationSerial_.load(std::memory_order_relaxed) + 1U;
+      publicationSerial_.store(nextSerial, std::memory_order_release);
     }
-    latestTyped_ = std::move(value);
-    latestMatchEpoch_ = matchEpoch;
+    // Destroy outgoing snapshot outside mutex_ to keep the critical section O(1).
     return true;
   }
   bool publishTypedForGeneration(schema::NativeFrame frame, std::uint64_t expectedResetGeneration,
                                  std::uint32_t matchEpoch = 0) {
     auto value = std::make_shared<const schema::NativeFrame>(std::move(frame));
-    std::scoped_lock lock(mutex_);
-    if (expectedResetGeneration != resetGeneration_ || matchEpoch < minMatchEpoch_) {
-      return false;
+    std::shared_ptr<const schema::NativeFrame> outgoing;
+    {
+      std::scoped_lock lock(mutex_);
+      if (expectedResetGeneration != resetGeneration_ || matchEpoch < minMatchEpoch_) {
+        return false;
+      }
+      outgoing = std::exchange(latestTyped_, std::move(value));
+      latestMatchEpoch_ = matchEpoch;
+      const auto nextSerial = publicationSerial_.load(std::memory_order_relaxed) + 1U;
+      publicationSerial_.store(nextSerial, std::memory_order_release);
     }
-    latestTyped_ = std::move(value);
-    latestMatchEpoch_ = matchEpoch;
     return true;
   }
   std::shared_ptr<const schema::NativeFrame> latestTyped(std::uint32_t minMatchEpoch = 0) const {
@@ -72,18 +97,36 @@ public:
     }
     return latestTyped_;
   }
-  void clear() {
+  [[nodiscard]] LatestSnapshot latestSnapshot(std::uint32_t minMatchEpoch = 0) const {
     std::scoped_lock lock(mutex_);
-    latestTyped_.reset();
-    latestMatchEpoch_ = 0;
-    ++resetGeneration_;
+    const std::uint64_t serial = publicationSerial_.load(std::memory_order_relaxed);
+    if (!latestTyped_ || (minMatchEpoch > 0 && latestMatchEpoch_ < minMatchEpoch)) {
+      return {nullptr, serial};
+    }
+    return {latestTyped_, serial};
+  }
+  void clear() {
+    std::shared_ptr<const schema::NativeFrame> outgoing;
+    {
+      std::scoped_lock lock(mutex_);
+      outgoing = std::exchange(latestTyped_, nullptr);
+      latestMatchEpoch_ = 0;
+      ++resetGeneration_;
+      const auto nextSerial = publicationSerial_.load(std::memory_order_relaxed) + 1U;
+      publicationSerial_.store(nextSerial, std::memory_order_release);
+    }
   }
   void resetForMatchEpoch(std::uint32_t matchEpoch) {
-    std::scoped_lock lock(mutex_);
-    latestTyped_.reset();
-    latestMatchEpoch_ = 0;
-    minMatchEpoch_ = matchEpoch;
-    ++resetGeneration_;
+    std::shared_ptr<const schema::NativeFrame> outgoing;
+    {
+      std::scoped_lock lock(mutex_);
+      outgoing = std::exchange(latestTyped_, nullptr);
+      latestMatchEpoch_ = 0;
+      minMatchEpoch_ = matchEpoch;
+      ++resetGeneration_;
+      const auto nextSerial = publicationSerial_.load(std::memory_order_relaxed) + 1U;
+      publicationSerial_.store(nextSerial, std::memory_order_release);
+    }
   }
   [[nodiscard]] std::uint32_t minimumMatchEpoch() const {
     std::scoped_lock lock(mutex_);
@@ -92,6 +135,11 @@ public:
   [[nodiscard]] std::uint64_t resetGeneration() const {
     std::scoped_lock lock(mutex_);
     return resetGeneration_;
+  }
+  // Monotonically increasing serial bumped on every accepted publish, clear, or
+  // epoch reset. Allows GUI timers to gate redraws without locking mutex_.
+  [[nodiscard]] std::uint64_t publicationSerial() const noexcept {
+    return publicationSerial_.load(std::memory_order_acquire);
   }
 
 private:
@@ -102,6 +150,7 @@ private:
   std::uint32_t minMatchEpoch_ = 0;
   std::uint32_t latestMatchEpoch_ = 0;
   std::uint64_t resetGeneration_ = 0;
+  std::atomic<std::uint64_t> publicationSerial_{0};
 };
 
 using RenderModels = std::map<std::string, std::shared_ptr<const PreparedModel>>;
@@ -115,6 +164,10 @@ public:
   explicit GameViewport(QQuickItem *parent = nullptr);
   ~GameViewport() override;
   void setDocumentTyped(schema::NativeGameDocument document, bool resetPresentation = true);
+  // Shares an immutable document snapshot between GUI and Qt RHI render threads
+  // without deep copying during synchronize().
+  void setDocumentTyped(std::shared_ptr<const schema::NativeGameDocument> document,
+                        bool resetPresentation = true);
   void setModels(std::shared_ptr<const RenderModels> models) {
     models_ = std::move(models);
     update();
@@ -129,8 +182,10 @@ public:
   }
   void setMailbox(std::shared_ptr<FrameMailbox> mailbox);
   std::optional<schema::NativeFrame> frameTyped() const;
+  [[nodiscard]] std::shared_ptr<const schema::NativeFrame> latestFrameShared() const;
   static bool acceptsCameraLookTyped(const schema::NativeGameDocument &document);
   QString renderError() const { return error_; }
+  [[nodiscard]] bool isRetryingRenderError() const noexcept { return retryingRenderError_; }
   const RenderReport &reportTyped() const { return typedReport_; }
   // Returns the authored action hit by the pointer. All HUD coordinates are
   // normalized, so capture and interactive input use the same layout.
@@ -181,6 +236,36 @@ public:
   }
   [[nodiscard]] std::uint64_t gpuRecreateCount() const noexcept { return gpuRecreateCount_; }
   [[nodiscard]] bool rendererHasGpuResources() const noexcept { return rendererHasGpuResources_; }
+
+  // Render-thread telemetry snapshots mirrored on synchronize() for deterministic tests.
+  [[nodiscard]] bool fallback3dHasGpuResources() const noexcept {
+    return fallback3dHasGpuResources_;
+  }
+  [[nodiscard]] std::uint64_t fallback3dPipelineBuilds() const noexcept {
+    return fallback3dPipelineBuilds_;
+  }
+  [[nodiscard]] std::uint64_t fallback3dHudUploads() const noexcept {
+    return fallback3dHudUploads_;
+  }
+  [[nodiscard]] std::uint64_t fallback3dStaticUploads() const noexcept {
+    return fallback3dStaticUploads_;
+  }
+  [[nodiscard]] std::size_t fallback3dResidentTextures() const noexcept {
+    return fallback3dResidentTextures_;
+  }
+  [[nodiscard]] std::uint64_t scene2dSubmissionCacheHits() const noexcept {
+    return scene2dSubmissionCacheHits_;
+  }
+  [[nodiscard]] std::uint64_t documentSnapshotSyncCount() const noexcept {
+    return documentSnapshotSyncCount_;
+  }
+  [[nodiscard]] std::uint64_t reportSyncCopies() const noexcept { return reportSyncCopies_; }
+  [[nodiscard]] std::uint64_t transientRenderRetryCount() const noexcept {
+    return transientRenderRetryCount_;
+  }
+  [[nodiscard]] const void *currentDocumentSnapshotIdentity() const noexcept {
+    return typedDocument_.get();
+  }
 
   // Clears pending frames, cached interpolation history, and queued GPU picks
   // across match epoch or scene transitions (MULTIPLAYER.md Decision D4).
@@ -238,8 +323,42 @@ private:
     GameViewport *viewport = nullptr;
     std::deque<PickRequest> pendingPicks;
   };
+  struct CameraBasisCache {
+    const void *docPtr = nullptr;
+    std::uint64_t docContentRevision = 0;
+    const void *framePtr = nullptr;
+    QVector3D right{1.0F, 0.0F, 0.0F};
+    QVector3D up{0.0F, 1.0F, 0.0F};
+    QVector3D forward{0.0F, 0.0F, -1.0F};
+    bool valid = false;
+  };
+  struct GizmoHitCache {
+    const void *docPtr = nullptr;
+    std::uint64_t docContentRevision = 0;
+    const void *framePtr = nullptr;
+    std::string selectedEntityId;
+    std::string transformTool;
+    std::string coordinateSpace;
+    float width = 0.0F;
+    float height = 0.0F;
+    double dpr = 1.0;
+    bool valid = false;
+    bool hasGeometry = false;
+    bool isRotate = false;
+    bool is2D = false;
+    QPointF originScreen;
+    std::array<std::optional<QPointF>, 3> axisTips;
+    std::array<std::vector<std::optional<QPointF>>, 3> rotateRings;
+  };
+
+  void enqueuePickRequest(float x, float y, quint64 requestId, bool tagged);
+  const CameraBasisCache &cachedCameraBasis() const;
+  const GizmoHitCache &cachedGizmoHit() const;
+
   std::shared_ptr<PickBridge> pickBridge_;
-  schema::NativeGameDocument typedDocument_;
+  // Shared immutable document snapshot so GUI and Qt RHI render threads never
+  // deep-copy NativeGameDocument during synchronize().
+  std::shared_ptr<const schema::NativeGameDocument> typedDocument_;
   std::uint64_t documentRevision_ = 0;
   std::uint64_t documentContentRevision_ = 0;
   std::shared_ptr<const RenderModels> models_;
@@ -255,11 +374,23 @@ private:
   std::uint64_t graphicsResumeRevision_ = 0;
   std::uint64_t gpuRecreateCount_ = 0;
   bool rendererHasGpuResources_ = false;
+  bool fallback3dHasGpuResources_ = false;
+  std::uint64_t fallback3dPipelineBuilds_ = 0;
+  std::uint64_t fallback3dHudUploads_ = 0;
+  std::uint64_t fallback3dStaticUploads_ = 0;
+  std::size_t fallback3dResidentTextures_ = 0;
+  std::uint64_t scene2dSubmissionCacheHits_ = 0;
+  std::uint64_t documentSnapshotSyncCount_ = 0;
+  std::uint64_t reportSyncCopies_ = 0;
+  std::uint64_t transientRenderRetryCount_ = 0;
   std::uint64_t presentationResetRevision_ = 0;
   std::uint32_t presentationMatchEpoch_ = 0;
   std::uint64_t rendererPresentationResets_ = 0;
   QString error_;
+  bool retryingRenderError_ = false;
   RenderReport typedReport_;
+  mutable CameraBasisCache cameraBasisCache_;
+  mutable GizmoHitCache gizmoHitCache_;
   std::function<void(const TickInput &)> inputTyped_;
   bool inputEnabled_ = true;
   bool lookDragging_ = false;
