@@ -282,7 +282,7 @@ QVariantMap AssistantReview::run(const QString& tool, const QVariantMap& args, c
         if (!edit.isEmpty()) {
             expectLater(edit, origin);
             result.insert("review", QVariantMap{{"staged", true}, {"pending", true},
-                {"note", "The edit lands in the person's Review panel when the job finishes. The document does not change until they keep it."}});
+                {"note", "The edit lands in the person's Assistant Review panel when the job finishes. The document does not change until they keep it."}});
         }
     }
     return result;

@@ -813,7 +813,7 @@ QVariantList AssistantCommands::tools() {
         tool("ui_timeline_run_command",
              "Run one editor command from ui_timeline_list_commands. One call is one undo entry, and the undo command reverses it. Returns whether the "
              "document changed, the undo entry and the new state. Ids are the ones ui_timeline_get_state returns, or their first 12 characters. A command "
-             "that can't run returns an error and changes nothing. When the result says staged, the edit waits in the person's Review panel "
+             "that can't run returns an error and changes nothing. When the result says staged, the edit waits in the person's Assistant Review panel "
              "and the document does not change until they keep it. " + AssistantReview::checkSentence(AssistantReview::storedCheckLevel()),
              {{"command", QVariantMap{{"type", "string"}, {"description", "The command's id."}}},
               {"params", QVariantMap{{"type", "object"}, {"description", "The parameters the command lists."}}},
