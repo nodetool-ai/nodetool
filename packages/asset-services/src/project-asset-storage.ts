@@ -3,11 +3,18 @@
  * the same key-miss lookup the local file store has.
  *
  * A reader asks for `<owner>/<assetId>.<ext>`. An asset whose file is in its
- * project's folder has no object at that key, so a miss is resolved through
+ * project's folder has no object at that key, so the key is resolved through
  * the asset row to the file and read through the folder's `Workspace`. The
  * local `FileStorageAdapter` does the same with a path
  * (`externalPathLookup`). An object store has no path to hand out, so it
  * reads the bytes instead.
+ *
+ * Reads ask the asset row first and the store only when the row names no
+ * readable project file. A miss in an object store is a network round trip,
+ * and Supabase answers a missing object with HTTP 400, so asking the store
+ * first cost every project file read a failed request and an error span.
+ * The row lookup is one database query, and a key that names no asset, such
+ * as a runtime scratch key, skips it.
  */
 import { FileStorageAdapter, retrieveByteRange } from "@nodetool-ai/storage";
 import type {
@@ -107,31 +114,38 @@ export class ProjectAssetStorageAdapter implements StorageAdapter {
     uri: string,
     range: { start: number; end: number }
   ): Promise<Uint8Array | null> {
-    // The store holds the bytes of most assets. A file kept in a project
-    // folder has no stored object, so that answer comes from the whole file.
-    const stored = await retrieveByteRange(this.inner, uri, range);
-    if (stored) return stored;
-    const bytes = await this.retrieve(uri);
-    if (!bytes || range.start >= bytes.byteLength) return null;
-    return bytes.subarray(range.start, range.end + 1);
+    // A project file is read whole, so its range is cut from the bytes.
+    const fromFile = await this.readFile(uri);
+    if (fromFile) {
+      return range.start >= fromFile.byteLength
+        ? null
+        : fromFile.subarray(range.start, range.end + 1);
+    }
+    return retrieveByteRange(this.inner, uri, range);
   }
 
   async retrieve(uri: string): Promise<Uint8Array | null> {
-    const stored = await this.inner.retrieve(uri);
-    if (stored) return stored;
+    return (await this.readFile(uri)) ?? this.inner.retrieve(uri);
+  }
+
+  /** The bytes of the project file behind `uri`, or null when it has none. */
+  private async readFile(uri: string): Promise<Uint8Array | null> {
     const file = await this.fileFor(uri);
     if (!file) return null;
     try {
       return await file.workspace.read(file.path);
     } catch {
+      // A file missing from its folder leaves the stored object, if any.
       return null;
     }
   }
 
   async exists(uri: string): Promise<boolean> {
-    if (await this.inner.exists(uri)) return true;
     const file = await this.fileFor(uri);
-    return file ? file.workspace.exists(file.path) : false;
+    if (file && (await file.workspace.exists(file.path).catch(() => false))) {
+      return true;
+    }
+    return this.inner.exists(uri);
   }
 
   uriForKey(key: string): string {
@@ -151,23 +165,20 @@ export class ProjectAssetStorageAdapter implements StorageAdapter {
   }
 
   async stat(uri: string): Promise<StorageStat | null> {
-    const stored = await this.inner.stat(uri);
-    if (stored) return stored;
     const key = storageKeyForUri(this.inner, uri);
     const file = key ? await this.fileFor(uri) : null;
-    if (!key || !file) return null;
-    try {
-      const info = await file.workspace.stat(file.path);
-      if (!info || info.isDirectory) return null;
-      return {
-        key,
-        size: info.size,
-        modifiedAt: info.modifiedAt,
-        contentType: info.contentType
-      };
-    } catch {
-      return null;
+    if (key && file) {
+      const info = await file.workspace.stat(file.path).catch(() => null);
+      if (info && !info.isDirectory) {
+        return {
+          key,
+          size: info.size,
+          modifiedAt: info.modifiedAt,
+          contentType: info.contentType
+        };
+      }
     }
+    return this.inner.stat(uri);
   }
 
   async localPath(uri: string): Promise<string | null> {
