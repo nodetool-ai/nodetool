@@ -96,12 +96,16 @@ const AppBuilderShell: React.FC<AppBuilderShellProps> = ({
   // the save below writes the choice back to `document.theme`.
   const [data] = useState<Data>(() => {
     const seeded = (document.ui as Data | undefined) ?? createEmptyData();
-    if (!document.theme) return seeded;
+    const rootProps = seeded.root?.props;
+    if (!document.theme && rootProps) return seeded;
     return {
       ...seeded,
       root: {
         ...seeded.root,
-        props: { theme: document.theme.id, ...(seeded.root?.props ?? {}) }
+        props: {
+          ...(document.theme ? { theme: document.theme.id } : {}),
+          ...(rootProps ?? {})
+        }
       }
     };
   });
