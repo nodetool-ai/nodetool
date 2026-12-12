@@ -9,12 +9,15 @@
  * (`externalPathLookup`). An object store has no path to hand out, so it
  * reads the bytes instead.
  *
- * Reads ask the asset row first and the store only when the row names no
- * readable project file. A miss in an object store is a network round trip,
- * and Supabase answers a missing object with HTTP 400, so asking the store
- * first cost every project file read a failed request and an error span.
- * The row lookup is one database query, and a key that names no asset, such
- * as a runtime scratch key, skips it.
+ * Reads ask the asset row first. A row that names a project file and records
+ * no unfinished move from the legacy key is answered from the file, and the
+ * store is asked only when the file cannot be read. A miss in an object store
+ * is a network round trip, and Supabase answers a missing object with HTTP
+ * 400, so asking the store first cost every project file read a failed
+ * request and an error span. While a move runs, the object under the key
+ * can hold newer bytes than the file, so the store answers first, as it does
+ * for an asset with no project file. The row lookup is one database query,
+ * and a key that names no asset, such as a runtime scratch key, skips it.
  */
 import { FileStorageAdapter, retrieveByteRange } from "@nodetool-ai/storage";
 import type {
@@ -26,16 +29,16 @@ import type {
   UploadTarget,
   UploadUrlOptions
 } from "@nodetool-ai/storage";
-import { lookupProjectAssetFile } from "./external-asset-lookup.js";
 import {
-  localProjectAssetPath,
-  type ProjectAssetFile
-} from "./project-asset-file.js";
+  lookupProjectAssetFile,
+  type KeyedProjectAssetFile
+} from "./external-asset-lookup.js";
+import { localProjectAssetPath } from "./project-asset-file.js";
 
-/** Maps a storage key with no object to the project folder file behind it. */
+/** Maps a storage key to the project folder file behind it. */
 export type ProjectAssetFileLookup = (
   key: string
-) => Promise<ProjectAssetFile | null>;
+) => Promise<KeyedProjectAssetFile | null>;
 
 /**
  * The key `uri` names in `adapter`, or null when the URI is not one this
@@ -89,13 +92,13 @@ export class ProjectAssetStorageAdapter implements StorageAdapter {
   }
 
   /** The project folder file behind `uri`, or null when the lookup has none. */
-  private async fileFor(uri: string): Promise<ProjectAssetFile | null> {
+  private async fileFor(uri: string): Promise<KeyedProjectAssetFile | null> {
     const key = storageKeyForUri(this.inner, uri);
     if (!key) return null;
     try {
       return await this.lookup(key);
     } catch {
-      // A lookup that fails leaves the key as missing as the store said.
+      // A lookup that fails leaves the key to the store alone.
       return null;
     }
   }
@@ -114,38 +117,31 @@ export class ProjectAssetStorageAdapter implements StorageAdapter {
     uri: string,
     range: { start: number; end: number }
   ): Promise<Uint8Array | null> {
-    // A project file is read whole, so its range is cut from the bytes.
-    const fromFile = await this.readFile(uri);
-    if (fromFile) {
-      return range.start >= fromFile.byteLength
-        ? null
-        : fromFile.subarray(range.start, range.end + 1);
+    const file = await this.fileFor(uri);
+    if (!file?.moving) {
+      const bytes = await readFile(file);
+      if (bytes) return sliceRange(bytes, range);
     }
-    return retrieveByteRange(this.inner, uri, range);
+    const stored = await retrieveByteRange(this.inner, uri, range);
+    if (stored || !file?.moving) return stored;
+    // A project file is read whole, so its range is cut from the bytes.
+    const bytes = await readFile(file);
+    return bytes ? sliceRange(bytes, range) : null;
   }
 
   async retrieve(uri: string): Promise<Uint8Array | null> {
-    return (await this.readFile(uri)) ?? this.inner.retrieve(uri);
-  }
-
-  /** The bytes of the project file behind `uri`, or null when it has none. */
-  private async readFile(uri: string): Promise<Uint8Array | null> {
     const file = await this.fileFor(uri);
-    if (!file) return null;
-    try {
-      return await file.workspace.read(file.path);
-    } catch {
-      // A file missing from its folder leaves the stored object, if any.
-      return null;
+    if (!file?.moving) {
+      return (await readFile(file)) ?? this.inner.retrieve(uri);
     }
+    return (await this.inner.retrieve(uri)) ?? readFile(file);
   }
 
   async exists(uri: string): Promise<boolean> {
     const file = await this.fileFor(uri);
-    if (file && (await file.workspace.exists(file.path).catch(() => false))) {
-      return true;
-    }
-    return this.inner.exists(uri);
+    if (!file?.moving && (await fileExists(file))) return true;
+    if (await this.inner.exists(uri)) return true;
+    return file?.moving === true && fileExists(file);
   }
 
   uriForKey(key: string): string {
@@ -167,18 +163,13 @@ export class ProjectAssetStorageAdapter implements StorageAdapter {
   async stat(uri: string): Promise<StorageStat | null> {
     const key = storageKeyForUri(this.inner, uri);
     const file = key ? await this.fileFor(uri) : null;
-    if (key && file) {
-      const info = await file.workspace.stat(file.path).catch(() => null);
-      if (info && !info.isDirectory) {
-        return {
-          key,
-          size: info.size,
-          modifiedAt: info.modifiedAt,
-          contentType: info.contentType
-        };
-      }
+    if (key && file && !file.moving) {
+      const info = await statFile(key, file);
+      if (info) return info;
     }
-    return this.inner.stat(uri);
+    const stored = await this.inner.stat(uri);
+    if (stored || !key || !file?.moving) return stored;
+    return statFile(key, file);
   }
 
   async localPath(uri: string): Promise<string | null> {
@@ -187,6 +178,45 @@ export class ProjectAssetStorageAdapter implements StorageAdapter {
     const file = await this.fileFor(uri);
     return file ? localProjectAssetPath(file) : null;
   }
+}
+
+/** The bytes of `file`, or null when there is none or it cannot be read. */
+async function readFile(
+  file: KeyedProjectAssetFile | null
+): Promise<Uint8Array | null> {
+  if (!file) return null;
+  try {
+    return await file.workspace.read(file.path);
+  } catch {
+    return null;
+  }
+}
+
+async function fileExists(file: KeyedProjectAssetFile | null): Promise<boolean> {
+  return file ? file.workspace.exists(file.path).catch(() => false) : false;
+}
+
+async function statFile(
+  key: string,
+  file: KeyedProjectAssetFile
+): Promise<StorageStat | null> {
+  const info = await file.workspace.stat(file.path).catch(() => null);
+  if (!info || info.isDirectory) return null;
+  return {
+    key,
+    size: info.size,
+    modifiedAt: info.modifiedAt,
+    contentType: info.contentType
+  };
+}
+
+function sliceRange(
+  bytes: Uint8Array,
+  range: { start: number; end: number }
+): Uint8Array | null {
+  return range.start >= bytes.byteLength
+    ? null
+    : bytes.subarray(range.start, range.end + 1);
 }
 
 /**

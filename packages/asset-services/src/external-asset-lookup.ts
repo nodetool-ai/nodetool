@@ -31,7 +31,7 @@ import {
 import { setAssetFolderPathLookup } from "@nodetool-ai/storage";
 import { getAssetFileName } from "./asset-paths.js";
 import { isRuntimeScratchKey } from "./scratch-keys.js";
-import { isFiniteNumber } from "@nodetool-ai/protocol";
+import { WORKSPACE_MOVE_TARGET_KEY, isFiniteNumber } from "@nodetool-ai/protocol";
 import {
   localProjectAssetPath,
   projectAssetFile,
@@ -140,6 +140,16 @@ async function assetForStorageKey(key: string): Promise<KeyedAsset | null> {
   return { asset, fullId: asset.id === assetId };
 }
 
+/** A project folder file found for a storage key. */
+export interface KeyedProjectAssetFile extends ProjectAssetFile {
+  /**
+   * The row records a move from the legacy key that has not finished, so an
+   * object under the key can still hold the asset's current bytes (see
+   * `legacy-asset-move.ts`).
+   */
+  moving: boolean;
+}
+
 /**
  * The project folder file behind an asset storage key, or null when the key's
  * asset keeps no file in a project folder or the folder cannot be reached.
@@ -152,9 +162,13 @@ async function assetForStorageKey(key: string): Promise<KeyedAsset | null> {
  */
 export async function lookupProjectAssetFile(
   key: string
-): Promise<ProjectAssetFile | null> {
+): Promise<KeyedProjectAssetFile | null> {
   const found = await assetForStorageKey(key);
-  return found ? projectAssetFile(found.asset) : null;
+  if (!found) return null;
+  const file = await projectAssetFile(found.asset);
+  if (!file) return null;
+  const moving = found.asset.metadata?.[WORKSPACE_MOVE_TARGET_KEY] !== undefined;
+  return { ...file, moving };
 }
 
 /**
