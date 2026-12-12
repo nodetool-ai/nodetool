@@ -84,8 +84,7 @@ nodetool::Result<std::shared_ptr<GameHost>> GameHost::openLocal(LocalGameOptions
     options.projectFolders.push_back(options.dataDir);
   }
   nodetool::app::LocalOptions local;
-  // The game editor opens the local datastore in-process (A6a/A6c) and does not ship nodetool-daemon.
-  local.owner = nodetool::app::LocalOwner::InProcess;
+  local.owner = options.owner;
   local.dataDir = options.dataDir;
   local.writeModuleDir = options.moduleDir.empty() ? localDocumentsModuleDir() : options.moduleDir;
   local.readModuleDir = (!options.moduleDir.empty() &&
@@ -98,7 +97,15 @@ nodetool::Result<std::shared_ptr<GameHost>> GameHost::openLocal(LocalGameOptions
   auto opened = nodetool::app::AppHost::openLocal(local);
   QString readOnlyReason;
   std::filesystem::path activeDatabase = options.dataDir / "nodetool.sqlite3";
-  if (!opened && opened.error().code == nodetool::Errc::Busy && !options.snapshotDir.empty()) {
+  if (!opened && opened.error().code == nodetool::Errc::Busy && options.readOnlyFallback) {
+    // Another non-daemon app (such as nodetool-cli) holds writer.lock; open read-only in-process
+    // without copying the database so Projects, Files, and Library still load immediately.
+    readOnlyReason = QString::fromStdString(opened.error().message) +
+                     QStringLiteral(" Opened read-only.");
+    local.owner = nodetool::app::LocalOwner::InProcess;
+    local.readOnly = true;
+    opened = nodetool::app::AppHost::openLocal(std::move(local));
+  } else if (!opened && opened.error().code == nodetool::Errc::Busy && !options.snapshotDir.empty()) {
     // A6c: another app writes this data folder. Open a copy of its database,
     // so the game loads, and refuse every save. Sources and assets stay in
     // the project folders the copy names.
@@ -115,6 +122,7 @@ nodetool::Result<std::shared_ptr<GameHost>> GameHost::openLocal(LocalGameOptions
         return copied.error();
       }
     }
+    local.owner = nodetool::app::LocalOwner::InProcess;
     local.dataDir = options.snapshotDir;
     local.mediaRoots = {options.dataDir};
     activeDatabase = options.snapshotDir / "nodetool.sqlite3";
@@ -124,6 +132,9 @@ nodetool::Result<std::shared_ptr<GameHost>> GameHost::openLocal(LocalGameOptions
     return opened.error();
   }
   auto app = std::move(opened).value();
+  if (!app->databasePath().empty()) {
+    activeDatabase = app->databasePath();
+  }
   auto documents = app->documents();
   auto rows = app->rows();
   auto media = app->media();

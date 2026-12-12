@@ -22,6 +22,8 @@ namespace nodetool::game {
 // How GameHost::openLocal opens the local datastore (game-editor-migration
 // A6a). Immutable value.
 struct LocalGameOptions {
+  // Who owns the local database: Auto selects nodetool-daemon unless NODETOOL_DAEMON=0.
+  nodetool::app::LocalOwner owner = nodetool::app::LocalOwner::Auto;
   // Holds nodetool.sqlite3 and writer.lock.
   std::filesystem::path dataDir;
   // The folders the documents module may read and write game sources in, and
@@ -36,6 +38,10 @@ struct LocalGameOptions {
   // A6c: when another app holds writer.lock, openLocal copies the database
   // here and opens the copy, read-only. Empty fails with Errc::Busy instead.
   std::filesystem::path snapshotDir;
+  // When true and another app holds writer.lock, openLocal opens the existing
+  // SQLite database directly with DatastoreOptions::readOnly instead of copying
+  // it to snapshotDir. Instant even on large databases; supports rows and media.
+  bool readOnlyFallback = false;
 };
 
 // The documents module of an installed editor (modules/ beside the
@@ -95,6 +101,7 @@ public:
   const QUrl &baseUrl() const noexcept { return baseUrl_; }
   const QString &userId() const noexcept { return userId_; }
   bool isRemote() const noexcept { return session_ != nullptr; }
+  bool usesDaemon() const noexcept { return app_ && app_->usesDaemon(); }
   // Local mode: the granted project folders, which hold games/<id>/assets.
   // Empty for a remote or adopted host.
   const std::vector<std::filesystem::path> &projectFolders() const noexcept { return projectFolders_; }

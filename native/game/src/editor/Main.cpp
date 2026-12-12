@@ -201,6 +201,8 @@ int main(int argc, char **argv) {
     HostChoice choice;
     choice.server = mode.server;
     choice.probe = sessionOptions.server;
+    // --game-id loads/saves DocumentKind::NativeGame, which nodetool-daemon does not serve yet.
+    choice.local.owner = nodetool::app::LocalOwner::InProcess;
     choice.local.dataDir = localDataDir(optional("data-dir"));
     // A6c: on a writer-lock conflict the game opens read-only from a copy
     // of the database in the session directory.
@@ -266,9 +268,9 @@ int main(int argc, char **argv) {
       }
     }
     choice.probe = sessionOptions.server;
+    choice.firstProbe = std::chrono::milliseconds(250);
     choice.local.dataDir = localDataDir(optional("data-dir"));
-    sessionDirectory.path = editorSessionDirectory(QCoreApplication::applicationPid());
-    choice.local.snapshotDir = joinPath(sessionDirectory.path, QStringLiteral("read-only")).toStdU16String();
+    choice.local.readOnlyFallback = true;
     for (const auto &folder : parser.values("project-folder")) {
       choice.local.projectFolders.emplace_back(QFileInfo(folder).absoluteFilePath().toStdU16String());
     }
@@ -285,15 +287,20 @@ int main(int argc, char **argv) {
       if (!choice.server.isEmpty()) {
         if (auto res = openRemoteHost(choice.server)) {
           host = std::move(res).value();
+        } else {
+          std::cerr << "Workspace host remote open failed: " << res.error().message << '\n';
         }
       } else if (probeSupported(choice.probe) && probeServer(choice.probe, choice.firstProbe)) {
         if (auto res = openRemoteHost(choice.probe)) {
           host = std::move(res).value();
+        } else {
+          std::cerr << "Workspace host remote open failed: " << res.error().message << '\n';
         }
       } else if (hasLocalDb) {
-        auto chosen = openGameHost(std::move(choice), openRemoteHost, probeServer);
-        if (chosen.host) {
-          host = std::move(chosen.host).value();
+        if (auto res = GameHost::openLocal(std::move(choice.local))) {
+          host = std::move(res).value();
+        } else {
+          std::cerr << "Workspace host local open failed: " << res.error().message << '\n';
         }
       }
       if (!alive->load()) {

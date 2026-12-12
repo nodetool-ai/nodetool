@@ -15,6 +15,9 @@
 #include <algorithm>
 #include <functional>
 #include <nodetool/app_host/assets.h>
+#if defined(NODETOOL_APP_HOST_DAEMON)
+#include <nodetool/daemon/client.h>
+#endif
 #include <nodetool/rows/typed.h>
 #include <optional>
 #include <stop_token>
@@ -724,6 +727,48 @@ void GameWorkspaceModel::resolveMissingFolders(
     }
     return;
   }
+
+#if defined(NODETOOL_APP_HOST_DAEMON)
+  if (host_->usesDaemon() && host_->app() && host_->app()->daemonClient()) {
+    auto remaining = std::make_shared<int>(static_cast<int>(unresolved.size()));
+    const auto daemon = host_->app()->daemonClient();
+    std::erase_if(tasks_, [](const nodetool::Task &task) { return !task.pending(); });
+    for (const auto &[projectId, workspaceId] : unresolved) {
+      tasks_.push_back(
+          daemon->call("rows.get", {{"kind", "workspace"}, {"id", workspaceId.toStdString()}})
+              .then(
+                  receiver_, [self = QPointer(this), epoch, projectId, workspaceId, remaining](
+                         nodetool::Result<nodetool::daemon::Reply> res) {
+            if (!self || epoch != self->epoch_) {
+              return;
+            }
+            if (res) {
+              const auto view = res.value().payload.view();
+              const QByteArray bytes = view.empty()
+                                           ? QByteArray::fromStdString(res.value().result.dump())
+                                           : QByteArray(reinterpret_cast<const char *>(view.data()),
+                                                        static_cast<qsizetype>(view.size()));
+              const auto doc = QJsonDocument::fromJson(bytes); // json-boundary: daemon rows.get workspace decode
+              if (doc.isObject()) {
+                const QString path = doc.object().value(QLatin1String("path")).toString();
+                if (!path.isEmpty()) {
+                  self->projectsModel_.updateFolder(projectId, workspaceId, path,
+                                                    QFileInfo(path).isDir());
+                }
+              }
+            }
+            if (--(*remaining) == 0) {
+              self->projectFiles_.setFolderResolving(false);
+              self->applyActiveProject();
+            } else if (projectId == self->activeProjectId_) {
+              self->projectFiles_.setFolderResolving(false);
+              self->applyActiveProject();
+            }
+          }));
+    }
+    return;
+  }
+#endif
 
   const auto dbPath = host_->localDatabase();
   if (dbPath.empty() || !ioLane_) {

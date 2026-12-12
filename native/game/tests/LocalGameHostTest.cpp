@@ -73,8 +73,9 @@ struct LocalFixture {
     return !gameId.isEmpty();
   }
 
-  LocalGameOptions options() const {
+  LocalGameOptions options(nodetool::app::LocalOwner owner = nodetool::app::LocalOwner::Auto) const {
     LocalGameOptions options;
+    options.owner = owner;
     options.dataDir = dataDir;
     options.projectFolders = {folder};
     options.secretItems = nodetool::secrets::memoryItems();
@@ -128,7 +129,7 @@ private slots:
     LocalFixture fixture;
     QVERIFY(fixture.make());
     QTemporaryDir drafts;
-    auto opened = openOffThread(fixture.options());
+    auto opened = openOffThread(fixture.options(nodetool::app::LocalOwner::InProcess));
     QVERIFY2(opened.has_value(), opened ? "" : opened.error().message.c_str());
     auto host = opened.value();
     QVERIFY(!host->isRemote());
@@ -138,7 +139,7 @@ private slots:
     QCOMPARE(host->projectFolders(), std::vector<fs::path>{fixture.folder});
 
     // A second app on the same data folder meets writer.lock.
-    auto second = openOffThread(fixture.options());
+    auto second = openOffThread(fixture.options(nodetool::app::LocalOwner::InProcess));
     QVERIFY(!second.has_value());
     QCOMPARE(second.error().code, nodetool::Errc::Busy);
     QVERIFY2(QString::fromStdString(second.error().message).contains(QStringLiteral("Close the other NodeTool app")),
@@ -165,7 +166,7 @@ private slots:
     closeOffThread(std::move(host));
 
     // The edit is in the project folder and survives a restart.
-    auto reopened = openOffThread(fixture.options());
+    auto reopened = openOffThread(fixture.options(nodetool::app::LocalOwner::InProcess));
     QVERIFY2(reopened.has_value(), reopened ? "" : reopened.error().message.c_str());
     host = reopened.value();
     {
@@ -242,10 +243,10 @@ private slots:
     LocalFixture fixture;
     QVERIFY(fixture.make());
     QTemporaryDir scratch;
-    auto holder = openOffThread(fixture.options());
+    auto holder = openOffThread(fixture.options(nodetool::app::LocalOwner::InProcess));
     QVERIFY2(holder.has_value(), holder ? "" : holder.error().message.c_str());
 
-    auto options = fixture.options();
+    auto options = fixture.options(nodetool::app::LocalOwner::InProcess);
     options.snapshotDir = toPath(scratch.filePath(QStringLiteral("read-only")));
     auto opened = openOffThread(options);
     QVERIFY2(opened.has_value(), opened ? "" : opened.error().message.c_str());
@@ -302,7 +303,7 @@ private slots:
     LocalFixture fixture;
     QVERIFY(fixture.make());
     QTemporaryDir scratch;
-    auto holder = openOffThread(fixture.options());
+    auto holder = openOffThread(fixture.options(nodetool::app::LocalOwner::InProcess));
     QVERIFY2(holder.has_value(), holder ? "" : holder.error().message.c_str());
 
     std::promise<quint16> portPromise;
@@ -333,7 +334,7 @@ private slots:
 
     HostChoice choice;
     choice.probe = QUrl(QStringLiteral("http://127.0.0.1:%1").arg(port));
-    choice.local = fixture.options();
+    choice.local = fixture.options(nodetool::app::LocalOwner::InProcess);
     choice.local.snapshotDir = toPath(scratch.filePath(QStringLiteral("read-only")));
     auto remoteUrl = std::make_shared<QUrl>();
     auto chosen = std::async(std::launch::async, [choice, remoteUrl] {
@@ -402,7 +403,7 @@ private slots:
                         std::make_unique<HostGameAssetStage>(host, session, localGameAssetRef(host->projectFolders())));
     };
 
-    auto opened = openOffThread(fixture.options());
+    auto opened = openOffThread(fixture.options(nodetool::app::LocalOwner::InProcess));
     QVERIFY2(opened.has_value(), opened ? "" : opened.error().message.c_str());
     {
       EditorController editor;
@@ -416,7 +417,7 @@ private slots:
     closeOffThread(std::move(opened).value());
 
     // Asset entries reach the stored game through a store save, as an install does.
-    opened = openOffThread(fixture.options());
+    opened = openOffThread(fixture.options(nodetool::app::LocalOwner::InProcess));
     QVERIFY(opened.has_value());
     {
       HostGameStore store(opened.value(), drafts);
@@ -440,7 +441,7 @@ private slots:
     closeOffThread(std::move(opened).value());
 
     // Restart: the edit is present and the assets stage for the player.
-    opened = openOffThread(fixture.options());
+    opened = openOffThread(fixture.options(nodetool::app::LocalOwner::InProcess));
     QVERIFY(opened.has_value());
     {
       EditorController editor;
@@ -498,6 +499,9 @@ private slots:
 
     auto opened = openOffThread(fixture.options());
     QVERIFY2(opened.has_value(), opened.has_value() ? "" : opened.error().message.c_str());
+#if defined(NODETOOL_APP_HOST_DAEMON)
+    QVERIFY(opened.value()->usesDaemon());
+#endif
     {
       EditorController editor;
       editor.workspace()->setHost(opened.value());
