@@ -502,7 +502,19 @@ void AndroidPlatformAdapter::onAudioFocusChanged(AudioFocusChange change) {
   audio_.onAudioFocusChanged(change);
 }
 
-StepFrameResult AndroidPlatformAdapter::stepFrameLocked(double deltaSeconds) {
+void AndroidPlatformAdapter::dispatchMultiplayerOutsideLock(PendingMultiplayerDispatch &dispatch) {
+  if (dispatch.onPumpTransport) {
+    dispatch.onPumpTransport(dispatch.pumpDeltaSeconds);
+  }
+  if (dispatch.onLocalInputFrame) {
+    for (const auto &frame : dispatch.outboundFrames) {
+      dispatch.onLocalInputFrame(frame);
+    }
+  }
+}
+
+StepFrameResult AndroidPlatformAdapter::stepFrameLocked(double deltaSeconds,
+                                                        PendingMultiplayerDispatch &dispatch) {
   StepFrameResult result;
   result.multiplayerResyncPending = multiplayerResyncRequired_;
 
@@ -521,8 +533,10 @@ StepFrameResult AndroidPlatformAdapter::stepFrameLocked(double deltaSeconds) {
   }
   result.clampedDeltaSeconds = clampedDt;
 
-  if (mode_ == RuntimeMode::Multiplayer && multiplayerHooks_.onPumpTransport) {
-    multiplayerHooks_.onPumpTransport(clampedDt);
+  if (mode_ == RuntimeMode::Multiplayer) {
+    dispatch.onPumpTransport = multiplayerHooks_.onPumpTransport;
+    dispatch.pumpDeltaSeconds = clampedDt;
+    dispatch.onLocalInputFrame = multiplayerHooks_.onLocalInputFrame;
   }
 
   stepAccumulator_ += clampedDt;
@@ -546,8 +560,8 @@ StepFrameResult AndroidPlatformAdapter::stepFrameLocked(double deltaSeconds) {
       }
     } else {
       const PlayerInputFrame playerInput = input_.consumePlayerInputFrame(localPlayerId_, is2D_);
-      if (multiplayerHooks_.onLocalInputFrame) {
-        multiplayerHooks_.onLocalInputFrame(playerInput);
+      if (dispatch.onLocalInputFrame) {
+        dispatch.outboundFrames.push_back(playerInput);
       }
       ++simulatedTicks_;
       ++ticks;
@@ -567,27 +581,39 @@ StepFrameResult AndroidPlatformAdapter::stepFrameLocked(double deltaSeconds) {
 }
 
 StepFrameResult AndroidPlatformAdapter::stepFrame(double deltaSeconds) {
-  std::scoped_lock lock(stateMutex_);
-  return stepFrameLocked(deltaSeconds);
+  PendingMultiplayerDispatch dispatch;
+  StepFrameResult result;
+  {
+    std::scoped_lock lock(stateMutex_);
+    result = stepFrameLocked(deltaSeconds, dispatch);
+  }
+  dispatchMultiplayerOutsideLock(dispatch);
+  return result;
 }
 
 StepFrameResult AndroidPlatformAdapter::stepFrameAtTimestampNs(std::int64_t frameTimeNs) {
-  std::scoped_lock lock(stateMutex_);
-  if (lifecycle_ != LifecycleState::Running) {
-    lastFrameTimestampNs_.reset();
-    return stepFrameLocked(0.0);
+  PendingMultiplayerDispatch dispatch;
+  StepFrameResult result;
+  {
+    std::scoped_lock lock(stateMutex_);
+    if (lifecycle_ != LifecycleState::Running) {
+      lastFrameTimestampNs_.reset();
+      result = stepFrameLocked(0.0, dispatch);
+    } else if (!lastFrameTimestampNs_.has_value()) {
+      lastFrameTimestampNs_ = frameTimeNs;
+      // First Choreographer callback after start/resume establishes the baseline timestamp
+      // without synthesizing a large delta across the suspended interval.
+      result = stepFrameLocked(0.0, dispatch);
+    } else {
+      const std::int64_t diffNs = frameTimeNs - *lastFrameTimestampNs_;
+      lastFrameTimestampNs_ = frameTimeNs;
+      const double deltaSeconds =
+          diffNs > 0 ? static_cast<double>(diffNs) / kNanosecondsPerSecond : 0.0;
+      result = stepFrameLocked(deltaSeconds, dispatch);
+    }
   }
-  if (!lastFrameTimestampNs_.has_value()) {
-    lastFrameTimestampNs_ = frameTimeNs;
-    // First Choreographer callback after start/resume establishes the baseline timestamp
-    // without synthesizing a large delta across the suspended interval.
-    return stepFrameLocked(0.0);
-  }
-  const std::int64_t diffNs = frameTimeNs - *lastFrameTimestampNs_;
-  lastFrameTimestampNs_ = frameTimeNs;
-  const double deltaSeconds =
-      diffNs > 0 ? static_cast<double>(diffNs) / kNanosecondsPerSecond : 0.0;
-  return stepFrameLocked(deltaSeconds);
+  dispatchMultiplayerOutsideLock(dispatch);
+  return result;
 }
 
 AndroidPlatformSnapshot AndroidPlatformAdapter::snapshot() const {

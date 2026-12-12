@@ -164,6 +164,18 @@ void testMultiTouchSimultaneousAndActionCancel() {
           "Movement must be zero after ACTION_CANCEL");
   require(!tick3.jump && !hasAction(tick3, "jump"), "Jump must not stick after ACTION_CANCEL");
   require(!tick3.look.has_value(), "Look delta must be empty after ACTION_CANCEL");
+
+  // Regression (F2): Down + ACTION_CANCEL on a touch button before consumeTickInput
+  // must NOT fire a phantom tap, while a non-touch key tap remains intact.
+  input.onKeyEvent(keycode::kE, true);
+  input.onKeyEvent(keycode::kE, false);
+  input.onTouchEvent(TouchAction::Down, 40, jumpX, jumpY);
+  input.onTouchEvent(TouchAction::Cancel, -1, 0.0, 0.0);
+  const TickInput tickAfterCancelledTap = input.consumeTickInput(/*is2D=*/false);
+  require(!tickAfterCancelledTap.jump && !hasAction(tickAfterCancelledTap, "jump"),
+          "Cancelled touch button must not fire a phantom tap");
+  require(hasAction(tickAfterCancelledTap, "interact"),
+          "Touch ACTION_CANCEL must not wipe unrelated hardware key tap");
 }
 
 void testQuickTapAndGamepadAndKeyEvents() {
@@ -548,6 +560,31 @@ void testMultiplayerHooksAndResyncLifecycle() {
           "Post-resume step should emit fresh input frame");
   require(!sentFrames[1].input.jump && !hasAction(sentFrames[1].input, "forward"),
           "Keys held before pause must NOT stick after resume");
+
+  // Regression (F1): Re-entrant AndroidPlatformAdapter calls inside onPumpTransport and
+  // onLocalInputFrame must not self-deadlock on stateMutex_.
+  bool pumpReentered = false;
+  bool frameReentered = false;
+  MultiplayerTransportHooks reentrantHooks;
+  reentrantHooks.onPumpTransport = [&](double) {
+    const auto snap = host.snapshot();
+    require(snap.mode == RuntimeMode::Multiplayer, "Snapshot inside onPumpTransport mismatch");
+    (void)host.consumeMultiplayerResyncRequest();
+    pumpReentered = true;
+  };
+  reentrantHooks.onLocalInputFrame = [&](const PlayerInputFrame &) {
+    const auto snap = host.snapshot();
+    require(snap.lifecycle == LifecycleState::Running,
+            "Snapshot inside onLocalInputFrame mismatch");
+    host.onPause();
+    frameReentered = true;
+  };
+  host.setMultiplayerMode(42, std::move(reentrantHooks));
+  const auto r3 = host.stepFrame(1.0 / 60.0);
+  require(r3.ticksSimulated == 1 && pumpReentered && frameReentered,
+          "Re-entrant multiplayer transport callbacks must run outside stateMutex_");
+  require(host.snapshot().lifecycle == LifecycleState::Paused,
+          "onPause called from onLocalInputFrame must take effect cleanly");
 }
 
 // --- 5. Full offline multiplayer-playground.json verification ---

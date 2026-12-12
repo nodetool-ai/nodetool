@@ -187,6 +187,7 @@ void AndroidInputAdapter::clearTouchesLocked() {
   touchMoveX_ = 0.0;
   touchMoveForward_ = 0.0;
   touchButtons_.clear();
+  pendingTouchTapPresses_.clear();
   pendingLookX_ = 0.0;
   pendingLookY_ = 0.0;
 }
@@ -219,7 +220,7 @@ void AndroidInputAdapter::onTouchEvent(TouchAction action, std::int32_t pointerI
     if (const auto hitAction = hitTestButtonLocked(safeX, safeY); hitAction.has_value()) {
       ptr.role = PointerRole::Button;
       ptr.buttonAction = *hitAction;
-      pendingTapPresses_.insert(*hitAction);
+      pendingTouchTapPresses_.insert(*hitAction);
     } else {
       bool hasMoveStick = false;
       bool hasCameraDrag = false;
@@ -337,7 +338,7 @@ void AndroidInputAdapter::onKeyEvent(std::int32_t androidKeyCode, bool pressed) 
   if (pressed) {
     const bool newlyPressed = heldKeyCodes_.insert(androidKeyCode).second;
     if (newlyPressed) {
-      pendingTapPresses_.insert(*action);
+      pendingKeyTapPresses_.insert(*action);
     }
   } else {
     heldKeyCodes_.erase(androidKeyCode);
@@ -370,7 +371,7 @@ void AndroidInputAdapter::setActionState(const std::string &action, bool pressed
   const bool wasPressed = explicitActions_.contains(action) && explicitActions_[action];
   explicitActions_[action] = pressed;
   if (pressed && !wasPressed) {
-    pendingTapPresses_.insert(action);
+    pendingKeyTapPresses_.insert(action);
   }
 }
 
@@ -380,7 +381,7 @@ void AndroidInputAdapter::clearAll() {
   heldKeyCodes_.clear();
   keyActions_.clear();
   explicitActions_.clear();
-  pendingTapPresses_.clear();
+  pendingKeyTapPresses_.clear();
   gamepadAxes_ = GamepadAxes{};
 }
 
@@ -399,10 +400,14 @@ TickInput AndroidInputAdapter::consumeTickInputLocked(bool is2D) {
   applyActionMap(touchButtons_);
   applyActionMap(keyActions_);
   applyActionMap(explicitActions_);
-  for (const auto &tapped : pendingTapPresses_) {
+  for (const auto &tapped : pendingTouchTapPresses_) {
     result.actions[tapped] = true;
   }
-  pendingTapPresses_.clear();
+  for (const auto &tapped : pendingKeyTapPresses_) {
+    result.actions[tapped] = true;
+  }
+  pendingTouchTapPresses_.clear();
+  pendingKeyTapPresses_.clear();
 
   if (gamepadAxes_.rightTrigger >= kTriggerActionThreshold) {
     result.actions["fire"] = true;

@@ -162,7 +162,8 @@ private:
   std::set<std::int32_t> heldKeyCodes_;
   std::map<std::string, bool> keyActions_;
   std::map<std::string, bool> explicitActions_;
-  std::set<std::string> pendingTapPresses_;
+  std::set<std::string> pendingTouchTapPresses_;
+  std::set<std::string> pendingKeyTapPresses_;
 
   GamepadAxes gamepadAxes_{};
   double pendingLookX_ = 0.0;

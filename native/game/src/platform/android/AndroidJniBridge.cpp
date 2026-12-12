@@ -198,6 +198,29 @@ const char *backendToCString(GraphicsBackend backend) noexcept {
   }
 }
 
+template <typename Ret, typename Fn>
+Ret runJniBoundary(const char *entryName, Ret fallback, Fn &&fn) noexcept {
+  try {
+    return fn();
+  } catch (const std::exception &ex) {
+    __android_log_print(ANDROID_LOG_ERROR, kLogTag, "%s failed: %s", entryName, ex.what());
+    return fallback;
+  } catch (...) {
+    __android_log_print(ANDROID_LOG_ERROR, kLogTag, "%s failed with unknown error", entryName);
+    return fallback;
+  }
+}
+
+template <typename Fn> void runJniVoidBoundary(const char *entryName, Fn &&fn) noexcept {
+  try {
+    fn();
+  } catch (const std::exception &ex) {
+    __android_log_print(ANDROID_LOG_ERROR, kLogTag, "%s failed: %s", entryName, ex.what());
+  } catch (...) {
+    __android_log_print(ANDROID_LOG_ERROR, kLogTag, "%s failed with unknown error", entryName);
+  }
+}
+
 } // namespace
 
 extern "C" {
@@ -205,7 +228,7 @@ extern "C" {
 JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM * /*vm*/, void * /*reserved*/) { return JNI_VERSION_1_6; }
 
 JNIEXPORT void JNICALL JNI_OnUnload(JavaVM * /*vm*/, void * /*reserved*/) {
-  jniHostRegistry().clearAll();
+  runJniVoidBoundary("JNI_OnUnload", []() { jniHostRegistry().clearAll(); });
 }
 
 JNIEXPORT jlong JNICALL Java_ai_nodetool_game_NativeBridge_nativeCreate(
@@ -214,7 +237,7 @@ JNIEXPORT jlong JNICALL Java_ai_nodetool_game_NativeBridge_nativeCreate(
     jint vulkanMinor, jboolean vulkanSwapchainSupported, jboolean vulkanHardwareSupported,
     jboolean gles3Supported, jlong deviceRamMiB, jboolean driverDenylisted,
     jboolean preferGles3Fallback) {
-  try {
+  return runJniBoundary<jlong>("nativeCreate", 0, [&]() -> jlong {
     AndroidPlatformConfig config;
     config.gpuCapabilities.androidApiLevel = static_cast<int>(androidApiLevel);
     config.gpuCapabilities.vulkanLoaderAvailable = vulkanLoaderAvailable == JNI_TRUE;
@@ -258,28 +281,20 @@ JNIEXPORT jlong JNICALL Java_ai_nodetool_game_NativeBridge_nativeCreate(
 
     auto adapter = std::make_unique<AndroidPlatformAdapter>(std::move(config), std::move(reader));
     return static_cast<jlong>(jniHostRegistry().registerHost(std::move(adapter)));
-  } catch (const std::exception &ex) {
-    __android_log_print(ANDROID_LOG_ERROR, kLogTag, "nativeCreate failed: %s", ex.what());
-    return 0;
-  } catch (...) {
-    __android_log_print(ANDROID_LOG_ERROR, kLogTag, "nativeCreate failed with unknown error");
-    return 0;
-  }
+  });
 }
 
 JNIEXPORT void JNICALL Java_ai_nodetool_game_NativeBridge_nativeDestroy(JNIEnv * /*env*/,
                                                                         jclass /*clazz*/,
                                                                         jlong handle) {
-  try {
+  runJniVoidBoundary("nativeDestroy", [&]() {
     (void)jniHostRegistry().destroy(static_cast<std::int64_t>(handle));
-  } catch (const std::exception &ex) {
-    __android_log_print(ANDROID_LOG_ERROR, kLogTag, "nativeDestroy failed: %s", ex.what());
-  }
+  });
 }
 
 JNIEXPORT jboolean JNICALL Java_ai_nodetool_game_NativeBridge_nativeLoadDocumentFromAsset(
     JNIEnv *env, jclass /*clazz*/, jlong handle, jstring assetPath) {
-  try {
+  return runJniBoundary<jboolean>("nativeLoadDocumentFromAsset", JNI_FALSE, [&]() -> jboolean {
     auto host = jniHostRegistry().acquire(static_cast<std::int64_t>(handle));
     if (!host || assetPath == nullptr) {
       return JNI_FALSE;
@@ -290,16 +305,12 @@ JNIEXPORT jboolean JNICALL Java_ai_nodetool_game_NativeBridge_nativeLoadDocument
     }
     host->loadDocumentFromAsset(path.view());
     return JNI_TRUE;
-  } catch (const std::exception &ex) {
-    __android_log_print(ANDROID_LOG_ERROR, kLogTag, "nativeLoadDocumentFromAsset failed: %s",
-                        ex.what());
-    return JNI_FALSE;
-  }
+  });
 }
 
 JNIEXPORT jboolean JNICALL Java_ai_nodetool_game_NativeBridge_nativeLoadDocumentText(
     JNIEnv *env, jclass /*clazz*/, jlong handle, jstring documentText) {
-  try {
+  return runJniBoundary<jboolean>("nativeLoadDocumentText", JNI_FALSE, [&]() -> jboolean {
     auto host = jniHostRegistry().acquire(static_cast<std::int64_t>(handle));
     if (!host || documentText == nullptr) {
       return JNI_FALSE;
@@ -310,49 +321,54 @@ JNIEXPORT jboolean JNICALL Java_ai_nodetool_game_NativeBridge_nativeLoadDocument
     }
     host->loadDocumentText(text.view());
     return JNI_TRUE;
-  } catch (const std::exception &ex) {
-    __android_log_print(ANDROID_LOG_ERROR, kLogTag, "nativeLoadDocumentText failed: %s", ex.what());
-    return JNI_FALSE;
-  }
+  });
 }
 
 JNIEXPORT void JNICALL Java_ai_nodetool_game_NativeBridge_nativeOnStart(JNIEnv * /*env*/,
                                                                         jclass /*clazz*/,
                                                                         jlong handle) {
-  if (auto host = jniHostRegistry().acquire(static_cast<std::int64_t>(handle))) {
-    host->onStart();
-  }
+  runJniVoidBoundary("nativeOnStart", [&]() {
+    if (auto host = jniHostRegistry().acquire(static_cast<std::int64_t>(handle))) {
+      host->onStart();
+    }
+  });
 }
 
 JNIEXPORT void JNICALL Java_ai_nodetool_game_NativeBridge_nativeOnResume(JNIEnv * /*env*/,
                                                                          jclass /*clazz*/,
                                                                          jlong handle) {
-  if (auto host = jniHostRegistry().acquire(static_cast<std::int64_t>(handle))) {
-    host->onResume();
-  }
+  runJniVoidBoundary("nativeOnResume", [&]() {
+    if (auto host = jniHostRegistry().acquire(static_cast<std::int64_t>(handle))) {
+      host->onResume();
+    }
+  });
 }
 
 JNIEXPORT void JNICALL Java_ai_nodetool_game_NativeBridge_nativeOnPause(JNIEnv * /*env*/,
                                                                         jclass /*clazz*/,
                                                                         jlong handle) {
-  if (auto host = jniHostRegistry().acquire(static_cast<std::int64_t>(handle))) {
-    host->onPause();
-  }
+  runJniVoidBoundary("nativeOnPause", [&]() {
+    if (auto host = jniHostRegistry().acquire(static_cast<std::int64_t>(handle))) {
+      host->onPause();
+    }
+  });
 }
 
 JNIEXPORT void JNICALL Java_ai_nodetool_game_NativeBridge_nativeOnStop(JNIEnv * /*env*/,
                                                                        jclass /*clazz*/,
                                                                        jlong handle) {
-  if (auto host = jniHostRegistry().acquire(static_cast<std::int64_t>(handle))) {
-    host->onStop();
-  }
+  runJniVoidBoundary("nativeOnStop", [&]() {
+    if (auto host = jniHostRegistry().acquire(static_cast<std::int64_t>(handle))) {
+      host->onStop();
+    }
+  });
 }
 
 JNIEXPORT jboolean JNICALL Java_ai_nodetool_game_NativeBridge_nativeOnSurfaceCreated(
     JNIEnv *env, jclass /*clazz*/, jlong handle, jobject surface, jint widthPx, jint heightPx,
     jfloat density, jint rotation, jdouble insetTop, jdouble insetRight, jdouble insetBottom,
     jdouble insetLeft) {
-  try {
+  return runJniBoundary<jboolean>("nativeOnSurfaceCreated", JNI_FALSE, [&]() -> jboolean {
     auto host = jniHostRegistry().acquire(static_cast<std::int64_t>(handle));
     if (!host || surface == nullptr) {
       return JNI_FALSE;
@@ -372,16 +388,13 @@ JNIEXPORT jboolean JNICALL Java_ai_nodetool_game_NativeBridge_nativeOnSurfaceCre
     desc.safeArea.bottom = static_cast<double>(insetBottom);
     desc.safeArea.left = static_cast<double>(insetLeft);
     return host->onSurfaceCreated(std::move(windowHandle), desc) ? JNI_TRUE : JNI_FALSE;
-  } catch (const std::exception &ex) {
-    __android_log_print(ANDROID_LOG_ERROR, kLogTag, "nativeOnSurfaceCreated failed: %s", ex.what());
-    return JNI_FALSE;
-  }
+  });
 }
 
 JNIEXPORT jboolean JNICALL Java_ai_nodetool_game_NativeBridge_nativeOnSurfaceChanged(
     JNIEnv * /*env*/, jclass /*clazz*/, jlong handle, jint widthPx, jint heightPx, jfloat density,
     jint rotation, jdouble insetTop, jdouble insetRight, jdouble insetBottom, jdouble insetLeft) {
-  try {
+  return runJniBoundary<jboolean>("nativeOnSurfaceChanged", JNI_FALSE, [&]() -> jboolean {
     auto host = jniHostRegistry().acquire(static_cast<std::int64_t>(handle));
     if (!host) {
       return JNI_FALSE;
@@ -396,122 +409,136 @@ JNIEXPORT jboolean JNICALL Java_ai_nodetool_game_NativeBridge_nativeOnSurfaceCha
     desc.safeArea.bottom = static_cast<double>(insetBottom);
     desc.safeArea.left = static_cast<double>(insetLeft);
     return host->onSurfaceChanged(desc) ? JNI_TRUE : JNI_FALSE;
-  } catch (const std::exception &ex) {
-    __android_log_print(ANDROID_LOG_ERROR, kLogTag, "nativeOnSurfaceChanged failed: %s", ex.what());
-    return JNI_FALSE;
-  }
+  });
 }
 
 JNIEXPORT void JNICALL Java_ai_nodetool_game_NativeBridge_nativeOnSurfaceDestroyed(JNIEnv * /*env*/,
                                                                                    jclass /*clazz*/,
                                                                                    jlong handle) {
-  if (auto host = jniHostRegistry().acquire(static_cast<std::int64_t>(handle))) {
-    host->onSurfaceDestroyed();
-  }
+  runJniVoidBoundary("nativeOnSurfaceDestroyed", [&]() {
+    if (auto host = jniHostRegistry().acquire(static_cast<std::int64_t>(handle))) {
+      host->onSurfaceDestroyed();
+    }
+  });
 }
 
 JNIEXPORT void JNICALL Java_ai_nodetool_game_NativeBridge_nativeOnSafeAreaChanged(
     JNIEnv * /*env*/, jclass /*clazz*/, jlong handle, jint rotation, jdouble insetTop,
     jdouble insetRight, jdouble insetBottom, jdouble insetLeft) {
-  if (auto host = jniHostRegistry().acquire(static_cast<std::int64_t>(handle))) {
-    nodetool::game::schema::NativeGameUiFrameInsets insets;
-    insets.top = static_cast<double>(insetTop);
-    insets.right = static_cast<double>(insetRight);
-    insets.bottom = static_cast<double>(insetBottom);
-    insets.left = static_cast<double>(insetLeft);
-    host->onSafeAreaChanged(insets, toDisplayOrientation(rotation));
-  }
+  runJniVoidBoundary("nativeOnSafeAreaChanged", [&]() {
+    if (auto host = jniHostRegistry().acquire(static_cast<std::int64_t>(handle))) {
+      nodetool::game::schema::NativeGameUiFrameInsets insets;
+      insets.top = static_cast<double>(insetTop);
+      insets.right = static_cast<double>(insetRight);
+      insets.bottom = static_cast<double>(insetBottom);
+      insets.left = static_cast<double>(insetLeft);
+      host->onSafeAreaChanged(insets, toDisplayOrientation(rotation));
+    }
+  });
 }
 
 JNIEXPORT jboolean JNICALL Java_ai_nodetool_game_NativeBridge_nativeOnSwapchainOutOfDate(
     JNIEnv * /*env*/, jclass /*clazz*/, jlong handle) {
-  if (auto host = jniHostRegistry().acquire(static_cast<std::int64_t>(handle))) {
-    return host->onSwapchainOutOfDate() ? JNI_TRUE : JNI_FALSE;
-  }
-  return JNI_FALSE;
+  return runJniBoundary<jboolean>("nativeOnSwapchainOutOfDate", JNI_FALSE, [&]() -> jboolean {
+    if (auto host = jniHostRegistry().acquire(static_cast<std::int64_t>(handle))) {
+      return host->onSwapchainOutOfDate() ? JNI_TRUE : JNI_FALSE;
+    }
+    return JNI_FALSE;
+  });
 }
 
 JNIEXPORT void JNICALL Java_ai_nodetool_game_NativeBridge_nativeOnMemoryTrim(JNIEnv * /*env*/,
                                                                              jclass /*clazz*/,
                                                                              jlong handle,
                                                                              jint trimLevel) {
-  if (auto host = jniHostRegistry().acquire(static_cast<std::int64_t>(handle))) {
-    host->onMemoryTrim(static_cast<int>(trimLevel));
-  }
+  runJniVoidBoundary("nativeOnMemoryTrim", [&]() {
+    if (auto host = jniHostRegistry().acquire(static_cast<std::int64_t>(handle))) {
+      host->onMemoryTrim(static_cast<int>(trimLevel));
+    }
+  });
 }
 
 JNIEXPORT void JNICALL Java_ai_nodetool_game_NativeBridge_nativeOnTouchEvent(
     JNIEnv * /*env*/, jclass /*clazz*/, jlong handle, jint actionMasked, jint pointerId,
     jdouble xPx, jdouble yPx) {
-  if (auto host = jniHostRegistry().acquire(static_cast<std::int64_t>(handle))) {
-    host->onTouchEvent(toTouchAction(actionMasked), static_cast<std::int32_t>(pointerId),
-                       static_cast<double>(xPx), static_cast<double>(yPx));
-  }
+  runJniVoidBoundary("nativeOnTouchEvent", [&]() {
+    if (auto host = jniHostRegistry().acquire(static_cast<std::int64_t>(handle))) {
+      host->onTouchEvent(toTouchAction(actionMasked), static_cast<std::int32_t>(pointerId),
+                         static_cast<double>(xPx), static_cast<double>(yPx));
+    }
+  });
 }
 
 JNIEXPORT void JNICALL Java_ai_nodetool_game_NativeBridge_nativeOnKeyEvent(
     JNIEnv * /*env*/, jclass /*clazz*/, jlong handle, jint keyCode, jboolean pressed) {
-  if (auto host = jniHostRegistry().acquire(static_cast<std::int64_t>(handle))) {
-    host->onKeyEvent(static_cast<std::int32_t>(keyCode), pressed == JNI_TRUE);
-  }
+  runJniVoidBoundary("nativeOnKeyEvent", [&]() {
+    if (auto host = jniHostRegistry().acquire(static_cast<std::int64_t>(handle))) {
+      host->onKeyEvent(static_cast<std::int32_t>(keyCode), pressed == JNI_TRUE);
+    }
+  });
 }
 
 JNIEXPORT void JNICALL Java_ai_nodetool_game_NativeBridge_nativeOnGamepadAxes(
     JNIEnv * /*env*/, jclass /*clazz*/, jlong handle, jdouble leftX, jdouble leftY, jdouble rightX,
     jdouble rightY, jdouble hatX, jdouble hatY, jdouble leftTrigger, jdouble rightTrigger) {
-  if (auto host = jniHostRegistry().acquire(static_cast<std::int64_t>(handle))) {
-    GamepadAxes axes;
-    axes.leftX = static_cast<double>(leftX);
-    axes.leftY = static_cast<double>(leftY);
-    axes.rightX = static_cast<double>(rightX);
-    axes.rightY = static_cast<double>(rightY);
-    axes.hatX = static_cast<double>(hatX);
-    axes.hatY = static_cast<double>(hatY);
-    axes.leftTrigger = static_cast<double>(leftTrigger);
-    axes.rightTrigger = static_cast<double>(rightTrigger);
-    host->onGamepadAxes(axes);
-  }
+  runJniVoidBoundary("nativeOnGamepadAxes", [&]() {
+    if (auto host = jniHostRegistry().acquire(static_cast<std::int64_t>(handle))) {
+      GamepadAxes axes;
+      axes.leftX = static_cast<double>(leftX);
+      axes.leftY = static_cast<double>(leftY);
+      axes.rightX = static_cast<double>(rightX);
+      axes.rightY = static_cast<double>(rightY);
+      axes.hatX = static_cast<double>(hatX);
+      axes.hatY = static_cast<double>(hatY);
+      axes.leftTrigger = static_cast<double>(leftTrigger);
+      axes.rightTrigger = static_cast<double>(rightTrigger);
+      host->onGamepadAxes(axes);
+    }
+  });
 }
 
 JNIEXPORT void JNICALL Java_ai_nodetool_game_NativeBridge_nativeOnAudioFocusChanged(
     JNIEnv * /*env*/, jclass /*clazz*/, jlong handle, jint focusChange) {
-  if (auto host = jniHostRegistry().acquire(static_cast<std::int64_t>(handle))) {
-    host->onAudioFocusChanged(toAudioFocusChange(focusChange));
-  }
+  runJniVoidBoundary("nativeOnAudioFocusChanged", [&]() {
+    if (auto host = jniHostRegistry().acquire(static_cast<std::int64_t>(handle))) {
+      host->onAudioFocusChanged(toAudioFocusChange(focusChange));
+    }
+  });
 }
 
 JNIEXPORT jint JNICALL Java_ai_nodetool_game_NativeBridge_nativeStepFrameNs(JNIEnv * /*env*/,
                                                                             jclass /*clazz*/,
                                                                             jlong handle,
                                                                             jlong frameTimeNs) {
-  try {
+  return runJniBoundary<jint>("nativeStepFrameNs", -1, [&]() -> jint {
     auto host = jniHostRegistry().acquire(static_cast<std::int64_t>(handle));
     if (!host) {
       return -1;
     }
     const auto result = host->stepFrameAtTimestampNs(static_cast<std::int64_t>(frameTimeNs));
     return result.suspended ? -1 : static_cast<jint>(result.ticksSimulated);
-  } catch (const std::exception &ex) {
-    __android_log_print(ANDROID_LOG_ERROR, kLogTag, "nativeStepFrameNs failed: %s", ex.what());
-    return -1;
-  }
+  });
 }
 
 JNIEXPORT jboolean JNICALL Java_ai_nodetool_game_NativeBridge_nativeConsumeMultiplayerResync(
     JNIEnv * /*env*/, jclass /*clazz*/, jlong handle) {
-  if (auto host = jniHostRegistry().acquire(static_cast<std::int64_t>(handle))) {
-    return host->consumeMultiplayerResyncRequest() ? JNI_TRUE : JNI_FALSE;
-  }
-  return JNI_FALSE;
+  return runJniBoundary<jboolean>("nativeConsumeMultiplayerResync", JNI_FALSE, [&]() -> jboolean {
+    if (auto host = jniHostRegistry().acquire(static_cast<std::int64_t>(handle))) {
+      return host->consumeMultiplayerResyncRequest() ? JNI_TRUE : JNI_FALSE;
+    }
+    return JNI_FALSE;
+  });
 }
 
 JNIEXPORT jstring JNICALL Java_ai_nodetool_game_NativeBridge_nativeGetBackendName(JNIEnv *env,
                                                                                   jclass /*clazz*/,
                                                                                   jlong handle) {
-  auto host = jniHostRegistry().acquire(static_cast<std::int64_t>(handle));
-  const char *name =
-      host ? backendToCString(host->graphicsBackendSelection().backend) : "unavailable";
-  return env->NewStringUTF(name);
+  return runJniBoundary<jstring>("nativeGetBackendName", nullptr, [&]() -> jstring {
+    auto host = jniHostRegistry().acquire(static_cast<std::int64_t>(handle));
+    const char *name =
+        host ? backendToCString(host->graphicsBackendSelection().backend) : "unavailable";
+    return env->NewStringUTF(name);
+  });
 }
 
 } // extern "C"

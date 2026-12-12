@@ -236,8 +236,16 @@ public:
   AndroidGraphicsHost &graphics() noexcept { return graphics_; }
 
 private:
+  struct PendingMultiplayerDispatch {
+    std::function<void(double)> onPumpTransport;
+    double pumpDeltaSeconds = 0.0;
+    std::function<void(const PlayerInputFrame &)> onLocalInputFrame;
+    std::vector<PlayerInputFrame> outboundFrames;
+  };
+
+  static void dispatchMultiplayerOutsideLock(PendingMultiplayerDispatch &dispatch);
   void updateInputViewportLocked(const SurfaceDescriptor &descriptor);
-  StepFrameResult stepFrameLocked(double deltaSeconds);
+  StepFrameResult stepFrameLocked(double deltaSeconds, PendingMultiplayerDispatch &dispatch);
 
   AndroidPlatformConfig config_;
   AndroidInputAdapter input_;
