@@ -241,17 +241,30 @@ ShutdownStatus Lane::shutdown(std::chrono::steady_clock::time_point deadline) {
         m_state->cancelPending = true;
         lock.unlock();
         m_state->changed.notify_all();
+        // Shared with the cancel thread so the catch fallback still owns the full job list
+        // if std::jthread construction throws after lambda capture.
+        std::shared_ptr<std::vector<std::shared_ptr<detail::LaneJob>>> sharedJobs;
         try {
-            m_state->cancelThread = std::jthread([state = m_state, jobs = std::move(jobs)]() mutable {
-                cancelJobsNoThrow(jobs);
-                jobs.clear();
+            sharedJobs = std::make_shared<std::vector<std::shared_ptr<detail::LaneJob>>>();
+            *sharedJobs = std::move(jobs);
+            m_state->cancelThread = std::jthread([state = m_state, sharedJobs]() mutable {
+                cancelJobsNoThrow(*sharedJobs);
+                sharedJobs->clear();
+                sharedJobs.reset();
                 std::unique_lock cancelLock(state->mutex);
                 state->cancelPending = false;
                 std::notify_all_at_thread_exit(state->ended, std::move(cancelLock));
             });
+            sharedJobs.reset();
         } catch (...) {
-            cancelJobsNoThrow(jobs);
-            jobs.clear();
+            if (sharedJobs) {
+                cancelJobsNoThrow(*sharedJobs);
+                sharedJobs->clear();
+                sharedJobs.reset();
+            } else {
+                cancelJobsNoThrow(jobs);
+                jobs.clear();
+            }
             lock.lock();
             m_state->cancelPending = false;
             lock.unlock();
