@@ -22,6 +22,7 @@ constexpr std::size_t kMaxDocumentBytes = std::size_t{4} * 1024 * 1024;
 constexpr std::size_t kMaxExpansionBytes = std::size_t{16} * 1024 * 1024;
 constexpr std::size_t kMax3dEntities = 100000;
 constexpr std::size_t kMax2dEntities = 20000;
+constexpr double kTwoPi = 6.283185307179586;
 
 std::size_t utf16Length(std::string_view text) noexcept {
     std::size_t length = 0;
@@ -32,6 +33,25 @@ std::size_t utf16Length(std::string_view text) noexcept {
         }
     }
     return length;
+}
+
+bool isValidEndpointUrl(std::string_view url) noexcept {
+    const std::size_t len = utf16Length(url);
+    if (len < 1 || len > 2048) { return false; }
+    std::size_t prefixLen = 0;
+    if (url.starts_with("wss://")) { prefixLen = 6; }
+    else if (url.starts_with("ws://")) { prefixLen = 5; }
+    else if (url.starts_with("https://")) { prefixLen = 8; }
+    else if (url.starts_with("http://")) { prefixLen = 7; }
+    else { return false; }
+    if (url.size() <= prefixLen) { return false; }
+    for (const char c : url) {
+        const auto ch = static_cast<unsigned char>(c);
+        if (ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n' || ch == '\f' || ch == '\v') {
+            return false;
+        }
+    }
+    return true;
 }
 
 bool isValidGameId(std::string_view id) noexcept {
@@ -280,15 +300,33 @@ std::size_t estimateEntityBytes(const schema::NativeGameEntity& entity) noexcept
     for (const auto& [key, value] : entity.props) { total += key.size() + value.raw.size() + 8; }
     for (const auto& assetId : entity.assetIds) { total += assetId.size() + 4; }
     total += estimateBehaviorsBytes(entity.behaviors);
-    if (entity.body.has_value()) { total += 48; }
+    if (entity.body.has_value()) {
+        total += 64;
+        if (entity.body->materialId.has_value()) { total += entity.body->materialId->size() + 8; }
+    }
     if (entity.collider.has_value()) {
         if (const auto* mesh = std::get_if<schema::NativeGameColliderOption1>(&*entity.collider)) {
             total += 64 + mesh->vertices.size() * 24 + mesh->indices.size() * 8;
+        } else if (const auto* compound = std::get_if<schema::NativeGameColliderOption2>(&*entity.collider)) {
+            total += 64 + compound->shapes.size() * 80;
         } else {
             total += 64;
         }
     }
-    if (entity.character.has_value()) { total += 48; }
+    if (entity.character.has_value()) {
+        total += entity.character->motor.has_value() ? 80 : 48;
+    }
+    if (entity.playerSpawn.has_value()) {
+        total += 24 + (entity.playerSpawn->team.has_value() ? entity.playerSpawn->team->size() : 0);
+    }
+    if (entity.replication.has_value()) {
+        total += 48;
+        if (entity.replication->properties.has_value()) {
+            for (const auto& prop : *entity.replication->properties) {
+                total += 32 + prop.key.size();
+            }
+        }
+    }
     if (entity.gameplay.has_value()) { total += 48; }
     if (entity.visual.has_value()) { total += 64; }
     if (entity.camera3d.has_value()) { total += 64; }
@@ -333,6 +371,17 @@ std::size_t estimateEntityBytes(const schema::NativeGame2dEntity& entity) noexce
     if (entity.camera2d.has_value()) { total += 48; }
     if (entity.light2d.has_value()) { total += 64; }
     if (entity.gameplay.has_value()) { total += 48; }
+    if (entity.playerSpawn.has_value()) {
+        total += 24 + (entity.playerSpawn->team.has_value() ? entity.playerSpawn->team->size() : 0);
+    }
+    if (entity.replication.has_value()) {
+        total += 48;
+        if (entity.replication->properties.has_value()) {
+            for (const auto& prop : *entity.replication->properties) {
+                total += 32 + prop.key.size();
+            }
+        }
+    }
     return total;
 }
 
@@ -378,7 +427,29 @@ std::size_t estimateDocumentBytes(const schema::NativeGame3dDocument& doc) noexc
     for (const auto& scene : doc.scenes) {
         total += 64 + scene.id.size() + scene.name.size();
         if (scene.environment.has_value()) { total += 256; }
+        if (scene.joints.has_value()) {
+            for (const auto& joint : *scene.joints) {
+                total += 128 + joint.id.size() + joint.entityA.size() +
+                         (joint.entityB.has_value() ? joint.entityB->size() : 0);
+            }
+        }
         for (const auto& entity : scene.entities) { total += estimateEntityBytes(entity); }
+    }
+    if (doc.multiplayer.has_value()) {
+        total += 64 + (doc.multiplayer->endpoint.has_value() ? doc.multiplayer->endpoint->size() : 0);
+    }
+    if (doc.physicsMaterials.has_value()) {
+        for (const auto& mat : *doc.physicsMaterials) {
+            total += 48 + mat.id.size();
+        }
+    }
+    if (doc.touchControls.has_value()) {
+        total += 48;
+        if (doc.touchControls->buttons.has_value()) {
+            for (const auto& btn : *doc.touchControls->buttons) {
+                total += 48 + btn.action.size() + btn.label.size();
+            }
+        }
     }
     for (const auto& prefab : doc.prefabs) {
         total += 48 + prefab.id.size() + prefab.name.size();
@@ -428,6 +499,17 @@ std::size_t estimateDocumentBytes(const schema::NativeGame2dDocument& doc) noexc
     for (const auto& prefab : doc.prefabs) {
         total += 48 + prefab.id.size() + prefab.name.size();
         for (const auto& entity : prefab.entities) { total += estimateEntityBytes(entity); }
+    }
+    if (doc.multiplayer.has_value()) {
+        total += 64 + (doc.multiplayer->endpoint.has_value() ? doc.multiplayer->endpoint->size() : 0);
+    }
+    if (doc.touchControls.has_value()) {
+        total += 48;
+        if (doc.touchControls->buttons.has_value()) {
+            for (const auto& btn : *doc.touchControls->buttons) {
+                total += 48 + btn.action.size() + btn.label.size();
+            }
+        }
     }
     return total;
 }
@@ -594,6 +676,414 @@ void validateGameplay(const schema::NativeGameGameplay& gameplay, const std::str
     checkRange(gameplay.scoreValue, -1000000.0, 1000000.0, path + "/scoreValue");
     if (gameplay.lifetimeTicks.has_value()) {
         checkIntRange(*gameplay.lifetimeTicks, 1, 1000000, path + "/lifetimeTicks");
+    }
+}
+
+void validateQuaternionNormalized(const std::array<double, 4>& quat, const std::string& path) {
+    double norm = 0.0;
+    for (const double value : quat) {
+        checkFinite(value, path);
+        norm += value * value;
+    }
+    if (std::abs(norm - 1.0) > 0.0001) {
+        throw Error("validation_error", "Rotation quaternion must be normalized", path);
+    }
+}
+
+void validateMultiplayerConfig(const schema::NativeGameMultiplayerConfig& mp) {
+    checkIntRange(mp.maxPlayers, 1, 16, "/multiplayer/maxPlayers");
+    if (mp.tickRate.has_value() && *mp.tickRate != 60) {
+        throw Error("validation_error", "Multiplayer tickRate must be 60", "/multiplayer/tickRate");
+    }
+    checkIntRange(mp.snapshotRate, 1, 60, "/multiplayer/snapshotRate");
+    checkRange(mp.reconnectGraceSeconds, 0.0, 300.0, "/multiplayer/reconnectGraceSeconds");
+    if (mp.endpoint.has_value() && !isValidEndpointUrl(*mp.endpoint)) {
+        throw Error("validation_error", "Invalid multiplayer endpoint URL", "/multiplayer/endpoint");
+    }
+}
+
+void validateTouchControls(const schema::NativeGameTouchControls& tc) {
+    if (tc.deadzone.has_value()) {
+        checkRange(*tc.deadzone, 0.0, 0.95, "/touchControls/deadzone");
+    }
+    if (tc.lookSensitivity.has_value()) {
+        checkPositiveMax(*tc.lookSensitivity, 100.0, "/touchControls/lookSensitivity");
+    }
+    if (tc.buttons.has_value()) {
+        if (tc.buttons->size() > 16) {
+            throw Error("validation_error", "Too many touch control buttons", "/touchControls/buttons");
+        }
+        for (std::size_t i = 0; i < tc.buttons->size(); ++i) {
+            const auto& btn = (*tc.buttons)[i];
+            const auto bPath = "/touchControls/buttons/" + std::to_string(i);
+            if (!isValidGameId(btn.action)) {
+                throw Error("validation_error", "Invalid touch button action", bPath + "/action");
+            }
+            const std::size_t labelLen = utf16Length(btn.label);
+            if (labelLen < 1 || labelLen > 64) {
+                throw Error("validation_error", "Invalid touch button label", bPath + "/label");
+            }
+            if (btn.position.has_value()) {
+                checkRange(btn.position->x, 0.0, 1.0, bPath + "/position/x");
+                checkRange(btn.position->y, 0.0, 1.0, bPath + "/position/y");
+            }
+        }
+    }
+}
+
+Index validatePhysicsMaterials3d(const std::optional<std::vector<schema::NativeGamePhysicsMaterial>>& materials) {
+    Index ids;
+    if (!materials.has_value()) {
+        return ids;
+    }
+    if (materials->size() > 256) {
+        throw Error("validation_error", "Too many physics materials", "/physicsMaterials");
+    }
+    ids.reserve(materials->size());
+    for (std::size_t i = 0; i < materials->size(); ++i) {
+        const auto& mat = (*materials)[i];
+        const auto mPath = "/physicsMaterials/" + std::to_string(i);
+        if (!isValidGameId(mat.id)) {
+            throw Error("validation_error", "Invalid physics material id", mPath + "/id");
+        }
+        if (!ids.emplace(mat.id, i).second) {
+            throw Error("validation_error", "Duplicate id: " + mat.id, mPath + "/id");
+        }
+        checkRange(mat.friction, 0.0, 100.0, mPath + "/friction");
+        checkRange(mat.restitution, 0.0, 1.0, mPath + "/restitution");
+        if (mat.linearDamping.has_value()) {
+            checkRange(*mat.linearDamping, 0.0, 1.0, mPath + "/linearDamping");
+        }
+        if (mat.angularDamping.has_value()) {
+            checkRange(*mat.angularDamping, 0.0, 1.0, mPath + "/angularDamping");
+        }
+    }
+    return ids;
+}
+
+void validatePlayerSpawn(const schema::NativeGamePlayerSpawn& spawn, const std::string& path) {
+    checkIntRange(spawn.slot, 0, 255, path + "/slot");
+    if (spawn.team.has_value()) {
+        const std::size_t len = utf16Length(*spawn.team);
+        if (len < 1 || len > 64) {
+            throw Error("validation_error", "Invalid playerSpawn team", path + "/team");
+        }
+    }
+}
+
+void validateReplication(const schema::NativeGameReplication& rep, const std::string& path) {
+    if (rep.priority.has_value()) {
+        checkRange(*rep.priority, 0.0, 1000.0, path + "/priority");
+    }
+    if (rep.properties.has_value()) {
+        if (rep.properties->size() > 64) {
+            throw Error("validation_error", "Too many replicated properties", path + "/properties");
+        }
+        std::unordered_set<std::string_view> keys;
+        keys.reserve(rep.properties->size());
+        for (std::size_t i = 0; i < rep.properties->size(); ++i) {
+            const auto& prop = (*rep.properties)[i];
+            const auto pPath = path + "/properties/" + std::to_string(i);
+            const std::size_t keyLen = utf16Length(prop.key);
+            if (keyLen < 1 || keyLen > 64) {
+                throw Error("validation_error", "Invalid replicated property key", pPath + "/key");
+            }
+            if (!keys.insert(prop.key).second) {
+                throw Error("validation_error", "Duplicate replicated property key: " + prop.key, pPath + "/key");
+            }
+            if (prop.maxBytes.has_value()) {
+                checkIntRange(*prop.maxBytes, 1, 4096, pPath + "/maxBytes");
+            }
+        }
+    }
+}
+
+bool hasVolumeCollider3d(const std::optional<schema::NativeGameCollider>& collider) noexcept {
+    return collider.has_value() &&
+           (std::holds_alternative<schema::NativeGameColliderOption0>(*collider) ||
+            std::holds_alternative<schema::NativeGameColliderOption2>(*collider));
+}
+
+void validateBody3dFields(
+    const schema::NativeGameBody& body,
+    const std::optional<schema::NativeGameCollider>& collider,
+    const Index& physicsMaterials,
+    const std::string& bodyPath) {
+    checkPositiveMax(body.mass, 1000000.0, bodyPath + "/mass");
+    checkFiniteVec3(body.velocity, bodyPath + "/velocity");
+    if (body.materialId.has_value()) {
+        if (!isValidGameId(*body.materialId) || !physicsMaterials.contains(*body.materialId)) {
+            throw Error("validation_error", "Physics material does not exist: " + *body.materialId, bodyPath + "/materialId");
+        }
+    }
+    if (body.friction.has_value()) {
+        checkRange(*body.friction, 0.0, 100.0, bodyPath + "/friction");
+    }
+    if (body.restitution.has_value()) {
+        checkRange(*body.restitution, 0.0, 1.0, bodyPath + "/restitution");
+    }
+    if (body.linearDamping.has_value()) {
+        checkRange(*body.linearDamping, 0.0, 1.0, bodyPath + "/linearDamping");
+    }
+    if (body.angularDamping.has_value()) {
+        checkRange(*body.angularDamping, 0.0, 1.0, bodyPath + "/angularDamping");
+    }
+    if (body.density.has_value()) {
+        checkPositiveMax(*body.density, 1000000.0, bodyPath + "/density");
+        if (body.omittedFields_.test(schema::NativeGameBody::kOmitted_mass) && !hasVolumeCollider3d(collider)) {
+            throw Error("validation_error", "Body density without explicit mass requires a volume collider", bodyPath + "/density");
+        }
+    }
+    if (body.angularVelocity.has_value()) {
+        checkBoundedVec3(*body.angularVelocity, bodyPath + "/angularVelocity");
+    }
+}
+
+void validateCompoundCollider3d(const schema::NativeGameColliderOption2& col, const std::string& colPath) {
+    if (col.shape != "compound") {
+        throw Error("validation_error", "Invalid compound collider shape", colPath + "/shape");
+    }
+    if (col.shapes.empty() || col.shapes.size() > 64) {
+        throw Error("validation_error", "Invalid compound collider sub-shape count", colPath + "/shapes");
+    }
+    for (std::size_t i = 0; i < col.shapes.size(); ++i) {
+        const auto& sub = col.shapes[i];
+        const auto sPath = colPath + "/shapes/" + std::to_string(i);
+        checkBoundedVec3(sub.position, sPath + "/position");
+        validateQuaternionNormalized(sub.rotation, sPath + "/rotation");
+        for (const double ext : sub.halfExtents) {
+            checkPositiveMax(ext, 10000.0, sPath + "/halfExtents");
+        }
+        checkPositiveMax(sub.radius, 10000.0, sPath + "/radius");
+        checkPositiveMax(sub.halfHeight, 10000.0, sPath + "/halfHeight");
+    }
+    checkIntRange(col.layer, 0, 15, colPath + "/layer");
+    checkIntRange(col.mask, 0, 65535, colPath + "/mask");
+}
+
+void validateCharacterMotor3d(const schema::NativeGameCharacterMotor& motor, const std::string& path) {
+    if (motor.acceleration.has_value()) {
+        checkRange(*motor.acceleration, 0.0, 1000.0, path + "/acceleration");
+    }
+    if (motor.braking.has_value()) {
+        checkRange(*motor.braking, 0.0, 1000.0, path + "/braking");
+    }
+    if (motor.airControl.has_value()) {
+        checkRange(*motor.airControl, 0.0, 1.0, path + "/airControl");
+    }
+    if (motor.maxSlopeDegrees.has_value()) {
+        checkRange(*motor.maxSlopeDegrees, 0.0, 89.0, path + "/maxSlopeDegrees");
+    }
+}
+
+void validateSceneJoints3d(
+    const std::vector<schema::NativeGameJoint3D>& joints,
+    const std::vector<RuntimeEntity3D>& expanded,
+    const std::unordered_map<std::string_view, std::size_t>& ids,
+    const std::string& path) {
+    if (joints.size() > 1024) {
+        throw Error("validation_error", "Too many scene joints", path);
+    }
+    std::unordered_set<std::string_view> jointIds;
+    jointIds.reserve(joints.size());
+    for (std::size_t i = 0; i < joints.size(); ++i) {
+        const auto& joint = joints[i];
+        const auto jPath = path + "/" + std::to_string(i);
+        if (!isValidGameId(joint.id)) {
+            throw Error("validation_error", "Invalid joint id", jPath + "/id");
+        }
+        if (!jointIds.insert(joint.id).second) {
+            throw Error("validation_error", "Duplicate id: " + joint.id, jPath + "/id");
+        }
+        if (joint.kind != "hinge") {
+            throw Error("validation_error", "Invalid joint kind", jPath + "/kind");
+        }
+        if (!isValidGameId(joint.entityA)) {
+            throw Error("validation_error", "Invalid joint entityA id", jPath + "/entityA");
+        }
+        const auto foundA = ids.find(joint.entityA);
+        if (foundA == ids.end()) {
+            throw Error("validation_error", "Joint entityA does not exist: " + joint.entityA, jPath + "/entityA");
+        }
+        const auto& entA = expanded[foundA->second].authored;
+        if (entA.character.has_value() || (!entA.body.has_value() && !entA.collider.has_value())) {
+            throw Error("validation_error", "Joint entityA must reference a non-character physics body", jPath + "/entityA");
+        }
+        if (joint.entityB.has_value()) {
+            if (!isValidGameId(*joint.entityB)) {
+                throw Error("validation_error", "Invalid joint entityB id", jPath + "/entityB");
+            }
+            if (*joint.entityB == joint.entityA) {
+                throw Error("validation_error", "Joint cannot connect an entity to itself", jPath + "/entityB");
+            }
+            const auto foundB = ids.find(*joint.entityB);
+            if (foundB == ids.end()) {
+                throw Error("validation_error", "Joint entityB does not exist: " + *joint.entityB, jPath + "/entityB");
+            }
+            const auto& entB = expanded[foundB->second].authored;
+            if (entB.character.has_value() || (!entB.body.has_value() && !entB.collider.has_value())) {
+                throw Error("validation_error", "Joint entityB must reference a non-character physics body", jPath + "/entityB");
+            }
+        }
+        checkBoundedVec3(joint.anchorA, jPath + "/anchorA");
+        checkBoundedVec3(joint.anchorB, jPath + "/anchorB");
+        checkFiniteVec3(joint.axisA, jPath + "/axisA");
+        const double lenSqA = joint.axisA[0] * joint.axisA[0] + joint.axisA[1] * joint.axisA[1] + joint.axisA[2] * joint.axisA[2];
+        if (lenSqA <= 1e-12) {
+            throw Error("validation_error", "Hinge axisA must have non-zero length", jPath + "/axisA");
+        }
+        checkFiniteVec3(joint.axisB, jPath + "/axisB");
+        const double lenSqB = joint.axisB[0] * joint.axisB[0] + joint.axisB[1] * joint.axisB[1] + joint.axisB[2] * joint.axisB[2];
+        if (lenSqB <= 1e-12) {
+            throw Error("validation_error", "Hinge axisB must have non-zero length", jPath + "/axisB");
+        }
+        if (joint.minAngle.has_value()) {
+            checkRange(*joint.minAngle, -kTwoPi, kTwoPi, jPath + "/minAngle");
+        }
+        if (joint.maxAngle.has_value()) {
+            checkRange(*joint.maxAngle, -kTwoPi, kTwoPi, jPath + "/maxAngle");
+        }
+        if (joint.minAngle.has_value() && joint.maxAngle.has_value() && *joint.minAngle > *joint.maxAngle) {
+            throw Error("validation_error", "Hinge minAngle cannot exceed maxAngle", jPath);
+        }
+        if (joint.motorTargetVelocity.has_value()) {
+            checkRange(*joint.motorTargetVelocity, -1000.0, 1000.0, jPath + "/motorTargetVelocity");
+        }
+        if (joint.maxMotorTorque.has_value()) {
+            checkRange(*joint.maxMotorTorque, 0.0, 1000000.0, jPath + "/maxMotorTorque");
+        }
+    }
+}
+
+template <typename RuntimeEntityT>
+void validateScenePlayerSpawns(
+    const std::optional<schema::NativeGameMultiplayerConfig>& multiplayer,
+    const std::vector<RuntimeEntityT>& expanded) {
+    if (!multiplayer.has_value() || !multiplayer->enabled) {
+        return;
+    }
+    std::unordered_set<std::int64_t> seenSlots;
+    for (const auto& item : expanded) {
+        const auto& entity = item.authored;
+        if (!entity.playerSpawn.has_value()) { continue; }
+        const std::int64_t slot = entity.playerSpawn->slot;
+        if (slot < 0 || slot >= multiplayer->maxPlayers) {
+            throw Error("validation_error", "Player spawn slot out of range for multiplayer maxPlayers", "/scenes/expanded/playerSpawn/slot");
+        }
+        if (!seenSlots.insert(slot).second) {
+            throw Error("validation_error", "Duplicate playerSpawn slot in scene: " + std::to_string(slot), "/scenes/expanded/playerSpawn/slot");
+        }
+    }
+}
+
+struct DensityOmittedMassLocation {
+    bool isPrefab = false;
+    std::size_t containerIdx = 0;
+    std::size_t entityIdx = 0;
+};
+
+bool rawEntityHasDensityWithoutMass(const Json& rawEntity) noexcept {
+    if (!rawEntity.is_object()) { return false; }
+    const auto bodyIt = rawEntity.find("body");
+    return bodyIt != rawEntity.end() && bodyIt->is_object() &&
+           bodyIt->contains("density") && !bodyIt->contains("mass");
+}
+
+std::vector<DensityOmittedMassLocation> collectDensityOmittedMassLocations(const Json& rawDoc) {
+    std::vector<DensityOmittedMassLocation> locations;
+    if (!rawDoc.is_object()) { return locations; }
+    auto scan = [&](const char* key, bool isPrefab) {
+        const auto containerIt = rawDoc.find(key);
+        if (containerIt == rawDoc.end() || !containerIt->is_array()) { return; }
+        for (std::size_t i = 0; i < containerIt->size(); ++i) {
+            const auto& item = (*containerIt)[i];
+            if (!item.is_object()) { continue; }
+            const auto entIt = item.find("entities");
+            if (entIt == item.end() || !entIt->is_array()) { continue; }
+            for (std::size_t j = 0; j < entIt->size(); ++j) {
+                if (rawEntityHasDensityWithoutMass((*entIt)[j])) {
+                    locations.push_back(DensityOmittedMassLocation{isPrefab, i, j});
+                }
+            }
+        }
+    };
+    scan("scenes", false);
+    scan("prefabs", true);
+    return locations;
+}
+
+void applyDensityOmittedMassLocations(
+    schema::NativeGame3dDocument& doc3d,
+    const std::vector<DensityOmittedMassLocation>& locations) noexcept {
+    for (const auto& loc : locations) {
+        if (loc.isPrefab) {
+            if (loc.containerIdx < doc3d.prefabs.size() &&
+                loc.entityIdx < doc3d.prefabs[loc.containerIdx].entities.size()) {
+                auto& body = doc3d.prefabs[loc.containerIdx].entities[loc.entityIdx].body;
+                if (body.has_value()) {
+                    body->omittedFields_.set(schema::NativeGameBody::kOmitted_mass);
+                }
+            }
+        } else if (loc.containerIdx < doc3d.scenes.size() &&
+                   loc.entityIdx < doc3d.scenes[loc.containerIdx].entities.size()) {
+            auto& body = doc3d.scenes[loc.containerIdx].entities[loc.entityIdx].body;
+            if (body.has_value()) {
+                body->omittedFields_.set(schema::NativeGameBody::kOmitted_mass);
+            }
+        }
+    }
+}
+
+void preserveDensityOmittedMassInTransaction3d(
+    const Json& rawTx,
+    schema::NativeGameTransaction& typedTx) noexcept {
+    if (!rawTx.is_object()) { return; }
+    const auto opsIt = rawTx.find("operations");
+    if (opsIt == rawTx.end() || !opsIt->is_array() || opsIt->size() != typedTx.operations.size()) {
+        return;
+    }
+    for (std::size_t i = 0; i < typedTx.operations.size(); ++i) {
+        const auto& rawOp = (*opsIt)[i];
+        if (!rawOp.is_object()) { continue; }
+        std::visit([&](auto& op) {
+            using T = std::decay_t<decltype(op)>;
+            if constexpr (std::is_same_v<T, schema::NativeGameOperationAddEntity> ||
+                          std::is_same_v<T, schema::NativeGameOperationUpdateEntity>) {
+                const auto entIt = rawOp.find("entity");
+                if (entIt != rawOp.end() && rawEntityHasDensityWithoutMass(*entIt) && op.entity.body.has_value()) {
+                    op.entity.body->omittedFields_.set(schema::NativeGameBody::kOmitted_mass);
+                }
+            } else if constexpr (std::is_same_v<T, schema::NativeGameOperationAddScene>) {
+                const auto scIt = rawOp.find("scene");
+                if (scIt != rawOp.end() && scIt->is_object()) {
+                    const auto entIt = scIt->find("entities");
+                    if (entIt != scIt->end() && entIt->is_array() && entIt->size() == op.scene.entities.size()) {
+                        for (std::size_t j = 0; j < op.scene.entities.size(); ++j) {
+                            if (rawEntityHasDensityWithoutMass((*entIt)[j]) && op.scene.entities[j].body.has_value()) {
+                                op.scene.entities[j].body->omittedFields_.set(schema::NativeGameBody::kOmitted_mass);
+                            }
+                        }
+                    }
+                }
+            } else if constexpr (std::is_same_v<T, schema::NativeGameOperationAddPrefab>) {
+                const auto pfIt = rawOp.find("prefab");
+                if (pfIt != rawOp.end() && pfIt->is_object()) {
+                    const auto entIt = pfIt->find("entities");
+                    if (entIt != pfIt->end() && entIt->is_array() && entIt->size() == op.prefab.entities.size()) {
+                        for (std::size_t j = 0; j < op.prefab.entities.size(); ++j) {
+                            if (rawEntityHasDensityWithoutMass((*entIt)[j]) && op.prefab.entities[j].body.has_value()) {
+                                op.prefab.entities[j].body->omittedFields_.set(schema::NativeGameBody::kOmitted_mass);
+                            }
+                        }
+                    }
+                }
+            } else if constexpr (std::is_same_v<T, schema::NativeGameOperationReplaceDocument>) {
+                const auto docIt = rawOp.find("document");
+                if (docIt != rawOp.end()) {
+                    applyDensityOmittedMassLocations(op.document, collectDensityOmittedMassLocations(*docIt));
+                }
+            }
+        }, typedTx.operations[i]);
     }
 }
 
@@ -1229,6 +1719,9 @@ void validatePhysics3d(
                 checkBoundedVec3(entity.transform.position, path);
                 if (entity.body.has_value()) {
                     checkBoundedVec3(entity.body->velocity, path);
+                    if (entity.body->angularVelocity.has_value()) {
+                        checkBoundedVec3(*entity.body->angularVelocity, path);
+                    }
                 }
                 if (entity.collider.has_value()) {
                     if (const auto* mesh = std::get_if<schema::NativeGameColliderOption1>(&*entity.collider)) {
@@ -1246,6 +1739,10 @@ void validatePhysics3d(
                         }
                         for (const auto& vertex : mesh->vertices) {
                             checkBoundedVec3(vertex, path);
+                        }
+                    } else if (const auto* compound = std::get_if<schema::NativeGameColliderOption2>(&*entity.collider)) {
+                        for (const auto& sub : compound->shapes) {
+                            checkBoundedVec3(sub.position, path);
                         }
                     }
                 }
@@ -1309,25 +1806,20 @@ void validatePhysics2d(
     }
 }
 
-void validateEntity3dComponents(const schema::NativeGameEntity& entity, const std::string& entityPath) {
+void validateEntity3dComponents(
+    const schema::NativeGameEntity& entity,
+    const Index& physicsMaterials,
+    const std::string& entityPath) {
     checkFiniteVec3(entity.transform.position, entityPath + "/transform/position");
     checkFiniteVec3(entity.transform.scale, entityPath + "/transform/scale");
-    double norm = 0.0;
-    for (const double value : entity.transform.rotation) {
-        checkFinite(value, entityPath + "/transform/rotation");
-        norm += value * value;
-    }
-    if (std::abs(norm - 1.0) > 0.0001) {
-        throw Error("validation_error", "Rotation quaternion must be normalized", entityPath + "/transform/rotation");
-    }
+    validateQuaternionNormalized(entity.transform.rotation, entityPath + "/transform/rotation");
     for (const double value : entity.transform.scale) {
         if (value == 0.0) {
             throw Error("validation_error", "Scale must be nonzero", entityPath + "/transform/scale");
         }
     }
     if (entity.body.has_value()) {
-        checkPositiveMax(entity.body->mass, 1000000.0, entityPath + "/body/mass");
-        checkFiniteVec3(entity.body->velocity, entityPath + "/body/velocity");
+        validateBody3dFields(*entity.body, entity.collider, physicsMaterials, entityPath + "/body");
     }
     if (entity.collider.has_value()) {
         std::visit([&](const auto& col) {
@@ -1358,6 +1850,8 @@ void validateEntity3dComponents(const schema::NativeGameEntity& entity, const st
                 }
                 checkIntRange(col.layer, 0, 15, entityPath + "/collider/layer");
                 checkIntRange(col.mask, 0, 65535, entityPath + "/collider/mask");
+            } else if constexpr (std::is_same_v<T, schema::NativeGameColliderOption2>) {
+                validateCompoundCollider3d(col, entityPath + "/collider");
             } else {
                 throw Error("validation_error", "Invalid collider", entityPath + "/collider");
             }
@@ -1368,6 +1862,15 @@ void validateEntity3dComponents(const schema::NativeGameEntity& entity, const st
         checkRange(entity.character->jumpSpeed, 0.0, 1000.0, entityPath + "/character/jumpSpeed");
         checkRange(entity.character->maxSlopeDegrees, 0.0, 89.0, entityPath + "/character/maxSlopeDegrees");
         checkRange(entity.character->stepHeight, 0.0, 10.0, entityPath + "/character/stepHeight");
+        if (entity.character->motor.has_value()) {
+            validateCharacterMotor3d(*entity.character->motor, entityPath + "/character/motor");
+        }
+    }
+    if (entity.playerSpawn.has_value()) {
+        validatePlayerSpawn(*entity.playerSpawn, entityPath + "/playerSpawn");
+    }
+    if (entity.replication.has_value()) {
+        validateReplication(*entity.replication, entityPath + "/replication");
     }
     if (entity.gameplay.has_value()) {
         validateGameplay(*entity.gameplay, entityPath + "/gameplay");
@@ -1577,6 +2080,12 @@ void validateEntity2dComponents(const schema::NativeGame2dEntity& entity, const 
     if (entity.gameplay.has_value()) {
         validateGameplay(*entity.gameplay, entityPath + "/gameplay");
     }
+    if (entity.playerSpawn.has_value()) {
+        validatePlayerSpawn(*entity.playerSpawn, entityPath + "/playerSpawn");
+    }
+    if (entity.replication.has_value()) {
+        validateReplication(*entity.replication, entityPath + "/replication");
+    }
 }
 
 void validateEntities3d(
@@ -1584,6 +2093,7 @@ void validateEntities3d(
     const Index& prefabs,
     const Index& scripts,
     const Index& assets,
+    const Index& physicsMaterials,
     const std::string& path) {
     std::unordered_map<std::string_view, std::size_t> ids;
     ids.reserve(entities.size());
@@ -1629,7 +2139,7 @@ void validateEntities3d(
                 throw Error("validation_error", "Asset does not exist", entityPath + "/assetIds");
             }
         }
-        validateEntity3dComponents(entity, entityPath);
+        validateEntity3dComponents(entity, physicsMaterials, entityPath);
     }
     acyclic(parents, "Entity hierarchy");
     validatePhysics3d(entities, ids, path, [](const schema::NativeGameEntity& e) -> const schema::NativeGameEntity& { return e; });
@@ -1821,18 +2331,34 @@ std::size_t validateDocument3dTyped(const schema::NativeGame3dDocument& doc) {
 
     const Index scripts = validateScripts(doc.scripts);
     const Index assets = validateAssets3d(doc.assets);
+    const Index physicsMaterials = validatePhysicsMaterials3d(doc.physicsMaterials);
     validateInputActions(doc.inputActions);
     validateHudWidgets(doc.hud);
+    if (doc.multiplayer.has_value()) {
+        validateMultiplayerConfig(*doc.multiplayer);
+    }
+    if (doc.touchControls.has_value()) {
+        validateTouchControls(*doc.touchControls);
+    }
 
     if (!scenes.contains(doc.initialSceneId)) {
         throw Error("validation_error", "Initial scene does not exist", "/initialSceneId");
     }
 
+    const auto validateEntities3dBound = [&](
+        const std::vector<schema::NativeGameEntity>& ents,
+        const Index& prefabsIdx,
+        const Index& scriptsIdx,
+        const Index& assetsIdx,
+        const std::string& path) {
+        validateEntities3d(ents, prefabsIdx, scriptsIdx, assetsIdx, physicsMaterials, path);
+    };
+
     std::unordered_map<std::string, std::vector<std::string>> dependencies;
     std::unordered_map<std::string, Index> prefabEntityIndexes;
     for (std::size_t i = 0; i < doc.prefabs.size(); ++i) {
         const auto& prefab = doc.prefabs[i];
-        validateEntities3d(prefab.entities, prefabs, scripts, assets, "/prefabs/" + std::to_string(i) + "/entities");
+        validateEntities3d(prefab.entities, prefabs, scripts, assets, physicsMaterials, "/prefabs/" + std::to_string(i) + "/entities");
         auto& edges = dependencies[prefab.id];
         Index entityIdx;
         entityIdx.reserve(prefab.entities.size());
@@ -1848,13 +2374,13 @@ std::size_t validateDocument3dTyped(const schema::NativeGame3dDocument& doc) {
     acyclic(dependencies, "Prefab dependency");
 
     for (const auto& prefab : doc.prefabs) {
-        validateOverridesTyped(doc, prefab.entities, prefabs, prefabEntityIndexes, scripts, assets, "/prefabs", validateEntities3d);
+        validateOverridesTyped(doc, prefab.entities, prefabs, prefabEntityIndexes, scripts, assets, "/prefabs", validateEntities3dBound);
     }
     for (const auto& scene : doc.scenes) {
-        validateOverridesTyped(doc, scene.entities, prefabs, prefabEntityIndexes, scripts, assets, "/scenes", validateEntities3d);
+        validateOverridesTyped(doc, scene.entities, prefabs, prefabEntityIndexes, scripts, assets, "/scenes", validateEntities3dBound);
     }
     for (std::size_t i = 0; i < doc.scenes.size(); ++i) {
-        validateEntities3d(doc.scenes[i].entities, prefabs, scripts, assets, "/scenes/" + std::to_string(i) + "/entities");
+        validateEntities3d(doc.scenes[i].entities, prefabs, scripts, assets, physicsMaterials, "/scenes/" + std::to_string(i) + "/entities");
     }
 
     if (doc.presentation.has_value()) {
@@ -1895,6 +2421,10 @@ std::size_t validateDocument3dTyped(const schema::NativeGame3dDocument& doc) {
         }
         validatePhysics3d(expanded, ids, "/scenes/expanded",
                           [](const RuntimeEntity3D& e) -> const schema::NativeGameEntity& { return e.authored; });
+        if (scene.joints.has_value()) {
+            validateSceneJoints3d(*scene.joints, expanded, ids, "/scenes/joints");
+        }
+        validateScenePlayerSpawns(doc.multiplayer, expanded);
 
         std::vector<std::vector<std::size_t>> children(expanded.size());
         std::vector<bool> receiverHasModel(expanded.size(), false);
@@ -2134,6 +2664,12 @@ std::size_t validateDocument2dTyped(const schema::NativeGame2dDocument& doc) {
     const Index assets = validateAssets2d(doc.assets);
     validateInputActions(doc.inputActions);
     validateHudWidgets(doc.hud);
+    if (doc.multiplayer.has_value()) {
+        validateMultiplayerConfig(*doc.multiplayer);
+    }
+    if (doc.touchControls.has_value()) {
+        validateTouchControls(*doc.touchControls);
+    }
 
     if (doc.camera2d.has_value()) {
         validateCamera2d(*doc.camera2d, "/camera2d");
@@ -2228,6 +2764,7 @@ std::size_t validateDocument2dTyped(const schema::NativeGame2dDocument& doc) {
         }
         validatePhysics2d(expanded, ids, "/scenes/expanded",
                           [](const RuntimeEntity2D& e) -> const schema::NativeGame2dEntity& { return e.authored; });
+        validateScenePlayerSpawns(doc.multiplayer, expanded);
 
         const schema::NativeGame2dVector gravity = scene.gravity.value_or(defaultGravity);
         // Construct the same spatial backend before commit so resource limits,
@@ -2285,12 +2822,16 @@ struct ValidatedJsonDocument {
 };
 
 ValidatedJsonDocument validateDocumentJsonWithSize(Json rawDocument) {
+    const auto densityOmittedMass = collectDensityOmittedMassLocations(rawDocument);
     Json normalized = normalizeSchema(documentSchema(), std::move(rawDocument));
     const std::size_t serializedBytes = normalized.dump().size();
     if (serializedBytes > kMaxDocumentBytes) {
         throw Error("resource_limit", "Normalized document exceeds 4 MiB budget");
     }
     auto typed = decodeValidatedDocument(normalized);
+    if (auto* doc3d = std::get_if<schema::NativeGame3dDocument>(&typed)) {
+        applyDensityOmittedMassLocations(*doc3d, densityOmittedMass);
+    }
     auto validated = validateDocumentTypedWithSize(std::move(typed));
     return ValidatedJsonDocument{std::move(normalized), std::move(validated.document), serializedBytes};
 }
@@ -2614,7 +3155,10 @@ const Json& entitySubSchema(bool is2D) {
 
 using AssetKindMap = std::unordered_map<std::string_view, schema::NativeGameAssetKind>;
 
-void validateSpawnEntity3D(const schema::NativeGameEntity& entity, const AssetKindMap& /*assetKinds*/) {
+void validateSpawnEntity3D(
+    const schema::NativeGameEntity& entity,
+    const AssetKindMap& /*assetKinds*/,
+    const Index& physicsMaterials) {
     auto finite3 = [](const std::array<double, 3>& vec, const char* path) {
         for (const double value : vec) {
             if (!std::isfinite(value)) {
@@ -2624,16 +3168,7 @@ void validateSpawnEntity3D(const schema::NativeGameEntity& entity, const AssetKi
     };
     finite3(entity.transform.position, "/spawn/transform/position");
     finite3(entity.transform.scale, "/spawn/transform/scale");
-    double norm = 0.0;
-    for (const double value : entity.transform.rotation) {
-        if (!std::isfinite(value)) {
-            throw Error("validation_error", "Rotation quaternion must be finite", "/spawn/transform/rotation");
-        }
-        norm += value * value;
-    }
-    if (std::abs(norm - 1.0) > 0.0001) {
-        throw Error("validation_error", "Rotation quaternion must be normalized", "/spawn/transform/rotation");
-    }
+    validateQuaternionNormalized(entity.transform.rotation, "/spawn/transform/rotation");
     for (const double value : entity.transform.scale) {
         if (value == 0.0) {
             throw Error("validation_error", "Scale must be nonzero", "/spawn/transform/scale");
@@ -2657,9 +3192,7 @@ void validateSpawnEntity3D(const schema::NativeGameEntity& entity, const AssetKi
         };
         boundedVector(entity.transform.position);
         if (entity.body.has_value()) {
-            if (!std::isfinite(entity.body->mass) || entity.body->mass <= 0.0 || entity.body->mass > 1000000.0) {
-                throw Error("validation_error", "Body mass out of range", "/spawn/body/mass");
-            }
+            validateBody3dFields(*entity.body, entity.collider, physicsMaterials, "/spawn/body");
             boundedVector(entity.body->velocity);
         }
         if (entity.collider.has_value()) {
@@ -2692,10 +3225,21 @@ void validateSpawnEntity3D(const schema::NativeGameEntity& entity, const AssetKi
                 for (const auto& vertex : mesh->vertices) {
                     boundedVector(vertex);
                 }
+            } else if (const auto* compound = std::get_if<schema::NativeGameColliderOption2>(&*entity.collider)) {
+                validateCompoundCollider3d(*compound, "/spawn/collider");
             } else {
                 throw Error("validation_error", "Invalid collider", "/spawn/collider");
             }
         }
+        if (entity.character.has_value() && entity.character->motor.has_value()) {
+            validateCharacterMotor3d(*entity.character->motor, "/spawn/character/motor");
+        }
+    }
+    if (entity.playerSpawn.has_value()) {
+        validatePlayerSpawn(*entity.playerSpawn, "/spawn/playerSpawn");
+    }
+    if (entity.replication.has_value()) {
+        validateReplication(*entity.replication, "/spawn/replication");
     }
     if (entity.visual.has_value()) {
         if (const auto* model = std::get_if<schema::NativeGameVisualModel>(&*entity.visual)) {
@@ -2749,6 +3293,12 @@ void validateSpawnEntity2D(const schema::NativeGame2dEntity& entity, const Asset
         if (found == assetKinds.end() || found->second != schema::NativeGameAssetKind::Image) {
             throw Error("validation_error", "2D visual requires an image asset", "/spawn/assets");
         }
+    }
+    if (entity.playerSpawn.has_value()) {
+        validatePlayerSpawn(*entity.playerSpawn, "/spawn/playerSpawn");
+    }
+    if (entity.replication.has_value()) {
+        validateReplication(*entity.replication, "/spawn/replication");
     }
 }
 
@@ -3451,7 +4001,18 @@ Json resolvePrefabs(const Json& document, const std::string& sceneId) {
 
 Json validateAndExpandSpawnEntity(const Json& document, const Json& liveEntities, Json entity) {
     const bool is2D = document.at("dimension") == "2d";
+    const bool rootDensityWithoutMass = !is2D && rawEntityHasDensityWithoutMass(entity);
     entity = normalizeSchema(entitySubSchema(is2D), std::move(entity));
+    const std::string rootId = entity.at("id").get<std::string>();
+
+    std::unordered_set<std::string> physicsMaterialIds;
+    if (!is2D && document.contains("physicsMaterials") && document.at("physicsMaterials").is_array()) {
+        for (const auto& mat : document.at("physicsMaterials")) {
+            if (mat.is_object() && mat.contains("id") && mat.at("id").is_string()) {
+                physicsMaterialIds.insert(mat.at("id").get<std::string>());
+            }
+        }
+    }
 
     std::unordered_map<std::string, const Json*> prefabIndex;
     for (const auto& prefab : document.at("prefabs")) {
@@ -3497,6 +4058,15 @@ Json validateAndExpandSpawnEntity(const Json& document, const Json& liveEntities
                 throw Error("validation_error", "Asset does not exist", "/spawn/assetIds");
             }
         }
+        if (e.contains("replication") && e.at("replication").contains("properties")) {
+            std::unordered_set<std::string> repKeys;
+            for (const auto& prop : e.at("replication").at("properties")) {
+                const auto key = prop.at("key").get<std::string>();
+                if (!repKeys.insert(key).second) {
+                    throw Error("validation_error", "Duplicate replicated property key: " + key, "/spawn/replication/properties");
+                }
+            }
+        }
         const auto& transform = e.at("transform");
         if (!is2D) {
             double norm = 0;
@@ -3526,7 +4096,34 @@ Json validateAndExpandSpawnEntity(const Json& document, const Json& liveEntities
                     }
                 };
                 boundedVector(transform.at("position"));
-                if (e.contains("body")) { boundedVector(e.at("body").at("velocity")); }
+                if (e.contains("body")) {
+                    const auto& body = e.at("body");
+                    boundedVector(body.at("velocity"));
+                    if (body.contains("angularVelocity")) { boundedVector(body.at("angularVelocity")); }
+                    if (body.contains("materialId")) {
+                        const auto matId = body.at("materialId").get<std::string>();
+                        if (!physicsMaterialIds.contains(matId)) {
+                            throw Error("validation_error", "Physics material does not exist: " + matId, "/spawn/body/materialId");
+                        }
+                    }
+                    if (body.contains("density") && rootDensityWithoutMass && e.at("id") == rootId) {
+                        const bool hasVolume = e.contains("collider") && e.at("collider").is_object() &&
+                                               e.at("collider").value("shape", std::string{}) != "mesh";
+                        if (!hasVolume) {
+                            throw Error("validation_error", "Body density without explicit mass requires a volume collider", "/spawn/body/density");
+                        }
+                    }
+                }
+                if (e.contains("collider") && e.at("collider").at("shape") == "compound") {
+                    for (const auto& sub : e.at("collider").at("shapes")) {
+                        boundedVector(sub.at("position"));
+                        double qnorm = 0.0;
+                        for (const auto& val : sub.at("rotation")) { qnorm += val.get<double>() * val.get<double>(); }
+                        if (std::abs(qnorm - 1.0) > 0.0001) {
+                            throw Error("validation_error", "Rotation quaternion must be normalized", "/spawn/collider/shapes/rotation");
+                        }
+                    }
+                }
                 if (e.contains("collider") && e.at("collider").at("shape") == "mesh") {
                     const auto& collider = e.at("collider");
                     if (e.contains("character") || (e.contains("body") && e.at("body").at("type") != "static")) {
@@ -3663,8 +4260,12 @@ std::vector<RuntimeEntity> validateAndExpandSpawnEntityTyped(
     if (!doc3d) {
         throw Error("validation_error", "3D spawn requires a 3D document");
     }
+    const Index physicsMaterials = validatePhysicsMaterials3d(doc3d->physicsMaterials);
     return validateAndExpandSpawnEntityTypedImpl<schema::NativeGame3dDocument, schema::NativeGameEntity, RuntimeEntity3D>(
-        *doc3d, liveEntities, entity, kMax3dEntities, validateSpawnEntity3D);
+        *doc3d, liveEntities, entity, kMax3dEntities,
+        [&](const schema::NativeGameEntity& e, const AssetKindMap& assetKinds) {
+            validateSpawnEntity3D(e, assetKinds, physicsMaterials);
+        });
 }
 
 std::vector<RuntimeEntity> validateAndExpandSpawnEntityTyped(
@@ -3720,6 +4321,9 @@ Json Document::transact(const Json& transaction) {
     TypedTransaction typedTx = is2D
         ? TypedTransaction{schema::fromJson_NativeGame2dTransaction(normalized)}
         : TypedTransaction{schema::fromJson_NativeGameTransaction(normalized)};
+    if (auto* tx3d = std::get_if<schema::NativeGameTransaction>(&typedTx)) {
+        preserveDensityOmittedMassInTransaction3d(transaction, *tx3d);
+    }
     const auto result = transactTyped(typedTx);
     return Json{
         {"document", schema::toJson_NativeGameDocument(result.document)},

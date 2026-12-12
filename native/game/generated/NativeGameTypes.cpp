@@ -94,6 +94,22 @@ std::optional<NativeGameColliderOption0Shape> fromJsonString_NativeGameColliderO
     return std::nullopt;
 }
 
+std::string_view toJsonString(NativeGameColliderSubShapeShape value) noexcept {
+    switch (value) {
+    case NativeGameColliderSubShapeShape::Box: return "box";
+    case NativeGameColliderSubShapeShape::Sphere: return "sphere";
+    case NativeGameColliderSubShapeShape::Capsule: return "capsule";
+    }
+    return "";
+}
+
+std::optional<NativeGameColliderSubShapeShape> fromJsonString_NativeGameColliderSubShapeShape(std::string_view value) noexcept {
+    if (value == "box") return NativeGameColliderSubShapeShape::Box;
+    if (value == "sphere") return NativeGameColliderSubShapeShape::Sphere;
+    if (value == "capsule") return NativeGameColliderSubShapeShape::Capsule;
+    return std::nullopt;
+}
+
 std::string_view toJsonString(NativeGameVisualPrimitiveShape value) noexcept {
     switch (value) {
     case NativeGameVisualPrimitiveShape::Box: return "box";
@@ -151,6 +167,52 @@ std::string_view toJsonString(NativeGameParticleEmitterBlend value) noexcept {
 std::optional<NativeGameParticleEmitterBlend> fromJsonString_NativeGameParticleEmitterBlend(std::string_view value) noexcept {
     if (value == "normal") return NativeGameParticleEmitterBlend::Normal;
     if (value == "additive") return NativeGameParticleEmitterBlend::Additive;
+    return std::nullopt;
+}
+
+std::string_view toJsonString(NativeGameReplicationOwnerMode value) noexcept {
+    switch (value) {
+    case NativeGameReplicationOwnerMode::Server: return "server";
+    case NativeGameReplicationOwnerMode::Player: return "player";
+    case NativeGameReplicationOwnerMode::None: return "none";
+    }
+    return "";
+}
+
+std::optional<NativeGameReplicationOwnerMode> fromJsonString_NativeGameReplicationOwnerMode(std::string_view value) noexcept {
+    if (value == "server") return NativeGameReplicationOwnerMode::Server;
+    if (value == "player") return NativeGameReplicationOwnerMode::Player;
+    if (value == "none") return NativeGameReplicationOwnerMode::None;
+    return std::nullopt;
+}
+
+std::string_view toJsonString(NativeGameReplicationPropertyValueType value) noexcept {
+    switch (value) {
+    case NativeGameReplicationPropertyValueType::Bool: return "bool";
+    case NativeGameReplicationPropertyValueType::Number: return "number";
+    case NativeGameReplicationPropertyValueType::String: return "string";
+    }
+    return "";
+}
+
+std::optional<NativeGameReplicationPropertyValueType> fromJsonString_NativeGameReplicationPropertyValueType(std::string_view value) noexcept {
+    if (value == "bool") return NativeGameReplicationPropertyValueType::Bool;
+    if (value == "number") return NativeGameReplicationPropertyValueType::Number;
+    if (value == "string") return NativeGameReplicationPropertyValueType::String;
+    return std::nullopt;
+}
+
+std::string_view toJsonString(NativeGameReplicationPropertyAudience value) noexcept {
+    switch (value) {
+    case NativeGameReplicationPropertyAudience::All: return "all";
+    case NativeGameReplicationPropertyAudience::Owner: return "owner";
+    }
+    return "";
+}
+
+std::optional<NativeGameReplicationPropertyAudience> fromJsonString_NativeGameReplicationPropertyAudience(std::string_view value) noexcept {
+    if (value == "all") return NativeGameReplicationPropertyAudience::All;
+    if (value == "owner") return NativeGameReplicationPropertyAudience::Owner;
     return std::nullopt;
 }
 
@@ -221,6 +283,20 @@ std::optional<NativeGameUiTreeNodesItemBarDirection> fromJsonString_NativeGameUi
     if (value == "rightToLeft") return NativeGameUiTreeNodesItemBarDirection::RightToLeft;
     if (value == "bottomToTop") return NativeGameUiTreeNodesItemBarDirection::BottomToTop;
     if (value == "topToBottom") return NativeGameUiTreeNodesItemBarDirection::TopToBottom;
+    return std::nullopt;
+}
+
+std::string_view toJsonString(NativeGameTouchControlsLayout value) noexcept {
+    switch (value) {
+    case NativeGameTouchControlsLayout::TwinStick: return "twin_stick";
+    case NativeGameTouchControlsLayout::DpadButtons: return "dpad_buttons";
+    }
+    return "";
+}
+
+std::optional<NativeGameTouchControlsLayout> fromJsonString_NativeGameTouchControlsLayout(std::string_view value) noexcept {
+    if (value == "twin_stick") return NativeGameTouchControlsLayout::TwinStick;
+    if (value == "dpad_buttons") return NativeGameTouchControlsLayout::DpadButtons;
     return std::nullopt;
 }
 
@@ -931,6 +1007,133 @@ nlohmann::json toJson_NativeGameEnvironment3D(const NativeGameEnvironment3D& val
 
 nlohmann::json toJson(const NativeGameEnvironment3D& value) { return toJson_NativeGameEnvironment3D(value); }
 
+NativeGameJoint3D fromJson_NativeGameJoint3D(const nlohmann::json& obj) {
+    NativeGameJoint3D out;
+    out.omittedFields_.set();
+    if (!obj.is_object()) { return out; }
+    for (const auto& [key, val] : obj.items()) {
+        if (key == "id") {
+            if (val.is_string()) {
+                out.id = val.get<std::string>();
+                out.omittedFields_.reset(NativeGameJoint3D::kOmitted_id);
+            }
+        }
+        else if (key == "kind") {
+            if (val.is_string()) {
+                out.kind = val.get<std::string>();
+                out.omittedFields_.reset(NativeGameJoint3D::kOmitted_kind);
+            }
+        }
+        else if (key == "entityA") {
+            if (val.is_string()) {
+                out.entityA = val.get<std::string>();
+                out.omittedFields_.reset(NativeGameJoint3D::kOmitted_entityA);
+            }
+        }
+        else if (key == "entityB") {
+            if (val.is_string()) {
+                out.entityB = val.get<std::string>();
+            }
+        }
+        else if (key == "anchorA") {
+            if ((val.is_array() && val.size() == 3)) {
+                out.anchorA = std::array<double, 3>{val.at(0).get<double>(), val.at(1).get<double>(), val.at(2).get<double>()};
+                out.omittedFields_.reset(NativeGameJoint3D::kOmitted_anchorA);
+            }
+        }
+        else if (key == "anchorB") {
+            if ((val.is_array() && val.size() == 3)) {
+                out.anchorB = std::array<double, 3>{val.at(0).get<double>(), val.at(1).get<double>(), val.at(2).get<double>()};
+                out.omittedFields_.reset(NativeGameJoint3D::kOmitted_anchorB);
+            }
+        }
+        else if (key == "axisA") {
+            if ((val.is_array() && val.size() == 3)) {
+                out.axisA = std::array<double, 3>{val.at(0).get<double>(), val.at(1).get<double>(), val.at(2).get<double>()};
+                out.omittedFields_.reset(NativeGameJoint3D::kOmitted_axisA);
+            }
+        }
+        else if (key == "axisB") {
+            if ((val.is_array() && val.size() == 3)) {
+                out.axisB = std::array<double, 3>{val.at(0).get<double>(), val.at(1).get<double>(), val.at(2).get<double>()};
+                out.omittedFields_.reset(NativeGameJoint3D::kOmitted_axisB);
+            }
+        }
+        else if (key == "minAngle") {
+            if (val.is_number()) {
+                out.minAngle = val.get<double>();
+            }
+        }
+        else if (key == "maxAngle") {
+            if (val.is_number()) {
+                out.maxAngle = val.get<double>();
+            }
+        }
+        else if (key == "motorEnabled") {
+            if (val.is_boolean()) {
+                out.motorEnabled = val.get<bool>();
+            }
+        }
+        else if (key == "motorTargetVelocity") {
+            if (val.is_number()) {
+                out.motorTargetVelocity = val.get<double>();
+            }
+        }
+        else if (key == "maxMotorTorque") {
+            if (val.is_number()) {
+                out.maxMotorTorque = val.get<double>();
+            }
+        }
+    }
+    return out;
+}
+
+nlohmann::json toJson_NativeGameJoint3D(const NativeGameJoint3D& value) {
+    nlohmann::json obj = nlohmann::json::object();
+    if (!value.omittedFields_.test(NativeGameJoint3D::kOmitted_id)) {
+        obj["id"] = nlohmann::json(value.id);
+    }
+    if (!value.omittedFields_.test(NativeGameJoint3D::kOmitted_kind)) {
+        obj["kind"] = nlohmann::json(value.kind);
+    }
+    if (!value.omittedFields_.test(NativeGameJoint3D::kOmitted_entityA)) {
+        obj["entityA"] = nlohmann::json(value.entityA);
+    }
+    if (value.entityB.has_value()) {
+        obj["entityB"] = nlohmann::json(*value.entityB);
+    }
+    if (!value.omittedFields_.test(NativeGameJoint3D::kOmitted_anchorA)) {
+        obj["anchorA"] = [&]() { const auto& tup = (value.anchorA); nlohmann::json a = nlohmann::json::array(); a.push_back(nlohmann::json(std::get<0>(tup))); a.push_back(nlohmann::json(std::get<1>(tup))); a.push_back(nlohmann::json(std::get<2>(tup))); return a; }();
+    }
+    if (!value.omittedFields_.test(NativeGameJoint3D::kOmitted_anchorB)) {
+        obj["anchorB"] = [&]() { const auto& tup = (value.anchorB); nlohmann::json a = nlohmann::json::array(); a.push_back(nlohmann::json(std::get<0>(tup))); a.push_back(nlohmann::json(std::get<1>(tup))); a.push_back(nlohmann::json(std::get<2>(tup))); return a; }();
+    }
+    if (!value.omittedFields_.test(NativeGameJoint3D::kOmitted_axisA)) {
+        obj["axisA"] = [&]() { const auto& tup = (value.axisA); nlohmann::json a = nlohmann::json::array(); a.push_back(nlohmann::json(std::get<0>(tup))); a.push_back(nlohmann::json(std::get<1>(tup))); a.push_back(nlohmann::json(std::get<2>(tup))); return a; }();
+    }
+    if (!value.omittedFields_.test(NativeGameJoint3D::kOmitted_axisB)) {
+        obj["axisB"] = [&]() { const auto& tup = (value.axisB); nlohmann::json a = nlohmann::json::array(); a.push_back(nlohmann::json(std::get<0>(tup))); a.push_back(nlohmann::json(std::get<1>(tup))); a.push_back(nlohmann::json(std::get<2>(tup))); return a; }();
+    }
+    if (value.minAngle.has_value()) {
+        obj["minAngle"] = nlohmann::json(*value.minAngle);
+    }
+    if (value.maxAngle.has_value()) {
+        obj["maxAngle"] = nlohmann::json(*value.maxAngle);
+    }
+    if (value.motorEnabled.has_value()) {
+        obj["motorEnabled"] = nlohmann::json(*value.motorEnabled);
+    }
+    if (value.motorTargetVelocity.has_value()) {
+        obj["motorTargetVelocity"] = nlohmann::json(*value.motorTargetVelocity);
+    }
+    if (value.maxMotorTorque.has_value()) {
+        obj["maxMotorTorque"] = nlohmann::json(*value.maxMotorTorque);
+    }
+    return obj;
+}
+
+nlohmann::json toJson(const NativeGameJoint3D& value) { return toJson_NativeGameJoint3D(value); }
+
 NativeGameTransform fromJson_NativeGameTransform(const nlohmann::json& obj) {
     NativeGameTransform out;
     out.omittedFields_.set();
@@ -1143,6 +1346,46 @@ NativeGameBody fromJson_NativeGameBody(const nlohmann::json& obj) {
                 out.omittedFields_.reset(NativeGameBody::kOmitted_velocity);
             }
         }
+        else if (key == "materialId") {
+            if (val.is_string()) {
+                out.materialId = val.get<std::string>();
+            }
+        }
+        else if (key == "friction") {
+            if (val.is_number()) {
+                out.friction = val.get<double>();
+            }
+        }
+        else if (key == "restitution") {
+            if (val.is_number()) {
+                out.restitution = val.get<double>();
+            }
+        }
+        else if (key == "linearDamping") {
+            if (val.is_number()) {
+                out.linearDamping = val.get<double>();
+            }
+        }
+        else if (key == "angularDamping") {
+            if (val.is_number()) {
+                out.angularDamping = val.get<double>();
+            }
+        }
+        else if (key == "density") {
+            if (val.is_number()) {
+                out.density = val.get<double>();
+            }
+        }
+        else if (key == "angularVelocity") {
+            if ((val.is_array() && val.size() == 3)) {
+                out.angularVelocity = std::array<double, 3>{val.at(0).get<double>(), val.at(1).get<double>(), val.at(2).get<double>()};
+            }
+        }
+        else if (key == "ccd") {
+            if (val.is_boolean()) {
+                out.ccd = val.get<bool>();
+            }
+        }
     }
     return out;
 }
@@ -1157,6 +1400,30 @@ nlohmann::json toJson_NativeGameBody(const NativeGameBody& value) {
     }
     if (!value.omittedFields_.test(NativeGameBody::kOmitted_velocity)) {
         obj["velocity"] = [&]() { const auto& tup = (value.velocity); nlohmann::json a = nlohmann::json::array(); a.push_back(nlohmann::json(std::get<0>(tup))); a.push_back(nlohmann::json(std::get<1>(tup))); a.push_back(nlohmann::json(std::get<2>(tup))); return a; }();
+    }
+    if (value.materialId.has_value()) {
+        obj["materialId"] = nlohmann::json(*value.materialId);
+    }
+    if (value.friction.has_value()) {
+        obj["friction"] = nlohmann::json(*value.friction);
+    }
+    if (value.restitution.has_value()) {
+        obj["restitution"] = nlohmann::json(*value.restitution);
+    }
+    if (value.linearDamping.has_value()) {
+        obj["linearDamping"] = nlohmann::json(*value.linearDamping);
+    }
+    if (value.angularDamping.has_value()) {
+        obj["angularDamping"] = nlohmann::json(*value.angularDamping);
+    }
+    if (value.density.has_value()) {
+        obj["density"] = nlohmann::json(*value.density);
+    }
+    if (value.angularVelocity.has_value()) {
+        obj["angularVelocity"] = [&]() { const auto& tup = (*value.angularVelocity); nlohmann::json a = nlohmann::json::array(); a.push_back(nlohmann::json(std::get<0>(tup))); a.push_back(nlohmann::json(std::get<1>(tup))); a.push_back(nlohmann::json(std::get<2>(tup))); return a; }();
+    }
+    if (value.ccd.has_value()) {
+        obj["ccd"] = nlohmann::json(*value.ccd);
     }
     return obj;
 }
@@ -1314,10 +1581,148 @@ nlohmann::json toJson_NativeGameColliderOption1(const NativeGameColliderOption1&
 
 nlohmann::json toJson(const NativeGameColliderOption1& value) { return toJson_NativeGameColliderOption1(value); }
 
+NativeGameColliderSubShape fromJson_NativeGameColliderSubShape(const nlohmann::json& obj) {
+    NativeGameColliderSubShape out;
+    out.omittedFields_.set();
+    if (!obj.is_object()) { return out; }
+    for (const auto& [key, val] : obj.items()) {
+        if (key == "shape") {
+            if (val.is_string()) {
+                if (const auto parsed = fromJsonString_NativeGameColliderSubShapeShape(val.get_ref<const std::string&>())) {
+                    out.shape = *parsed;
+                    out.omittedFields_.reset(NativeGameColliderSubShape::kOmitted_shape);
+                }
+            }
+        }
+        else if (key == "position") {
+            if ((val.is_array() && val.size() == 3)) {
+                out.position = std::array<double, 3>{val.at(0).get<double>(), val.at(1).get<double>(), val.at(2).get<double>()};
+                out.omittedFields_.reset(NativeGameColliderSubShape::kOmitted_position);
+            }
+        }
+        else if (key == "rotation") {
+            if ((val.is_array() && val.size() == 4)) {
+                out.rotation = std::array<double, 4>{val.at(0).get<double>(), val.at(1).get<double>(), val.at(2).get<double>(), val.at(3).get<double>()};
+                out.omittedFields_.reset(NativeGameColliderSubShape::kOmitted_rotation);
+            }
+        }
+        else if (key == "halfExtents") {
+            if ((val.is_array() && val.size() == 3)) {
+                out.halfExtents = std::array<double, 3>{val.at(0).get<double>(), val.at(1).get<double>(), val.at(2).get<double>()};
+                out.omittedFields_.reset(NativeGameColliderSubShape::kOmitted_halfExtents);
+            }
+        }
+        else if (key == "radius") {
+            if (val.is_number()) {
+                out.radius = val.get<double>();
+                out.omittedFields_.reset(NativeGameColliderSubShape::kOmitted_radius);
+            }
+        }
+        else if (key == "halfHeight") {
+            if (val.is_number()) {
+                out.halfHeight = val.get<double>();
+                out.omittedFields_.reset(NativeGameColliderSubShape::kOmitted_halfHeight);
+            }
+        }
+    }
+    return out;
+}
+
+nlohmann::json toJson_NativeGameColliderSubShape(const NativeGameColliderSubShape& value) {
+    nlohmann::json obj = nlohmann::json::object();
+    if (!value.omittedFields_.test(NativeGameColliderSubShape::kOmitted_shape)) {
+        obj["shape"] = nlohmann::json(std::string(toJsonString(value.shape)));
+    }
+    if (!value.omittedFields_.test(NativeGameColliderSubShape::kOmitted_position)) {
+        obj["position"] = [&]() { const auto& tup = (value.position); nlohmann::json a = nlohmann::json::array(); a.push_back(nlohmann::json(std::get<0>(tup))); a.push_back(nlohmann::json(std::get<1>(tup))); a.push_back(nlohmann::json(std::get<2>(tup))); return a; }();
+    }
+    if (!value.omittedFields_.test(NativeGameColliderSubShape::kOmitted_rotation)) {
+        obj["rotation"] = [&]() { const auto& tup = (value.rotation); nlohmann::json a = nlohmann::json::array(); a.push_back(nlohmann::json(std::get<0>(tup))); a.push_back(nlohmann::json(std::get<1>(tup))); a.push_back(nlohmann::json(std::get<2>(tup))); a.push_back(nlohmann::json(std::get<3>(tup))); return a; }();
+    }
+    if (!value.omittedFields_.test(NativeGameColliderSubShape::kOmitted_halfExtents)) {
+        obj["halfExtents"] = [&]() { const auto& tup = (value.halfExtents); nlohmann::json a = nlohmann::json::array(); a.push_back(nlohmann::json(std::get<0>(tup))); a.push_back(nlohmann::json(std::get<1>(tup))); a.push_back(nlohmann::json(std::get<2>(tup))); return a; }();
+    }
+    if (!value.omittedFields_.test(NativeGameColliderSubShape::kOmitted_radius)) {
+        obj["radius"] = nlohmann::json(value.radius);
+    }
+    if (!value.omittedFields_.test(NativeGameColliderSubShape::kOmitted_halfHeight)) {
+        obj["halfHeight"] = nlohmann::json(value.halfHeight);
+    }
+    return obj;
+}
+
+nlohmann::json toJson(const NativeGameColliderSubShape& value) { return toJson_NativeGameColliderSubShape(value); }
+
+NativeGameColliderOption2 fromJson_NativeGameColliderOption2(const nlohmann::json& obj) {
+    NativeGameColliderOption2 out;
+    out.omittedFields_.set();
+    if (!obj.is_object()) { return out; }
+    for (const auto& [key, val] : obj.items()) {
+        if (key == "shape") {
+            if (val.is_string()) {
+                out.shape = val.get<std::string>();
+                out.omittedFields_.reset(NativeGameColliderOption2::kOmitted_shape);
+            }
+        }
+        else if (key == "shapes") {
+            if (val.is_array()) {
+                out.shapes = [&]() { std::vector<NativeGameColliderSubShape> v; v.reserve(val.size()); for (const auto& el : val) { v.push_back(fromJson_NativeGameColliderSubShape(el)); } return v; }();
+                out.omittedFields_.reset(NativeGameColliderOption2::kOmitted_shapes);
+            }
+        }
+        else if (key == "sensor") {
+            if (val.is_boolean()) {
+                out.sensor = val.get<bool>();
+                out.omittedFields_.reset(NativeGameColliderOption2::kOmitted_sensor);
+            }
+        }
+        else if (key == "layer") {
+            if (val.is_number()) {
+                out.layer = detail::toInt64(val);
+                out.omittedFields_.reset(NativeGameColliderOption2::kOmitted_layer);
+            }
+        }
+        else if (key == "mask") {
+            if (val.is_number()) {
+                out.mask = detail::toInt64(val);
+                out.omittedFields_.reset(NativeGameColliderOption2::kOmitted_mask);
+            }
+        }
+    }
+    return out;
+}
+
+nlohmann::json toJson_NativeGameColliderOption2(const NativeGameColliderOption2& value) {
+    nlohmann::json obj = nlohmann::json::object();
+    if (!value.omittedFields_.test(NativeGameColliderOption2::kOmitted_shape)) {
+        obj["shape"] = nlohmann::json(value.shape);
+    }
+    if (!value.omittedFields_.test(NativeGameColliderOption2::kOmitted_shapes)) {
+        obj["shapes"] = [&]() { nlohmann::json a = nlohmann::json::array(); for (const auto& el : (value.shapes)) { a.push_back(toJson_NativeGameColliderSubShape(el)); } return a; }();
+    }
+    if (!value.omittedFields_.test(NativeGameColliderOption2::kOmitted_sensor)) {
+        obj["sensor"] = nlohmann::json(value.sensor);
+    }
+    if (!value.omittedFields_.test(NativeGameColliderOption2::kOmitted_layer)) {
+        obj["layer"] = nlohmann::json(value.layer);
+    }
+    if (!value.omittedFields_.test(NativeGameColliderOption2::kOmitted_mask)) {
+        obj["mask"] = nlohmann::json(value.mask);
+    }
+    return obj;
+}
+
+nlohmann::json toJson(const NativeGameColliderOption2& value) { return toJson_NativeGameColliderOption2(value); }
+
 NativeGameCollider fromJson_NativeGameCollider(const nlohmann::json& val) {
     if (val.is_object()) {
         if ((val.contains("shape") && val.at("shape").is_string() && val.at("shape").get_ref<const std::string&>() == "mesh")) {
             return fromJson_NativeGameColliderOption1(val);
+        }
+    }
+    if (val.is_object()) {
+        if ((val.contains("shape") && val.at("shape").is_string() && val.at("shape").get_ref<const std::string&>() == "compound")) {
+            return fromJson_NativeGameColliderOption2(val);
         }
     }
     if (val.is_object()) { return fromJson_NativeGameColliderOption0(val); }
@@ -1333,6 +1738,9 @@ nlohmann::json toJson_NativeGameCollider(const NativeGameCollider& val) {
         else if constexpr (std::is_same_v<T, NativeGameColliderOption1>) {
             return toJson_NativeGameColliderOption1(item);
         }
+        else if constexpr (std::is_same_v<T, NativeGameColliderOption2>) {
+            return toJson_NativeGameColliderOption2(item);
+        }
         else if constexpr (std::is_same_v<T, OpaqueJson>) {
             return toJson(item);
         }
@@ -1341,6 +1749,61 @@ nlohmann::json toJson_NativeGameCollider(const NativeGameCollider& val) {
 }
 
 nlohmann::json toJson(const NativeGameCollider& val) { return toJson_NativeGameCollider(val); }
+
+NativeGameCharacterMotor fromJson_NativeGameCharacterMotor(const nlohmann::json& obj) {
+    NativeGameCharacterMotor out;
+    if (!obj.is_object()) { return out; }
+    for (const auto& [key, val] : obj.items()) {
+        if (key == "acceleration") {
+            if (val.is_number()) {
+                out.acceleration = val.get<double>();
+            }
+        }
+        else if (key == "braking") {
+            if (val.is_number()) {
+                out.braking = val.get<double>();
+            }
+        }
+        else if (key == "airControl") {
+            if (val.is_number()) {
+                out.airControl = val.get<double>();
+            }
+        }
+        else if (key == "maxSlopeDegrees") {
+            if (val.is_number()) {
+                out.maxSlopeDegrees = val.get<double>();
+            }
+        }
+        else if (key == "inheritPlatformVelocity") {
+            if (val.is_boolean()) {
+                out.inheritPlatformVelocity = val.get<bool>();
+            }
+        }
+    }
+    return out;
+}
+
+nlohmann::json toJson_NativeGameCharacterMotor(const NativeGameCharacterMotor& value) {
+    nlohmann::json obj = nlohmann::json::object();
+    if (value.acceleration.has_value()) {
+        obj["acceleration"] = nlohmann::json(*value.acceleration);
+    }
+    if (value.braking.has_value()) {
+        obj["braking"] = nlohmann::json(*value.braking);
+    }
+    if (value.airControl.has_value()) {
+        obj["airControl"] = nlohmann::json(*value.airControl);
+    }
+    if (value.maxSlopeDegrees.has_value()) {
+        obj["maxSlopeDegrees"] = nlohmann::json(*value.maxSlopeDegrees);
+    }
+    if (value.inheritPlatformVelocity.has_value()) {
+        obj["inheritPlatformVelocity"] = nlohmann::json(*value.inheritPlatformVelocity);
+    }
+    return obj;
+}
+
+nlohmann::json toJson(const NativeGameCharacterMotor& value) { return toJson_NativeGameCharacterMotor(value); }
 
 NativeGameCharacter fromJson_NativeGameCharacter(const nlohmann::json& obj) {
     NativeGameCharacter out;
@@ -1371,6 +1834,11 @@ NativeGameCharacter fromJson_NativeGameCharacter(const nlohmann::json& obj) {
                 out.omittedFields_.reset(NativeGameCharacter::kOmitted_stepHeight);
             }
         }
+        else if (key == "motor") {
+            if (val.is_object()) {
+                out.motor = fromJson_NativeGameCharacterMotor(val);
+            }
+        }
     }
     return out;
 }
@@ -1388,6 +1856,9 @@ nlohmann::json toJson_NativeGameCharacter(const NativeGameCharacter& value) {
     }
     if (!value.omittedFields_.test(NativeGameCharacter::kOmitted_stepHeight)) {
         obj["stepHeight"] = nlohmann::json(value.stepHeight);
+    }
+    if (value.motor.has_value()) {
+        obj["motor"] = toJson_NativeGameCharacterMotor(*value.motor);
     }
     return obj;
 }
@@ -3212,6 +3683,143 @@ nlohmann::json toJson_NativeGameParticles(const NativeGameParticles& value) {
 
 nlohmann::json toJson(const NativeGameParticles& value) { return toJson_NativeGameParticles(value); }
 
+NativeGamePlayerSpawn fromJson_NativeGamePlayerSpawn(const nlohmann::json& obj) {
+    NativeGamePlayerSpawn out;
+    out.omittedFields_.set();
+    if (!obj.is_object()) { return out; }
+    for (const auto& [key, val] : obj.items()) {
+        if (key == "slot") {
+            if (val.is_number()) {
+                out.slot = detail::toInt64(val);
+                out.omittedFields_.reset(NativeGamePlayerSpawn::kOmitted_slot);
+            }
+        }
+        else if (key == "team") {
+            if (val.is_string()) {
+                out.team = val.get<std::string>();
+            }
+        }
+    }
+    return out;
+}
+
+nlohmann::json toJson_NativeGamePlayerSpawn(const NativeGamePlayerSpawn& value) {
+    nlohmann::json obj = nlohmann::json::object();
+    if (!value.omittedFields_.test(NativeGamePlayerSpawn::kOmitted_slot)) {
+        obj["slot"] = nlohmann::json(value.slot);
+    }
+    if (value.team.has_value()) {
+        obj["team"] = nlohmann::json(*value.team);
+    }
+    return obj;
+}
+
+nlohmann::json toJson(const NativeGamePlayerSpawn& value) { return toJson_NativeGamePlayerSpawn(value); }
+
+NativeGameReplicationProperty fromJson_NativeGameReplicationProperty(const nlohmann::json& obj) {
+    NativeGameReplicationProperty out;
+    out.omittedFields_.set();
+    if (!obj.is_object()) { return out; }
+    for (const auto& [key, val] : obj.items()) {
+        if (key == "key") {
+            if (val.is_string()) {
+                out.key = val.get<std::string>();
+                out.omittedFields_.reset(NativeGameReplicationProperty::kOmitted_key);
+            }
+        }
+        else if (key == "valueType") {
+            if (val.is_string()) {
+                if (const auto parsed = fromJsonString_NativeGameReplicationPropertyValueType(val.get_ref<const std::string&>())) {
+                    out.valueType = *parsed;
+                    out.omittedFields_.reset(NativeGameReplicationProperty::kOmitted_valueType);
+                }
+            }
+        }
+        else if (key == "audience") {
+            if (val.is_string()) {
+                if (const auto parsed = fromJsonString_NativeGameReplicationPropertyAudience(val.get_ref<const std::string&>())) {
+                    out.audience = *parsed;
+                    out.omittedFields_.reset(NativeGameReplicationProperty::kOmitted_audience);
+                }
+            }
+        }
+        else if (key == "maxBytes") {
+            if (val.is_number()) {
+                out.maxBytes = detail::toInt64(val);
+            }
+        }
+    }
+    return out;
+}
+
+nlohmann::json toJson_NativeGameReplicationProperty(const NativeGameReplicationProperty& value) {
+    nlohmann::json obj = nlohmann::json::object();
+    if (!value.omittedFields_.test(NativeGameReplicationProperty::kOmitted_key)) {
+        obj["key"] = nlohmann::json(value.key);
+    }
+    if (!value.omittedFields_.test(NativeGameReplicationProperty::kOmitted_valueType)) {
+        obj["valueType"] = nlohmann::json(std::string(toJsonString(value.valueType)));
+    }
+    if (!value.omittedFields_.test(NativeGameReplicationProperty::kOmitted_audience)) {
+        obj["audience"] = nlohmann::json(std::string(toJsonString(value.audience)));
+    }
+    if (value.maxBytes.has_value()) {
+        obj["maxBytes"] = nlohmann::json(*value.maxBytes);
+    }
+    return obj;
+}
+
+nlohmann::json toJson(const NativeGameReplicationProperty& value) { return toJson_NativeGameReplicationProperty(value); }
+
+NativeGameReplication fromJson_NativeGameReplication(const nlohmann::json& obj) {
+    NativeGameReplication out;
+    if (!obj.is_object()) { return out; }
+    for (const auto& [key, val] : obj.items()) {
+        if (key == "replicated") {
+            if (val.is_boolean()) {
+                out.replicated = val.get<bool>();
+            }
+        }
+        else if (key == "ownerMode") {
+            if (val.is_string()) {
+                if (const auto parsed = fromJsonString_NativeGameReplicationOwnerMode(val.get_ref<const std::string&>())) {
+                    out.ownerMode = *parsed;
+                }
+            }
+        }
+        else if (key == "priority") {
+            if (val.is_number()) {
+                out.priority = val.get<double>();
+            }
+        }
+        else if (key == "properties") {
+            if (val.is_array()) {
+                out.properties = [&]() { std::vector<NativeGameReplicationProperty> v; v.reserve(val.size()); for (const auto& el : val) { v.push_back(fromJson_NativeGameReplicationProperty(el)); } return v; }();
+            }
+        }
+    }
+    return out;
+}
+
+nlohmann::json toJson_NativeGameReplication(const NativeGameReplication& value) {
+    nlohmann::json obj = nlohmann::json::object();
+    if (value.replicated.has_value()) {
+        obj["replicated"] = nlohmann::json(*value.replicated);
+    }
+    if (value.ownerMode.has_value()) {
+        obj["ownerMode"] = nlohmann::json(std::string(toJsonString(*value.ownerMode)));
+    }
+    if (value.priority.has_value()) {
+        obj["priority"] = nlohmann::json(*value.priority);
+    }
+    if (value.properties.has_value()) {
+        obj["properties"] = [&]() { nlohmann::json a = nlohmann::json::array(); for (const auto& el : (*value.properties)) { a.push_back(toJson_NativeGameReplicationProperty(el)); } return a; }();
+    }
+    return obj;
+}
+
+nlohmann::json toJson(const NativeGameReplication& value) { return toJson_NativeGameReplication(value); }
+
 NativeGameEntity fromJson_NativeGameEntity(const nlohmann::json& obj) {
     NativeGameEntity out;
     out.omittedFields_.set();
@@ -3295,6 +3903,16 @@ NativeGameEntity fromJson_NativeGameEntity(const nlohmann::json& obj) {
                 out.omittedFields_.reset(NativeGameEntity::kOmitted_transform);
             }
         }
+        else if (key == "playerSpawn") {
+            if (val.is_object()) {
+                out.playerSpawn = fromJson_NativeGamePlayerSpawn(val);
+            }
+        }
+        else if (key == "replication") {
+            if (val.is_object()) {
+                out.replication = fromJson_NativeGameReplication(val);
+            }
+        }
         else if (key == "props") {
             if (val.is_object()) {
                 out.props = [&]() { std::map<std::string, OpaqueJson> m; for (const auto& [mk, mv] : val.items()) { m.emplace(mk, fromJson_OpaqueJson(mv)); } return m; }();
@@ -3367,6 +3985,12 @@ nlohmann::json toJson_NativeGameEntity(const NativeGameEntity& value) {
     if (!value.omittedFields_.test(NativeGameEntity::kOmitted_transform)) {
         obj["transform"] = toJson_NativeGameTransform(value.transform);
     }
+    if (value.playerSpawn.has_value()) {
+        obj["playerSpawn"] = toJson_NativeGamePlayerSpawn(*value.playerSpawn);
+    }
+    if (value.replication.has_value()) {
+        obj["replication"] = toJson_NativeGameReplication(*value.replication);
+    }
     if (!value.omittedFields_.test(NativeGameEntity::kOmitted_props)) {
         obj["props"] = [&]() { nlohmann::json o = nlohmann::json::object(); for (const auto& [mk, mv] : (value.props)) { o[mk] = toJson(mv); } return o; }();
     }
@@ -3413,6 +4037,11 @@ NativeGameScene fromJson_NativeGameScene(const nlohmann::json& obj) {
                 out.activeCameraId = val.get<std::string>();
             }
         }
+        else if (key == "joints") {
+            if (val.is_array()) {
+                out.joints = [&]() { std::vector<NativeGameJoint3D> v; v.reserve(val.size()); for (const auto& el : val) { v.push_back(fromJson_NativeGameJoint3D(el)); } return v; }();
+            }
+        }
         else if (key == "entities") {
             if (val.is_array()) {
                 out.entities = [&]() { std::vector<NativeGameEntity> v; v.reserve(val.size()); for (const auto& el : val) { v.push_back(fromJson_NativeGameEntity(el)); } return v; }();
@@ -3439,6 +4068,9 @@ nlohmann::json toJson_NativeGameScene(const NativeGameScene& value) {
     }
     if (value.activeCameraId.has_value()) {
         obj["activeCameraId"] = nlohmann::json(*value.activeCameraId);
+    }
+    if (value.joints.has_value()) {
+        obj["joints"] = [&]() { nlohmann::json a = nlohmann::json::array(); for (const auto& el : (*value.joints)) { a.push_back(toJson_NativeGameJoint3D(el)); } return a; }();
     }
     if (!value.omittedFields_.test(NativeGameScene::kOmitted_entities)) {
         obj["entities"] = [&]() { nlohmann::json a = nlohmann::json::array(); for (const auto& el : (value.entities)) { a.push_back(toJson_NativeGameEntity(el)); } return a; }();
@@ -4638,6 +5270,266 @@ nlohmann::json toJson_NativeGameHudWidget(const NativeGameHudWidget& val) {
 
 nlohmann::json toJson(const NativeGameHudWidget& val) { return toJson_NativeGameHudWidget(val); }
 
+NativeGameMultiplayerConfig fromJson_NativeGameMultiplayerConfig(const nlohmann::json& obj) {
+    NativeGameMultiplayerConfig out;
+    out.omittedFields_.set();
+    if (!obj.is_object()) { return out; }
+    for (const auto& [key, val] : obj.items()) {
+        if (key == "enabled") {
+            if (val.is_boolean()) {
+                out.enabled = val.get<bool>();
+                out.omittedFields_.reset(NativeGameMultiplayerConfig::kOmitted_enabled);
+            }
+        }
+        else if (key == "maxPlayers") {
+            if (val.is_number()) {
+                out.maxPlayers = detail::toInt64(val);
+                out.omittedFields_.reset(NativeGameMultiplayerConfig::kOmitted_maxPlayers);
+            }
+        }
+        else if (key == "tickRate") {
+            if (val.is_number()) {
+                out.tickRate = detail::toInt64(val);
+            }
+        }
+        else if (key == "snapshotRate") {
+            if (val.is_number()) {
+                out.snapshotRate = detail::toInt64(val);
+                out.omittedFields_.reset(NativeGameMultiplayerConfig::kOmitted_snapshotRate);
+            }
+        }
+        else if (key == "reconnectGraceSeconds") {
+            if (val.is_number()) {
+                out.reconnectGraceSeconds = val.get<double>();
+                out.omittedFields_.reset(NativeGameMultiplayerConfig::kOmitted_reconnectGraceSeconds);
+            }
+        }
+        else if (key == "endpoint") {
+            if (val.is_string()) {
+                out.endpoint = val.get<std::string>();
+            }
+        }
+    }
+    return out;
+}
+
+nlohmann::json toJson_NativeGameMultiplayerConfig(const NativeGameMultiplayerConfig& value) {
+    nlohmann::json obj = nlohmann::json::object();
+    if (!value.omittedFields_.test(NativeGameMultiplayerConfig::kOmitted_enabled)) {
+        obj["enabled"] = nlohmann::json(value.enabled);
+    }
+    if (!value.omittedFields_.test(NativeGameMultiplayerConfig::kOmitted_maxPlayers)) {
+        obj["maxPlayers"] = nlohmann::json(value.maxPlayers);
+    }
+    if (value.tickRate.has_value()) {
+        obj["tickRate"] = nlohmann::json(*value.tickRate);
+    }
+    if (!value.omittedFields_.test(NativeGameMultiplayerConfig::kOmitted_snapshotRate)) {
+        obj["snapshotRate"] = nlohmann::json(value.snapshotRate);
+    }
+    if (!value.omittedFields_.test(NativeGameMultiplayerConfig::kOmitted_reconnectGraceSeconds)) {
+        obj["reconnectGraceSeconds"] = nlohmann::json(value.reconnectGraceSeconds);
+    }
+    if (value.endpoint.has_value()) {
+        obj["endpoint"] = nlohmann::json(*value.endpoint);
+    }
+    return obj;
+}
+
+nlohmann::json toJson(const NativeGameMultiplayerConfig& value) { return toJson_NativeGameMultiplayerConfig(value); }
+
+NativeGamePhysicsMaterial fromJson_NativeGamePhysicsMaterial(const nlohmann::json& obj) {
+    NativeGamePhysicsMaterial out;
+    out.omittedFields_.set();
+    if (!obj.is_object()) { return out; }
+    for (const auto& [key, val] : obj.items()) {
+        if (key == "id") {
+            if (val.is_string()) {
+                out.id = val.get<std::string>();
+                out.omittedFields_.reset(NativeGamePhysicsMaterial::kOmitted_id);
+            }
+        }
+        else if (key == "friction") {
+            if (val.is_number()) {
+                out.friction = val.get<double>();
+                out.omittedFields_.reset(NativeGamePhysicsMaterial::kOmitted_friction);
+            }
+        }
+        else if (key == "restitution") {
+            if (val.is_number()) {
+                out.restitution = val.get<double>();
+                out.omittedFields_.reset(NativeGamePhysicsMaterial::kOmitted_restitution);
+            }
+        }
+        else if (key == "linearDamping") {
+            if (val.is_number()) {
+                out.linearDamping = val.get<double>();
+            }
+        }
+        else if (key == "angularDamping") {
+            if (val.is_number()) {
+                out.angularDamping = val.get<double>();
+            }
+        }
+    }
+    return out;
+}
+
+nlohmann::json toJson_NativeGamePhysicsMaterial(const NativeGamePhysicsMaterial& value) {
+    nlohmann::json obj = nlohmann::json::object();
+    if (!value.omittedFields_.test(NativeGamePhysicsMaterial::kOmitted_id)) {
+        obj["id"] = nlohmann::json(value.id);
+    }
+    if (!value.omittedFields_.test(NativeGamePhysicsMaterial::kOmitted_friction)) {
+        obj["friction"] = nlohmann::json(value.friction);
+    }
+    if (!value.omittedFields_.test(NativeGamePhysicsMaterial::kOmitted_restitution)) {
+        obj["restitution"] = nlohmann::json(value.restitution);
+    }
+    if (value.linearDamping.has_value()) {
+        obj["linearDamping"] = nlohmann::json(*value.linearDamping);
+    }
+    if (value.angularDamping.has_value()) {
+        obj["angularDamping"] = nlohmann::json(*value.angularDamping);
+    }
+    return obj;
+}
+
+nlohmann::json toJson(const NativeGamePhysicsMaterial& value) { return toJson_NativeGamePhysicsMaterial(value); }
+
+NativeGameTouchButtonPosition fromJson_NativeGameTouchButtonPosition(const nlohmann::json& obj) {
+    NativeGameTouchButtonPosition out;
+    out.omittedFields_.set();
+    if (!obj.is_object()) { return out; }
+    for (const auto& [key, val] : obj.items()) {
+        if (key == "x") {
+            if (val.is_number()) {
+                out.x = val.get<double>();
+                out.omittedFields_.reset(NativeGameTouchButtonPosition::kOmitted_x);
+            }
+        }
+        else if (key == "y") {
+            if (val.is_number()) {
+                out.y = val.get<double>();
+                out.omittedFields_.reset(NativeGameTouchButtonPosition::kOmitted_y);
+            }
+        }
+    }
+    return out;
+}
+
+nlohmann::json toJson_NativeGameTouchButtonPosition(const NativeGameTouchButtonPosition& value) {
+    nlohmann::json obj = nlohmann::json::object();
+    if (!value.omittedFields_.test(NativeGameTouchButtonPosition::kOmitted_x)) {
+        obj["x"] = nlohmann::json(value.x);
+    }
+    if (!value.omittedFields_.test(NativeGameTouchButtonPosition::kOmitted_y)) {
+        obj["y"] = nlohmann::json(value.y);
+    }
+    return obj;
+}
+
+nlohmann::json toJson(const NativeGameTouchButtonPosition& value) { return toJson_NativeGameTouchButtonPosition(value); }
+
+NativeGameTouchButton fromJson_NativeGameTouchButton(const nlohmann::json& obj) {
+    NativeGameTouchButton out;
+    out.omittedFields_.set();
+    if (!obj.is_object()) { return out; }
+    for (const auto& [key, val] : obj.items()) {
+        if (key == "action") {
+            if (val.is_string()) {
+                out.action = val.get<std::string>();
+                out.omittedFields_.reset(NativeGameTouchButton::kOmitted_action);
+            }
+        }
+        else if (key == "label") {
+            if (val.is_string()) {
+                out.label = val.get<std::string>();
+                out.omittedFields_.reset(NativeGameTouchButton::kOmitted_label);
+            }
+        }
+        else if (key == "position") {
+            if (val.is_object()) {
+                out.position = fromJson_NativeGameTouchButtonPosition(val);
+            }
+        }
+    }
+    return out;
+}
+
+nlohmann::json toJson_NativeGameTouchButton(const NativeGameTouchButton& value) {
+    nlohmann::json obj = nlohmann::json::object();
+    if (!value.omittedFields_.test(NativeGameTouchButton::kOmitted_action)) {
+        obj["action"] = nlohmann::json(value.action);
+    }
+    if (!value.omittedFields_.test(NativeGameTouchButton::kOmitted_label)) {
+        obj["label"] = nlohmann::json(value.label);
+    }
+    if (value.position.has_value()) {
+        obj["position"] = toJson_NativeGameTouchButtonPosition(*value.position);
+    }
+    return obj;
+}
+
+nlohmann::json toJson(const NativeGameTouchButton& value) { return toJson_NativeGameTouchButton(value); }
+
+NativeGameTouchControls fromJson_NativeGameTouchControls(const nlohmann::json& obj) {
+    NativeGameTouchControls out;
+    if (!obj.is_object()) { return out; }
+    for (const auto& [key, val] : obj.items()) {
+        if (key == "enabled") {
+            if (val.is_boolean()) {
+                out.enabled = val.get<bool>();
+            }
+        }
+        else if (key == "layout") {
+            if (val.is_string()) {
+                if (const auto parsed = fromJsonString_NativeGameTouchControlsLayout(val.get_ref<const std::string&>())) {
+                    out.layout = *parsed;
+                }
+            }
+        }
+        else if (key == "deadzone") {
+            if (val.is_number()) {
+                out.deadzone = val.get<double>();
+            }
+        }
+        else if (key == "lookSensitivity") {
+            if (val.is_number()) {
+                out.lookSensitivity = val.get<double>();
+            }
+        }
+        else if (key == "buttons") {
+            if (val.is_array()) {
+                out.buttons = [&]() { std::vector<NativeGameTouchButton> v; v.reserve(val.size()); for (const auto& el : val) { v.push_back(fromJson_NativeGameTouchButton(el)); } return v; }();
+            }
+        }
+    }
+    return out;
+}
+
+nlohmann::json toJson_NativeGameTouchControls(const NativeGameTouchControls& value) {
+    nlohmann::json obj = nlohmann::json::object();
+    if (value.enabled.has_value()) {
+        obj["enabled"] = nlohmann::json(*value.enabled);
+    }
+    if (value.layout.has_value()) {
+        obj["layout"] = nlohmann::json(std::string(toJsonString(*value.layout)));
+    }
+    if (value.deadzone.has_value()) {
+        obj["deadzone"] = nlohmann::json(*value.deadzone);
+    }
+    if (value.lookSensitivity.has_value()) {
+        obj["lookSensitivity"] = nlohmann::json(*value.lookSensitivity);
+    }
+    if (value.buttons.has_value()) {
+        obj["buttons"] = [&]() { nlohmann::json a = nlohmann::json::array(); for (const auto& el : (*value.buttons)) { a.push_back(toJson_NativeGameTouchButton(el)); } return a; }();
+    }
+    return obj;
+}
+
+nlohmann::json toJson(const NativeGameTouchControls& value) { return toJson_NativeGameTouchControls(value); }
+
 NativeGame3dDocument fromJson_NativeGame3dDocument(const nlohmann::json& obj) {
     NativeGame3dDocument out;
     out.omittedFields_.set();
@@ -4739,6 +5631,21 @@ NativeGame3dDocument fromJson_NativeGame3dDocument(const nlohmann::json& obj) {
                 out.omittedFields_.reset(NativeGame3dDocument::kOmitted_hud);
             }
         }
+        else if (key == "multiplayer") {
+            if (val.is_object()) {
+                out.multiplayer = fromJson_NativeGameMultiplayerConfig(val);
+            }
+        }
+        else if (key == "physicsMaterials") {
+            if (val.is_array()) {
+                out.physicsMaterials = [&]() { std::vector<NativeGamePhysicsMaterial> v; v.reserve(val.size()); for (const auto& el : val) { v.push_back(fromJson_NativeGamePhysicsMaterial(el)); } return v; }();
+            }
+        }
+        else if (key == "touchControls") {
+            if (val.is_object()) {
+                out.touchControls = fromJson_NativeGameTouchControls(val);
+            }
+        }
     }
     return out;
 }
@@ -4795,6 +5702,15 @@ nlohmann::json toJson_NativeGame3dDocument(const NativeGame3dDocument& value) {
     }
     if (!value.omittedFields_.test(NativeGame3dDocument::kOmitted_hud)) {
         obj["hud"] = [&]() { nlohmann::json a = nlohmann::json::array(); for (const auto& el : (value.hud)) { a.push_back(toJson_NativeGameHudWidget(el)); } return a; }();
+    }
+    if (value.multiplayer.has_value()) {
+        obj["multiplayer"] = toJson_NativeGameMultiplayerConfig(*value.multiplayer);
+    }
+    if (value.physicsMaterials.has_value()) {
+        obj["physicsMaterials"] = [&]() { nlohmann::json a = nlohmann::json::array(); for (const auto& el : (*value.physicsMaterials)) { a.push_back(toJson_NativeGamePhysicsMaterial(el)); } return a; }();
+    }
+    if (value.touchControls.has_value()) {
+        obj["touchControls"] = toJson_NativeGameTouchControls(*value.touchControls);
     }
     return obj;
 }
@@ -5657,6 +6573,16 @@ NativeGame2dEntity fromJson_NativeGame2dEntity(const nlohmann::json& obj) {
                 out.gameplay = fromJson_NativeGameGameplay(val);
             }
         }
+        else if (key == "playerSpawn") {
+            if (val.is_object()) {
+                out.playerSpawn = fromJson_NativeGamePlayerSpawn(val);
+            }
+        }
+        else if (key == "replication") {
+            if (val.is_object()) {
+                out.replication = fromJson_NativeGameReplication(val);
+            }
+        }
         else if (key == "props") {
             if (val.is_object()) {
                 out.props = [&]() { std::map<std::string, OpaqueJson> m; for (const auto& [mk, mv] : val.items()) { m.emplace(mk, fromJson_OpaqueJson(mv)); } return m; }();
@@ -5722,6 +6648,12 @@ nlohmann::json toJson_NativeGame2dEntity(const NativeGame2dEntity& value) {
     }
     if (value.gameplay.has_value()) {
         obj["gameplay"] = toJson_NativeGameGameplay(*value.gameplay);
+    }
+    if (value.playerSpawn.has_value()) {
+        obj["playerSpawn"] = toJson_NativeGamePlayerSpawn(*value.playerSpawn);
+    }
+    if (value.replication.has_value()) {
+        obj["replication"] = toJson_NativeGameReplication(*value.replication);
     }
     if (!value.omittedFields_.test(NativeGame2dEntity::kOmitted_props)) {
         obj["props"] = [&]() { nlohmann::json o = nlohmann::json::object(); for (const auto& [mk, mv] : (value.props)) { o[mk] = toJson(mv); } return o; }();
@@ -6453,6 +7385,16 @@ NativeGame2dDocument fromJson_NativeGame2dDocument(const nlohmann::json& obj) {
                 out.omittedFields_.reset(NativeGame2dDocument::kOmitted_hud);
             }
         }
+        else if (key == "multiplayer") {
+            if (val.is_object()) {
+                out.multiplayer = fromJson_NativeGameMultiplayerConfig(val);
+            }
+        }
+        else if (key == "touchControls") {
+            if (val.is_object()) {
+                out.touchControls = fromJson_NativeGameTouchControls(val);
+            }
+        }
         else if (key == "gravity") {
             if (val.is_object()) {
                 out.gravity = fromJson_NativeGame2dVector(val);
@@ -6524,6 +7466,12 @@ nlohmann::json toJson_NativeGame2dDocument(const NativeGame2dDocument& value) {
     }
     if (!value.omittedFields_.test(NativeGame2dDocument::kOmitted_hud)) {
         obj["hud"] = [&]() { nlohmann::json a = nlohmann::json::array(); for (const auto& el : (value.hud)) { a.push_back(toJson_NativeGameHudWidget(el)); } return a; }();
+    }
+    if (value.multiplayer.has_value()) {
+        obj["multiplayer"] = toJson_NativeGameMultiplayerConfig(*value.multiplayer);
+    }
+    if (value.touchControls.has_value()) {
+        obj["touchControls"] = toJson_NativeGameTouchControls(*value.touchControls);
     }
     if (!value.omittedFields_.test(NativeGame2dDocument::kOmitted_gravity)) {
         obj["gravity"] = toJson_NativeGame2dVector(value.gravity);
@@ -10462,6 +11410,16 @@ NativeFrameEntity2D fromJson_NativeFrameEntity2D(const nlohmann::json& obj) {
                 out.gameplay = fromJson_NativeGameGameplay(val);
             }
         }
+        else if (key == "playerSpawn") {
+            if (val.is_object()) {
+                out.playerSpawn = fromJson_NativeGamePlayerSpawn(val);
+            }
+        }
+        else if (key == "replication") {
+            if (val.is_object()) {
+                out.replication = fromJson_NativeGameReplication(val);
+            }
+        }
         else if (key == "props") {
             if (val.is_object()) {
                 out.props = [&]() { std::map<std::string, OpaqueJson> m; for (const auto& [mk, mv] : val.items()) { m.emplace(mk, fromJson_OpaqueJson(mv)); } return m; }();
@@ -10567,6 +11525,12 @@ nlohmann::json toJson_NativeFrameEntity2D(const NativeFrameEntity2D& value) {
     }
     if (value.gameplay.has_value()) {
         obj["gameplay"] = toJson_NativeGameGameplay(*value.gameplay);
+    }
+    if (value.playerSpawn.has_value()) {
+        obj["playerSpawn"] = toJson_NativeGamePlayerSpawn(*value.playerSpawn);
+    }
+    if (value.replication.has_value()) {
+        obj["replication"] = toJson_NativeGameReplication(*value.replication);
     }
     if (!value.omittedFields_.test(NativeFrameEntity2D::kOmitted_props)) {
         obj["props"] = [&]() { nlohmann::json o = nlohmann::json::object(); for (const auto& [mk, mv] : (value.props)) { o[mk] = toJson(mv); } return o; }();
@@ -11379,6 +12343,16 @@ NativeFrameEntity3D fromJson_NativeFrameEntity3D(const nlohmann::json& obj) {
                 out.omittedFields_.reset(NativeFrameEntity3D::kOmitted_transform);
             }
         }
+        else if (key == "playerSpawn") {
+            if (val.is_object()) {
+                out.playerSpawn = fromJson_NativeGamePlayerSpawn(val);
+            }
+        }
+        else if (key == "replication") {
+            if (val.is_object()) {
+                out.replication = fromJson_NativeGameReplication(val);
+            }
+        }
         else if (key == "props") {
             if (val.is_object()) {
                 out.props = [&]() { std::map<std::string, OpaqueJson> m; for (const auto& [mk, mv] : val.items()) { m.emplace(mk, fromJson_OpaqueJson(mv)); } return m; }();
@@ -11475,6 +12449,12 @@ nlohmann::json toJson_NativeFrameEntity3D(const NativeFrameEntity3D& value) {
     }
     if (!value.omittedFields_.test(NativeFrameEntity3D::kOmitted_transform)) {
         obj["transform"] = toJson_NativeGameTransform(value.transform);
+    }
+    if (value.playerSpawn.has_value()) {
+        obj["playerSpawn"] = toJson_NativeGamePlayerSpawn(*value.playerSpawn);
+    }
+    if (value.replication.has_value()) {
+        obj["replication"] = toJson_NativeGameReplication(*value.replication);
     }
     if (!value.omittedFields_.test(NativeFrameEntity3D::kOmitted_props)) {
         obj["props"] = [&]() { nlohmann::json o = nlohmann::json::object(); for (const auto& [mk, mv] : (value.props)) { o[mk] = toJson(mv); } return o; }();

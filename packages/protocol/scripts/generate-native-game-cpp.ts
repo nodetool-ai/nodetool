@@ -10,6 +10,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import * as nativeGameModule from "../src/native-game.js";
+import * as nativeGameMultiplayerModule from "../src/native-game-multiplayer.js";
 import * as nativeGamePresentationModule from "../src/native-game-presentation.js";
 import * as nativeGameSavesModule from "../src/native-game-saves.js";
 import {
@@ -56,7 +57,8 @@ export interface GeneratedNativeGameCppFiles extends GeneratedPortableCppFiles {
   componentsHeader: string;
 }
 
-const ENTITY_IDENTITY_FIELDS = new Set(["id", "name", "parentId"]);
+// Entity identity and immutable multiplayer metadata fields (not ECS/editor component cards).
+const ENTITY_IDENTITY_FIELDS = new Set(["id", "name", "parentId", "playerSpawn", "replication"]);
 
 export const NATIVE_GAME_COMPONENT_MANIFEST: readonly ComponentManifestEntry[] = [
   // 3D Authored Components
@@ -645,6 +647,7 @@ function emitNativeGameComponentsHeader(
 export function buildNativeGameNameMap(): Map<unknown, string> {
   return buildNameMapFromModules([
     nativeGameModule,
+    nativeGameMultiplayerModule,
     nativeGamePresentationModule,
     nativeGameSavesModule
   ]);

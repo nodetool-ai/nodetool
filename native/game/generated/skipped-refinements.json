@@ -1,8 +1,29 @@
 {
   "source": "packages/protocol/src/native-game.ts",
   "policy": "validation-only; Schema.cpp enforces strict ingress validation",
-  "count": 3,
+  "count": 6,
   "refinements": [
+    {
+      "path": "NativeGameDocument|0.scenes[].joints[]",
+      "schemaName": "NativeGameJoint3D",
+      "defType": "object",
+      "kind": "refine",
+      "index": 1
+    },
+    {
+      "path": "NativeGameDocument|0.scenes[].joints[]",
+      "schemaName": "NativeGameJoint3D",
+      "defType": "object",
+      "kind": "refine",
+      "index": 2
+    },
+    {
+      "path": "NativeGameDocument|0.scenes[].joints[]",
+      "schemaName": "NativeGameJoint3D",
+      "defType": "object",
+      "kind": "refine",
+      "index": 3
+    },
     {
       "path": "NativeGameDocument|0.camera|0",
       "schemaName": "NativeGameFixedCamera",

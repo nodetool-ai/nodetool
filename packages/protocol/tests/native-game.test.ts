@@ -198,4 +198,106 @@ describe("native game contract", () => {
     expect(nativeGameScript.safeParse({ id: "bad", language: "lua51", source: "return {}" }).success).toBe(false);
   });
 
+  it("admits optional multiplayer, physics materials, hinge joints, compound colliders, motor, and touchControls while preserving legacy documents", () => {
+    const legacy3d = nativeGame3dDocument.parse(minimal);
+    expect(legacy3d.multiplayer).toBeUndefined();
+    expect(legacy3d.physicsMaterials).toBeUndefined();
+    expect(legacy3d.touchControls).toBeUndefined();
+    expect(legacy3d.scenes[0]?.joints).toBeUndefined();
+    expect(legacy3d.scenes[0]?.entities[0]?.playerSpawn).toBeUndefined();
+    expect(legacy3d.scenes[0]?.entities[0]?.replication).toBeUndefined();
+
+    const full3d = nativeGame3dDocument.parse({
+      ...minimal,
+      multiplayer: { enabled: true, endpoint: "wss://match.example.com/arena" },
+      physicsMaterials: [{ id: "ice", friction: 0.05, restitution: 0.1, linearDamping: 0.02, angularDamping: 0.04 }],
+      touchControls: {
+        enabled: true,
+        layout: "twin_stick",
+        deadzone: 0.15,
+        lookSensitivity: 1.5,
+        buttons: [{ action: "jump", label: "Jump", position: { x: 0.85, y: 0.8 } }]
+      },
+      scenes: [{
+        id: "main",
+        joints: [{
+          id: "door_hinge",
+          kind: "hinge",
+          entityA: "door",
+          entityB: "frame",
+          anchorA: [-0.5, 0, 0],
+          anchorB: [0.5, 0, 0],
+          axisA: [0, 1, 0],
+          axisB: [0, 1, 0],
+          minAngle: -1.5,
+          maxAngle: 1.5,
+          motorEnabled: true,
+          motorTargetVelocity: 2,
+          maxMotorTorque: 40
+        }],
+        entities: [
+          {
+            id: "player",
+            character: { motor: { acceleration: 20, braking: 15, airControl: 0.4, maxSlopeDegrees: 50, inheritPlatformVelocity: true } },
+            playerSpawn: { slot: 0, team: "red" },
+            replication: {
+              replicated: true,
+              ownerMode: "player",
+              priority: 10,
+              properties: [{ key: "stamina", valueType: "number", audience: "owner", maxBytes: 16 }]
+            }
+          },
+          { id: "frame", body: { type: "static", materialId: "ice" }, collider: { shape: "box" } },
+          {
+            id: "door",
+            body: { type: "dynamic", density: 400, materialId: "ice", friction: 0.2, restitution: 0.1, linearDamping: 0.05, angularDamping: 0.1, angularVelocity: [0, 0.5, 0], ccd: true },
+            collider: { shape: "compound", shapes: [{ shape: "box", halfExtents: [0.5, 1, 0.1] }, { shape: "sphere", position: [0.4, 0, 0.1], radius: 0.08 }] }
+          }
+        ]
+      }]
+    });
+
+    expect(full3d.multiplayer).toEqual({
+      enabled: true,
+      maxPlayers: 4,
+      snapshotRate: 20,
+      reconnectGraceSeconds: 30,
+      endpoint: "wss://match.example.com/arena"
+    });
+    expect(full3d.physicsMaterials?.[0]).toEqual({ id: "ice", friction: 0.05, restitution: 0.1, linearDamping: 0.02, angularDamping: 0.04 });
+    expect(full3d.scenes[0]?.joints?.[0]?.kind).toBe("hinge");
+    expect(full3d.scenes[0]?.entities[2]?.collider?.shape).toBe("compound");
+
+    const validate = new Ajv2020({ strict: false }).compile(nativeGameDocumentJsonSchema());
+    expect(validate(structuredClone(full3d))).toBe(true);
+
+    // 2D supports multiplayer, touchControls, playerSpawn, replication, and rejects 3D-only physicsMaterials/joints
+    const full2d = nativeGame2dDocument.parse({
+      ...minimal,
+      schemaVersion: 5,
+      dimension: "2d",
+      multiplayer: { enabled: true, maxPlayers: 2, tickRate: 60 },
+      touchControls: { enabled: true, layout: "dpad_buttons" },
+      scenes: [{
+        id: "main",
+        entities: [{ id: "p0", playerSpawn: { slot: 0 }, replication: { replicated: true, ownerMode: "player" } }]
+      }]
+    });
+    expect(validate(structuredClone(full2d))).toBe(true);
+    expect(nativeGame2dDocument.safeParse({ ...full2d, physicsMaterials: [] }).success).toBe(false);
+    expect(nativeGame2dDocument.safeParse({ ...full2d, scenes: [{ id: "main", joints: [], entities: [] }] }).success).toBe(false);
+
+    // Reject invalid ranges, self-joint, zero-length axis, inverted hinge limits, bad endpoint
+    expect(nativeGame3dDocument.safeParse({ ...minimal, multiplayer: { maxPlayers: 17 } }).success).toBe(false);
+    expect(nativeGame3dDocument.safeParse({ ...minimal, multiplayer: { tickRate: 30 } }).success).toBe(false);
+    expect(nativeGame3dDocument.safeParse({ ...minimal, multiplayer: { endpoint: "ftp://bad" } }).success).toBe(false);
+    expect(nativeGame3dDocument.safeParse({ ...minimal, physicsMaterials: [{ id: "m", friction: -1, restitution: 0 }] }).success).toBe(false);
+    expect(nativeGame3dDocument.safeParse({ ...minimal, physicsMaterials: [{ id: "m", friction: 0.5, restitution: 1.5 }] }).success).toBe(false);
+    expect(nativeGame3dDocument.safeParse({ ...minimal, scenes: [{ id: "main", joints: [{ id: "j", kind: "hinge", entityA: "a", entityB: "a" }], entities: [{ id: "a" }] }] }).success).toBe(false);
+    expect(nativeGame3dDocument.safeParse({ ...minimal, scenes: [{ id: "main", joints: [{ id: "j", kind: "hinge", entityA: "a", axisA: [0, 0, 0] }], entities: [{ id: "a" }] }] }).success).toBe(false);
+    expect(nativeGame3dDocument.safeParse({ ...minimal, scenes: [{ id: "main", joints: [{ id: "j", kind: "hinge", entityA: "a", minAngle: 2, maxAngle: 1 }], entities: [{ id: "a" }] }] }).success).toBe(false);
+    expect(nativeGame3dDocument.safeParse({ ...minimal, scenes: [{ id: "main", entities: [{ id: "a", body: { type: "dynamic", density: 0 } }] }] }).success).toBe(false);
+    expect(nativeGame3dDocument.safeParse({ ...minimal, scenes: [{ id: "main", entities: [{ id: "a", collider: { shape: "compound", shapes: [] } }] }] }).success).toBe(false);
+  });
+
 });

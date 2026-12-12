@@ -2711,6 +2711,88 @@
                             ],
                             "additionalProperties": false
                           },
+                          "playerSpawn": {
+                            "type": "object",
+                            "properties": {
+                              "slot": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 255
+                              },
+                              "team": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 64
+                              }
+                            },
+                            "required": [
+                              "slot"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "replication": {
+                            "type": "object",
+                            "properties": {
+                              "replicated": {
+                                "type": "boolean"
+                              },
+                              "ownerMode": {
+                                "type": "string",
+                                "enum": [
+                                  "server",
+                                  "player",
+                                  "none"
+                                ]
+                              },
+                              "priority": {
+                                "type": "number",
+                                "minimum": 0,
+                                "maximum": 1000
+                              },
+                              "properties": {
+                                "maxItems": 64,
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "key": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 64
+                                    },
+                                    "valueType": {
+                                      "type": "string",
+                                      "enum": [
+                                        "bool",
+                                        "number",
+                                        "string"
+                                      ]
+                                    },
+                                    "audience": {
+                                      "default": "all",
+                                      "type": "string",
+                                      "enum": [
+                                        "all",
+                                        "owner"
+                                      ]
+                                    },
+                                    "maxBytes": {
+                                      "type": "integer",
+                                      "minimum": 1,
+                                      "maximum": 4096
+                                    }
+                                  },
+                                  "required": [
+                                    "key",
+                                    "valueType",
+                                    "audience"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              }
+                            },
+                            "additionalProperties": false
+                          },
                           "props": {
                             "default": {},
                             "type": "object",
@@ -5620,6 +5702,55 @@
                                 "minItems": 3,
                                 "maxItems": 3,
                                 "items": false
+                              },
+                              "materialId": {
+                                "type": "string",
+                                "pattern": "^[a-zA-Z0-9][a-zA-Z0-9:_-]{0,127}$"
+                              },
+                              "friction": {
+                                "type": "number",
+                                "minimum": 0,
+                                "maximum": 100
+                              },
+                              "restitution": {
+                                "type": "number",
+                                "minimum": 0,
+                                "maximum": 1
+                              },
+                              "linearDamping": {
+                                "type": "number",
+                                "minimum": 0,
+                                "maximum": 1
+                              },
+                              "angularDamping": {
+                                "type": "number",
+                                "minimum": 0,
+                                "maximum": 1
+                              },
+                              "density": {
+                                "type": "number",
+                                "exclusiveMinimum": 0,
+                                "maximum": 1000000
+                              },
+                              "angularVelocity": {
+                                "type": "array",
+                                "prefixItems": [
+                                  {
+                                    "type": "number"
+                                  },
+                                  {
+                                    "type": "number"
+                                  },
+                                  {
+                                    "type": "number"
+                                  }
+                                ],
+                                "minItems": 3,
+                                "maxItems": 3,
+                                "items": false
+                              },
+                              "ccd": {
+                                "type": "boolean"
                               }
                             },
                             "required": [
@@ -5775,6 +5906,154 @@
                                   "mask"
                                 ],
                                 "additionalProperties": false
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "shape": {
+                                    "type": "string",
+                                    "const": "compound"
+                                  },
+                                  "shapes": {
+                                    "minItems": 1,
+                                    "maxItems": 64,
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "shape": {
+                                          "type": "string",
+                                          "enum": [
+                                            "box",
+                                            "sphere",
+                                            "capsule"
+                                          ]
+                                        },
+                                        "position": {
+                                          "default": [
+                                            0,
+                                            0,
+                                            0
+                                          ],
+                                          "type": "array",
+                                          "prefixItems": [
+                                            {
+                                              "type": "number"
+                                            },
+                                            {
+                                              "type": "number"
+                                            },
+                                            {
+                                              "type": "number"
+                                            }
+                                          ],
+                                          "minItems": 3,
+                                          "maxItems": 3,
+                                          "items": false
+                                        },
+                                        "rotation": {
+                                          "default": [
+                                            0,
+                                            0,
+                                            0,
+                                            1
+                                          ],
+                                          "type": "array",
+                                          "prefixItems": [
+                                            {
+                                              "type": "number"
+                                            },
+                                            {
+                                              "type": "number"
+                                            },
+                                            {
+                                              "type": "number"
+                                            },
+                                            {
+                                              "type": "number"
+                                            }
+                                          ],
+                                          "minItems": 4,
+                                          "maxItems": 4,
+                                          "items": false
+                                        },
+                                        "halfExtents": {
+                                          "default": [
+                                            0.5,
+                                            0.5,
+                                            0.5
+                                          ],
+                                          "type": "array",
+                                          "prefixItems": [
+                                            {
+                                              "type": "number",
+                                              "exclusiveMinimum": 0,
+                                              "maximum": 10000
+                                            },
+                                            {
+                                              "type": "number",
+                                              "exclusiveMinimum": 0,
+                                              "maximum": 10000
+                                            },
+                                            {
+                                              "type": "number",
+                                              "exclusiveMinimum": 0,
+                                              "maximum": 10000
+                                            }
+                                          ],
+                                          "minItems": 3,
+                                          "maxItems": 3,
+                                          "items": false
+                                        },
+                                        "radius": {
+                                          "default": 0.5,
+                                          "type": "number",
+                                          "exclusiveMinimum": 0,
+                                          "maximum": 10000
+                                        },
+                                        "halfHeight": {
+                                          "default": 0.5,
+                                          "type": "number",
+                                          "exclusiveMinimum": 0,
+                                          "maximum": 10000
+                                        }
+                                      },
+                                      "required": [
+                                        "shape",
+                                        "position",
+                                        "rotation",
+                                        "halfExtents",
+                                        "radius",
+                                        "halfHeight"
+                                      ],
+                                      "additionalProperties": false
+                                    }
+                                  },
+                                  "sensor": {
+                                    "default": false,
+                                    "type": "boolean"
+                                  },
+                                  "layer": {
+                                    "default": 0,
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 15
+                                  },
+                                  "mask": {
+                                    "default": 65535,
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 65535
+                                  }
+                                },
+                                "required": [
+                                  "shape",
+                                  "shapes",
+                                  "sensor",
+                                  "layer",
+                                  "mask"
+                                ],
+                                "additionalProperties": false
                               }
                             ]
                           },
@@ -5804,6 +6083,35 @@
                                 "type": "number",
                                 "minimum": 0,
                                 "maximum": 10
+                              },
+                              "motor": {
+                                "type": "object",
+                                "properties": {
+                                  "acceleration": {
+                                    "type": "number",
+                                    "minimum": 0,
+                                    "maximum": 1000
+                                  },
+                                  "braking": {
+                                    "type": "number",
+                                    "minimum": 0,
+                                    "maximum": 1000
+                                  },
+                                  "airControl": {
+                                    "type": "number",
+                                    "minimum": 0,
+                                    "maximum": 1
+                                  },
+                                  "maxSlopeDegrees": {
+                                    "type": "number",
+                                    "minimum": 0,
+                                    "maximum": 89
+                                  },
+                                  "inheritPlatformVelocity": {
+                                    "type": "boolean"
+                                  }
+                                },
+                                "additionalProperties": false
                               }
                             },
                             "required": [
@@ -6977,6 +7285,88 @@
                             ],
                             "additionalProperties": false
                           },
+                          "playerSpawn": {
+                            "type": "object",
+                            "properties": {
+                              "slot": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 255
+                              },
+                              "team": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 64
+                              }
+                            },
+                            "required": [
+                              "slot"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "replication": {
+                            "type": "object",
+                            "properties": {
+                              "replicated": {
+                                "type": "boolean"
+                              },
+                              "ownerMode": {
+                                "type": "string",
+                                "enum": [
+                                  "server",
+                                  "player",
+                                  "none"
+                                ]
+                              },
+                              "priority": {
+                                "type": "number",
+                                "minimum": 0,
+                                "maximum": 1000
+                              },
+                              "properties": {
+                                "maxItems": 64,
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "key": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 64
+                                    },
+                                    "valueType": {
+                                      "type": "string",
+                                      "enum": [
+                                        "bool",
+                                        "number",
+                                        "string"
+                                      ]
+                                    },
+                                    "audience": {
+                                      "default": "all",
+                                      "type": "string",
+                                      "enum": [
+                                        "all",
+                                        "owner"
+                                      ]
+                                    },
+                                    "maxBytes": {
+                                      "type": "integer",
+                                      "minimum": 1,
+                                      "maximum": 4096
+                                    }
+                                  },
+                                  "required": [
+                                    "key",
+                                    "valueType",
+                                    "audience"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              }
+                            },
+                            "additionalProperties": false
+                          },
                           "props": {
                             "default": {},
                             "type": "object",
@@ -7953,6 +8343,152 @@
                                 "type": "string",
                                 "pattern": "^[a-zA-Z0-9][a-zA-Z0-9:_-]{0,127}$"
                               },
+                              "joints": {
+                                "maxItems": 1024,
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "id": {
+                                      "type": "string",
+                                      "pattern": "^[a-zA-Z0-9][a-zA-Z0-9:_-]{0,127}$"
+                                    },
+                                    "kind": {
+                                      "type": "string",
+                                      "const": "hinge"
+                                    },
+                                    "entityA": {
+                                      "type": "string",
+                                      "pattern": "^[a-zA-Z0-9][a-zA-Z0-9:_-]{0,127}$"
+                                    },
+                                    "entityB": {
+                                      "type": "string",
+                                      "pattern": "^[a-zA-Z0-9][a-zA-Z0-9:_-]{0,127}$"
+                                    },
+                                    "anchorA": {
+                                      "default": [
+                                        0,
+                                        0,
+                                        0
+                                      ],
+                                      "type": "array",
+                                      "prefixItems": [
+                                        {
+                                          "type": "number"
+                                        },
+                                        {
+                                          "type": "number"
+                                        },
+                                        {
+                                          "type": "number"
+                                        }
+                                      ],
+                                      "minItems": 3,
+                                      "maxItems": 3,
+                                      "items": false
+                                    },
+                                    "anchorB": {
+                                      "default": [
+                                        0,
+                                        0,
+                                        0
+                                      ],
+                                      "type": "array",
+                                      "prefixItems": [
+                                        {
+                                          "type": "number"
+                                        },
+                                        {
+                                          "type": "number"
+                                        },
+                                        {
+                                          "type": "number"
+                                        }
+                                      ],
+                                      "minItems": 3,
+                                      "maxItems": 3,
+                                      "items": false
+                                    },
+                                    "axisA": {
+                                      "default": [
+                                        0,
+                                        1,
+                                        0
+                                      ],
+                                      "type": "array",
+                                      "prefixItems": [
+                                        {
+                                          "type": "number"
+                                        },
+                                        {
+                                          "type": "number"
+                                        },
+                                        {
+                                          "type": "number"
+                                        }
+                                      ],
+                                      "minItems": 3,
+                                      "maxItems": 3,
+                                      "items": false
+                                    },
+                                    "axisB": {
+                                      "default": [
+                                        0,
+                                        1,
+                                        0
+                                      ],
+                                      "type": "array",
+                                      "prefixItems": [
+                                        {
+                                          "type": "number"
+                                        },
+                                        {
+                                          "type": "number"
+                                        },
+                                        {
+                                          "type": "number"
+                                        }
+                                      ],
+                                      "minItems": 3,
+                                      "maxItems": 3,
+                                      "items": false
+                                    },
+                                    "minAngle": {
+                                      "type": "number",
+                                      "minimum": -6.283185307179586,
+                                      "maximum": 6.283185307179586
+                                    },
+                                    "maxAngle": {
+                                      "type": "number",
+                                      "minimum": -6.283185307179586,
+                                      "maximum": 6.283185307179586
+                                    },
+                                    "motorEnabled": {
+                                      "type": "boolean"
+                                    },
+                                    "motorTargetVelocity": {
+                                      "type": "number",
+                                      "minimum": -1000,
+                                      "maximum": 1000
+                                    },
+                                    "maxMotorTorque": {
+                                      "type": "number",
+                                      "minimum": 0,
+                                      "maximum": 1000000
+                                    }
+                                  },
+                                  "required": [
+                                    "id",
+                                    "kind",
+                                    "entityA",
+                                    "anchorA",
+                                    "anchorB",
+                                    "axisA",
+                                    "axisB"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              },
                               "entities": {
                                 "default": [],
                                 "maxItems": 100000,
@@ -8198,6 +8734,55 @@
                                           "minItems": 3,
                                           "maxItems": 3,
                                           "items": false
+                                        },
+                                        "materialId": {
+                                          "type": "string",
+                                          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9:_-]{0,127}$"
+                                        },
+                                        "friction": {
+                                          "type": "number",
+                                          "minimum": 0,
+                                          "maximum": 100
+                                        },
+                                        "restitution": {
+                                          "type": "number",
+                                          "minimum": 0,
+                                          "maximum": 1
+                                        },
+                                        "linearDamping": {
+                                          "type": "number",
+                                          "minimum": 0,
+                                          "maximum": 1
+                                        },
+                                        "angularDamping": {
+                                          "type": "number",
+                                          "minimum": 0,
+                                          "maximum": 1
+                                        },
+                                        "density": {
+                                          "type": "number",
+                                          "exclusiveMinimum": 0,
+                                          "maximum": 1000000
+                                        },
+                                        "angularVelocity": {
+                                          "type": "array",
+                                          "prefixItems": [
+                                            {
+                                              "type": "number"
+                                            },
+                                            {
+                                              "type": "number"
+                                            },
+                                            {
+                                              "type": "number"
+                                            }
+                                          ],
+                                          "minItems": 3,
+                                          "maxItems": 3,
+                                          "items": false
+                                        },
+                                        "ccd": {
+                                          "type": "boolean"
                                         }
                                       },
                                       "required": [
@@ -8353,6 +8938,154 @@
                                             "mask"
                                           ],
                                           "additionalProperties": false
+                                        },
+                                        {
+                                          "type": "object",
+                                          "properties": {
+                                            "shape": {
+                                              "type": "string",
+                                              "const": "compound"
+                                            },
+                                            "shapes": {
+                                              "minItems": 1,
+                                              "maxItems": 64,
+                                              "type": "array",
+                                              "items": {
+                                                "type": "object",
+                                                "properties": {
+                                                  "shape": {
+                                                    "type": "string",
+                                                    "enum": [
+                                                      "box",
+                                                      "sphere",
+                                                      "capsule"
+                                                    ]
+                                                  },
+                                                  "position": {
+                                                    "default": [
+                                                      0,
+                                                      0,
+                                                      0
+                                                    ],
+                                                    "type": "array",
+                                                    "prefixItems": [
+                                                      {
+                                                        "type": "number"
+                                                      },
+                                                      {
+                                                        "type": "number"
+                                                      },
+                                                      {
+                                                        "type": "number"
+                                                      }
+                                                    ],
+                                                    "minItems": 3,
+                                                    "maxItems": 3,
+                                                    "items": false
+                                                  },
+                                                  "rotation": {
+                                                    "default": [
+                                                      0,
+                                                      0,
+                                                      0,
+                                                      1
+                                                    ],
+                                                    "type": "array",
+                                                    "prefixItems": [
+                                                      {
+                                                        "type": "number"
+                                                      },
+                                                      {
+                                                        "type": "number"
+                                                      },
+                                                      {
+                                                        "type": "number"
+                                                      },
+                                                      {
+                                                        "type": "number"
+                                                      }
+                                                    ],
+                                                    "minItems": 4,
+                                                    "maxItems": 4,
+                                                    "items": false
+                                                  },
+                                                  "halfExtents": {
+                                                    "default": [
+                                                      0.5,
+                                                      0.5,
+                                                      0.5
+                                                    ],
+                                                    "type": "array",
+                                                    "prefixItems": [
+                                                      {
+                                                        "type": "number",
+                                                        "exclusiveMinimum": 0,
+                                                        "maximum": 10000
+                                                      },
+                                                      {
+                                                        "type": "number",
+                                                        "exclusiveMinimum": 0,
+                                                        "maximum": 10000
+                                                      },
+                                                      {
+                                                        "type": "number",
+                                                        "exclusiveMinimum": 0,
+                                                        "maximum": 10000
+                                                      }
+                                                    ],
+                                                    "minItems": 3,
+                                                    "maxItems": 3,
+                                                    "items": false
+                                                  },
+                                                  "radius": {
+                                                    "default": 0.5,
+                                                    "type": "number",
+                                                    "exclusiveMinimum": 0,
+                                                    "maximum": 10000
+                                                  },
+                                                  "halfHeight": {
+                                                    "default": 0.5,
+                                                    "type": "number",
+                                                    "exclusiveMinimum": 0,
+                                                    "maximum": 10000
+                                                  }
+                                                },
+                                                "required": [
+                                                  "shape",
+                                                  "position",
+                                                  "rotation",
+                                                  "halfExtents",
+                                                  "radius",
+                                                  "halfHeight"
+                                                ],
+                                                "additionalProperties": false
+                                              }
+                                            },
+                                            "sensor": {
+                                              "default": false,
+                                              "type": "boolean"
+                                            },
+                                            "layer": {
+                                              "default": 0,
+                                              "type": "integer",
+                                              "minimum": 0,
+                                              "maximum": 15
+                                            },
+                                            "mask": {
+                                              "default": 65535,
+                                              "type": "integer",
+                                              "minimum": 0,
+                                              "maximum": 65535
+                                            }
+                                          },
+                                          "required": [
+                                            "shape",
+                                            "shapes",
+                                            "sensor",
+                                            "layer",
+                                            "mask"
+                                          ],
+                                          "additionalProperties": false
                                         }
                                       ]
                                     },
@@ -8382,6 +9115,35 @@
                                           "type": "number",
                                           "minimum": 0,
                                           "maximum": 10
+                                        },
+                                        "motor": {
+                                          "type": "object",
+                                          "properties": {
+                                            "acceleration": {
+                                              "type": "number",
+                                              "minimum": 0,
+                                              "maximum": 1000
+                                            },
+                                            "braking": {
+                                              "type": "number",
+                                              "minimum": 0,
+                                              "maximum": 1000
+                                            },
+                                            "airControl": {
+                                              "type": "number",
+                                              "minimum": 0,
+                                              "maximum": 1
+                                            },
+                                            "maxSlopeDegrees": {
+                                              "type": "number",
+                                              "minimum": 0,
+                                              "maximum": 89
+                                            },
+                                            "inheritPlatformVelocity": {
+                                              "type": "boolean"
+                                            }
+                                          },
+                                          "additionalProperties": false
                                         }
                                       },
                                       "required": [
@@ -9541,6 +10303,88 @@
                                         "rotation",
                                         "scale"
                                       ],
+                                      "additionalProperties": false
+                                    },
+                                    "playerSpawn": {
+                                      "type": "object",
+                                      "properties": {
+                                        "slot": {
+                                          "type": "integer",
+                                          "minimum": 0,
+                                          "maximum": 255
+                                        },
+                                        "team": {
+                                          "type": "string",
+                                          "minLength": 1,
+                                          "maxLength": 64
+                                        }
+                                      },
+                                      "required": [
+                                        "slot"
+                                      ],
+                                      "additionalProperties": false
+                                    },
+                                    "replication": {
+                                      "type": "object",
+                                      "properties": {
+                                        "replicated": {
+                                          "type": "boolean"
+                                        },
+                                        "ownerMode": {
+                                          "type": "string",
+                                          "enum": [
+                                            "server",
+                                            "player",
+                                            "none"
+                                          ]
+                                        },
+                                        "priority": {
+                                          "type": "number",
+                                          "minimum": 0,
+                                          "maximum": 1000
+                                        },
+                                        "properties": {
+                                          "maxItems": 64,
+                                          "type": "array",
+                                          "items": {
+                                            "type": "object",
+                                            "properties": {
+                                              "key": {
+                                                "type": "string",
+                                                "minLength": 1,
+                                                "maxLength": 64
+                                              },
+                                              "valueType": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "bool",
+                                                  "number",
+                                                  "string"
+                                                ]
+                                              },
+                                              "audience": {
+                                                "default": "all",
+                                                "type": "string",
+                                                "enum": [
+                                                  "all",
+                                                  "owner"
+                                                ]
+                                              },
+                                              "maxBytes": {
+                                                "type": "integer",
+                                                "minimum": 1,
+                                                "maximum": 4096
+                                              }
+                                            },
+                                            "required": [
+                                              "key",
+                                              "valueType",
+                                              "audience"
+                                            ],
+                                            "additionalProperties": false
+                                          }
+                                        }
+                                      },
                                       "additionalProperties": false
                                     },
                                     "props": {
@@ -9909,6 +10753,55 @@
                                           "minItems": 3,
                                           "maxItems": 3,
                                           "items": false
+                                        },
+                                        "materialId": {
+                                          "type": "string",
+                                          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9:_-]{0,127}$"
+                                        },
+                                        "friction": {
+                                          "type": "number",
+                                          "minimum": 0,
+                                          "maximum": 100
+                                        },
+                                        "restitution": {
+                                          "type": "number",
+                                          "minimum": 0,
+                                          "maximum": 1
+                                        },
+                                        "linearDamping": {
+                                          "type": "number",
+                                          "minimum": 0,
+                                          "maximum": 1
+                                        },
+                                        "angularDamping": {
+                                          "type": "number",
+                                          "minimum": 0,
+                                          "maximum": 1
+                                        },
+                                        "density": {
+                                          "type": "number",
+                                          "exclusiveMinimum": 0,
+                                          "maximum": 1000000
+                                        },
+                                        "angularVelocity": {
+                                          "type": "array",
+                                          "prefixItems": [
+                                            {
+                                              "type": "number"
+                                            },
+                                            {
+                                              "type": "number"
+                                            },
+                                            {
+                                              "type": "number"
+                                            }
+                                          ],
+                                          "minItems": 3,
+                                          "maxItems": 3,
+                                          "items": false
+                                        },
+                                        "ccd": {
+                                          "type": "boolean"
                                         }
                                       },
                                       "required": [
@@ -10064,6 +10957,154 @@
                                             "mask"
                                           ],
                                           "additionalProperties": false
+                                        },
+                                        {
+                                          "type": "object",
+                                          "properties": {
+                                            "shape": {
+                                              "type": "string",
+                                              "const": "compound"
+                                            },
+                                            "shapes": {
+                                              "minItems": 1,
+                                              "maxItems": 64,
+                                              "type": "array",
+                                              "items": {
+                                                "type": "object",
+                                                "properties": {
+                                                  "shape": {
+                                                    "type": "string",
+                                                    "enum": [
+                                                      "box",
+                                                      "sphere",
+                                                      "capsule"
+                                                    ]
+                                                  },
+                                                  "position": {
+                                                    "default": [
+                                                      0,
+                                                      0,
+                                                      0
+                                                    ],
+                                                    "type": "array",
+                                                    "prefixItems": [
+                                                      {
+                                                        "type": "number"
+                                                      },
+                                                      {
+                                                        "type": "number"
+                                                      },
+                                                      {
+                                                        "type": "number"
+                                                      }
+                                                    ],
+                                                    "minItems": 3,
+                                                    "maxItems": 3,
+                                                    "items": false
+                                                  },
+                                                  "rotation": {
+                                                    "default": [
+                                                      0,
+                                                      0,
+                                                      0,
+                                                      1
+                                                    ],
+                                                    "type": "array",
+                                                    "prefixItems": [
+                                                      {
+                                                        "type": "number"
+                                                      },
+                                                      {
+                                                        "type": "number"
+                                                      },
+                                                      {
+                                                        "type": "number"
+                                                      },
+                                                      {
+                                                        "type": "number"
+                                                      }
+                                                    ],
+                                                    "minItems": 4,
+                                                    "maxItems": 4,
+                                                    "items": false
+                                                  },
+                                                  "halfExtents": {
+                                                    "default": [
+                                                      0.5,
+                                                      0.5,
+                                                      0.5
+                                                    ],
+                                                    "type": "array",
+                                                    "prefixItems": [
+                                                      {
+                                                        "type": "number",
+                                                        "exclusiveMinimum": 0,
+                                                        "maximum": 10000
+                                                      },
+                                                      {
+                                                        "type": "number",
+                                                        "exclusiveMinimum": 0,
+                                                        "maximum": 10000
+                                                      },
+                                                      {
+                                                        "type": "number",
+                                                        "exclusiveMinimum": 0,
+                                                        "maximum": 10000
+                                                      }
+                                                    ],
+                                                    "minItems": 3,
+                                                    "maxItems": 3,
+                                                    "items": false
+                                                  },
+                                                  "radius": {
+                                                    "default": 0.5,
+                                                    "type": "number",
+                                                    "exclusiveMinimum": 0,
+                                                    "maximum": 10000
+                                                  },
+                                                  "halfHeight": {
+                                                    "default": 0.5,
+                                                    "type": "number",
+                                                    "exclusiveMinimum": 0,
+                                                    "maximum": 10000
+                                                  }
+                                                },
+                                                "required": [
+                                                  "shape",
+                                                  "position",
+                                                  "rotation",
+                                                  "halfExtents",
+                                                  "radius",
+                                                  "halfHeight"
+                                                ],
+                                                "additionalProperties": false
+                                              }
+                                            },
+                                            "sensor": {
+                                              "default": false,
+                                              "type": "boolean"
+                                            },
+                                            "layer": {
+                                              "default": 0,
+                                              "type": "integer",
+                                              "minimum": 0,
+                                              "maximum": 15
+                                            },
+                                            "mask": {
+                                              "default": 65535,
+                                              "type": "integer",
+                                              "minimum": 0,
+                                              "maximum": 65535
+                                            }
+                                          },
+                                          "required": [
+                                            "shape",
+                                            "shapes",
+                                            "sensor",
+                                            "layer",
+                                            "mask"
+                                          ],
+                                          "additionalProperties": false
                                         }
                                       ]
                                     },
@@ -10093,6 +11134,35 @@
                                           "type": "number",
                                           "minimum": 0,
                                           "maximum": 10
+                                        },
+                                        "motor": {
+                                          "type": "object",
+                                          "properties": {
+                                            "acceleration": {
+                                              "type": "number",
+                                              "minimum": 0,
+                                              "maximum": 1000
+                                            },
+                                            "braking": {
+                                              "type": "number",
+                                              "minimum": 0,
+                                              "maximum": 1000
+                                            },
+                                            "airControl": {
+                                              "type": "number",
+                                              "minimum": 0,
+                                              "maximum": 1
+                                            },
+                                            "maxSlopeDegrees": {
+                                              "type": "number",
+                                              "minimum": 0,
+                                              "maximum": 89
+                                            },
+                                            "inheritPlatformVelocity": {
+                                              "type": "boolean"
+                                            }
+                                          },
+                                          "additionalProperties": false
                                         }
                                       },
                                       "required": [
@@ -11252,6 +12322,88 @@
                                         "rotation",
                                         "scale"
                                       ],
+                                      "additionalProperties": false
+                                    },
+                                    "playerSpawn": {
+                                      "type": "object",
+                                      "properties": {
+                                        "slot": {
+                                          "type": "integer",
+                                          "minimum": 0,
+                                          "maximum": 255
+                                        },
+                                        "team": {
+                                          "type": "string",
+                                          "minLength": 1,
+                                          "maxLength": 64
+                                        }
+                                      },
+                                      "required": [
+                                        "slot"
+                                      ],
+                                      "additionalProperties": false
+                                    },
+                                    "replication": {
+                                      "type": "object",
+                                      "properties": {
+                                        "replicated": {
+                                          "type": "boolean"
+                                        },
+                                        "ownerMode": {
+                                          "type": "string",
+                                          "enum": [
+                                            "server",
+                                            "player",
+                                            "none"
+                                          ]
+                                        },
+                                        "priority": {
+                                          "type": "number",
+                                          "minimum": 0,
+                                          "maximum": 1000
+                                        },
+                                        "properties": {
+                                          "maxItems": 64,
+                                          "type": "array",
+                                          "items": {
+                                            "type": "object",
+                                            "properties": {
+                                              "key": {
+                                                "type": "string",
+                                                "minLength": 1,
+                                                "maxLength": 64
+                                              },
+                                              "valueType": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "bool",
+                                                  "number",
+                                                  "string"
+                                                ]
+                                              },
+                                              "audience": {
+                                                "default": "all",
+                                                "type": "string",
+                                                "enum": [
+                                                  "all",
+                                                  "owner"
+                                                ]
+                                              },
+                                              "maxBytes": {
+                                                "type": "integer",
+                                                "minimum": 1,
+                                                "maximum": 4096
+                                              }
+                                            },
+                                            "required": [
+                                              "key",
+                                              "valueType",
+                                              "audience"
+                                            ],
+                                            "additionalProperties": false
+                                          }
+                                        }
+                                      },
                                       "additionalProperties": false
                                     },
                                     "props": {
@@ -12234,6 +13386,160 @@
                               }
                             ]
                           }
+                        },
+                        "multiplayer": {
+                          "type": "object",
+                          "properties": {
+                            "enabled": {
+                              "default": false,
+                              "type": "boolean"
+                            },
+                            "maxPlayers": {
+                              "default": 4,
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 16
+                            },
+                            "tickRate": {
+                              "type": "number",
+                              "const": 60
+                            },
+                            "snapshotRate": {
+                              "default": 20,
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 60
+                            },
+                            "reconnectGraceSeconds": {
+                              "default": 30,
+                              "type": "number",
+                              "minimum": 0,
+                              "maximum": 300
+                            },
+                            "endpoint": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 2048,
+                              "pattern": "^(wss?|https?):\\/\\/\\S+$"
+                            }
+                          },
+                          "required": [
+                            "enabled",
+                            "maxPlayers",
+                            "snapshotRate",
+                            "reconnectGraceSeconds"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "physicsMaterials": {
+                          "maxItems": 256,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "pattern": "^[a-zA-Z0-9][a-zA-Z0-9:_-]{0,127}$"
+                              },
+                              "friction": {
+                                "default": 0.5,
+                                "type": "number",
+                                "minimum": 0,
+                                "maximum": 100
+                              },
+                              "restitution": {
+                                "default": 0,
+                                "type": "number",
+                                "minimum": 0,
+                                "maximum": 1
+                              },
+                              "linearDamping": {
+                                "type": "number",
+                                "minimum": 0,
+                                "maximum": 1
+                              },
+                              "angularDamping": {
+                                "type": "number",
+                                "minimum": 0,
+                                "maximum": 1
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "friction",
+                              "restitution"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "touchControls": {
+                          "type": "object",
+                          "properties": {
+                            "enabled": {
+                              "type": "boolean"
+                            },
+                            "layout": {
+                              "type": "string",
+                              "enum": [
+                                "twin_stick",
+                                "dpad_buttons"
+                              ]
+                            },
+                            "deadzone": {
+                              "type": "number",
+                              "minimum": 0,
+                              "maximum": 0.95
+                            },
+                            "lookSensitivity": {
+                              "type": "number",
+                              "exclusiveMinimum": 0,
+                              "maximum": 100
+                            },
+                            "buttons": {
+                              "maxItems": 16,
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "action": {
+                                    "type": "string",
+                                    "pattern": "^[a-zA-Z0-9][a-zA-Z0-9:_-]{0,127}$"
+                                  },
+                                  "label": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 64
+                                  },
+                                  "position": {
+                                    "type": "object",
+                                    "properties": {
+                                      "x": {
+                                        "type": "number",
+                                        "minimum": 0,
+                                        "maximum": 1
+                                      },
+                                      "y": {
+                                        "type": "number",
+                                        "minimum": 0,
+                                        "maximum": 1
+                                      }
+                                    },
+                                    "required": [
+                                      "x",
+                                      "y"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                },
+                                "required": [
+                                  "action",
+                                  "label"
+                                ],
+                                "additionalProperties": false
+                              }
+                            }
+                          },
+                          "additionalProperties": false
                         }
                       },
                       "required": [
@@ -12997,6 +14303,88 @@
                                         "scoreValue",
                                         "collectible"
                                       ],
+                                      "additionalProperties": false
+                                    },
+                                    "playerSpawn": {
+                                      "type": "object",
+                                      "properties": {
+                                        "slot": {
+                                          "type": "integer",
+                                          "minimum": 0,
+                                          "maximum": 255
+                                        },
+                                        "team": {
+                                          "type": "string",
+                                          "minLength": 1,
+                                          "maxLength": 64
+                                        }
+                                      },
+                                      "required": [
+                                        "slot"
+                                      ],
+                                      "additionalProperties": false
+                                    },
+                                    "replication": {
+                                      "type": "object",
+                                      "properties": {
+                                        "replicated": {
+                                          "type": "boolean"
+                                        },
+                                        "ownerMode": {
+                                          "type": "string",
+                                          "enum": [
+                                            "server",
+                                            "player",
+                                            "none"
+                                          ]
+                                        },
+                                        "priority": {
+                                          "type": "number",
+                                          "minimum": 0,
+                                          "maximum": 1000
+                                        },
+                                        "properties": {
+                                          "maxItems": 64,
+                                          "type": "array",
+                                          "items": {
+                                            "type": "object",
+                                            "properties": {
+                                              "key": {
+                                                "type": "string",
+                                                "minLength": 1,
+                                                "maxLength": 64
+                                              },
+                                              "valueType": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "bool",
+                                                  "number",
+                                                  "string"
+                                                ]
+                                              },
+                                              "audience": {
+                                                "default": "all",
+                                                "type": "string",
+                                                "enum": [
+                                                  "all",
+                                                  "owner"
+                                                ]
+                                              },
+                                              "maxBytes": {
+                                                "type": "integer",
+                                                "minimum": 1,
+                                                "maximum": 4096
+                                              }
+                                            },
+                                            "required": [
+                                              "key",
+                                              "valueType",
+                                              "audience"
+                                            ],
+                                            "additionalProperties": false
+                                          }
+                                        }
+                                      },
                                       "additionalProperties": false
                                     },
                                     "props": {
@@ -14062,6 +15450,88 @@
                                       ],
                                       "additionalProperties": false
                                     },
+                                    "playerSpawn": {
+                                      "type": "object",
+                                      "properties": {
+                                        "slot": {
+                                          "type": "integer",
+                                          "minimum": 0,
+                                          "maximum": 255
+                                        },
+                                        "team": {
+                                          "type": "string",
+                                          "minLength": 1,
+                                          "maxLength": 64
+                                        }
+                                      },
+                                      "required": [
+                                        "slot"
+                                      ],
+                                      "additionalProperties": false
+                                    },
+                                    "replication": {
+                                      "type": "object",
+                                      "properties": {
+                                        "replicated": {
+                                          "type": "boolean"
+                                        },
+                                        "ownerMode": {
+                                          "type": "string",
+                                          "enum": [
+                                            "server",
+                                            "player",
+                                            "none"
+                                          ]
+                                        },
+                                        "priority": {
+                                          "type": "number",
+                                          "minimum": 0,
+                                          "maximum": 1000
+                                        },
+                                        "properties": {
+                                          "maxItems": 64,
+                                          "type": "array",
+                                          "items": {
+                                            "type": "object",
+                                            "properties": {
+                                              "key": {
+                                                "type": "string",
+                                                "minLength": 1,
+                                                "maxLength": 64
+                                              },
+                                              "valueType": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "bool",
+                                                  "number",
+                                                  "string"
+                                                ]
+                                              },
+                                              "audience": {
+                                                "default": "all",
+                                                "type": "string",
+                                                "enum": [
+                                                  "all",
+                                                  "owner"
+                                                ]
+                                              },
+                                              "maxBytes": {
+                                                "type": "integer",
+                                                "minimum": 1,
+                                                "maximum": 4096
+                                              }
+                                            },
+                                            "required": [
+                                              "key",
+                                              "valueType",
+                                              "audience"
+                                            ],
+                                            "additionalProperties": false
+                                          }
+                                        }
+                                      },
+                                      "additionalProperties": false
+                                    },
                                     "props": {
                                       "default": {},
                                       "type": "object",
@@ -14497,6 +15967,119 @@
                               }
                             ]
                           }
+                        },
+                        "multiplayer": {
+                          "type": "object",
+                          "properties": {
+                            "enabled": {
+                              "default": false,
+                              "type": "boolean"
+                            },
+                            "maxPlayers": {
+                              "default": 4,
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 16
+                            },
+                            "tickRate": {
+                              "type": "number",
+                              "const": 60
+                            },
+                            "snapshotRate": {
+                              "default": 20,
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 60
+                            },
+                            "reconnectGraceSeconds": {
+                              "default": 30,
+                              "type": "number",
+                              "minimum": 0,
+                              "maximum": 300
+                            },
+                            "endpoint": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 2048,
+                              "pattern": "^(wss?|https?):\\/\\/\\S+$"
+                            }
+                          },
+                          "required": [
+                            "enabled",
+                            "maxPlayers",
+                            "snapshotRate",
+                            "reconnectGraceSeconds"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "touchControls": {
+                          "type": "object",
+                          "properties": {
+                            "enabled": {
+                              "type": "boolean"
+                            },
+                            "layout": {
+                              "type": "string",
+                              "enum": [
+                                "twin_stick",
+                                "dpad_buttons"
+                              ]
+                            },
+                            "deadzone": {
+                              "type": "number",
+                              "minimum": 0,
+                              "maximum": 0.95
+                            },
+                            "lookSensitivity": {
+                              "type": "number",
+                              "exclusiveMinimum": 0,
+                              "maximum": 100
+                            },
+                            "buttons": {
+                              "maxItems": 16,
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "action": {
+                                    "type": "string",
+                                    "pattern": "^[a-zA-Z0-9][a-zA-Z0-9:_-]{0,127}$"
+                                  },
+                                  "label": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 64
+                                  },
+                                  "position": {
+                                    "type": "object",
+                                    "properties": {
+                                      "x": {
+                                        "type": "number",
+                                        "minimum": 0,
+                                        "maximum": 1
+                                      },
+                                      "y": {
+                                        "type": "number",
+                                        "minimum": 0,
+                                        "maximum": 1
+                                      }
+                                    },
+                                    "required": [
+                                      "x",
+                                      "y"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                },
+                                "required": [
+                                  "action",
+                                  "label"
+                                ],
+                                "additionalProperties": false
+                              }
+                            }
+                          },
+                          "additionalProperties": false
                         },
                         "gravity": {
                           "default": {

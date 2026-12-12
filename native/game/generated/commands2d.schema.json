@@ -820,6 +820,88 @@
               ],
               "additionalProperties": false
             },
+            "playerSpawn": {
+              "type": "object",
+              "properties": {
+                "slot": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 255
+                },
+                "team": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                }
+              },
+              "required": [
+                "slot"
+              ],
+              "additionalProperties": false
+            },
+            "replication": {
+              "type": "object",
+              "properties": {
+                "replicated": {
+                  "type": "boolean"
+                },
+                "ownerMode": {
+                  "type": "string",
+                  "enum": [
+                    "server",
+                    "player",
+                    "none"
+                  ]
+                },
+                "priority": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1000
+                },
+                "properties": {
+                  "maxItems": 64,
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "key": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 64
+                      },
+                      "valueType": {
+                        "type": "string",
+                        "enum": [
+                          "bool",
+                          "number",
+                          "string"
+                        ]
+                      },
+                      "audience": {
+                        "default": "all",
+                        "type": "string",
+                        "enum": [
+                          "all",
+                          "owner"
+                        ]
+                      },
+                      "maxBytes": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 4096
+                      }
+                    },
+                    "required": [
+                      "key",
+                      "valueType",
+                      "audience"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "additionalProperties": false
+            },
             "props": {
               "default": {},
               "type": "object",

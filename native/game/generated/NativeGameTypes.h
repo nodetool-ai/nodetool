@@ -2,10 +2,13 @@
 // Source of truth: packages/protocol/src/native-game.ts
 // Regenerate with: npx tsx packages/protocol/scripts/generate-native-game-cpp.ts
 
-// Skipped refinements (validation-only; Schema.cpp enforces strict ingress validation): 3
-//   1. NativeGameDocument|0.camera|0 (NativeGameFixedCamera, def=object): refine#1
-//   2. NativeGameDocument|0.camera|1 (NativeGameFirstPersonCamera, def=object): refine#1
-//   3. NativeGameScriptCommand|14.data (NativeSaveData, def=record): superRefine#1
+// Skipped refinements (validation-only; Schema.cpp enforces strict ingress validation): 6
+//   1. NativeGameDocument|0.scenes[].joints[] (NativeGameJoint3D, def=object): refine#1
+//   2. NativeGameDocument|0.scenes[].joints[] (NativeGameJoint3D, def=object): refine#2
+//   3. NativeGameDocument|0.scenes[].joints[] (NativeGameJoint3D, def=object): refine#3
+//   4. NativeGameDocument|0.camera|0 (NativeGameFixedCamera, def=object): refine#1
+//   5. NativeGameDocument|0.camera|1 (NativeGameFirstPersonCamera, def=object): refine#1
+//   6. NativeGameScriptCommand|14.data (NativeSaveData, def=record): superRefine#1
 
 #pragma once
 
@@ -51,12 +54,16 @@ struct NativeGameEnvironment3DPostProcessingBloom;
 struct NativeGameEnvironment3DPostProcessingVignette;
 struct NativeGameEnvironment3DPostProcessing;
 struct NativeGameEnvironment3D;
+struct NativeGameJoint3D;
 struct NativeGameTransform;
 struct NativeGameBehavior;
 struct NativeGamePrefabOverride;
 struct NativeGameBody;
 struct NativeGameColliderOption0;
 struct NativeGameColliderOption1;
+struct NativeGameColliderSubShape;
+struct NativeGameColliderOption2;
+struct NativeGameCharacterMotor;
 struct NativeGameCharacter;
 struct NativeGameGameplay;
 struct NativeGameMaterial3D;
@@ -89,6 +96,9 @@ struct NativeGameParticleRenderStretched;
 struct NativeGameParticleRenderMesh;
 struct NativeGameParticleEmitter;
 struct NativeGameParticles;
+struct NativeGamePlayerSpawn;
+struct NativeGameReplicationProperty;
+struct NativeGameReplication;
 struct NativeGameEntity;
 struct NativeGameScene;
 struct NativeGamePrefab;
@@ -107,6 +117,11 @@ struct NativeGameUiTreeNodesItemBar;
 struct NativeGameUiTree;
 struct NativeGameHudWidgetText;
 struct NativeGameHudWidgetButton;
+struct NativeGameMultiplayerConfig;
+struct NativeGamePhysicsMaterial;
+struct NativeGameTouchButtonPosition;
+struct NativeGameTouchButton;
+struct NativeGameTouchControls;
 struct NativeGame3dDocument;
 struct NativeGame2dTransform;
 struct NativeGame2dPrefabOverride;
@@ -229,6 +244,14 @@ enum class NativeGameColliderOption0Shape {
 std::string_view toJsonString(NativeGameColliderOption0Shape value) noexcept;
 std::optional<NativeGameColliderOption0Shape> fromJsonString_NativeGameColliderOption0Shape(std::string_view value) noexcept;
 
+enum class NativeGameColliderSubShapeShape {
+    Box,
+    Sphere,
+    Capsule,
+};
+std::string_view toJsonString(NativeGameColliderSubShapeShape value) noexcept;
+std::optional<NativeGameColliderSubShapeShape> fromJsonString_NativeGameColliderSubShapeShape(std::string_view value) noexcept;
+
 enum class NativeGameVisualPrimitiveShape {
     Box,
     Sphere,
@@ -258,6 +281,29 @@ enum class NativeGameParticleEmitterBlend {
 };
 std::string_view toJsonString(NativeGameParticleEmitterBlend value) noexcept;
 std::optional<NativeGameParticleEmitterBlend> fromJsonString_NativeGameParticleEmitterBlend(std::string_view value) noexcept;
+
+enum class NativeGameReplicationOwnerMode {
+    Server,
+    Player,
+    None,
+};
+std::string_view toJsonString(NativeGameReplicationOwnerMode value) noexcept;
+std::optional<NativeGameReplicationOwnerMode> fromJsonString_NativeGameReplicationOwnerMode(std::string_view value) noexcept;
+
+enum class NativeGameReplicationPropertyValueType {
+    Bool,
+    Number,
+    String,
+};
+std::string_view toJsonString(NativeGameReplicationPropertyValueType value) noexcept;
+std::optional<NativeGameReplicationPropertyValueType> fromJsonString_NativeGameReplicationPropertyValueType(std::string_view value) noexcept;
+
+enum class NativeGameReplicationPropertyAudience {
+    All,
+    Owner,
+};
+std::string_view toJsonString(NativeGameReplicationPropertyAudience value) noexcept;
+std::optional<NativeGameReplicationPropertyAudience> fromJsonString_NativeGameReplicationPropertyAudience(std::string_view value) noexcept;
 
 enum class NativeGameScriptLanguage {
     Js,
@@ -293,6 +339,13 @@ enum class NativeGameUiTreeNodesItemBarDirection {
 };
 std::string_view toJsonString(NativeGameUiTreeNodesItemBarDirection value) noexcept;
 std::optional<NativeGameUiTreeNodesItemBarDirection> fromJsonString_NativeGameUiTreeNodesItemBarDirection(std::string_view value) noexcept;
+
+enum class NativeGameTouchControlsLayout {
+    TwinStick,
+    DpadButtons,
+};
+std::string_view toJsonString(NativeGameTouchControlsLayout value) noexcept;
+std::optional<NativeGameTouchControlsLayout> fromJsonString_NativeGameTouchControlsLayout(std::string_view value) noexcept;
 
 enum class NativeGame2dEntityBody2dType {
     Static,
@@ -500,6 +553,32 @@ struct NativeGameEnvironment3D {
     bool operator==(const NativeGameEnvironment3D&) const = default;
 };
 
+struct NativeGameJoint3D {
+    std::string id{};
+    std::string kind{};
+    std::string entityA{};
+    std::optional<std::string> entityB{};
+    std::array<double, 3> anchorA = std::array<double, 3>{0.0, 0.0, 0.0};
+    std::array<double, 3> anchorB = std::array<double, 3>{0.0, 0.0, 0.0};
+    std::array<double, 3> axisA = std::array<double, 3>{0.0, 1.0, 0.0};
+    std::array<double, 3> axisB = std::array<double, 3>{0.0, 1.0, 0.0};
+    std::optional<double> minAngle{};
+    std::optional<double> maxAngle{};
+    std::optional<bool> motorEnabled{};
+    std::optional<double> motorTargetVelocity{};
+    std::optional<double> maxMotorTorque{};
+    static constexpr std::size_t kOmitted_id = 0;
+    static constexpr std::size_t kOmitted_kind = 1;
+    static constexpr std::size_t kOmitted_entityA = 2;
+    static constexpr std::size_t kOmitted_anchorA = 3;
+    static constexpr std::size_t kOmitted_anchorB = 4;
+    static constexpr std::size_t kOmitted_axisA = 5;
+    static constexpr std::size_t kOmitted_axisB = 6;
+    std::bitset<7> omittedFields_{};
+
+    bool operator==(const NativeGameJoint3D&) const = default;
+};
+
 struct NativeGameTransform {
     std::array<double, 3> position = std::array<double, 3>{0.0, 0.0, 0.0};
     std::array<double, 4> rotation = std::array<double, 4>{0.0, 0.0, 0.0, 1.0};
@@ -549,6 +628,14 @@ struct NativeGameBody {
     NativeGameBodyType type{};
     double mass = 1.0;
     std::array<double, 3> velocity = std::array<double, 3>{0.0, 0.0, 0.0};
+    std::optional<std::string> materialId{};
+    std::optional<double> friction{};
+    std::optional<double> restitution{};
+    std::optional<double> linearDamping{};
+    std::optional<double> angularDamping{};
+    std::optional<double> density{};
+    std::optional<std::array<double, 3>> angularVelocity{};
+    std::optional<bool> ccd{};
     static constexpr std::size_t kOmitted_type = 0;
     static constexpr std::size_t kOmitted_mass = 1;
     static constexpr std::size_t kOmitted_velocity = 2;
@@ -595,13 +682,58 @@ struct NativeGameColliderOption1 {
     bool operator==(const NativeGameColliderOption1&) const = default;
 };
 
-using NativeGameCollider = std::variant<NativeGameColliderOption0, NativeGameColliderOption1, OpaqueJson>;
+struct NativeGameColliderSubShape {
+    NativeGameColliderSubShapeShape shape{};
+    std::array<double, 3> position = std::array<double, 3>{0.0, 0.0, 0.0};
+    std::array<double, 4> rotation = std::array<double, 4>{0.0, 0.0, 0.0, 1.0};
+    std::array<double, 3> halfExtents = std::array<double, 3>{0.5, 0.5, 0.5};
+    double radius = 0.5;
+    double halfHeight = 0.5;
+    static constexpr std::size_t kOmitted_shape = 0;
+    static constexpr std::size_t kOmitted_position = 1;
+    static constexpr std::size_t kOmitted_rotation = 2;
+    static constexpr std::size_t kOmitted_halfExtents = 3;
+    static constexpr std::size_t kOmitted_radius = 4;
+    static constexpr std::size_t kOmitted_halfHeight = 5;
+    std::bitset<6> omittedFields_{};
+
+    bool operator==(const NativeGameColliderSubShape&) const = default;
+};
+
+struct NativeGameColliderOption2 {
+    std::string shape{};
+    std::vector<NativeGameColliderSubShape> shapes{};
+    bool sensor = false;
+    int64_t layer = 0;
+    int64_t mask = 65535;
+    static constexpr std::size_t kOmitted_shape = 0;
+    static constexpr std::size_t kOmitted_shapes = 1;
+    static constexpr std::size_t kOmitted_sensor = 2;
+    static constexpr std::size_t kOmitted_layer = 3;
+    static constexpr std::size_t kOmitted_mask = 4;
+    std::bitset<5> omittedFields_{};
+
+    bool operator==(const NativeGameColliderOption2&) const = default;
+};
+
+using NativeGameCollider = std::variant<NativeGameColliderOption0, NativeGameColliderOption1, NativeGameColliderOption2, OpaqueJson>;
+
+struct NativeGameCharacterMotor {
+    std::optional<double> acceleration{};
+    std::optional<double> braking{};
+    std::optional<double> airControl{};
+    std::optional<double> maxSlopeDegrees{};
+    std::optional<bool> inheritPlatformVelocity{};
+
+    bool operator==(const NativeGameCharacterMotor&) const = default;
+};
 
 struct NativeGameCharacter {
     double speed = 5.0;
     double jumpSpeed = 6.0;
     double maxSlopeDegrees = 45.0;
     double stepHeight = 0.3;
+    std::optional<NativeGameCharacterMotor> motor{};
     static constexpr std::size_t kOmitted_speed = 0;
     static constexpr std::size_t kOmitted_jumpSpeed = 1;
     static constexpr std::size_t kOmitted_maxSlopeDegrees = 2;
@@ -1037,6 +1169,37 @@ struct NativeGameParticles {
     bool operator==(const NativeGameParticles&) const = default;
 };
 
+struct NativeGamePlayerSpawn {
+    int64_t slot{};
+    std::optional<std::string> team{};
+    static constexpr std::size_t kOmitted_slot = 0;
+    std::bitset<1> omittedFields_{};
+
+    bool operator==(const NativeGamePlayerSpawn&) const = default;
+};
+
+struct NativeGameReplicationProperty {
+    std::string key{};
+    NativeGameReplicationPropertyValueType valueType{};
+    NativeGameReplicationPropertyAudience audience = NativeGameReplicationPropertyAudience::All;
+    std::optional<int64_t> maxBytes{};
+    static constexpr std::size_t kOmitted_key = 0;
+    static constexpr std::size_t kOmitted_valueType = 1;
+    static constexpr std::size_t kOmitted_audience = 2;
+    std::bitset<3> omittedFields_{};
+
+    bool operator==(const NativeGameReplicationProperty&) const = default;
+};
+
+struct NativeGameReplication {
+    std::optional<bool> replicated{};
+    std::optional<NativeGameReplicationOwnerMode> ownerMode{};
+    std::optional<double> priority{};
+    std::optional<std::vector<NativeGameReplicationProperty>> properties{};
+
+    bool operator==(const NativeGameReplication&) const = default;
+};
+
 struct NativeGameEntity {
     std::string id{};
     std::string name = std::string("Entity");
@@ -1054,6 +1217,8 @@ struct NativeGameEntity {
     std::optional<NativeGameDecal3D> decal3d{};
     std::optional<NativeGameParticles> particles{};
     NativeGameTransform transform{};
+    std::optional<NativeGamePlayerSpawn> playerSpawn{};
+    std::optional<NativeGameReplication> replication{};
     std::map<std::string, OpaqueJson> props = {};
     std::vector<std::string> assetIds = {};
     std::vector<NativeGameBehavior> behaviors = {};
@@ -1075,6 +1240,7 @@ struct NativeGameScene {
     std::optional<std::array<double, 3>> gravity{};
     std::optional<NativeGameEnvironment3D> environment{};
     std::optional<std::string> activeCameraId{};
+    std::optional<std::vector<NativeGameJoint3D>> joints{};
     std::vector<NativeGameEntity> entities = {};
     static constexpr std::size_t kOmitted_id = 0;
     static constexpr std::size_t kOmitted_name = 1;
@@ -1338,6 +1504,67 @@ struct NativeGameHudWidgetButton {
 
 using NativeGameHudWidget = std::variant<NativeGameHudWidgetText, NativeGameHudWidgetButton, OpaqueJson>;
 
+struct NativeGameMultiplayerConfig {
+    bool enabled = false;
+    int64_t maxPlayers = 4;
+    std::optional<int64_t> tickRate{};
+    int64_t snapshotRate = 20;
+    double reconnectGraceSeconds = 30.0;
+    std::optional<std::string> endpoint{};
+    static constexpr std::size_t kOmitted_enabled = 0;
+    static constexpr std::size_t kOmitted_maxPlayers = 1;
+    static constexpr std::size_t kOmitted_snapshotRate = 2;
+    static constexpr std::size_t kOmitted_reconnectGraceSeconds = 3;
+    std::bitset<4> omittedFields_{};
+
+    bool operator==(const NativeGameMultiplayerConfig&) const = default;
+};
+
+struct NativeGamePhysicsMaterial {
+    std::string id{};
+    double friction = 0.5;
+    double restitution = 0.0;
+    std::optional<double> linearDamping{};
+    std::optional<double> angularDamping{};
+    static constexpr std::size_t kOmitted_id = 0;
+    static constexpr std::size_t kOmitted_friction = 1;
+    static constexpr std::size_t kOmitted_restitution = 2;
+    std::bitset<3> omittedFields_{};
+
+    bool operator==(const NativeGamePhysicsMaterial&) const = default;
+};
+
+struct NativeGameTouchButtonPosition {
+    double x{};
+    double y{};
+    static constexpr std::size_t kOmitted_x = 0;
+    static constexpr std::size_t kOmitted_y = 1;
+    std::bitset<2> omittedFields_{};
+
+    bool operator==(const NativeGameTouchButtonPosition&) const = default;
+};
+
+struct NativeGameTouchButton {
+    std::string action{};
+    std::string label{};
+    std::optional<NativeGameTouchButtonPosition> position{};
+    static constexpr std::size_t kOmitted_action = 0;
+    static constexpr std::size_t kOmitted_label = 1;
+    std::bitset<2> omittedFields_{};
+
+    bool operator==(const NativeGameTouchButton&) const = default;
+};
+
+struct NativeGameTouchControls {
+    std::optional<bool> enabled{};
+    std::optional<NativeGameTouchControlsLayout> layout{};
+    std::optional<double> deadzone{};
+    std::optional<double> lookSensitivity{};
+    std::optional<std::vector<NativeGameTouchButton>> buttons{};
+
+    bool operator==(const NativeGameTouchControls&) const = default;
+};
+
 struct NativeGame3dDocument {
     int64_t schemaVersion{};
     std::string engine{};
@@ -1356,6 +1583,9 @@ struct NativeGame3dDocument {
     std::optional<NativeGamePresentation> presentation{};
     std::optional<NativeGameUiTree> ui{};
     std::vector<NativeGameHudWidget> hud = {};
+    std::optional<NativeGameMultiplayerConfig> multiplayer{};
+    std::optional<std::vector<NativeGamePhysicsMaterial>> physicsMaterials{};
+    std::optional<NativeGameTouchControls> touchControls{};
     static constexpr std::size_t kOmitted_schemaVersion = 0;
     static constexpr std::size_t kOmitted_engine = 1;
     static constexpr std::size_t kOmitted_dimension = 2;
@@ -1575,6 +1805,8 @@ struct NativeGame2dEntity {
     std::optional<NativeGame2dEntityCamera2d> camera2d{};
     std::optional<NativeGame2dEntityLight2d> light2d{};
     std::optional<NativeGameGameplay> gameplay{};
+    std::optional<NativeGamePlayerSpawn> playerSpawn{};
+    std::optional<NativeGameReplication> replication{};
     std::map<std::string, OpaqueJson> props = {};
     std::vector<std::string> assetIds = {};
     std::vector<NativeGameBehavior> behaviors = {};
@@ -1762,6 +1994,8 @@ struct NativeGame2dDocument {
     std::vector<NativeGame2dAsset> assets = {};
     std::vector<NativeGameInputAction> inputActions = {};
     std::vector<NativeGameHudWidget> hud = {};
+    std::optional<NativeGameMultiplayerConfig> multiplayer{};
+    std::optional<NativeGameTouchControls> touchControls{};
     NativeGame2dVector gravity{};
     std::optional<std::string> healthEntityId{};
     std::optional<NativeGame2dEntityCamera2d> camera2d{};
@@ -2639,6 +2873,8 @@ struct NativeFrameEntity2D {
     std::optional<NativeGame2dEntityCamera2d> camera2d{};
     std::optional<NativeGame2dEntityLight2d> light2d{};
     std::optional<NativeGameGameplay> gameplay{};
+    std::optional<NativeGamePlayerSpawn> playerSpawn{};
+    std::optional<NativeGameReplication> replication{};
     std::map<std::string, OpaqueJson> props = {};
     std::vector<std::string> assetIds = {};
     std::vector<NativeGameBehavior> behaviors = {};
@@ -2836,6 +3072,8 @@ struct NativeFrameEntity3D {
     std::optional<NativeGameDecal3D> decal3d{};
     std::optional<NativeGameParticles> particles{};
     NativeGameTransform transform{};
+    std::optional<NativeGamePlayerSpawn> playerSpawn{};
+    std::optional<NativeGameReplication> replication{};
     std::map<std::string, OpaqueJson> props = {};
     std::vector<std::string> assetIds = {};
     std::vector<NativeGameBehavior> behaviors = {};
