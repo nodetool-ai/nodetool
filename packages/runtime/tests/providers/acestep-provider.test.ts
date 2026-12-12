@@ -9,9 +9,11 @@ import { AceStepProvider, synthAudioParts } from "../../src/providers/acestep-pr
 import {
   ACESTEP_BASE_DIT,
   ACESTEP_TURBO_DIT,
+  ACESTEP_XL_BASE_DIT,
   aceStepDitFor
 } from "../../src/providers/acestep-models.js";
 import type { TextToMusicParams } from "../../src/providers/types.js";
+import { ACESTEP_DIT_MODELS } from "@nodetool-ai/config";
 import { PROBE_MANIFEST, runProbes } from "../../src/providers/contract/index.js";
 import { startFakeAceServer, wavFrames, type FakeAceServer } from "./acestep-fake-server.js";
 
@@ -83,15 +85,22 @@ async function waitFor(condition: () => boolean, ms = 5000): Promise<void> {
 }
 
 describe("acestep provider requests", () => {
-  it("lists both DiTs and their generic music tasks", async () => {
-    const ace = new AceStepProvider();
+  it("lists every catalog DiT, 2B and XL, with the generic music tasks", async () => {
+    const server = await fake();
+    const ace = provider(server);
     const tasks = ["text_to_music", "music_cover", "music_inpaint"];
     expect(ace.getCapabilities()).toEqual(expect.arrayContaining(tasks));
     const models = await ace.getAvailableMusicModels();
-    expect(models.map(model => model.id)).toEqual([ACESTEP_TURBO_DIT, ACESTEP_BASE_DIT]);
+    expect(models.map(model => model.id)).toEqual(ACESTEP_DIT_MODELS.map(model => model.file));
+    expect(models.map(model => model.id)).toEqual(expect.arrayContaining([
+      ACESTEP_TURBO_DIT, ACESTEP_BASE_DIT,
+      "acestep-v15-xl-turbo-Q8_0.gguf", "acestep-v15-xl-sft-Q8_0.gguf", "acestep-v15-xl-base-Q8_0.gguf"
+    ]));
     for (const model of models) {
       expect(model.supportedTasks).toEqual(tasks);
       expect(model.inpaintModes).toEqual(["replace", "layer", "extract"]);
+      // A remote server manages its own files: no download state.
+      expect(model.adapter).toBeUndefined();
     }
   });
 
@@ -347,5 +356,15 @@ describe("acestep model routing (BE-3)", () => {
     expect(aceStepDitFor("lego", ACESTEP_TURBO_DIT)).toBe(ACESTEP_BASE_DIT);
     expect(aceStepDitFor("lego", "acestep-v15-sft-Q8_0.gguf")).toBe("acestep-v15-sft-Q8_0.gguf");
     expect(aceStepDitFor("text2music", "acestep-v15-xl-turbo-Q8_0.gguf")).toBe("acestep-v15-xl-turbo-Q8_0.gguf");
+  });
+
+  it("adds an instrument with the base DiT of the chosen turbo's size", () => {
+    const xlTurbo = "acestep-v15-xl-turbo-Q8_0.gguf";
+    expect(aceStepDitFor("lego", xlTurbo)).toBe(ACESTEP_XL_BASE_DIT);
+    expect(aceStepDitFor("extract", xlTurbo, new Set([ACESTEP_XL_BASE_DIT]))).toBe(ACESTEP_XL_BASE_DIT);
+    // Without the XL base on disk, the 2B base runs the task.
+    expect(aceStepDitFor("lego", xlTurbo, new Set([xlTurbo, ACESTEP_BASE_DIT]))).toBe(ACESTEP_BASE_DIT);
+    expect(aceStepDitFor("lego", "acestep-v15-turbo-shift3-Q8_0.gguf")).toBe(ACESTEP_BASE_DIT);
+    expect(aceStepDitFor("lego", "acestep-v15-xl-sft-Q8_0.gguf")).toBe("acestep-v15-xl-sft-Q8_0.gguf");
   });
 });

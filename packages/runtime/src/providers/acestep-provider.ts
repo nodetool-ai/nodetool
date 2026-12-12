@@ -22,6 +22,7 @@
  * `ace-server.cpp:206-211`).
  */
 import {
+  ACESTEP_DIT_MODELS,
   aceServerPath,
   aceStepModelStatus,
   createLogger,
@@ -41,7 +42,7 @@ import type {
   ProviderStreamItem
 } from "./types.js";
 import { probeMedia } from "../media/probe.js";
-import { ACESTEP_BASE_DIT, ACESTEP_TURBO_DIT, ACESTEP_REPO_ID, aceStepDitFor } from "./acestep-models.js";
+import { ACESTEP_TURBO_DIT, ACESTEP_REPO_ID, aceStepDitFor } from "./acestep-models.js";
 import {
   AceServerSupervisor,
   abortable,
@@ -176,11 +177,40 @@ export class AceStepProvider extends BaseProvider {
     }
   }
 
+  /**
+   * Every ACE-Step 1.5 DiT in the catalog. For a local `ace-server` each model
+   * carries its file in the GGUF repository, so the model picker can download
+   * one that is missing. A remote server manages its own files.
+   */
   override async getAvailableMusicModels(): Promise<MusicModel[]> {
-    return [
-      { id: ACESTEP_TURBO_DIT, name: "ACE-Step 1.5 Turbo" },
-      { id: ACESTEP_BASE_DIT, name: "ACE-Step 1.5 Base" }
-    ].map(model => ({ ...model, provider: ACESTEP_PROVIDER_ID, inpaintModes: ["replace", "layer", "extract"], supportedTasks: [...supportedTasks] }));
+    const local = this.remoteUrl ? null : await this.resolution();
+    const onDisk = local?.modelsDir ? await ggufFiles(local.modelsDir) : new Set<string>();
+    return Promise.all(
+      ACESTEP_DIT_MODELS.map(async (dit): Promise<MusicModel> => {
+        const model: MusicModel = {
+          id: dit.file,
+          name: dit.name,
+          provider: ACESTEP_PROVIDER_ID,
+          inpaintModes: ["replace", "layer", "extract"],
+          supportedTasks: [...supportedTasks]
+        };
+        if (!local) {
+          return model;
+        }
+        const filesPresent = onDisk.has(dit.file) || (await resolveHubFile(ACESTEP_REPO_ID, dit.file)) !== null;
+        const artifactRef = { source: "huggingface" as const, repoId: ACESTEP_REPO_ID, path: dit.file };
+        model.adapter = local.binary
+          ? { state: "installed", artifactRef, filesPresent }
+          : {
+              state: "missing_dependency",
+              reasonCode: "runtime_package_missing",
+              reason: `ace-server is not installed. ${INSTALL_HINT}`,
+              artifactRef,
+              filesPresent
+            };
+        return model;
+      })
+    );
   }
 
   override textToMusic(params: TextToMusicParams): Promise<EncodedAudioResult> {
@@ -222,10 +252,13 @@ export class AceStepProvider extends BaseProvider {
     }
     return inOwnQueue(backend.key, signal, async () => {
       params.onRunning?.();
+      const synthModel = backend.remote
+        ? aceStepDitFor(task, params.model.id)
+        : await this.localDit(task, params.model.id);
       const job = new TaskRun(backend, this.pollIntervalMs, signal);
       backend.hold();
       try {
-        return await runTask(job, task, params, caption, source, duration);
+        return await runTask(job, task, params, caption, synthModel, source, duration);
       } finally {
         backend.release();
       }
@@ -282,6 +315,37 @@ export class AceStepProvider extends BaseProvider {
     };
   }
 
+  /**
+   * The DiT a local job runs, placed in the models folder. `ace-server` reads
+   * the folder once at start, so a DiT the model picker downloaded into the
+   * Hugging Face cache is linked into the managed folder, and the supervisor
+   * restarts the server because the folder's file list changed.
+   */
+  private async localDit(task: AceTask, requested: string | undefined): Promise<string> {
+    const { modelsDir } = await this.resolution();
+    if (!modelsDir) {
+      return aceStepDitFor(task, requested);
+    }
+    const onDisk = await ggufFiles(modelsDir);
+    const cached = async (file: string): Promise<boolean> =>
+      onDisk.has(file) || (await resolveHubFile(ACESTEP_REPO_ID, file)) !== null;
+    const preferred = aceStepDitFor(task, requested);
+    const dit = (await cached(preferred)) ? preferred : aceStepDitFor(task, requested, onDisk);
+    if (onDisk.has(dit)) {
+      return dit;
+    }
+    const hubFile = await resolveHubFile(ACESTEP_REPO_ID, dit);
+    const managed = runtimeLocations().aceStepModels;
+    if (hubFile && managed && samePath(managed, modelsDir)) {
+      await linkModel(hubFile, modelsDir, dit);
+      return dit;
+    }
+    throw new Error(
+      `The ACE-Step model ${dit} is not downloaded. Download it from the model picker` +
+        (this.modelsDir ? `, or put the file in ${this.modelsDir}.` : ".")
+    );
+  }
+
   private async localLaunch(): Promise<AceServerLaunch> {
     const { binary, modelsDir } = await this.resolution();
     if (!binary) {
@@ -323,11 +387,11 @@ async function runTask(
   task: AceTask,
   params: MusicInpaintParams & Pick<MusicCoverParams, "strength">,
   caption: string,
+  synthModel: string,
   source?: Uint8Array,
   duration?: number | null
 ): Promise<EncodedAudioResult> {
   const baseSeed = resolveSeed(params.seed ?? undefined);
-  const synthModel = aceStepDitFor(task, params.model.id);
   const options = params.providerOptions;
   const common: AceRequest = {
     task_type: task,
@@ -873,4 +937,39 @@ export async function startAceStepProbeServer(
   const supervisor = new AceServerSupervisor();
   const server = await supervisor.ensure({ binary, modelsDir });
   return { baseUrl: server.baseUrl, stop: () => supervisor.stop() };
+}
+
+/** The GGUF file names in a models folder, empty when it cannot be read. */
+async function ggufFiles(modelsDir: string): Promise<Set<string>> {
+  const fs = await importNodeBuiltin<typeof import("node:fs/promises")>("node:fs/promises");
+  if (!fs) {
+    return new Set();
+  }
+  const entries = await fs.readdir(modelsDir).catch(() => [] as string[]);
+  return new Set(entries.filter((name) => name.toLowerCase().endsWith(".gguf")));
+}
+
+function samePath(a: string, b: string): boolean {
+  const trim = (value: string): string => value.replace(/[\\/]+$/, "");
+  return trim(a) === trim(b);
+}
+
+/**
+ * Link a cached model file into the models folder under its plain name, as
+ * the ACE-Step model download does. Where links are not allowed the file is copied.
+ */
+async function linkModel(target: string, modelsDir: string, file: string): Promise<void> {
+  const fs = await importNodeBuiltin<typeof import("node:fs/promises")>("node:fs/promises");
+  const path = await importNodeBuiltin<typeof import("node:path")>("node:path");
+  if (!fs || !path) {
+    throw new Error("Linking an ACE-Step model requires Node.js");
+  }
+  await fs.mkdir(modelsDir, { recursive: true });
+  const linkPath = path.join(modelsDir, file);
+  await fs.rm(linkPath, { force: true });
+  try {
+    await fs.symlink(await fs.realpath(target), linkPath);
+  } catch {
+    await fs.copyFile(target, linkPath);
+  }
 }
