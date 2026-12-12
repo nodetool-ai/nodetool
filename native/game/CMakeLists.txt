@@ -110,6 +110,7 @@ if(BUILD_TESTING)
 endif()
 
 include(cmake/Delivery.cmake)
+include(cmake/Multiplayer.cmake)
 
 include(cmake/Spatial2D.cmake)
 include(cmake/Fuzz.cmake)
