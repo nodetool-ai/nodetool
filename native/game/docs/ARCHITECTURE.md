@@ -8,7 +8,6 @@ Related design specs:
 
 - [Component System Specification](COMPONENT_SYSTEM.md)
 - [Rendering and Animation Design](RENDERING_DESIGN.md)
-- [Cross-Platform Multiplayer Design](MULTIPLAYER.md)
 - [Binary Match Protocol (NGMP v1)](PROTOCOL.md)
 - [Multiplayer Release Qualification](MULTIPLAYER_QUALIFICATION.md)
 - [Quality, Testing, and Verification](QUALITY_AND_TESTING.md)

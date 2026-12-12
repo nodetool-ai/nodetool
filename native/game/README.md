@@ -12,7 +12,7 @@ implements.
 ## Documentation
 
 - [Architecture Specification](docs/ARCHITECTURE.md) — module layers, boundary-only JSON, tick pipeline, threading, and scripting contracts.
-- [Cross-Platform Multiplayer Design](docs/MULTIPLAYER.md), [Binary Match Protocol (NGMP v1)](docs/PROTOCOL.md), [Multiplayer Release Qualification](docs/MULTIPLAYER_QUALIFICATION.md), and [Implementation Plan](../../docs/plans/native-game-multiplayer.md) cover the authoritative server, replication, prediction, physics, browser, and mobile targets.
+- [Binary Match Protocol (NGMP v1)](docs/PROTOCOL.md) and [Multiplayer Release Qualification](docs/MULTIPLAYER_QUALIFICATION.md) cover the authoritative server, binary wire protocol, replication, prediction, browser, and mobile qualification state.
 - [Component System Specification](docs/COMPONENT_SYSTEM.md) — typed document authority, generated metadata, play-mode EnTT ECS, and editor integration.
 - [Rendering and Animation Design](docs/RENDERING_DESIGN.md) — QRhi passes, GPU skinning, cache retention, and 2D rendering.
 - [Quality, Testing, and Verification](docs/QUALITY_AND_TESTING.md) — verification pyramid, coverage guards, benchmarks, and parallel-agent build protocol.
