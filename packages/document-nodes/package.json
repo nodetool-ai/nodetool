@@ -15,13 +15,11 @@
     "lint": "node ../../scripts/run-tsc.mjs --noEmit"
   },
   "dependencies": {
-    "@hyzyla/pdfium": "^2.1.12",
     "@nodetool-ai/config": "*",
     "@nodetool-ai/node-sdk": "*",
     "@nodetool-ai/nodes-utils": "*",
     "@nodetool-ai/protocol": "*",
     "@nodetool-ai/runtime": "*",
-    "sharp": "^0.35.3",
     "@nodetool-ai/document-processing": "*"
   },
   "devDependencies": {

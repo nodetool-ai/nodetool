@@ -49,8 +49,7 @@
     "@nodetool-ai/telegram": "*",
     "commander": "^12.1.0",
     "js-yaml": "^4.3.2",
-    "postgres": "^3.4.7",
-    "zod": "^4.1.13"
+    "postgres": "^3.4.7"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
