@@ -1187,6 +1187,11 @@ jobs:
     needs: [preflight]
     if: ${{ !failure() && !cancelled() && needs.preflight.result == 'success' && needs.preflight.outputs.ref == github.sha }}
     uses: ./.github/workflows/native-timeline-release.yml
+    # A called workflow's permissions are capped by the caller's; native-timeline-release.yml
+    # calls ci-image.yml (packages: write) and pulls the ci-native image (packages: read).
+    permissions:
+      contents: read
+      packages: write
     with:
       version: ${{ needs.preflight.outputs.version }}
     secrets: inherit
