@@ -25,7 +25,7 @@ export function resolveProjectId(
 
 /**
  * Which project a run reads library rows from. The web app claims every loose
- * row for the user's Personal project (`Project.migrateToPersonal`), so a run
+ * row for the user's Personal project (`Project.preparePersonal`), so a run
  * with no project that read `default` literally found nothing it had saved
  * once the app had refreshed. The loose scope reads Personal, the way the
  * resources router resolves it.

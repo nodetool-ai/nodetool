@@ -1192,14 +1192,15 @@ export const workflowsRouter = router({
           }
         }
         const limited = [...byWorkflow.values()].slice(0, input.limit);
-        const loaded = await Promise.all(
-          limited.map(async (grant) => ({
-            grant,
-            workflow: (await Workflow.get(
-              grant.workflow_id
-            )) as WorkflowModel | null
-          }))
-        );
+        // One query for every granted workflow, not one per grant.
+        const rows = (await Workflow.getMany(
+          limited.map((grant) => grant.workflow_id)
+        )) as WorkflowModel[];
+        const byId = new Map(rows.map((row) => [row.id, row]));
+        const loaded = limited.map((grant) => ({
+          grant,
+          workflow: byId.get(grant.workflow_id) ?? null
+        }));
         const workflows: Array<
           WorkflowResponse & { shared_role: "viewer" | "editor" }
         > = [];

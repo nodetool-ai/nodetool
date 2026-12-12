@@ -288,6 +288,28 @@ describe("Workflow model", () => {
     expect(results[0].name).toBe("WF1");
   });
 
+  it("paginate filters by tag in the database and pages the result", async () => {
+    await Workflow.create<Workflow>({ user_id: "u1", name: "A", tags: ["video"] });
+    await Workflow.create<Workflow>({ user_id: "u1", name: "B", tags: ["videos"] });
+    await Workflow.create<Workflow>({ user_id: "u1", name: "C", tags: ["50%_off", "video"] });
+    await Workflow.create<Workflow>({ user_id: "u1", name: "D", tags: [] });
+
+    const [video] = await Workflow.paginate("u1", { tag: "video" });
+    expect(video.map((w) => w.name).sort()).toEqual(["A", "C"]);
+    const [odd] = await Workflow.paginate("u1", { tag: "50%_off" });
+    expect(odd.map((w) => w.name)).toEqual(["C"]);
+
+    const [first, cursor] = await Workflow.paginate("u1", { tag: "video", limit: 1 });
+    expect(first).toHaveLength(1);
+    expect(cursor).toBeTruthy();
+    const [second] = await Workflow.paginate("u1", {
+      tag: "video",
+      limit: 1,
+      startKey: cursor
+    });
+    expect(second.map((w) => w.name)).not.toEqual(first.map((w) => w.name));
+  });
+
   it("paginate returns a cursor when the limit is exceeded", async () => {
     await Workflow.create<Workflow>({ user_id: "u1", name: "WF1" });
     await Workflow.create<Workflow>({ user_id: "u1", name: "WF2" });

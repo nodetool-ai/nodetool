@@ -47,15 +47,48 @@ export class ProjectFolderUnavailableError extends Error {
  * the resolver's reason when the folder is missing or unreachable. No other
  * folder is ever substituted.
  */
-export async function requireProjectFolder(
-  projectId: string | null | undefined,
-  userId: string
-): Promise<{
+export interface ResolvedProjectFolder {
   projectId: string;
   workspace: Workspace;
   /** The folder's `.nodetool/` directory, for NodeTool's own files. */
   nodetoolDir: Workspace | null;
-}> {
+}
+
+/** Folders already resolved in the caller's scope, by user and project. */
+export type ProjectFolderCache = Map<string, Promise<ResolvedProjectFolder>>;
+
+let activeFolderCache: () => ProjectFolderCache | undefined = () => undefined;
+
+/**
+ * Install the lookup of the current scope's folder cache. The scope itself
+ * uses `AsyncLocalStorage`, which a guest bundle of this module cannot import,
+ * so it lives in `./project-folder-cache` and registers itself here.
+ */
+export function setProjectFolderCacheSource(
+  source: () => ProjectFolderCache | undefined
+): void {
+  activeFolderCache = source;
+}
+
+export async function requireProjectFolder(
+  projectId: string | null | undefined,
+  userId: string
+): Promise<ResolvedProjectFolder> {
+  const cache = activeFolderCache();
+  if (!cache) return resolveProjectFolder(projectId, userId);
+  const key = `${userId}\u0000${projectId ?? ""}`;
+  let pending = cache.get(key);
+  if (!pending) {
+    pending = resolveProjectFolder(projectId, userId);
+    cache.set(key, pending);
+  }
+  return pending;
+}
+
+async function resolveProjectFolder(
+  projectId: string | null | undefined,
+  userId: string
+): Promise<ResolvedProjectFolder> {
   const resolve = getProjectFolderResolver();
   if (!resolve) {
     throw new ProjectFolderUnavailableError(

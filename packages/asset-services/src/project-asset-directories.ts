@@ -150,13 +150,18 @@ async function diskSubdirectories(
 async function allDiskDirectories(
   workspace: Workspace | null
 ): Promise<ProjectDirectory[]> {
+  if (!workspace) return [];
   const found: ProjectDirectory[] = [];
-  const pending = [""];
-  for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
-    for (const dir of await diskSubdirectories(workspace, next)) {
-      found.push(dir);
-      pending.push(dir.path);
-    }
+  // One level at a time, each level's directories listed together. On object
+  // storage every listing is a request, and a serial walk paid their latency
+  // once per directory.
+  let level = [""];
+  while (level.length > 0) {
+    const children = (
+      await Promise.all(level.map((path) => diskSubdirectories(workspace, path)))
+    ).flat();
+    found.push(...children);
+    level = children.map((dir) => dir.path);
   }
   return found;
 }
@@ -210,14 +215,20 @@ export async function listProjectDirectory(
   return { assets, directories: mergeDirectories(disk, fromRows) };
 }
 
-/** Every asset under `path`, at any depth, and every directory below it. */
+/**
+ * Every asset under `path`, at any depth, and every directory below it.
+ * With `directories: false` the directories are left out and the folder is
+ * not walked, for a page of a listing that shows them only on its first page.
+ */
 export async function listProjectDirectoryTree(
   index: ProjectDirectoryIndex,
-  path: string
+  path: string,
+  options: { directories?: boolean } = {}
 ): Promise<ProjectDirectoryContents> {
   const assets = index.assets.filter((asset) =>
     isWithinDirectory(index.resolver.directoryOf(asset), path)
   );
+  if (options.directories === false) return { assets, directories: [] };
   const directories = (await listProjectDirectories(index)).filter(
     (dir) => dir.path !== path && isWithinDirectory(dir.path, path)
   );

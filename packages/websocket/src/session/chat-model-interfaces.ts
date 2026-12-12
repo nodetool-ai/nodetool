@@ -341,7 +341,7 @@ export function chatModelInterfaces(): ChatModelInterfaces {
       // Personal is created lazily, so a client that names it before
       // anything saved to it still owns it.
       if (projectId === `personal:${userId}`) {
-        await Project.migrateToPersonal(userId);
+        await Project.preparePersonal(userId);
         return true;
       }
       return (await Project.findOwned(userId, projectId)) !== null;

@@ -13,6 +13,7 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   assetFind: vi.fn(),
   getChildren: vi.fn(),
+  paginate: vi.fn(),
   validateParent: vi.fn(),
   existing: new Set<string>(),
   deleted: [] as string[],
@@ -51,7 +52,7 @@ vi.mock("@nodetool-ai/models", async (orig) => {
       validateParent: mocks.validateParent,
       // Statics are non-enumerable, so the spread above does not carry them.
       systemEntityRefusal: actual.Asset.systemEntityRefusal,
-      paginate: vi.fn(),
+      paginate: mocks.paginate,
       searchAssetsGlobal: vi.fn()
     }
   };
@@ -112,6 +113,8 @@ function installTree(assets: ReturnType<typeof makeAsset>[]): void {
   mocks.getChildren.mockImplementation(async (_userId: string, pid: string) =>
     assets.filter((a) => a.parent_id === pid)
   );
+  // assets.recursive reads the whole scope in one page and walks it in memory.
+  mocks.paginate.mockResolvedValue([assets, ""]);
 }
 
 beforeEach(() => {

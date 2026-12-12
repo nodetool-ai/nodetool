@@ -28,7 +28,7 @@ export const documentsRouter = router({
       // A document created over the API or MCP without a project lands in the
       // loose bucket, which the navigator never asks for. Claim loose rows for
       // Personal first, as the projects router does before its reads.
-      await Project.migrateToPersonal(ctx.userId);
+      await Project.preparePersonal(ctx.userId);
       return listDocumentIndex(ctx.userId, input.projectId);
     })
 });

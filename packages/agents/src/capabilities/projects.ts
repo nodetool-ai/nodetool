@@ -213,7 +213,7 @@ const getProject: CapabilityExport = {
       };
     }
     const { Project, summarizeProject } = await import("@nodetool-ai/models");
-    await Project.migrateToPersonal(userId);
+    await Project.preparePersonal(userId);
     const project = await Project.findOwned(userId, id);
     if (!project) return notFound(id);
     const summary = await summarizeProject(userId, project.id);
@@ -232,7 +232,7 @@ const summarizeProjects: CapabilityExport = {
       };
     }
     const { Project, summarizeProject } = await import("@nodetool-ai/models");
-    await Project.migrateToPersonal(userId);
+    await Project.preparePersonal(userId);
     const limit = clamp(params["limit"], 20, MAX_PROJECTS_PER_CALL);
     const rows = await Project.listByUser(userId, limit, false);
     const projects = [];

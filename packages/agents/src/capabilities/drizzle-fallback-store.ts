@@ -744,13 +744,13 @@ export function drizzleFallbackStore(): ProcessingContextModelInterfaces {
     },
     ownsProject: async ({ userId, projectId }) => {
       if (projectId === `personal:${userId}`) {
-        await Project.migrateToPersonal(userId);
+        await Project.preparePersonal(userId);
         return true;
       }
       return (await Project.findOwned(userId, projectId)) !== null;
     },
     listProjects: async ({ userId, query }) => {
-      await Project.migrateToPersonal(userId);
+      await Project.preparePersonal(userId);
       const rows = await Project.listByUser(
         userId,
         query?.limit ?? 50,
