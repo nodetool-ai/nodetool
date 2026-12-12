@@ -74,6 +74,46 @@ export function aceStepModelFile(
   }
 }
 
+/** How a DiT samples: turbo (8 steps, no CFG), SFT or base (50 steps). */
+export type AceStepDitKind = "turbo" | "sft" | "base";
+
+/** One ACE-Step 1.5 DiT that `ace-server` can load. */
+export interface AceStepDitModel {
+  /** The file name in the repository and in the models directory, also the model id. */
+  readonly file: string;
+  readonly name: string;
+  readonly kind: AceStepDitKind;
+  /** `2B` for the 24-layer DiT, `XL` for the 4B 32-layer DiT. */
+  readonly size: "2B" | "XL";
+  readonly approxBytes: number;
+}
+
+const DIT_2B_Q8_BYTES = 2.5 * GB;
+const DIT_XL_Q8_BYTES = 5.3 * GB;
+
+/**
+ * Every ACE-Step 1.5 DiT the provider offers, at Q8_0. acestep.cpp
+ * `docs/ARCHITECTURE.md` (Models) lists the six 2B variants and the three XL
+ * variants. The XL DiTs need about 12 GB of memory with the default
+ * one-module-at-a-time policy.
+ */
+export const ACESTEP_DIT_MODELS: readonly AceStepDitModel[] = [
+  { file: "acestep-v15-turbo-Q8_0.gguf", name: "ACE-Step 1.5 Turbo", kind: "turbo", size: "2B", approxBytes: DIT_2B_Q8_BYTES },
+  { file: "acestep-v15-turbo-shift3-Q8_0.gguf", name: "ACE-Step 1.5 Turbo Shift 3", kind: "turbo", size: "2B", approxBytes: DIT_2B_Q8_BYTES },
+  { file: "acestep-v15-turbo-shift1-Q8_0.gguf", name: "ACE-Step 1.5 Turbo Shift 1", kind: "turbo", size: "2B", approxBytes: DIT_2B_Q8_BYTES },
+  { file: "acestep-v15-turbo-continuous-Q8_0.gguf", name: "ACE-Step 1.5 Turbo Continuous", kind: "turbo", size: "2B", approxBytes: DIT_2B_Q8_BYTES },
+  { file: "acestep-v15-sft-Q8_0.gguf", name: "ACE-Step 1.5 SFT", kind: "sft", size: "2B", approxBytes: DIT_2B_Q8_BYTES },
+  { file: "acestep-v15-base-Q8_0.gguf", name: "ACE-Step 1.5 Base", kind: "base", size: "2B", approxBytes: DIT_2B_Q8_BYTES },
+  { file: "acestep-v15-xl-turbo-Q8_0.gguf", name: "ACE-Step 1.5 XL Turbo", kind: "turbo", size: "XL", approxBytes: DIT_XL_Q8_BYTES },
+  { file: "acestep-v15-xl-sft-Q8_0.gguf", name: "ACE-Step 1.5 XL SFT", kind: "sft", size: "XL", approxBytes: DIT_XL_Q8_BYTES },
+  { file: "acestep-v15-xl-base-Q8_0.gguf", name: "ACE-Step 1.5 XL Base", kind: "base", size: "XL", approxBytes: DIT_XL_Q8_BYTES }
+];
+
+/** The catalog entry for a DiT file, or undefined for a file NodeTool does not list. */
+export function aceStepDitModel(file: string): AceStepDitModel | undefined {
+  return ACESTEP_DIT_MODELS.find((model) => model.file === file);
+}
+
 export function aceStepModelFiles(
   roles: readonly AceStepModelRole[],
   lmSize: AceStepLmSize = ACESTEP_DEFAULT_LM_SIZE

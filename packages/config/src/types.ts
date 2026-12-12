@@ -28,6 +28,8 @@ export type {
   AceStepInstallStatus
 } from "./acestep-runtime.js";
 export type {
+  AceStepDitKind,
+  AceStepDitModel,
   AceStepLmSize,
   AceStepModelFile,
   AceStepModelRole,

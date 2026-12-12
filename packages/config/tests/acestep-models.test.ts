@@ -5,7 +5,9 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import {
   ACESTEP_ADD_INSTRUMENT_ROLES,
+  ACESTEP_DIT_MODELS,
   ACESTEP_FIRST_RUN_ROLES,
+  aceStepDitModel,
   aceStepModelFile,
   aceStepModelFiles,
   aceStepModelStatus
@@ -41,6 +43,24 @@ describe("ACE-Step model manifest", () => {
       "acestep-v15-base-Q8_0.gguf"
     ]);
     expect(aceStepModelFile("languageModel", "1.7B").file).toBe("acestep-5Hz-lm-1.7B-Q8_0.gguf");
+  });
+});
+
+describe("ACE-Step DiT catalog", () => {
+  it("lists the six 2B and three XL DiTs of acestep.cpp, including the role files", () => {
+    expect(ACESTEP_DIT_MODELS.filter((m) => m.size === "2B")).toHaveLength(6);
+    expect(ACESTEP_DIT_MODELS.filter((m) => m.size === "XL").map((m) => m.file)).toEqual([
+      "acestep-v15-xl-turbo-Q8_0.gguf",
+      "acestep-v15-xl-sft-Q8_0.gguf",
+      "acestep-v15-xl-base-Q8_0.gguf"
+    ]);
+    expect(aceStepDitModel(aceStepModelFile("ditTurbo").file)?.kind).toBe("turbo");
+    expect(aceStepDitModel(aceStepModelFile("ditBase").file)?.kind).toBe("base");
+    expect(new Set(ACESTEP_DIT_MODELS.map((m) => m.file)).size).toBe(ACESTEP_DIT_MODELS.length);
+    for (const model of ACESTEP_DIT_MODELS) {
+      expect(model.file).toMatch(/^acestep-v15-[a-z0-9-]+-Q8_0\.gguf$/);
+      expect(model.kind === "turbo").toBe(model.file.includes("turbo"));
+    }
   });
 });
 
