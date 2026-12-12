@@ -308,24 +308,26 @@ async function queryDaemonStatus(
   const stderrChunks: string[] = [];
   child.stdout?.on("data", (chunk: Buffer) => stdoutChunks.push(chunk.toString()));
   child.stderr?.on("data", (chunk: Buffer) => stderrChunks.push(chunk.toString()));
-  let spawnError: Error | null = null;
   let timedOut = false;
   const timer = setTimeout(() => {
     timedOut = true;
     controller.abort();
   }, DAEMON_STATUS_TIMEOUT_MS);
-  const exit = await new Promise<{ code: number | null; signal: NodeJS.Signals | null }>(
-    (resolvePromise) => {
-      child.once("error", (error: Error) => {
-        spawnError = error;
-      });
-      child.once("close", (code, signal) => resolvePromise({ code, signal }));
-    }
-  );
+  const exit = await new Promise<{
+    code: number | null;
+    signal: NodeJS.Signals | null;
+    spawnError: Error | null;
+  }>((resolvePromise) => {
+    let spawnError: Error | null = null;
+    child.once("error", (error: Error) => {
+      spawnError = error;
+    });
+    child.once("close", (code, signal) => resolvePromise({ code, signal, spawnError }));
+  });
   clearTimeout(timer);
   const stdout = stdoutChunks.join("").trim();
   const stderr = stderrChunks.join("").trim();
-  if (timedOut || spawnError || exit.code !== 0 || !stdout) {
+  if (timedOut || exit.spawnError || exit.code !== 0 || !stdout) {
     return {
       ok: false,
       pid: null,
@@ -333,8 +335,8 @@ async function queryDaemonStatus(
       database: null,
       detail: timedOut
         ? `status timed out after ${DAEMON_STATUS_TIMEOUT_MS}ms`
-        : spawnError
-          ? spawnError.message
+        : exit.spawnError
+          ? exit.spawnError.message
           : stderr || `exit code ${exit.code}`
     };
   }

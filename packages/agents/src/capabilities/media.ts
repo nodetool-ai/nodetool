@@ -277,16 +277,19 @@ function generationRequest(
     persist.directory = destination.directory;
   }
   if (spec.mime) persist.mime = spec.mime;
-  return {
+  const request: GenerationRequest = {
     id,
     provider: spec.m.provider,
     capability: spec.capability,
     model: spec.m.model,
     params: spec.params,
     origin: { surface: "capability", tool_call_id: toolCallIdOf(params) },
-    persist,
-    ...(signal ? { signal } : {})
+    persist
   };
+  if (signal) {
+    request.signal = signal;
+  }
+  return request;
 }
 
 /**
@@ -1096,17 +1099,20 @@ async function encodedSpeech(
   }
   if (isFunction(context.getProvider)) {
     const provider = await context.getProvider(m.provider);
-    return await provider.textToSpeechEncoded({
+    const ttsParams: Parameters<typeof provider.textToSpeechEncoded>[0] = {
       text: params.text,
       model: m.model,
       voice: isString(params.voice) ? params.voice : undefined,
       speed: typeof params.speed === "number" ? params.speed : undefined,
-      ...(params.instructions !== undefined && {
-        instructions: params.instructions
-      }),
-      audioFormat: params.audioFormat,
-      ...(generation?.signal ? { signal: generation.signal } : {})
-    });
+      audioFormat: params.audioFormat
+    };
+    if (params.instructions !== undefined) {
+      ttsParams.instructions = params.instructions;
+    }
+    if (generation?.signal) {
+      ttsParams.signal = generation.signal;
+    }
+    return await provider.textToSpeechEncoded(ttsParams);
   }
   throw new Error("this runtime's context has no encoded text_to_speech path");
 }
