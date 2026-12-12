@@ -1730,6 +1730,319 @@ void testFolderLockUndeletableStaleLockRespectsDeadline() {
     fs::remove_all(dir, ec);
 }
 
+void testFolderLockProtocolAndRecovery() {
+    namespace savefiles = nodetool::daemon::server::savefiles;
+    const fs::path dir = freshDir("folder-lock-protocol");
+    const fs::path dbPath = dir / "nodetool.sqlite3";
+    fs::path lockDir = dbPath;
+    lockDir += ".locks";
+    fs::create_directories(lockDir);
+
+    const auto lockPathFor = [&](const std::string& projectId) {
+        std::string key = "1";
+        key.push_back('\0');
+        key += projectId;
+        return lockDir / (wire::sha256Hex(key).substr(0, 40) + ".lock");
+    };
+    const auto splitLines = [](const std::string& text) {
+        std::vector<std::string> out;
+        std::size_t pos = 0;
+        while (true) {
+            const std::size_t nl = text.find('\n', pos);
+            if (nl == std::string::npos) {
+                out.push_back(text.substr(pos));
+                break;
+            }
+            out.push_back(text.substr(pos, nl - pos));
+            pos = nl + 1;
+        }
+        return out;
+    };
+    const auto readText = [](const fs::path& p) {
+        std::ifstream in(p, std::ios::binary);
+        require(static_cast<bool>(in), "readText open failed: " + p.string());
+        std::ostringstream ss;
+        ss << in.rdbuf();
+        return ss.str();
+    };
+    const auto writeText = [](const fs::path& p, const std::string& data) {
+        std::ofstream out(p, std::ios::binary | std::ios::trunc);
+        require(static_cast<bool>(out), "writeText open failed: " + p.string());
+        out << data;
+    };
+
+    // (c) Written <hash>.lock matches Node.js folder-lock-file.ts 5-line format.
+    std::string myHost;
+    std::string myScope;
+    std::string myStarted;
+    {
+        const auto lockFile = lockPathFor("proj-format");
+        const auto tConstruct = Clock::now();
+        {
+            savefiles::FolderLock lock(dbPath, "1", "proj-format", tConstruct + milliseconds(2000));
+            require(lock.held(), "F2: FolderLock acquired for format verification");
+            require(lock.lockFile() == lockFile, "F2: lockFile() matches expected path");
+            const auto lines = splitLines(readText(lockFile));
+            require(lines.size() == 6 && lines[5].empty(),
+                    "F2: lock file has exact 5 newline-terminated lines, got " + std::to_string(lines.size()));
+            require(lines[0] == std::to_string(nodetool::daemon::transport::selfPid()),
+                    "F2: line 0 is current PID");
+            myHost = lines[1];
+            require(!myHost.empty() && myHost != "daemon", "F2: line 1 is real hostname, got " + myHost);
+#if !defined(_WIN32)
+            char hostBuf[1024]{};
+            if (::gethostname(hostBuf, sizeof(hostBuf) - 1) == 0) {
+                require(myHost == std::string(hostBuf), "F2: hostname matches gethostname()");
+            }
+#endif
+            require(lines[2].size() == 32, "F2: line 2 is 32-char hex token");
+            for (const char c : lines[2]) {
+                require((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'), "F2: token is lowercase hex");
+            }
+            myScope = lines[3];
+            require(!myScope.empty() && myScope != "daemon", "F2: line 3 is non-empty platform/boot scope");
+#if defined(__APPLE__)
+            require(myScope.rfind("darwin:", 0) == 0, "F2: macOS scope starts with darwin:, got " + myScope);
+            require(lines[4].empty(), "F2: macOS started field is empty");
+#elif defined(__linux__)
+            require(myScope.rfind("linux:", 0) == 0, "F2: Linux scope starts with linux:, got " + myScope);
+            require(myScope.find(':', 6) != std::string::npos, "F2: Linux scope includes boot_id and pid ns");
+            require(!lines[4].empty(), "F2: Linux started field is non-empty");
+#elif defined(_WIN32)
+            require(myScope.rfind("win32:", 0) == 0, "F2: Windows scope starts with win32:, got " + myScope);
+            require(lines[4].empty(), "F2: Windows started field is empty");
+#endif
+            myStarted = lines[4];
+        }
+        // Destructor with default 2000ms heartbeat must wake and join immediately with zero delay.
+        const auto totalMs = std::chrono::duration_cast<milliseconds>(Clock::now() - tConstruct).count();
+        require(totalMs < 500, "F3: short lock construct+destroy completed without heartbeat sleep (ms=" +
+                                   std::to_string(totalMs) + ")");
+        require(!fs::exists(lockFile), "F3: lock file removed on release");
+        fs::path guardFile = lockFile;
+        guardFile += ".guard";
+        require(!fs::exists(guardFile), "F3: guard file removed after release");
+    }
+
+    // Obtain a guaranteed-dead local PID.
+    std::int64_t deadPid = 999999;
+#if !defined(_WIN32)
+    {
+        const pid_t child = ::fork();
+        require(child >= 0, "F1: fork helper for dead PID");
+        if (child == 0) ::_exit(0);
+        int status = 0;
+        require(::waitpid(child, &status, 0) == child, "F1: waitpid for dead PID");
+        deadPid = static_cast<std::int64_t>(child);
+    }
+#endif
+
+    // (a) Dead local PID lock file is reclaimed immediately (< 1s, not 15s) even when mtime is fresh.
+    {
+        const auto lockFile = lockPathFor("proj-dead-pid");
+        writeText(lockFile,
+                  std::to_string(deadPid) + "\n" + myHost + "\n" + "deadbeef0123456789abcdef01234567\n" + myScope + "\n" +
+                      myStarted + "\n");
+        const auto t0 = Clock::now();
+        savefiles::FolderLock lock(dbPath, "1", "proj-dead-pid", t0 + milliseconds(3000),
+                                   savefiles::FolderLockOptions{milliseconds(2000), milliseconds(60000), milliseconds(5000)});
+        const auto elapsedMs = std::chrono::duration_cast<milliseconds>(Clock::now() - t0).count();
+        require(lock.held(), "F1: dead local PID lock reclaimed");
+        require(elapsedMs < 1000, "F1: dead local PID lock reclaimed immediately (ms=" + std::to_string(elapsedMs) + ")");
+    }
+
+    // Dead PID with foreign host or legacy 3-line (no scope) is NOT reclaimed while fresh.
+    {
+        const auto lockFile = lockPathFor("proj-other-scope");
+        const std::string foreignText = std::to_string(deadPid) + "\n" + myHost + "\nlegacytoken\n";
+        writeText(lockFile, foreignText);
+        {
+            savefiles::FolderLock lock(
+                dbPath, "1", "proj-other-scope", Clock::now() + milliseconds(120),
+                savefiles::FolderLockOptions{milliseconds(2000), milliseconds(60000), milliseconds(5000)});
+            require(!lock.held(), "F1: legacy 3-line lock without scope is not reclaimed while fresh");
+        }
+        require(readText(lockFile) == foreignText, "F1: legacy 3-line lock preserved while fresh");
+        fs::last_write_time(lockFile, fs::file_time_type::clock::now() - std::chrono::seconds(120));
+        {
+            savefiles::FolderLock lock(
+                dbPath, "1", "proj-other-scope", Clock::now() + milliseconds(2000),
+                savefiles::FolderLockOptions{milliseconds(2000), milliseconds(60000), milliseconds(5000)});
+            require(lock.held(), "F1: legacy 3-line lock reclaimed once stale");
+        }
+    }
+
+    // (b) Live local PID lock file is NOT reclaimed prematurely.
+    {
+        const auto lockFile = lockPathFor("proj-live-pid");
+        const std::string liveText = std::to_string(nodetool::daemon::transport::selfPid()) + "\n" + myHost + "\n" +
+                                     "11111111222222223333333344444444\n" + myScope + "\n" + myStarted + "\n";
+        writeText(lockFile, liveText);
+        {
+            savefiles::FolderLock lock(
+                dbPath, "1", "proj-live-pid", Clock::now() + milliseconds(150),
+                savefiles::FolderLockOptions{milliseconds(2000), milliseconds(60000), milliseconds(5000)});
+            require(!lock.held(), "F1: live local PID lock must not be reclaimed prematurely");
+        }
+        require(readText(lockFile) == liveText, "F1: live local PID lock file left untouched");
+#if defined(__linux__)
+        // On Linux, a live local process with matching starttime is never stale even when mtime > staleMs.
+        fs::last_write_time(lockFile, fs::file_time_type::clock::now() - std::chrono::seconds(120));
+        {
+            savefiles::FolderLock lock(
+                dbPath, "1", "proj-live-pid", Clock::now() + milliseconds(150),
+                savefiles::FolderLockOptions{milliseconds(2000), milliseconds(50), milliseconds(5000)});
+            require(!lock.held(), "F1: Linux live PID with matching starttime is kept even past staleMs");
+        }
+        require(readText(lockFile) == liveText, "F1: Linux live PID lock file still untouched");
+#endif
+        fs::remove(lockFile);
+    }
+
+    // Truncated / mid-write lock file waits while fresh, then reclaims once stale.
+    {
+        const auto lockFile = lockPathFor("proj-truncated");
+        writeText(lockFile, "123\n");
+        {
+            savefiles::FolderLock lock(
+                dbPath, "1", "proj-truncated", Clock::now() + milliseconds(100),
+                savefiles::FolderLockOptions{milliseconds(2000), milliseconds(60000), milliseconds(5000)});
+            require(!lock.held(), "F1: fresh truncated lock file is not reclaimed immediately");
+        }
+        require(fs::exists(lockFile), "F1: fresh truncated lock file preserved while writer may be mid-write");
+        fs::last_write_time(lockFile, fs::file_time_type::clock::now() - std::chrono::seconds(120));
+        {
+            savefiles::FolderLock lock(
+                dbPath, "1", "proj-truncated", Clock::now() + milliseconds(2000),
+                savefiles::FolderLockOptions{milliseconds(2000), milliseconds(60000), milliseconds(5000)});
+            require(lock.held(), "F1: stale truncated lock file reclaimed");
+        }
+
+        // Oversized (> 64 KiB) corrupt lock file and guard file recover once stale.
+        writeText(lockFile, std::string(70U * 1024U, 'x'));
+        fs::path guardFile = lockFile;
+        guardFile += ".guard";
+        writeText(guardFile, std::string(70U * 1024U, 'g'));
+        const auto oldTime = fs::file_time_type::clock::now() - std::chrono::seconds(120);
+        fs::last_write_time(lockFile, oldTime);
+        fs::last_write_time(guardFile, oldTime);
+        {
+            savefiles::FolderLock lock(
+                dbPath, "1", "proj-truncated", Clock::now() + milliseconds(2000),
+                savefiles::FolderLockOptions{milliseconds(2000), milliseconds(60000), milliseconds(5000)});
+            require(lock.held(), "F1/F3: stale oversized (>64 KiB) lock and guard files reclaimed");
+        }
+        require(!fs::exists(guardFile), "F3: oversized stale guard removed");
+    }
+
+    // (d) Heartbeat refreshes m_file mtime while held, and release preserves foreign lock file.
+    {
+        const auto lockFile = lockPathFor("proj-heartbeat");
+        const auto tStart = Clock::now();
+        {
+            savefiles::FolderLock lock(
+                dbPath, "1", "proj-heartbeat", tStart + milliseconds(2000),
+                savefiles::FolderLockOptions{milliseconds(40), milliseconds(15000), milliseconds(5000)});
+            require(lock.held(), "F3: acquired lock for heartbeat test");
+            const auto backdated = fs::file_time_type::clock::now() - std::chrono::seconds(10);
+            fs::last_write_time(lockFile, backdated);
+            const bool refreshed = waitFor(
+                [&] {
+                    std::error_code ec2;
+                    const auto mtime = fs::last_write_time(lockFile, ec2);
+                    return !ec2 && mtime > backdated + std::chrono::seconds(5);
+                },
+                milliseconds(1500));
+            require(refreshed, "F3: heartbeat refreshed m_file mtime while held");
+        }
+        require(!fs::exists(lockFile), "F3: lock file removed cleanly on destruction");
+
+        // Destructor must not remove a lock file whose contents belong to another owner.
+        const std::string foreignOwned = std::to_string(nodetool::daemon::transport::selfPid()) + "\n" + myHost +
+                                         "\nffffffffffffffffffffffffffffffff\n" + myScope + "\n" + myStarted + "\n";
+        {
+            savefiles::FolderLock lock(dbPath, "1", "proj-heartbeat", Clock::now() + milliseconds(2000));
+            require(lock.held(), "F3: acquired lock for foreign-overwrite release check");
+            writeText(lockFile, foreignOwned);
+        }
+        require(fs::exists(lockFile) && readText(lockFile) == foreignOwned,
+                "F3: release left foreign-owned lock file intact");
+        fs::remove(lockFile);
+    }
+
+    // (e) Stale guard file (> 5s) is safely recovered without removing a freshly acquired lock.
+    {
+        const auto lockFile = lockPathFor("proj-stale-guard");
+        fs::path guardFile = lockFile;
+        guardFile += ".guard";
+
+        // Stale regular guard file + dead PID lock file -> recovered promptly.
+        writeText(lockFile,
+                  std::to_string(deadPid) + "\n" + myHost + "\n" + "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n" + myScope + "\n" +
+                      myStarted + "\n");
+        writeText(guardFile, "stale-guard-token");
+        fs::last_write_time(guardFile, fs::file_time_type::clock::now() - std::chrono::seconds(30));
+        {
+            const auto t0 = Clock::now();
+            savefiles::FolderLock lock(dbPath, "1", "proj-stale-guard", t0 + milliseconds(2000));
+            const auto elapsedMs = std::chrono::duration_cast<milliseconds>(Clock::now() - t0).count();
+            require(lock.held(), "F3: stale guard file recovered and lock acquired");
+            require(elapsedMs < 1000, "F3: stale guard recovery was fast (ms=" + std::to_string(elapsedMs) + ")");
+        }
+        require(!fs::exists(guardFile), "F3: guard cleaned up after release");
+
+        // Stale legacy guard directory -> recovered promptly.
+        writeText(lockFile,
+                  std::to_string(deadPid) + "\n" + myHost + "\n" + "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n" + myScope + "\n" +
+                      myStarted + "\n");
+        fs::create_directories(guardFile);
+        fs::last_write_time(guardFile, fs::file_time_type::clock::now() - std::chrono::seconds(30));
+        {
+            savefiles::FolderLock lock(dbPath, "1", "proj-stale-guard", Clock::now() + milliseconds(2000));
+            require(lock.held(), "F3: stale legacy guard directory recovered");
+        }
+        require(!fs::exists(guardFile), "F3: legacy guard directory removed");
+
+        // Fresh guard held while another owner replaces a dead lock with a freshly acquired live lock:
+        // FolderLock re-checks under guard and MUST NOT remove the newly acquired live lock.
+        writeText(lockFile,
+                  std::to_string(deadPid) + "\n" + myHost + "\n" + "cccccccccccccccccccccccccccccccc\n" + myScope + "\n" +
+                      myStarted + "\n");
+        writeText(guardFile, "peer-fresh-guard");
+        const std::string freshLiveLock = std::to_string(nodetool::daemon::transport::selfPid()) + "\n" + myHost + "\n" +
+                                          "dddddddddddddddddddddddddddddddd\n" + myScope + "\n" + myStarted + "\n";
+        std::atomic<bool> peerWriteOk{false};
+        std::atomic<bool> peerGuardRemoved{false};
+        bool contenderHeld = false;
+        {
+            std::jthread peer([&] {
+                std::this_thread::sleep_for(milliseconds(60));
+                std::ofstream out(lockFile, std::ios::binary | std::ios::trunc);
+                if (out) {
+                    out << freshLiveLock;
+                    out.flush();
+                    peerWriteOk.store(static_cast<bool>(out));
+                }
+                std::error_code ec2;
+                peerGuardRemoved.store(fs::remove(guardFile, ec2) && !ec2);
+            });
+            savefiles::FolderLock lock(
+                dbPath, "1", "proj-stale-guard", Clock::now() + milliseconds(250),
+                savefiles::FolderLockOptions{milliseconds(2000), milliseconds(60000), milliseconds(5000)});
+            contenderHeld = lock.held();
+        }
+        require(peerWriteOk.load(), "F3: peer wrote freshly acquired live lock");
+        require(peerGuardRemoved.load(), "F3: peer released guard before contender deadline");
+        require(!contenderHeld, "F3: contender did not steal freshly acquired live lock after guard release");
+        require(fs::exists(lockFile) && readText(lockFile) == freshLiveLock,
+                "F3: re-read under guard preserved freshly acquired live lock");
+        fs::remove(lockFile);
+    }
+
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+}
+
 void testDeliveryFailuresTruncationAndDebounceShutdown() {
     const Fixture f = makeFixture("triggers-fs5-fs8", 0);
     const fs::path watchDir = f.dir / "watched";
@@ -2075,6 +2388,8 @@ int main(int argc, char** argv) {
         std::cout << "PASS testShutdownStopsDispatchBeforeJoiningJobs" << std::endl;
         testFolderLockUndeletableStaleLockRespectsDeadline();
         std::cout << "PASS testFolderLockUndeletableStaleLockRespectsDeadline" << std::endl;
+        testFolderLockProtocolAndRecovery();
+        std::cout << "PASS testFolderLockProtocolAndRecovery" << std::endl;
         testDeliveryFailuresTruncationAndDebounceShutdown();
         std::cout << "PASS testDeliveryFailuresTruncationAndDebounceShutdown" << std::endl;
         testStartupReconciliationFailureBlocksOpen();
