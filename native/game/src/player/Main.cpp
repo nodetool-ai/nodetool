@@ -2,10 +2,14 @@
 #include "boundary/RuntimeJsonCodec.h"
 #include "core/PlayerInput.h"
 #include "core/Session.h"
+#include "document/Document.h"
+#include "multiplayer/MultiplayerClient.h"
+#include "network/WebSocketTransport.h"
 #include "player/JsonSaveHost.h"
 #include "player/PlayerAudio.h"
 #include "player/QtPlayerInput.h"
 #include "render/GameViewport.h"
+#include "render/RenderProfile.h"
 #include <QCommandLineParser>
 #include <QFile>
 #include <QGuiApplication>
@@ -87,6 +91,211 @@ Json serializeAudioReport(const PlayerAudioReport &audio, const JsonSaveHostRepo
                             {"replay", saves.replay},
                             {"diagnostics", std::move(diags)}};
   return out;
+}
+
+struct ParsedWsEndpoint {
+  std::string host;
+  std::uint16_t port = 0;
+  std::string path = "/";
+};
+
+ParsedWsEndpoint parseWsEndpoint(std::string_view rawUrl) {
+  if (rawUrl.rfind("wss://", 0) == 0) {
+    throw Error("argument",
+                "Direct TLS WebSocket (wss://) is not supported by game-player; use ws://");
+  }
+  if (rawUrl.rfind("ws://", 0) != 0) {
+    throw Error("argument", "Server URL must begin with ws://");
+  }
+  std::string_view rest = rawUrl.substr(5);
+  std::string_view path = "/";
+  if (const std::size_t slash = rest.find('/'); slash != std::string_view::npos) {
+    path = rest.substr(slash);
+    rest = rest.substr(0, slash);
+  }
+  if (rest.empty()) {
+    throw Error("argument", "Server URL is missing host");
+  }
+  const std::size_t colon = rest.rfind(':');
+  if (colon == std::string_view::npos || colon == 0 || colon + 1 >= rest.size()) {
+    throw Error("argument", "Server URL must specify ws://host:port");
+  }
+  const std::string host(rest.substr(0, colon));
+  const std::string portStr(rest.substr(colon + 1));
+  std::uint32_t portVal = 0;
+  for (const char ch : portStr) {
+    if (ch < '0' || ch > '9') {
+      throw Error("argument", "Server URL port must be numeric");
+    }
+    portVal = portVal * 10u + static_cast<std::uint32_t>(ch - '0');
+    if (portVal > 65535u) {
+      throw Error("argument", "Server URL port out of range");
+    }
+  }
+  if (portVal == 0u) {
+    throw Error("argument", "Server URL port must be 1..65535");
+  }
+  return ParsedWsEndpoint{host, static_cast<std::uint16_t>(portVal), std::string(path)};
+}
+
+std::string sha256OfString(std::string_view text) {
+  std::vector<std::uint8_t> bytes(text.begin(), text.end());
+  return assetDigest(bytes);
+}
+
+std::string computeAssetManifestDigestFromDoc(const schema::NativeGameDocument &doc) {
+  return std::visit(
+      [](const auto &typed) -> std::string {
+        using T = std::decay_t<decltype(typed)>;
+        if constexpr (std::is_same_v<T, schema::NativeGame3dDocument> ||
+                      std::is_same_v<T, schema::NativeGame2dDocument>) {
+          if (typed.assets.empty()) {
+            return sha256OfString("[]");
+          }
+          std::vector<std::string> lines;
+          lines.reserve(typed.assets.size());
+          for (const auto &asset : typed.assets) {
+            std::string entry = asset.id;
+            entry.push_back('|');
+            entry.append(asset.path);
+            entry.push_back('|');
+            entry.append(asset.digest);
+            entry.push_back('|');
+            entry.append(std::to_string(asset.size));
+            lines.push_back(std::move(entry));
+          }
+          std::sort(lines.begin(), lines.end());
+          std::string canonical;
+          for (const auto &line : lines) {
+            canonical.append(line);
+            canonical.push_back('\n');
+          }
+          return sha256OfString(canonical);
+        }
+        return sha256OfString("[]");
+      },
+      doc);
+}
+
+const schema::NativeGameScene *findScene3D(const schema::NativeGame3dDocument &doc,
+                                           const std::string &sceneId) {
+  for (const auto &scene : doc.scenes) {
+    if (scene.id == sceneId) {
+      return &scene;
+    }
+  }
+  for (const auto &scene : doc.scenes) {
+    if (scene.id == doc.initialSceneId) {
+      return &scene;
+    }
+  }
+  return doc.scenes.empty() ? nullptr : &doc.scenes.front();
+}
+
+schema::NativeFrame enrichNetworkFrameForPresentation(schema::NativeFrame frame,
+                                                      const schema::NativeGameDocument &doc,
+                                                      const std::string &controlledEntityId,
+                                                      double cameraYaw, double cameraPitch) {
+  if (auto *f3 = std::get_if<schema::NativeFrame3D>(&frame)) {
+    const auto *d3 = std::get_if<schema::NativeGame3dDocument>(&doc);
+    if (!d3) {
+      return frame;
+    }
+    const auto *scene = findScene3D(*d3, f3->sceneId);
+    if (scene != nullptr) {
+      if (scene->environment.has_value() && !f3->environment.has_value()) {
+        f3->environment = scene->environment;
+      }
+      std::map<std::string, const schema::NativeGameEntity *> authoredById;
+      for (const auto &ent : scene->entities) {
+        authoredById.emplace(ent.id, &ent);
+      }
+      for (auto &fe : f3->entities) {
+        const auto it = authoredById.find(fe.id);
+        if (it == authoredById.end()) {
+          continue;
+        }
+        const auto &authored = *it->second;
+        if (!fe.visual.has_value() && authored.visual.has_value()) {
+          if (const auto *prim =
+                  std::get_if<schema::NativeGameVisualPrimitive>(&*authored.visual)) {
+            fe.visual = *prim;
+          } else if (const auto *vm =
+                         std::get_if<schema::NativeGameVisualModel>(&*authored.visual)) {
+            schema::NativeFrameEntity3DVisualModel fm;
+            fm.kind = "model";
+            fm.assetId = vm->assetId;
+            fm.castShadow = vm->castShadow;
+            fm.receiveShadow = vm->receiveShadow;
+            fm.cameraRelative = vm->cameraRelative;
+            fe.visual = std::move(fm);
+          }
+        }
+        if (!fe.light3d.has_value() && authored.light3d.has_value()) {
+          fe.light3d = authored.light3d;
+        }
+        if (!fe.decal3d.has_value() && authored.decal3d.has_value()) {
+          fe.decal3d = authored.decal3d;
+        }
+      }
+    }
+    if (d3->camera.has_value()) {
+      if (const auto *fp = std::get_if<schema::NativeGameFirstPersonCamera>(&*d3->camera)) {
+        std::array<double, 3> targetPos{0.0, 1.1, 0.0};
+        for (const auto &fe : f3->entities) {
+          if (fe.id == controlledEntityId) {
+            targetPos = fe.transform.position;
+            break;
+          }
+        }
+        schema::NativeGameFixedCamera cam;
+        cam.position = {targetPos[0] + fp->offset[0], targetPos[1] + fp->offset[1],
+                        targetPos[2] + fp->offset[2]};
+        const double cosPitch = std::cos(cameraPitch);
+        const double dirX = std::sin(cameraYaw) * cosPitch;
+        const double dirY = std::sin(cameraPitch);
+        const double dirZ = -std::cos(cameraYaw) * cosPitch;
+        cam.target = {cam.position[0] + dirX, cam.position[1] + dirY, cam.position[2] + dirZ};
+        cam.up = std::array<double, 3>{0.0, 1.0, 0.0};
+        cam.fov = fp->fov;
+        cam.near = fp->near;
+        cam.far = fp->far;
+        cam.omittedFields_.reset();
+        f3->camera = cam;
+      } else if (const auto *fc = std::get_if<schema::NativeGameFixedCamera>(&*d3->camera)) {
+        f3->camera = *fc;
+      }
+    }
+  } else if (auto *f2 = std::get_if<schema::NativeFrame2D>(&frame)) {
+    const auto *d2 = std::get_if<schema::NativeGame2dDocument>(&doc);
+    if (d2 != nullptr) {
+      const schema::NativeGame2dScene *scene = nullptr;
+      for (const auto &s : d2->scenes) {
+        if (s.id == f2->sceneId || (scene == nullptr && s.id == d2->initialSceneId)) {
+          scene = &s;
+          if (s.id == f2->sceneId) {
+            break;
+          }
+        }
+      }
+      if (scene != nullptr) {
+        std::map<std::string, const schema::NativeGame2dEntity *> authoredById;
+        for (const auto &ent : scene->entities) {
+          authoredById.emplace(ent.id, &ent);
+        }
+        for (auto &fe : f2->entities) {
+          const auto it = authoredById.find(fe.id);
+          if (it == authoredById.end()) {
+            continue;
+          }
+          if (!fe.sprite.has_value() && it->second->sprite.has_value()) {
+            fe.sprite = it->second->sprite;
+          }
+        }
+      }
+    }
+  }
+  return frame;
 }
 int capture(GameViewport &item, QQuickRenderControl &control, QQuickWindow &window, QSize size,
             const QString &path, std::size_t benchmarkFrames, Json &captureTimings) {
@@ -184,6 +393,7 @@ int main(int argc, char **argv) {
                        {"dimensions", Json::array({"3d", "2d"})},
                        {"qt", QT_VERSION_STR},
                        {"player", true},
+                       {"multiplayerDirectJoin", true},
                        {"capture", true},
                        {"graphicsProbed", false},
                        {"snapshotRestoreScope", "same-session"}})
@@ -211,7 +421,13 @@ int main(int argc, char **argv) {
        {"assets-dir", "Root of the prepared asset manifest", "path"},
        {"audio-capture", "Write offline stereo WAV while capturing", "path"},
        {"benchmark-frames", "Measure synchronized render frames after 30 warmup frames", "count",
-        "0"}});
+        "0"},
+       {"server", "Connect to an authoritative multiplayer match server (ws://host:port[/path])",
+        "url"},
+       {"render-profile",
+        "Scalable rendering quality preset (desktop-high, desktop-medium, mobile-baseline, "
+        "mobile-low)",
+        "preset"}});
   parser.process(app);
   try {
     if (parser.positionalArguments().size() != 1) {
@@ -233,6 +449,23 @@ int main(int argc, char **argv) {
     }
     if (parser.isSet("verify-restore") && !parser.isSet("capture")) {
       throw Error("argument", "Restore verification requires capture");
+    }
+    RenderProfile renderProfile = makeRenderProfile(RenderProfilePreset::DesktopHigh);
+    if (parser.isSet("render-profile")) {
+      const auto parsedPreset =
+          parseRenderProfilePreset(parser.value("render-profile").toStdString());
+      if (!parsedPreset.has_value()) {
+        throw Error("argument", "Invalid render profile preset; expected desktop-high, "
+                                "desktop-medium, mobile-baseline, or mobile-low");
+      }
+      renderProfile = makeRenderProfile(*parsedPreset);
+    }
+    const std::optional<ParsedWsEndpoint> serverEndpoint =
+        parser.isSet("server")
+            ? std::optional<ParsedWsEndpoint>(parseWsEndpoint(parser.value("server").toStdString()))
+            : std::nullopt;
+    if (serverEndpoint.has_value() && parser.isSet("verify-restore")) {
+      throw Error("argument", "Restore verification is only supported in local offline mode");
     }
     const auto assetStarted = std::chrono::steady_clock::now();
     // Boundary ingress: decode document and recorded inputs JSON once.
@@ -348,6 +581,193 @@ int main(int argc, char **argv) {
     const bool offscreen = parser.isSet("capture");
     std::jthread simulation([&](std::stop_token stop) {
       try {
+        if (serverEndpoint.has_value()) {
+          const auto nowMs = []() -> std::uint64_t {
+            return static_cast<std::uint64_t>(
+                std::chrono::duration_cast<std::chrono::milliseconds>(
+                    std::chrono::steady_clock::now().time_since_epoch())
+                    .count());
+          };
+          net::WebSocketClientTransport transport;
+          const std::uint64_t connectStartMs = nowMs();
+          if (!transport.connect(serverEndpoint->host, serverEndpoint->port, serverEndpoint->path,
+                                 connectStartMs)) {
+            throw Error("network", "Failed to connect to match server: " + transport.lastError());
+          }
+          multiplayer::MultiplayerClientConfig mpConfig;
+          mpConfig.buildIdentity = std::string(Session::buildIdentity());
+          mpConfig.documentDigest = sha256OfString(documentText(typedDoc, -1));
+          mpConfig.assetManifestDigest = computeAssetManifestDigestFromDoc(typedDoc);
+
+          multiplayer::MultiplayerClient client(mpConfig, transport,
+                                                transport.serverConnectionId());
+          bool joinSent = false;
+          const std::uint64_t joinDeadlineMs = connectStartMs + 10'000ULL;
+          while (!stop.stop_requested()) {
+            const std::uint64_t tMs = nowMs();
+            transport.poll(tMs);
+            if (!joinSent && transport.isConnected(transport.serverConnectionId())) {
+              joinSent = client.beginJoin(tMs);
+            }
+            if (joinSent) {
+              client.poll(tMs, 1.0F / 60.0F);
+              if (client.connectionState() == multiplayer::ClientConnectionState::Rejected) {
+                throw Error("network", "Match server rejected join: " + client.lastErrorMessage());
+              }
+              if (client.isJoined() && client.presentation().valid) {
+                break;
+              }
+            }
+            if (tMs >= joinDeadlineMs) {
+              throw Error("network", "Timed out waiting for match server baseline");
+            }
+            (void)transport.waitForActivity(10);
+          }
+          if (stop.stop_requested()) {
+            throw Error("cancelled", "Multiplayer player preparation cancelled");
+          }
+
+          double cameraYaw = 0.0;
+          double cameraPitch = -0.1;
+          double cameraSensitivity = 0.0025;
+          double minPitch = -1.3;
+          double maxPitch = 1.3;
+          if (doc3d && doc3d->camera.has_value()) {
+            if (const auto *fp =
+                    std::get_if<schema::NativeGameFirstPersonCamera>(&*doc3d->camera)) {
+              cameraYaw = fp->yaw;
+              cameraPitch = fp->pitch;
+              cameraSensitivity = fp->sensitivity;
+              minPitch = fp->minPitch;
+              maxPitch = fp->maxPitch;
+            }
+          }
+
+          std::string syncedSceneId;
+          std::uint32_t syncedEpoch = client.matchEpoch();
+          const auto syncStaticCollidersForScene = [&](const std::string &sceneId) {
+            if (!doc3d || sceneId == syncedSceneId) {
+              return;
+            }
+            syncedSceneId = sceneId;
+            if (const auto *scene = findScene3D(*doc3d, sceneId)) {
+              client.mutablePredictor().setStaticColliders(
+                  multiplayer::MultiplayerClient::extractStaticColliders(*scene));
+            }
+          };
+          syncStaticCollidersForScene(client.presentation().sceneId);
+
+          PlayerAudio audio(assets, typedDoc, offscreen);
+          auto initialFrame = enrichNetworkFrameForPresentation(
+              client.buildNativeFrame(), typedDoc, client.controlledEntityId(), cameraYaw,
+              cameraPitch);
+          audio.consumeFrameTyped(initialFrame);
+          mailbox->publishTyped(std::move(initialFrame));
+          typedAudioReport = audio.reportTyped();
+          prepared.set_value();
+
+          if (offscreen) {
+            for (std::uint64_t step = 0; step < ticks && !stop.stop_requested(); ++step) {
+              const std::uint64_t tMs = nowMs();
+              const TickInput scripted =
+                  step < typedInputs.size() ? typedInputs[step] : TickInput{};
+              std::array<float, 3> move{0.0F, 0.0F, 0.0F};
+              if (scripted.move.has_value()) {
+                if (const auto *v3 = std::get_if<Vec3>(&*scripted.move)) {
+                  move = {static_cast<float>((*v3)[0]), static_cast<float>((*v3)[1]),
+                          static_cast<float>((*v3)[2])};
+                } else if (const auto *v2 =
+                               std::get_if<schema::NativeGame2dVector>(&*scripted.move)) {
+                  move = {static_cast<float>(v2->x), static_cast<float>(v2->y), 0.0F};
+                }
+              }
+              std::array<float, 2> look{0.0F, 0.0F};
+              if (scripted.look.has_value()) {
+                look = {static_cast<float>(scripted.look->x), static_cast<float>(scripted.look->y)};
+                cameraYaw += scripted.look->x * cameraSensitivity;
+                cameraPitch = std::clamp(cameraPitch - scripted.look->y * cameraSensitivity,
+                                         minPitch, maxPitch);
+              }
+              std::vector<net::ActionInput> netActions;
+              netActions.reserve(scripted.actions.size());
+              for (const auto &[k, v] : scripted.actions) {
+                netActions.push_back(net::ActionInput{k, v});
+              }
+              (void)client.submitLocalInput(move, look, scripted.jump, netActions, tMs);
+              (void)transport.waitForActivity(16);
+              client.poll(nowMs(), 1.0F / 60.0F);
+              syncStaticCollidersForScene(client.presentation().sceneId);
+              auto frame = enrichNetworkFrameForPresentation(
+                  client.buildNativeFrame(), typedDoc, client.controlledEntityId(), cameraYaw,
+                  cameraPitch);
+              audio.consumeFrameTyped(frame);
+              (void)audio.mixTick();
+              mailbox->publishTyped(std::move(frame));
+            }
+            transport.disconnect(transport.serverConnectionId(),
+                                 net::DisconnectReason::ClientRequested, "capture_done");
+            transport.poll(nowMs());
+            typedAudioReport = audio.reportTyped();
+            return;
+          }
+
+          auto deadline = std::chrono::steady_clock::now();
+          while (!stop.stop_requested()) {
+            deadline += std::chrono::microseconds(16667);
+            const std::uint64_t tMs = nowMs();
+            if (!input.paused.load()) {
+              auto value = player::consumeInputTyped(input);
+              const auto lookOpt = value.look;
+              value = movementInputTyped(value.actions, is2D);
+              std::array<float, 3> move{0.0F, 0.0F, 0.0F};
+              if (value.move.has_value()) {
+                if (const auto *v3 = std::get_if<Vec3>(&*value.move)) {
+                  move = {static_cast<float>((*v3)[0]), static_cast<float>((*v3)[1]),
+                          static_cast<float>((*v3)[2])};
+                } else if (const auto *v2 =
+                               std::get_if<schema::NativeGame2dVector>(&*value.move)) {
+                  move = {static_cast<float>(v2->x), static_cast<float>(v2->y), 0.0F};
+                }
+              }
+              std::array<float, 2> look{0.0F, 0.0F};
+              if (lookOpt.has_value()) {
+                look = {static_cast<float>(lookOpt->x), static_cast<float>(lookOpt->y)};
+                cameraYaw += lookOpt->x * cameraSensitivity;
+                cameraPitch = std::clamp(cameraPitch - lookOpt->y * cameraSensitivity, minPitch,
+                                         maxPitch);
+              }
+              std::vector<net::ActionInput> netActions;
+              netActions.reserve(value.actions.size());
+              for (const auto &[k, v] : value.actions) {
+                netActions.push_back(net::ActionInput{k, v});
+              }
+              (void)client.submitLocalInput(move, look, value.jump, netActions, tMs);
+            }
+            client.poll(tMs, 1.0F / 60.0F);
+            if (client.matchEpoch() != syncedEpoch) {
+              syncedEpoch = client.matchEpoch();
+              player::clearInput(input);
+            }
+            syncStaticCollidersForScene(client.presentation().sceneId);
+            if (client.presentation().valid) {
+              auto frame = enrichNetworkFrameForPresentation(
+                  client.buildNativeFrame(), typedDoc, client.controlledEntityId(), cameraYaw,
+                  cameraPitch);
+              audio.consumeFrameTyped(frame);
+              audio.mixTick();
+              mailbox->publishTyped(std::move(frame));
+            }
+            std::this_thread::sleep_until(deadline);
+            if (std::chrono::steady_clock::now() - deadline > std::chrono::milliseconds(250)) {
+              deadline = std::chrono::steady_clock::now();
+            }
+          }
+          transport.disconnect(transport.serverConnectionId(),
+                               net::DisconnectReason::ClientRequested, "player_exit");
+          transport.poll(nowMs());
+          typedAudioReport = audio.reportTyped();
+          return;
+        }
         Session session(typedDoc);
         JsonSaveHost jsonSaves(gameId, true, parser.isSet("replay-saves"));
         PlayerAudio audio(assets, typedDoc, offscreen);
@@ -465,6 +885,7 @@ int main(int argc, char **argv) {
       }
 #endif
       GameViewport item;
+      item.setRenderProfile(renderProfile);
       item.setDocumentTyped(typedDoc);
       item.setModels(renderModels);
       item.setImages(renderImages);
@@ -508,6 +929,7 @@ int main(int argc, char **argv) {
         QString::fromStdString(gameTitle.empty() ? std::string("NodeTool game") : gameTitle));
     window.resize(width, height);
     GameViewport item;
+    item.setRenderProfile(renderProfile);
     item.setParentItem(window.contentItem());
     item.setSize({double(width), double(height)});
     item.setDocumentTyped(typedDoc);

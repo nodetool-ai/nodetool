@@ -22,6 +22,10 @@ add_library(game_replication STATIC
 target_link_libraries(game_replication
   PUBLIC game_network game_physics)
 
+if(TARGET game-player)
+  target_link_libraries(game-player PRIVATE game_replication)
+endif()
+
 # Qt-free authoritative match host library.
 add_library(game_server_lib STATIC
   src/server/MatchServer.cpp)
@@ -50,4 +54,17 @@ if(BUILD_TESTING)
     GAME_ARENA2D_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/benchmarks/multiplayer-2d.json")
   add_test(NAME native-game-replication COMMAND game-replication-tests)
   set_tests_properties(native-game-replication PROPERTIES LABELS "core;network;replication")
+
+  add_executable(game-multiplayer-playground-tests
+    tests/MultiplayerPlaygroundTest.cpp
+    src/platform/android/AndroidInputAdapter.cpp
+    src/platform/android/AndroidAudioAdapter.cpp
+    src/platform/android/AndroidGraphicsHost.cpp
+    src/platform/android/AndroidPlatformAdapter.cpp)
+  target_link_libraries(game-multiplayer-playground-tests PRIVATE game_server_lib Threads::Threads)
+  target_compile_definitions(game-multiplayer-playground-tests PRIVATE
+    GAME_PLAYGROUND_FULL_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/benchmarks/multiplayer-playground-full.json"
+    GAME_PLAYGROUND_BASELINE_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/benchmarks/multiplayer-playground.json")
+  add_test(NAME native-game-multiplayer-playground COMMAND game-multiplayer-playground-tests)
+  set_tests_properties(native-game-multiplayer-playground PROPERTIES LABELS "core;network;replication;playground")
 endif()

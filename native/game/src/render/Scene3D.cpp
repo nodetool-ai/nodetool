@@ -42,12 +42,6 @@ namespace {
 
 static_assert(sizeof(Affine3x4) == 48);
 
-constexpr std::size_t MeshByteBudget = 128ULL * 1024ULL * 1024ULL;
-constexpr std::size_t DynamicMeshByteBudget = 32ULL * 1024ULL * 1024ULL;
-constexpr std::size_t MaxDynamicMeshEntries = 256;
-constexpr std::size_t TexturePixelBudget = 64ULL * 1024ULL * 1024ULL;
-constexpr std::size_t TextureByteBudget = 256ULL * 1024ULL * 1024ULL;
-constexpr std::uint64_t PostFXMaxTargetBytes = 512ULL * 1024 * 1024;
 constexpr std::size_t kInitialSkinPaletteBytes = 64ULL * 1024ULL;
 constexpr std::size_t kMaxSkinPaletteBufferBytes = 16ULL * 1024ULL * 1024ULL;
 constexpr std::size_t kNonSkinnedCursorSlot = std::numeric_limits<std::size_t>::max();
@@ -543,8 +537,10 @@ void resolveWorldTransformsAndOrder(
 } // namespace
 
 struct Scene3D::State {
+  RenderProfile profile = makeRenderProfile(RenderProfilePreset::DesktopHigh);
   QRhi *rhi = nullptr;
   QSize size;
+  QSize renderSize;
   int outputSamples = 0;
   std::unique_ptr<QRhiBuffer> sceneBuffer;
   std::unique_ptr<QRhiBuffer> materialBuffer;
@@ -694,14 +690,17 @@ struct Scene3D::State {
   LastRenderCache lastRenderCache;
 
   static void ensure(std::unique_ptr<State> &state, QRhi *device, int sampleCount,
-                     bool matchSampleCount) {
+                     bool matchSampleCount, const RenderProfile &activeProfile,
+                     std::uint64_t &recreateCount) {
     if (!device) {
       throw Error("render", "Scene3D requires a valid QRhi device");
     }
     if (state->rhi == device && (!matchSampleCount || state->outputSamples == sampleCount)) {
+      state->profile = activeProfile;
       return;
     }
     auto next = std::make_unique<State>();
+    next->profile = activeProfile;
     next->initialize(device, sampleCount);
     if (state->rhi == device && state->pendingPicks) {
       // Preserve in-flight QRhiReadbackResult objects across mid-frame State
@@ -711,6 +710,7 @@ struct Scene3D::State {
       next->pendingPicks->rhi = device;
     }
     state = std::move(next);
+    ++recreateCount;
   }
 
   // Thread affinity: Qt RHI render thread only.
@@ -805,7 +805,8 @@ struct Scene3D::State {
       return;
     }
     const auto pixels = std::size_t(source.width()) * std::size_t(source.height());
-    if (source.isNull() || textures.size() >= 512 || texturePixels + pixels > TexturePixelBudget) {
+    if (source.isNull() || textures.size() >= 512 ||
+        texturePixels + pixels > profile.maxTexturePixels) {
       throw Error("resource_limit", "Scene texture cache budget exceeded");
     }
     // QRhi GLES 6.12 does not implement the sRGB flag for RGBA8. Decode
@@ -820,7 +821,7 @@ struct Scene3D::State {
         break;
       }
     }
-    if (bytes > TextureByteBudget - textureBytes) {
+    if (bytes > profile.maxTextureBytes || textureBytes > profile.maxTextureBytes - bytes) {
       throw Error("resource_limit", "Scene GPU image byte budget exceeded");
     }
     SceneTextureEntry3D target;
@@ -902,7 +903,8 @@ struct Scene3D::State {
   }
 
   void trimDynamicMeshes() {
-    while (dynamicMeshCount > MaxDynamicMeshEntries || dynamicMeshBytes > DynamicMeshByteBudget) {
+    while (dynamicMeshCount > profile.maxDynamicMeshEntries ||
+           dynamicMeshBytes > profile.maxDynamicMeshBytes) {
       if (!evictOldestUnusedDynamicMesh()) {
         break;
       }
@@ -917,15 +919,15 @@ struct Scene3D::State {
     }
     const std::size_t bytes =
         vertices.size() * sizeof(SceneVertex3D) + indices.size() * sizeof(std::uint32_t);
-    if (vertices.empty() || bytes > MeshByteBudget) {
+    if (vertices.empty() || bytes > profile.maxMeshBytes) {
       throw Error("resource_limit", "Scene GPU mesh cache budget exceeded");
     }
-    while (bytes > MeshByteBudget - meshBytes) {
+    while (meshBytes > profile.maxMeshBytes - bytes) {
       if (!evictOldestUnusedDynamicMesh()) {
         break;
       }
     }
-    if (bytes > MeshByteBudget - meshBytes) {
+    if (meshBytes > profile.maxMeshBytes - bytes) {
       throw Error("resource_limit", "Scene GPU mesh cache budget exceeded");
     }
     SceneMesh3D result;
@@ -978,15 +980,16 @@ struct Scene3D::State {
     const std::size_t bytes = vertices.size() * sizeof(SceneVertex3D) +
                               skinWeights.size() * sizeof(SceneSkinVertex3D) +
                               indices.size() * sizeof(std::uint32_t);
-    if (vertices.empty() || skinWeights.size() != vertices.size() || bytes > MeshByteBudget) {
+    if (vertices.empty() || skinWeights.size() != vertices.size() ||
+        bytes > profile.maxMeshBytes) {
       throw Error("resource_limit", "Scene GPU mesh cache budget exceeded");
     }
-    while (bytes > MeshByteBudget - meshBytes) {
+    while (meshBytes > profile.maxMeshBytes - bytes) {
       if (!evictOldestUnusedDynamicMesh()) {
         break;
       }
     }
-    if (bytes > MeshByteBudget - meshBytes) {
+    if (meshBytes > profile.maxMeshBytes - bytes) {
       throw Error("resource_limit", "Scene GPU mesh cache budget exceeded");
     }
     SceneMesh3D result;
@@ -1177,16 +1180,19 @@ struct Scene3D::State {
       found = meshes.end();
     }
     if (found == meshes.end()) {
-      if (vertices.empty() || bytes > MeshByteBudget) {
+      if (vertices.empty() || bytes > profile.maxMeshBytes ||
+          bytes > profile.maxDynamicMeshBytes) {
         throw Error("resource_limit", "Scene dynamic mesh budget exceeded");
       }
-      while (bytes > MeshByteBudget - meshBytes || dynamicMeshCount >= MaxDynamicMeshEntries ||
-             bytes > DynamicMeshByteBudget || dynamicMeshBytes > DynamicMeshByteBudget - bytes) {
+      while (meshBytes > profile.maxMeshBytes - bytes ||
+             dynamicMeshCount >= profile.maxDynamicMeshEntries ||
+             dynamicMeshBytes > profile.maxDynamicMeshBytes - bytes) {
         if (!evictOldestUnusedDynamicMesh()) {
           break;
         }
       }
-      if (bytes > MeshByteBudget - meshBytes) {
+      if (meshBytes > profile.maxMeshBytes - bytes ||
+          dynamicMeshBytes > profile.maxDynamicMeshBytes - bytes) {
         throw Error("resource_limit", "Scene dynamic mesh budget exceeded");
       }
       SceneMesh3D result;
@@ -1270,20 +1276,23 @@ struct Scene3D::State {
     outputSamples = sampleCount;
   }
 
-  void resize(QSize dimensions) {
-    if (size == dimensions) {
-      return;
+  void resize(QSize outputDimensions, QSize internalRenderDimensions) {
+    if (size != outputDimensions) {
+      copyPipeline.reset();
+      hudPipeline.reset();
+      copyBindings.reset();
+      hudBindings.reset();
+      hud.reset(rhi->newTexture(QRhiTexture::RGBA8, outputDimensions));
+      if (!hud->create()) {
+        throw Error("render", "Scene HDR target allocation failed");
+      }
+      size = outputDimensions;
     }
-    copyPipeline.reset();
-    hudPipeline.reset();
-    copyBindings.reset();
-    hudBindings.reset();
-    forwardPass.resize(rhi, dimensions);
-    hud.reset(rhi->newTexture(QRhiTexture::RGBA8, dimensions));
-    if (!hud->create()) {
-      throw Error("render", "Scene HDR target allocation failed");
+    if (renderSize != internalRenderDimensions) {
+      forwardPass.resize(rhi, internalRenderDimensions);
+      copiedTexture = nullptr;
+      renderSize = internalRenderDimensions;
     }
-    size = dimensions;
   }
 
   void syncAssetCaches(const std::shared_ptr<const SceneModels3D> &newModels,
@@ -1819,8 +1828,128 @@ void Scene3D::setEditorOverlay(EditorOverlayState state) { overlay_ = std::move(
 
 const EditorOverlayState &Scene3D::editorOverlay() const { return overlay_; }
 
+void Scene3D::setRenderProfile(RenderProfile profile) {
+  const RenderProfile sanitized = sanitizeRenderProfile(std::move(profile));
+  if (sanitized == profile_) {
+    return;
+  }
+  profile_ = sanitized;
+  dynamicResolution_.configure(profile_);
+  if (state_) {
+    state_->profile = profile_;
+    state_->trimDynamicMeshes();
+    if (state_->rhi != nullptr) {
+      if (state_->textureBytes > profile_.maxTextureBytes ||
+          state_->texturePixels > profile_.maxTexturePixels) {
+        state_->forwardPass.invalidatePipelinesAndBindings();
+        state_->shadowPass.invalidateBindings();
+        state_->prepass.invalidateBindings();
+        state_->textures.clear();
+        state_->imageKeys.clear();
+        state_->textureBytes = 0;
+        state_->texturePixels = 0;
+      }
+      if (state_->meshBytes > profile_.maxMeshBytes) {
+        state_->forwardPass.invalidatePipelinesAndBindings();
+        state_->shadowPass.invalidateBindings();
+        state_->prepass.invalidateBindings();
+        state_->meshes.clear();
+        state_->instancedBatches.clear();
+        state_->meshBytes = 0;
+        state_->dynamicMeshBytes = 0;
+        state_->dynamicMeshCount = 0;
+        state_->dynamicCacheScope.reset();
+      }
+      if (!profile_.postProcessingEnabled || !profile_.smaaEnabled) {
+        state_->post.reset();
+        state_->copiedTexture = nullptr;
+      }
+      if (!profile_.gtaoAllowed) {
+        state_->gtaoPass.reset();
+        state_->lastGtaoTexture = nullptr;
+        state_->forwardPass.invalidatePipelinesAndBindings();
+      }
+      if (!profile_.shadowsEnabled && state_->shadowPass.shadowLayerCount() > 0) {
+        state_->shadowPass.initialize(state_->rhi);
+        state_->forwardPass.invalidatePipelinesAndBindings();
+      }
+    }
+  }
+}
+
+void Scene3D::setRenderProfilePreset(RenderProfilePreset preset) {
+  setRenderProfile(makeRenderProfile(preset));
+}
+
+const RenderProfile &Scene3D::renderProfile() const noexcept { return profile_; }
+
+float Scene3D::activeResolutionScale() const noexcept { return dynamicResolution_.currentScale(); }
+
+QSize Scene3D::activeRenderSize() const noexcept {
+  return state_ ? state_->renderSize : QSize{};
+}
+
+void Scene3D::recordGpuFrameTimeMs(double frameTimeMs) noexcept {
+  (void)dynamicResolution_.observeFrameTimeMs(frameTimeMs);
+}
+
+void Scene3D::suspendGpuResources() {
+  ++gpuSuspendCount_;
+  auto fresh = std::make_unique<State>();
+  fresh->profile = profile_;
+  state_ = std::move(fresh);
+  dynamicResolution_.reset();
+}
+
+void Scene3D::clearTransientPresentationState() {
+  if (!state_) {
+    return;
+  }
+  state_->lastRenderCache = {};
+  state_->prepass.reset();
+  state_->clearDynamicMeshes();
+  state_->animationCursors.clear();
+  state_->dynamicCacheScope.reset();
+  if (state_->pendingPicks) {
+    for (auto &entry : state_->pendingPicks->pending) {
+      if (entry && !entry->finished) {
+        entry->finished = true;
+        if (entry->onResult) {
+          auto cb = std::move(entry->onResult);
+          try {
+            cb(std::nullopt);
+          } catch (...) {
+            std::fputs("Scene3D: suppressed exception in pick reset callback\n", stderr);
+          }
+        }
+      }
+    }
+    state_->pendingPicks->pending.clear();
+  }
+}
+
+bool Scene3D::hasGpuResources() const noexcept {
+  return state_ != nullptr && state_->rhi != nullptr;
+}
+
+std::uint64_t Scene3D::gpuSuspendCount() const noexcept { return gpuSuspendCount_; }
+
+std::uint64_t Scene3D::gpuRecreateCount() const noexcept { return gpuRecreateCount_; }
+
 std::optional<std::string> Scene3D::pickEntityId(int pixelX, int pixelY) const {
-  return state_->prepass.pickEntityId(pixelX, pixelY);
+  if (!state_) {
+    return std::nullopt;
+  }
+  int mappedX = pixelX;
+  int mappedY = pixelY;
+  if (state_->size.isValid() && state_->renderSize.isValid() && state_->size != state_->renderSize &&
+      state_->size.width() > 0 && state_->size.height() > 0) {
+    mappedX = static_cast<int>(
+        std::lround(double(pixelX) * double(state_->renderSize.width()) / double(state_->size.width())));
+    mappedY = static_cast<int>(
+        std::lround(double(pixelY) * double(state_->renderSize.height()) / double(state_->size.height())));
+  }
+  return state_->prepass.pickEntityId(mappedX, mappedY);
 }
 
 std::optional<std::string> Scene3D::pickEntity(QRhi *rhi, QSize viewportSize,
@@ -1832,7 +1961,7 @@ std::optional<std::string> Scene3D::pickEntity(QRhi *rhi, QSize viewportSize,
   if (!rhi || viewportSize.width() <= 0 || viewportSize.height() <= 0) {
     return std::nullopt;
   }
-  State::ensure(state_, rhi, 1, false);
+  State::ensure(state_, rhi, 1, false, profile_, gpuRecreateCount_);
   auto &s = *state_;
   s.lastRenderCache.valid = false;
   s.lastRenderCache.prepassReady = false;
@@ -1900,7 +2029,7 @@ void Scene3D::requestPickInFrame(QRhi *rhi, QRhiCommandBuffer *cb, QSize viewpor
     }
     return;
   }
-  State::ensure(state_, rhi, 1, false);
+  State::ensure(state_, rhi, 1, false, profile_, gpuRecreateCount_);
   auto &s = *state_;
 
   // Prune completed async readbacks before queueing a new one.
@@ -2019,11 +2148,17 @@ RenderReport Scene3D::renderTyped(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTa
   const double gpuFrameMs =
       (std::isfinite(rawGpuSec) && rawGpuSec >= 0.0) ? (rawGpuSec * 1000.0) : 0.0;
 
-  State::ensure(state_, rhi, output->sampleCount(), true);
+  State::ensure(state_, rhi, output->sampleCount(), true, profile_, gpuRecreateCount_);
   auto &s = *state_;
   s.lastRenderCache.valid = false;
   s.lastRenderCache.prepassReady = false;
-  s.resize(output->pixelSize());
+  if (profile_.dynamicResolutionEnabled && gpuTimestampsSupported && gpuFrameMs > 0.0) {
+    (void)dynamicResolution_.observeFrameTimeMs(gpuFrameMs);
+  }
+  const QSize outputSize = output->pixelSize();
+  const QSize internalRenderSize =
+      computeScaledRenderSize(outputSize, dynamicResolution_.currentScale());
+  s.resize(outputSize, internalRenderSize);
   State::UploadTransaction tx(s, rhi->nextResourceUpdateBatch());
   s.syncAssetCaches(models, images, document, frame, tx, true);
   s.uploadDefaultDfgIfNeeded(tx);
@@ -2031,7 +2166,7 @@ RenderReport Scene3D::renderTyped(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTa
   if (!frame.environment.has_value()) {
     throw Error("render", "Scene3D requires frame environment");
   }
-  const auto &env = *frame.environment;
+  const auto env = applyRenderProfileToEnvironment(*frame.environment, profile_);
   const auto camera = resolveCamera3D(document, frame);
   const auto eye = vector(camera.position);
   const auto destination = vector(camera.target);
@@ -2055,7 +2190,7 @@ RenderReport Scene3D::renderTyped(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTa
   scene.ambientCount = {ambient[0] * ambientIntensity, ambient[1] * ambientIntensity,
                         ambient[2] * ambientIntensity, 0};
   scene.backend = {rhi->isClipDepthZeroToOne() ? 1.F : 0.F, rhi->isYUpInFramebuffer() ? 1.F : -1.F,
-                   float(s.size.width()), float(s.size.height())};
+                   float(s.renderSize.width()), float(s.renderSize.height())};
   if (env.fog.has_value()) {
     const auto &fog = *env.fog;
     scene.fogColorEnabled = parseLinearColor(fog.color, 1);
@@ -2110,7 +2245,7 @@ RenderReport Scene3D::renderTyped(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTa
   SkyCamera3D skyCamera;
   skyCamera.inverseViewProjection = scene.inverseViewProjection.matrix();
   skyCamera.cameraPosition = eye;
-  skyCamera.pixelSize = s.size;
+  skyCamera.pixelSize = s.renderSize;
   skyCamera.far = far;
   s.sky.prepareBackground(tx.batch(), s.forwardPass.hdrPassDescriptor(), skyCamera);
 
@@ -2157,7 +2292,7 @@ RenderReport Scene3D::renderTyped(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTa
   particleCamera.right = inverseView.mapVector({1, 0, 0});
   particleCamera.up = inverseView.mapVector({0, 1, 0});
   particleCamera.position = eye;
-  particleCamera.pixelSize = s.size;
+  particleCamera.pixelSize = s.renderSize;
   particleCamera.linearDepth = s.forwardPass.linearDepthTexture();
   particleCamera.depthSampler = s.clampSampler.get();
   particleCamera.fogColor = {scene.fogColorEnabled[0], scene.fogColorEnabled[1],
@@ -2202,14 +2337,37 @@ RenderReport Scene3D::renderTyped(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTa
   s.trimDynamicMeshes();
   s.buildInstancedBatches(tx.batch());
 
+  std::vector<schema::NativeFrameEntity3D> filteredShadowEntityStorage;
+  std::vector<const schema::NativeFrameEntity3D *> shadowOrderedEntities = orderedEntities;
+  if (!profile_.localPointShadowsEnabled) {
+    filteredShadowEntityStorage.reserve(orderedEntities.size());
+    for (std::size_t i = 0; i < shadowOrderedEntities.size(); ++i) {
+      const auto *entry = shadowOrderedEntities[i];
+      if (!entry->light3d.has_value()) {
+        continue;
+      }
+      if (const auto *pt = std::get_if<schema::NativeGameLight3DPoint>(&*entry->light3d);
+          pt && pt->castShadow.value_or(false)) {
+        filteredShadowEntityStorage.push_back(*entry);
+        std::get<schema::NativeGameLight3DPoint>(*filteredShadowEntityStorage.back().light3d)
+            .castShadow = false;
+        shadowOrderedEntities[i] = &filteredShadowEntityStorage.back();
+      }
+    }
+  }
+
   ShadowPassPlanInput3D shadowPlanInput;
   shadowPlanInput.rhi = rhi;
   shadowPlanInput.environment = &env;
-  shadowPlanInput.orderedEntities = &orderedEntities;
+  shadowPlanInput.orderedEntities = &shadowOrderedEntities;
   shadowPlanInput.view = view;
   shadowPlanInput.projection = projection;
   shadowPlanInput.worldTransforms = &world;
   shadowPlanInput.updates = tx.batch();
+  if (!env.shadows.enabled && s.shadowPass.shadowLayerCount() > 0) {
+    s.shadowPass.initialize(rhi);
+    s.forwardPass.invalidatePipelinesAndBindings();
+  }
   if (s.shadowPass.plan(shadowPlanInput, scene)) {
     s.forwardPass.invalidatePipelinesAndBindings();
   }
@@ -2246,12 +2404,13 @@ RenderReport Scene3D::renderTyped(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTa
   const auto shadowStats = s.shadowPass.execute(shadowExecInput, tx.batchRef());
   tx.commitIfSubmitted();
 
+  const bool effectiveGtaoEnabled = gtaoEnabled_ && profile_.gtaoAllowed;
   PrepassOutput3D prepassOut;
-  if (entityPickingEnabled_ || gtaoEnabled_) {
+  if (entityPickingEnabled_ || effectiveGtaoEnabled) {
     PrepassInput3D prepassInput;
     prepassInput.rhi = rhi;
     prepassInput.cb = cb;
-    prepassInput.size = s.size;
+    prepassInput.size = s.renderSize;
     prepassInput.viewProjection = viewProjection;
     prepassInput.skinPaletteBuffer = s.skinPaletteBuffer.get();
     prepassInput.textures = &s.textures;
@@ -2265,11 +2424,11 @@ RenderReport Scene3D::renderTyped(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTa
 
   GtaoPassOutput3D gtaoOut;
   QRhiTexture *activeGtaoTexture = s.whiteAo.get();
-  if (gtaoEnabled_ && prepassOut.depthTexture != nullptr) {
+  if (effectiveGtaoEnabled && prepassOut.depthTexture != nullptr) {
     GtaoPassInput3D gtaoInput;
     gtaoInput.rhi = rhi;
     gtaoInput.cb = cb;
-    gtaoInput.size = s.size;
+    gtaoInput.size = computeScaledRenderSize(s.renderSize, profile_.gtaoResolutionScale);
     gtaoInput.depthTexture = prepassOut.depthTexture;
     gtaoInput.depthIsLinear = false;
     gtaoInput.fovDegrees = static_cast<float>(camera.fov);
@@ -2290,7 +2449,7 @@ RenderReport Scene3D::renderTyped(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTa
   ForwardPbrPassInput3D forwardInput;
   forwardInput.rhi = rhi;
   forwardInput.cb = cb;
-  forwardInput.size = s.size;
+  forwardInput.size = s.renderSize;
   forwardInput.backgroundColor = QColor::fromRgbF(background[0], background[1], background[2], 1);
   forwardInput.sceneBuffer = s.sceneBuffer.get();
   forwardInput.materialBuffer = s.materialBuffer.get();
@@ -2314,7 +2473,28 @@ RenderReport Scene3D::renderTyped(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTa
   const auto forwardOutput = s.forwardPass.execute(forwardInput, tx.batchRef());
   tx.commitIfSubmitted();
 
-  auto *finalTex = s.post.renderTyped(rhi, cb, forwardOutput.hdrTexture, s.size, env);
+  const bool runPostFx = profile_.postProcessingEnabled && profile_.smaaEnabled;
+  QRhiTexture *finalTex = forwardOutput.hdrTexture;
+  PostFXReport3D postReport{};
+  std::size_t postPasses = 0;
+  std::size_t postTargetBytes = 0;
+  if (runPostFx) {
+    const std::uint64_t requiredPostBytes = computePostFXTargetBytes(s.renderSize);
+    if (requiredPostBytes > profile_.maxPostFxTargetBytes) {
+      throw Error("resource_limit", "Scene PostFX target budget exceeded");
+    }
+    finalTex = s.post.renderTyped(rhi, cb, forwardOutput.hdrTexture, s.renderSize, env);
+    postReport = s.post.reportTyped();
+    postPasses =
+        postReport.active ? (4 + (postReport.bloom ? 13 : 0) + (postReport.vignette ? 1 : 0)) : 0;
+    postTargetBytes = static_cast<std::size_t>(requiredPostBytes);
+  } else {
+    postReport.toneMapping = "none";
+    postReport.antialias = "off";
+    postReport.bloom = false;
+    postReport.vignette = false;
+    postReport.active = false;
+  }
   if (overlay_.mask != OverlayNone) {
     ResourceUpdateBatchGuard overlayUpdate(rhi->nextResourceUpdateBatch());
     if (!overlayUpdate) {
@@ -2331,18 +2511,16 @@ RenderReport Scene3D::renderTyped(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTa
   s.lastRenderCache.signature =
       computeFramePickSignature(document, frame, camera, models.get(), images.get(), s.size);
   s.lastRenderCache.viewProjection = viewProjection;
-  s.lastRenderCache.prepassReady =
-      (entityPickingEnabled_ || gtaoEnabled_) && prepassOut.entityIdTexture != nullptr;
+  s.lastRenderCache.prepassReady = (entityPickingEnabled_ || effectiveGtaoEnabled) &&
+                                   prepassOut.entityIdTexture != nullptr &&
+                                   s.renderSize == s.size;
   s.lastRenderCache.valid = true;
 
   const auto renderEnd = std::chrono::steady_clock::now();
   const double renderCpuMs =
       std::chrono::duration<double, std::milli>(renderEnd - renderStart).count();
 
-  const auto postReport = s.post.reportTyped();
   const auto skyReport = s.sky.reportTyped();
-  const std::size_t postPasses =
-      postReport.active ? (4 + (postReport.bloom ? 13 : 0) + (postReport.vignette ? 1 : 0)) : 0;
   const std::size_t sceneDrawCalls = forwardOutput.drawCalls;
   const std::size_t fullscreenDrawCalls = postPasses + gtaoOut.passCount + 3;
   const auto *cube = s.sky.cubeTexture();
@@ -2350,6 +2528,16 @@ RenderReport Scene3D::renderTyped(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTa
       cube ? std::size_t(cube->pixelSize().width()) * cube->pixelSize().height() * 6 * 8 : 0;
   if (s.sky.environmentTexture()) {
     skyTexBytes += 2ULL * 768ULL * 1024ULL * 8ULL;
+  }
+
+  int effectiveShadowMapSize = 0;
+  if (!env.omittedFields_.test(2) && env.shadows.enabled) {
+    effectiveShadowMapSize = 1024;
+    if (!env.shadows.omittedFields_.test(1)) {
+      if (const auto *ms = std::get_if<int64_t>(&env.shadows.mapSize); ms && *ms > 0) {
+        effectiveShadowMapSize = static_cast<int>(*ms);
+      }
+    }
   }
 
   RenderReport report;
@@ -2367,10 +2555,11 @@ RenderReport Scene3D::renderTyped(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTa
   report.sky = std::move(sky);
   report.postfx = postReport;
   report.passes = postPasses;
-  report.targetBytes = static_cast<std::size_t>(computePostFXTargetBytes(s.size));
-  report.maxTargetBytes = static_cast<std::size_t>(PostFXMaxTargetBytes);
-  report.smaa = "1x-medium";
-  report.bloomMips = 5;
+  report.targetBytes = postTargetBytes;
+  report.maxTargetBytes = profile_.maxPostFxTargetBytes;
+  report.smaa = runPostFx ? "1x-medium" : "off";
+  report.bloomMips = (runPostFx && profile_.bloomEnabled) ? 5 : 0;
+  report.shadowMapSize = effectiveShadowMapSize;
   report.shadowTextureBytes = s.shadowPass.textureBytes();
   report.scenePipelineCount = forwardOutput.pipelineCount + s.shadowPass.pipelineCount();
   report.sceneMeshCount = s.meshes.size();
@@ -2384,7 +2573,7 @@ RenderReport Scene3D::renderTyped(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTa
   report.meshBytes = s.meshBytes;
   report.texturePixels = s.texturePixels;
   report.imageGpuBytes = s.textureBytes;
-  report.imageGpuByteBudget = TextureByteBudget;
+  report.imageGpuByteBudget = profile_.maxTextureBytes;
   report.sceneTriangles = forwardOutput.triangles;
   report.shadowTriangles = shadowStats.triangles;
   report.sceneDrawCalls = sceneDrawCalls;
@@ -2394,7 +2583,7 @@ RenderReport Scene3D::renderTyped(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTa
   report.totalTriangles = forwardOutput.triangles + shadowStats.triangles + fullscreenDrawCalls;
   report.geometryCountScope = "scene and shadow geometry; fullscreen adds postFX, sky, "
                               "final copy and HUD";
-  report.shadowLayers = s.shadowPass.shadowLayerCount();
+  report.shadowLayers = env.shadows.enabled ? s.shadowPass.shadowLayerCount() : 0;
   report.lights = int(scene.ambientCount[3]);
   report.width = s.size.width();
   report.height = s.size.height();
@@ -2406,7 +2595,7 @@ RenderReport Scene3D::renderTyped(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTa
   report.instancedBatches = s.instancedBatches.size();
   report.instancedEntities = s.lastInstancedEntityCount;
   report.instanceBufferBytes = s.instanceBufferUsedBytes;
-  report.gtaoEnabled = gtaoEnabled_;
+  report.gtaoEnabled = effectiveGtaoEnabled;
   report.gtaoTextureBytes = gtaoOut.textureBytes;
   report.renderCpuMs = (std::isfinite(renderCpuMs) && renderCpuMs >= 0.0) ? renderCpuMs : 0.0;
   report.gpuTimestampsSupported = gpuTimestampsSupported;

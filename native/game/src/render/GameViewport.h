@@ -4,6 +4,7 @@
 #include "core/Error.h"
 #include "core/RuntimeTypes.h"
 #include "render/EditorOverlayState.h"
+#include "render/RenderProfile.h"
 #include "render/Scene2D.h"
 #include "render/Scene3D.h"
 #include <QImage>
@@ -37,6 +38,10 @@ public:
   std::shared_ptr<const schema::NativeFrame> latestTyped() const {
     std::scoped_lock lock(mutex_);
     return latestTyped_;
+  }
+  void clear() {
+    std::scoped_lock lock(mutex_);
+    latestTyped_.reset();
   }
 
 private:
@@ -102,6 +107,38 @@ public:
   void setEditorOverlay(const EditorOverlayState &state);
   [[nodiscard]] const EditorOverlayState &editorOverlay() const { return editorOverlay_; }
 
+  // Configures scalable rendering quality profile (DesktopHigh, DesktopMedium,
+  // MobileBaseline, MobileLow). Never alters simulation or physics state.
+  void setRenderProfile(const RenderProfile &profile);
+  void setRenderProfilePreset(RenderProfilePreset preset);
+  [[nodiscard]] const RenderProfile &renderProfile() const noexcept { return renderProfile_; }
+
+  // Explicit GPU suspension/resume lifecycle (mobile backgrounding, surface
+  // loss, or context recreation). suspendGraphics() releases all QRhi buffers,
+  // textures, pipelines, and targets on the render thread and halts presenting;
+  // resumeGraphics() cleanly recreates GPU resources on the next frame.
+  void suspendGraphics();
+  void resumeGraphics();
+  [[nodiscard]] bool isGraphicsSuspended() const noexcept { return graphicsSuspended_; }
+  [[nodiscard]] std::uint64_t graphicsSuspendRevision() const noexcept {
+    return graphicsSuspendRevision_;
+  }
+  [[nodiscard]] std::uint64_t graphicsResumeRevision() const noexcept {
+    return graphicsResumeRevision_;
+  }
+  [[nodiscard]] std::uint64_t gpuRecreateCount() const noexcept { return gpuRecreateCount_; }
+  [[nodiscard]] bool rendererHasGpuResources() const noexcept { return rendererHasGpuResources_; }
+
+  // Clears pending frames, cached interpolation history, and queued GPU picks
+  // across match epoch or scene transitions (MULTIPLAYER.md Decision D4).
+  void resetPresentationState(std::uint32_t matchEpoch = 0);
+  [[nodiscard]] std::uint64_t presentationResetRevision() const noexcept {
+    return presentationResetRevision_;
+  }
+  [[nodiscard]] std::uint64_t rendererPresentationResets() const noexcept {
+    return rendererPresentationResets_;
+  }
+
   // Projects the selected entity's 3D/2D transform gizmo into item-local
   // logical coordinates and returns 1 (X), 2 (Y), 3 (Z), or 0 (none) within
   // hit threshold. Pure CPU math on GUI thread with zero GPU stalls.
@@ -156,6 +193,15 @@ private:
   std::shared_ptr<FrameMailbox> mailbox_;
   std::uint64_t mailboxRevision_ = 0;
   EditorOverlayState editorOverlay_;
+  RenderProfile renderProfile_ = makeRenderProfile(RenderProfilePreset::DesktopHigh);
+  bool graphicsSuspended_ = false;
+  std::uint64_t graphicsSuspendRevision_ = 0;
+  std::uint64_t graphicsResumeRevision_ = 0;
+  std::uint64_t gpuRecreateCount_ = 0;
+  bool rendererHasGpuResources_ = false;
+  std::uint64_t presentationResetRevision_ = 0;
+  std::uint32_t presentationMatchEpoch_ = 0;
+  std::uint64_t rendererPresentationResets_ = 0;
   QString error_;
   RenderReport typedReport_;
   std::function<void(const TickInput &)> inputTyped_;

@@ -5,6 +5,7 @@
 #include "core/RuntimeTypes.h"
 #include "render/EditorOverlayState.h"
 #include "render/Hud3D.h"
+#include "render/RenderProfile.h"
 #include "render/Scene2D.h"
 #include <QSize>
 #include <functional>
@@ -51,6 +52,34 @@ public:
   void setEditorOverlay(EditorOverlayState state);
   [[nodiscard]] const EditorOverlayState &editorOverlay() const;
 
+  // Scalable rendering profile (DesktopHigh, DesktopMedium, MobileBaseline,
+  // MobileLow) controlling shadow ceilings, post-processing features, dynamic
+  // resolution scaling, and GPU resource budgets. Never affects simulation.
+  void setRenderProfile(RenderProfile profile);
+  void setRenderProfilePreset(RenderProfilePreset preset);
+  [[nodiscard]] const RenderProfile &renderProfile() const noexcept;
+  [[nodiscard]] float activeResolutionScale() const noexcept;
+  [[nodiscard]] QSize activeRenderSize() const noexcept;
+
+  // Feeds an observed GPU/frame duration (ms) into the profile's dynamic
+  // resolution controller. No-op when dynamicResolutionEnabled is false.
+  void recordGpuFrameTimeMs(double frameTimeMs) noexcept;
+
+  // Releases all QRhi buffers, textures, samplers, pipelines, render targets,
+  // and sub-pass GPU state on the Qt RHI render thread (e.g. mobile background
+  // / surface loss). Preserves profile and toggle configuration so the next
+  // renderTyped() cleanly recreates every GPU resource.
+  void suspendGpuResources();
+
+  // Clears transient frame-local presentation state (cached pick readbacks,
+  // dynamic meshes, animation cursors, last-render cache) across match epoch
+  // or scene transitions without tearing down static GPU pipelines.
+  void clearTransientPresentationState();
+
+  [[nodiscard]] bool hasGpuResources() const noexcept;
+  [[nodiscard]] std::uint64_t gpuSuspendCount() const noexcept;
+  [[nodiscard]] std::uint64_t gpuRecreateCount() const noexcept;
+
   // Reads the entity ID at top-left viewport coordinates (pixelX, pixelY) from
   // the most recently completed entity-ID prepass readback.
   [[nodiscard]] std::optional<std::string> pickEntityId(int pixelX, int pixelY) const;
@@ -76,8 +105,12 @@ public:
 private:
   struct State;
   std::unique_ptr<State> state_;
+  RenderProfile profile_ = makeRenderProfile(RenderProfilePreset::DesktopHigh);
+  DynamicResolutionController dynamicResolution_{profile_};
   bool entityPickingEnabled_ = false;
   bool gtaoEnabled_ = false;
   EditorOverlayState overlay_;
+  std::uint64_t gpuSuspendCount_ = 0;
+  std::uint64_t gpuRecreateCount_ = 0;
 };
 } // namespace nodetool::game
