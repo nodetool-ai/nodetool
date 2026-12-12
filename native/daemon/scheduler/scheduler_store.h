@@ -105,6 +105,17 @@ struct InterruptedJobRow {
     std::string status;
 };
 
+enum class DeliverInputStatus : std::uint8_t {
+    Inserted,
+    Duplicate,
+    Failed,
+};
+
+struct DeliverInputResult {
+    DeliverInputStatus status = DeliverInputStatus::Failed;
+    std::optional<std::string> error;
+};
+
 std::int64_t nowEpochMs() noexcept;
 std::string answeredProject(const std::string& userId, const std::string& projectId);
 std::optional<std::string> findNodeTypeInGraph(const std::string& graphJson, const std::string& nodeId);
@@ -135,13 +146,17 @@ public:
     std::vector<TriggerRegistrationRow> listAllEnabled();
     bool hasEnabledTriggers();
     std::vector<std::string> listActiveTriggerOwners();
-    std::vector<InterruptedJobRow> listInterruptedSchedulerJobs();
+    Result<std::vector<InterruptedJobRow>> listInterruptedSchedulerJobs();
 
-    bool deliverTriggerInput(const std::string& workflowId, const std::string& nodeId, const std::string& inputId,
-                             const nlohmann::json& payload, std::int64_t nowMs = nowEpochMs());
+    DeliverInputResult deliverTriggerInput(const std::string& workflowId, const std::string& nodeId, const std::string& inputId,
+                                           const nlohmann::json& payload, std::int64_t nowMs = nowEpochMs());
     std::vector<TriggerInputRow> findUnprocessedInputs(const std::string& workflowId, const std::string& nodeId, int limit = 100);
     std::optional<TriggerInputRow> findUnprocessedInputByInputId(const std::string& inputId);
     bool markInputProcessed(const std::string& id, const std::string& nowIso);
+    bool claimInputForLaunch(const std::string& id, const std::string& jobId, const std::string& nowIso);
+    bool releaseInputClaim(const std::string& id, const std::string& jobId);
+    bool finalizeInputClaim(const std::string& id, const std::string& jobId);
+    bool finalizeInputClaimByJobId(const std::string& jobId);
 
     bool updateRegistrationColumns(const std::string& id, const nlohmann::json& patch,
                                    const nlohmann::json& events = nlohmann::json::array());

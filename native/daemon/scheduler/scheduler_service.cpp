@@ -223,6 +223,7 @@ struct ScannedEntry {
     std::int64_t mtimeMs = 0;
     std::uintmax_t size = 0;
     bool isDir = false;
+    bool hasSize = true;
 };
 
 std::int64_t fileTimeToEpochMs(fs::file_time_type ft) {
@@ -238,7 +239,8 @@ struct ScanResult {
 };
 
 ScanResult scanWatchDirectory(const fs::path& watchPath, bool recursive, const std::vector<std::string>& patterns,
-                              const std::vector<std::string>& ignorePatterns) {
+                              const std::vector<std::string>& ignorePatterns,
+                              std::size_t snapshotCap = kCatchUpSnapshotCap) {
     ScanResult out;
     std::error_code ec;
     if (!fs::exists(watchPath, ec) || ec) {
@@ -251,7 +253,7 @@ ScanResult scanWatchDirectory(const fs::path& watchPath, bool recursive, const s
         const auto sz = fs::file_size(watchPath, ec);
         const std::string name = watchPath.filename().generic_string();
         if (matchesAnyPattern(patterns, name, name) && !matchesAnyPattern(ignorePatterns, name, name)) {
-            out.entries.emplace(watchPath.generic_string(), ScannedEntry{mtimeMs, ec ? 0 : sz, false});
+            out.entries.emplace(watchPath.generic_string(), ScannedEntry{mtimeMs, ec ? 0 : sz, false, true});
         }
         return out;
     }
@@ -279,14 +281,14 @@ ScanResult scanWatchDirectory(const fs::path& watchPath, bool recursive, const s
             sz = entry.file_size(entryEc);
             if (entryEc) sz = 0;
         }
-        out.entries.emplace(absPath.generic_string(), ScannedEntry{mtimeMs, sz, isDir});
+        out.entries.emplace(absPath.generic_string(), ScannedEntry{mtimeMs, sz, isDir, true});
     };
 
     if (recursive) {
         fs::recursive_directory_iterator it(watchPath, fs::directory_options::skip_permission_denied, ec);
         fs::recursive_directory_iterator end;
         for (; !ec && it != end; it.increment(ec)) {
-            if (out.entries.size() >= kCatchUpSnapshotCap) {
+            if (out.entries.size() >= snapshotCap) {
                 out.truncated = true;
                 break;
             }
@@ -296,7 +298,7 @@ ScanResult scanWatchDirectory(const fs::path& watchPath, bool recursive, const s
         fs::directory_iterator it(watchPath, fs::directory_options::skip_permission_denied, ec);
         fs::directory_iterator end;
         for (; !ec && it != end; it.increment(ec)) {
-            if (out.entries.size() >= kCatchUpSnapshotCap) {
+            if (out.entries.size() >= snapshotCap) {
                 out.truncated = true;
                 break;
             }
@@ -531,21 +533,24 @@ struct SpawnedRunner {
     ~SpawnedRunner() { close(); }
 
     // Unblocks the fenced child so it proceeds to execute nodetool-graph-runner.
-    // Must only be called AFTER the job row records this runner's PID and the input is claimed (W2-2).
-    void releaseLaunchFence() noexcept {
+    // Must only be called AFTER the job row records this runner's PID and the input is claimed (W2-2, FS-4).
+    [[nodiscard]] bool releaseLaunchFence() noexcept {
 #if !defined(_WIN32)
-        if (launchFenceWriteFd >= 0) {
-            const char go = 'G';
-            (void)::write(launchFenceWriteFd, &go, 1);
-            ::close(launchFenceWriteFd);
-            launchFenceWriteFd = -1;
-        }
+        if (launchFenceWriteFd < 0) return false;
+        const char go = 'G';
+        ssize_t n = 0;
+        do {
+            n = ::write(launchFenceWriteFd, &go, 1);
+        } while (n < 0 && errno == EINTR);
+        ::close(launchFenceWriteFd);
+        launchFenceWriteFd = -1;
+        return n == 1;
 #else
-        if (primaryThread != nullptr) {
-            (void)ResumeThread(primaryThread);
-            CloseHandle(primaryThread);
-            primaryThread = nullptr;
-        }
+        if (primaryThread == nullptr) return false;
+        const DWORD prevSuspend = ResumeThread(primaryThread);
+        CloseHandle(primaryThread);
+        primaryThread = nullptr;
+        return prevSuspend != static_cast<DWORD>(-1);
 #endif
     }
 
@@ -1035,7 +1040,10 @@ struct SchedulerService::Impl : std::enable_shared_from_this<SchedulerService::I
         std::string eventType;
         bool isDir = false;
         std::int64_t mtimeMs = 0;
+        std::uintmax_t size = 0;
         std::int64_t lastSeenMs = 0;
+        bool retryImmediate = false;
+        std::string inputId;
     };
     struct WatchedRegistration {
         std::string userId;
@@ -1061,9 +1069,11 @@ struct SchedulerService::Impl : std::enable_shared_from_this<SchedulerService::I
 
     struct ActiveJob {
         std::string jobId;
+        // Shared with the runner thread so shutdown can cancel or outlive a timed-out runner safely.
         std::shared_ptr<std::atomic<bool>> cancelFlag;
+        // Shared with the runner thread so completion never dereferences a raw ActiveJob*.
+        std::shared_ptr<std::atomic<bool>> finished = std::make_shared<std::atomic<bool>>(false);
         std::thread thread;
-        bool finished = false;
     };
     std::mutex jobsMutex;
     std::condition_variable jobsCv;
@@ -1072,6 +1082,23 @@ struct SchedulerService::Impl : std::enable_shared_from_this<SchedulerService::I
     std::thread workerThread;
 
     explicit Impl(Options opts) : options(std::move(opts)), store(*options.client) {}
+
+    ~Impl() {
+        // Safety net if a timed-out shutdown left a stuck job thread: detach rather than std::terminate().
+        // The job thread only holds weak_ptr<Impl> and shared_ptr atomic flags.
+        const std::lock_guard lock(jobsMutex);
+        for (auto& job : jobs) {
+            if (job && job->thread.joinable()) {
+                job->thread.detach();
+            }
+        }
+        jobs.clear();
+    }
+
+    bool isStopping() {
+        const std::lock_guard lock(queueMutex);
+        return stopping;
+    }
 
     std::int64_t nowMs() const {
         return options.nowMs ? options.nowMs() : nowEpochMs();
@@ -1144,23 +1171,51 @@ struct SchedulerService::Impl : std::enable_shared_from_this<SchedulerService::I
         return out;
     }
 
-    void reconcileInterruptedJobs() {
-        const auto interrupted = store.listInterruptedSchedulerJobs();
-        if (interrupted.empty()) return;
-        const std::int64_t selfPid = static_cast<std::int64_t>(transport::selfPid());
-        const std::string stamp = triggers::isoFromMs(nowMs());
-        for (const auto& job : interrupted) {
-            const auto parsed = parseSchedulerWorkerId(job.workerId);
-            if (!parsed) continue;
-            const auto [schedPid, runnerPid] = *parsed;
-            if (schedPid == selfPid || isProcessAlive(schedPid)) continue;
-            if (runnerPid > 0) {
-                terminateOrphanRunner(runnerPid);
+    Result<void> reconcileInterruptedJobs() {
+        constexpr int kMaxAttempts = 3;
+        Error lastErr{Errc::Internal, "failed to reconcile interrupted scheduler jobs", {}};
+        for (int attempt = 0; attempt < kMaxAttempts; ++attempt) {
+            auto listed = store.listInterruptedSchedulerJobs();
+            if (!listed) {
+                lastErr = listed.error();
+                if (attempt + 1 < kMaxAttempts) {
+                    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+                }
+                continue;
             }
-            if (auto scoped = tryStoreFor(job.userId)) {
-                (void)scoped->store.finishJobRow(job.id, "failed", std::string("Interrupted by trigger scheduler restart"), stamp);
+            const auto& interrupted = listed.value();
+            if (interrupted.empty()) return {};
+
+            const std::int64_t selfPid = static_cast<std::int64_t>(transport::selfPid());
+            const std::string stamp = triggers::isoFromMs(nowMs());
+            bool allReconciled = true;
+            for (const auto& job : interrupted) {
+                const auto parsed = parseSchedulerWorkerId(job.workerId);
+                if (!parsed) continue;
+                const auto [schedPid, runnerPid] = *parsed;
+                if (schedPid == selfPid || isProcessAlive(schedPid)) continue;
+                if (runnerPid > 0) {
+                    terminateOrphanRunner(runnerPid);
+                }
+                auto scoped = tryStoreFor(job.userId);
+                if (!scoped) {
+                    lastErr = Error{Errc::Internal, "failed to open daemon client for user " + job.userId + " during startup reconciliation", {}};
+                    allReconciled = false;
+                    continue;
+                }
+                if (!scoped->store.finishJobRow(job.id, "failed", std::string("Interrupted by trigger scheduler restart"), stamp)) {
+                    lastErr = Error{Errc::Internal, "failed to mark interrupted job " + job.id + " failed during startup reconciliation", {}};
+                    allReconciled = false;
+                    continue;
+                }
+                (void)scoped->store.finalizeInputClaimByJobId(job.id);
+            }
+            if (allReconciled) return {};
+            if (attempt + 1 < kMaxAttempts) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(50));
             }
         }
+        return lastErr;
     }
 
     void refreshEnabledFlag() {
@@ -1168,15 +1223,23 @@ struct SchedulerService::Impl : std::enable_shared_from_this<SchedulerService::I
         notifyActiveChangedIfNeeded();
     }
 
-    void reapFinishedJobsLocked() {
+    std::vector<std::unique_ptr<ActiveJob>> takeFinishedJobsLocked() {
+        std::vector<std::unique_ptr<ActiveJob>> finishedJobs;
         auto it = jobs.begin();
         while (it != jobs.end()) {
-            if ((*it)->finished) {
-                if ((*it)->thread.joinable()) (*it)->thread.join();
+            if ((*it)->finished && (*it)->finished->load(std::memory_order_acquire)) {
+                finishedJobs.push_back(std::move(*it));
                 it = jobs.erase(it);
             } else {
                 ++it;
             }
+        }
+        return finishedJobs;
+    }
+
+    static void joinJobs(std::vector<std::unique_ptr<ActiveJob>>& finishedJobs) {
+        for (auto& job : finishedJobs) {
+            if (job && job->thread.joinable()) job->thread.join();
         }
     }
 
@@ -1201,8 +1264,8 @@ struct SchedulerService::Impl : std::enable_shared_from_this<SchedulerService::I
         (void)scoped->store.updateRegistrationColumns(registrationId, Json{{"cursor", snapshotJson.dump()}});
     }
 
-    void deliverFileEvent(SchedulerStore& ownerStore, const TriggerRegistrationRow& reg, const std::string& eventType,
-                          const std::string& filePath, bool isDir, const std::string& inputId, std::int64_t currentMs) {
+    [[nodiscard]] bool deliverFileEvent(SchedulerStore& ownerStore, const TriggerRegistrationRow& reg, const std::string& eventType,
+                                        const std::string& filePath, bool isDir, const std::string& inputId, std::int64_t currentMs) {
         const std::string stamp = triggers::isoFromMs(currentMs);
         const Json payload{
             {"event", eventType},
@@ -1211,8 +1274,16 @@ struct SchedulerService::Impl : std::enable_shared_from_this<SchedulerService::I
             {"is_directory", isDir},
             {"timestamp", stamp},
         };
-        (void)ownerStore.deliverTriggerInput(reg.workflowId, reg.nodeId, inputId, payload, currentMs);
+        const auto delivered = ownerStore.deliverTriggerInput(reg.workflowId, reg.nodeId, inputId, payload, currentMs);
+        if (delivered.status == DeliverInputStatus::Failed) {
+            const std::string err = delivered.error && !delivered.error->empty()
+                ? *delivered.error
+                : std::string("failed to persist file watch trigger input");
+            (void)ownerStore.updateRegistrationColumns(reg.id, Json{{"last_error", err}});
+            return false;
+        }
         (void)ownerStore.updateRegistrationColumns(reg.id, Json{{"last_fired_at", stamp}, {"last_error", nullptr}});
+        return true;
     }
 
     void runScheduleSweep() {
@@ -1255,13 +1326,22 @@ struct SchedulerService::Impl : std::enable_shared_from_this<SchedulerService::I
                 };
             }
 
-            (void)scoped->store.deliverTriggerInput(reg.workflowId, reg.nodeId, inputId, payload, currentMs);
+            const auto delivered = scoped->store.deliverTriggerInput(reg.workflowId, reg.nodeId, inputId, payload, currentMs);
+            if (delivered.status == DeliverInputStatus::Failed) {
+                const std::string err = delivered.error && !delivered.error->empty()
+                    ? *delivered.error
+                    : std::string("failed to persist scheduled trigger input");
+                (void)scoped->store.updateRegistrationColumns(reg.id, Json{{"last_error", err}});
+                continue;
+            }
             (void)scoped->store.updateRegistrationColumns(reg.id, Json{{"last_fired_at", stamp}, {"last_error", nullptr}});
         }
     }
 
     void runFileWatchSweep() {
         const std::int64_t currentMs = nowMs();
+        const std::size_t snapshotCap = options.fileWatchSnapshotCap > 0 ? options.fileWatchSnapshotCap : kCatchUpSnapshotCap;
+        const std::string truncationError = "File watch snapshot truncated at " + std::to_string(snapshotCap) + " entries";
         const auto regs = listAllOwnersEnabled(std::string("file_watch"));
         std::unordered_set<std::string> activeIds;
         for (const auto& reg : regs) activeIds.insert(reg.id);
@@ -1301,7 +1381,7 @@ struct SchedulerService::Impl : std::enable_shared_from_this<SchedulerService::I
                 existingIt = watches.end();
             }
 
-            ScanResult scan = scanWatchDirectory(watchPath, recursive, patterns, ignorePatterns);
+            ScanResult scan = scanWatchDirectory(watchPath, recursive, patterns, ignorePatterns, snapshotCap);
             if (scan.error) {
                 (void)ownerStore.updateRegistrationColumns(reg.id, Json{{"last_error", *scan.error}});
                 continue;
@@ -1319,40 +1399,71 @@ struct SchedulerService::Impl : std::enable_shared_from_this<SchedulerService::I
                 state.debounceMs = debounceMs;
                 state.catchUp = catchUp;
 
+                bool anyDeliveryFailed = false;
+                bool usedCatchUp = false;
                 if (catchUp && reg.cursor && !reg.cursor->empty()) {
                     const Json prevJson = Json::parse(*reg.cursor, nullptr, false);
                     if (prevJson.is_object() && prevJson.contains("entries") && prevJson["entries"].is_object()) {
+                        usedCatchUp = true;
                         const auto& prevEntries = prevJson["entries"];
                         for (const auto& [pathStr, cur] : scan.entries) {
                             const auto pit = prevEntries.find(pathStr);
                             if (pit == prevEntries.end() || !pit->is_number()) {
                                 if (eventsSet.count("created") > 0) {
                                     const std::string inputId = reg.id + ":catchup:created:" + pathStr + ":" + std::to_string(cur.mtimeMs);
-                                    deliverFileEvent(ownerStore, reg, "created", pathStr, cur.isDir, inputId, currentMs);
+                                    if (deliverFileEvent(ownerStore, reg, "created", pathStr, cur.isDir, inputId, currentMs)) {
+                                        state.snapshot[pathStr] = cur;
+                                    } else {
+                                        anyDeliveryFailed = true;
+                                        state.pending[pathStr] = PendingFileEvent{"created", cur.isDir, cur.mtimeMs, cur.size, currentMs, true, inputId};
+                                    }
+                                } else {
+                                    state.snapshot[pathStr] = cur;
                                 }
                             } else if (pit->get<std::int64_t>() != cur.mtimeMs && !cur.isDir) {
                                 if (eventsSet.count("modified") > 0) {
                                     const std::string inputId = reg.id + ":catchup:modified:" + pathStr + ":" + std::to_string(cur.mtimeMs);
-                                    deliverFileEvent(ownerStore, reg, "modified", pathStr, cur.isDir, inputId, currentMs);
+                                    if (deliverFileEvent(ownerStore, reg, "modified", pathStr, cur.isDir, inputId, currentMs)) {
+                                        state.snapshot[pathStr] = cur;
+                                    } else {
+                                        anyDeliveryFailed = true;
+                                        state.snapshot[pathStr] = ScannedEntry{pit->get<std::int64_t>(), 0, false, false};
+                                        state.pending[pathStr] = PendingFileEvent{"modified", false, cur.mtimeMs, cur.size, currentMs, true, inputId};
+                                    }
+                                } else {
+                                    state.snapshot[pathStr] = cur;
                                 }
+                            } else {
+                                state.snapshot[pathStr] = cur;
                             }
                         }
-                        for (const auto& [pathStr, _val] : prevEntries.items()) {
-                            if (scan.entries.find(pathStr) == scan.entries.end()) {
-                                if (eventsSet.count("deleted") > 0) {
-                                    const std::string inputId = reg.id + ":catchup:deleted:" + pathStr + ":" + std::to_string(currentMs);
-                                    deliverFileEvent(ownerStore, reg, "deleted", pathStr, false, inputId, currentMs);
+                        for (const auto& [pathStr, val] : prevEntries.items()) {
+                            if (scan.entries.find(pathStr) != scan.entries.end()) continue;
+                            const std::int64_t prevMtime = val.is_number() ? val.get<std::int64_t>() : 0;
+                            if (scan.truncated) {
+                                // FS-6: suppress deletion detection and preserve un-scanned cursor entries on truncated scans.
+                                state.snapshot[pathStr] = ScannedEntry{prevMtime, 0, false, false};
+                                continue;
+                            }
+                            if (eventsSet.count("deleted") > 0) {
+                                const std::string inputId = reg.id + ":catchup:deleted:" + pathStr + ":" + std::to_string(currentMs);
+                                if (!deliverFileEvent(ownerStore, reg, "deleted", pathStr, false, inputId, currentMs)) {
+                                    anyDeliveryFailed = true;
+                                    state.snapshot[pathStr] = ScannedEntry{prevMtime, 0, false, false};
+                                    state.pending[pathStr] = PendingFileEvent{"deleted", false, currentMs, 0, currentMs, true, inputId};
                                 }
                             }
                         }
                     }
                 }
 
-                state.snapshot = std::move(scan.entries);
+                if (!usedCatchUp) {
+                    state.snapshot = std::move(scan.entries);
+                }
                 if (scan.truncated) {
-                    (void)ownerStore.updateRegistrationColumns(
-                        reg.id, Json{{"last_error", "File watch snapshot truncated at 10000 entries"}});
-                } else if (reg.lastError && reg.lastError->starts_with("Watch path")) {
+                    (void)ownerStore.updateRegistrationColumns(reg.id, Json{{"last_error", truncationError}});
+                } else if (!anyDeliveryFailed && reg.lastError &&
+                           (reg.lastError->starts_with("Watch path") || reg.lastError->starts_with("File watch snapshot truncated"))) {
                     (void)ownerStore.updateRegistrationColumns(reg.id, Json{{"last_error", nullptr}});
                 }
                 watches.emplace(reg.id, std::move(state));
@@ -1367,42 +1478,91 @@ struct SchedulerService::Impl : std::enable_shared_from_this<SchedulerService::I
             state.debounceMs = debounceMs;
             state.catchUp = catchUp;
 
-            const auto recordChange = [&](const std::string& pathStr, const std::string& eventType, bool isDir, std::int64_t mtimeMs) {
-                if (state.events.count(eventType) == 0) return;
-                if (state.debounceMs <= 0) {
-                    const std::string inputId = reg.id + ":fw:" + eventType + ":" + pathStr + ":" + std::to_string(mtimeMs);
-                    deliverFileEvent(ownerStore, reg, eventType, pathStr, isDir, inputId, currentMs);
-                } else {
-                    state.pending[pathStr] = PendingFileEvent{eventType, isDir, mtimeMs, currentMs};
+            // FS-7 & FS-8: queue subscribed changes in state.pending and advance state.snapshot ONLY once delivered
+            // (unsubscribed events update state.snapshot directly).
+            const auto queuePending = [&](const std::string& pathStr, const std::string& eventType, bool isDir,
+                                          std::int64_t mtimeMs, std::uintmax_t size) {
+                const auto pit = state.pending.find(pathStr);
+                if (pit != state.pending.end()) {
+                    if (eventType == "deleted" && pit->second.eventType == "deleted") {
+                        return;
+                    }
+                    if (pit->second.eventType == eventType && pit->second.isDir == isDir &&
+                        pit->second.mtimeMs == mtimeMs && pit->second.size == size) {
+                        return;
+                    }
                 }
+                state.pending[pathStr] = PendingFileEvent{eventType, isDir, mtimeMs, size, currentMs, false, {}};
             };
 
             for (const auto& [pathStr, cur] : scan.entries) {
                 const auto prevIt = state.snapshot.find(pathStr);
                 if (prevIt == state.snapshot.end()) {
-                    recordChange(pathStr, "created", cur.isDir, cur.mtimeMs);
-                } else if (!cur.isDir && (prevIt->second.mtimeMs != cur.mtimeMs || prevIt->second.size != cur.size)) {
-                    recordChange(pathStr, "modified", false, cur.mtimeMs);
-                }
-            }
-            for (const auto& [pathStr, prev] : state.snapshot) {
-                if (scan.entries.find(pathStr) == scan.entries.end()) {
-                    recordChange(pathStr, "deleted", prev.isDir, currentMs);
+                    if (state.events.count("created") > 0) {
+                        queuePending(pathStr, "created", cur.isDir, cur.mtimeMs, cur.size);
+                    } else {
+                        state.snapshot[pathStr] = cur;
+                    }
+                } else if (!cur.isDir &&
+                           (prevIt->second.mtimeMs != cur.mtimeMs ||
+                            (prevIt->second.hasSize && prevIt->second.size != cur.size))) {
+                    if (state.events.count("modified") > 0) {
+                        queuePending(pathStr, "modified", false, cur.mtimeMs, cur.size);
+                    } else {
+                        prevIt->second = cur;
+                    }
+                } else if (state.pending.find(pathStr) == state.pending.end()) {
+                    // Backfill size/dir metadata for unchanged entries (e.g., cursor entries with hasSize=false).
+                    prevIt->second = cur;
                 }
             }
 
+            if (!scan.truncated) {
+                std::vector<std::string> unsubscribedDeleted;
+                for (const auto& [pathStr, prev] : state.snapshot) {
+                    if (scan.entries.find(pathStr) == scan.entries.end()) {
+                        if (state.events.count("deleted") > 0) {
+                            queuePending(pathStr, "deleted", prev.isDir, currentMs, 0);
+                        } else {
+                            unsubscribedDeleted.push_back(pathStr);
+                        }
+                    }
+                }
+                for (const auto& pathStr : unsubscribedDeleted) {
+                    state.snapshot.erase(pathStr);
+                }
+            }
+
+            bool anyDeliveryFailed = false;
             for (auto pit = state.pending.begin(); pit != state.pending.end();) {
-                if (currentMs - pit->second.lastSeenMs >= state.debounceMs) {
-                    const std::string inputId =
-                        reg.id + ":fw:" + pit->second.eventType + ":" + pit->first + ":" + std::to_string(pit->second.mtimeMs);
-                    deliverFileEvent(ownerStore, reg, pit->second.eventType, pit->first, pit->second.isDir, inputId, currentMs);
-                    pit = state.pending.erase(pit);
+                if (pit->second.retryImmediate || (currentMs - pit->second.lastSeenMs >= state.debounceMs)) {
+                    const std::string inputId = pit->second.inputId.empty()
+                        ? (reg.id + ":fw:" + pit->second.eventType + ":" + pit->first + ":" + std::to_string(pit->second.mtimeMs))
+                        : pit->second.inputId;
+                    if (deliverFileEvent(ownerStore, reg, pit->second.eventType, pit->first, pit->second.isDir, inputId, currentMs)) {
+                        if (pit->second.eventType == "deleted") {
+                            state.snapshot.erase(pit->first);
+                        } else {
+                            state.snapshot[pit->first] = ScannedEntry{pit->second.mtimeMs, pit->second.size, pit->second.isDir, true};
+                        }
+                        pit = state.pending.erase(pit);
+                    } else {
+                        pit->second.retryImmediate = true;
+                        anyDeliveryFailed = true;
+                        ++pit;
+                    }
                 } else {
                     ++pit;
                 }
             }
 
-            state.snapshot = std::move(scan.entries);
+            if (scan.truncated) {
+                // FS-6: always record truncation error on steady-state sweeps and preserve state.snapshot.
+                (void)ownerStore.updateRegistrationColumns(reg.id, Json{{"last_error", truncationError}});
+            } else if (!anyDeliveryFailed && reg.lastError &&
+                       (reg.lastError->starts_with("Watch path") || reg.lastError->starts_with("File watch snapshot truncated"))) {
+                (void)ownerStore.updateRegistrationColumns(reg.id, Json{{"last_error", nullptr}});
+            }
         }
     }
 
@@ -1449,6 +1609,9 @@ struct SchedulerService::Impl : std::enable_shared_from_this<SchedulerService::I
     };
 
     DispatchAttempt dispatchOneInput(const TriggerRegistrationRow& reg, const TriggerInputRow& input) {
+        if (isStopping()) {
+            return {{}, false, wire::WireError::make(ErrorCode::ShuttingDown, "trigger scheduler is shutting down")};
+        }
         if (inflightInputs.count(input.inputId) > 0) return {};
 
         auto scoped = tryStoreFor(reg.userId);
@@ -1538,21 +1701,45 @@ struct SchedulerService::Impl : std::enable_shared_from_this<SchedulerService::I
             if (options.onBeforeCommitLaunchForTest) {
                 options.onBeforeCommitLaunchForTest(spawned.runner->pid);
             }
-            // W2-2 & F1: persist runner PID BEFORE releasing the launch fence, and mark the trigger
-            // input processed ONLY AFTER releasing the fence so a pre-fence crash never consumes
-            // an input without running it, and a post-fence crash always has a recorded runner PID
-            // for startup reconciliation.
+            // W2-2, F1, FS-3 & FS-4: persist runner PID, claim trigger_input BEFORE releasing the launch
+            // fence, verify releaseLaunchFence() succeeds, and release the claim if fence release fails.
             const bool markedRunning = ownerStore.markJobRunning(jobId, runningWorkerId, stamp);
             if (!markedRunning) {
                 spawned.runner->abortLaunchFence();
-                cancelFlag->store(true, std::memory_order_relaxed);
-            } else {
-                if (options.onBeforeReleaseFenceForTest) {
-                    options.onBeforeReleaseFenceForTest(spawned.runner->pid);
-                }
-                spawned.runner->releaseLaunchFence();
-                (void)ownerStore.markInputProcessed(input.id, stamp);
+                const std::atomic<bool> cancelNow{true};
+                (void)waitForSpawnedRunner(std::move(*spawned.runner), cancelNow);
+                (void)ownerStore.finishJobRow(jobId, "failed", std::string("failed to mark job running"), stamp);
+                return {{}, false, wire::WireError::make(ErrorCode::Internal, "failed to mark job running")};
             }
+            if (options.onBeforeReleaseFenceForTest) {
+                options.onBeforeReleaseFenceForTest(spawned.runner->pid);
+            }
+            if (!ownerStore.claimInputForLaunch(input.id, jobId, stamp)) {
+                spawned.runner->abortLaunchFence();
+                const std::atomic<bool> cancelNow{true};
+                (void)waitForSpawnedRunner(std::move(*spawned.runner), cancelNow);
+                const std::string err = "failed to claim trigger input before launch";
+                (void)ownerStore.finishJobRow(jobId, "failed", err, stamp);
+                (void)ownerStore.updateRegistrationColumns(reg.id, Json{{"last_error", err}});
+                return {{}, false, wire::WireError::make(ErrorCode::Internal, err)};
+            }
+            if (options.forceReleaseFenceFailureForTest) {
+                spawned.runner->abortLaunchFence();
+            }
+            if (!spawned.runner->releaseLaunchFence()) {
+                spawned.runner->abortLaunchFence();
+                const std::atomic<bool> cancelNow{true};
+                (void)waitForSpawnedRunner(std::move(*spawned.runner), cancelNow);
+                (void)ownerStore.releaseInputClaim(input.id, jobId);
+                const std::string err = "failed to release launch fence";
+                (void)ownerStore.finishJobRow(jobId, "failed", err, stamp);
+                (void)ownerStore.updateRegistrationColumns(reg.id, Json{{"last_error", err}});
+                return {{}, false, wire::WireError::make(ErrorCode::Internal, err)};
+            }
+            if (options.onAfterReleaseFenceForTest) {
+                options.onAfterReleaseFenceForTest(spawned.runner->pid);
+            }
+            (void)ownerStore.finalizeInputClaim(input.id, jobId);
             spawnedRunner = std::make_shared<SpawnedRunner>(std::move(*spawned.runner));
         } else {
             if (!ownerStore.createJobRow(jobId, reg.userId, wf->id, wf->projectId, wf->name, wf->graphJson, params, stamp, "running",
@@ -1561,7 +1748,12 @@ struct SchedulerService::Impl : std::enable_shared_from_this<SchedulerService::I
                 (void)ownerStore.updateRegistrationColumns(reg.id, Json{{"last_error", err}});
                 return {{}, false, wire::WireError::make(ErrorCode::Internal, err)};
             }
-            (void)ownerStore.markInputProcessed(input.id, stamp);
+            if (!ownerStore.markInputProcessed(input.id, stamp)) {
+                const std::string err = "failed to mark trigger input processed";
+                (void)ownerStore.finishJobRow(jobId, "failed", err, stamp);
+                (void)ownerStore.updateRegistrationColumns(reg.id, Json{{"last_error", err}});
+                return {{}, false, wire::WireError::make(ErrorCode::Internal, err)};
+            }
         }
 
         inflightInputs.insert(input.inputId);
@@ -1578,11 +1770,12 @@ struct SchedulerService::Impl : std::enable_shared_from_this<SchedulerService::I
         auto activeJob = std::make_unique<ActiveJob>();
         activeJob->jobId = jobId;
         activeJob->cancelFlag = cancelFlag;
-        ActiveJob* activeJobPtr = activeJob.get();
+        auto finishedFlag = activeJob->finished;
         std::weak_ptr<Impl> weakSelf = shared_from_this();
 
-        activeJob->thread = std::thread([weakSelf, spec = std::move(spec), cancelFlag, injectedRunner = std::move(injectedRunner),
-                                         spawnedRunner = std::move(spawnedRunner), activeJobPtr, regId, regKind, inputId, wfProjectId,
+        activeJob->thread = std::thread([weakSelf, spec = std::move(spec), cancelFlag, finishedFlag,
+                                         injectedRunner = std::move(injectedRunner),
+                                         spawnedRunner = std::move(spawnedRunner), regId, regKind, inputId, wfProjectId,
                                          userId]() mutable {
             TriggerJobResult result;
             try {
@@ -1600,21 +1793,25 @@ struct SchedulerService::Impl : std::enable_shared_from_this<SchedulerService::I
             if (auto self = weakSelf.lock()) {
                 {
                     const std::lock_guard lock(self->jobsMutex);
-                    activeJobPtr->finished = true;
+                    finishedFlag->store(true, std::memory_order_release);
                 }
                 self->jobsCv.notify_all();
                 self->post([self, jobId = spec.jobId, wfId = spec.workflowId, regId, regKind, inputId, wfProjectId, userId,
                             result = std::move(result)]() {
                     self->settleCompletedJob(jobId, wfId, regId, regKind, inputId, wfProjectId, userId, result);
                 });
+            } else {
+                finishedFlag->store(true, std::memory_order_release);
             }
         });
 
+        std::vector<std::unique_ptr<ActiveJob>> finishedJobs;
         {
             const std::lock_guard lock(jobsMutex);
-            reapFinishedJobsLocked();
+            finishedJobs = takeFinishedJobsLocked();
             jobs.push_back(std::move(activeJob));
         }
+        joinJobs(finishedJobs);
 
         return DispatchAttempt{jobId, false, std::nullopt};
     }
@@ -1636,29 +1833,29 @@ struct SchedulerService::Impl : std::enable_shared_from_this<SchedulerService::I
         activeJobCount.fetch_sub(1, std::memory_order_relaxed);
         refreshEnabledFlag();
 
+        std::vector<std::unique_ptr<ActiveJob>> finishedJobs;
         {
             const std::lock_guard lock(jobsMutex);
-            reapFinishedJobsLocked();
+            finishedJobs = takeFinishedJobsLocked();
         }
+        joinJobs(finishedJobs);
         jobsCv.notify_all();
 
-        bool isStopping = false;
-        {
-            const std::lock_guard lock(queueMutex);
-            isStopping = stopping;
-        }
-        if (!isStopping) {
+        if (!isStopping()) {
             runDispatchPass();
         }
     }
 
     void runDispatchPass() {
+        if (isStopping()) return;
         const auto regs = listAllOwnersEnabled();
         for (const auto& reg : regs) {
+            if (isStopping()) return;
             auto scoped = tryStoreFor(reg.userId);
             if (!scoped) continue;
             const auto inputs = scoped->store.findUnprocessedInputs(reg.workflowId, reg.nodeId, kDispatchBatchSize);
             for (const auto& input : inputs) {
+                if (isStopping()) return;
                 const auto attempt = dispatchOneInput(reg, input);
                 if (attempt.deferred) break;
                 if (const auto waiterIt = queuedFireWaiters.find(input.inputId); waiterIt != queuedFireWaiters.end()) {
@@ -1680,6 +1877,7 @@ struct SchedulerService::Impl : std::enable_shared_from_this<SchedulerService::I
     }
 
     void runSweepCycle() {
+        if (isStopping()) return;
         runScheduleSweep();
         runFileWatchSweep();
         runDispatchPass();
@@ -1730,7 +1928,7 @@ struct SchedulerService::Impl : std::enable_shared_from_this<SchedulerService::I
                 }
             }
 
-            if (doSweep && !stopping) {
+            if (doSweep && !isStopping()) {
                 try {
                     runSweepCycle();
                 } catch (...) {
@@ -1797,8 +1995,10 @@ Result<std::unique_ptr<SchedulerService>> SchedulerService::open(Options options
     }
 
     auto impl = std::make_shared<Impl>(std::move(options));
-    // Reconcile interrupted/orphaned scheduler jobs BEFORE enabling sweeps or dispatching new inputs (W2-2).
-    impl->reconcileInterruptedJobs();
+    // Reconcile interrupted/orphaned scheduler jobs BEFORE enabling sweeps or dispatching new inputs (W2-2, FS-10).
+    if (auto reconciled = impl->reconcileInterruptedJobs(); !reconciled) {
+        return reconciled.error();
+    }
     const bool initialActive = impl->hasAnyEnabledTriggers();
     impl->hasEnabledTriggers.store(initialActive, std::memory_order_relaxed);
     impl->lastReportedActive.store(initialActive, std::memory_order_relaxed);
@@ -2053,7 +2253,8 @@ void SchedulerService::waitForIdleForTest(std::chrono::milliseconds timeout) {
         {
             std::unique_lock lock(m_impl->jobsMutex);
             const auto allDone = [&] {
-                return std::all_of(m_impl->jobs.begin(), m_impl->jobs.end(), [](const auto& j) { return j->finished; });
+                return std::all_of(m_impl->jobs.begin(), m_impl->jobs.end(),
+                                   [](const auto& j) { return j->finished && j->finished->load(std::memory_order_acquire); });
             };
             if (!m_impl->jobsCv.wait_until(lock, deadline, allDone)) return;
         }
@@ -2077,6 +2278,15 @@ void SchedulerService::waitForIdleForTest(std::chrono::milliseconds timeout) {
 ShutdownStatus SchedulerService::shutdown(std::chrono::steady_clock::time_point deadline) {
     if (!m_impl) return ShutdownStatus::Complete;
 
+    // FS-1: fence new dispatches and stop the worker thread BEFORE the final cancel/join pass
+    // so no new ActiveJob can be launched after jobs are cancelled and joined.
+    {
+        const std::lock_guard lock(m_impl->queueMutex);
+        m_impl->stopping = true;
+    }
+    m_impl->queueCv.notify_one();
+
+    // Signal any already-running jobs immediately so they begin unwinding while workerThread exits.
     {
         const std::lock_guard lock(m_impl->jobsMutex);
         for (auto& job : m_impl->jobs) {
@@ -2084,39 +2294,27 @@ ShutdownStatus SchedulerService::shutdown(std::chrono::steady_clock::time_point 
         }
     }
 
-    {
-        std::unique_lock lock(m_impl->jobsMutex);
-        const auto allDone = [&] {
-            return std::all_of(m_impl->jobs.begin(), m_impl->jobs.end(), [](const auto& j) { return j->finished; });
-        };
-        (void)m_impl->jobsCv.wait_until(lock, deadline, allDone);
-        if (allDone()) {
-            m_impl->reapFinishedJobsLocked();
-        }
-    }
-
-    {
-        const std::lock_guard lock(m_impl->queueMutex);
-        m_impl->stopping = true;
-    }
-    m_impl->queueCv.notify_one();
-
     if (m_impl->workerThread.joinable()) {
         m_impl->workerThread.join();
     }
 
+    // workerThread has exited: no further jobs can be added to m_impl->jobs.
+    std::vector<std::unique_ptr<Impl::ActiveJob>> finishedJobs;
     bool anyUnjoined = false;
     {
-        const std::lock_guard lock(m_impl->jobsMutex);
+        std::unique_lock lock(m_impl->jobsMutex);
         for (auto& job : m_impl->jobs) {
-            if (job->finished && job->thread.joinable()) {
-                job->thread.join();
-            } else if (job->thread.joinable()) {
-                anyUnjoined = true;
-            }
+            if (job->cancelFlag) job->cancelFlag->store(true, std::memory_order_relaxed);
         }
-        if (!anyUnjoined) m_impl->jobs.clear();
+        const auto allDone = [&] {
+            return std::all_of(m_impl->jobs.begin(), m_impl->jobs.end(),
+                               [](const auto& j) { return j->finished && j->finished->load(std::memory_order_acquire); });
+        };
+        (void)m_impl->jobsCv.wait_until(lock, deadline, allDone);
+        finishedJobs = m_impl->takeFinishedJobsLocked();
+        anyUnjoined = !m_impl->jobs.empty();
     }
+    Impl::joinJobs(finishedJobs);
 
     return anyUnjoined ? ShutdownStatus::TimedOut : ShutdownStatus::Complete;
 }

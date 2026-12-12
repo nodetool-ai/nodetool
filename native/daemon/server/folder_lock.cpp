@@ -55,22 +55,46 @@ FolderLock::FolderLock(const fs::path& database, const std::string& userId, cons
     (void)sqlite3_busy_timeout(raw, static_cast<int>(std::min<std::int64_t>(left(), 600000)));
     if (!savesql::exec(raw, "BEGIN EXCLUSIVE")) return;
 
+    auto releaseOs = [&] {
+        if (m_os) {
+            (void)savesql::exec(m_os.get(), "ROLLBACK");
+            m_os.reset();
+        }
+    };
     m_text = std::to_string(transport::selfPid()) + "\n" + "daemon\n" + transport::randomHex32() + "\n" + "daemon\n" +
              std::to_string(transport::nowMs()) + "\n";
     auto wait = std::chrono::milliseconds(5);
+    bool retriedStaleWithoutSleep = false;
     while (true) {
-        if (gapfiles::createExclusive(m_file) == gapfiles::Created::Done && gapfiles::writeFileAtomic(m_file, m_text)) {
-            m_held = true;
+        const auto created = gapfiles::createExclusive(m_file);
+        if (created == gapfiles::Created::Done) {
+            if (gapfiles::writeFileAtomic(m_file, m_text)) {
+                m_held = true;
+                return;
+            }
+            (void)gapfiles::unlinkFile(m_file);
+        } else if (created == gapfiles::Created::Exists) {
+            // The holder of a fresh lock file is a process without the system lock, which heartbeats the file.
+            ec.clear();
+            const auto written = fs::last_write_time(m_file, ec);
+            if (!ec && fs::file_time_type::clock::now() - written > kStaleLock) {
+                if (gapfiles::unlinkFile(m_file) && !retriedStaleWithoutSleep) {
+                    retriedStaleWithoutSleep = true;
+                    if (left() == 0) {
+                        releaseOs();
+                        return;
+                    }
+                    continue;
+                }
+            }
+        }
+        const std::int64_t remainingMs = left();
+        if (remainingMs == 0) {
+            releaseOs();
             return;
         }
-        // The holder of a fresh lock file is a process without the system lock, which heartbeats the file.
-        const auto written = fs::last_write_time(m_file, ec);
-        if (!ec && fs::file_time_type::clock::now() - written > kStaleLock) {
-            gapfiles::removeFile(m_file);
-            continue;
-        }
-        if (left() == 0) return;
-        std::this_thread::sleep_for(wait);
+        retriedStaleWithoutSleep = false;
+        std::this_thread::sleep_for(std::min(wait, std::chrono::milliseconds(remainingMs)));
         wait = std::min(wait * 2, std::chrono::milliseconds(200));
     }
 }

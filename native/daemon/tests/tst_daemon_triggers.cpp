@@ -1,5 +1,7 @@
 #include "daemon_test.h"
 
+#include "folder_lock.h"
+#include "nodetool/daemon/wire/paths.h"
 #include "save_sql.h"
 #include "scheduler_service.h"
 #include "scheduler_store.h"
@@ -1449,7 +1451,549 @@ void testTransientRespawnFailurePreservesRestartIntent() {
     require(waitFor([&] { return !lockHeld(f.dir); }, milliseconds(6000)), "daemon exited cleanly after transient recovery");
     finish(f);
 }
+
+void testPostFenceCrashAndFailedFenceRelease() {
+    const Fixture f = makeFixture("triggers-fs3-fs4", 0);
+    const fs::path runLog = f.dir / "fs3-fs4-runs.log";
+    const fs::path pidFile = f.dir / "fs3-runner.pid";
+    const fs::path fakeRunner = writeExecutableScript(
+        f.dir / "fs3-runner.sh",
+        "#!/bin/sh\n"
+        "echo RAN >> \"" + runLog.string() + "\"\n"
+        "printf '{\"type\":\"job_update\",\"status\":\"completed\"}\\n'\n"
+        "exit 0\n");
+
+    auto client = connect(f.database, "1", {"--idle-timeout-ms", "15000", "--disable-triggers"});
+
+    const Json wfBody{
+        {"name", "FS3 FS4 WF"},
+        {"graph",
+         {{"nodes", Json::array({{{"id", "man-fs3"}, {"type", "nodetool.triggers.ManualTrigger"}, {"data", Json::object()}}})},
+          {"edges", Json::array()}}},
+    };
+    const std::string wfId = createWorkflow(client, wfBody);
+
+    std::string regId;
+    {
+        sched::SchedulerService::Options opts;
+        opts.client = client.get();
+        opts.dataDir = f.dir;
+        opts.backgroundSweeps = false;
+        auto svc = okValue(sched::SchedulerService::open(std::move(opts)), "open setup service fs3");
+        const auto listed = syncRpc([&](auto cb) { svc->listByWorkflow("1", wfId, std::move(cb)); });
+        require(!listed.error.has_value(), "listByWorkflow fs3");
+        regId = listed.result.at("triggers").at(0).at("id").get<std::string>();
+        require(!syncRpc([&](auto cb) { svc->startTrigger("1", regId, std::move(cb)); }).error.has_value(), "startTrigger fs3");
+        (void)svc->shutdown(Clock::now() + std::chrono::seconds(5));
+    }
+
+    // FS-3: crash AFTER releaseLaunchFence() and BEFORE finalizing the claim.
+    // The trigger_input was already durably claimed (processed=1) before releasing the fence,
+    // so recovery must NOT re-dispatch and duplicate-execute the workflow.
+    std::vector<std::string> childArgs{
+        gSelfExe,
+        "--crash-after-release-fence",
+        f.database.string(),
+        regId,
+        fakeRunner.string(),
+        pidFile.string(),
+    };
+    std::vector<char*> childArgv;
+    childArgv.reserve(childArgs.size() + 1);
+    for (auto& s : childArgs) childArgv.push_back(s.data());
+    childArgv.push_back(nullptr);
+    std::cout.flush();
+    std::cerr.flush();
+
+    const pid_t crashingChild = ::fork();
+    require(crashingChild >= 0, "fork post-fence crashing child");
+    if (crashingChild == 0) {
+        ::execv(childArgv[0], childArgv.data());
+        ::_exit(127);
+    }
+    int childStatus = 0;
+    require(::waitpid(crashingChild, &childStatus, 0) == crashingChild, "waitpid post-fence crashing child");
+    require(WIFEXITED(childStatus) && WEXITSTATUS(childStatus) == 97, "post-fence crashing child exited inside post-fence hook");
+
+    // Wait briefly for the already-released runner to complete (or be terminated by reconciliation).
+    (void)waitFor([&] { return countLines(runLog) >= 1; }, milliseconds(2000));
+
+    {
+        sched::SchedulerService::Options opts;
+        opts.client = client.get();
+        opts.dataDir = f.dir;
+        opts.graphRunner = fakeRunner;
+        opts.backgroundSweeps = false;
+        auto svc = okValue(sched::SchedulerService::open(std::move(opts)), "open recovery service fs3");
+        svc->runSweepNowForTest();
+        svc->waitForIdleForTest(milliseconds(5000));
+        require(countLines(runLog) <= 1,
+                "FS-3: post-fence crash must never duplicate workflow execution (got " + std::to_string(countLines(runLog)) + ")");
+        require(sqlText(f.database, "SELECT COUNT(*) FROM trigger_inputs WHERE processed = 0") == "0",
+                "FS-3: input claimed before launch fence stays processed after recovery");
+        require(sqlText(f.database, "SELECT COUNT(*) FROM trigger_inputs WHERE cursor IS NOT NULL") == "0",
+                "FS-3: launch_claim cursor finalized by startup reconciliation");
+        (void)svc->shutdown(Clock::now() + std::chrono::seconds(5));
+    }
+
+    // FS-4: failed releaseLaunchFence() aborts the child cleanly and leaves trigger_input unprocessed.
+    const std::size_t runsBeforeFs4 = countLines(runLog);
+    {
+        sched::SchedulerService::Options opts;
+        opts.client = client.get();
+        opts.dataDir = f.dir;
+        opts.graphRunner = fakeRunner;
+        opts.backgroundSweeps = false;
+        opts.forceReleaseFenceFailureForTest = true;
+        auto svc = okValue(sched::SchedulerService::open(std::move(opts)), "open fs4 failing fence service");
+        const auto fireRes = syncRpc([&](auto cb) { svc->fireTrigger("1", regId, Json{{"attempt", "fs4"}}, std::nullopt, std::move(cb)); });
+        require(fireRes.error.has_value(), "FS-4: fireTrigger fails when releaseLaunchFence() fails");
+        svc->waitForIdleForTest(milliseconds(5000));
+        (void)svc->shutdown(Clock::now() + std::chrono::seconds(5));
+    }
+    std::this_thread::sleep_for(milliseconds(100));
+    require(countLines(runLog) == runsBeforeFs4, "FS-4: aborted child did not execute runner on fence failure");
+    require(sqlText(f.database, "SELECT COUNT(*) FROM trigger_inputs WHERE processed = 0") == "1",
+            "FS-4: trigger_input remained unprocessed after failed releaseLaunchFence()");
+
+    // Recovery run with healthy fence dispatches that preserved input once.
+    {
+        sched::SchedulerService::Options opts;
+        opts.client = client.get();
+        opts.dataDir = f.dir;
+        opts.graphRunner = fakeRunner;
+        opts.backgroundSweeps = false;
+        auto svc = okValue(sched::SchedulerService::open(std::move(opts)), "open fs4 recovery service");
+        svc->runSweepNowForTest();
+        svc->waitForIdleForTest(milliseconds(5000));
+        require(countLines(runLog) == runsBeforeFs4 + 1, "FS-4: unprocessed input ran once after fence recovered");
+        require(sqlText(f.database, "SELECT COUNT(*) FROM trigger_inputs WHERE processed = 0") == "0",
+                "FS-4: input marked processed after successful launch");
+        (void)svc->shutdown(Clock::now() + std::chrono::seconds(5));
+    }
+
+    close(client);
+    finish(f);
+}
+
+void testInitialStartupFailureRetriesAutomatically() {
+    const Fixture f = makeFixture("triggers-fs9-initial-retry", 0);
+    const fs::path countFile = f.dir / "init-count.txt";
+    const fs::path failLog = f.dir / "init-fail.log";
+    const fs::path readyLog = f.dir / "init-ready.log";
+    const fs::path flakyInitialSched = writeExecutableScript(
+        f.dir / "flaky-initial-scheduler.sh",
+        "#!/bin/sh\n"
+        "n=0\n"
+        "if [ -f \"" + countFile.string() + "\" ]; then n=$(cat \"" + countFile.string() + "\"); fi\n"
+        "n=$((n + 1))\n"
+        "echo \"$n\" > \"" + countFile.string() + "\"\n"
+        "if [ \"$n\" -eq 1 ]; then\n"
+        "  echo fail >> \"" + failLog.string() + "\"\n"
+        "  exit 1\n"
+        "fi\n"
+        "echo \"$n $$\" >> \"" + readyLog.string() + "\"\n"
+        "printf '{\"type\":\"ready\",\"pid\":%s,\"active\":true}\\n' \"$$\"\n"
+        "while IFS= read -r line; do\n"
+        "  case \"$line\" in\n"
+        "    *shutdown*) exit 0 ;;\n"
+        "  esac\n"
+        "done\n"
+        "exit 0\n");
+
+    const fs::path fakeRunner = makeDummyGraphRunner(f.work / "fake-runner", "fake-runner-fs9");
+    auto client = connect(f.database, "1",
+                          {"--idle-timeout-ms", "15000", "--scheduler", flakyInitialSched.string(), "--graph-runner", fakeRunner.string()});
+
+    // With ZERO trigger RPCs issued, supervisor must automatically retry after transient initial failure!
+    require(waitFor([&] { return countLines(failLog) >= 1; }, milliseconds(5000)),
+            "FS-9: initial transient startup failure occurred");
+    require(waitFor([&] {
+        const Json st = status(*client);
+        return countLines(readyLog) >= 1 && st.at("triggersActive").get<bool>() && st.at("schedulerPid").get<std::int64_t>() > 0;
+    }, milliseconds(5000)),
+            "FS-9: supervisor retried initial startup automatically without any trigger RPC");
+
+    (void)client->call("daemon.stop").wait();
+    close(client);
+    require(waitFor([&] { return !lockHeld(f.dir); }, milliseconds(6000)), "FS-9: daemon exited cleanly");
+    finish(f);
+}
 #endif
+
+void testShutdownStopsDispatchBeforeJoiningJobs() {
+    const Fixture f = makeFixture("triggers-fs1-shutdown", 0);
+    auto client = connect(f.database, "1", {"--idle-timeout-ms", "15000", "--disable-triggers"});
+
+    const std::string wfQueue = createWorkflow(
+        client,
+        {{"name", "FS1 Queue WF"},
+         {"graph",
+          {{"nodes", Json::array({{{"id", "q-fs1"}, {"type", "nodetool.triggers.ManualTrigger"}, {"data", {{"concurrency", "queue"}}}}})},
+           {"edges", Json::array()}}}});
+
+    std::atomic<int> started{0};
+    std::mutex m;
+    std::condition_variable cv;
+    bool firstEntered = false;
+
+    sched::SchedulerService::Options opts;
+    opts.client = client.get();
+    opts.dataDir = f.dir;
+    opts.backgroundSweeps = true;
+    opts.sweepInterval = milliseconds(50);
+    opts.jobRunner = [&](const sched::TriggerJobSpec&, const std::atomic<bool>& cancelFlag) -> sched::TriggerJobResult {
+        started.fetch_add(1, std::memory_order_relaxed);
+        {
+            const std::lock_guard lock(m);
+            firstEntered = true;
+        }
+        cv.notify_all();
+        const auto until = Clock::now() + std::chrono::seconds(5);
+        while (!cancelFlag.load(std::memory_order_relaxed) && Clock::now() < until) {
+            std::this_thread::sleep_for(milliseconds(10));
+        }
+        return sched::TriggerJobResult{cancelFlag.load(std::memory_order_relaxed) ? "cancelled" : "completed", std::nullopt};
+    };
+
+    auto svc = okValue(sched::SchedulerService::open(std::move(opts)), "open fs1 service");
+    const std::string regId =
+        syncRpc([&](auto cb) { svc->listByWorkflow("1", wfQueue, std::move(cb)); }).result.at("triggers").at(0).at("id").get<std::string>();
+    require(!syncRpc([&](auto cb) { svc->startTrigger("1", regId, std::move(cb)); }).error.has_value(), "start fs1 trigger");
+
+    // Fire 1 running job + 3 queued jobs so settleCompletedJob -> runDispatchPass would keep launching
+    // new runners if shutdown() did not fence dispatch and stop workerThread first.
+    const auto first = syncRpc([&](auto cb) { svc->fireTrigger("1", regId, Json{{"n", 0}}, std::nullopt, std::move(cb)); });
+    require(!first.error.has_value(), "FS-1: first job started");
+    {
+        std::unique_lock lock(m);
+        require(cv.wait_for(lock, milliseconds(3000), [&] { return firstEntered; }), "FS-1: first job entered");
+    }
+    std::atomic<int> queuedSettled{0};
+    for (int i = 1; i <= 3; ++i) {
+        svc->fireTrigger("1", regId, Json{{"n", i}}, std::nullopt, [&queuedSettled](sched::TriggerRpcOutcome) {
+            queuedSettled.fetch_add(1, std::memory_order_relaxed);
+        });
+    }
+    std::this_thread::sleep_for(milliseconds(60));
+
+    // Must stop workerThread before final cancel/join and never leave unjoined threads.
+    require(svc->shutdown(Clock::now() + std::chrono::seconds(5)) == nodetool::ShutdownStatus::Complete,
+            "FS-1: shutdown completed cleanly with all job threads joined");
+    require(queuedSettled.load(std::memory_order_relaxed) == 3, "FS-1: queued waiters settled during shutdown");
+    require(started.load(std::memory_order_relaxed) == 1, "FS-1: no new queued jobs launched after shutdown began");
+    svc.reset();
+    close(client);
+    finish(f);
+}
+
+void testFolderLockUndeletableStaleLockRespectsDeadline() {
+    const fs::path dir = freshDir("folder-lock-fs2");
+    const fs::path dbPath = dir / "nodetool.sqlite3";
+    fs::path lockDir = dbPath;
+    lockDir += ".locks";
+    fs::create_directories(lockDir);
+
+    std::string key = "1";
+    key.push_back('\0');
+    key += "proj-undeletable";
+    const fs::path staleDirLock = lockDir / (wire::sha256Hex(key).substr(0, 40) + ".lock");
+    fs::create_directories(staleDirLock);
+    fs::last_write_time(staleDirLock, fs::file_time_type::clock::now() - std::chrono::seconds(60));
+
+    // FS-2: an undeletable stale lock (directory at m_file) must back off and exit at deadline, not spin forever.
+    const auto t0 = Clock::now();
+    {
+        nodetool::daemon::server::savefiles::FolderLock lock(dbPath, "1", "proj-undeletable", t0 + milliseconds(120));
+        require(!lock.held(), "FS-2: undeletable stale lock must not report held()");
+    }
+    const auto elapsedMs = std::chrono::duration_cast<milliseconds>(Clock::now() - t0).count();
+    require(elapsedMs >= 80 && elapsedMs < 2000,
+            "FS-2: undeletable stale lock exited near deadline with backoff (elapsedMs=" + std::to_string(elapsedMs) + ")");
+
+    // Verify a normal stale regular lock file IS reclaimed promptly.
+    std::string key2 = "1";
+    key2.push_back('\0');
+    key2 += "proj-reclaimable";
+    const fs::path staleFileLock = lockDir / (wire::sha256Hex(key2).substr(0, 40) + ".lock");
+    {
+        std::ofstream out(staleFileLock, std::ios::binary | std::ios::trunc);
+        out << "99999\nstale\n";
+    }
+    fs::last_write_time(staleFileLock, fs::file_time_type::clock::now() - std::chrono::seconds(60));
+    {
+        nodetool::daemon::server::savefiles::FolderLock lock(dbPath, "1", "proj-reclaimable", Clock::now() + milliseconds(2000));
+        require(lock.held(), "FS-2: normal stale regular lock file reclaimed");
+    }
+
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+}
+
+void testDeliveryFailuresTruncationAndDebounceShutdown() {
+    const Fixture f = makeFixture("triggers-fs5-fs8", 0);
+    const fs::path watchDir = f.dir / "watched";
+    const fs::path truncDir = f.dir / "truncated";
+    const fs::path debounceDir = f.dir / "debounced";
+    fs::create_directories(watchDir);
+    fs::create_directories(truncDir);
+    fs::create_directories(debounceDir);
+
+    auto client = connect(f.database, "1", {"--idle-timeout-ms", "15000", "--disable-triggers"});
+    std::atomic<std::int64_t> fakeNow{mustIso("2026-07-01T12:00:00.000Z")};
+
+    const std::string wfSched = createWorkflow(
+        client,
+        {{"name", "FS5 Schedule WF"},
+         {"graph",
+          {{"nodes", Json::array({{{"id", "int-fs5"},
+                                   {"type", "nodetool.triggers.IntervalTrigger"},
+                                   {"data", {{"interval_seconds", 10}, {"emit_on_start", false}}}}})},
+           {"edges", Json::array()}}}});
+    const std::string wfFwRetry = createWorkflow(
+        client,
+        {{"name", "FS7 FileWatch Retry WF"},
+         {"graph",
+          {{"nodes", Json::array({{{"id", "fw-fs7"},
+                                   {"type", "nodetool.triggers.FileWatchTrigger"},
+                                   {"data", {{"path", watchDir.string()}, {"patterns", Json::array({"*.txt"})}, {"debounce_seconds", 1}, {"catch_up", true}}}}})},
+           {"edges", Json::array()}}}});
+    const std::string wfTrunc = createWorkflow(
+        client,
+        {{"name", "FS6 Truncated FileWatch WF"},
+         {"graph",
+          {{"nodes", Json::array({{{"id", "fw-fs6"},
+                                   {"type", "nodetool.triggers.FileWatchTrigger"},
+                                   {"data", {{"path", truncDir.string()}, {"patterns", Json::array({"*.txt"})}, {"catch_up", true}}}}})},
+           {"edges", Json::array()}}}});
+    const std::string wfDebounce = createWorkflow(
+        client,
+        {{"name", "FS8 Debounce Shutdown WF"},
+         {"graph",
+          {{"nodes", Json::array({{{"id", "fw-fs8"},
+                                   {"type", "nodetool.triggers.FileWatchTrigger"},
+                                   {"data", {{"path", debounceDir.string()}, {"patterns", Json::array({"*.txt"})}, {"debounce_seconds", 5}, {"catch_up", true}}}}})},
+           {"edges", Json::array()}}}});
+
+    const std::string anchorIso = triggers::isoFromMs(fakeNow.load());
+    sql(f.database, "UPDATE trigger_registrations SET created_at = '" + anchorIso + "', updated_at = '" + anchorIso + "'");
+
+    std::mutex ranMutex;
+    std::vector<sched::TriggerJobSpec> ran;
+    auto makeOpts = [&](std::size_t snapCap = 10000) {
+        sched::SchedulerService::Options opts;
+        opts.client = client.get();
+        opts.dataDir = f.dir;
+        opts.backgroundSweeps = false;
+        opts.fileWatchSnapshotCap = snapCap;
+        opts.nowMs = [&] { return fakeNow.load(); };
+        opts.jobRunner = [&](const sched::TriggerJobSpec& spec, const std::atomic<bool>&) -> sched::TriggerJobResult {
+            const std::lock_guard lock(ranMutex);
+            ran.push_back(spec);
+            return sched::TriggerJobResult{"completed", std::nullopt};
+        };
+        return opts;
+    };
+
+    auto svc = okValue(sched::SchedulerService::open(makeOpts(10000)), "open fs5-fs8 service");
+
+    // --- FS-5: scheduled tick delivery failure must not advance last_fired_at ---
+    const std::string schedId =
+        syncRpc([&](auto cb) { svc->listByWorkflow("1", wfSched, std::move(cb)); }).result.at("triggers").at(0).at("id").get<std::string>();
+    require(!syncRpc([&](auto cb) { svc->startTrigger("1", schedId, std::move(cb)); }).error.has_value(), "start fs5 schedule");
+
+    sql(f.database, "CREATE TRIGGER tst_fail_ti BEFORE INSERT ON trigger_inputs BEGIN SELECT RAISE(ABORT, 'simulated db error'); END;");
+    fakeNow.fetch_add(11000);
+    svc->runSweepNowForTest();
+    svc->waitForIdleForTest();
+    {
+        const std::lock_guard lock(ranMutex);
+        require(ran.empty(), "FS-5: no run when deliverTriggerInput failed");
+    }
+    const Json schedAfterFail = syncRpc([&](auto cb) { svc->listByWorkflow("1", wfSched, std::move(cb)); }).result.at("triggers").at(0);
+    require(schedAfterFail.at("last_fired_at").is_null(), "FS-5: last_fired_at not advanced on delivery failure");
+    require(!schedAfterFail.at("last_error").is_null(), "FS-5: last_error recorded on delivery failure");
+
+    sql(f.database, "DROP TRIGGER tst_fail_ti;");
+    // Re-sweep WITHOUT advancing fakeNow: the failed tick must now deliver and run!
+    svc->runSweepNowForTest();
+    svc->waitForIdleForTest();
+    {
+        const std::lock_guard lock(ranMutex);
+        require(ran.size() == 1, "FS-5: failed scheduled tick retried and ran after DB recovered");
+    }
+    const Json schedAfterOk = syncRpc([&](auto cb) { svc->listByWorkflow("1", wfSched, std::move(cb)); }).result.at("triggers").at(0);
+    require(!schedAfterOk.at("last_fired_at").is_null(), "FS-5: last_fired_at set after successful delivery");
+    require(schedAfterOk.at("last_error").is_null(), "FS-5: last_error cleared after successful delivery");
+    (void)syncRpc([&](auto cb) { svc->stopTrigger("1", schedId, std::move(cb)); });
+
+    // --- FS-7: file-watch event delivery failure retained and retried ---
+    const std::string fwRetryId =
+        syncRpc([&](auto cb) { svc->listByWorkflow("1", wfFwRetry, std::move(cb)); }).result.at("triggers").at(0).at("id").get<std::string>();
+    require(!syncRpc([&](auto cb) { svc->startTrigger("1", fwRetryId, std::move(cb)); }).error.has_value(), "start fs7 watch");
+    svc->runSweepNowForTest();
+    svc->waitForIdleForTest();
+
+    {
+        std::ofstream(watchDir / "retry.txt") << "hello";
+    }
+    svc->runSweepNowForTest(); // queued in pending (debounce=1s)
+    fakeNow.fetch_add(2000);   // past debounce
+    sql(f.database, "CREATE TRIGGER tst_fail_ti BEFORE INSERT ON trigger_inputs BEGIN SELECT RAISE(ABORT, 'simulated fw error'); END;");
+    svc->runSweepNowForTest();
+    svc->waitForIdleForTest();
+    {
+        const std::lock_guard lock(ranMutex);
+        require(ran.size() == 1, "FS-7: no file-watch run when deliverTriggerInput failed");
+    }
+    const Json fwAfterFail = syncRpc([&](auto cb) { svc->listByWorkflow("1", wfFwRetry, std::move(cb)); }).result.at("triggers").at(0);
+    require(!fwAfterFail.at("last_error").is_null(), "FS-7: last_error recorded on file-watch delivery failure");
+
+    sql(f.database, "DROP TRIGGER tst_fail_ti;");
+    svc->runSweepNowForTest();
+    svc->waitForIdleForTest();
+    {
+        const std::lock_guard lock(ranMutex);
+        require(ran.size() == 2, "FS-7: failed file-watch event retained and delivered on next sweep");
+        require(ran.back().triggerEvent.at("payload").at("event") == "created", "FS-7: retried event is created");
+    }
+    const Json fwAfterOk = syncRpc([&](auto cb) { svc->listByWorkflow("1", wfFwRetry, std::move(cb)); }).result.at("triggers").at(0);
+    require(fwAfterOk.at("last_error").is_null(), "FS-7: last_error cleared after successful retry");
+    (void)syncRpc([&](auto cb) { svc->stopTrigger("1", fwRetryId, std::move(cb)); });
+
+    // --- FS-6: truncated directory scans suppress false deletion events & record last_error ---
+    // Baseline 3 files with full cap (10000) so cursor records all 3; then reopen with cap=2 so
+    // BOTH catch-up AND steady-state scans are guaranteed truncated with >= 1 existing file omitted.
+    {
+        std::ofstream(truncDir / "a.txt") << "a";
+        std::ofstream(truncDir / "b.txt") << "b";
+        std::ofstream(truncDir / "c.txt") << "c";
+    }
+    require(svc->shutdown(Clock::now() + std::chrono::seconds(5)) == nodetool::ShutdownStatus::Complete, "shutdown before fs6 baseline");
+    svc.reset();
+
+    std::string truncId;
+    {
+        auto svcBase = okValue(sched::SchedulerService::open(makeOpts(10000)), "open fs6 baseline service");
+        truncId = syncRpc([&](auto cb) { svcBase->listByWorkflow("1", wfTrunc, std::move(cb)); })
+                      .result.at("triggers")
+                      .at(0)
+                      .at("id")
+                      .get<std::string>();
+        require(!syncRpc([&](auto cb) { svcBase->startTrigger("1", truncId, std::move(cb)); }).error.has_value(), "start fs6 watch");
+        svcBase->runSweepNowForTest(); // baseline captures all 3 files
+        svcBase->waitForIdleForTest();
+        require(svcBase->shutdown(Clock::now() + std::chrono::seconds(5)) == nodetool::ShutdownStatus::Complete,
+                "shutdown fs6 baseline (persists 3-entry cursor)");
+    }
+
+    auto svcTrunc = okValue(sched::SchedulerService::open(makeOpts(2)), "reopen for fs6 truncated catchup+steady");
+    const std::size_t beforeTrunc = ran.size();
+    svcTrunc->runSweepNowForTest(); // catch-up scan hits cap=2 -> truncated!
+    svcTrunc->waitForIdleForTest();
+    {
+        const std::lock_guard lock(ranMutex);
+        for (std::size_t i = beforeTrunc; i < ran.size(); ++i) {
+            require(ran[i].triggerEvent.at("payload").at("event") != "deleted",
+                    "FS-6: catch-up truncated scan must not emit bogus deleted events");
+        }
+    }
+    const Json truncAfterCatchup =
+        syncRpc([&](auto cb) { svcTrunc->listByWorkflow("1", wfTrunc, std::move(cb)); }).result.at("triggers").at(0);
+    require(truncAfterCatchup.at("last_error").is_string() &&
+                truncAfterCatchup.at("last_error").get<std::string>().find("truncated") != std::string::npos,
+            "FS-6: catch-up truncated scan records last_error");
+
+    // Second sweep exercises steady-state truncation against the preserved 3-entry snapshot.
+    svcTrunc->runSweepNowForTest();
+    svcTrunc->waitForIdleForTest();
+    {
+        const std::lock_guard lock(ranMutex);
+        for (std::size_t i = beforeTrunc; i < ran.size(); ++i) {
+            require(ran[i].triggerEvent.at("payload").at("event") != "deleted",
+                    "FS-6: steady-state truncated scan must not emit bogus deleted events");
+        }
+    }
+    const Json truncAfterSteady =
+        syncRpc([&](auto cb) { svcTrunc->listByWorkflow("1", wfTrunc, std::move(cb)); }).result.at("triggers").at(0);
+    require(truncAfterSteady.at("last_error").is_string() &&
+                truncAfterSteady.at("last_error").get<std::string>().find("truncated") != std::string::npos,
+            "FS-6: steady-state truncated scan records last_error");
+    (void)syncRpc([&](auto cb) { svcTrunc->stopTrigger("1", truncId, std::move(cb)); });
+    require(svcTrunc->shutdown(Clock::now() + std::chrono::seconds(5)) == nodetool::ShutdownStatus::Complete, "shutdown fs6 truncated");
+    svcTrunc.reset();
+
+    // --- FS-8: shutdown while debounced events are pending preserves them for restart catch-up ---
+    {
+        std::ofstream(debounceDir / "existing.txt") << "initial";
+    }
+    auto svcDeb1 = okValue(sched::SchedulerService::open(makeOpts(10000)), "open fs8 service 1");
+    const std::string debId =
+        syncRpc([&](auto cb) { svcDeb1->listByWorkflow("1", wfDebounce, std::move(cb)); }).result.at("triggers").at(0).at("id").get<std::string>();
+    require(!syncRpc([&](auto cb) { svcDeb1->startTrigger("1", debId, std::move(cb)); }).error.has_value(), "start fs8 watch");
+    svcDeb1->runSweepNowForTest(); // baseline: existing.txt
+    svcDeb1->waitForIdleForTest();
+    const std::size_t beforeDeb = ran.size();
+
+    {
+        std::ofstream(debounceDir / "pending_new.txt") << "new";
+        fs::remove(debounceDir / "existing.txt");
+    }
+    svcDeb1->runSweepNowForTest(); // queued in pending (debounce=5s not elapsed)
+    svcDeb1->waitForIdleForTest();
+    {
+        const std::lock_guard lock(ranMutex);
+        require(ran.size() == beforeDeb, "FS-8: debounced events not yet delivered before debounce elapses");
+    }
+    // Shut down immediately while events are still pending in memory!
+    require(svcDeb1->shutdown(Clock::now() + std::chrono::seconds(5)) == nodetool::ShutdownStatus::Complete, "shutdown fs8 service 1");
+    svcDeb1.reset();
+
+    // Restart and sweep: catch-up must deliver both the pending created and pending deleted events!
+    auto svcDeb2 = okValue(sched::SchedulerService::open(makeOpts(10000)), "open fs8 service 2");
+    svcDeb2->runSweepNowForTest();
+    svcDeb2->waitForIdleForTest();
+    bool sawPendingCreated = false;
+    bool sawPendingDeleted = false;
+    {
+        const std::lock_guard lock(ranMutex);
+        for (std::size_t i = beforeDeb; i < ran.size(); ++i) {
+            const auto& pl = ran[i].triggerEvent.at("payload");
+            const std::string ev = pl.at("event").get<std::string>();
+            const std::string p = pl.at("path").get<std::string>();
+            if (ev == "created" && p.find("pending_new.txt") != std::string::npos) sawPendingCreated = true;
+            if (ev == "deleted" && p.find("existing.txt") != std::string::npos) sawPendingDeleted = true;
+        }
+    }
+    require(sawPendingCreated, "FS-8: pending debounced created event preserved across shutdown");
+    require(sawPendingDeleted, "FS-8: pending debounced deleted event preserved across shutdown");
+    (void)syncRpc([&](auto cb) { svcDeb2->stopTrigger("1", debId, std::move(cb)); });
+    require(svcDeb2->shutdown(Clock::now() + std::chrono::seconds(5)) == nodetool::ShutdownStatus::Complete, "shutdown fs8 service 2");
+    svcDeb2.reset();
+
+    close(client);
+    finish(f);
+}
+
+void testStartupReconciliationFailureBlocksOpen() {
+    const Fixture f = makeFixture("triggers-fs10-reconcile-fail", 0);
+    auto client = connect(f.database, "1", {"--idle-timeout-ms", "15000", "--disable-triggers"});
+    // Shut down client so sql.query fails during startup orphan reconciliation.
+    close(client);
+
+    sched::SchedulerStore store(*client);
+    const auto listed = store.listInterruptedSchedulerJobs();
+    require(!listed.has_value(), "FS-10: listInterruptedSchedulerJobs returns error on query failure");
+
+    sched::SchedulerService::Options opts;
+    opts.client = client.get();
+    opts.dataDir = f.dir;
+    opts.backgroundSweeps = false;
+    const auto opened = sched::SchedulerService::open(std::move(opts));
+    require(!opened.has_value(), "FS-10: SchedulerService::open fails when orphan reconciliation fails");
+
+    finish(f);
+}
 
 } // namespace
 
@@ -1459,8 +2003,10 @@ int main(int argc, char** argv) {
     }
 #if !defined(_WIN32)
     if (argc == 6 && (std::string_view(argv[1]) == "--crash-before-launch-commit" ||
-                      std::string_view(argv[1]) == "--crash-before-release-fence")) {
+                      std::string_view(argv[1]) == "--crash-before-release-fence" ||
+                      std::string_view(argv[1]) == "--crash-after-release-fence")) {
         const bool beforeRelease = std::string_view(argv[1]) == "--crash-before-release-fence";
+        const bool afterRelease = std::string_view(argv[1]) == "--crash-after-release-fence";
         const fs::path db(argv[2]);
         const std::string regId(argv[3]);
         const fs::path fakeRunner(argv[4]);
@@ -1474,13 +2020,16 @@ int main(int argc, char** argv) {
         opts.dataDir = db.parent_path();
         opts.graphRunner = fakeRunner;
         opts.backgroundSweeps = false;
-        auto crashHook = [pidFile, code = beforeRelease ? 98 : 99](std::int64_t runnerPid) {
+        const int exitCode = afterRelease ? 97 : (beforeRelease ? 98 : 99);
+        auto crashHook = [pidFile, exitCode](std::int64_t runnerPid) {
             std::ofstream out(pidFile, std::ios::binary | std::ios::trunc);
             out << runnerPid << "\n";
             out.flush();
-            ::_exit(code);
+            ::_exit(exitCode);
         };
-        if (beforeRelease) {
+        if (afterRelease) {
+            opts.onAfterReleaseFenceForTest = std::move(crashHook);
+        } else if (beforeRelease) {
             opts.onBeforeReleaseFenceForTest = std::move(crashHook);
         } else {
             opts.onBeforeCommitLaunchForTest = std::move(crashHook);
@@ -1517,7 +2066,19 @@ int main(int argc, char** argv) {
         std::cout << "PASS testLaunchFencePreventsOrphanOnCrashBeforeCommit" << std::endl;
         testTransientRespawnFailurePreservesRestartIntent();
         std::cout << "PASS testTransientRespawnFailurePreservesRestartIntent" << std::endl;
+        testPostFenceCrashAndFailedFenceRelease();
+        std::cout << "PASS testPostFenceCrashAndFailedFenceRelease" << std::endl;
+        testInitialStartupFailureRetriesAutomatically();
+        std::cout << "PASS testInitialStartupFailureRetriesAutomatically" << std::endl;
 #endif
+        testShutdownStopsDispatchBeforeJoiningJobs();
+        std::cout << "PASS testShutdownStopsDispatchBeforeJoiningJobs" << std::endl;
+        testFolderLockUndeletableStaleLockRespectsDeadline();
+        std::cout << "PASS testFolderLockUndeletableStaleLockRespectsDeadline" << std::endl;
+        testDeliveryFailuresTruncationAndDebounceShutdown();
+        std::cout << "PASS testDeliveryFailuresTruncationAndDebounceShutdown" << std::endl;
+        testStartupReconciliationFailureBlocksOpen();
+        std::cout << "PASS testStartupReconciliationFailureBlocksOpen" << std::endl;
     } catch (const std::exception& ex) {
         std::cerr << "FAIL: " << ex.what() << '\n';
         return 1;

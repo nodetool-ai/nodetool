@@ -153,6 +153,7 @@ struct SchedulerSupervisor::Impl {
     std::unordered_map<std::uint64_t, PendingRpc> pending;
     std::deque<std::uint64_t> sendOrder;
     bool startRequested = false;
+    bool initialStartRequested = false;
     bool notifyRequested = false;
     bool stopping = false;
     Clock::time_point shutdownDeadline{};
@@ -163,11 +164,16 @@ struct SchedulerSupervisor::Impl {
     std::atomic<std::int64_t> currentPid{0};
 
     // Supervisor-thread-only process state:
+    static constexpr int kMaxInitialStartFailures = 3;
     bool childRunning = false;
     bool childReady = false;
     bool childCleanExit = false;
     // W2-14: preserves restart intent across transient respawn failures once a scheduler was active.
     bool wantRunning = false;
+    // FS-9: preserves initial startup intent across transient initial spawn/pre-ready failures
+    // (bounded so a permanently broken binary does not spin forever or pin triggersActive).
+    bool initialStartPending = false;
+    int initialStartFailures = 0;
     Clock::time_point childStartedAt{};
     std::size_t backoffStep = 0;
     std::optional<Clock::time_point> nextRestartAt;
@@ -446,6 +452,23 @@ struct SchedulerSupervisor::Impl {
         restartPending.store(keepAliveForRestart, std::memory_order_relaxed);
     }
 
+    bool consumeFailureRetryIntent(bool wasReady) noexcept {
+        if (wasReady || wantRunning) {
+            wantRunning = true;
+            initialStartPending = false;
+            initialStartFailures = 0;
+            return true;
+        }
+        if (initialStartPending) {
+            ++initialStartFailures;
+            if (initialStartFailures < kMaxInitialStartFailures) {
+                return true;
+            }
+            initialStartPending = false;
+        }
+        return false;
+    }
+
     bool flushPendingRpcs() {
         if (!childRunning || !childReady) return true;
         std::vector<Json> frames;
@@ -478,7 +501,7 @@ struct SchedulerSupervisor::Impl {
         if (childRunning) return true;
         if (!isExecutableFile(options.schedulerPath)) {
             settleAllPending(WireError::make(ErrorCode::Internal, "nodetool-scheduler executable not found"));
-            scheduleBackoff(wantRunning);
+            scheduleBackoff(consumeFailureRetryIntent(false));
             return false;
         }
 
@@ -503,14 +526,14 @@ struct SchedulerSupervisor::Impl {
         int outPipe[2]{-1, -1};
         if (::pipe(inPipe) != 0) {
             settleAllPending(WireError::make(ErrorCode::Internal, "failed to create scheduler stdin pipe"));
-            scheduleBackoff(wantRunning);
+            scheduleBackoff(consumeFailureRetryIntent(false));
             return false;
         }
         if (::pipe(outPipe) != 0) {
             ::close(inPipe[0]);
             ::close(inPipe[1]);
             settleAllPending(WireError::make(ErrorCode::Internal, "failed to create scheduler stdout pipe"));
-            scheduleBackoff(wantRunning);
+            scheduleBackoff(consumeFailureRetryIntent(false));
             return false;
         }
         (void)::fcntl(inPipe[1], F_SETFD, FD_CLOEXEC);
@@ -533,7 +556,7 @@ struct SchedulerSupervisor::Impl {
             ::close(outPipe[0]);
             ::close(outPipe[1]);
             settleAllPending(WireError::make(ErrorCode::Internal, "fork failed while starting nodetool-scheduler"));
-            scheduleBackoff(wantRunning);
+            scheduleBackoff(consumeFailureRetryIntent(false));
             return false;
         }
         if (pid == 0) {
@@ -572,14 +595,14 @@ struct SchedulerSupervisor::Impl {
         HANDLE outWrite = nullptr;
         if (!createOverlappedPipePair(true, inWrite, inRead)) {
             settleAllPending(WireError::make(ErrorCode::Internal, "failed to create scheduler stdin pipe"));
-            scheduleBackoff(wantRunning);
+            scheduleBackoff(consumeFailureRetryIntent(false));
             return false;
         }
         if (!createOverlappedPipePair(false, outRead, outWrite)) {
             CloseHandle(inWrite);
             CloseHandle(inRead);
             settleAllPending(WireError::make(ErrorCode::Internal, "failed to create scheduler stdout pipe"));
-            scheduleBackoff(wantRunning);
+            scheduleBackoff(consumeFailureRetryIntent(false));
             return false;
         }
         HANDLE inEvt = CreateEventW(nullptr, TRUE, FALSE, nullptr);
@@ -592,7 +615,7 @@ struct SchedulerSupervisor::Impl {
             CloseHandle(outRead);
             CloseHandle(outWrite);
             settleAllPending(WireError::make(ErrorCode::Internal, "failed to create scheduler overlapped pipe events"));
-            scheduleBackoff(wantRunning);
+            scheduleBackoff(consumeFailureRetryIntent(false));
             return false;
         }
 
@@ -634,7 +657,7 @@ struct SchedulerSupervisor::Impl {
             CloseHandle(inWrite);
             CloseHandle(outRead);
             settleAllPending(WireError::make(ErrorCode::Internal, "CreateProcessW failed while starting nodetool-scheduler"));
-            scheduleBackoff(wantRunning);
+            scheduleBackoff(consumeFailureRetryIntent(false));
             return false;
         }
         CloseHandle(pi.hThread);
@@ -671,6 +694,8 @@ struct SchedulerSupervisor::Impl {
         const std::string type = msg.value("type", std::string());
         if (type == "ready") {
             childReady = true;
+            initialStartPending = false;
+            initialStartFailures = 0;
             if (msg.contains("active") && msg["active"].is_boolean()) {
                 const bool active = msg["active"].get<bool>();
                 activeWork.store(active, std::memory_order_relaxed);
@@ -692,6 +717,8 @@ struct SchedulerSupervisor::Impl {
         if (type == "idle_exit") {
             childCleanExit = true;
             wantRunning = false;
+            initialStartPending = false;
+            initialStartFailures = 0;
             activeWork.store(false, std::memory_order_relaxed);
             return;
         }
@@ -789,6 +816,8 @@ struct SchedulerSupervisor::Impl {
 
         if (forcedShutdown) {
             wantRunning = false;
+            initialStartPending = false;
+            initialStartFailures = 0;
             activeWork.store(false, std::memory_order_relaxed);
             restartPending.store(false, std::memory_order_relaxed);
             nextRestartAt.reset();
@@ -798,6 +827,8 @@ struct SchedulerSupervisor::Impl {
         if (wasClean) {
             backoffStep = 0;
             wantRunning = false;
+            initialStartPending = false;
+            initialStartFailures = 0;
             activeWork.store(false, std::memory_order_relaxed);
             restartPending.store(false, std::memory_order_relaxed);
             nextRestartAt.reset();
@@ -805,18 +836,19 @@ struct SchedulerSupervisor::Impl {
         }
 
         // Unexpected exit (crash or signal) while daemon is serving: restart with backoff.
-        // W2-14: preserve restart intent across subsequent transient respawn failures if the
-        // scheduler had been running (wasReady) or already had restart intent (wantRunning).
+        // W2-14 & FS-9: preserve restart intent across transient respawn failures for both
+        // previously active schedulers and bounded initial-start retries.
         if (livedFor >= std::chrono::seconds(10)) {
             backoffStep = 0;
         }
-        const bool keepRestart = wasReady || wantRunning;
-        if (keepRestart) wantRunning = true;
-        scheduleBackoff(keepRestart);
+        scheduleBackoff(consumeFailureRetryIntent(wasReady));
     }
 
     void stopChildForShutdown(Clock::time_point deadline) {
         if (!childRunning) {
+            wantRunning = false;
+            initialStartPending = false;
+            initialStartFailures = 0;
             activeWork.store(false, std::memory_order_relaxed);
             restartPending.store(false, std::memory_order_relaxed);
             nextRestartAt.reset();
@@ -900,6 +932,8 @@ struct SchedulerSupervisor::Impl {
         childReady = false;
         childCleanExit = false;
         wantRunning = false;
+        initialStartPending = false;
+        initialStartFailures = 0;
         currentPid.store(0, std::memory_order_relaxed);
         activeWork.store(false, std::memory_order_relaxed);
         restartPending.store(false, std::memory_order_relaxed);
@@ -912,6 +946,7 @@ struct SchedulerSupervisor::Impl {
             bool doStop = false;
             Clock::time_point stopDeadline{};
             bool doStart = false;
+            bool doInitialStart = false;
             bool doNotify = false;
             bool hasPending = false;
             {
@@ -920,6 +955,8 @@ struct SchedulerSupervisor::Impl {
                 stopDeadline = shutdownDeadline;
                 doStart = startRequested;
                 startRequested = false;
+                doInitialStart = initialStartRequested;
+                initialStartRequested = false;
                 doNotify = notifyRequested;
                 notifyRequested = false;
                 hasPending = !pending.empty();
@@ -928,6 +965,14 @@ struct SchedulerSupervisor::Impl {
             if (doStop) {
                 stopChildForShutdown(stopDeadline);
                 return;
+            }
+
+            if (doInitialStart) {
+                initialStartPending = true;
+                initialStartFailures = 0;
+                if (!childRunning && nextRestartAt.has_value()) {
+                    restartPending.store(true, std::memory_order_relaxed);
+                }
             }
 
             // W2-14: honor restart backoff on ALL spawn paths (never spin on failing launches).
@@ -1210,6 +1255,7 @@ void SchedulerSupervisor::startInitial() {
         const std::lock_guard lock(m_impl->mutex);
         if (m_impl->stopping) return;
         m_impl->startRequested = true;
+        m_impl->initialStartRequested = true;
     }
     m_impl->wake();
 }
