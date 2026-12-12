@@ -409,6 +409,108 @@ private slots:
     QTRY_VERIFY_WITH_TIMEOUT(!editor.saving() && !editor.dirty(), 10000);
   }
 
+  void panelDragShowsPreviewAndTracksPointerInEditor() {
+    EditorController editor;
+    editor.setOverlaysMask(0);
+    editor.newDocument(false);
+    QQmlEngine engine;
+    OffscreenRenderHost host;
+#if QT_CONFIG(vulkan)
+    QVERIFY(host.initialize(QSize(1280, 800), vulkan_));
+#else
+    QVERIFY(host.initialize(QSize(1280, 800)));
+#endif
+    QVERIFY(host.rhi() != nullptr);
+    auto content = loadGameEditorContent(engine, *host.window(), editor);
+    QVERIFY(content != nullptr);
+    auto *window = host.window();
+    activateOffscreenWindow(window);
+
+    QQuickItem *hierarchyTab = nullptr;
+    QQuickItem *inspectorHost = nullptr;
+    QQuickItem *viewport = nullptr;
+    for (int i = 0; i < 20; ++i) {
+      host.renderFrame();
+      hierarchyTab = visualChild(window->contentItem(), QStringLiteral("dockTab_hierarchy"));
+      inspectorHost = visualChild(window->contentItem(), QStringLiteral("host_inspector"));
+      viewport = visualChild(window->contentItem(), QStringLiteral("editorViewport"));
+      if (hierarchyTab && inspectorHost && viewport && hierarchyTab->width() > 0 &&
+          inspectorHost->width() > 0 && viewport->width() > 0) {
+        break;
+      }
+    }
+    QVERIFY(hierarchyTab);
+    QVERIFY(inspectorHost);
+    QVERIFY(viewport);
+
+    QQuickItem *dropOverlay = visualChild(window->contentItem(), QStringLiteral("dockDropOverlay"));
+    QQuickItem *dragPreview = visualChild(window->contentItem(), QStringLiteral("dockDragPreview"));
+    QVERIFY(dropOverlay);
+    QVERIFY(dragPreview);
+    QVERIFY(!dropOverlay->isVisible());
+    QVERIFY(!dragPreview->isVisible());
+
+    auto sendMouse = [&](QEvent::Type type, QPoint pos, Qt::MouseButton button,
+                         Qt::MouseButtons buttons) {
+      QMouseEvent event(type, QPointF(pos), QPointF(pos), button, buttons, Qt::NoModifier);
+      QCoreApplication::sendEvent(window, &event);
+      QCoreApplication::processEvents();
+      host.renderFrame();
+    };
+
+    const QPoint tabStart =
+        hierarchyTab->mapToScene(QPointF(hierarchyTab->width() / 2.0, hierarchyTab->height() / 2.0))
+            .toPoint();
+    const QPoint overViewport =
+        viewport->mapToScene(QPointF(viewport->width() * 0.5, viewport->height() * 0.5)).toPoint();
+    const QPoint overInspectorBottom =
+        inspectorHost
+            ->mapToScene(QPointF(inspectorHost->width() * 0.5, inspectorHost->height() * 0.85))
+            .toPoint();
+
+    // Drag across viewport: both previews become visible with non-empty geometry.
+    sendMouse(QEvent::MouseButtonPress, tabStart, Qt::LeftButton, Qt::LeftButton);
+    sendMouse(QEvent::MouseMove, overViewport, Qt::NoButton, Qt::LeftButton);
+
+    QVERIFY(dropOverlay->isVisible());
+    QVERIFY(dragPreview->isVisible());
+    QVERIFY(dropOverlay->width() > 0.0 && dropOverlay->height() > 0.0);
+    QVERIFY(dragPreview->width() > 0.0 && dragPreview->height() > 0.0);
+    const QPointF previewAtViewport = dragPreview->mapToScene(QPointF(0.0, 0.0));
+
+    // Move onto inspector bottom zone: floating preview tracks the pointer rightward/downward
+    // and the drop overlay moves onto the inspector panel's lower half.
+    sendMouse(QEvent::MouseMove, overInspectorBottom, Qt::NoButton, Qt::LeftButton);
+
+    QVERIFY(dropOverlay->isVisible());
+    QVERIFY(dragPreview->isVisible());
+    const QPointF previewAtInspector = dragPreview->mapToScene(QPointF(0.0, 0.0));
+    QVERIFY(previewAtInspector.x() > previewAtViewport.x() + 50.0);
+    const QPointF overlayOrigin = dropOverlay->mapToScene(QPointF(0.0, 0.0));
+    const QPointF inspectorOrigin = inspectorHost->mapToScene(QPointF(0.0, 0.0));
+    QVERIFY(overlayOrigin.x() >= inspectorOrigin.x() - 1.0);
+    QVERIFY(overlayOrigin.y() > inspectorOrigin.y() + inspectorHost->height() * 0.3);
+
+    // Escape cancels the drag and hides both previews.
+    QTest::keyClick(window, Qt::Key_Escape);
+    QCoreApplication::processEvents();
+    host.renderFrame();
+    QVERIFY(!dropOverlay->isVisible());
+    QVERIFY(!dragPreview->isVisible());
+    sendMouse(QEvent::MouseButtonRelease, overInspectorBottom, Qt::LeftButton, Qt::NoButton);
+    QVERIFY(!dropOverlay->isVisible());
+    QVERIFY(!dragPreview->isVisible());
+
+    // Drag and drop onto inspector's bottom zone: previews hide cleanly after drop.
+    sendMouse(QEvent::MouseButtonPress, tabStart, Qt::LeftButton, Qt::LeftButton);
+    sendMouse(QEvent::MouseMove, overInspectorBottom, Qt::NoButton, Qt::LeftButton);
+    QVERIFY(dropOverlay->isVisible());
+    QVERIFY(dragPreview->isVisible());
+    sendMouse(QEvent::MouseButtonRelease, overInspectorBottom, Qt::LeftButton, Qt::NoButton);
+    QVERIFY(!dropOverlay->isVisible());
+    QVERIFY(!dragPreview->isVisible());
+  }
+
 #if QT_CONFIG(vulkan)
 public:
   QVulkanInstance *vulkan_ = nullptr;

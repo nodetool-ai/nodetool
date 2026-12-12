@@ -495,8 +495,14 @@ Item {
 
     Shortcut {
         sequence: "Escape"
-        enabled: !root.editor.playing || root.editor.paused
-        onActivated: root.cancelActiveViewportDrag()
+        enabled: dockCanvas.dragPanel !== "" || !root.editor.playing || root.editor.paused
+        onActivated: {
+            if (dockCanvas.dragPanel !== "") {
+                dockCanvas.cancelDrag()
+                return
+            }
+            root.cancelActiveViewportDrag()
+        }
     }
 
     Shortcut {

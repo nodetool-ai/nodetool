@@ -172,6 +172,7 @@ Rectangle {
                         hoverEnabled: true
                         acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
                         preventStealing: true
+                        cursorShape: dragged && root.dock.dragPanel === tab.panelId ? Qt.ClosedHandCursor : Qt.ArrowCursor
                         property point start
                         property bool dragged: false
                         onPressed: event => {
@@ -190,20 +191,30 @@ Rectangle {
                                 dragged = true
                                 root.dock.beginDrag(tab.panelId)
                             }
-                            if (dragged) {
+                            if (dragged && root.dock.dragPanel === tab.panelId) {
                                 root.dock.updateDrag(point.x, point.y)
                             }
                         }
                         onReleased: event => {
-                            if (dragged) {
-                                root.dock.finishDrag()
+                            const wasDragged = dragged
+                            dragged = false
+                            if (wasDragged) {
+                                if (root.dock.dragPanel === tab.panelId) {
+                                    root.dock.finishDrag()
+                                }
                             } else if (event.button === Qt.MiddleButton && tab.closable) {
                                 root.dock.store.hidePanel(tab.panelId)
                             } else if (event.button === Qt.RightButton) {
                                 root.groupView.openMenu(tab.panelId, tab, false)
                             }
                         }
-                        onCanceled: root.dock.cancelDrag()
+                        onCanceled: {
+                            const wasDragged = dragged
+                            dragged = false
+                            if (wasDragged && root.dock.dragPanel === tab.panelId) {
+                                root.dock.cancelDrag()
+                            }
+                        }
                     }
                     Ui.ToolbarIconButton {
                         objectName: "dockTabClose_" + tab.panelId
