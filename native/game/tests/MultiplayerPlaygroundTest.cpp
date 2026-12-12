@@ -1011,18 +1011,35 @@ void testScenario10OfflineSinglePlayerModeAndBaselineIntact() {
   require(midCrate && midCrate->transform.position[0] > startCrateX + 0.15,
           "Scenario 10: offline single-player must push shared crate locally");
 
-  // Checkpoint + restore determinism in offline mode.
+  // Checkpoint + restore bit-for-bit continuation determinism in offline mode (including
+  // persistent music metadata/volume/entityId, physics bodies, hinges, and character motors).
+  auto clearFrameGeneration = [](schema::NativeFrame3D &frame) { frame.generation = 0; };
   const auto checkpoint = offlineSession.snapshotTyped();
-  const auto afterOneTick = std::get<schema::NativeFrame3D>(offlineSession.stepTyped({}));
-  offlineSession.restoreTyped(checkpoint);
-  const auto replayedTick = std::get<schema::NativeFrame3D>(offlineSession.stepTyped({}));
-  require(afterOneTick.tick == replayedTick.tick &&
-              afterOneTick.entities.size() == replayedTick.entities.size(),
-          "Scenario 10: offline checkpoint/restore tick/entity count mismatch");
-  for (std::size_t i = 0; i < afterOneTick.entities.size(); ++i) {
-    require(afterOneTick.entities[i].transform == replayedTick.entities[i].transform,
-            "Scenario 10: offline checkpoint/restore transform mismatch");
+  require(!checkpoint.music.empty(),
+          "Scenario 10: multiplayer-playground-full must retain active persistent music in snapshot");
+  std::vector<schema::NativeFrame3D> controlFrames;
+  controlFrames.reserve(30);
+  for (int i = 0; i < 30; ++i) {
+    auto f = std::get<schema::NativeFrame3D>(offlineSession.stepTyped({}));
+    clearFrameGeneration(f);
+    controlFrames.push_back(std::move(f));
   }
+  offlineSession.restoreTyped(checkpoint);
+  for (int i = 0; i < 30; ++i) {
+    auto resumed = std::get<schema::NativeFrame3D>(offlineSession.stepTyped({}));
+    clearFrameGeneration(resumed);
+    require(resumed == controlFrames[static_cast<std::size_t>(i)],
+            "Scenario 10: offline snapshot/restore continuation diverged from control at offset " +
+                std::to_string(i));
+  }
+  // Verify a second snapshot/restore after generation incremented still matches bit-for-bit.
+  offlineSession.restoreTyped(checkpoint);
+  const auto checkpointGen2 = offlineSession.snapshotTyped();
+  offlineSession.restoreTyped(checkpointGen2);
+  auto resumedGen3 = std::get<schema::NativeFrame3D>(offlineSession.stepTyped({}));
+  clearFrameGeneration(resumedGen3);
+  require(resumedGen3 == controlFrames[0],
+          "Scenario 10: repeated snapshot/restore across generations must preserve exact frame");
 
   // Offline scene transition to playground_b via switch_scene action.
   TickInput switchIn;
@@ -1033,12 +1050,30 @@ void testScenario10OfflineSinglePlayerModeAndBaselineIntact() {
   require(transitioned.sceneId == "playground_b",
           "Scenario 10: offline single-player must transition cleanly to playground_b");
 
-  // Confirm original A1 baseline fixture `multiplayer-playground.json` remains intact & valid.
+  // Confirm original A1 baseline fixture `multiplayer-playground.json` remains intact & valid,
+  // exposing live angularVelocity via Session::angularVelocityTyped without mutating authored
+  // NativeFrameEntity3D::body->angularVelocity.
   const auto baselineDoc = MatchServer::loadDocumentFromFile(GAME_PLAYGROUND_BASELINE_FIXTURE);
-  Session baselineSession(baselineDoc, 1);
-  const auto baseFrame = std::get<schema::NativeFrame3D>(baselineSession.stepTyped({}));
+  Session baselineSession(baselineDoc, 42);
+  schema::NativeFrame3D baseFrame;
+  for (int tick = 0; tick < 30; ++tick) {
+    baseFrame = std::get<schema::NativeFrame3D>(baselineSession.stepTyped({}));
+  }
   require(baseFrame.sceneId == "playground" && !baseFrame.entities.empty(),
           "Scenario 10: original A1 baseline fixture must remain untouched and runnable");
+  const auto *baseSphere = findFrameEntity3D(baseFrame, "sphere");
+  require(baseSphere != nullptr && baseSphere->body.has_value(),
+          "Scenario 10: baseline sphere body missing");
+  require(!baseSphere->body->angularVelocity.has_value(),
+          "Scenario 10: legacy NativeFrame3D body must not inject live angularVelocity when omitted");
+  const auto liveSphereSpin = baselineSession.angularVelocityTyped("sphere");
+  require(liveSphereSpin.has_value(),
+          "Scenario 10: Session::angularVelocityTyped must expose live dynamic body spin");
+  const double spinMagSq = (*liveSphereSpin)[0] * (*liveSphereSpin)[0] +
+                           (*liveSphereSpin)[1] * (*liveSphereSpin)[1] +
+                           (*liveSphereSpin)[2] * (*liveSphereSpin)[2];
+  require(spinMagSq > 1e-4,
+          "Scenario 10: rolling baseline sphere must report non-zero live angular velocity");
 }
 
 } // namespace

@@ -501,59 +501,6 @@ Json serializeContactForSnapshot(const ContactEvent &contact) {
   return out;
 }
 
-MusicVoiceState musicEventToVoiceState(const schema::NativePresentationEvent &ev) {
-  MusicVoiceState out;
-  if (const auto *p = std::get_if<schema::NativePresentationEventOption1>(&ev)) {
-    out.id = p->id;
-    out.assetId = p->assetId;
-    out.bus = p->bus;
-    out.volume = static_cast<float>(p->volume);
-    out.loop = p->loop;
-    out.music = p->music;
-    out.startTick = static_cast<std::uint64_t>(p->startTick.value_or(p->tick));
-    if (p->position.has_value()) {
-      if (const auto *v3 = std::get_if<std::array<double, 3>>(&*p->position)) {
-        out.position =
-            std::array<float, 3>{static_cast<float>((*v3)[0]), static_cast<float>((*v3)[1]),
-                                 static_cast<float>((*v3)[2])};
-      } else if (const auto *v2 = std::get_if<schema::NativeGame2dVector>(&*p->position)) {
-        out.position =
-            std::array<float, 3>{static_cast<float>(v2->x), static_cast<float>(v2->y), 0.0f};
-      }
-    }
-  }
-  return out;
-}
-
-schema::NativePresentationEvent voiceStateToMusicEvent(const MusicVoiceState &v,
-                                                       std::uint64_t generation, bool is2D) {
-  schema::NativePresentationEventOption1 p;
-  p.generation = static_cast<std::int64_t>(generation);
-  p.tick = static_cast<std::int64_t>(v.startTick);
-  p.id = v.id;
-  p.presentationType = "audio";
-  p.kind = "play";
-  p.assetId = v.assetId;
-  p.volume = static_cast<double>(v.volume);
-  p.loop = v.loop;
-  p.bus = v.bus;
-  p.music = v.music;
-  p.startTick = static_cast<std::int64_t>(v.startTick);
-  if (v.position.has_value()) {
-    if (is2D) {
-      schema::NativeGame2dVector pos2d;
-      pos2d.x = (*v.position)[0];
-      pos2d.y = (*v.position)[1];
-      pos2d.omittedFields_.reset();
-      p.position = pos2d;
-    } else {
-      p.position = std::array<double, 3>{(*v.position)[0], (*v.position)[1], (*v.position)[2]};
-    }
-  }
-  p.omittedFields_.reset();
-  return p;
-}
-
 schema::NativeFrame2DQueryResultsItem toFrameQueryResult(const SpatialQueryResult &q) {
   schema::NativeFrame2DQueryResultsItem out;
   out.queryId = q.queryId;
@@ -1564,6 +1511,23 @@ std::optional<PlayerId> Session::ownerOfEntity(std::string_view entityId) const 
     return std::nullopt;
   }
   return it->second;
+}
+
+std::optional<Vec3> Session::angularVelocityTyped(std::string_view entityId) const noexcept {
+  if (const auto it = angularVelocities_.find(entityId); it != angularVelocities_.end()) {
+    return it->second;
+  }
+  if (!is2D_) {
+    const entt::entity entity = registry_.findById(entityId);
+    if (registry_.isValid(entity) && !registry_.raw().all_of<PendingDestroyTag>(entity)) {
+      if (const auto *body = registry_.raw().try_get<schema::NativeGameBody>(entity);
+          body && body->type != schema::NativeGameBodyType::Static &&
+          body->angularVelocity.has_value()) {
+        return *body->angularVelocity;
+      }
+    }
+  }
+  return std::nullopt;
 }
 
 void Session::setEntityOwner(const std::string &entityId, PlayerId owner) {
@@ -4413,14 +4377,6 @@ schema::NativeFrame Session::baseFrameTyped(bool skipCosmetics,
     fe.prefabId = a.prefabId;
     fe.prefabOverrides = a.prefabOverrides;
     fe.body = a.body;
-    if (fe.body.has_value() && fe.body->type != schema::NativeGameBodyType::Static &&
-        e3d.angularVelocity.has_value()) {
-      const auto &w = *e3d.angularVelocity;
-      const double magSq = w[0] * w[0] + w[1] * w[1] + w[2] * w[2];
-      if (fe.body->angularVelocity.has_value() || magSq > 1e-12) {
-        fe.body->angularVelocity = w;
-      }
-    }
     fe.collider = a.collider;
     fe.character = a.character;
     fe.gameplay = a.gameplay;
@@ -4625,10 +4581,7 @@ SessionSnapshot Session::snapshotTyped() const {
   snap.queries = queries_;
   snap.previousInput = previousInput_;
   snap.removed = removed_;
-  snap.music.reserve(music_.size());
-  for (const auto &m : music_) {
-    snap.music.push_back(musicEventToVoiceState(m));
-  }
+  snap.music = music_;
   snap.score = score_;
   snap.usedIds = usedIds_;
   snap.physics = physics_->snapshotTyped();
@@ -4885,11 +4838,7 @@ void Session::restoreTypedUnchecked(const SessionSnapshot &s) {
     }
     particlePresentation_->restoreTyped(*s.particlePresentation);
   }
-  music_.clear();
-  music_.reserve(s.music.size());
-  for (const auto &v : s.music) {
-    music_.push_back(voiceStateToMusicEvent(v, s.generation, is2D_));
-  }
+  music_ = s.music;
   presentation_.clear();
   hostRequests_.clear();
   logs_.clear();

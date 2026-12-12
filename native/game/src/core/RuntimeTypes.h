@@ -558,7 +558,7 @@ struct SessionSnapshot {
   std::vector<SpatialQueryResult> queries;
   TickInput previousInput;
   std::vector<RuntimeEntity> removed;
-  std::vector<MusicVoiceState> music;
+  std::vector<schema::NativePresentationEvent> music;
   double score = 0.0;
   std::set<std::string> usedIds;
   PhysicsSnapshot physics;

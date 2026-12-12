@@ -619,15 +619,19 @@ ServerTickOutput SessionMatchSimulation::extractFrame(const schema::NativeFrame 
                      rep.linearVelocity[2] * rep.linearVelocity[2];
       }
       float angSpeedSq = 0.0f;
-      if (e.body.has_value() && e.body->angularVelocity.has_value()) {
-        rep.angularVelocity = {static_cast<float>((*e.body->angularVelocity)[0]),
-                               static_cast<float>((*e.body->angularVelocity)[1]),
-                               static_cast<float>((*e.body->angularVelocity)[2])};
-        angSpeedSq = rep.angularVelocity[0] * rep.angularVelocity[0] +
-                     rep.angularVelocity[1] * rep.angularVelocity[1] +
-                     rep.angularVelocity[2] * rep.angularVelocity[2];
-        if (angSpeedSq > 1e-10f) {
-          rep.entityFlags |= net::kEntityFlagHasAngularVelocity;
+      if (e.body.has_value() && e.body->type != schema::NativeGameBodyType::Static) {
+        const auto liveAngVel = session_->angularVelocityTyped(e.id);
+        const auto &angVel = liveAngVel.has_value() ? liveAngVel : e.body->angularVelocity;
+        if (angVel.has_value()) {
+          rep.angularVelocity = {static_cast<float>((*angVel)[0]),
+                                 static_cast<float>((*angVel)[1]),
+                                 static_cast<float>((*angVel)[2])};
+          angSpeedSq = rep.angularVelocity[0] * rep.angularVelocity[0] +
+                       rep.angularVelocity[1] * rep.angularVelocity[1] +
+                       rep.angularVelocity[2] * rep.angularVelocity[2];
+          if (angSpeedSq > 1e-10f) {
+            rep.entityFlags |= net::kEntityFlagHasAngularVelocity;
+          }
         }
       }
       if (e.body.has_value() && e.body->type == schema::NativeGameBodyType::Dynamic &&

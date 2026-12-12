@@ -44,6 +44,7 @@ public:
   std::vector<PlayerId> expireDisconnectedPlayers();
   const std::map<PlayerId, PlayerRosterEntry> &roster() const noexcept { return roster_; }
   std::optional<PlayerId> ownerOfEntity(std::string_view entityId) const noexcept;
+  std::optional<Vec3> angularVelocityTyped(std::string_view entityId) const noexcept;
   void setEntityOwner(const std::string &entityId, PlayerId owner);
   std::uint32_t matchEpoch() const noexcept { return matchEpoch_; }
   void setPlayerUiOverride(PlayerId playerId, const std::string &widgetId,
