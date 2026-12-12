@@ -5,6 +5,7 @@
 #include "daemon_test.h"
 
 #include "gap_files.h"
+#include "gap_store.h"
 
 #include <fstream>
 
@@ -1331,6 +1332,87 @@ void fsHardeningRegressions() {
                 "FS-14: startup recovery restored original asset bytes from backup");
         require(stagingEmpty(f), "FS-14: startup recovery cleaned staging backup and journal");
         close(reopened);
+        stopDaemon(f.database);
+
+        // (c) Closure F4: an external in-place edit sharing the same inode must NOT be
+        //     overwritten by recovery, and the journal + backup must be retained.
+        const std::string recHandleInPlace = hex32();
+        fs::create_directories(stagingDir);
+        writeFile(imported(f, "KeepMe.txt"), "crashed-new-bytes");
+        const auto placedFacts = server::gapfiles::factsOf(imported(f, "KeepMe.txt"));
+        require(placedFacts.has_value() && placedFacts->regular, "F4: stat placed target");
+        writeFile(stagingDir / (recHandleInPlace + ".bak"), "original-bytes");
+        const Json inPlaceEntry = {
+            {"handle", recHandleInPlace},
+            {"assetId", id},
+            {"target", "Imported/KeepMe.txt"},
+            {"state", "replaced"},
+            {"existedBefore", true},
+            {"backup", recHandleInPlace + ".bak"},
+            {"nextUpdatedAt", "2099-01-01T00:00:00.000Z"},
+            {"newSha256", wire::sha256Hex("crashed-new-bytes")},
+            {"origSha256", wire::sha256Hex("original-bytes")},
+            {"device", placedFacts->device},
+            {"inode", placedFacts->inode},
+        };
+        writeFile(stagingDir / (recHandleInPlace + ".json"), inPlaceEntry.dump());
+        // Overwrite in-place (truncating the existing inode) with external user edits.
+        writeFile(imported(f, "KeepMe.txt"), "external-in-place-edit");
+        const auto editedFacts = server::gapfiles::factsOf(imported(f, "KeepMe.txt"));
+        require(editedFacts.has_value() && editedFacts->device == placedFacts->device &&
+                    editedFacts->inode == placedFacts->inode,
+                "F4: in-place edit kept the same inode");
+        {
+            auto store = okValue(server::GapStore::open({f.database, "test-f4"}), "F4 GapStore::open");
+            store.reset();
+        }
+        require(readFile(imported(f, "KeepMe.txt")) == "external-in-place-edit",
+                "F4: recovery preserved external in-place edit despite identical inode");
+        require(fs::exists(stagingDir / (recHandleInPlace + ".json")) &&
+                    fs::exists(stagingDir / (recHandleInPlace + ".bak")),
+                "F4: recovery retained journal and backup on target divergence");
+        fs::remove(stagingDir / (recHandleInPlace + ".json"));
+        fs::remove(stagingDir / (recHandleInPlace + ".bak"));
+
+        // (d) Closure F3: a SQLite error checking commit status during recover() must NOT
+        //     roll back committed bytes with a stale backup; it retains the journal until retry.
+        const std::string recHandleDbErr = hex32();
+        sql(f.database, "UPDATE nodetool_assets SET updated_at = '2099-01-01T00:00:00.000Z' WHERE id = '" + id + "'");
+        writeFile(imported(f, "KeepMe.txt"), "committed-new-bytes");
+        writeFile(stagingDir / (recHandleDbErr + ".bak"), "stale-backup-bytes");
+        const Json dbErrEntry = {
+            {"handle", recHandleDbErr},
+            {"assetId", id},
+            {"target", "Imported/KeepMe.txt"},
+            {"state", "replaced"},
+            {"existedBefore", true},
+            {"backup", recHandleDbErr + ".bak"},
+            {"nextUpdatedAt", "2099-01-01T00:00:00.000Z"},
+            {"newSha256", wire::sha256Hex("committed-new-bytes")},
+            {"origSha256", wire::sha256Hex("stale-backup-bytes")},
+        };
+        writeFile(stagingDir / (recHandleDbErr + ".json"), dbErrEntry.dump());
+        sql(f.database, "ALTER TABLE nodetool_assets RENAME TO nodetool_assets_hidden");
+        try {
+            auto store = okValue(server::GapStore::open({f.database, "test-f3-err"}), "F3 GapStore::open under DB error");
+            store.reset();
+        } catch (...) {
+            sql(f.database, "ALTER TABLE nodetool_assets_hidden RENAME TO nodetool_assets");
+            throw;
+        }
+        require(readFile(imported(f, "KeepMe.txt")) == "committed-new-bytes",
+                "F3: DB error during recover() did not overwrite committed bytes with stale backup");
+        require(fs::exists(stagingDir / (recHandleDbErr + ".json")) &&
+                    fs::exists(stagingDir / (recHandleDbErr + ".bak")),
+                "F3: DB error during recover() retained journal and backup");
+        sql(f.database, "ALTER TABLE nodetool_assets_hidden RENAME TO nodetool_assets");
+        {
+            auto store = okValue(server::GapStore::open({f.database, "test-f3-ok"}), "F3 GapStore::open after DB restored");
+            store.reset();
+        }
+        require(readFile(imported(f, "KeepMe.txt")) == "committed-new-bytes",
+                "F3: committed bytes preserved after successful retry recovery");
+        require(stagingEmpty(f), "F3: staging cleaned once DB commit status confirmed");
         finish(f);
     }
 

@@ -829,17 +829,22 @@ void recover(sqlite3* db) {
                 const std::string backupName = stringOf(entry, "backup");
                 const std::string nextUpdatedAt = stringOf(entry, "nextUpdatedAt");
                 bool committed = false;
+                bool keepJournal = false;
                 if (!assetId.empty() && !nextUpdatedAt.empty()) {
                     Statement query(db, "SELECT updated_at FROM nodetool_assets WHERE id = ?");
-                    if (query.text(assetId).row()) {
+                    const int rc = query.text(assetId).step();
+                    if (rc == SQLITE_ROW) {
                         const std::string curUpdatedAt = query.columnText(0);
                         const std::int64_t curMs = msOfIso(curUpdatedAt);
                         const std::int64_t nextMs = msOfIso(nextUpdatedAt);
                         committed = (curUpdatedAt == nextUpdatedAt) || (curMs >= 0 && nextMs >= 0 && curMs >= nextMs);
+                    } else if (rc != SQLITE_DONE) {
+                        // F3: indeterminate DB/prepare error — retain journal and skip rollback
+                        // rather than risking overwriting committed bytes with a stale backup.
+                        keepJournal = true;
                     }
                 }
-                bool keepJournal = false;
-                if (!committed && !targetStr.empty()) {
+                if (!keepJournal && !committed && !targetStr.empty()) {
                     const auto stored = pathUnder(folder, targetStr);
                     const bool existedBefore = entry.is_object() && entry.value("existedBefore", false);
                     const std::string newSha256 = stringOf(entry, "newSha256");
@@ -848,14 +853,22 @@ void recover(sqlite3* db) {
                         const InsideResult checked = fileInsideChecked(folder, *stored);
                         if (checked.status == InsideStatus::Ok) {
                             const auto facts = factsOf(checked.path);
-                            if (facts && facts->regular) {
-                                const auto hashes = hashesOf(checked.path, facts->size);
-                                const bool alreadyOriginal = existedBefore && !origSha256.empty() && hashes && hashes->full == origSha256;
+                            const auto hashes = (facts && facts->regular) ? hashesOf(checked.path, facts->size) : std::nullopt;
+                            if (!hashes) {
+                                keepJournal = true;
+                            } else {
+                                const bool alreadyOriginal = existedBefore && !origSha256.empty() && hashes->full == origSha256;
                                 const auto device = uintOf("device");
                                 const auto inode = uintOf("inode");
-                                const bool identityMatch = device && *device == facts->device && inode && *inode == facts->inode;
-                                const bool hashMatch = !newSha256.empty() && hashes && hashes->full == newSha256;
-                                if (!alreadyOriginal && (identityMatch || hashMatch)) {
+                                const bool hasIdentity = device.has_value() && inode.has_value();
+                                const bool identityMatch = hasIdentity && *device == facts->device && *inode == facts->inode;
+                                const bool hashMatch = !newSha256.empty() && hashes->full == newSha256;
+                                // F4: require content hash match (and identity match when recorded)
+                                // so an external in-place edit sharing the same inode is never clobbered.
+                                const bool isOurReplacement = hashMatch && (!hasIdentity || identityMatch);
+                                if (alreadyOriginal) {
+                                    // Already at original bytes: safe to clean journal.
+                                } else if (isOurReplacement) {
                                     if (existedBefore) {
                                         const auto backupBytes = isSafeBackupName(backupName)
                                             ? stagingDir->readRegularFile(backupName)
@@ -868,6 +881,10 @@ void recover(sqlite3* db) {
                                             keepJournal = true;
                                         }
                                     }
+                                } else {
+                                    // Target diverged (e.g. external in-place or replacing edit):
+                                    // preserve the file and retain journal + backup.
+                                    keepJournal = true;
                                 }
                             }
                         } else if (checked.status == InsideStatus::NotFound && existedBefore) {
@@ -877,7 +894,7 @@ void recover(sqlite3* db) {
                             if (!backupBytes || !rootDir->writeRelativeDurable(wire::pathFromUtf8(targetStr), *backupBytes)) {
                                 keepJournal = true;
                             }
-                        } else if (checked.status == InsideStatus::Error) {
+                        } else if (checked.status == InsideStatus::Error || checked.status == InsideStatus::Outside) {
                             keepJournal = true;
                         }
                     }
@@ -896,9 +913,17 @@ void recover(sqlite3* db) {
 
             const bool published = state == "publishing" || state == "published" || state == "copying" || state == "copied";
             bool rowExists = false;
+            bool dbQueryFailed = false;
             if (published && !assetId.empty()) {
                 Statement query(db, "SELECT 1 FROM nodetool_assets WHERE id = ?");
-                rowExists = query.text(assetId).row();
+                const int rc = query.text(assetId).step();
+                if (rc == SQLITE_ROW) rowExists = true;
+                else if (rc != SQLITE_DONE) dbQueryFailed = true;
+            }
+            if (dbQueryFailed) {
+                retainedNames.insert(name);
+                retainedNames.insert(partName);
+                continue;
             }
             if (published && !rowExists && !targetStr.empty()) {
                 // The crash was after the publication and before the commit: the
@@ -1468,24 +1493,24 @@ GapOutcome GapStore::Shared::replaceBytes(const GapRequest& request) {
     }
 
     const auto rollbackTarget = [&](const std::optional<FileFacts>& placedOpt) -> bool {
-        bool restored = true;
         const auto curFacts = factsOf(target);
-        bool stillOurs = false;
-        if (curFacts && curFacts->regular) {
-            if (placedOpt && curFacts->device == placedOpt->device && curFacts->inode == placedOpt->inode) {
-                stillOurs = true;
-            } else if (const auto curH = hashesOf(target, curFacts->size); curH && curH->full == hashes->full) {
-                stillOurs = true;
-            }
+        if (!curFacts || !curFacts->regular) return false;
+        const auto curH = hashesOf(target, curFacts->size);
+        if (!curH) return false;
+        if (existedBefore && beforeHashes && curH->full == beforeHashes->full) {
+            return true;
         }
-        if (stillOurs) {
-            if (existedBefore) {
-                restored = gapfiles::copyFileDurable(backupFile, target);
-            } else {
-                restored = gapfiles::unlinkFile(target) && gapfiles::syncDirectory(target.parent_path());
-            }
+        // F4: require content hash match (and identity match when captured) so an external
+        // in-place edit sharing the same inode is never clobbered; on divergence return false
+        // so the file is preserved and the journal + backup are retained.
+        const bool identityOk = !placedOpt || (curFacts->device == placedOpt->device && curFacts->inode == placedOpt->inode);
+        if (curH->full != hashes->full || !identityOk) {
+            return false;
         }
-        return restored;
+        if (existedBefore) {
+            return gapfiles::copyFileDurable(backupFile, target);
+        }
+        return gapfiles::unlinkFile(target) && gapfiles::syncDirectory(target.parent_path());
     };
 
     if (!existedBefore) {
