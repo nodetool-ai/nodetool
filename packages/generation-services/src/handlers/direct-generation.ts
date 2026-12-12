@@ -509,6 +509,33 @@ async function assertTextToImageModel(
   }
 }
 
+/**
+ * Whether `modelId` can take reference images through `image_to_image`.
+ * Returns false only when the provider's catalog lists the model with declared
+ * tasks that omit `image_to_image` (a text-only model such as Imagen). An
+ * unlisted model or one with no declared tasks still tries `image_to_image`.
+ */
+async function modelSupportsImageToImage(
+  provider: BaseProvider,
+  modelId: string
+): Promise<boolean> {
+  if (typeof provider.getAvailableImageModels !== "function") {
+    return true;
+  }
+  let models: ProviderImageModel[];
+  try {
+    models = await provider.getAvailableImageModels();
+  } catch {
+    return true;
+  }
+  const model = models.find((candidate) => candidate.id === modelId);
+  const tasks = model?.supportedTasks;
+  if (model && Array.isArray(tasks) && !tasks.includes("image_to_image")) {
+    return false;
+  }
+  return true;
+}
+
 /** Clamp a requested variation count into [1, 8], defaulting non-finite values to 1. */
 function clampVariations(raw: unknown): number {
   const n = Number(raw ?? 1);
@@ -1491,11 +1518,16 @@ export class DirectGenerationService {
     }
 
     let generated: GenerationResult<Uint8Array[]>;
-    if (req.mode === "image" && entityImageBytes.length > 0) {
+    const canRouteEntityImages =
+      req.mode === "image" &&
+      entityImageBytes.length > 0 &&
+      (await modelSupportsImageToImage(provider, req.model));
+    if (canRouteEntityImages) {
       // A mentioned entity carries a reference image: the generation becomes
       // an edit against those images, mirroring how node prompts with
-      // entity images route through ImageToImage. The provider throws when
-      // the chosen model cannot take input images.
+      // entity images route through ImageToImage. Text-only models that
+      // explicitly omit image_to_image fall through to text_to_image with the
+      // expanded Consistency references prompt.
       const params: ImageToImageParams = {
         model: imageModel,
         prompt,

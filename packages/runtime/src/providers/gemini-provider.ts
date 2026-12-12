@@ -1997,8 +1997,8 @@ export class GeminiProvider extends BaseProvider {
     return this.liveModels(
       this.knownImageModels(),
       (entry, id) =>
-        /image/i.test(id) &&
-        hasMethod(entry, "generateContent", "predict"),
+        (/image/i.test(id) && hasMethod(entry, "generateContent", "predict")) ||
+        (/^(?:gemini-)?nano-banana-/i.test(id) && hasMethod(entry, "generateContent")),
       (id, name) => ({
         id,
         name,
@@ -2328,7 +2328,7 @@ export class GeminiProvider extends BaseProvider {
     }
 
     const modelId = params.model.id;
-    if (!modelId.startsWith("gemini-")) {
+    if (!modelId.startsWith("gemini-") && !modelId.startsWith("nano-banana-")) {
       // Google shut down Imagen in the Gemini API; `predict` now answers 404.
       throw new Error(
         `Model ${modelId} is not available. Use a gemini-*-image model for text-to-image.`
@@ -2357,7 +2357,7 @@ export class GeminiProvider extends BaseProvider {
     }
 
     const modelId = params.model.id;
-    if (!modelId.startsWith("gemini-")) {
+    if (!modelId.startsWith("gemini-") && !modelId.startsWith("nano-banana-")) {
       throw new Error(
         `Model ${modelId} does not support image-to-image. Only gemini-* models supported.`
       );

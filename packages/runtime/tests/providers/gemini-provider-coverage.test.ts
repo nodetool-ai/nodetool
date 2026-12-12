@@ -646,6 +646,104 @@ describe("GeminiProvider – model listing", () => {
     ]);
   });
 
+  it("keeps live Nano Banana models whose ids omit the word image and marks them image_to_image", async () => {
+    const liveProvider = new GeminiProvider(
+      { GEMINI_API_KEY: "k" },
+      {
+        fetchFn: async () =>
+          new Response(
+            JSON.stringify({
+              models: [
+                {
+                  name: "models/gemini-nano-banana-3",
+                  displayName: "Nano Banana 3",
+                  supportedGenerationMethods: ["generateContent"]
+                },
+                {
+                  name: "models/nano-banana-pro-preview",
+                  displayName: "Nano Banana Pro Preview",
+                  supportedGenerationMethods: ["generateContent"]
+                },
+                {
+                  name: "models/gemini-3.1-flash-image",
+                  displayName: "Gemini 3.1 Flash Image",
+                  supportedGenerationMethods: ["generateContent"]
+                },
+                {
+                  name: "models/nano-banana-predict-only",
+                  displayName: "Nano Banana Predict Only",
+                  supportedGenerationMethods: ["predict"]
+                },
+                {
+                  name: "models/custom-nano-banana-1",
+                  displayName: "Unsupported Prefix Nano Banana",
+                  supportedGenerationMethods: ["generateContent"]
+                }
+              ]
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          )
+      }
+    );
+
+    const models = await liveProvider.getAvailableImageModels();
+    expect(models.map((m) => m.id)).toEqual([
+      "gemini-nano-banana-3",
+      "nano-banana-pro-preview",
+      "gemini-3.1-flash-image"
+    ]);
+    for (const model of models) {
+      expect(model.supportedTasks).toContain("image_to_image");
+    }
+  });
+
+  it("declares image/avif inlineData mimeType when editing with an AVIF reference image", async () => {
+    const avif = new Uint8Array([
+      0, 0, 0, 0x1c, 0x66, 0x74, 0x79, 0x70,
+      0x61, 0x76, 0x69, 0x66, 0, 0, 0, 0,
+      0x6d, 0x69, 0x66, 0x31, 0x61, 0x76, 0x69, 0x66, 0, 0, 0, 0
+    ]);
+    let capturedBody: Record<string, unknown> | null = null;
+    const avifProvider = new GeminiProvider(
+      { GEMINI_API_KEY: "k" },
+      {
+        fetchFn: async (_url, init) => {
+          capturedBody = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+          return new Response(
+            JSON.stringify({
+              candidates: [
+                {
+                  content: {
+                    parts: [
+                      {
+                        inlineData: {
+                          mimeType: "image/png",
+                          data: Buffer.from([0x89, 0x50, 0x4e, 0x47]).toString("base64")
+                        }
+                      }
+                    ]
+                  }
+                }
+              ]
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          );
+        }
+      }
+    );
+
+    await avifProvider.imageToImage([avif], {
+      model: { id: "nano-banana-pro-preview", provider: "gemini", name: "Nano Banana Pro" },
+      prompt: "Keep the jacket color"
+    });
+
+    const contents = (capturedBody as { contents?: Array<{ parts?: Array<{ inlineData?: { mimeType?: string } }> }> } | null)
+      ?.contents;
+    const inlineParts = contents?.[0]?.parts?.filter((part) => part.inlineData) ?? [];
+    expect(inlineParts).toHaveLength(1);
+    expect(inlineParts[0]?.inlineData?.mimeType).toBe("image/avif");
+  });
+
   it("returns TTS models with voices", async () => {
     const models = await provider.getAvailableTTSModels();
     expect(models.length).toBeGreaterThanOrEqual(1);

@@ -43,6 +43,7 @@ import type {
   MediaEditRequest
 } from "@nodetool-ai/timeline";
 import {
+  boardEntityIdsWithShots,
   clipPromptFor,
   entitiesForShot,
   injectEntities,
@@ -222,7 +223,7 @@ export const useGenerateShot = (): UseGenerateShotResult => {
   const { models: videoModels } = useVideoModelsByProvider();
 
   const boardEntities = useCallback(
-    (entityIds: string[] | undefined): Entity[] => {
+    (entityIds: readonly string[] | undefined): Entity[] => {
       if (!entityIds || entityIds.length === 0 || !allEntities) {
         return [];
       }
@@ -371,12 +372,16 @@ export const useGenerateShot = (): UseGenerateShotResult => {
       const model = modelOverride ?? shot.still_model ?? board?.imageModel;
       const style = board?.style ?? "";
       const aspectRatio = board?.aspectRatio ?? "16:9";
-      const entities = entitiesForShot(shot, boardEntities(board?.entityIds));
+      const entities = entitiesForShot(
+        shot,
+        boardEntities(boardEntityIdsWithShots(board?.entityIds ?? [], [shot]))
+      );
       const entityIds = entities.map((e) => e.id);
       // Entities with reference images ride as `entity://` tokens when the
-      // board's still model can edit — the server expands them into prompt
-      // text and routes the reference images into the provider call.
-      // Otherwise season descriptors client-side only.
+      // board's still model can edit — or while its catalog entry has not
+      // loaded yet, in which case the server checks image_to_image support
+      // before routing the bytes. A catalog model known to lack image_to_image
+      // gets descriptors seasoned client-side only.
       const stillModel = model?.id
         ? imageModels.find(
             (candidate) =>
@@ -385,7 +390,9 @@ export const useGenerateShot = (): UseGenerateShotResult => {
         : undefined;
       const useEditModel =
         hasReferenceImage(entities) &&
-        !!stillModel?.supported_tasks?.includes("image_to_image");
+        (stillModel === undefined
+          ? true
+          : !!stillModel.supported_tasks?.includes("image_to_image"));
       const compiled = compileShotPresets(shot, board?.look_preset_ids ?? [], {
         catalog: presetCatalog,
         modelId: model?.id ?? "",
@@ -501,7 +508,10 @@ export const useGenerateShot = (): UseGenerateShotResult => {
         },
         renderMode
       );
-      const entities = entitiesForShot(shot, boardEntities(board?.entityIds));
+      const entities = entitiesForShot(
+        shot,
+        boardEntities(boardEntityIdsWithShots(board?.entityIds ?? [], [shot]))
+      );
       const entityIds = entities.map((entity) => entity.id);
       const referenceAssetIds = [
         ...new Set(

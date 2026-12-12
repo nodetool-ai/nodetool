@@ -12,10 +12,12 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cctype>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <exception>
 #include <filesystem>
 #include <fstream>
 #include <optional>
@@ -2527,71 +2529,244 @@ std::optional<Op<Bytes>> tryCallChatGeneric(const RawClientAdapter& adapter, std
             ? input["workflow_id"]
             : Json(nullptr);
 
-    auto finishCreate = [adapter, makeWriteCall, input, role, workflowId, priority](
-                            std::string threadId, std::string threadProjectId, std::optional<Json> createThreadOp,
-                            const Completion<Bytes>& out) {
-        auto writeMsg = [adapter, makeWriteCall, input, role, threadId, threadProjectId, createThreadOp](
-                            std::string createdAt, const Completion<Bytes>& finalOut) {
-            const std::string requestedId = jsonString(input, "id");
-            const std::string msgId = isHex32Lower(requestedId) ? requestedId : transport::randomHex32();
-            Json values = {{"id", msgId},
-                           {"user_id", adapter.userId},
-                           {"thread_id", threadId},
-                           {"role", role},
-                           {"content", input.contains("content") ? input["content"] : Json(nullptr)},
-                           {"created_at", createdAt}};
-            for (const char* field : {"name", "tool_calls", "tool_call_id", "input_files", "output_files", "provider",
-                                      "model", "cost", "workflow_id", "graph", "tools", "collections", "agent_mode",
-                                      "help_mode", "agent_execution_id", "execution_event_type", "workflow_target",
-                                      "media_generation", "provider_session", "turn_context"}) {
-                if (input.contains(field)) values[field] = input[field];
-            }
-            Json ops = Json::array();
-            Json events = Json::array();
-            const std::string pubProject = answeredProject(adapter.userId, threadProjectId);
-            if (createThreadOp.has_value()) {
-                ops.push_back(*createThreadOp);
-                events.push_back({{"kind", "thread"}, {"id", threadId}, {"projectId", pubProject}, {"change", "created"}});
-            }
-            ops.push_back({{"put", "message"}, {"values", values}});
-            events.push_back({{"kind", "message"}, {"id", msgId}, {"projectId", pubProject}, {"change", "created"}});
-            documents::detail::link(
-                makeWriteCall(std::move(ops), std::move(events)), finalOut,
-                [values, createdAt, pubProject](Result<Reply> r, const Completion<Bytes>& replyOut) {
-                    if (!r) {
-                        replyOut.complete(r.error());
-                        return;
-                    }
-                    Json written = values;
-                    const Json body = Json::parse(detail::textOf(r.value().payload), nullptr, false);
-                    if (body.is_object() && body.contains("results") && body["results"].is_array() &&
-                        !body["results"].empty() && body["results"].back().is_object()) {
-                        written = body["results"].back();
-                    }
-                    written["type"] = "message";
-                    written["updated_at"] = jsonString(written, "created_at", createdAt);
-                    written["project_id"] = pubProject;
-                    replyOut.complete(detail::bytesOf(written.dump()));
-                });
-        };
+    // Thread-safe: atomic `settled` guards one-shot completion of `done` and gate `release`.
+    // Each async stage runs sequentially for a single message create under MessageCreateGate.
+    // Shared ownership: async callback stages (get/list/write) and error paths share the job handle.
+    struct MessageCreateJob : std::enable_shared_from_this<MessageCreateJob> {
+        RawClientAdapter adapter;
+        Json input;
+        std::string role;
+        std::string rawThreadId;
+        bool ensureThread = false;
+        Json workflowId;
+        Priority priority = Priority::Default;
+        Completion<Bytes> done;
+        std::function<void()> release;
+        std::atomic<bool> settled{false};
 
-        if (createThreadOp.has_value()) {
-            writeMsg(nowIso(), out);
-            return;
+        // Per-stage state populated strictly in sequence (get -> list -> write).
+        std::string threadId;
+        std::string threadProjectId;
+        std::optional<Json> createThreadOp;
+        Json writeValues;
+        std::string writeCreatedAt;
+        std::string writePubProject;
+
+        MessageCreateJob(RawClientAdapter adapterIn, Json inputIn, std::string roleIn, std::string rawThreadIdIn,
+                         bool ensureThreadIn, Json workflowIdIn, Priority priorityIn, Completion<Bytes> doneIn)
+            : adapter(std::move(adapterIn)),
+              input(std::move(inputIn)),
+              role(std::move(roleIn)),
+              rawThreadId(std::move(rawThreadIdIn)),
+              ensureThread(ensureThreadIn),
+              workflowId(std::move(workflowIdIn)),
+              priority(priorityIn),
+              done(std::move(doneIn)) {}
+        MessageCreateJob(const MessageCreateJob&) = delete;
+        MessageCreateJob& operator=(const MessageCreateJob&) = delete;
+
+        void finish(Result<Bytes> result) noexcept {
+            if (settled.exchange(true, std::memory_order_acq_rel)) return;
+            try {
+                done.complete(std::move(result));
+            } catch (const std::exception& error) {
+                std::fprintf(stderr, "nodetool::daemon: messages.create complete threw: %s\n", error.what());
+            } catch (...) {
+                std::fprintf(stderr, "nodetool::daemon: messages.create complete threw an unknown exception\n");
+            }
+            auto rel = std::move(release);
+            if (rel) {
+                try {
+                    rel();
+                } catch (const std::exception& error) {
+                    std::fprintf(stderr, "nodetool::daemon: messages.create release threw: %s\n", error.what());
+                } catch (...) {
+                    std::fprintf(stderr, "nodetool::daemon: messages.create release threw an unknown exception\n");
+                }
+            }
         }
-        CallOptions listOpts;
-        listOpts.priority = priority;
-        listOpts.requireCapabilities = {std::string(wire::capability::kStoreGeneric)};
-        Json listParams = {{"kind", "message"},
-                           {"where", Json::array({{{"column", "thread_id"}, {"op", "="}, {"value", threadId}}})},
-                           {"order", Json::array({{{"column", "created_at"}, {"direction", "desc"}}})},
-                           {"columns", Json::array({"created_at"})},
-                           {"limit", 1}};
-        documents::detail::link(
-            adapter.call("rows.list", std::move(listParams), {}, std::move(listOpts)), out,
-            [writeMsg = std::move(writeMsg)](Result<Reply> listed, const Completion<Bytes>& nextOut) {
+
+        void failFromException(const char* detail) noexcept {
+            try {
+                std::string message = "messages.create failed";
+                if (detail != nullptr && detail[0] != '\0') {
+                    message += ": ";
+                    message += detail;
+                }
+                finish(Error{Errc::Internal, std::move(message), {}});
+            } catch (...) {
+                finish(Error{Errc::Internal, {}, {}});
+            }
+        }
+
+        ~MessageCreateJob() {
+            if (!settled.exchange(true, std::memory_order_acq_rel)) {
+                try {
+                    done.complete(Error{Errc::Internal, "messages.create abandoned before completion", {}});
+                } catch (const std::exception& error) {
+                    std::fprintf(stderr, "nodetool::daemon: messages.create destructor complete threw: %s\n",
+                                 error.what());
+                } catch (...) {
+                    std::fprintf(stderr,
+                                 "nodetool::daemon: messages.create destructor complete threw an unknown exception\n");
+                }
+                auto rel = std::move(release);
+                if (rel) {
+                    try {
+                        rel();
+                    } catch (const std::exception& error) {
+                        std::fprintf(stderr, "nodetool::daemon: messages.create destructor release threw: %s\n",
+                                     error.what());
+                    } catch (...) {
+                        std::fprintf(
+                            stderr,
+                            "nodetool::daemon: messages.create destructor release threw an unknown exception\n");
+                    }
+                }
+            }
+        }
+
+        Op<Reply> callRowsWrite(Json ops, Json events) const {
+            const std::string mutId = transport::randomHex32();
+            Json body = {{"mutationId", mutId}, {"ops", std::move(ops)}, {"events", std::move(events)}};
+            CallOptions opts;
+            opts.priority = priority;
+            opts.requireCapabilities = {std::string(wire::capability::kStoreGeneric)};
+            return adapter.call("rows.write", {{"mutationId", mutId}}, detail::bytesOf(body.dump()), std::move(opts));
+        }
+
+        void writeMsg(std::string createdAt) noexcept {
+            try {
+                if (done.stopToken().stop_requested()) {
+                    finish(Error{Errc::Cancelled, "operation cancelled", {}});
+                    return;
+                }
+                // Advance past the client's monotonic floor so even if a prior rows.write timed out
+                // locally while still committing on the daemon, the next message never collides or
+                // inverts created_at after reading a stale max(created_at) from rows.list.
+                if (adapter.messageCreatedAtFloor) {
+                    const std::string floor = adapter.messageCreatedAtFloor({});
+                    if (!floor.empty() && createdAt <= floor) {
+                        createdAt = nextIsoAfter(floor);
+                    }
+                }
+                const std::string requestedId = jsonString(input, "id");
+                const std::string msgId = isHex32Lower(requestedId) ? requestedId : transport::randomHex32();
+                Json values = {{"id", msgId},
+                               {"user_id", adapter.userId},
+                               {"thread_id", threadId},
+                               {"role", role},
+                               {"content", input.contains("content") ? input["content"] : Json(nullptr)},
+                               {"created_at", createdAt}};
+                for (const char* field : {"name", "tool_calls", "tool_call_id", "input_files", "output_files", "provider",
+                                          "model", "cost", "workflow_id", "graph", "tools", "collections", "agent_mode",
+                                          "help_mode", "agent_execution_id", "execution_event_type", "workflow_target",
+                                          "media_generation", "provider_session", "turn_context"}) {
+                    if (input.contains(field)) values[field] = input[field];
+                }
+                Json ops = Json::array();
+                Json events = Json::array();
+                const std::string pubProject = answeredProject(adapter.userId, threadProjectId);
+                if (createThreadOp.has_value()) {
+                    ops.push_back(*createThreadOp);
+                    events.push_back(
+                        {{"kind", "thread"}, {"id", threadId}, {"projectId", pubProject}, {"change", "created"}});
+                }
+                ops.push_back({{"put", "message"}, {"values", values}});
+                events.push_back({{"kind", "message"}, {"id", msgId}, {"projectId", pubProject}, {"change", "created"}});
+                if (done.stopToken().stop_requested()) {
+                    finish(Error{Errc::Cancelled, "operation cancelled", {}});
+                    return;
+                }
+                if (adapter.messageCreatedAtFloor) {
+                    (void)adapter.messageCreatedAtFloor(createdAt);
+                }
+                writeValues = std::move(values);
+                writeCreatedAt = std::move(createdAt);
+                writePubProject = pubProject;
+                // Do not link outer `done` cancellation to `rows.write`: cancelling the outer Op
+                // must not release MessageCreateGate before the daemon settles an in-flight write,
+                // because the daemon lets running writes commit and the next queued messages.create
+                // would otherwise read a stale max(created_at).
+                auto writeOp = callRowsWrite(std::move(ops), std::move(events));
+                auto self = shared_from_this();
+                (void)std::move(writeOp).forward([self](Result<Reply> r) { self->onWriteSettled(std::move(r)); });
+            } catch (const std::exception& error) {
+                failFromException(error.what());
+            } catch (...) {
+                failFromException(nullptr);
+            }
+        }
+
+        void onWriteSettled(Result<Reply> r) noexcept {
+            try {
+                if (!r) {
+                    finish(r.error());
+                    return;
+                }
+                Json written = writeValues;
+                const Json body = Json::parse(detail::textOf(r.value().payload), nullptr, false);
+                if (body.is_object() && body.contains("results") && body["results"].is_array() &&
+                    !body["results"].empty() && body["results"].back().is_object()) {
+                    written = body["results"].back();
+                }
+                written["type"] = "message";
+                written["updated_at"] = jsonString(written, "created_at", writeCreatedAt);
+                written["project_id"] = writePubProject;
+                finish(detail::bytesOf(written.dump()));
+            } catch (const std::exception& error) {
+                failFromException(error.what());
+            } catch (...) {
+                failFromException(nullptr);
+            }
+        }
+
+        void finishCreate(std::string resolvedThreadId, std::string resolvedProjectId,
+                          std::optional<Json> resolvedThreadOp) noexcept {
+            try {
+                if (done.stopToken().stop_requested()) {
+                    finish(Error{Errc::Cancelled, "operation cancelled", {}});
+                    return;
+                }
+                threadId = std::move(resolvedThreadId);
+                threadProjectId = std::move(resolvedProjectId);
+                createThreadOp = std::move(resolvedThreadOp);
+                if (createThreadOp.has_value()) {
+                    writeMsg(nowIso());
+                    return;
+                }
+                CallOptions listOpts;
+                listOpts.priority = priority;
+                listOpts.requireCapabilities = {std::string(wire::capability::kStoreGeneric)};
+                Json listParams = {{"kind", "message"},
+                                   {"where", Json::array({{{"column", "thread_id"}, {"op", "="}, {"value", threadId}}})},
+                                   {"order", Json::array({{{"column", "created_at"}, {"direction", "desc"}}})},
+                                   {"columns", Json::array({"created_at"})},
+                                   {"limit", 1}};
+                if (done.stopToken().stop_requested()) {
+                    finish(Error{Errc::Cancelled, "operation cancelled", {}});
+                    return;
+                }
+                auto listOp = adapter.call("rows.list", std::move(listParams), {}, std::move(listOpts));
+                auto self = shared_from_this();
+                documents::detail::link(std::move(listOp), done, [self](Result<Reply> listed, const Completion<Bytes>&) {
+                    self->onListed(std::move(listed));
+                });
+            } catch (const std::exception& error) {
+                failFromException(error.what());
+            } catch (...) {
+                failFromException(nullptr);
+            }
+        }
+
+        void onListed(Result<Reply> listed) noexcept {
+            try {
                 if (!listed) {
-                    nextOut.complete(listed.error());
+                    finish(listed.error());
+                    return;
+                }
+                if (done.stopToken().stop_requested()) {
+                    finish(Error{Errc::Cancelled, "operation cancelled", {}});
                     return;
                 }
                 std::string createdAt = nowIso();
@@ -2601,66 +2776,32 @@ std::optional<Op<Bytes>> tryCallChatGeneric(const RawClientAdapter& adapter, std
                     const std::string lastAt = jsonString(page["rows"][0], "created_at");
                     if (!lastAt.empty()) createdAt = nextIsoAfter(lastAt);
                 }
-                writeMsg(std::move(createdAt), nextOut);
-            });
-    };
-
-    Completion<Bytes> done;
-    auto op = done.operation();
-    // Serialize `messages.create` per client so back-to-back calls (e.g., assistant tool_calls
-    // followed immediately by tool result) cannot overlap `rows.list` on the server read pool
-    // and collide or invert their `created_at` timestamps.
-    auto startCreate = [adapter, rawThreadId, ensureThread, workflowId, priority, finishCreate = std::move(finishCreate),
-                        done](std::function<void()> release) mutable {
-        if (done.stopToken().stop_requested()) {
-            done.complete(Error{Errc::Cancelled, "operation cancelled", {}});
-            release();
-            return;
-        }
-        Completion<Bytes> innerDone;
-        auto innerOp = innerDone.operation();
-        documents::detail::link(std::move(innerOp), done,
-                                [release = std::move(release)](Result<Bytes> r, const Completion<Bytes>& out) mutable {
-                                    out.complete(std::move(r));
-                                    release();
-                                });
-        if (rawThreadId.empty()) {
-            const std::string newThreadId = transport::randomHex32();
-            const std::string now = nowIso();
-            Json threadOp = {{"put", "thread"},
-                             {"values",
-                              {{"id", newThreadId},
-                               {"user_id", adapter.userId},
-                               {"project_id", "default"},
-                               {"workflow_id", workflowId},
-                               {"title", "New Thread"},
-                               {"kind", "chat"},
-                               {"created_at", now},
-                               {"updated_at", now}}}};
-            finishCreate(newThreadId, "default", std::move(threadOp), innerDone);
-            return;
+                writeMsg(std::move(createdAt));
+            } catch (const std::exception& error) {
+                failFromException(error.what());
+            } catch (...) {
+                failFromException(nullptr);
+            }
         }
 
-        CallOptions getOpts;
-        getOpts.priority = priority;
-        getOpts.requireCapabilities = {std::string(wire::capability::kStoreGeneric)};
-        documents::detail::link(
-            getRowGeneric(adapter, "thread", rawThreadId, Json::array({"id", "project_id"}), std::move(getOpts)),
-            innerDone,
-            [adapter, rawThreadId, ensureThread, workflowId, finishCreate = std::move(finishCreate)](
-                Result<Reply> got, const Completion<Bytes>& out) {
+        void onThreadRow(Result<Reply> got) noexcept {
+            try {
                 if (!got) {
-                    out.complete(got.error());
+                    finish(got.error());
+                    return;
+                }
+                if (done.stopToken().stop_requested()) {
+                    finish(Error{Errc::Cancelled, "operation cancelled", {}});
                     return;
                 }
                 const Json row = Json::parse(detail::textOf(got.value().payload), nullptr, false);
                 if (!row.is_discarded() && row.is_object()) {
                     finishCreate(jsonString(row, "id", rawThreadId), jsonString(row, "project_id", "default"),
-                                 std::nullopt, out);
+                                 std::nullopt);
                     return;
                 }
                 if (!ensureThread) {
-                    out.complete(Error{Errc::NotFound, "Thread not found: " + rawThreadId, "thread_id"});
+                    finish(Error{Errc::NotFound, "Thread not found: " + rawThreadId, "thread_id"});
                     return;
                 }
                 const std::string now = nowIso();
@@ -2674,9 +2815,68 @@ std::optional<Op<Bytes>> tryCallChatGeneric(const RawClientAdapter& adapter, std
                                    {"kind", "chat"},
                                    {"created_at", now},
                                    {"updated_at", now}}}};
-                finishCreate(rawThreadId, "default", std::move(threadOp), out);
-            });
+                finishCreate(rawThreadId, "default", std::move(threadOp));
+            } catch (const std::exception& error) {
+                failFromException(error.what());
+            } catch (...) {
+                failFromException(nullptr);
+            }
+        }
+
+        void start(std::function<void()> releaseIn) noexcept {
+            release = std::move(releaseIn);
+            try {
+                if (done.stopToken().stop_requested()) {
+                    finish(Error{Errc::Cancelled, "operation cancelled", {}});
+                    return;
+                }
+                if (rawThreadId.empty()) {
+                    const std::string newThreadId = transport::randomHex32();
+                    const std::string now = nowIso();
+                    Json threadOp = {{"put", "thread"},
+                                     {"values",
+                                      {{"id", newThreadId},
+                                       {"user_id", adapter.userId},
+                                       {"project_id", "default"},
+                                       {"workflow_id", workflowId},
+                                       {"title", "New Thread"},
+                                       {"kind", "chat"},
+                                       {"created_at", now},
+                                       {"updated_at", now}}}};
+                    finishCreate(newThreadId, "default", std::move(threadOp));
+                    return;
+                }
+
+                CallOptions getOpts;
+                getOpts.priority = priority;
+                getOpts.requireCapabilities = {std::string(wire::capability::kStoreGeneric)};
+                if (done.stopToken().stop_requested()) {
+                    finish(Error{Errc::Cancelled, "operation cancelled", {}});
+                    return;
+                }
+                auto getOp =
+                    getRowGeneric(adapter, "thread", rawThreadId, Json::array({"id", "project_id"}), std::move(getOpts));
+                auto self = shared_from_this();
+                documents::detail::link(std::move(getOp), done, [self](Result<Reply> got, const Completion<Bytes>&) {
+                    self->onThreadRow(std::move(got));
+                });
+            } catch (const std::exception& error) {
+                failFromException(error.what());
+            } catch (...) {
+                failFromException(nullptr);
+            }
+        }
     };
+
+    Completion<Bytes> done;
+    auto op = done.operation();
+    // Serialize `messages.create` per client so back-to-back calls (e.g., assistant tool_calls
+    // followed immediately by tool result) cannot overlap `rows.list` on the server read pool
+    // and collide or invert their `created_at` timestamps.
+    // Shared ownership: async callback stages (get/list/write) and error paths share the job handle.
+    auto job = std::make_shared<MessageCreateJob>(adapter, input, role, rawThreadId, ensureThread, workflowId, priority,
+                                                  done);
+    auto startCreate = [job](std::function<void()> release) { job->start(std::move(release)); };
     if (adapter.enqueueMessageCreate) {
         adapter.enqueueMessageCreate(std::move(startCreate));
     } else {

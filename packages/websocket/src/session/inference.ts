@@ -43,7 +43,7 @@ import {
   serverDurableGenerations,
   serverGenerationCallbacks
 } from "./media-generation.js";
-import { serverModelInterfaces } from "./model-interfaces.js";
+import { resolveSessionModelInterfaces } from "./model-interfaces.js";
 
 const log = createLogger("nodetool.websocket.runner");
 
@@ -63,7 +63,7 @@ export {
 export function entityRefResolver(
   userId: string
 ): ReturnType<typeof portEntityRefResolver> {
-  return portEntityRefResolver(serverModelInterfaces(), userId);
+  return portEntityRefResolver(resolveSessionModelInterfaces(userId), userId);
 }
 
 /**
@@ -76,7 +76,7 @@ export function resolveNamedEntityReferences(
   names: readonly string[]
 ): Promise<NamedReferenceImage[]> {
   return portResolveNamedEntityReferences(
-    serverModelInterfaces(),
+    resolveSessionModelInterfaces(userId),
     userId,
     refs,
     names
@@ -91,7 +91,11 @@ export function resolveEntityReferenceImages(
   userId: string,
   refs: PromptAssetRef[]
 ): Promise<Uint8Array[]> {
-  return portResolveEntityReferenceImages(serverModelInterfaces(), userId, refs);
+  return portResolveEntityReferenceImages(
+    resolveSessionModelInterfaces(userId),
+    userId,
+    refs
+  );
 }
 
 /**
@@ -102,7 +106,11 @@ export function retrieveSourceAssetBytes(
   userId: string,
   assetId: string
 ): Promise<Uint8Array> {
-  return portRetrieveSourceAssetBytes(serverModelInterfaces(), userId, assetId);
+  return portRetrieveSourceAssetBytes(
+    resolveSessionModelInterfaces(userId),
+    userId,
+    assetId
+  );
 }
 
 /**
@@ -140,8 +148,9 @@ export class DirectInferenceHandler {
   private generationHost(): DirectGenerationHost {
     const session = this.session;
     const resolveProvider = session.resolveProvider;
+    const store = resolveSessionModelInterfaces(session.userId);
     return {
-      store: serverModelInterfaces(),
+      store,
       requireUserId: () => session.requireUserId(),
       resolveProvider: resolveProvider
         ? (providerId, userId) => resolveProvider(providerId, userId)
@@ -162,7 +171,8 @@ export class DirectInferenceHandler {
       assertTimelineGenerationAllowed,
       callbacks: serverGenerationCallbacks(),
       durable: serverDurableGenerations(),
-      createRun: (options) => createGenerationRun(options)
+      createRun: (options) =>
+        createGenerationRun({ ...options, store: options.store ?? store })
     };
   }
 
