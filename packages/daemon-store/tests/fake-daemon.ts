@@ -6,7 +6,154 @@
  * Documents save by compare and set. Staged imports, the files of assets,
  * stored secrets and settings are also served. It records every call.
  */
-import type { DaemonCall, DaemonReply } from "../src/index.js";
+import { DatabaseSync, type SQLInputValue } from "node:sqlite";
+
+import type { DaemonCall, DaemonCallOptions, DaemonReply } from "../src/index.js";
+
+const FAKE_SQL_DDL = `
+CREATE TABLE IF NOT EXISTS nodetool_memories (
+  id TEXT PRIMARY KEY NOT NULL,
+  user_id TEXT NOT NULL,
+  thread_id TEXT NOT NULL DEFAULT '',
+  kind TEXT NOT NULL DEFAULT 'note',
+  title TEXT NOT NULL DEFAULT '',
+  content TEXT NOT NULL DEFAULT '',
+  resources TEXT,
+  metadata TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS skills (
+  id TEXT PRIMARY KEY NOT NULL,
+  user_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  content TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE(user_id, name)
+);
+CREATE TABLE IF NOT EXISTS nodetool_jobs (
+  id TEXT PRIMARY KEY NOT NULL,
+  user_id TEXT NOT NULL,
+  job_type TEXT NOT NULL DEFAULT '',
+  workflow_id TEXT NOT NULL,
+  project_id TEXT NOT NULL DEFAULT 'default',
+  status TEXT NOT NULL DEFAULT 'scheduled',
+  name TEXT DEFAULT '',
+  graph TEXT,
+  params TEXT,
+  worker_id TEXT,
+  heartbeat_at TEXT,
+  started_at TEXT,
+  finished_at TEXT,
+  completed_at TEXT,
+  failed_at TEXT,
+  error TEXT,
+  error_message TEXT,
+  cost REAL,
+  logs TEXT,
+  retry_count INTEGER NOT NULL DEFAULT 0,
+  max_retries INTEGER NOT NULL DEFAULT 3,
+  version INTEGER NOT NULL DEFAULT 0,
+  execution_strategy TEXT,
+  execution_id TEXT,
+  runner_instance TEXT,
+  metadata_json TEXT,
+  has_run_trace INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS nodetool_messages (
+  id TEXT PRIMARY KEY NOT NULL,
+  user_id TEXT NOT NULL,
+  thread_id TEXT NOT NULL,
+  role TEXT NOT NULL DEFAULT 'user',
+  content TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS nodetool_workflows (
+  id TEXT PRIMARY KEY NOT NULL,
+  user_id TEXT NOT NULL,
+  project_id TEXT NOT NULL DEFAULT 'default',
+  name TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS nodetool_threads (
+  id TEXT PRIMARY KEY NOT NULL,
+  user_id TEXT NOT NULL,
+  project_id TEXT NOT NULL DEFAULT 'default',
+  title TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS projects (
+  id TEXT PRIMARY KEY NOT NULL,
+  user_id TEXT NOT NULL,
+  name TEXT NOT NULL DEFAULT '',
+  kind TEXT NOT NULL DEFAULT '',
+  workspace_id TEXT,
+  archived_at TEXT,
+  deleted_at TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS nodetool_workspaces (
+  id TEXT PRIMARY KEY NOT NULL,
+  user_id TEXT NOT NULL,
+  project_id TEXT NOT NULL,
+  path TEXT NOT NULL,
+  origin TEXT NOT NULL DEFAULT 'created',
+  is_default INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS timeline_sequences (
+  id TEXT PRIMARY KEY NOT NULL,
+  user_id TEXT NOT NULL,
+  project_id TEXT NOT NULL DEFAULT 'default',
+  name TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS timeline_sequence_versions (
+  id TEXT PRIMARY KEY NOT NULL,
+  timeline_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  version INTEGER NOT NULL DEFAULT 1
+);
+CREATE TABLE IF NOT EXISTS access_epochs (
+  id TEXT PRIMARY KEY NOT NULL,
+  kind TEXT NOT NULL,
+  object_id TEXT NOT NULL,
+  epoch INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS application_invocations (
+  id TEXT PRIMARY KEY NOT NULL,
+  user_id TEXT,
+  application_id TEXT,
+  instance_id TEXT,
+  origin TEXT,
+  content_expired INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS nodetool_run_traces (
+  id TEXT PRIMARY KEY NOT NULL,
+  user_id TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  source_id TEXT NOT NULL,
+  parent_run_id TEXT,
+  canonical_root_id TEXT NOT NULL,
+  trace_id TEXT NOT NULL,
+  root_span_id TEXT,
+  origin TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'running',
+  started_at TEXT NOT NULL,
+  ended_at TEXT,
+  cost_usd REAL,
+  error TEXT,
+  content_expired INTEGER NOT NULL DEFAULT 0,
+  truncated INTEGER NOT NULL DEFAULT 0,
+  incomplete INTEGER NOT NULL DEFAULT 0,
+  parents TEXT NOT NULL,
+  next_cursor INTEGER NOT NULL DEFAULT 0,
+  span_count INTEGER NOT NULL DEFAULT 0,
+  event_count INTEGER NOT NULL DEFAULT 0,
+  UNIQUE(user_id, kind, source_id)
+);
+`;
 
 export type Row = Record<string, unknown>;
 
@@ -122,9 +269,31 @@ export class FakeDaemon {
   /** Documents by "kind:id", each with its `updatedAt`. */
   readonly documents = new Map<string, Row>();
   readonly secrets = new Map<string, string>();
+  /** Secret names that should fail `secrets.get` with `corrupt`. */
+  readonly corruptSecrets = new Set<string>();
   readonly staged = new Map<string, { assetId: string; name: string; contentType: string; asset?: Row }>();
   /** The files of assets.localPath, by asset id. */
   readonly localPaths = new Map<string, string>();
+  /** Known file hashes on disk for `rows.write` `files[].expectHash` checks, by absolute path. */
+  readonly fileHashes = new Map<string, string>();
+  /** Published file operations committed by `rows.write`. */
+  readonly publishedFiles: Row[] = [];
+  /** Removed file operations committed by `rows.write`. */
+  readonly removedFiles: Row[] = [];
+  /** Moved file operations committed by `rows.write`. */
+  readonly movedFiles: Row[] = [];
+  /** `replaceRefs` operations committed by `rows.write`. */
+  readonly replacedRefs: Row[] = [];
+  /** `keepPrevious` clauses committed by `rows.write`. */
+  readonly keptPrevious: Row[] = [];
+  /** Events emitted by committed `rows.write`, `sql.exec`, or `sql.tx.commit` calls. */
+  readonly emittedEvents: Row[] = [];
+  /** Committed `rows.write` replies by `mutationId`. */
+  readonly writeMutations = new Map<string, Row[]>();
+  /** Tool names always allowed by `settings.toolRules` / `settings.setToolRule`. */
+  readonly alwaysAllowTools = new Set<string>();
+  /** Optional capability set enforced against `options.requireCapabilities`. */
+  capabilities?: Set<string>;
   settings: Row[] = [];
   /** The stored values `settings.get` reads by key, in the catalog or not. */
   readonly settingValues = new Map<string, string>();
@@ -132,9 +301,34 @@ export class FakeDaemon {
   beforeWrite?: (method: string, body: Row) => void;
   private saves = 0;
   private stages = 0;
+  private nextTxId = 0;
+  private activeTxId: string | null = null;
+  private sqlDb: DatabaseSync | null = null;
 
-  readonly call: DaemonCall = async (method, params = {}, payload) => {
+  private ensureSqlDb(): DatabaseSync {
+    if (!this.sqlDb) {
+      this.sqlDb = new DatabaseSync(":memory:");
+      this.sqlDb.exec(FAKE_SQL_DDL);
+    }
+    return this.sqlDb;
+  }
+
+  /** Seed or inspect the in-memory SQLite database in unit tests. */
+  seedSql(sql: string, params: readonly SQLInputValue[] = []): void {
+    this.ensureSqlDb().prepare(sql).run(...params);
+  }
+
+  readonly call: DaemonCall = async (method, params = {}, payload, options?: DaemonCallOptions) => {
     this.calls.push({ method, params, payload });
+    if (this.capabilities && options?.requireCapabilities) {
+      for (const cap of options.requireCapabilities) {
+        if (!this.capabilities.has(cap)) {
+          throw Object.assign(refusal("missing_capability", `this daemon lacks ${cap}`), {
+            details: { capability: cap }
+          });
+        }
+      }
+    }
     return this.answer(method, params, payload);
   };
 
@@ -151,8 +345,28 @@ export class FakeDaemon {
     switch (method) {
       case "rows.list":
         return isKind(params.kind) ? { result: {}, payload: this.list(params.kind, params) } : this.legacyList(params);
-      case "rows.get":
-        return { result: {}, payload: this.objects.get(`${str(params.kind)}:${str(params.id)}`) ?? null };
+      case "rows.get": {
+        const kind = str(params.kind);
+        const requestedId = str(params.id);
+        let found = this.objects.get(`${kind}:${requestedId}`) ?? null;
+        if (!found && !Array.isArray(params.columns) && /^[0-9a-f]{12}$/.test(requestedId)) {
+          const matches = [...this.objects.entries()]
+            .filter(([key]) => key.startsWith(`${kind}:${requestedId}`))
+            .map(([, row]) => row);
+          if (matches.length === 1) found = matches[0]!;
+        }
+        if (!found) return { result: {}, payload: null };
+        if (Array.isArray(params.columns)) {
+          const projected: Row = {};
+          for (const col of params.columns) {
+            if (typeof col === "string") projected[col] = found[col] ?? null;
+          }
+          return { result: {}, payload: projected };
+        }
+        return { result: {}, payload: { ...found } };
+      }
+      case "rows.write":
+        return this.rowsWrite(payload !== undefined ? record(payload) : params);
       case "rows.put":
         return { result: {}, payload: this.write("rows.put", record(payload), () => this.put(record(payload))) };
       case "rows.patch":
@@ -179,10 +393,32 @@ export class FakeDaemon {
         if (path === undefined) throw refusal("not_found");
         return { result: { path } };
       }
+      case "assets.updateMetadata": {
+        const id = str(params.id);
+        const key = `asset:${id}`;
+        const existing = this.objects.get(key);
+        if (!existing) throw refusal("not_found");
+        if (!params.metadata || typeof params.metadata !== "object" || Array.isArray(params.metadata)) {
+          throw refusal("validation", "assets.updateMetadata needs a metadata object");
+        }
+        const currentMeta = record(existing.metadata);
+        if (JSON.stringify(currentMeta) !== JSON.stringify(record(params.expectedMetadata))) {
+          throw refusal("conflict", "Asset metadata changed");
+        }
+        const updated = { ...existing, metadata: structuredClone(params.metadata) };
+        this.objects.set(key, updated);
+        return { result: {}, payload: updated };
+      }
       case "secrets.get": {
-        const value = this.secrets.get(str(params.name));
+        const name = str(params.name);
+        if (this.corruptSecrets.has(name)) throw refusal("corrupt");
+        const value = this.secrets.get(name);
         if (value === undefined) throw refusal("not_found");
         return { result: { value } };
+      }
+      case "secrets.list": {
+        const secrets = [...this.secrets.keys()].sort().map((name) => ({ name, configured: true }));
+        return { result: { secrets } };
       }
       case "settings.list":
         return { result: {}, payload: { settings: this.settings } };
@@ -193,6 +429,56 @@ export class FakeDaemon {
         const values = keys.map((key) => [str(key), secret(str(key)) ? null : (this.settingValues.get(str(key)) ?? null)]);
         return { result: {}, payload: { settings: Object.fromEntries(values) } };
       }
+      case "settings.update": {
+        const updates = record(record(payload).settings);
+        for (const [k, v] of Object.entries(updates)) {
+          if (v === null || v === undefined) {
+            this.settingValues.delete(k);
+          } else {
+            this.settingValues.set(k, String(v));
+          }
+        }
+        return { result: {} };
+      }
+      case "settings.toolRules":
+        return { result: {}, payload: { alwaysAllow: [...this.alwaysAllowTools].sort() } };
+      case "settings.setToolRule": {
+        const body = record(payload);
+        const name = str(body.name);
+        const rule = str(body.rule);
+        if (!name || (rule !== "always_allow" && rule !== "ask")) {
+          throw refusal("validation", "invalid setToolRule input");
+        }
+        if (rule === "always_allow") {
+          this.alwaysAllowTools.add(name);
+        } else {
+          this.alwaysAllowTools.delete(name);
+        }
+        return { result: {}, payload: { alwaysAllow: [...this.alwaysAllowTools].sort() } };
+      }
+      case "projects.disposeFolder": {
+        const id = str(params.id);
+        if (this.sqlDb && id) {
+          const row = this.sqlDb
+            .prepare("SELECT deleted_at, workspace_id FROM projects WHERE id = ?")
+            .get(id) as { deleted_at?: string | null; workspace_id?: string | null } | undefined;
+          if (row?.deleted_at) {
+            this.sqlDb.prepare("DELETE FROM nodetool_workspaces WHERE project_id = ?").run(id);
+            this.sqlDb.prepare("UPDATE projects SET workspace_id = NULL WHERE id = ?").run(id);
+          }
+        }
+        return { result: { folder: { action: "none", path: null } } };
+      }
+      case "sql.query":
+        return this.sqlQuery(params);
+      case "sql.exec":
+        return this.sqlExec(params);
+      case "sql.tx.begin":
+        return this.sqlTxBegin();
+      case "sql.tx.commit":
+        return this.sqlTxCommit(params);
+      case "sql.tx.rollback":
+        return this.sqlTxRollback(params);
       default:
         return this.rowWrite(method, params, payload);
     }
@@ -211,6 +497,34 @@ export class FakeDaemon {
 
   private legacyList(params: Row): DaemonReply {
     const kind = str(params.kind);
+    if (Array.isArray(params.where)) {
+      const where = params.where.map(record);
+      const order = Array.isArray(params.order) ? params.order.map(record) : [];
+      const keys = [...order, { column: "id", direction: order.at(-1)?.direction }];
+      const limit = typeof params.limit === "number" ? params.limit : 50;
+      const rows = [...this.objects.entries()]
+        .filter(([key]) => key.startsWith(`${kind}:`))
+        .map(([, row]) => row)
+        .filter((row) => where.every((filter) => matches(row, filter)))
+        .sort((a, b) => {
+          for (const key of keys) {
+            const column = str(key.column);
+            const sign = key.direction === "desc" ? -1 : 1;
+            const by = compare(a[column], b[column]);
+            if (by !== 0) return by * sign;
+          }
+          return 0;
+        });
+      const start = typeof params.cursor === "string" && params.cursor ? Number(params.cursor) : 0;
+      const columns = params.columns ?? null;
+      const project = (row: Row): Row =>
+        Array.isArray(columns)
+          ? Object.fromEntries(Object.entries(row).filter(([col]) => col === "id" || columns.includes(col)))
+          : { ...row };
+      const page = rows.slice(start, start + limit).map(project);
+      const next = start + limit < rows.length ? String(start + limit) : null;
+      return { result: { nextCursor: next ?? "" }, payload: { rows: page, next } };
+    }
     const query = record(params.query);
     const rows = [...this.objects.entries()]
       .filter(([key]) => key.startsWith(`${kind}:`))
@@ -323,6 +637,274 @@ export class FakeDaemon {
       for (const kind of GENERIC_KINDS) this.tables[kind] = saved[kind];
       throw error;
     }
+  }
+
+  private rowsWrite(body: Row): DaemonReply {
+    this.beforeWrite?.("rows.write", body);
+    const mutationId = str(body.mutationId);
+    if (mutationId) {
+      const replayed = this.writeMutations.get(mutationId);
+      if (replayed) {
+        return { result: { replayed: true }, payload: { results: structuredClone(replayed) } };
+      }
+    }
+    const ops = Array.isArray(body.ops) ? body.ops.map(record) : [];
+    const files = Array.isArray(body.files) ? body.files.map(record) : [];
+    const events = Array.isArray(body.events) ? body.events.map(record) : [];
+    if (ops.length === 0 && files.length === 0) {
+      throw refusal("validation", "rows.write requires at least one op or file");
+    }
+
+    const stagedUpdates = new Map<string, Row>();
+    const stagedDeletes = new Set<string>();
+    const stagedRefs: Row[] = [];
+    const stagedKept: Row[] = [];
+    const results: Row[] = [];
+    for (const op of ops) {
+      if (typeof op.patch === "string") {
+        const kind = op.patch;
+        const id = str(op.id);
+        const key = `${kind}:${id}`;
+        const existing = stagedDeletes.has(key) ? undefined : (stagedUpdates.get(key) ?? this.objects.get(key));
+        if (!existing) throw refusal("not_found", `${kind} ${id} not found`);
+        const expect = record(op.expect);
+        for (const [col, expected] of Object.entries(expect)) {
+          if ((existing[col] ?? null) !== expected) {
+            throw Object.assign(refusal("conflict", `${kind} ${id} does not hold the expected values`), {
+              details: { current: { [col]: existing[col] ?? null } }
+            });
+          }
+        }
+        const set = record(op.set);
+        if (Object.keys(set).length === 0) throw refusal("validation", "patch.set must be non-empty");
+        const next: Row = { ...existing, ...set };
+        stagedUpdates.set(key, next);
+        if (op.keepPrevious !== undefined && op.keepPrevious !== null && op.keepPrevious !== false) {
+          if (op.keepPrevious === "other_writer" || op.keepPrevious === "auto") {
+            stagedKept.push({ kind, id, mode: op.keepPrevious });
+          } else if (typeof op.keepPrevious === "object" && typeof record(op.keepPrevious).label === "string" && str(record(op.keepPrevious).label).length > 0) {
+            stagedKept.push({ kind, id, mode: "labeled", label: str(record(op.keepPrevious).label) });
+          } else {
+            throw refusal("validation", "keepPrevious must be \"other_writer\", \"auto\", or { label }");
+          }
+        }
+        results.push({ ...next });
+      } else if (typeof op.put === "string") {
+        const kind = op.put;
+        const values = record(op.values);
+        const id = str(values.id);
+        if (!id) throw refusal("validation", "put.values.id is required");
+        const key = `${kind}:${id}`;
+        if (!stagedDeletes.has(key) && (stagedUpdates.has(key) || this.objects.has(key))) {
+          throw Object.assign(refusal("conflict", `${kind} ${id} already exists`), { details: { id } });
+        }
+        const next: Row = { ...values };
+        stagedDeletes.delete(key);
+        stagedUpdates.set(key, next);
+        results.push({ ...next });
+      } else if (typeof op.delete === "string") {
+        const kind = op.delete;
+        const id = str(op.id);
+        if (!id) throw refusal("validation", "delete.id is required");
+        const key = `${kind}:${id}`;
+        const existing = stagedDeletes.has(key) ? undefined : (stagedUpdates.get(key) ?? this.objects.get(key));
+        if (!existing) throw refusal("not_found", `${kind} ${id} not found`);
+        const expect = record(op.expect);
+        for (const [col, expected] of Object.entries(expect)) {
+          if ((existing[col] ?? null) !== expected) {
+            throw Object.assign(refusal("conflict", `${kind} ${id} does not hold the expected values`), {
+              details: { current: { [col]: existing[col] ?? null } }
+            });
+          }
+        }
+        stagedUpdates.delete(key);
+        stagedDeletes.add(key);
+        results.push({ deleted: 1, ids: [id] });
+      } else if (typeof op.replaceRefs === "string") {
+        const kind = op.replaceRefs;
+        const documentId = str(op.documentId);
+        const versionId = str(op.versionId);
+        const contentHash = str(op.contentHash);
+        const writtenAt = str(op.writtenAt);
+        const refs = Array.isArray(op.refs) ? op.refs : null;
+        if (!documentId || !versionId || !contentHash || !writtenAt || !refs) {
+          throw refusal("validation", "invalid replaceRefs op");
+        }
+        stagedRefs.push({ ...op });
+        results.push({ replaced: refs.length, kind, documentId });
+      } else {
+        throw refusal("validation", "unsupported rows.write op in FakeDaemon");
+      }
+    }
+
+    const consumedHandles: string[] = [];
+    const removePaths: string[] = [];
+    const movePairs: Array<{ from: string; to: string }> = [];
+    for (const fileOp of files) {
+      if (typeof fileOp.move === "string" && fileOp.move.length > 0) {
+        const from = fileOp.move;
+        const to = str(fileOp.to);
+        if (!to) throw refusal("validation", "move file op requires move and to");
+        const actualHash = this.fileHashes.get(from) ?? null;
+        if (actualHash === null) {
+          throw refusal("not_found", `move source does not exist: ${from}`);
+        }
+        if ("expectHash" in fileOp && fileOp.expectHash !== undefined && actualHash !== fileOp.expectHash) {
+          throw Object.assign(refusal("file_changed", `move source changed on disk at ${from}`), {
+            details: { operand: "source", path: from, actualHash }
+          });
+        }
+        if ("expectDestHash" in fileOp && fileOp.expectDestHash !== undefined) {
+          const expectedDest = fileOp.expectDestHash === "" ? null : fileOp.expectDestHash;
+          const actualDest = this.fileHashes.get(to) ?? null;
+          if (actualDest !== expectedDest) {
+            throw Object.assign(refusal("file_changed", `move destination changed on disk at ${to}`), {
+              details: { operand: "destination", path: to, actualHash: actualDest }
+            });
+          }
+        }
+        movePairs.push({ from, to });
+        continue;
+      }
+      if (typeof fileOp.remove === "string" && fileOp.remove.length > 0) {
+        const target = fileOp.remove;
+        const actualHash = this.fileHashes.get(target) ?? null;
+        if (actualHash === null) {
+          throw refusal("not_found", `remove target does not exist: ${target}`);
+        }
+        if ("expectHash" in fileOp && fileOp.expectHash !== undefined && actualHash !== fileOp.expectHash) {
+          throw Object.assign(refusal("file_changed", `file changed on disk at ${target}`), {
+            details: { operand: "target", path: target, actualHash }
+          });
+        }
+        removePaths.push(target);
+        continue;
+      }
+      const publish = str(fileOp.publish);
+      const staged = str(fileOp.staged);
+      if (!publish || !staged) throw refusal("validation", "publish file op requires publish and staged");
+      if (!this.staged.has(staged)) throw refusal("not_found", `staged handle ${staged} not found`);
+      if ("expectHash" in fileOp && fileOp.expectHash !== undefined) {
+        const expectedHash = fileOp.expectHash;
+        const actualHash = this.fileHashes.get(publish) ?? null;
+        if (actualHash !== expectedHash) {
+          throw Object.assign(refusal("file_changed", `file changed on disk at ${publish}`), {
+            details: { operand: "target", path: publish, actualHash }
+          });
+        }
+      }
+      consumedHandles.push(staged);
+    }
+
+    for (const key of stagedDeletes) {
+      this.objects.delete(key);
+    }
+    for (const [key, row] of stagedUpdates) {
+      this.objects.set(key, row);
+    }
+    for (const handle of consumedHandles) {
+      this.staged.delete(handle);
+    }
+    for (const target of removePaths) {
+      this.fileHashes.delete(target);
+    }
+    for (const { from, to } of movePairs) {
+      const hash = this.fileHashes.get(from);
+      this.fileHashes.delete(from);
+      if (hash !== undefined) this.fileHashes.set(to, hash);
+    }
+    for (const fileOp of files) {
+      if (typeof fileOp.move === "string") {
+        this.movedFiles.push({ ...fileOp });
+      } else if (typeof fileOp.remove === "string") {
+        this.removedFiles.push({ ...fileOp });
+      } else {
+        this.publishedFiles.push({ ...fileOp });
+      }
+    }
+    for (const refOp of stagedRefs) {
+      this.replacedRefs.push(refOp);
+    }
+    for (const kept of stagedKept) {
+      this.keptPrevious.push(kept);
+    }
+    for (const event of events) {
+      this.emittedEvents.push({ ...event });
+    }
+    if (mutationId) {
+      this.writeMutations.set(mutationId, structuredClone(results));
+    }
+    return { result: { replayed: false }, payload: { results } };
+  }
+
+  private sqlQuery(params: Row): DaemonReply {
+    const db = this.ensureSqlDb();
+    const sql = str(params.sql);
+    const txId = typeof params.txId === "string" ? params.txId : null;
+    if (txId !== null && txId !== this.activeTxId) throw refusal("not_found", `unknown txId ${txId}`);
+    const stmt = db.prepare(sql);
+    const bindParams = Array.isArray(params.params) ? (params.params as SQLInputValue[]) : [];
+    const colInfo = stmt.columns();
+    const columns = colInfo.map((c) => c.name);
+    const rows = stmt.all(...bindParams).map((row) => columns.map((col) => (row as Row)[col] ?? null));
+    return { result: { columns }, payload: rows };
+  }
+
+  private sqlExec(params: Row): DaemonReply {
+    const db = this.ensureSqlDb();
+    const sql = str(params.sql);
+    const txId = typeof params.txId === "string" ? params.txId : null;
+    if (txId !== null && txId !== this.activeTxId) throw refusal("not_found", `unknown txId ${txId}`);
+    if (txId !== null && Array.isArray(params.events) && params.events.length > 0) {
+      throw refusal("validation", "sql.exec cannot specify both txId and events");
+    }
+    const stmt = db.prepare(sql);
+    const bindParams = Array.isArray(params.params) ? (params.params as SQLInputValue[]) : [];
+    const info = stmt.run(...bindParams);
+    if (Array.isArray(params.events)) {
+      for (const event of params.events) {
+        this.emittedEvents.push(record(event));
+      }
+    }
+    return {
+      result: {
+        changes: Number(info.changes),
+        lastInsertRowid: Number(info.lastInsertRowid)
+      }
+    };
+  }
+
+  private sqlTxBegin(): DaemonReply {
+    const db = this.ensureSqlDb();
+    if (this.activeTxId !== null) throw refusal("conflict", "transaction already open");
+    this.nextTxId += 1;
+    const txId = `tx-${this.nextTxId}`;
+    db.exec("BEGIN IMMEDIATE");
+    this.activeTxId = txId;
+    return { result: { txId, idleTimeoutMs: 5000, maxDurationMs: 30000 } };
+  }
+
+  private sqlTxCommit(params: Row): DaemonReply {
+    const db = this.ensureSqlDb();
+    const txId = str(params.txId);
+    if (!txId || txId !== this.activeTxId) throw refusal("not_found", `unknown txId ${txId}`);
+    db.exec("COMMIT");
+    this.activeTxId = null;
+    if (Array.isArray(params.events)) {
+      for (const event of params.events) {
+        this.emittedEvents.push(record(event));
+      }
+    }
+    return { result: {} };
+  }
+
+  private sqlTxRollback(params: Row): DaemonReply {
+    const db = this.ensureSqlDb();
+    const txId = str(params.txId);
+    if (!txId || txId !== this.activeTxId) throw refusal("not_found", `unknown txId ${txId}`);
+    db.exec("ROLLBACK");
+    this.activeTxId = null;
+    return { result: {} };
   }
 
   private load(params: Row): DaemonReply {

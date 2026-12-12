@@ -29,6 +29,7 @@ import {
   refusable,
   refused,
   type BatchOp,
+  type Filter,
   type GenericRows,
   type OrderKey,
   type RowKind,
@@ -309,6 +310,7 @@ type GenerationMethods = Pick<
   ProcessingContextModelInterfaces,
   | "acceptGeneration"
   | "getGeneration"
+  | "listGenerations"
   | "claimGenerationLease"
   | "renewGenerationLease"
   | "bindGenerationRequest"
@@ -335,6 +337,64 @@ type GenerationMethods = Pick<
   | "listGenerationsToReconcile"
   | "listInterruptedGenerations"
 >;
+
+const STATUS_CURSOR_PREFIX = "st:";
+
+/**
+ * Derive the public lifecycle status of a generation row, matching
+ * `Prediction.listGenerations` in `packages/models/src/prediction.ts`.
+ */
+export function publicGenerationStatus(row: Row): string {
+  const status = text(row, "status");
+  if (status === "interrupted") return "interrupted";
+  if (text(row, "lifecycle_owner") !== "durable") return status;
+  const outputStatus = text(row, "output_status");
+  const providerStatus = text(row, "provider_status");
+  const attachmentStatus = text(row, "attachment_status");
+  const submissionStatus = text(row, "submission_status");
+  if (
+    outputStatus === "ready" &&
+    (providerStatus === "failed" || providerStatus === "cancelled" || status === "failed")
+  ) {
+    return "needs_attention";
+  }
+  if (providerStatus === "succeeded" && outputStatus === "ready") return "completed";
+  if (providerStatus === "cancelled") return "cancelled";
+  if (status === "cancelled") return providerStatus === "succeeded" ? "recovering" : "cancelled";
+  if (status === "failed" || providerStatus === "failed") return "failed";
+  if (
+    outputStatus === "unavailable" ||
+    outputStatus === "retrying" ||
+    (attachmentStatus === "retrying" && outputStatus === "pending") ||
+    submissionStatus === "submission_unknown"
+  ) {
+    return "needs_attention";
+  }
+  if (status === "needs_attention") return "needs_attention";
+  if (status === "recovering") return "recovering";
+  if (status === "completed" || providerStatus === "succeeded") return "recovering";
+  if (providerStatus === "running" || providerStatus === "queued" || submissionStatus === "submitted") return "running";
+  if (textOrNull(row, "cancel_requested_at") !== null) return "running";
+  return "pending";
+}
+
+function parseStatusCursor(cursor: string | undefined): { createdAt: string | null; id: string } | null {
+  if (!cursor || !cursor.startsWith(STATUS_CURSOR_PREFIX)) return null;
+  const rest = cursor.slice(STATUS_CURSOR_PREFIX.length);
+  if (rest.startsWith("null|")) {
+    const id = rest.slice("null|".length);
+    return id ? { createdAt: null, id } : null;
+  }
+  const sep = rest.lastIndexOf("|");
+  if (sep <= 0 || sep >= rest.length - 1) return null;
+  return { createdAt: rest.slice(0, sep), id: rest.slice(sep + 1) };
+}
+
+function formatStatusCursor(row: Row): string {
+  const createdAt = textOrNull(row, "created_at");
+  const id = text(row, "id");
+  return createdAt === null ? `${STATUS_CURSOR_PREFIX}null|${id}` : `${STATUS_CURSOR_PREFIX}${createdAt}|${id}`;
+}
 
 export function generationMethods(
   rows: GenericRows,
@@ -474,6 +534,120 @@ export function generationMethods(
     async getGeneration({ id, includeParameters }) {
       const row = id ? await rows.first("prediction", [eq("id", id)], includeParameters ? undefined : GENERATION_COLUMNS) : null;
       return row ? generationRecord(row, includeParameters) : null;
+    },
+
+    async listGenerations({ status, provider, capability, threadId, jobId, since, limit = 50, cursor }) {
+      const where: Filter[] = [];
+      if (provider) where.push(eq("provider", provider));
+      if (capability) where.push(eq("capability", capability));
+      if (threadId) where.push(eq("thread_id", threadId));
+      if (jobId) where.push(eq("job_id", jobId));
+      // W3-20: `since` is inclusive (`created_at >= since`, matching Drizzle Prediction.list).
+      // `rows.list` only offers strict `>`, so push a sound strict lower bound for index seek
+      // and enforce `created_at >= since` while scanning newest-first.
+      if (since) {
+        const last = since.charCodeAt(since.length - 1);
+        const lowerBound =
+          last > 1 && last < 0x80
+            ? since.slice(0, -1) + String.fromCharCode(last - 1)
+            : since.slice(0, -1);
+        if (lowerBound.length > 0) {
+          where.push(after("created_at", lowerBound));
+        }
+      }
+      const bounded = Math.min(Math.max(1, Math.trunc(limit)), 500);
+      if (!status && !since) {
+        const result = await rows.page(
+          "prediction",
+          where,
+          [{ column: "created_at", direction: "desc" }],
+          bounded,
+          cursor ?? null,
+          GENERATION_COLUMNS
+        );
+        return {
+          generations: result.rows.map((row) => generationRecord(row, false)),
+          next: result.next
+        };
+      }
+
+      // W2P2-NEW1 / F2 / W3-20: Filter on derived public lifecycle status and/or inclusive `since`
+      // BEFORE applying limit/pagination. SQLite orders `created_at DESC, id DESC` with NULL last.
+      // For a dated anchor, Phase 1 index-seeks `created_at <= anchor.createdAt` (via `atOrBefore`)
+      // instead of rescanning from offset 0, and Phase 2 scans `created_at IS NULL` only if Phase 1
+      // exhausted dated rows before filling the page + lookahead (and `!since`).
+      const anchor = parseStatusCursor(cursor);
+      const scanPageSize = Math.min(1000, Math.max(bounded * 2, 50));
+      const kept: Row[] = [];
+      let hasMore = false;
+
+      const scanPhase = async (
+        phaseWhere: Filter[],
+        initialCursor: string | null,
+        skipRow: (row: Row) => boolean
+      ): Promise<void> => {
+        let pageCursor = initialCursor;
+        do {
+          const result = await rows.page(
+            "prediction",
+            phaseWhere,
+            [{ column: "created_at", direction: "desc" }],
+            scanPageSize,
+            pageCursor,
+            GENERATION_COLUMNS
+          );
+          for (const row of result.rows) {
+            if (since) {
+              const created = textOrNull(row, "created_at");
+              if (created === null || created < since) return;
+            }
+            if (skipRow(row)) continue;
+            if (status && publicGenerationStatus(row) !== status) continue;
+            if (kept.length < bounded) {
+              kept.push(row);
+            } else {
+              hasMore = true;
+              return;
+            }
+          }
+          pageCursor = result.next;
+        } while (pageCursor);
+      };
+
+      if (!anchor) {
+        await scanPhase(where, cursor ?? null, () => false);
+      } else if (anchor.createdAt === null) {
+        if (!since) {
+          await scanPhase(
+            [...where, isNull("created_at")],
+            null,
+            (row) => textOrNull(row, "created_at") !== null || text(row, "id") >= anchor.id
+          );
+        }
+      } else {
+        const anchorCreatedAt = anchor.createdAt;
+        await scanPhase(
+          [...where, atOrBefore("created_at", anchorCreatedAt)],
+          null,
+          (row) => {
+            const created = textOrNull(row, "created_at");
+            return created === null || created > anchorCreatedAt || (created === anchorCreatedAt && text(row, "id") >= anchor.id);
+          }
+        );
+        if (!hasMore && !since) {
+          await scanPhase(
+            [...where, isNull("created_at")],
+            null,
+            (row) => textOrNull(row, "created_at") !== null
+          );
+        }
+      }
+
+      const lastKept = kept.at(-1);
+      return {
+        generations: kept.map((row) => generationRecord(row, false)),
+        next: hasMore && lastKept ? formatStatusCursor(lastKept) : null
+      };
     },
 
     async claimGenerationLease({ id, workerId, now, expiresAt }) {

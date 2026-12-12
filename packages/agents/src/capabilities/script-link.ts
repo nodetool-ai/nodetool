@@ -10,7 +10,22 @@
  * pointer at something no board confirms (design §7).
  */
 
+import {
+  getDefaultModelInterfaces,
+  type ProcessingContextModelInterfaces
+} from "@nodetool-ai/runtime";
+
 const CAS_ATTEMPTS = 2;
+
+async function resolveScriptStore(
+  store?: ProcessingContextModelInterfaces
+): Promise<ProcessingContextModelInterfaces> {
+  if (store !== undefined) return store;
+  const defaults = getDefaultModelInterfaces();
+  if (defaults?.getScript && defaults?.updateScript) return defaults;
+  const { drizzleFallbackStore } = await import("./drizzle-fallback-store.js");
+  return drizzleFallbackStore();
+}
 
 /**
  * Point `scriptId` at `storyboardId` (or clear it with `null`), CAS on the
@@ -20,21 +35,31 @@ const CAS_ATTEMPTS = 2;
 export async function stampScriptStoryboardId(
   scriptId: string,
   storyboardId: string | null,
-  userId: string | undefined
+  userId: string | undefined,
+  store?: ProcessingContextModelInterfaces
 ): Promise<{ ok: true } | { error: string }> {
-  const { Script } = await import("@nodetool-ai/models");
+  const activeStore = await resolveScriptStore(store);
+  if (!activeStore.getScript || !activeStore.updateScript) {
+    return { error: "Script store methods are not available on this store." };
+  }
+  const ownerId = userId ?? "1";
   for (let attempt = 0; attempt < CAS_ATTEMPTS; attempt++) {
-    const row = await Script.findById(scriptId);
-    if (!row || (userId && row.user_id !== userId)) {
+    const row = await activeStore.getScript({ userId: ownerId, id: scriptId });
+    if (!row) {
       return { error: `Script ${scriptId} was not found.` };
     }
-    if ((row.storyboard_id ?? null) === storyboardId) return { ok: true };
-    const saved = await Script.updateFieldsIfUnchanged(
-      scriptId,
-      row.updated_at,
-      { storyboard_id: storyboardId },
-      { ops: [{ tool: "set_link", input: { storyboard_id: storyboardId } }] }
-    );
+    const rec = row as unknown as Record<string, unknown>;
+    const currentLink =
+      typeof rec["storyboard_id"] === "string" ? rec["storyboard_id"] : null;
+    if (currentLink === storyboardId) return { ok: true };
+    const baseUpdatedAt =
+      typeof rec["updated_at"] === "string" ? rec["updated_at"] : undefined;
+    const saved = await activeStore.updateScript({
+      userId: ownerId,
+      id: scriptId,
+      storyboardId,
+      ...(baseUpdatedAt !== undefined && { baseUpdatedAt })
+    });
     if (saved) return { ok: true };
   }
   return {

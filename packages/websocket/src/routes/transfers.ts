@@ -16,8 +16,7 @@ import {
   stageTransferFile,
   TransferRequestError
 } from "@nodetool-ai/project-services/cloud-transfer";
-import { bridge } from "../lib/bridge.js";
-import { getUserId, type HttpApiOptions } from "../http-api.js";
+import type { HttpApiOptions } from "../http-api.js";
 import { transferHost } from "../lib/transfer-host.js";
 
 interface RouteOptions {
@@ -43,14 +42,7 @@ function refusal(statusCode: number, code: string, message: string): Error {
   return Object.assign(new Error(message), { statusCode, code });
 }
 
-function json(status: number, body: Record<string, unknown>): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { "content-type": "application/json" }
-  });
-}
-
-const transferRoutes: FastifyPluginAsync<RouteOptions> = async (app, opts) => {
+const transferRoutes: FastifyPluginAsync<RouteOptions> = async (app) => {
   app.put<{ Params: { id: string; hash: string } }>(
     "/api/transfers/:id/files/:hash",
     {
@@ -63,7 +55,7 @@ const transferRoutes: FastifyPluginAsync<RouteOptions> = async (app, opts) => {
         if (!TRANSFER_ID.test(id)) throw refusal(400, "INVALID_INPUT", "Invalid transfer id");
         let declared: number;
         try {
-          // The bridge reads the same user: the authenticated one, or the local user.
+          // The authenticated user, or the local one.
           declared = await declaredFileSize(req.userId ?? "1", id, hash);
         } catch (error) {
           if (!(error instanceof TransferRequestError)) throw error;
@@ -85,28 +77,35 @@ const transferRoutes: FastifyPluginAsync<RouteOptions> = async (app, opts) => {
     },
     async (req, reply) => {
       const { id, hash } = req.params;
-      await bridge(req, reply, async (request) => {
-        const userId = getUserId(request, opts.apiOptions.userIdHeader ?? "x-user-id");
-        const bytes = new Uint8Array(await request.arrayBuffer());
-        try {
-          const outcome = await stageTransferFile(transferHost(), userId, {
-            transfer_id: id,
-            hash,
-            size: bytes.byteLength,
-            bytes
-          });
-          return json(outcome === "stored" ? 201 : 200, { outcome });
-        } catch (error) {
-          if (error instanceof BlobStageError) {
-            return json(400, { code: error.code, detail: error.message, received_hash: error.receivedHash });
-          }
-          if (error instanceof TransferRequestError) {
-            return json(STATUS_BY_TRANSFER_CODE[error.code], { code: error.code, detail: error.message });
-          }
-          throw error;
+      // The parser already holds the body as one buffer. Wrapping it in a Web
+      // `Request` through the bridge copied a file of up to the limit twice
+      // more, and this route has no use for the Request.
+      const bytes = Buffer.isBuffer(req.body)
+        ? new Uint8Array(req.body.buffer, req.body.byteOffset, req.body.byteLength)
+        : new Uint8Array(0);
+      // The authenticated user, or the local one: what the bridge would read.
+      const userId = req.userId ?? "1";
+      try {
+        const outcome = await stageTransferFile(transferHost(), userId, {
+          transfer_id: id,
+          hash,
+          size: bytes.byteLength,
+          bytes
+        });
+        return reply.code(outcome === "stored" ? 201 : 200).send({ outcome });
+      } catch (error) {
+        if (error instanceof BlobStageError) {
+          return reply
+            .code(400)
+            .send({ code: error.code, detail: error.message, received_hash: error.receivedHash });
         }
-      });
-      return reply;
+        if (error instanceof TransferRequestError) {
+          return reply
+            .code(STATUS_BY_TRANSFER_CODE[error.code])
+            .send({ code: error.code, detail: error.message });
+        }
+        throw error;
+      }
     }
   );
 };

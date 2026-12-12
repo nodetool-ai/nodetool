@@ -16456,7 +16456,8 @@
         "settings": "Innstillinger",
         "effects": "Effekter",
         "lipsync": "Lipsync",
-        "admin": "Administrasjon"
+        "admin": "Administrasjon",
+        "scenes": "Scener"
       }
     },
     "script": {
@@ -22235,6 +22236,68 @@
     "elevenlabs": {
       "tagline": "Naturlige tekst-til-tale-stemmer av høy kvalitet.",
       "costHint": "Betal per tegn med generert tale."
+    }
+  },
+  "simple_entry": {
+    "rail": {
+      "media": "Medier",
+      "scenes": "Scener",
+      "tools": "Verktøy",
+      "files": "Filer"
+    },
+    "newMenu": {
+      "imageLabel": "Bilde eller video",
+      "imageSecondary": "Beskriv det. Det havner i mediene dine.",
+      "referenceLabel": "Referanse",
+      "referenceSecondary": "En karakter, et sted, en stil eller rekvisitt til gjenbruk.",
+      "sceneLabel": "Scene",
+      "sceneSecondary": "Bilder på en tavle, klippet på en tidslinje.",
+      "toolLabel": "Verktøy",
+      "toolSecondary": "Et skjema alle kan bruke. Rediger viser arbeidsflyten.",
+      "blankLabel": "Tomt dokument",
+      "blankSecondary": "Arbeidsflyt, chat, tekst, skisse, SVG, tidslinje, manus, 3D og mer"
+    },
+    "modes": {
+      "use": "Bruk",
+      "edit": "Rediger",
+      "toolMode": "Verktøymodus"
+    },
+    "storyboard": {
+      "cut": "Klipp"
+    },
+    "scenes": {
+      "title": "Scener",
+      "subtitle": "Bilder på en tavle, klippet på en tidslinje. Én scene, to visninger.",
+      "new": "Ny scene",
+      "emptyTitle": "Ingen scener ennå",
+      "emptyDescription": "En scene samler bildene dine. Planlegg dem på en tavle, og klipp dem på en tidslinje."
+    },
+    "filter": {
+      "label": "Vis",
+      "all": "Alle",
+      "image": "Bilder",
+      "video": "Videoer",
+      "audio": "Lyd"
+    },
+    "starters": {
+      "title": "Hva vil du lage?",
+      "subtitle": "Velg et startpunkt eller skriv ditt eget nedenfor.",
+      "label": "Startpunkter",
+      "lighthouse": "Et fyrtårn på en klippe i skumringen, bølger under, filmstill",
+      "portrait": "Nærbilde av en gammel fisker, mykt vinduslys",
+      "product": "En parfymeflaske i glass på våt svart stein, produktbilde i studio",
+      "drone": "Dronebilde som stiger over en tåkete furuskog ved soloppgang",
+      "rain": "Regn i en neongate om natten, langsom kamerakjøring",
+      "theme": "Et rolig pianotema med myke strykere, 30 sekunder"
+    },
+    "take": {
+      "edit": "Rediger"
+    },
+    "referenceKinds": {
+      "character": "Karakterer",
+      "location": "Steder",
+      "style": "Stiler",
+      "prop": "Rekvisitter"
     }
   }
 }

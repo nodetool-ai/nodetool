@@ -2,7 +2,7 @@
 
 The native apps are C++20 and Qt Quick. They reach data only through one interface, the Host. The Host answers from a server or from the local machine. Where it needs NodeTool's TypeScript rules, it runs them in QuickJS guests.
 
-For ownership, threading, and sanitizer rules, see [native/AGENTS.md](../native/AGENTS.md). For build and test commands, see [native/host/README.md](../native/host/README.md).
+For ownership, threading, and sanitizer rules, see [native/AGENTS.md](../native/AGENTS.md). Build and test commands are in each library's README under `native/`.
 
 ## Layers
 
@@ -13,29 +13,25 @@ Qt Quick apps and the components they put together. They own UI and editing stat
 - Apps: `timeline`, `node-editor`, `chat`, `game`
 - Shared UI components: `timeline-player`, `storyboard`, `script`, `files`, `model-picker`, `media-player`, `entities`, `code-editor`, `dock`, `ui_primitives`, `gpu-preview`
 
-↓ Qt/QML bridge (`native/host`, `NodeTool.Host` QML module: `HostClient` and `HostDbModel`, transitioning to `nodetool_host_qt` and `nodetool_host_qml`) and `Op<T>`: cancellable, with a priority, ends within 20 ms after a stop
+↓ Qt bridge (`native/qt-bridge`, `nodetool_qt_bridge`) and `Op<T>`: cancellable, with a priority, ends within 20 ms after a stop
 
-### 2 · Host interface (`native/host/core`)
+### 2 · Foundation (`native/core`, `native/app-host`)
 
-Abstract C++20 API with no Qt or QuickJS. `Host` exposes `media()`, `documents()`, `grants()`, session scope updates (`setProject`, `grantMediaRoot`), and `shutdown`. Core defines the generic `Lane` primitive. The backends assign the lane roles (`Read`, `Write`, `Work`, `Net`) to keep slow work off the UI thread.
+Qt-free C++20 primitives: the `Lane` worker lane (`lane.h`), `Result` (`result.h`), stop links (`stop_link.h`) and folder roots (`folder_roots.h`). `AppHost` in `native/app-host` opens the foundation services for an app, and `TimelineHost` and `EditorHost` wrap it. Backends use lanes to keep slow work off the UI thread.
 
-Types: `MediaStore`, `MediaLease`, `ByteReader`, `Documents`, `Grants`, `Lane`, `Op`, `Result`.
+Planned extensions: see the milestones in [host-interface-native.md](plans/native-apps/host-interface-native.md).
 
-Planned extensions on core and sibling libraries: `rows()` on core (M11), `secrets()` and `settings()` (M12), asset writes (M14), `runs()` and `generations()` (M15), `files()` (M16).
+↓ implemented by these libraries
 
-↓ implemented by three backends, plus shared parts
+### 3 · Host libraries
 
-### 3 · Backends and Host parts
-
-Each part is its own CMake library (D26):
+Each part is its own CMake library:
 
 | Library | Role |
 | --- | --- |
-| `host/server` | Host over a NodeTool server: tRPC, HTTP ranges, sign-out. `server::open` is a worker-thread factory that owns a `Work` lane pool and a Qt `Net` event-loop thread. |
-| `host/local` | `LocalHost` with no server: Read and Write lanes, `Rows`, and `LocalDocuments`, backed by guests. `media()` returns `Unsupported` until local media lands. |
-| `host/fake` | Scripted Host for tests of apps and parts. |
-| `host/cache` | Disk media cache: whole files and partial entries (256 KiB blocks), with a 6-slot `RangeScheduler`. Qt-free. |
-| `host/providers` | `ProviderHost`: model calls and the agent turn with tools and approvals, run in the provider sidecar, a Node child process. A Work lane reads each key and sends it with its call. |
+| `server-session` | Shared HTTP transport, pinned instance identity proof, WebSocket `resource_change` feed, single-flight authorization and tRPC call helpers. Domain clients share one `ServerSession`. |
+| `media-store` | Disk media cache: whole files and partial entries, with a `RangeScheduler`. |
+| `providers` | `ProviderHost`: model calls and the agent turn with tools and approvals, run in the provider sidecar, a Node child process. A Work lane reads each key and sends it with its call. |
 
 ↓ `gr::ModuleRuntime` loads a bundle, checks its SHA-256 hash, and grants its needs
 

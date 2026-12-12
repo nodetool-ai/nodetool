@@ -16735,7 +16735,8 @@
         "settings": "Paramètres",
         "effects": "Effets",
         "lipsync": "Synchronisation labiale",
-        "admin": "Administration"
+        "admin": "Administration",
+        "scenes": "Scènes"
       }
     },
     "script": {
@@ -22568,6 +22569,68 @@
     "elevenlabs": {
       "tagline": "Des voix de synthèse vocale naturelles et de haute qualité.",
       "costHint": "Paiement par caractère de parole généré."
+    }
+  },
+  "simple_entry": {
+    "rail": {
+      "media": "Médias",
+      "scenes": "Scènes",
+      "tools": "Outils",
+      "files": "Fichiers"
+    },
+    "newMenu": {
+      "imageLabel": "Image ou vidéo",
+      "imageSecondary": "Décrivez-la. Elle arrive dans vos médias.",
+      "referenceLabel": "Référence",
+      "referenceSecondary": "Un personnage, un lieu, un style ou un accessoire à réutiliser.",
+      "sceneLabel": "Scène",
+      "sceneSecondary": "Des plans sur un tableau, montés sur une timeline.",
+      "toolLabel": "Outil",
+      "toolSecondary": "Un formulaire utilisable par tous. Modifier affiche le workflow.",
+      "blankLabel": "Document vierge",
+      "blankSecondary": "Workflow, chat, texte, croquis, SVG, timeline, script, 3D et plus"
+    },
+    "modes": {
+      "use": "Utiliser",
+      "edit": "Modifier",
+      "toolMode": "Mode de l'outil"
+    },
+    "storyboard": {
+      "cut": "Montage"
+    },
+    "scenes": {
+      "title": "Scènes",
+      "subtitle": "Des plans sur un tableau, montés sur une timeline. Une scène, deux vues.",
+      "new": "Nouvelle scène",
+      "emptyTitle": "Aucune scène pour l'instant",
+      "emptyDescription": "Une scène regroupe vos plans. Planifiez-les sur un tableau, puis montez-les sur une timeline."
+    },
+    "filter": {
+      "label": "Afficher",
+      "all": "Tout",
+      "image": "Images",
+      "video": "Vidéos",
+      "audio": "Audio"
+    },
+    "starters": {
+      "title": "Que voulez-vous créer ?",
+      "subtitle": "Choisissez un point de départ ou écrivez le vôtre ci-dessous.",
+      "label": "Points de départ",
+      "lighthouse": "Un phare sur une falaise au crépuscule, vagues en contrebas, photogramme",
+      "portrait": "Portrait en gros plan d'un vieux pêcheur, lumière douce de fenêtre",
+      "product": "Un flacon de parfum en verre sur une pierre noire mouillée, photo produit en studio",
+      "drone": "Plan de drone s'élevant au-dessus d'une forêt de pins brumeuse au lever du soleil",
+      "rain": "Pluie sur une rue néon la nuit, lent travelling avant",
+      "theme": "Un thème de piano calme avec des cordes douces, 30 secondes"
+    },
+    "take": {
+      "edit": "Modifier"
+    },
+    "referenceKinds": {
+      "character": "Personnages",
+      "location": "Lieux",
+      "style": "Styles",
+      "prop": "Accessoires"
     }
   }
 }

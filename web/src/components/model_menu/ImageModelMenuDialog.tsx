@@ -1,7 +1,6 @@
 import { memo, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import ModelMenuDialogBase from "./shared/ModelMenuDialogBase";
-import { useAllowedProviderModels } from "../../hooks/useAllowedProviderModels";
 import type { ImageModel, ModelPack, UnifiedModel } from "../../stores/ApiTypes";
 import { useImageModelMenuStore } from "../../stores/ModelMenuStore";
 import { imageTaskCapabilities } from "../../hooks/useProviders";
@@ -36,10 +35,12 @@ function ImageModelMenuDialog({
   selectedModel
 }: ImageModelMenuDialogProps) {
   const { t } = useTranslation();
-  const modelData = useAllowedProviderModels(
-    useImageModelsByProvider({ task }),
-    allowedProviders
-  );
+  // A closed menu fetches nothing. The server filters the catalog to the task.
+  const modelData = useImageModelsByProvider({
+    task,
+    allowedProviders,
+    enabled: open
+  });
   const localCapabilities = useMemo(
     () => imageTaskCapabilities(task === undefined ? undefined : [task].flat()),
     [task]

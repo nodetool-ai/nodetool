@@ -11,6 +11,7 @@
 
 import { userIdOf } from "../tools/mcp-tool-support.js";
 import type { CapabilityExport, CapabilityModule } from "./types.js";
+import { resolveCapabilityMethod } from "./store-port.js";
 import {
   exportErrorReportSpec,
   getErrorTraceSpec,
@@ -33,24 +34,41 @@ function optionalString(value: unknown): string | undefined {
 const listErrorTraces: CapabilityExport = {
   spec: listErrorTracesSpec,
   impl: async (run, params) => {
-    const models = await import("@nodetool-ai/models");
     const userId = userIdOf(run.context);
     const since = optionalString(params["since"]);
     const limit = limitOf(params["limit"], 20, MAX_LIMIT);
     const source = optionalString(params["source"]);
-    if (source && !models.isErrorTraceSource(source)) {
-      return { error: `Unknown source "${source}".` };
-    }
     const fingerprint = optionalString(params["fingerprint"]);
-    if (params["grouped"] !== false && !fingerprint && !source) {
-      const groups = await models.summarizeErrorTraces(userId, { since, limit });
+    const grouped = params["grouped"] !== false && !fingerprint && !source;
+
+    if (grouped) {
+      const summarizeFn = await resolveCapabilityMethod(
+        run,
+        "summarizeErrorTraces"
+      );
+      if (!summarizeFn) {
+        return { error: "list_error_traces is not available on this store." };
+      }
+      const groups = await summarizeFn({ userId, since, limit });
       return { groups };
     }
-    const traces = await models.listErrorTraces(userId, {
+
+    const listFn = await resolveCapabilityMethod(run, "listErrorTraces");
+    if (!listFn) {
+      return { error: "list_error_traces is not available on this store." };
+    }
+    if (source) {
+      const { isErrorTraceSource } = await import("@nodetool-ai/models");
+      if (!isErrorTraceSource(source)) {
+        return { error: `Unknown source "${source}".` };
+      }
+    }
+    const traces = await listFn({
+      userId,
       since,
       limit,
       fingerprint,
-      source: source && models.isErrorTraceSource(source) ? source : undefined
+      source
     });
     // A listing omits stacks; get_error_trace reads one in full.
     return {
@@ -62,9 +80,12 @@ const listErrorTraces: CapabilityExport = {
 const getErrorTrace: CapabilityExport = {
   spec: getErrorTraceSpec,
   impl: async (run, params) => {
-    const { getErrorTrace: find } = await import("@nodetool-ai/models");
+    const getFn = await resolveCapabilityMethod(run, "getErrorTrace");
+    if (!getFn) {
+      return { error: "get_error_trace is not available on this store." };
+    }
     const id = String(params["trace_id"] ?? "");
-    const result = await find(userIdOf(run.context), id);
+    const result = await getFn({ userId: userIdOf(run.context), id });
     if (!result.ok) {
       return {
         error:
@@ -81,28 +102,39 @@ const getErrorTrace: CapabilityExport = {
 const exportErrorReport: CapabilityExport = {
   spec: exportErrorReportSpec,
   impl: async (run, params) => {
-    const models = await import("@nodetool-ai/models");
     const userId = userIdOf(run.context);
     const ids = Array.isArray(params["trace_ids"])
       ? params["trace_ids"].filter(isString).slice(0, MAX_REPORT_TRACES)
       : [];
-    let traces: Awaited<ReturnType<typeof models.listErrorTraces>>;
+    let traces: Array<Record<string, unknown>>;
     if (ids.length > 0) {
+      const getFn = await resolveCapabilityMethod(run, "getErrorTrace");
+      if (!getFn) {
+        return { error: "export_error_report is not available on this store." };
+      }
       traces = [];
       for (const id of ids) {
-        const result = await models.getErrorTrace(userId, id);
+        const result = await getFn({ userId, id });
         if (result.ok) traces.push(result.trace);
       }
     } else {
-      traces = await models.listErrorTraces(userId, {
+      const listFn = await resolveCapabilityMethod(run, "listErrorTraces");
+      if (!listFn) {
+        return { error: "export_error_report is not available on this store." };
+      }
+      traces = await listFn({
+        userId,
         fingerprint: optionalString(params["fingerprint"]),
         since: optionalString(params["since"]),
         limit: limitOf(params["limit"], 10, MAX_REPORT_TRACES)
       });
     }
+    const { formatErrorReport } = await import("@nodetool-ai/models");
     return {
-      markdown: models.formatErrorReport(traces),
-      trace_ids: traces.map((trace) => trace.id)
+      markdown: formatErrorReport(
+        traces as unknown as Parameters<typeof formatErrorReport>[0]
+      ),
+      trace_ids: traces.map((trace) => String(trace["id"] ?? ""))
     };
   }
 };

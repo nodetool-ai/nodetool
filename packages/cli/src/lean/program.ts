@@ -6,7 +6,7 @@ import { Command, InvalidArgumentError } from "commander";
 import { existsSync, readFileSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { resolve, extname, basename } from "node:path";
-import { createMinimalServer, OPTIONAL_FEATURE_CATALOG } from "@nodetool-ai/server-minimal";
+import { createMinimalServer, OPTIONAL_FEATURE_CATALOG, resolveMinimalServerBackend } from "@nodetool-ai/server-minimal";
 import { createCoreExecutionHost } from "@nodetool-ai/nodes-core";
 import { OpenAITextProvider, isSafePublicHttpsUrl } from "@nodetool-ai/runtime-core";
 import { createSqliteRepository } from "@nodetool-ai/database-sqlite";
@@ -15,7 +15,7 @@ import { COMMAND_FEATURES } from "./commandFeatures.js";
 import { featureRecovery } from "@nodetool-ai/server-features";
 import { cliFailureSchema } from "./errors.js";
 import { providerStates, type ProviderState } from "./providerStatus.js";
-import { localSecretStorePath, withLocalSecretStore, type SecretMigration } from "./localSecrets.js";
+import { localSecretStorePath, usesDaemonLocalSecretStore, withLocalSecretStore, type SecretMigration } from "./localSecrets.js";
 import { missingCredentialMessage, type SecretStoreState } from "./envCatalogue.js";
 import { registerEnvCommands, type EnvCommandDeps } from "./envCommands.js";
 import { describeEnvLoad, extractEnvFileFlag, loadCliEnvironment, type EnvLoadResult } from "./envFiles.js";
@@ -266,6 +266,7 @@ export function createProgram(options: CliOptions = {}): Command {
     const options = { env, userId: owner(), onMigrated: reportMigration };
     return create ? withLocalSecretStore({ ...options, create: true }, operate) : withLocalSecretStore({ ...options, create: false }, operate);
   }
+  const usingDaemonSecretStore = (): boolean => usesDaemonLocalSecretStore(env, owner());
   /** The local user's secrets that decrypt with SECRETS_MASTER_KEY, by key. */
   async function decryptedSecrets(): Promise<Map<string, string>> {
     const masterKey = env.SECRETS_MASTER_KEY;
@@ -283,16 +284,28 @@ export function createProgram(options: CliOptions = {}): Command {
   }
   /** Names in the local store and which of them decrypt with SECRETS_MASTER_KEY. Never returns values. */
   async function secretStoreState(): Promise<SecretStoreState> {
-    const masterKey = env.SECRETS_MASTER_KEY;
     const path = localSecretStorePath(env);
     let names: string[] = [];
     try { names = await withSecretStore(async repository => (await repository.list("secrets", owner())).map(row => String(row.key)), false) ?? []; }
     catch { /* An unreadable database holds nothing a run can use. */ }
+    if (usingDaemonSecretStore()) {
+      return { path, exists: existsSync(path), names: new Set(names), readable: new Set(names), masterKey: "set" };
+    }
+    const masterKey = env.SECRETS_MASTER_KEY;
     const readable = masterKey ? new Set((await decryptedSecrets().catch(() => new Map<string, string>())).keys()) : new Set<string>();
     return { path, exists: existsSync(path), names: new Set(names), readable, masterKey: !masterKey ? "missing" : masterKey.length < 32 ? "too short" : "set" };
   }
   /** Read a secret from the local encrypted store, when one exists and a master key is configured. */
   async function storedSecret(key: string): Promise<string | undefined> {
+    if (usingDaemonSecretStore()) {
+      const userId = owner();
+      const value = await withSecretStore(async repository => {
+        const row = await repository.get("secrets", userId, key);
+        const parsed = z.string().safeParse(row?.value);
+        return parsed.success ? parsed.data : undefined;
+      }, false);
+      return value ?? undefined;
+    }
     return (await decryptedSecrets()).get(key);
   }
   /** Stored tenant secret first, then the process environment. */
@@ -384,6 +397,9 @@ export function createProgram(options: CliOptions = {}): Command {
    */
   async function storedKeyNames(): Promise<Set<string>> {
     try {
+      if (usingDaemonSecretStore()) {
+        return new Set(await withSecretStore(async repository => (await repository.list("secrets", owner())).map(row => String(row.key)), false) ?? []);
+      }
       if (env.SECRETS_MASTER_KEY) return new Set((await decryptedSecrets()).keys());
       return new Set(await withSecretStore(async repository => (await repository.list("secrets", owner())).map(row => String(row.key)), false) ?? []);
     } catch {
@@ -483,8 +499,15 @@ export function createProgram(options: CliOptions = {}): Command {
     if (process.stdin.isTTY) throw new Error("Pipe the secret value on stdin, e.g. printf %s \"$VALUE\" | nodetool secrets set KEY");
     const value = (await readStdin()).replace(/\r?\n$/, "");
     if (hasToken()) { print(await json("/api/secrets", "POST", { key, value })); return; }
-    const masterKey = requireMasterKey("store secrets locally");
     const userId = owner();
+    if (usingDaemonSecretStore()) {
+      print(await withSecretStore(async repository => {
+        const { encrypted_value: _encrypted, ...metadata } = await repository.put("secrets", userId, { key, description: "", value });
+        return metadata;
+      }));
+      return;
+    }
+    const masterKey = requireMasterKey("store secrets locally");
     print(await withSecretStore(async repository => {
       const existing = (await repository.list("secrets", userId)).find(secret => secret.key === key);
       const { encrypted_value: _encrypted, ...metadata } = await repository.put("secrets", userId, { ...existing, key, description: existing?.description ?? "", encrypted_value: encrypt(masterKey, userId, value) });
@@ -546,8 +569,13 @@ export function createProgram(options: CliOptions = {}): Command {
     const missing: string[] = [];
     let masterKey = "";
     let tokens: Record<string, string> = {};
-    try { masterKey = requireMasterKey("start the server (it encrypts tenant secrets)"); } catch (error) { missing.push(error instanceof Error ? error.message : String(error)); }
-    try { tokens = serverTokens(); } catch (error) { missing.push(error instanceof Error ? error.message : String(error)); }
+    let tokenError: string | null = null;
+    try { tokens = serverTokens(); } catch (error) { tokenError = error instanceof Error ? error.message : String(error); }
+    const backend = resolveMinimalServerBackend({ directory: directory(), tokens, env });
+    if (tokenError === null ? backend.requiresMasterKey : env.NODETOOL_DAEMON !== "1") {
+      try { masterKey = requireMasterKey("start the server (it encrypts tenant secrets)"); } catch (error) { missing.push(error instanceof Error ? error.message : String(error)); }
+    }
+    if (tokenError !== null) { missing.push(tokenError); }
     if (missing.length) { throw new Error(missing.join("\n")); }
     type ConfiguredFeature = NonNullable<Parameters<typeof createMinimalServer>[0]["features"]>[number];
     type Feature = Awaited<ReturnType<ConfiguredFeature["load"]>>;
@@ -566,10 +594,32 @@ export function createProgram(options: CliOptions = {}): Command {
       } });
     }
     refusePackInstallsInProcess("serve");
-    const configuration: { directory: string; masterKey: string; tokens: Record<string, string>; features: ConfiguredFeature[]; openAIBaseURL?: string } = { directory: directory(), masterKey, tokens, features };
+    const configuration: {
+      directory: string;
+      databasePath: string;
+      masterKey: string;
+      tokens: Record<string, string>;
+      useDaemon: boolean;
+      features: ConfiguredFeature[];
+      openAIBaseURL?: string;
+    } = {
+      directory: backend.directory,
+      databasePath: backend.databasePath,
+      masterKey,
+      tokens,
+      useDaemon: backend.useDaemon,
+      features
+    };
     if (env.OPENAI_BASE_URL) { configuration.openAIBaseURL = env.OPENAI_BASE_URL; }
     const app = await createMinimalServer(configuration);
-    const close = (): void => { void app.close().catch(() => { process.exitCode = 1; }); };
+    const removeSignalHandlers = (): void => {
+      process.removeListener("SIGINT", close);
+      process.removeListener("SIGTERM", close);
+    };
+    const close = (): void => {
+      removeSignalHandlers();
+      void app.close().catch(() => { process.exitCode = 1; });
+    };
     process.once("SIGINT", close); process.once("SIGTERM", close);
     try {
       const url = await app.listen({ host: flags.host, port });
@@ -577,6 +627,7 @@ export function createProgram(options: CliOptions = {}): Command {
       print({ url });
     }
     catch (error) {
+      removeSignalHandlers();
       await app.close();
       if (error instanceof Error && "code" in error && error.code === "EADDRINUSE") throw new Error(`Port ${flags.port} is already in use (the NodeTool desktop app uses 7777). Pass --port or set PORT, and point clients at it with NODETOOL_API_URL.`);
       throw error;
@@ -606,8 +657,16 @@ export function createProgram(options: CliOptions = {}): Command {
   const envCommandDeps: EnvCommandDeps = {
     env, cwd: options.cwd ?? process.cwd(), print, output, secretStoreState,
     storeSecrets: async pairs => {
-      const masterKey = requireMasterKey("import secrets into the local store");
       const userId = owner();
+      if (usingDaemonSecretStore()) {
+        await withSecretStore(async repository => {
+          for (const [key, value] of pairs) {
+            await repository.put("secrets", userId, { key, description: "", value });
+          }
+        });
+        return;
+      }
+      const masterKey = requireMasterKey("import secrets into the local store");
       await withSecretStore(async repository => {
         const existing = await repository.list("secrets", userId);
         for (const [key, value] of pairs) {

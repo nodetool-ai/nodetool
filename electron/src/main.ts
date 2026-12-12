@@ -21,7 +21,6 @@
  * - Manages Python/Conda environment installation and updates
  * - Implements permission checks for system resources (e.g., microphone)
  * - Provides error handling and logging infrastructure
- * - Supports command-line workflow execution (--run) and chat overlay (--chat)
  */
 
 import {

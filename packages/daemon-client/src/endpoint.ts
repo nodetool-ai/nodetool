@@ -5,7 +5,7 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { lstat, mkdir, readFile, realpath, stat } from "node:fs/promises";
-import { basename, dirname, join, resolve, sep } from "node:path";
+import { basename, dirname, join, posix as posixPath, resolve, sep, win32 as win32Path } from "node:path";
 
 import { ClientErrorCode, DaemonError, NOT_LISTENING } from "./errors.js";
 
@@ -13,6 +13,7 @@ import { ClientErrorCode, DaemonError, NOT_LISTENING } from "./errors.js";
 export const DATABASE_FILE_NAME = "nodetool.sqlite3";
 export const ENDPOINT_FOLDER_NAME = "nodetool-daemon";
 export const WRITER_LOCK_FILE_NAME = "writer.lock";
+export const NAMED_PIPE_PREFIX = "\\\\.\\pipe\\nodetool-daemon-";
 /** The longest socket path that fits sun_path with its terminating NUL. */
 export const MAX_SOCKET_PATH_BYTES = process.platform === "darwin" ? 103 : 107;
 
@@ -34,16 +35,71 @@ export interface Endpoint {
   fileName: string;
   identity: FolderIdentity;
   caseRule: CaseRule;
-  /** <rt>/nodetool-daemon */
+  /** <rt>/nodetool-daemon on POSIX, empty string on Windows. */
   socketDir: string;
-  /** <rt>/nodetool-daemon/<key>.sock */
+  /** <rt>/nodetool-daemon/<key>.sock on POSIX, \\.\pipe\nodetool-daemon-<key> on Windows. */
   socket: string;
+}
+
+/** Injectable platform operations for deterministic cross-platform tests. */
+export interface EndpointPlatformDeps {
+  platform?: NodeJS.Platform;
+  currentUserSid?: () => string;
+  runtimeDir?: () => string;
+  folderIdentity?: (dir: string) => Promise<FolderIdentity | null>;
+  realpath?: (dir: string) => Promise<string>;
+  mkdir?: (dir: string) => Promise<void>;
 }
 
 /** The first 16 hex characters of SHA-256 over "<volume>\n<file>", with "<sid>\n" first when given. */
 export function endpointKey(identity: FolderIdentity, windowsSid = ""): string {
   const text = `${windowsSid ? `${windowsSid}\n` : ""}${identity.volume.toString()}\n${identity.file.toString()}`;
   return createHash("sha256").update(text, "utf8").digest("hex").slice(0, 16);
+}
+
+/** Named pipe path for a Windows daemon endpoint (`\\.\pipe\nodetool-daemon-<key>`). */
+export function pipeName(key: string): string {
+  return `${NAMED_PIPE_PREFIX}${key}`;
+}
+
+/** Whether `path` uses the Windows named-pipe device namespace (`\\.\pipe\...`). */
+export function isNamedPipePath(path: string): boolean {
+  return /^\\\\\.\\pipe\\/i.test(path);
+}
+
+const WINDOWS_SID_PATTERN = /S-\d+(?:-\d+)+/i;
+
+/** Parse a Windows user SID from `whoami /user /fo csv /nh` output. */
+export function parseWindowsUserSid(output: string): string | null {
+  const match = WINDOWS_SID_PATTERN.exec(output);
+  return match ? match[0].toUpperCase() : null;
+}
+
+let cachedWindowsSid: string | null = null;
+
+/** Current Windows user SID (cached for the process lifetime). Returns `""` on POSIX. */
+export function currentUserSid(platform: NodeJS.Platform = process.platform): string {
+  if (platform !== "win32") {
+    return "";
+  }
+  if (cachedWindowsSid !== null) {
+    return cachedWindowsSid;
+  }
+  let output: string;
+  try {
+    output = execFileSync("whoami.exe", ["/user", "/fo", "csv", "/nh"], {
+      encoding: "utf8",
+      windowsHide: true
+    });
+  } catch (error) {
+    throw new DaemonError(ClientErrorCode.offline, `cannot read the Windows user SID: ${(error as Error).message}`);
+  }
+  const sid = parseWindowsUserSid(output);
+  if (sid === null) {
+    throw new DaemonError(ClientErrorCode.offline, "whoami.exe did not return a Windows user SID");
+  }
+  cachedWindowsSid = sid;
+  return sid;
 }
 
 /**
@@ -61,7 +117,7 @@ export function runtimeDir(): string {
     return text;
   }
   if (process.platform === "win32") {
-    throw new DaemonError(ClientErrorCode.unsupported, "Windows uses a named pipe, which this client does not support yet");
+    throw new DaemonError(ClientErrorCode.unsupported, "Windows uses a named pipe, not a runtime folder");
   }
   const xdg = process.env.XDG_RUNTIME_DIR;
   if (xdg) {
@@ -143,26 +199,49 @@ export function sameFileName(a: string, b: string, rule: CaseRule): boolean {
 }
 
 /** Creates the data folder when it is missing and computes its endpoint. */
-export async function endpointFor(dataDir: string, fileName = DATABASE_FILE_NAME): Promise<Endpoint> {
-  const runtime = runtimeDir();
-  const absolute = resolve(dataDir);
+export async function endpointFor(
+  dataDir: string,
+  fileName = DATABASE_FILE_NAME,
+  deps?: EndpointPlatformDeps
+): Promise<Endpoint> {
+  const platform = deps?.platform ?? process.platform;
+  const pathOps = platform === "win32" ? win32Path : platform === process.platform ? { join, resolve } : posixPath;
+  const absolute = pathOps.resolve(dataDir);
+  const ensureDir = deps?.mkdir ?? (async (dir: string) => { await mkdir(dir, { recursive: true }); });
   try {
-    await mkdir(absolute, { recursive: true });
+    await ensureDir(absolute);
   } catch (error) {
     throw new DaemonError(ClientErrorCode.validation, `the data folder ${absolute} cannot be created: ${(error as Error).message}`);
   }
-  const identity = await folderIdentity(absolute);
+  const readIdentity = deps?.folderIdentity ?? folderIdentity;
+  const identity = await readIdentity(absolute);
   if (identity === null) {
     throw new DaemonError(ClientErrorCode.validation, `${absolute} is not a directory`);
   }
-  const dbDir = await realpath(absolute);
+  const dbDir = await (deps?.realpath ?? realpath)(absolute);
+  if (platform === "win32") {
+    const sid = (deps?.currentUserSid ?? (() => currentUserSid(platform)))();
+    if (!sid || !WINDOWS_SID_PATTERN.test(sid)) {
+      throw new DaemonError(ClientErrorCode.validation, "invalid Windows user SID for named pipe endpoint");
+    }
+    return {
+      dbDir,
+      database: pathOps.join(dbDir, fileName),
+      fileName,
+      identity,
+      caseRule: "fold",
+      socketDir: "",
+      socket: pipeName(endpointKey(identity, sid))
+    };
+  }
+  const runtime = (deps?.runtimeDir ?? runtimeDir)();
   return {
     dbDir,
-    database: join(dbDir, fileName),
+    database: pathOps.join(dbDir, fileName),
     fileName,
     identity,
-    caseRule: await caseRuleFor(dbDir, identity),
-    socketDir: join(runtime, ENDPOINT_FOLDER_NAME),
+    caseRule: await caseRuleFor(dbDir, identity, platform, readIdentity),
+    socketDir: pathOps.join(runtime, ENDPOINT_FOLDER_NAME),
     socket: socketPath(runtime, endpointKey(identity))
   };
 }
@@ -238,7 +317,10 @@ export async function checkRuntimeDir(runtime: string): Promise<void> {
  * runtime folder that {@link checkRuntimeDir} accepts. A missing folder means
  * that no daemon listens.
  */
-export async function checkEndpointDir(dir: string): Promise<void> {
+export async function checkEndpointDir(dir: string, platform: NodeJS.Platform = process.platform): Promise<void> {
+  if (platform === "win32") {
+    return;
+  }
   await checkRuntimeDir(dirname(dir));
   let info;
   try {
@@ -264,13 +346,30 @@ export async function checkEndpointDir(dir: string): Promise<void> {
 }
 
 /**
- * The owner check of a socket file. Node has no getpeereid or SO_PEERCRED,
- * so the client checks the owner of the socket file in place of the peer
- * uid. This holds only because {@link checkEndpointDir} accepted every folder
- * above the socket: no other user can swap a folder between the checks and
- * the connect.
+ * The owner check of a POSIX Unix socket file. Node has no getpeereid or
+ * SO_PEERCRED, so the client checks the owner of the socket file in place of
+ * the peer uid. This holds only because {@link checkEndpointDir} accepted
+ * every folder above the socket: no other user can swap a folder between the
+ * checks and the connect.
+ *
+ * Windows named pipes are NEVER verified by pathname (which would risk a
+ * second-open TOCTOU race): this function always fails closed on Windows or
+ * named-pipe paths. Use `connectVerifiedWindowsPipe` to verify ownership on
+ * the single connected handle before sending `hello`.
  */
-export async function checkSocketOwner(socket: string): Promise<void> {
+export async function checkSocketOwner(
+  socket: string,
+  platform: NodeJS.Platform = process.platform
+): Promise<void> {
+  if (platform === "win32" || isNamedPipePath(socket)) {
+    throw new DaemonError(
+      ClientErrorCode.endpointDir,
+      isNamedPipePath(socket)
+        ? "Windows named pipe ownership must be verified on the connected handle before sending hello"
+        : `${socket} is not a Windows named pipe`,
+      { subject: "pipe_owner" }
+    );
+  }
   let info;
   try {
     info = await lstat(socket);

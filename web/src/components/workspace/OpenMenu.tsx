@@ -24,6 +24,16 @@ import { useGuidedFlowStarters } from "./useGuidedFlowStarters";
 import { openPageTab } from "./openPageTab";
 import { useEffectsGalleryStore } from "../../stores/EffectsGalleryStore";
 import useOnboardingStore from "../../stores/OnboardingStore";
+import { PROTO } from "../../proto/simpleEntry";
+import DescriptionOutlinedIcon from "@mui/icons-material/DescriptionOutlined";
+
+/** The prototype root's four starters, as `simple_entry.newMenu.*` keys. */
+const PROTO_PICKS: Record<string, string> = {
+  image: "image",
+  entity: "reference",
+  storyboard: "scene",
+  app: "tool"
+};
 
 interface OpenMenuProps {
   anchorEl: HTMLElement | null;
@@ -31,7 +41,7 @@ interface OpenMenuProps {
   onClose: () => void;
 }
 
-type MenuView = "root" | NewDocumentSubmenu;
+type MenuView = "root" | "blank" | NewDocumentSubmenu;
 
 /** The menu's width, and its room at most, in px. */
 const MENU_WIDTH = 320;
@@ -155,18 +165,39 @@ const OpenMenu = ({ anchorEl, open, onClose }: OpenMenuProps) => {
       transformOrigin={{ vertical: "top", horizontal: "left" }}
       maxHeight={menuMaxHeight(anchorEl)}
       paperSx={
-        view === "root"
+        view === "root" && !PROTO
           ? { width: ROOT_WIDTH, maxWidth: ROOT_MAX_WIDTH }
           : { width: SUBMENU_WIDTH, maxWidth: SUBMENU_MAX_WIDTH }
       }
       slotProps={{
         list: {
           ref: listRef,
-          sx: view === "root" ? ROOT_LIST_SX : undefined
+          sx: view === "root" && !PROTO ? ROOT_LIST_SX : undefined
         }
       }}
     >
-      {view === "root" && [
+      {PROTO && view === "root" && [
+        ...["image", "entity", "storyboard", "app"].flatMap((id) => {
+          const starter = starters.find((entry) => entry.id === id);
+          if (!starter) return [];
+          return [
+            <MenuItemPrimitive key={`proto-${id}`} label={t(`simple_entry.newMenu.${PROTO_PICKS[id]}Label`)} icon={starter.icon}
+              secondary={t(`simple_entry.newMenu.${PROTO_PICKS[id]}Secondary`)} onClick={() => void starter.start()} disabled={busy} />
+          ];
+        }),
+        <Divider key="proto-divider" />,
+        <MenuItemPrimitive key="proto-blank" label={t("simple_entry.newMenu.blankLabel")} icon={<DescriptionOutlinedIcon fontSize="small" />}
+          secondary={t("simple_entry.newMenu.blankSecondary")} hasSubmenu onClick={() => setView("blank")} />
+      ]}
+      {PROTO && view === "blank" && [
+        backRow,
+        ...entries.map((entry) => (
+          <MenuItemPrimitive key={`pblank-${entry.key}`} label={entry.menuLabel} icon={entry.icon}
+            hasSubmenu={entry.submenu !== undefined}
+            onClick={() => entry.submenu ? setView(entry.submenu) : void entry.create?.()} disabled={busy} />
+        ))
+      ]}
+      {!PROTO && view === "root" && [
         <ListSubheader key="guided-label">{t("batch2_0.guidedFlows")}</ListSubheader>,
         // The item being started says so, as the New Project cards do, so
         // the disabled menu does not read as a dead click.

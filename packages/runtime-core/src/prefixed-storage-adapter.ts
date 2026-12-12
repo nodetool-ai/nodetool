@@ -70,6 +70,26 @@ export class PrefixedStorageAdapter implements StorageAdapter {
     return this.inner.retrieve(uri);
   }
 
+  copy(fromUri: string, toKey: string): Promise<string | null> {
+    // A store with no copy of its own leaves the caller to read and write.
+    return this.inner.copy
+      ? this.inner.copy(fromUri, this.scope(toKey))
+      : Promise.resolve(null);
+  }
+
+  retrieveRange(
+    uri: string,
+    range: { start: number; end: number }
+  ): Promise<Uint8Array | null> {
+    if (this.inner.retrieveRange) return this.inner.retrieveRange(uri, range);
+    // A store with no ranged read gives the whole object, cut here.
+    return this.inner.retrieve(uri).then((bytes) =>
+      !bytes || range.start >= bytes.byteLength
+        ? null
+        : bytes.subarray(range.start, range.end + 1)
+    );
+  }
+
   exists(uri: string): Promise<boolean> {
     return this.inner.exists(uri);
   }

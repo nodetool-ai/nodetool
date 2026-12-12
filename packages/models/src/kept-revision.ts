@@ -5,7 +5,13 @@
  * compare-and-set leaves no version behind, and a crash cannot leave one
  * without the other.
  */
-import { forUpdate, getDbType, getPortableDb, type DbTransaction } from "./db-runtime.js";
+import {
+  forUpdate,
+  getDbType,
+  getPortableDb,
+  withTransaction,
+  type DbTransaction
+} from "./db-runtime.js";
 
 /** The version a save writes of the revision it replaces. */
 export interface KeepRevision {
@@ -18,20 +24,16 @@ export interface KeepRevision {
 }
 
 /**
- * A Drizzle statement built on the transaction. The helper runs it with
- * `get` or `run` on SQLite and awaits it on PostgreSQL, where a select
- * resolves to its rows.
- */
-export interface SaveStatement extends PromiseLike<StatementResult> {
-  get(): StatementResult | undefined;
-  run(): StatementResult;
-}
-
-/**
  * What a statement returns: a row or a run result, or on PostgreSQL the
  * rows of a select.
  */
 export type StatementResult = object;
+
+/**
+ * A Drizzle statement built on the transaction. Awaited on both SQLite
+ * (`node:sqlite` and `daemon-sqlite`) and PostgreSQL.
+ */
+export type SaveStatement = PromiseLike<StatementResult>;
 
 /** The answer of the `highestVersion` select. */
 interface HighestVersion {
@@ -66,21 +68,13 @@ function firstRow(rows: unknown): StatementResult | undefined {
 export async function saveKeepingRevision<Stored, Row>(
   save: KeptRevisionSave<Stored>
 ): Promise<Row | null> {
-  const db = getPortableDb();
-  if (getDbType() === "sqlite") {
-    // better-sqlite3 transactions must be fully synchronous.
-    return db.transaction((tx: DbTransaction): Row | null => {
-      const stored = save.stored(tx).get() as Stored | undefined;
-      if (!stored) return null;
-      const top = save.highestVersion(tx).get() as HighestVersion | undefined;
-      save.keep(tx, stored, versionAfter(top)).run();
-      return (save.write(tx).get() as Row | undefined) ?? null;
-    });
-  }
-  return db.transaction(async (tx: DbTransaction): Promise<Row | null> => {
-    // The row lock makes the version number and the write one step for
-    // every writer of this document.
-    const stored = firstRow(await forUpdate(save.stored(tx))) as Stored | undefined;
+  return withTransaction(async (): Promise<Row | null> => {
+    const tx = getPortableDb();
+    // On PostgreSQL, the row lock makes the version number and the write one
+    // step for every writer of this document.
+    const storedQuery =
+      getDbType() === "postgres" ? forUpdate(save.stored(tx)) : save.stored(tx);
+    const stored = firstRow(await storedQuery) as Stored | undefined;
     if (!stored) return null;
     const top = firstRow(await save.highestVersion(tx)) as HighestVersion | undefined;
     await save.keep(tx, stored, versionAfter(top));

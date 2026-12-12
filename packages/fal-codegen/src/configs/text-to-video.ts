@@ -2,6 +2,107 @@ import type { ModuleConfig } from "../types.js";
 
 export const config: ModuleConfig = {
   configs: {
+    "alibaba/happy-wan/prime/text-to-video": {
+      className: "HappyWanPrimeTextToVideo",
+      docstring:
+        "HappyWan Prime generates video from text prompts with optional audio, configurable resolution, duration, and aspect ratio.",
+      tags: ["text-to-video", "alibaba", "video", "happy-wan"]
+    },
+
+    "alibaba/happy-wan/text-to-video": {
+      className: "HappyWanTextToVideo",
+      docstring:
+        "Happy Wan generates video from text prompts with optional audio, configurable resolution, duration, and aspect ratio.",
+      tags: ["text-to-video", "alibaba", "video", "happy-wan"]
+    },
+
+    "alibaba/happy-wan/us/prime/text-to-video": {
+      className: "HappyWanUsPrimeTextToVideo",
+      docstring:
+        "HappyWan Prime US generates video from text prompts with optional audio, configurable resolution, duration, and aspect ratio.",
+      tags: ["text-to-video", "alibaba", "video", "happy-wan"]
+    },
+
+    "blackforestlabs/flux-3.1/text-to-video": {
+      className: "Flux31TextToVideo",
+      docstring: "FLUX 3.1 Video is Black Forest Labs' newest video model.",
+      tags: [
+        "text-to-video",
+        "blackforestlabs",
+        "flux-31-video",
+        "black-forest-labs",
+        "4k"
+      ]
+    },
+
+    "bytedance/seedance-2.5/flash/text-to-video": {
+      className: "Seedance25FlashTextToVideo",
+      docstring:
+        "Dreamina Seedance 2.5 Flash is the fast tier of Seedance 2.5.",
+      tags: ["text-to-video", "bytedance", "stylized", "transform", "lipsync"]
+    },
+
+    "fal-ai/veo3": {
+      className: "Veo3",
+      docstring:
+        "Veo 3 by Google, the most advanced AI video generation model in the world.",
+      tags: ["text-to-video"]
+    },
+
+    "fal-ai/veo3/fast": {
+      className: "Veo3Fast",
+      docstring: "Faster and more cost effective version of Google's Veo 3.",
+      tags: ["text-to-video"]
+    },
+
+    "google/gemini-omni-flash/v1.2/text-to-video": {
+      className: "GeminiOmniFlashV12TextToVideo",
+      docstring: "Gemini Omni Flash 1.2 is Google's multimodal video model.",
+      tags: ["text-to-video", "google", "stylized", "transform", "lipsync"]
+    },
+
+    "heygen/avatar-6/identity-to-video": {
+      className: "HeygenAvatar6IdentityToVideo",
+      docstring:
+        "HeyGen Avatar 6 generates a talking video of a stock HeyGen avatar speaking a text script in a selected HeyGen voice, or lip-synced to an uploaded audio file.",
+      tags: ["text-to-video", "heygen", "avatar", "talking-avatar", "lip-sync"]
+    },
+
+    "heygen/avatar-6/turbo/identity-to-video": {
+      className: "HeygenAvatar6TurboIdentityToVideo",
+      docstring:
+        "HeyGen Avatar 6 Turbo, the lower-cost tier, generates a talking video of a stock HeyGen avatar speaking a text script in a selected HeyGen voice, or lip-synced to an uploaded audio file.",
+      tags: [
+        "text-to-video",
+        "heygen",
+        "avatar",
+        "talking-avatar",
+        "lip-sync",
+        "turbo"
+      ]
+    },
+
+    "kling/v4/flash/text-to-video": {
+      className: "KlingV4FlashTextToVideo",
+      docstring:
+        "Kling 4.0 Flash generates videos from text prompts at 720p, with durations from 3 to 20 seconds and configurable aspect ratios.",
+      tags: ["text-to-video", "kling", "v4", "flash", "audio"]
+    },
+
+    "pixverse/v6/max/text-to-video": {
+      className: "PixverseV6MaxTextToVideo",
+      docstring:
+        "Generate videos from text with PixVerse V6 Max, with optional audio and multi-clip generation.",
+      tags: ["text-to-video", "pixverse"]
+    },
+
+    "sand-ai/magi-2/text-to-video": {
+      className: "Magi2TextToVideo",
+      docstring:
+        "Generates 1080p video from a text prompt with optional synchronized audio, durations of 4–30 seconds, and six aspect ratios.",
+      tags: ["text-to-video", "sand-ai", "magi-2"]
+    },
+
     "fal-ai/minimax/hailuo-02/standard/text-to-video": {
       className: "MinimaxHailuo02StandardTextToVideo",
       docstring:

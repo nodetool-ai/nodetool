@@ -1,4 +1,7 @@
 /** @jsxImportSource @emotion/react */
+import { PROTO, PROTO_VIEW_LABEL_KEYS } from "../../proto/simpleEntry";
+import { PROJECT_NEW_REF } from "../../stores/WorkspaceTabsStore";
+import { PROJECT_HOME_TAB_TITLE } from "../workspace/tabTypeIdentity";
 import { css } from "@emotion/react";
 import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
@@ -810,6 +813,10 @@ const CATEGORY_LABEL_KEYS: Partial<Record<LeftPanelView, string>> = {
 };
 
 const categoryLabel = (id: LeftPanelView, fallback: string, t: ReturnType<typeof useTranslation>["t"]): string => {
+  const protoKey = PROTO ? PROTO_VIEW_LABEL_KEYS[id] : undefined;
+  if (protoKey) {
+    return t(`simple_entry.rail.${protoKey}`);
+  }
   const key = CATEGORY_LABEL_KEYS[id] ?? CATEGORY_TRANSLATION_KEYS[id];
   return key ? t(`i18n-cont-panels-12.left.categories.${key}`, { defaultValue: fallback }) : fallback;
 };
@@ -1064,6 +1071,14 @@ const PanelLeft: React.FC = () => {
       }
       // The rail's Examples icon opens the Examples tab, the one example
       // browser. The mobile sheet closes so the tab is not hidden behind it.
+      if (PROTO && (view === "entities" || view === "storyboards")) {
+        openPageTab(view === "entities" ? "entities" : "scenes");
+        return;
+      }
+      if (PROTO && view === "library") {
+        useWorkspaceTabsStore.getState().openTab({ type: "project-new", ref: PROJECT_NEW_REF, mode: "view", title: PROJECT_HOME_TAB_TITLE });
+        return;
+      }
       if (view === "examples") {
         openPageTab("examples");
         if (isMobile) {

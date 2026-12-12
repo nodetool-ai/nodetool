@@ -37,9 +37,9 @@ import {
   projectDocumentKinds,
   type ProjectDocumentKind
 } from "./document-index.js";
-import { ImageDocument } from "./image-document.js";
+import { ImageDocument, type ImageDocumentSummary } from "./image-document.js";
 import { JsScript } from "./js-script.js";
-import { Prediction } from "./prediction.js";
+import { Prediction, type ProjectSpendGroup } from "./prediction.js";
 import { Script, type ScriptDocument } from "./script.js";
 import { Storyboard, type StoryboardDocument } from "./storyboard.js";
 import { TimelineSequence } from "./timeline-sequence.js";
@@ -527,7 +527,7 @@ interface ProjectDocumentRows {
   storyboards: Storyboard[];
   scripts: Script[];
   timelines: TimelineSequence[];
-  sketches: ImageDocument[];
+  sketches: ImageDocumentSummary[];
   applications: Application[];
   jsScripts: JsScript[];
   games: Game[];
@@ -584,7 +584,7 @@ async function loadProjectDocuments(
       Storyboard.listByProject(projectId, userId, cap),
       Script.listByProject(projectId, userId, cap),
       TimelineSequence.listByProject(projectId, userId, cap),
-      ImageDocument.listByProject(projectId, userId, cap),
+      ImageDocument.listSummariesByProject(projectId, userId, cap),
       Application.listByProject(projectId, userId, cap),
       JsScript.listByProject(projectId, userId, cap),
       Game.listByProject(userId, projectId),
@@ -768,7 +768,9 @@ const timelineCard = (row: TimelineSequence): DocumentCard => {
 };
 
 // A sketch keeps a rendered thumbnail on its row; nothing else does.
-const sketchCard = (row: ImageDocument): DocumentCard => ({
+const sketchCard = (
+  row: Pick<ImageDocumentSummary, "thumbnail_asset_id">
+): DocumentCard => ({
   status: null,
   thumbnails: row.thumbnail_asset_id
     ? [{ asset_id: row.thumbnail_asset_id }]
@@ -848,6 +850,128 @@ export async function summarizeProject(
     entities,
     spend: summarizeSpend(ledger, ledgerPartial)
   };
+}
+
+// ── The project list ─────────────────────────────────────────────────────────
+
+/** The document kinds whose card reads the whole document. */
+const WHOLE_CARD_TYPES: ReadonlySet<ProjectSummaryDocumentType> = new Set([
+  "storyboard",
+  "script",
+  "timeline",
+  "sketch"
+]);
+
+/**
+ * How many documents of each of those kinds a project card reads whole, the
+ * newest first. A card shows the newest document's status per kind and the
+ * first stills, so older documents keep their name, kind and spend only.
+ */
+export const LIST_CARDS_PER_TYPE = 3;
+
+/**
+ * Category totals from summed ledger groups, the same numbers
+ * {@link summarizeSpend} gives for the rows the groups sum.
+ */
+function summarizeSpendGroups(groups: readonly ProjectSpendGroup[]): ProjectSpend {
+  const usd = new Map<SpendCategory, number>();
+  const unpriced = new Map<SpendCategory, number>();
+  for (const group of groups) {
+    const category = spendCategory({ ...group, cost: null });
+    if (group.usd !== 0) usd.set(category, (usd.get(category) ?? 0) + group.usd);
+    if (group.unpriced > 0) {
+      unpriced.set(category, (unpriced.get(category) ?? 0) + group.unpriced);
+    }
+  }
+  const byCategory = CATEGORY_ORDER.map((category) => ({
+    category,
+    usd: usd.get(category) ?? 0,
+    unpricedCount: unpriced.get(category) ?? 0
+  }));
+  return {
+    totalUsd: byCategory.reduce((sum, entry) => sum + entry.usd, 0),
+    unpricedCount: byCategory.reduce((sum, entry) => sum + entry.unpricedCount, 0),
+    partial: false,
+    byCategory
+  };
+}
+
+/**
+ * What the project list shows for each of a user's projects.
+ *
+ * {@link summarizeProject} serves one project's overview: it reads every
+ * document whole, every entity and the whole ledger. Doing that for every
+ * project made the list the heaviest read in the app. Here the documents are
+ * listed by name and date, only the newest {@link LIST_CARDS_PER_TYPE} of the
+ * kinds with a card status are read whole, spend is summed by the database in
+ * one query for all projects, and entities are left out: the list shows none.
+ */
+export async function summarizeProjectList(
+  userId: string,
+  projectIds: readonly string[],
+  documentsPerType = DOCUMENTS_PER_TYPE
+): Promise<Map<string, ProjectSummary>> {
+  const cap = documentsPerType + 1;
+  const [groups, listed] = await Promise.all([
+    Prediction.spendGroupsByProject(userId, projectIds),
+    Promise.all(
+      projectIds.map(async (projectId) => ({
+        projectId,
+        lists: await Promise.all(
+          projectDocumentKinds(userId, projectId, cap).map(async (kind) => ({
+            type: kind.type,
+            rows: await kind.read()
+          }))
+        )
+      }))
+    )
+  ]);
+  const groupsByProject = new Map<string, ProjectSpendGroup[]>();
+  for (const group of groups) {
+    const list = groupsByProject.get(group.project_id);
+    if (list) list.push(group);
+    else groupsByProject.set(group.project_id, [group]);
+  }
+
+  const summaries = new Map<string, ProjectSummary>();
+  await Promise.all(
+    listed.map(async ({ projectId, lists }) => {
+      const partial = lists.some(({ rows }) => rows.length > documentsPerType);
+      const refs = newestFirst(
+        lists.flatMap(({ type, rows }) =>
+          rows.slice(0, documentsPerType).map((row) => toRef(type, row))
+        )
+      );
+      const wholeLeft = new Map<ProjectSummaryDocumentType, number>();
+      const cards = await Promise.all(
+        refs.map((ref) => {
+          if (!WHOLE_CARD_TYPES.has(ref.type)) return EMPTY_CARD;
+          const used = wholeLeft.get(ref.type) ?? 0;
+          if (used >= LIST_CARDS_PER_TYPE) return EMPTY_CARD;
+          wholeLeft.set(ref.type, used + 1);
+          return loadCard(ref.type, ref.ref);
+        })
+      );
+      const projectGroups = groupsByProject.get(projectId) ?? [];
+      const perDocument = new Map<string, { usd: number; unpriced: number }>();
+      for (const group of projectGroups) {
+        if (!group.document_id) continue;
+        const entry = perDocument.get(group.document_id) ?? { usd: 0, unpriced: 0 };
+        entry.usd += group.usd;
+        entry.unpriced += group.unpriced;
+        perDocument.set(group.document_id, entry);
+      }
+      summaries.set(projectId, {
+        documents: refs.map((ref, index) =>
+          withSpend(ref, cards[index]!, perDocument.get(ref.ref))
+        ),
+        documentsPartial: partial,
+        entities: [],
+        spend: summarizeSpendGroups(projectGroups)
+      });
+    })
+  );
+  return summaries;
 }
 
 // ── One page of cards ────────────────────────────────────────────────────────

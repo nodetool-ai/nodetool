@@ -20,7 +20,6 @@ const IpcChannels = {
   SHOW_ITEM_IN_FOLDER: "show-item-in-folder",
   START_SERVER: "start-server",
   RESTART_SERVER: "restart-server",
-  RUN_APP: "run-app",
   WINDOW_CLOSE: "window-close",
   WINDOW_MINIMIZE: "window-minimize",
   WINDOW_MAXIMIZE: "window-maximize",
@@ -107,7 +106,6 @@ jest.mock("../logger", () => ({ logMessage: jest.fn() }));
 jest.mock("../server", () => ({
   getServerState: jest.fn(),
   openLogFile: jest.fn(),
-  runApp: jest.fn(),
   showItemInFolder: jest.fn(),
   initializeBackendServer: jest.fn(),
   restartServer: jest.fn(),
@@ -117,7 +115,7 @@ jest.mock("../shortcuts", () => ({
   unregisterWorkflowShortcut: jest.fn(),
   setupWorkflowShortcuts: jest.fn(),
 }));
-jest.mock("../tray", () => ({ emitWorkflowsChanged: jest.fn(), emitServerStateChanged: jest.fn() }));
+jest.mock("../tray", () => ({ emitServerStateChanged: jest.fn() }));
 jest.mock("../window", () => ({ openSettingsInMainWindow: jest.fn() }));
 jest.mock("../menu", () => ({ setMenuCloudTransfer: jest.fn(), setMenuSnapToGrid: jest.fn() }));
 jest.mock("../mcpBundle", () => ({ installMcpBundle: jest.fn() }));

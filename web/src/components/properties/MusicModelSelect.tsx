@@ -2,13 +2,11 @@ import React, { useMemo } from "react";
 import isEqual from "../../utils/isEqual";
 import MusicModelMenuDialog from "../model_menu/MusicModelMenuDialog";
 import type {
-  MusicModel,
   MusicModelValue,
   ModelPack,
   UnifiedModel
 } from "../../stores/ApiTypes";
-import { trpc } from "../../lib/trpc";
-import { useQuery } from "@tanstack/react-query";
+import { useProviderModelLookup } from "../../hooks/useModelsByProvider";
 import ModelSelectButton from "./shared/ModelSelectButton";
 import useModelSelectMenu from "./shared/useModelSelectMenu";
 import { isString } from "../../utils/typePredicates";
@@ -28,10 +26,6 @@ const MusicModelSelect: React.FC<MusicModelSelectProps> = ({
 }) => {
   const { anchorEl, buttonRef, handleClick, handleClose, handleSelect } =
     useModelSelectMenu("music_model", onChange);
-  const { data: models } = useQuery({
-    queryKey: ["music-models"],
-    queryFn: () => trpc.models.music.query() as Promise<MusicModel[]>
-  });
 
   const modelId = useMemo(() => {
     if (isString(value)) {
@@ -45,15 +39,12 @@ const MusicModelSelect: React.FC<MusicModelSelectProps> = ({
     [value]
   );
 
-  const currentSelectedModelDetails = useMemo(() => {
-    if (!models || !modelId) {
-      return null;
-    }
-    return models.find(
-      (m) =>
-        m.id === modelId && (!modelProvider || m.provider === modelProvider)
-    ) ?? null;
-  }, [models, modelId, modelProvider]);
+  // Only the selected model's provider is fetched, to show its details.
+  const currentSelectedModelDetails = useProviderModelLookup(
+    "music",
+    modelProvider,
+    modelId
+  );
 
   return (
     <>

@@ -1,0 +1,4780 @@
+{
+  "version": 1,
+  "migrations": [
+    "20250428_212009_001",
+    "20250428_212009_002",
+    "20250428_212009_003",
+    "20250428_212009_004",
+    "20250428_212009_005",
+    "20250428_212009_006",
+    "20250501_000000",
+    "20250501_000001",
+    "20250501_000002",
+    "20250928_000000",
+    "20251006_000000",
+    "20251010_000000",
+    "20251011_000000",
+    "20251019_000000",
+    "20251223_000000",
+    "20251225_000000",
+    "20251228_000000",
+    "20251228_000001",
+    "20251228_000002",
+    "20251228_000003",
+    "20260101_000000",
+    "20260102_000000",
+    "20260103_000000",
+    "20260103_000001",
+    "20260104_000001",
+    "20260113_000000",
+    "20260124_000000",
+    "20260125_000000",
+    "20260127_000000",
+    "20260201_000000",
+    "20260401_000000",
+    "20260430_000000",
+    "20260505_000000",
+    "20260509_000000",
+    "20260529_000000",
+    "20260531_000000",
+    "20260601_000000",
+    "20260601_000001",
+    "20260602_000000",
+    "20260608_000000",
+    "20260624_000000",
+    "20260701_000001",
+    "20260705_000000",
+    "20260710_000000",
+    "20260711_000000",
+    "20260718_000000",
+    "20260719_000000",
+    "20260722_000000",
+    "20260725_000000",
+    "20260725_000001",
+    "20260725_000002",
+    "20260726_000000",
+    "20260726_000001",
+    "20260726_000002",
+    "20260801_000000",
+    "20260801_000001",
+    "20260804_000000",
+    "20260805_000000",
+    "20260805_000001",
+    "20260806_000000",
+    "20260812_000000",
+    "20260812_000001",
+    "20260816_000000",
+    "20260818_000000",
+    "20260822_000000",
+    "20260823_000000",
+    "20260826_000000",
+    "20260827_000000",
+    "20260827_000001",
+    "20260829_000000",
+    "20260829_000001",
+    "20260829_000003",
+    "20260829_000004",
+    "20260829_000005",
+    "20260903_000000",
+    "20260903_000001",
+    "20260906_000000",
+    "20260906_000001",
+    "20260910_000000",
+    "20260911_000000",
+    "20260913_000000",
+    "20260925_000000",
+    "20260926_000000",
+    "20260927_000000",
+    "20260927_000001",
+    "20261001_000000",
+    "20261003_000000",
+    "20261003_000001",
+    "20261003_000002",
+    "20261004_000000",
+    "20261004_000001",
+    "20261004_000002",
+    "20261004_000003",
+    "20261006_000000",
+    "20261017_000000",
+    "20261023_000000",
+    "20261024_000000",
+    "20261031_000000",
+    "20261107_000000",
+    "20261108_000000",
+    "20261109_000000",
+    "20261110_000000",
+    "20261115_000000",
+    "20261116_000000",
+    "20261117_000000",
+    "20261118_000000",
+    "20261119_000000",
+    "20261120_000000",
+    "20261121_000000",
+    "20261122_000000",
+    "20261123_000000",
+    "20261124_000000",
+    "20261125_000000",
+    "20261126_000000",
+    "20261127_000000",
+    "20261128_000000",
+    "20261128_000001",
+    "20261128_000002",
+    "20261128_000003",
+    "20261129_000000",
+    "20261129_000001",
+    "20261129_000002",
+    "20261129_000003",
+    "20261129_000004",
+    "20261130_000000",
+    "20261130_000001",
+    "20261130_000002",
+    "20261130_000003",
+    "20261130_000004",
+    "20261130_000005",
+    "20261130_000006",
+    "20261130_000007",
+    "20261130_000008",
+    "20261130_000009",
+    "20261130_000010",
+    "20261130_000011",
+    "20261130_000012",
+    "20261201_000001",
+    "20261202_000001",
+    "20261203_000001",
+    "20261204_000001",
+    "20261205_000001",
+    "20261206_000001",
+    "20261206_000002",
+    "20261207_000001",
+    "20261207_000002",
+    "20261208_000001",
+    "20261209_000001",
+    "20261210_000001",
+    "20261211_000001",
+    "20261212_000001",
+    "20261213_000001"
+  ],
+  "tables": [
+    {
+      "kind": "prediction",
+      "table": "nodetool_predictions",
+      "operations": [
+        "get",
+        "list",
+        "put",
+        "patch"
+      ],
+      "legacyGeneric": true,
+      "child": false,
+      "link": null,
+      "columns": [
+        {
+          "name": "id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": true,
+          "shortText": true
+        },
+        {
+          "name": "user_id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": true,
+          "shortText": false
+        },
+        {
+          "name": "node_id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": "",
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "node_type",
+          "type": "Text",
+          "notNull": true,
+          "fallback": "",
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "provider",
+          "type": "Text",
+          "notNull": true,
+          "fallback": "",
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "model",
+          "type": "Text",
+          "notNull": true,
+          "fallback": "",
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "workflow_id",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "project_id",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": true,
+          "shortText": true
+        },
+        {
+          "name": "document_id",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "error",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "logs",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "status",
+          "type": "Text",
+          "notNull": true,
+          "fallback": "pending",
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "cost",
+          "type": "Real",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "input_tokens",
+          "type": "Integer",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "output_tokens",
+          "type": "Integer",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "total_tokens",
+          "type": "Integer",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "cached_tokens",
+          "type": "Integer",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "reasoning_tokens",
+          "type": "Integer",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "billing_unit",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "quantity",
+          "type": "Real",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "unit_price",
+          "type": "Real",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "currency",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "provider_request_id",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "capability",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "surface",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "thread_id",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "tool_call_id",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "request_id",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "idempotency_key",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "input_fingerprint",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "lifecycle_owner",
+          "type": "Text",
+          "notNull": true,
+          "fallback": "legacy",
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "submission_status",
+          "type": "Text",
+          "notNull": true,
+          "fallback": "accepted",
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "provider_status",
+          "type": "Text",
+          "notNull": true,
+          "fallback": "unknown",
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "output_status",
+          "type": "Text",
+          "notNull": true,
+          "fallback": "pending",
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "attachment_status",
+          "type": "Text",
+          "notNull": true,
+          "fallback": "pending",
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "accepted_at",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "lease_owner",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "lease_expires_at",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "lease_version",
+          "type": "Integer",
+          "notNull": true,
+          "fallback": "0",
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "next_check_at",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "attempt_count",
+          "type": "Integer",
+          "notNull": true,
+          "fallback": "0",
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "cancel_requested_at",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "job_id",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "asset_ids",
+          "type": "JsonText",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "reconciled_at",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "reconcile_attempts",
+          "type": "Integer",
+          "notNull": true,
+          "fallback": "0",
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "created_at",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "started_at",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "completed_at",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "duration",
+          "type": "Real",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "hardware",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "input_size",
+          "type": "Integer",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "output_size",
+          "type": "Integer",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "preset_ids",
+          "type": "JsonText",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "preset_warnings",
+          "type": "JsonText",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "parameters",
+          "type": "JsonText",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "metadata",
+          "type": "JsonText",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "key_source",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "row_version",
+          "type": "Integer",
+          "notNull": true,
+          "fallback": "0",
+          "fixed": false,
+          "shortText": false
+        }
+      ]
+    },
+    {
+      "kind": "generation_attempt",
+      "table": "nodetool_generation_attempts",
+      "operations": [
+        "get",
+        "list",
+        "put",
+        "patch"
+      ],
+      "legacyGeneric": true,
+      "child": true,
+      "link": null,
+      "columns": [
+        {
+          "name": "id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": true,
+          "shortText": true
+        },
+        {
+          "name": "generation_id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": true,
+          "shortText": true
+        },
+        {
+          "name": "attempt_number",
+          "type": "Integer",
+          "notNull": true,
+          "fallback": "1",
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "provider",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "provider_account_ref",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "provider_request_id",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "gateway_request_id",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "provider_execution_id",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "endpoint",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "callback_token_hash",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "callback_token_ciphertext",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "decoder_version",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "input_fingerprint",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "submission_idempotency_key",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "submission_status",
+          "type": "Text",
+          "notNull": true,
+          "fallback": "accepted",
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "provider_status",
+          "type": "Text",
+          "notNull": true,
+          "fallback": "unknown",
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "request_payload",
+          "type": "JsonText",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "raw_result_ref",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "lease_owner",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "lease_expires_at",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "lease_version",
+          "type": "Integer",
+          "notNull": true,
+          "fallback": "0",
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "next_check_at",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "check_attempts",
+          "type": "Integer",
+          "notNull": true,
+          "fallback": "0",
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "last_error",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "cancel_requested_at",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "created_at",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "updated_at",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "row_version",
+          "type": "Integer",
+          "notNull": true,
+          "fallback": "0",
+          "fixed": false,
+          "shortText": false
+        }
+      ]
+    },
+    {
+      "kind": "generation_output",
+      "table": "nodetool_generation_outputs",
+      "operations": [
+        "get",
+        "list",
+        "put",
+        "patch"
+      ],
+      "legacyGeneric": true,
+      "child": true,
+      "link": {
+        "column": "attempt_id",
+        "kind": "generation_attempt"
+      },
+      "columns": [
+        {
+          "name": "id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": true,
+          "shortText": true
+        },
+        {
+          "name": "generation_id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": true,
+          "shortText": true
+        },
+        {
+          "name": "attempt_id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": true,
+          "shortText": true
+        },
+        {
+          "name": "output_key",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "output_index",
+          "type": "Integer",
+          "notNull": true,
+          "fallback": "0",
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "output_type",
+          "type": "Text",
+          "notNull": true,
+          "fallback": "media",
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "provider_ref",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "raw_result",
+          "type": "JsonText",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "storage_key",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "asset_id",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "pending_import",
+          "type": "JsonText",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "status",
+          "type": "Text",
+          "notNull": true,
+          "fallback": "pending",
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "error",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "created_at",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "updated_at",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "row_version",
+          "type": "Integer",
+          "notNull": true,
+          "fallback": "0",
+          "fixed": false,
+          "shortText": false
+        }
+      ]
+    },
+    {
+      "kind": "generation_attachment",
+      "table": "nodetool_generation_attachments",
+      "operations": [
+        "get",
+        "list",
+        "put",
+        "patch"
+      ],
+      "legacyGeneric": true,
+      "child": true,
+      "link": {
+        "column": "output_id",
+        "kind": "generation_output"
+      },
+      "columns": [
+        {
+          "name": "id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": true,
+          "shortText": true
+        },
+        {
+          "name": "generation_id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": true,
+          "shortText": true
+        },
+        {
+          "name": "output_id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": true,
+          "shortText": true
+        },
+        {
+          "name": "target_type",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "target_id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "status",
+          "type": "Text",
+          "notNull": true,
+          "fallback": "pending",
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "selected",
+          "type": "Boolean",
+          "notNull": true,
+          "fallback": "0",
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "error",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "created_at",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "updated_at",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "row_version",
+          "type": "Integer",
+          "notNull": true,
+          "fallback": "0",
+          "fixed": false,
+          "shortText": false
+        }
+      ]
+    },
+    {
+      "kind": "script",
+      "table": "scripts",
+      "operations": [
+        "get",
+        "list",
+        "put",
+        "patch",
+        "delete"
+      ],
+      "legacyGeneric": false,
+      "child": false,
+      "link": null,
+      "columns": [
+        {
+          "name": "id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": true,
+          "shortText": true
+        },
+        {
+          "name": "user_id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": true,
+          "shortText": true
+        },
+        {
+          "name": "project_id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "name",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "document",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "timeline_id",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "storyboard_id",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "file_path",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "file_hash",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "file_error",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "created_at",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "updated_at",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        }
+      ],
+      "revision": "updated_at",
+      "children": [
+        {
+          "table": "nodetool_document_collaborators",
+          "column": "document_id",
+          "filterColumn": "document_type",
+          "filterValue": "script"
+        },
+        {
+          "table": "nodetool_document_shares",
+          "column": "document_id",
+          "filterColumn": "document_type",
+          "filterValue": "script"
+        },
+        {
+          "table": "nodetool_share_role_limits",
+          "column": "document_id",
+          "filterColumn": "document_type",
+          "filterValue": "script"
+        },
+        {
+          "table": "nodetool_document_refs",
+          "column": "document_id",
+          "filterColumn": "document_type",
+          "filterValue": "script"
+        },
+        {
+          "table": "nodetool_document_ref_sets",
+          "column": "document_id",
+          "filterColumn": "document_type",
+          "filterValue": "script"
+        },
+        {
+          "table": "nodetool_document_admitted_files",
+          "column": "document_id",
+          "filterColumn": "document_type",
+          "filterValue": "script"
+        }
+      ]
+    },
+    {
+      "kind": "timeline",
+      "table": "timeline_sequences",
+      "operations": [
+        "get",
+        "list",
+        "put",
+        "patch",
+        "delete"
+      ],
+      "legacyGeneric": false,
+      "child": false,
+      "link": null,
+      "columns": [
+        {
+          "name": "id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": true,
+          "shortText": true
+        },
+        {
+          "name": "user_id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": true,
+          "shortText": true
+        },
+        {
+          "name": "project_id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "workflow_id",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "name",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "fps",
+          "type": "Integer",
+          "notNull": true,
+          "fallback": "30",
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "width",
+          "type": "Integer",
+          "notNull": true,
+          "fallback": "1920",
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "height",
+          "type": "Integer",
+          "notNull": true,
+          "fallback": "1080",
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "duration_ms",
+          "type": "Integer",
+          "notNull": true,
+          "fallback": "0",
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "document",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "revision",
+          "type": "Integer",
+          "notNull": true,
+          "fallback": "0",
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "file_path",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "file_hash",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "file_error",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "last_writer_instance",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "schema_version",
+          "type": "Integer",
+          "notNull": true,
+          "fallback": "1",
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "created_at",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "updated_at",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        }
+      ],
+      "revision": "updated_at",
+      "schemaVersion": "schema_version",
+      "writer": "last_writer_instance",
+      "versions": {
+        "table": "timeline_sequence_versions",
+        "foreignKey": "timeline_id",
+        "copyColumns": [
+          "name",
+          "fps",
+          "width",
+          "height",
+          "duration_ms",
+          "document"
+        ],
+        "minIntervalMs": 300000,
+        "maxKeep": 20
+      },
+      "children": [
+        {
+          "table": "timeline_sequence_versions",
+          "column": "timeline_id"
+        },
+        {
+          "table": "nodetool_document_collaborators",
+          "column": "document_id",
+          "filterColumn": "document_type",
+          "filterValue": "timeline"
+        },
+        {
+          "table": "nodetool_document_shares",
+          "column": "document_id",
+          "filterColumn": "document_type",
+          "filterValue": "timeline"
+        },
+        {
+          "table": "nodetool_share_role_limits",
+          "column": "document_id",
+          "filterColumn": "document_type",
+          "filterValue": "timeline"
+        },
+        {
+          "table": "nodetool_document_refs",
+          "column": "document_id",
+          "filterColumn": "document_type",
+          "filterValue": "timeline"
+        },
+        {
+          "table": "nodetool_document_ref_sets",
+          "column": "document_id",
+          "filterColumn": "document_type",
+          "filterValue": "timeline"
+        },
+        {
+          "table": "nodetool_document_admitted_files",
+          "column": "document_id",
+          "filterColumn": "document_type",
+          "filterValue": "timeline"
+        }
+      ]
+    },
+    {
+      "kind": "storyboard",
+      "table": "storyboards",
+      "operations": [
+        "get",
+        "list",
+        "put",
+        "patch",
+        "delete"
+      ],
+      "legacyGeneric": false,
+      "child": false,
+      "link": null,
+      "columns": [
+        {
+          "name": "id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": true,
+          "shortText": true
+        },
+        {
+          "name": "user_id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": true,
+          "shortText": true
+        },
+        {
+          "name": "project_id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "name",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "document",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "timeline_id",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "revision",
+          "type": "Integer",
+          "notNull": true,
+          "fallback": "0",
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "file_path",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "file_hash",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "file_error",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "created_at",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "updated_at",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        }
+      ],
+      "revision": "updated_at",
+      "children": [
+        {
+          "table": "nodetool_document_collaborators",
+          "column": "document_id",
+          "filterColumn": "document_type",
+          "filterValue": "storyboard"
+        },
+        {
+          "table": "nodetool_document_shares",
+          "column": "document_id",
+          "filterColumn": "document_type",
+          "filterValue": "storyboard"
+        },
+        {
+          "table": "nodetool_share_role_limits",
+          "column": "document_id",
+          "filterColumn": "document_type",
+          "filterValue": "storyboard"
+        },
+        {
+          "table": "nodetool_document_refs",
+          "column": "document_id",
+          "filterColumn": "document_type",
+          "filterValue": "storyboard"
+        },
+        {
+          "table": "nodetool_document_ref_sets",
+          "column": "document_id",
+          "filterColumn": "document_type",
+          "filterValue": "storyboard"
+        },
+        {
+          "table": "nodetool_document_admitted_files",
+          "column": "document_id",
+          "filterColumn": "document_type",
+          "filterValue": "storyboard"
+        }
+      ]
+    },
+    {
+      "kind": "image_document",
+      "table": "image_documents",
+      "operations": [
+        "get",
+        "list",
+        "put",
+        "patch",
+        "delete"
+      ],
+      "legacyGeneric": false,
+      "child": false,
+      "link": null,
+      "columns": [
+        {
+          "name": "id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": true,
+          "shortText": true
+        },
+        {
+          "name": "user_id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": true,
+          "shortText": true
+        },
+        {
+          "name": "project_id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "workflow_id",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "name",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "width",
+          "type": "Integer",
+          "notNull": true,
+          "fallback": "1024",
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "height",
+          "type": "Integer",
+          "notNull": true,
+          "fallback": "1024",
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "background_color",
+          "type": "Text",
+          "notNull": true,
+          "fallback": "#ffffff",
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "document",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "thumbnail_asset_id",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "revision",
+          "type": "Integer",
+          "notNull": true,
+          "fallback": "0",
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "file_path",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "file_hash",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "file_error",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "created_at",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "updated_at",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        }
+      ],
+      "revision": "updated_at",
+      "versions": {
+        "table": "image_document_versions",
+        "foreignKey": "image_document_id",
+        "copyColumns": [
+          "name",
+          "width",
+          "height",
+          "background_color",
+          "document"
+        ],
+        "minIntervalMs": 300000,
+        "maxKeep": 20
+      },
+      "children": [
+        {
+          "table": "image_document_versions",
+          "column": "image_document_id"
+        },
+        {
+          "table": "nodetool_document_collaborators",
+          "column": "document_id",
+          "filterColumn": "document_type",
+          "filterValue": "sketch"
+        },
+        {
+          "table": "nodetool_document_shares",
+          "column": "document_id",
+          "filterColumn": "document_type",
+          "filterValue": "sketch"
+        },
+        {
+          "table": "nodetool_share_role_limits",
+          "column": "document_id",
+          "filterColumn": "document_type",
+          "filterValue": "sketch"
+        },
+        {
+          "table": "nodetool_document_refs",
+          "column": "document_id",
+          "filterColumn": "document_type",
+          "filterValue": "sketch"
+        },
+        {
+          "table": "nodetool_document_ref_sets",
+          "column": "document_id",
+          "filterColumn": "document_type",
+          "filterValue": "sketch"
+        },
+        {
+          "table": "nodetool_document_admitted_files",
+          "column": "document_id",
+          "filterColumn": "document_type",
+          "filterValue": "sketch"
+        }
+      ]
+    },
+    {
+      "kind": "jsscript",
+      "table": "js_scripts",
+      "operations": [
+        "get",
+        "list",
+        "put",
+        "patch",
+        "delete"
+      ],
+      "legacyGeneric": false,
+      "child": false,
+      "link": null,
+      "columns": [
+        {
+          "name": "id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": true,
+          "shortText": true
+        },
+        {
+          "name": "user_id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": true,
+          "shortText": true
+        },
+        {
+          "name": "project_id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "name",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "document",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "file_path",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "file_hash",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "file_error",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "created_at",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "updated_at",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        }
+      ],
+      "revision": "updated_at",
+      "versions": {
+        "table": "js_script_versions",
+        "foreignKey": "js_script_id",
+        "copyColumns": [
+          "name",
+          "document"
+        ],
+        "minIntervalMs": 300000,
+        "maxKeep": 20
+      },
+      "children": [
+        {
+          "table": "js_script_versions",
+          "column": "js_script_id"
+        },
+        {
+          "table": "nodetool_document_collaborators",
+          "column": "document_id",
+          "filterColumn": "document_type",
+          "filterValue": "jsscript"
+        },
+        {
+          "table": "nodetool_document_shares",
+          "column": "document_id",
+          "filterColumn": "document_type",
+          "filterValue": "jsscript"
+        },
+        {
+          "table": "nodetool_share_role_limits",
+          "column": "document_id",
+          "filterColumn": "document_type",
+          "filterValue": "jsscript"
+        },
+        {
+          "table": "nodetool_document_refs",
+          "column": "document_id",
+          "filterColumn": "document_type",
+          "filterValue": "jsscript"
+        },
+        {
+          "table": "nodetool_document_ref_sets",
+          "column": "document_id",
+          "filterColumn": "document_type",
+          "filterValue": "jsscript"
+        },
+        {
+          "table": "nodetool_document_admitted_files",
+          "column": "document_id",
+          "filterColumn": "document_type",
+          "filterValue": "jsscript"
+        }
+      ]
+    },
+    {
+      "kind": "application",
+      "table": "applications",
+      "operations": [
+        "get",
+        "list",
+        "put",
+        "patch",
+        "delete"
+      ],
+      "legacyGeneric": false,
+      "child": false,
+      "link": null,
+      "columns": [
+        {
+          "name": "id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": true,
+          "shortText": true
+        },
+        {
+          "name": "user_id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": true,
+          "shortText": true
+        },
+        {
+          "name": "project_id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "name",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "description",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "document",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "file_path",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "file_hash",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "file_error",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "created_at",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "updated_at",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        }
+      ],
+      "revision": "updated_at",
+      "children": [
+        {
+          "table": "application_versions",
+          "column": "application_id"
+        },
+        {
+          "table": "nodetool_document_collaborators",
+          "column": "document_id",
+          "filterColumn": "document_type",
+          "filterValue": "application"
+        },
+        {
+          "table": "nodetool_document_shares",
+          "column": "document_id",
+          "filterColumn": "document_type",
+          "filterValue": "application"
+        },
+        {
+          "table": "nodetool_share_role_limits",
+          "column": "document_id",
+          "filterColumn": "document_type",
+          "filterValue": "application"
+        },
+        {
+          "table": "nodetool_document_refs",
+          "column": "document_id",
+          "filterColumn": "document_type",
+          "filterValue": "application"
+        },
+        {
+          "table": "nodetool_document_ref_sets",
+          "column": "document_id",
+          "filterColumn": "document_type",
+          "filterValue": "application"
+        },
+        {
+          "table": "nodetool_document_admitted_files",
+          "column": "document_id",
+          "filterColumn": "document_type",
+          "filterValue": "application"
+        }
+      ]
+    },
+    {
+      "kind": "workflow",
+      "table": "nodetool_workflows",
+      "operations": [
+        "get",
+        "list",
+        "put",
+        "patch",
+        "delete"
+      ],
+      "legacyGeneric": false,
+      "child": false,
+      "link": null,
+      "columns": [
+        {
+          "name": "id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": true,
+          "shortText": true
+        },
+        {
+          "name": "user_id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": true,
+          "shortText": true
+        },
+        {
+          "name": "name",
+          "type": "Text",
+          "notNull": true,
+          "fallback": "",
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "tool_name",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "description",
+          "type": "Text",
+          "notNull": false,
+          "fallback": "",
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "tags",
+          "type": "JsonText",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "thumbnail",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "thumbnail_url",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "graph",
+          "type": "JsonText",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "settings",
+          "type": "JsonText",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "package_name",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "path",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "run_mode",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "workspace_id",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "project_id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": "default",
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "html_app",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "app_doc",
+          "type": "JsonText",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "receive_clipboard",
+          "type": "Boolean",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "access",
+          "type": "Text",
+          "notNull": true,
+          "fallback": "private",
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "file_path",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "file_hash",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "file_error",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "last_writer_instance",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "schema_version",
+          "type": "Integer",
+          "notNull": true,
+          "fallback": "1",
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "created_at",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "updated_at",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        }
+      ],
+      "revision": "updated_at",
+      "schemaVersion": "schema_version",
+      "writer": "last_writer_instance",
+      "versions": {
+        "table": "nodetool_workflow_versions",
+        "foreignKey": "workflow_id",
+        "copyColumns": [
+          "name",
+          "description",
+          "graph"
+        ],
+        "minIntervalMs": 300000,
+        "maxKeep": 20
+      },
+      "children": [
+        {
+          "table": "nodetool_workflow_versions",
+          "column": "workflow_id"
+        },
+        {
+          "table": "nodetool_workflow_collaborators",
+          "column": "workflow_id"
+        },
+        {
+          "table": "nodetool_workflow_shares",
+          "column": "workflow_id"
+        },
+        {
+          "table": "trigger_registrations",
+          "column": "workflow_id"
+        },
+        {
+          "table": "nodetool_share_role_limits",
+          "column": "document_id",
+          "filterColumn": "document_type",
+          "filterValue": "workflow"
+        },
+        {
+          "table": "nodetool_document_refs",
+          "column": "document_id",
+          "filterColumn": "document_type",
+          "filterValue": "workflow"
+        },
+        {
+          "table": "nodetool_document_ref_sets",
+          "column": "document_id",
+          "filterColumn": "document_type",
+          "filterValue": "workflow"
+        },
+        {
+          "table": "nodetool_document_admitted_files",
+          "column": "document_id",
+          "filterColumn": "document_type",
+          "filterValue": "workflow"
+        }
+      ]
+    },
+    {
+      "kind": "workflow_version",
+      "table": "nodetool_workflow_versions",
+      "operations": [
+        "get",
+        "list",
+        "put",
+        "patch",
+        "delete"
+      ],
+      "legacyGeneric": false,
+      "child": false,
+      "link": null,
+      "columns": [
+        {
+          "name": "id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": true,
+          "shortText": true
+        },
+        {
+          "name": "workflow_id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": true,
+          "shortText": true
+        },
+        {
+          "name": "user_id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": true,
+          "shortText": true
+        },
+        {
+          "name": "name",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "description",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "graph",
+          "type": "JsonText",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "version",
+          "type": "Integer",
+          "notNull": true,
+          "fallback": "1",
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "save_type",
+          "type": "Text",
+          "notNull": true,
+          "fallback": "manual",
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "autosave_metadata",
+          "type": "JsonText",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "created_at",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        }
+      ]
+    },
+    {
+      "kind": "timeline_version",
+      "table": "timeline_sequence_versions",
+      "operations": [
+        "get",
+        "list",
+        "put",
+        "patch",
+        "delete"
+      ],
+      "legacyGeneric": false,
+      "child": false,
+      "link": null,
+      "columns": [
+        {
+          "name": "id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": true,
+          "shortText": true
+        },
+        {
+          "name": "timeline_id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": true,
+          "shortText": true
+        },
+        {
+          "name": "user_id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": true,
+          "shortText": true
+        },
+        {
+          "name": "name",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "version",
+          "type": "Integer",
+          "notNull": true,
+          "fallback": "1",
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "save_type",
+          "type": "Text",
+          "notNull": true,
+          "fallback": "manual",
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "fps",
+          "type": "Integer",
+          "notNull": true,
+          "fallback": "30",
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "width",
+          "type": "Integer",
+          "notNull": true,
+          "fallback": "1920",
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "height",
+          "type": "Integer",
+          "notNull": true,
+          "fallback": "1080",
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "duration_ms",
+          "type": "Integer",
+          "notNull": true,
+          "fallback": "0",
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "document",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "created_at",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        }
+      ]
+    },
+    {
+      "kind": "image_document_version",
+      "table": "image_document_versions",
+      "operations": [
+        "get",
+        "list",
+        "put",
+        "patch",
+        "delete"
+      ],
+      "legacyGeneric": false,
+      "child": false,
+      "link": null,
+      "columns": [
+        {
+          "name": "id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": true,
+          "shortText": true
+        },
+        {
+          "name": "image_document_id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": true,
+          "shortText": true
+        },
+        {
+          "name": "user_id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": true,
+          "shortText": true
+        },
+        {
+          "name": "name",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "version",
+          "type": "Integer",
+          "notNull": true,
+          "fallback": "1",
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "save_type",
+          "type": "Text",
+          "notNull": true,
+          "fallback": "manual",
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "width",
+          "type": "Integer",
+          "notNull": true,
+          "fallback": "1024",
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "height",
+          "type": "Integer",
+          "notNull": true,
+          "fallback": "1024",
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "background_color",
+          "type": "Text",
+          "notNull": true,
+          "fallback": "#ffffff",
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "document",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "created_at",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        }
+      ]
+    },
+    {
+      "kind": "jsscript_version",
+      "table": "js_script_versions",
+      "operations": [
+        "get",
+        "list",
+        "put",
+        "patch",
+        "delete"
+      ],
+      "legacyGeneric": false,
+      "child": false,
+      "link": null,
+      "columns": [
+        {
+          "name": "id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": true,
+          "shortText": true
+        },
+        {
+          "name": "js_script_id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": true,
+          "shortText": true
+        },
+        {
+          "name": "user_id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": true,
+          "shortText": true
+        },
+        {
+          "name": "name",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "version",
+          "type": "Integer",
+          "notNull": true,
+          "fallback": "1",
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "save_type",
+          "type": "Text",
+          "notNull": true,
+          "fallback": "manual",
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "document",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "created_at",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        }
+      ]
+    },
+    {
+      "kind": "application_version",
+      "table": "application_versions",
+      "operations": [
+        "get",
+        "list",
+        "put",
+        "patch",
+        "delete"
+      ],
+      "legacyGeneric": false,
+      "child": false,
+      "link": null,
+      "columns": [
+        {
+          "name": "id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": true,
+          "shortText": true
+        },
+        {
+          "name": "application_id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": true,
+          "shortText": true
+        },
+        {
+          "name": "user_id",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": true,
+          "shortText": true
+        },
+        {
+          "name": "version",
+          "type": "Integer",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "document",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "capabilities",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "workflow_graphs",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "released",
+          "type": "Integer",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "created_at",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        }
+      ]
+    },
+    {
+      "kind": "text_document_version",
+      "table": "text_document_versions",
+      "operations": [
+        "get",
+        "list",
+        "put",
+        "patch",
+        "delete"
+      ],
+      "legacyGeneric": false,
+      "child": false,
+      "link": null,
+      "columns": [
+        {
+          "name": "id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": true,
+          "shortText": true
+        },
+        {
+          "name": "asset_id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": true,
+          "shortText": true
+        },
+        {
+          "name": "user_id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": true,
+          "shortText": true
+        },
+        {
+          "name": "name",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "version",
+          "type": "Integer",
+          "notNull": true,
+          "fallback": "1",
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "save_type",
+          "type": "Text",
+          "notNull": true,
+          "fallback": "manual",
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "cause_id",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "content",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "content_hash",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "created_at",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        }
+      ]
+    },
+    {
+      "kind": "project",
+      "table": "projects",
+      "operations": [
+        "get",
+        "list",
+        "put",
+        "patch",
+        "delete"
+      ],
+      "legacyGeneric": false,
+      "child": false,
+      "link": null,
+      "columns": [
+        {
+          "name": "id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": true,
+          "shortText": true
+        },
+        {
+          "name": "user_id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": true,
+          "shortText": true
+        },
+        {
+          "name": "name",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "kind",
+          "type": "Text",
+          "notNull": true,
+          "fallback": "",
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "archived_at",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "deleted_at",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "thread_id",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "workspace_id",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "created_at",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "updated_at",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        }
+      ],
+      "revision": "updated_at"
+    },
+    {
+      "kind": "asset",
+      "table": "nodetool_assets",
+      "operations": [
+        "get",
+        "list",
+        "put",
+        "patch",
+        "delete"
+      ],
+      "legacyGeneric": false,
+      "child": false,
+      "link": null,
+      "columns": [
+        {
+          "name": "id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": true,
+          "shortText": true
+        },
+        {
+          "name": "user_id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": true,
+          "shortText": true
+        },
+        {
+          "name": "parent_id",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "file_id",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "name",
+          "type": "Text",
+          "notNull": true,
+          "fallback": "",
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "content_type",
+          "type": "Text",
+          "notNull": true,
+          "fallback": "application/octet-stream",
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "size",
+          "type": "Real",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "duration",
+          "type": "Real",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "metadata",
+          "type": "JsonText",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "sketch_document_id",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "workflow_id",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "node_id",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "job_id",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "timeline_id",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "project_id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": "default",
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "external_path",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "workspace_path",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "content_hash",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "favorite",
+          "type": "Boolean",
+          "notNull": true,
+          "fallback": "0",
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "created_at",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "updated_at",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        }
+      ],
+      "children": [
+        {
+          "table": "text_document_versions",
+          "column": "asset_id"
+        }
+      ]
+    },
+    {
+      "kind": "memory",
+      "table": "nodetool_memories",
+      "operations": [
+        "get",
+        "list",
+        "put",
+        "patch",
+        "delete"
+      ],
+      "legacyGeneric": false,
+      "child": false,
+      "link": null,
+      "columns": [
+        {
+          "name": "id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": true,
+          "shortText": true
+        },
+        {
+          "name": "user_id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": true,
+          "shortText": true
+        },
+        {
+          "name": "thread_id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": "",
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "kind",
+          "type": "Text",
+          "notNull": true,
+          "fallback": "note",
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "title",
+          "type": "Text",
+          "notNull": true,
+          "fallback": "",
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "content",
+          "type": "Text",
+          "notNull": true,
+          "fallback": "",
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "resources",
+          "type": "JsonText",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "metadata",
+          "type": "JsonText",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "created_at",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "updated_at",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        }
+      ],
+      "revision": "updated_at"
+    },
+    {
+      "kind": "skill",
+      "table": "skills",
+      "operations": [
+        "get",
+        "list",
+        "put",
+        "patch",
+        "delete"
+      ],
+      "legacyGeneric": false,
+      "child": false,
+      "link": null,
+      "columns": [
+        {
+          "name": "id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": true,
+          "shortText": true
+        },
+        {
+          "name": "user_id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": true,
+          "shortText": true
+        },
+        {
+          "name": "name",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "description",
+          "type": "Text",
+          "notNull": true,
+          "fallback": "",
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "content",
+          "type": "Text",
+          "notNull": true,
+          "fallback": "",
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "created_at",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "updated_at",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        }
+      ],
+      "revision": "updated_at"
+    },
+    {
+      "kind": "game",
+      "table": "games",
+      "operations": [
+        "get",
+        "list",
+        "put",
+        "patch",
+        "delete"
+      ],
+      "legacyGeneric": false,
+      "child": false,
+      "link": null,
+      "columns": [
+        {
+          "name": "id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": true,
+          "shortText": true
+        },
+        {
+          "name": "user_id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": true,
+          "shortText": true
+        },
+        {
+          "name": "project_id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "workspace_id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "name",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "source_root",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "current_revision",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "draft_updated_at",
+          "type": "Text",
+          "notNull": true,
+          "fallback": "",
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "draft_base_revision",
+          "type": "Text",
+          "notNull": true,
+          "fallback": "",
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "draft_version_id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": "",
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "created_at",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "updated_at",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        }
+      ],
+      "revision": "updated_at"
+    },
+    {
+      "kind": "thread",
+      "table": "nodetool_threads",
+      "operations": [
+        "get",
+        "list",
+        "put",
+        "patch",
+        "delete"
+      ],
+      "legacyGeneric": false,
+      "child": false,
+      "link": null,
+      "columns": [
+        {
+          "name": "id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": true,
+          "shortText": true
+        },
+        {
+          "name": "user_id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": true,
+          "shortText": true
+        },
+        {
+          "name": "workflow_id",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "project_id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": "default",
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "title",
+          "type": "Text",
+          "notNull": true,
+          "fallback": "",
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "kind",
+          "type": "Text",
+          "notNull": true,
+          "fallback": "chat",
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "created_at",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "updated_at",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        }
+      ],
+      "revision": "updated_at",
+      "children": [
+        {
+          "table": "nodetool_messages",
+          "column": "thread_id"
+        },
+        {
+          "table": "nodetool_memories",
+          "column": "thread_id"
+        }
+      ]
+    },
+    {
+      "kind": "message",
+      "table": "nodetool_messages",
+      "operations": [
+        "get",
+        "list",
+        "put",
+        "patch",
+        "delete"
+      ],
+      "legacyGeneric": false,
+      "child": false,
+      "link": null,
+      "columns": [
+        {
+          "name": "id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": true,
+          "shortText": true
+        },
+        {
+          "name": "user_id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": true,
+          "shortText": true
+        },
+        {
+          "name": "thread_id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": true,
+          "shortText": true
+        },
+        {
+          "name": "role",
+          "type": "Text",
+          "notNull": true,
+          "fallback": "user",
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "name",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "content",
+          "type": "JsonText",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "tool_calls",
+          "type": "JsonText",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "tool_call_id",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "input_files",
+          "type": "JsonText",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "output_files",
+          "type": "JsonText",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "provider",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "model",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "cost",
+          "type": "Real",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "workflow_id",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "graph",
+          "type": "JsonText",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "tools",
+          "type": "JsonText",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "collections",
+          "type": "JsonText",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "agent_mode",
+          "type": "Boolean",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "help_mode",
+          "type": "Boolean",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "agent_execution_id",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "execution_event_type",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "workflow_target",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "media_generation",
+          "type": "JsonText",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "provider_session",
+          "type": "JsonText",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "branch_id",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "branch_after",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "turn_context",
+          "type": "JsonText",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "created_at",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        }
+      ]
+    },
+    {
+      "kind": "setting",
+      "table": "nodetool_settings",
+      "operations": [
+        "get",
+        "list",
+        "put",
+        "patch",
+        "delete"
+      ],
+      "legacyGeneric": false,
+      "child": false,
+      "link": null,
+      "columns": [
+        {
+          "name": "id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": true,
+          "shortText": true
+        },
+        {
+          "name": "user_id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": true,
+          "shortText": true
+        },
+        {
+          "name": "key",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "value",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "description",
+          "type": "Text",
+          "notNull": false,
+          "fallback": "",
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "created_at",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "updated_at",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        }
+      ],
+      "revision": "updated_at"
+    },
+    {
+      "kind": "workspace",
+      "table": "nodetool_workspaces",
+      "operations": [
+        "get",
+        "list",
+        "put",
+        "patch",
+        "delete"
+      ],
+      "legacyGeneric": false,
+      "child": false,
+      "link": null,
+      "columns": [
+        {
+          "name": "id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": true,
+          "shortText": true
+        },
+        {
+          "name": "user_id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": true,
+          "shortText": true
+        },
+        {
+          "name": "name",
+          "type": "Text",
+          "notNull": true,
+          "fallback": "",
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "path",
+          "type": "Text",
+          "notNull": true,
+          "fallback": "",
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "project_id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": "default",
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "is_default",
+          "type": "Boolean",
+          "notNull": false,
+          "fallback": "0",
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "origin",
+          "type": "Text",
+          "notNull": true,
+          "fallback": "created",
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "created_at",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "updated_at",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        }
+      ],
+      "revision": "updated_at"
+    },
+    {
+      "kind": "document_ref",
+      "table": "nodetool_document_refs",
+      "operations": [
+        "get",
+        "list",
+        "put",
+        "patch",
+        "delete"
+      ],
+      "legacyGeneric": false,
+      "child": false,
+      "link": null,
+      "columns": [
+        {
+          "name": "id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": true,
+          "shortText": true
+        },
+        {
+          "name": "document_type",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "document_id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "scope",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "version_id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": "",
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "file",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        }
+      ]
+    },
+    {
+      "kind": "document_ref_set",
+      "table": "nodetool_document_ref_sets",
+      "operations": [
+        "get",
+        "list",
+        "put",
+        "patch",
+        "delete"
+      ],
+      "legacyGeneric": false,
+      "child": false,
+      "link": null,
+      "columns": [
+        {
+          "name": "id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": true,
+          "shortText": true
+        },
+        {
+          "name": "document_type",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "document_id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "version_id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": "",
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "content_hash",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "written_at",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        }
+      ]
+    },
+    {
+      "kind": "trigger_registration",
+      "table": "trigger_registrations",
+      "operations": [
+        "get",
+        "list",
+        "put",
+        "patch",
+        "delete"
+      ],
+      "legacyGeneric": false,
+      "child": false,
+      "link": null,
+      "columns": [
+        {
+          "name": "id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": true,
+          "shortText": true
+        },
+        {
+          "name": "user_id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": true,
+          "shortText": true
+        },
+        {
+          "name": "workflow_id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": true,
+          "shortText": true
+        },
+        {
+          "name": "node_id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": true,
+          "shortText": true
+        },
+        {
+          "name": "kind",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "config_json",
+          "type": "JsonText",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "enabled",
+          "type": "Integer",
+          "notNull": true,
+          "fallback": "1",
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "cursor",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "last_fired_at",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "last_error",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "disabled_reason",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "consecutive_failures",
+          "type": "Integer",
+          "notNull": true,
+          "fallback": "0",
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "run_count",
+          "type": "Integer",
+          "notNull": true,
+          "fallback": "0",
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "expires_at",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "max_runs",
+          "type": "Integer",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "supervise",
+          "type": "Integer",
+          "notNull": true,
+          "fallback": "0",
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "created_at",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "updated_at",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        }
+      ],
+      "revision": "updated_at"
+    },
+    {
+      "kind": "trigger_input",
+      "table": "trigger_inputs",
+      "operations": [
+        "get",
+        "list",
+        "put",
+        "patch",
+        "delete"
+      ],
+      "legacyGeneric": false,
+      "child": false,
+      "link": null,
+      "columns": [
+        {
+          "name": "id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": true,
+          "shortText": true
+        },
+        {
+          "name": "input_id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": true,
+          "shortText": true
+        },
+        {
+          "name": "run_id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": true,
+          "shortText": true
+        },
+        {
+          "name": "node_id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": true,
+          "shortText": true
+        },
+        {
+          "name": "payload_json",
+          "type": "JsonText",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "processed",
+          "type": "Integer",
+          "notNull": true,
+          "fallback": "0",
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "processed_at",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "cursor",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "created_at",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "updated_at",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        }
+      ],
+      "revision": "updated_at"
+    },
+    {
+      "kind": "run_event",
+      "table": "run_events",
+      "operations": [
+        "get",
+        "list",
+        "put",
+        "patch",
+        "delete"
+      ],
+      "legacyGeneric": false,
+      "child": false,
+      "link": null,
+      "columns": [
+        {
+          "name": "id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": true,
+          "shortText": true
+        },
+        {
+          "name": "run_id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": true,
+          "shortText": true
+        },
+        {
+          "name": "seq",
+          "type": "Integer",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "event_type",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "event_time",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "node_id",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "payload",
+          "type": "JsonText",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        }
+      ]
+    },
+    {
+      "kind": "job",
+      "table": "nodetool_jobs",
+      "operations": [
+        "get",
+        "list",
+        "put",
+        "patch",
+        "delete"
+      ],
+      "legacyGeneric": false,
+      "child": false,
+      "link": null,
+      "columns": [
+        {
+          "name": "id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": true,
+          "shortText": true
+        },
+        {
+          "name": "user_id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": true,
+          "shortText": true
+        },
+        {
+          "name": "job_type",
+          "type": "Text",
+          "notNull": true,
+          "fallback": "",
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "workflow_id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "project_id",
+          "type": "Text",
+          "notNull": true,
+          "fallback": "default",
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "status",
+          "type": "Text",
+          "notNull": true,
+          "fallback": "scheduled",
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "name",
+          "type": "Text",
+          "notNull": false,
+          "fallback": "",
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "graph",
+          "type": "JsonText",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "params",
+          "type": "JsonText",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "worker_id",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "heartbeat_at",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "started_at",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "finished_at",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "completed_at",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "failed_at",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "error",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "error_message",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "cost",
+          "type": "Real",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "logs",
+          "type": "JsonText",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "retry_count",
+          "type": "Integer",
+          "notNull": true,
+          "fallback": "0",
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "max_retries",
+          "type": "Integer",
+          "notNull": true,
+          "fallback": "3",
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "version",
+          "type": "Integer",
+          "notNull": true,
+          "fallback": "0",
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "execution_strategy",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "execution_id",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "runner_instance",
+          "type": "Text",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "metadata_json",
+          "type": "JsonText",
+          "notNull": false,
+          "fallback": null,
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "has_run_trace",
+          "type": "Integer",
+          "notNull": true,
+          "fallback": "0",
+          "fixed": false,
+          "shortText": false
+        },
+        {
+          "name": "created_at",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        },
+        {
+          "name": "updated_at",
+          "type": "Text",
+          "notNull": true,
+          "fallback": null,
+          "fixed": false,
+          "shortText": true
+        }
+      ],
+      "revision": "updated_at"
+    }
+  ]
+}

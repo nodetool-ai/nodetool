@@ -16456,7 +16456,8 @@
         "settings": "Einstellungen",
         "effects": "Effekte",
         "lipsync": "Lippensynchronisation",
-        "admin": "Verwaltung"
+        "admin": "Verwaltung",
+        "scenes": "Szenen"
       }
     },
     "script": {
@@ -22235,6 +22236,68 @@
     "elevenlabs": {
       "tagline": "Hochwertige, natürliche Stimmen für Sprachausgabe.",
       "costHint": "Abrechnung pro erzeugtem Zeichen Sprache."
+    }
+  },
+  "simple_entry": {
+    "rail": {
+      "media": "Medien",
+      "scenes": "Szenen",
+      "tools": "Tools",
+      "files": "Dateien"
+    },
+    "newMenu": {
+      "imageLabel": "Bild oder Video",
+      "imageSecondary": "Beschreibe es. Es landet in deinen Medien.",
+      "referenceLabel": "Referenz",
+      "referenceSecondary": "Eine Figur, ein Ort, ein Stil oder Requisit zum Wiederverwenden.",
+      "sceneLabel": "Szene",
+      "sceneSecondary": "Shots auf einem Board, geschnitten auf einer Timeline.",
+      "toolLabel": "Tool",
+      "toolSecondary": "Ein Formular, das jeder nutzen kann. Bearbeiten zeigt den Workflow.",
+      "blankLabel": "Leeres Dokument",
+      "blankSecondary": "Workflow, Chat, Text, Skizze, SVG, Timeline, Skript, 3D und mehr"
+    },
+    "modes": {
+      "use": "Nutzen",
+      "edit": "Bearbeiten",
+      "toolMode": "Tool-Modus"
+    },
+    "storyboard": {
+      "cut": "Schnitt"
+    },
+    "scenes": {
+      "title": "Szenen",
+      "subtitle": "Shots auf einem Board, geschnitten auf einer Timeline. Eine Szene, zwei Ansichten.",
+      "new": "Neue Szene",
+      "emptyTitle": "Noch keine Szenen",
+      "emptyDescription": "Eine Szene enthält deine Shots. Plane sie auf einem Board und schneide sie auf einer Timeline."
+    },
+    "filter": {
+      "label": "Zeigen",
+      "all": "Alle",
+      "image": "Bilder",
+      "video": "Videos",
+      "audio": "Audio"
+    },
+    "starters": {
+      "title": "Was möchtest du machen?",
+      "subtitle": "Wähle einen Startpunkt oder schreib unten deinen eigenen.",
+      "label": "Startpunkte",
+      "lighthouse": "Ein Leuchtturm auf einer Klippe in der Dämmerung, Wellen darunter, Filmstill",
+      "portrait": "Nahaufnahme eines alten Fischers, weiches Fensterlicht",
+      "product": "Ein gläserner Parfümflakon auf nassem schwarzem Stein, Studio-Produktfoto",
+      "drone": "Drohnenflug aufwärts über einem nebligen Kiefernwald bei Sonnenaufgang",
+      "rain": "Regen auf einer Neonstraße bei Nacht, langsame Kamerafahrt",
+      "theme": "Ein ruhiges Klavierthema mit sanften Streichern, 30 Sekunden"
+    },
+    "take": {
+      "edit": "Bearbeiten"
+    },
+    "referenceKinds": {
+      "character": "Figuren",
+      "location": "Orte",
+      "style": "Stile",
+      "prop": "Requisiten"
     }
   }
 }

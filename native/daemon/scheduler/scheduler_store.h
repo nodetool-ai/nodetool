@@ -1,0 +1,171 @@
+#pragma once
+
+#include "trigger_cron.h"
+
+#include "nodetool/daemon/client.h"
+#include "nodetool/daemon/wire/errors.h"
+
+#include <nlohmann/json.hpp>
+
+#include <cstdint>
+#include <exception>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+// Daemon-client persistence and domain rules for nodetool-scheduler (T7).
+// Uses ONLY the daemon's generic row operations (`rows.get`, `rows.list`, `rows.write`)
+// with zero direct SQLite access.
+namespace nodetool::daemon::scheduler {
+
+namespace triggers = nodetool::daemon::server::triggers;
+
+inline constexpr int kMaxConsecutiveFailures = 5;
+inline constexpr std::string_view kCronTriggerNodeType = "nodetool.triggers.ScheduleTrigger";
+inline constexpr std::string_view kEmailTriggerNodeType = "lib.mail.EmailTrigger";
+
+struct Refusal : std::exception {
+    explicit Refusal(wire::WireError err) : error(std::move(err)) {}
+    [[nodiscard]] const char* what() const noexcept override { return error.message.c_str(); }
+    wire::WireError error;
+};
+
+struct TriggerRegistrationRow {
+    std::string id;
+    std::string userId;
+    std::string workflowId;
+    std::string nodeId;
+    std::string kind;
+    nlohmann::json configJson = nlohmann::json::object();
+    bool enabled = false;
+    std::optional<std::string> cursor;
+    std::optional<std::string> lastFiredAt;
+    std::optional<std::string> lastError;
+    std::optional<std::string> disabledReason;
+    std::int64_t consecutiveFailures = 0;
+    std::int64_t runCount = 0;
+    std::optional<std::string> expiresAt;
+    std::optional<std::int64_t> maxRuns;
+    bool supervise = false;
+    std::string createdAt;
+    std::string updatedAt;
+
+    [[nodiscard]] triggers::ScheduleRowView toTimingInput() const;
+};
+
+struct TriggerInputRow {
+    std::string id;
+    std::string inputId;
+    std::string runId;
+    std::string nodeId;
+    nlohmann::json payload = nlohmann::json::object();
+    bool processed = false;
+    std::optional<std::string> processedAt;
+    std::optional<std::string> cursor;
+    std::string createdAt;
+    std::string updatedAt;
+};
+
+struct TriggerWorkflowRow {
+    std::string id;
+    std::string userId;
+    std::string projectId;
+    std::string name;
+    std::string graphJson;
+};
+
+struct TriggerBoundsResult {
+    bool allowed = true;
+    std::optional<std::string> reason; // "expired" | "max_runs"
+};
+
+struct TriggerOutcome {
+    std::optional<std::string> error;
+    bool stampFiredAt = false;
+    std::string firedAt;
+};
+
+struct FireInputResult {
+    std::string inputId;
+    TriggerRegistrationRow registration;
+};
+
+struct CancelJobResult {
+    bool transitioned = false;
+    std::string jobId;
+    std::string projectId;
+    nlohmann::json response = nlohmann::json::object();
+};
+
+struct InterruptedJobRow {
+    std::string id;
+    std::string userId;
+    std::string workerId;
+    std::string status;
+};
+
+std::int64_t nowEpochMs() noexcept;
+std::string answeredProject(const std::string& userId, const std::string& projectId);
+std::optional<std::string> findNodeTypeInGraph(const std::string& graphJson, const std::string& nodeId);
+
+TriggerBoundsResult checkTriggerBounds(const TriggerRegistrationRow& reg, std::int64_t nowMs);
+std::optional<std::string> settleTriggerOutcome(TriggerRegistrationRow& reg, const TriggerOutcome& outcome);
+nlohmann::json triggerRunParams(const TriggerRegistrationRow& reg, std::int64_t nowMs);
+
+nlohmann::json toEditorRegistrationJson(const TriggerRegistrationRow& reg, std::int64_t nowMs = nowEpochMs());
+nlohmann::json toRunningRegistrationJson(const TriggerRegistrationRow& reg);
+
+// Generic-row store adapter backed by one connected nodetool::daemon::Client.
+// All calls are synchronous and intended to run on the scheduler's worker thread.
+class SchedulerStore {
+public:
+    explicit SchedulerStore(Client& client) : m_client(client) {}
+
+    nlohmann::json listByWorkflow(const std::string& userId, const std::string& workflowId, std::int64_t nowMs = nowEpochMs());
+    nlohmann::json listRunning(const std::string& userId);
+    nlohmann::json startTrigger(const std::string& userId, const std::string& id, std::int64_t nowMs = nowEpochMs());
+    nlohmann::json stopTrigger(const std::string& userId, const std::string& id, std::int64_t nowMs = nowEpochMs());
+    FireInputResult prepareManualFire(const std::string& userId, const std::string& registrationId, const nlohmann::json& payload,
+                                      const std::optional<std::string>& idempotencyKey, std::int64_t nowMs = nowEpochMs());
+    CancelJobResult cancelJob(const std::string& userId, const std::string& id, std::int64_t nowMs = nowEpochMs());
+
+    std::optional<TriggerRegistrationRow> getRegistration(const std::string& id);
+    std::vector<TriggerRegistrationRow> listEnabledByKind(const std::string& kind);
+    std::vector<TriggerRegistrationRow> listAllEnabled();
+    bool hasEnabledTriggers();
+    std::vector<std::string> listActiveTriggerOwners();
+    std::vector<InterruptedJobRow> listInterruptedSchedulerJobs();
+
+    bool deliverTriggerInput(const std::string& workflowId, const std::string& nodeId, const std::string& inputId,
+                             const nlohmann::json& payload, std::int64_t nowMs = nowEpochMs());
+    std::vector<TriggerInputRow> findUnprocessedInputs(const std::string& workflowId, const std::string& nodeId, int limit = 100);
+    std::optional<TriggerInputRow> findUnprocessedInputByInputId(const std::string& inputId);
+    bool markInputProcessed(const std::string& id, const std::string& nowIso);
+
+    bool updateRegistrationColumns(const std::string& id, const nlohmann::json& patch,
+                                   const nlohmann::json& events = nlohmann::json::array());
+
+    std::optional<TriggerWorkflowRow> loadWorkflow(const std::string& userId, const std::string& workflowId);
+
+    bool createJobRow(const std::string& jobId, const std::string& userId, const std::string& workflowId, const std::string& projectId,
+                      const std::string& name, const std::string& graphJson, const nlohmann::json& params, const std::string& nowIso,
+                      const std::string& status = "running", const std::optional<std::string>& workerId = std::nullopt);
+    bool markJobRunning(const std::string& jobId, const std::string& workerId, const std::string& nowIso);
+    bool finishJobRow(const std::string& jobId, const std::string& status, const std::optional<std::string>& error,
+                      const std::string& nowIso);
+
+private:
+    std::optional<nlohmann::json> sqlQueryRows(const std::string& sql, const nlohmann::json& params = nlohmann::json::array());
+    nlohmann::json rowsGet(const std::string& kind, const std::string& id, const nlohmann::json& columns = nullptr);
+    std::vector<nlohmann::json> rowsListAll(const std::string& kind, const nlohmann::json& where, const nlohmann::json& order,
+                                            const nlohmann::json& columns = nullptr, int maxRows = 0);
+    Result<Reply> rowsWrite(const nlohmann::json& body);
+    TriggerRegistrationRow requireOwnedRegistration(const std::string& userId, const std::string& id);
+    bool appendRunEvent(const std::string& runId, const std::string& eventType, const nlohmann::json& payload,
+                        const std::optional<std::string>& nodeId, const std::string& nowIso);
+
+    Client& m_client;
+};
+
+} // namespace nodetool::daemon::scheduler

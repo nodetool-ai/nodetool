@@ -70,13 +70,21 @@ std::string stringOf(const Json& object, std::string_view key);
 // A 12-character prefix of a 32-hex id (isShortResourceId of the protocol).
 bool isShortId(std::string_view id) noexcept;
 
-// new Date().toISOString() of now, and a revision later than `previous`
-// (nextUpdatedAtAfter of the models).
+// new Date().toISOString() of now, bounded ISO-8601 UTC timestamp parser, and a revision
+// strictly later than `previous` both chronologically and lexicographically (N7).
 std::string nowIso();
+std::optional<std::int64_t> parseIsoMs(std::string_view text) noexcept;
+// Returns nullopt if `previous` is not a valid bounded ISO-8601 timestamp or if advancing
+// past it would overflow 9999-12-31T23:59:59.999Z (N7).
+std::optional<std::string> tryNextIsoAfter(const std::string& previous);
 std::string nextIsoAfter(const std::string& previous);
 
 // Opens the database. Read-only connections also run under query_only.
-Db openDb(const std::filesystem::path& database, bool readOnly, std::string* error);
+// Optional `vfsName` selects a registered SQLite VFS (used by durability trace tests).
+// When `createIfMissing` is true (read-write only), passes SQLITE_OPEN_CREATE.
+// When `enableSqliteVec` is true, registers the statically linked sqlite-vec extension.
+Db openDb(const std::filesystem::path& database, bool readOnly, std::string* error, const char* vfsName = nullptr,
+          bool createIfMissing = false, bool enableSqliteVec = false);
 
 // A row as the models answer it: the columns in `json` parsed from their
 // text, the columns in `boolean` as true or false, every other column as stored.

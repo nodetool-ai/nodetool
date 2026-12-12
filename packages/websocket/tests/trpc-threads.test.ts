@@ -25,7 +25,7 @@ vi.mock("@nodetool-ai/models", async (orig) => {
     },
     Project: {
       ...actual.Project,
-      migrateToPersonal: vi.fn()
+      preparePersonal: vi.fn()
     }
   };
 });

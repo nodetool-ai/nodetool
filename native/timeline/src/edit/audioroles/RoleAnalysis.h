@@ -7,6 +7,7 @@
 // The caller turns the results into one edit.
 
 #include "model/TimelineTypes.h"
+#include "transcript/SpeechEdges.h"
 
 #include <QJsonArray>
 #include <QJsonObject>
@@ -14,6 +15,7 @@
 #include <QStringList>
 
 #include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -102,7 +104,33 @@ struct FillerCutPlan {
     int snapped = 0;     // cut runs with an edge moved off its word time
     int unmeasured = 0;  // cut runs at their word times, because no sound was found for their clip
     std::vector<HeldFiller> held;
+    QStringList fadeTrackIds;  // tracks of the audio clips that carry the speech, for the join fades
 };
 FillerCutPlan planFillerCuts(const Timeline& timeline, const CancelFn& cancelled, const ProgressFn& progress);
+
+// One cut of transcript words (the Text panel's Lift and Extract, assist.deleteTranscriptRange), measured
+// like a filler run. Without readable sound the cut stays at the word times and `measured` is false.
+struct WordCutPlan {
+    bool measured = false;
+    bool held = false;
+    QString reason;          // when held: "no-quiet-before", "no-quiet-after" or "inside-word"
+    double startMs = 0;
+    double endMs = 0;
+    bool snapped = false;    // an edge moved off its word time
+    QStringList fadeTrackIds;  // tracks of the audio clips that carry the speech, for the join fades
+};
+struct WordCutRequest {
+    QStringList clipIds;     // the captioned clips the cut touches (aiassist::typed::WordCut)
+    double fromMs = 0;       // how far the measuring may reach: the span of those clips
+    double toMs = 0;
+    transcript::Span removed;
+    std::optional<transcript::Span> before;
+    std::optional<transcript::Span> after;
+};
+WordCutPlan planWordCut(const Timeline& timeline, const WordCutRequest& request, const CancelFn& cancelled);
+// Whether any of `clipIds` has sound to measure: a word cut without one needs no measuring job.
+bool hasSpeechSound(const Timeline& timeline, const QStringList& clipIds);
+// The tracks of the audio clips that carry the sound of `clipIds`, for the join fades.
+QStringList speechTrackIds(const Timeline& timeline, const QStringList& clipIds);
 
 }  // namespace nt::audioroles

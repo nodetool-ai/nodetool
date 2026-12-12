@@ -12,24 +12,22 @@ void methods() {
     const Fixture f = makeFixture("loopback-methods");
     auto client = connect(f.database);
     const auto welcome = client->welcome();
-    for (const auto* capability : {"documents.core.v1", "documents.versions.v1", "rows.read.v1", "settings.v1", "changes.v1"}) {
+    for (const auto* capability : {"store.generic.v1", "rows.read.v1", "rows.generic.v1", "sql.v1", "changes.v1"}) {
         require(client->supports(capability), std::string("capability missing: ") + capability);
     }
+    require(welcome.protocol == 2U, "welcome protocol is 2");
     require(welcome.database == f.database.string() && welcome.dataDir == f.dir.string(), "welcome names the database");
     require(welcome.grants.value("trusted", false), "trusted grants");
 
-    // documents.load, documents.save, documents.versions
+    // documents.load, rows.write
     const std::string id = f.timeline();
     const Reply loaded = load(*client, id);
     require(updatedAtOf(loaded) == f.updatedAt(), "load revision");
     require(loaded.result.at("cursor").at("epoch") == welcome.daemon.instanceId, "load cursor epoch");
     require(Json::parse(text(loaded.payload)).at("id") == id, "load payload");
     const Reply saved = okValue(save(*client, id, f.updatedAt(), "one"), "save");
-    require(!saved.result.at("replayed").get<bool>() && saved.result.at("afterCommit").empty(), "save reply");
-    require(saved.result.at("projectId") == f.users["1"]["projectId"], "save projectId");
+    require(!saved.result.at("replayed").get<bool>(), "save reply");
     require(Json::parse(text(load(*client, id).payload)).at("markers").at(0).at("label") == "one", "saved marker");
-    const Reply versions = okValue(client->call("documents.versions", {{"kind", "timeline"}, {"id", id}}).wait(), "versions");
-    require(Json::parse(text(versions.payload)).is_object() || Json::parse(text(versions.payload)).is_array(), "versions payload");
 
     // rows.get, rows.getMany, rows.list, rows.loadDocument
     const Reply row = okValue(client->call("rows.get", {{"kind", "timeline"}, {"id", id}}).wait(), "rows.get");
@@ -62,7 +60,7 @@ void methods() {
     (void)okValue(client->call("changes.unsubscribe", {{"sub", sub.result.at("sub")}}).wait(), "unsubscribe");
     (void)okValue(client->call("session.setProject", {{"projectId", f.users["1"]["projectId"]}}).wait(), "setProject");
     const Json state = status(*client);
-    require(state.at("connections").size() == 1 && state.at("head").get<int>() >= 1 && state.at("foldersReads").get<int>() == 1, "status");
+    require(state.at("connections").size() == 1 && state.at("head").get<int>() >= 1, "status");
 
     // An unknown method and a method of a later step.
     auto unknown = client->call("nope.method").wait();
@@ -209,7 +207,9 @@ void settingsModule() {
     auto settings = settings::module(client->moduleCall());
     const std::string before = text(okValue(settings->list().wait(), "settings.list"));
     require(Json::parse(before).is_object(), "settings.list JSON");
-    (void)okValue(client->call("settings.list").wait(), "raw settings.list");
+    // Raw legacy settings.list RPC is removed in v2 (served via generic rows.* inside settings::module).
+    auto legacySettings = client->call("settings.list").wait();
+    require(!legacySettings && legacySettings.error().code == Errc::Unsupported, "legacy settings.list is Unsupported on v2");
     {
         auto updated = settings->update({{"FONT_PATH", "/tmp/loopback-comfy"}}).wait();
         require(updated.has_value(), "settings.update: " + (updated ? std::string() : describe(updated.error())));

@@ -28,23 +28,30 @@ export function receiveHost(): ReceiveHost {
     async documentRole(userId, kind, id) {
       return (await receiveAccess(userId, kind, id))?.role ?? null;
     },
-    async readableFiles(userId, kind, id, content) {
+    async readableFiles(userId, kind, id, content, onlyAssetId) {
       const access = await receiveAccess(userId, kind, id);
       if (!access) return [];
-      const files = await readableFilesOf(kind, id, access, [...new Set(refsOf(kind, content))]);
-      const out = [];
-      for (const assetId of files) {
-        const asset = await Asset.get<Asset>(assetId);
-        out.push({
+      const refs = [...new Set(refsOf(kind, content))];
+      const files = await readableFilesOf(
+        kind,
+        id,
+        access,
+        onlyAssetId === undefined ? refs : refs.filter((ref) => ref === onlyAssetId)
+      );
+      // One query for every file, not one per file.
+      const rows = new Map<string, Asset>();
+      for (const row of await Asset.getMany<Asset>(files)) rows.set(row.id, row);
+      return files.map((assetId) => {
+        const asset = rows.get(assetId);
+        return {
           assetId,
           hash: asset?.content_hash ?? null,
           size: Number(asset?.size ?? 0),
           name: asset?.name ?? assetId,
           contentType: asset?.content_type ?? "application/octet-stream",
           path: asset?.workspace_path ?? null
-        });
-      }
-      return out;
+        };
+      });
     }
   };
 }

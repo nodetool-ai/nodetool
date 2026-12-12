@@ -13,12 +13,17 @@
  */
 
 import type { ProcessingContext } from "@nodetool-ai/runtime";
+import type { ProjectRow } from "@nodetool-ai/protocol/api-schemas/host.js";
 import type { Project, ProjectSummary } from "@nodetool-ai/models";
 import type {
   CapabilityExport,
   CapabilityModule,
   CapabilityRun
 } from "./types.js";
+import {
+  requireCapabilityMethod,
+  resolveCapabilityMethod
+} from "./store-port.js";
 import {
   listProjectsSpec,
   searchProjectsSpec,
@@ -67,8 +72,9 @@ const notFound = (id: string): ToolError => ({
   error: `Project ${id} was not found.`
 });
 
-function projectFields(project: Project) {
-  const response = project.toResponse();
+const PERSONAL_KIND = "personal";
+
+function projectRowFields(response: ProjectRow) {
   return {
     id: response.id,
     name: response.name,
@@ -80,22 +86,25 @@ function projectFields(project: Project) {
   };
 }
 
+function projectFields(project: Project) {
+  return projectRowFields(project.toResponse());
+}
+
 const listProjects: CapabilityExport = {
   spec: listProjectsSpec,
   impl: async (run, params) => {
     const userId = userOf(run);
     if (isError(userId)) return userId;
-    const { Project } = await import("@nodetool-ai/models");
-    // The router does the same before every read, so a user who never opened
-    // the projects UI still sees their Personal project.
-    await Project.migrateToPersonal(userId);
+    const listProjectsFn = await requireCapabilityMethod(run, "listProjects");
     const limit = clamp(params["limit"], 50, MAX_PROJECTS_PER_CALL);
-    const rows = await Project.listByUser(
+    const rows = await listProjectsFn({
       userId,
-      limit,
-      params["archived"] === true
-    );
-    return { projects: rows.map(projectFields) };
+      query: {
+        limit,
+        archived: params["archived"] === true
+      }
+    });
+    return { projects: rows.map(projectRowFields) };
   }
 };
 
@@ -111,19 +120,24 @@ const searchProjects: CapabilityExport = {
     if (words.length === 0) {
       return { error: "query is required (use list_projects to see them all)." };
     }
-    const { Project } = await import("@nodetool-ai/models");
-    await Project.migrateToPersonal(userId);
+    const listProjectsFn = await requireCapabilityMethod(run, "listProjects");
     const limit = clamp(params["limit"], 20, MAX_PROJECTS_PER_CALL);
-    const active = await Project.listByUser(userId, SEARCH_SCAN_LIMIT, false);
+    const active = await listProjectsFn({
+      userId,
+      query: { limit: SEARCH_SCAN_LIMIT, archived: false }
+    });
     const archived =
       params["include_archived"] === false
         ? []
-        : await Project.listByUser(userId, SEARCH_SCAN_LIMIT, true);
+        : await listProjectsFn({
+            userId,
+            query: { limit: SEARCH_SCAN_LIMIT, archived: true }
+          });
     const matches = [...active, ...archived].filter((project) => {
       const haystack = `${project.name} ${project.kind}`.toLowerCase();
       return words.every((word) => haystack.includes(word));
     });
-    return { projects: matches.slice(0, limit).map(projectFields) };
+    return { projects: matches.slice(0, limit).map(projectRowFields) };
   }
 };
 
@@ -173,8 +187,33 @@ const getProject: CapabilityExport = {
     if (isError(userId)) return userId;
     const id = projectIdOf(params);
     if (isError(id)) return id;
+    if (run.store !== undefined) {
+      const getProjectFn = await requireCapabilityMethod(run, "getProject");
+      const project = await getProjectFn({ userId, id });
+      if (!project) return notFound(id);
+      const listEntitiesFn = await resolveCapabilityMethod(run, "listEntities");
+      const entities = listEntitiesFn
+        ? await listEntitiesFn({ userId, projectId: project.id })
+        : [];
+      return {
+        project: projectRowFields(project),
+        documents: [],
+        documents_partial: true,
+        entities: entities.map((entity) => ({
+          id: entity.id,
+          name: entity.name,
+          kind: entity.kind
+        })),
+        spend: {
+          total_usd: 0,
+          unpriced_count: 0,
+          partial: true,
+          by_category: []
+        }
+      };
+    }
     const { Project, summarizeProject } = await import("@nodetool-ai/models");
-    await Project.migrateToPersonal(userId);
+    await Project.preparePersonal(userId);
     const project = await Project.findOwned(userId, id);
     if (!project) return notFound(id);
     const summary = await summarizeProject(userId, project.id);
@@ -187,8 +226,13 @@ const summarizeProjects: CapabilityExport = {
   impl: async (run, params) => {
     const userId = userOf(run);
     if (isError(userId)) return userId;
+    if (run.store !== undefined) {
+      return {
+        error: "summarize_projects is not available on this store."
+      };
+    }
     const { Project, summarizeProject } = await import("@nodetool-ai/models");
-    await Project.migrateToPersonal(userId);
+    await Project.preparePersonal(userId);
     const limit = clamp(params["limit"], 20, MAX_PROJECTS_PER_CALL);
     const rows = await Project.listByUser(userId, limit, false);
     const projects = [];
@@ -245,34 +289,48 @@ const updateProject: CapabilityExport = {
       return { error: "Pass at least one of name, kind or archived." };
     }
 
-    const { Project, PERSONAL_PROJECT_KIND } = await import(
-      "@nodetool-ai/models"
-    );
-    const existing = await Project.findOwned(userId, id);
+    const getProjectFn = await requireCapabilityMethod(run, "getProject");
+    const updateProjectFn = await requireCapabilityMethod(run, "updateProject");
+    const existing = await getProjectFn({ userId, id });
     if (!existing) return notFound(id);
     if (
       fields.kind !== undefined &&
       fields.kind !== existing.kind &&
-      (existing.kind === PERSONAL_PROJECT_KIND ||
-        fields.kind === PERSONAL_PROJECT_KIND)
+      (existing.kind === PERSONAL_KIND || fields.kind === PERSONAL_KIND)
     ) {
       return {
-        error: `The "${PERSONAL_PROJECT_KIND}" kind is reserved for the Personal project and cannot be set or changed.`
+        error: `The "${PERSONAL_KIND}" kind is reserved for the Personal project and cannot be set or changed.`
       };
     }
 
-    // The model reads the 12-char prefix CodeAct hands it; write by the full id.
-    let updated: Project | null = existing;
-    if (Object.keys(fields).length > 0) {
-      updated = await Project.updateOwned(userId, existing.id, fields);
+    let updated: ProjectRow | null = existing;
+    const archiveFn =
+      archived === undefined
+        ? null
+        : archived === true
+          ? run.store !== undefined
+            ? run.store.archiveProject ?? null
+            : await requireCapabilityMethod(run, "archiveProject")
+          : run.store !== undefined
+            ? run.store.restoreProject ?? null
+            : await requireCapabilityMethod(run, "restoreProject");
+    if (archived !== undefined && !archiveFn) {
+      return {
+        error: "Archiving or restoring projects is not available on this store."
+      };
     }
-    if (updated && archived === true) {
-      updated = await Project.archiveOwned(userId, existing.id);
-    } else if (updated && archived === false) {
-      updated = await Project.restoreOwned(userId, existing.id);
+    if (Object.keys(fields).length > 0) {
+      updated = await updateProjectFn({
+        userId,
+        id: existing.id,
+        patch: fields
+      });
+    }
+    if (updated && archiveFn) {
+      updated = await archiveFn({ userId, id: existing.id });
     }
     if (!updated) return notFound(id);
-    return { project: projectFields(updated) };
+    return { project: projectRowFields(updated) };
   }
 };
 
@@ -289,14 +347,20 @@ const createProject: CapabilityExport = {
     if (!isString(kind) || kind.length > 64) {
       return { error: "kind must be a string of at most 64 characters." };
     }
-    const { Project, PERSONAL_PROJECT_KIND } = await import(
-      "@nodetool-ai/models"
-    );
-    if (kind === PERSONAL_PROJECT_KIND) {
+    if (kind === PERSONAL_KIND) {
       return {
-        error: `The "${PERSONAL_PROJECT_KIND}" kind is reserved for the Personal project.`
+        error: `The "${PERSONAL_KIND}" kind is reserved for the Personal project.`
       };
     }
+    if (run.store !== undefined) {
+      const createProjectFn = await requireCapabilityMethod(run, "createProject");
+      const created = await createProjectFn({
+        userId,
+        input: { name: name.trim(), kind }
+      });
+      return { project: projectRowFields(created) };
+    }
+    const { Project } = await import("@nodetool-ai/models");
     const project = await Project.insertNew({
       user_id: userId,
       name: name.trim(),
@@ -368,6 +432,12 @@ const moveToProject: CapabilityExport = {
     if (!isNonBlankString(rawId)) return { error: "id is required." };
     const itemId = rawId.trim();
 
+    if (run.store !== undefined) {
+      return {
+        error: "move_to_project is not available on this store."
+      };
+    }
+
     const models = await import("@nodetool-ai/models");
     const target = await models.Project.findOwned(userId, named);
     if (!target) return notFound(named);
@@ -430,10 +500,18 @@ const deleteProject: CapabilityExport = {
     if (isError(named)) return named;
     // The model names projects by the 12-char prefix CodeAct hands it. Resolve
     // the row once, so the guard and the host compare and delete the full id.
-    const { Project } = await import("@nodetool-ai/models");
-    const target = await Project.findOwnedIncludingDeleted(userId, named);
-    if (!target) return notFound(named);
-    const id = target.id;
+    let id: string;
+    if (run.store !== undefined) {
+      const getProjectFn = await requireCapabilityMethod(run, "getProject");
+      const target = await getProjectFn({ userId, id: named });
+      if (!target) return notFound(named);
+      id = target.id;
+    } else {
+      const { Project } = await import("@nodetool-ai/models");
+      const target = await Project.findOwnedIncludingDeleted(userId, named);
+      if (!target) return notFound(named);
+      id = target.id;
+    }
     // Deleting the run's own project would abort the conversation that asked,
     // before it can report what happened.
     if (isNonBlankString(run.projectId) && run.projectId.trim() === id) {

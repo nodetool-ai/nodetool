@@ -16456,7 +16456,8 @@
         "settings": "設定",
         "effects": "効果",
         "lipsync": "リップシンク",
-        "admin": "管理"
+        "admin": "管理",
+        "scenes": "シーン"
       }
     },
     "script": {
@@ -22235,6 +22236,68 @@
     "elevenlabs": {
       "tagline": "高品質で自然なテキスト読み上げ音声。",
       "costHint": "生成した音声の文字数に応じて課金されます。"
+    }
+  },
+  "simple_entry": {
+    "rail": {
+      "media": "メディア",
+      "scenes": "シーン",
+      "tools": "ツール",
+      "files": "ファイル"
+    },
+    "newMenu": {
+      "imageLabel": "画像または動画",
+      "imageSecondary": "説明するとメディアに追加されます。",
+      "referenceLabel": "リファレンス",
+      "referenceSecondary": "再利用するキャラクター、場所、スタイル、小道具。",
+      "sceneLabel": "シーン",
+      "sceneSecondary": "ボード上のショットをタイムラインで編集。",
+      "toolLabel": "ツール",
+      "toolSecondary": "誰でも使えるフォーム。編集でワークフローを表示します。",
+      "blankLabel": "空のドキュメント",
+      "blankSecondary": "ワークフロー、チャット、テキスト、スケッチ、SVG、タイムライン、スクリプト、3D など"
+    },
+    "modes": {
+      "use": "使う",
+      "edit": "編集",
+      "toolMode": "ツールモード"
+    },
+    "storyboard": {
+      "cut": "カット"
+    },
+    "scenes": {
+      "title": "シーン",
+      "subtitle": "ボード上のショットをタイムラインで編集。1つのシーンに2つのビュー。",
+      "new": "新しいシーン",
+      "emptyTitle": "シーンはまだありません",
+      "emptyDescription": "シーンにはショットがまとまります。ボードで計画し、タイムラインで編集します。"
+    },
+    "filter": {
+      "label": "表示",
+      "all": "すべて",
+      "image": "画像",
+      "video": "動画",
+      "audio": "音声"
+    },
+    "starters": {
+      "title": "何を作りますか？",
+      "subtitle": "出発点を選ぶか、下に自分で書いてください。",
+      "label": "出発点",
+      "lighthouse": "夕暮れの崖に立つ灯台、下に波、映画のスチル",
+      "portrait": "年老いた漁師のクローズアップ、柔らかな窓の光",
+      "product": "濡れた黒い石の上のガラスの香水瓶、スタジオの商品写真",
+      "drone": "日の出の霧深い松林の上を上昇するドローンショット",
+      "rain": "夜のネオン街に降る雨、ゆっくりとしたカメラの前進",
+      "theme": "柔らかな弦を伴う穏やかなピアノのテーマ、30秒"
+    },
+    "take": {
+      "edit": "編集"
+    },
+    "referenceKinds": {
+      "character": "キャラクター",
+      "location": "場所",
+      "style": "スタイル",
+      "prop": "小道具"
     }
   }
 }

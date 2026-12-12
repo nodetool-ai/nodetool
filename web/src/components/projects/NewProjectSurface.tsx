@@ -14,6 +14,8 @@
  */
 
 import {
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -188,6 +190,7 @@ import { useComfyServerUrl } from "../../serverState/useComfyServerStatus";
  * of them because people who want a picture per scene took "Create video"
  * while it sat behind the fold (study-10-I1).
  */
+import { PROTO } from "../../proto/simpleEntry";
 const PRIMARY_CREATION_IDS: readonly EntryFlowId[] = [
   "image",
   "video",
@@ -258,6 +261,8 @@ const CREATION_ACCENTS: Record<EntryFlowId | typeof MODEL_CARD_ID, string> = {
 
 /** Width of the centered column, per the start page mockup. */
 const COLUMN_WIDTH = 1200;
+// Prototype Home only: the Create feed loads when the flag is on.
+const CreateSurface = lazy(() => import("../create/CreateSurface"));
 /** Width of the heading and the prompt box inside that column. */
 const COMPOSER_WIDTH = 960;
 /** Side of the round send button, in px. */
@@ -2421,6 +2426,19 @@ const NewProjectSurface = ({
     px: SPACING.lg
   };
 
+
+  // Prototype (`proto-simple`): Home is the Create feed, all media in one
+  // grid with its prompt bar floating at the foot. A take lands in the grid
+  // instead of opening a Create tab.
+  if (PROTO) {
+    return (
+      <Box className="proto-home" sx={{ height: "100%" }}>
+        <Suspense fallback={null}>
+          <CreateSurface home />
+        </Suspense>
+      </Box>
+    );
+  }
   return (
     <ScrollArea fullHeight>
       <FlexColumn

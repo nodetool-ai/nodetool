@@ -23,7 +23,6 @@ import {
   useVideoProviders
 } from "./useProviders";
 import { useActiveWorker } from "./useWorkers";
-import { modelMatchesTask } from "./modelTaskMatching";
 import {
   useUnavailableModelStore,
   withoutUnavailableModels
@@ -41,9 +40,44 @@ import {
  * - trpc.models.huggingfaceByType({ model_type }) → UnifiedModel[] filtered by hf.* type
  *
  * Providers are enumerated via use*Providers hooks and fanned out into parallel
- * queries to minimize latency. Each hook returns aggregated models along with
- * loading/fetching/error state so pages can render incremental results safely.
+ * queries to minimize latency. Each provider's listing goes out as its own
+ * request, so a slow catalog does not hold back the others. Each hook returns
+ * aggregated models along with loading/fetching/error state so pages can
+ * render incremental results safely.
+ *
+ * A picker passes `enabled: open` so a closed dialog fetches nothing, and a
+ * field that only shows its model's name reads one provider through
+ * {@link useProviderModelLookup}.
  */
+
+/** Sends a listing outside the batch, so it does not wait on other queries. */
+const UNBATCHED = { context: { skipBatch: true } } as const;
+
+/** What a by-provider model hook fetches. */
+export interface ModelListOptions {
+  /**
+   * Fetch only while true, such as while a picker is open. Models already in
+   * the cache are still returned. Defaults to true.
+   */
+  enabled?: boolean;
+  /** Only these providers' models are fetched and listed. */
+  allowedProviders?: string[];
+}
+
+/** `providers` narrowed to `allowedProviders`, compared case-insensitively. */
+const useAllowedProviders = (
+  providers: ProviderInfo[],
+  allowedProviders: string[] | undefined
+): ProviderInfo[] => {
+  const allowedKey = allowedProviders?.join(",").toLowerCase();
+  return useMemo(() => {
+    if (allowedKey === undefined) {
+      return providers;
+    }
+    const allowed = new Set(allowedKey.split(","));
+    return providers.filter((p) => allowed.has(p.provider.toLowerCase()));
+  }, [providers, allowedKey]);
+};
 
 /** Model rows as the tRPC models router returns them. */
 type WireModelRows = Awaited<
@@ -61,6 +95,107 @@ export const providerModels = <T extends WireModelRows[number]>(
   // by-provider procedure fills it with the task's model type, which is the
   // `type` that `T` requires.
   (rows ?? []) as T[];
+
+const fetchLanguageModels = async (
+  provider: string
+): Promise<LanguageModel[]> =>
+  providerModels<LanguageModel>(
+    await trpc.models.llmByProvider.query({ provider }, UNBATCHED)
+  );
+
+const fetchTTSModels = async (provider: string): Promise<TTSModel[]> =>
+  providerModels<TTSModel>(
+    await trpc.models.ttsByProvider.query({ provider }, UNBATCHED)
+  );
+
+const fetchASRModels = async (provider: string): Promise<ASRModel[]> =>
+  providerModels<ASRModel>(
+    await trpc.models.asrByProvider.query({ provider }, UNBATCHED)
+  );
+
+const fetchMusicModels = async (provider: string): Promise<MusicModel[]> =>
+  providerModels<MusicModel>(
+    await trpc.models.musicByProvider.query({ provider }, UNBATCHED)
+  );
+
+const fetchAudioToAudioModels = async (
+  provider: string
+): Promise<AudioToAudioModel[]> =>
+  providerModels<AudioToAudioModel>(
+    await trpc.models.audioToAudioByProvider.query({ provider }, UNBATCHED)
+  );
+
+/** A provider that fails to list image or video models lists none. */
+const fetchImageModels = async (provider: string): Promise<ImageModel[]> => {
+  try {
+    return providerModels<ImageModel>(
+      await trpc.models.imageByProvider.query({ provider }, UNBATCHED)
+    );
+  } catch {
+    return [];
+  }
+};
+
+const fetchVideoModels = async (provider: string): Promise<VideoModel[]> => {
+  try {
+    return providerModels<VideoModel>(
+      await trpc.models.videoByProvider.query({ provider }, UNBATCHED)
+    );
+  } catch {
+    return [];
+  }
+};
+
+/** Per-kind query key prefix and fetcher of a provider's whole listing. */
+const PROVIDER_MODEL_LISTINGS = {
+  language: { prefix: "language-models", fetch: fetchLanguageModels },
+  image: { prefix: "image-models", fetch: fetchImageModels },
+  video: { prefix: "video-models", fetch: fetchVideoModels },
+  tts: { prefix: "tts-models", fetch: fetchTTSModels },
+  asr: { prefix: "asr-models", fetch: fetchASRModels },
+  music: { prefix: "music-models", fetch: fetchMusicModels },
+  audio_to_audio: {
+    prefix: "audio-to-audio-models",
+    fetch: fetchAudioToAudioModels
+  }
+} as const;
+
+type ProviderModelListings = typeof PROVIDER_MODEL_LISTINGS;
+export type ProviderModelKind = keyof ProviderModelListings;
+type ListedModel<K extends ProviderModelKind> = Awaited<
+  ReturnType<ProviderModelListings[K]["fetch"]>
+>[number];
+
+/**
+ * The listed model `id` of one `provider`, for a field that shows the model it
+ * holds. Only that provider's listing is fetched, and it shares the cache
+ * entry a picker fills, so opening the picker afterwards costs nothing.
+ * Returns undefined until it loads, or when the provider does not list it.
+ */
+export const useProviderModelLookup = <K extends ProviderModelKind>(
+  kind: K,
+  provider: string | null | undefined,
+  id: string | null | undefined
+): ListedModel<K> | undefined => {
+  const { prefix, fetch } = PROVIDER_MODEL_LISTINGS[kind];
+  const { data } = useQuery({
+    queryKey: [prefix, provider],
+    queryFn:
+      provider && id
+        ? async (): Promise<ProviderModels<ListedModel<K>>> => ({
+            provider,
+            models: (await fetch(provider)) as ListedModel<K>[]
+          })
+        : skipToken,
+    staleTime: MODEL_STALE_TIME,
+    refetchOnWindowFocus: false
+  });
+  const models = data?.models;
+  return useMemo(
+    () => (id ? models?.find((m) => m.id === id) : undefined),
+    [models, id]
+  );
+};
 
 export interface ModelsByProviderResult<T> {
   models: T[];
@@ -105,8 +240,14 @@ export const useAggregatedProviderModels = <T>(
   providers: ProviderInfo[],
   providersLoading: boolean,
   queryKeyPrefix: string,
-  fetchModels: (provider: string) => Promise<T[]>
+  fetchModels: (provider: string) => Promise<T[]>,
+  options: {
+    enabled?: boolean;
+    /** Extra query key part, such as the task a server-side filter used. */
+    keySuffix?: string;
+  } = {}
 ): AggregatedProviderModels<T> => {
+  const { enabled = true, keySuffix } = options;
   // Models a provider refused to this user's key stay out of every picker.
   const refusedAt = useUnavailableModelStore((state) => state.refusedAt);
   const combine = useCallback(
@@ -160,16 +301,19 @@ export const useAggregatedProviderModels = <T>(
   const queries = useMemo(
     () =>
       providers.map((provider) => ({
-        queryKey: [queryKeyPrefix, provider.provider],
+        queryKey:
+          keySuffix === undefined
+            ? [queryKeyPrefix, provider.provider]
+            : [queryKeyPrefix, provider.provider, keySuffix],
         queryFn: async (): Promise<ProviderModels<T>> => ({
           provider: provider.provider,
           models: await fetchModels(provider.provider)
         }),
-        enabled: !providersLoading && providers.length > 0,
+        enabled: enabled && !providersLoading && providers.length > 0,
         staleTime: MODEL_STALE_TIME,
         refetchOnWindowFocus: false
       })),
-    [providers, providersLoading, queryKeyPrefix, fetchModels]
+    [providers, providersLoading, queryKeyPrefix, fetchModels, enabled, keySuffix]
   );
 
   return useQueries({ queries, combine });
@@ -185,8 +329,7 @@ interface LanguageModelsByProviderResult extends ModelsByProviderResult<Language
  * Hook to fetch language models from all providers that support language models.
  * Queries each provider in parallel for better performance.
  */
-export const useLanguageModelsByProvider = (options?: {
-  allowedProviders?: string[];
+export const useLanguageModelsByProvider = (options?: ModelListOptions & {
   /**
    * When true, drop models whose `supports_tools` is explicitly `false`.
    * Models with `supports_tools` unset/null are kept (unknown is assumed
@@ -197,25 +340,17 @@ export const useLanguageModelsByProvider = (options?: {
   const { providers: allProviders, isLoading: providersLoading } =
     useLanguageModelProviders();
 
-  const providers = useMemo(() => {
-    if (!options?.allowedProviders) {return allProviders;}
-    const lowerAllowed = options.allowedProviders.map((p) => p.toLowerCase());
-    return allProviders.filter((p) =>
-      lowerAllowed.includes(p.provider.toLowerCase())
-    );
-  }, [allProviders, options?.allowedProviders]);
-
-  const fetchModels = useCallback(
-    async (provider: string) =>
-      providerModels<LanguageModel>(await trpc.models.llmByProvider.query({ provider })),
-    []
+  const providers = useAllowedProviders(
+    allProviders,
+    options?.allowedProviders
   );
 
   const aggregated = useAggregatedProviderModels(
     providers,
     providersLoading,
     "language-models",
-    fetchModels
+    fetchLanguageModels,
+    { enabled: options?.enabled }
   );
 
   const requireToolSupport = options?.requireToolSupport;
@@ -284,38 +419,49 @@ export type VideoModelTask =
  * exclusive, so filtering is strict: only models that explicitly declare the
  * task qualify. A model with no tasks never matches a specialized picker.
  */
-export const useImageModelsByProvider = (opts?: { task?: ImageModelTask | ImageModelTask[] }): ModelsByProviderResult<ImageModel> => {
+export const useImageModelsByProvider = (
+  opts?: ModelListOptions & { task?: ImageModelTask | ImageModelTask[] }
+): ModelsByProviderResult<ImageModel> => {
   const task = opts?.task;
-  const { providers, isLoading: providersLoading, error: providersError } =
-    useImageModelProviders(task === undefined ? undefined : [task].flat());
+  // Key by content so an inline task array doesn't refetch every render.
+  const taskKey = task === undefined ? undefined : [task].flat().join(",");
+  const capabilityTasks = useMemo(
+    () => (taskKey ? (taskKey.split(",") as ImageModelTask[]) : undefined),
+    [taskKey]
+  );
+  const {
+    providers: allProviders,
+    isLoading: providersLoading,
+    error: providersError
+  } = useImageModelProviders(capabilityTasks);
+  const providers = useAllowedProviders(allProviders, opts?.allowedProviders);
 
-  const fetchModels = useCallback(async (provider: string): Promise<ImageModel[]> => {
-    try {
-      return providerModels<ImageModel>(await trpc.models.imageByProvider.query({ provider }));
-    } catch {
-      // Return empty array for this provider instead of failing completely
-      return [];
-    }
-  }, []);
+  // The server keeps only the models that run the task.
+  const fetchModels = useCallback(
+    async (provider: string): Promise<ImageModel[]> => {
+      try {
+        return providerModels<ImageModel>(
+          await trpc.models.imageByProvider.query(
+            taskKey ? { provider, tasks: taskKey.split(",") } : { provider },
+            UNBATCHED
+          )
+        );
+      } catch {
+        // Return empty array for this provider instead of failing completely
+        return [];
+      }
+    },
+    [taskKey]
+  );
 
   const aggregated = useAggregatedProviderModels(
     providers,
     providersLoading,
     "image-models",
-    fetchModels
+    fetchModels,
+    { enabled: opts?.enabled, keySuffix: taskKey }
   );
-
-  // Key by content so an inline task array doesn't recompute every render.
-  const taskKey = Array.isArray(task) ? task.join(",") : task;
-  const allModels = useMemo(() => {
-    if (!taskKey) {
-      return aggregated.models;
-    }
-    const tasks = taskKey.split(",");
-    return aggregated.models.filter((m) =>
-      tasks.some((t) => modelMatchesTask(m.supported_tasks, t))
-    );
-  }, [aggregated.models, taskKey]);
+  const allModels = aggregated.models;
 
   const providerNames = useMemo(
     () => providers.map((p) => p.provider),
@@ -360,24 +506,25 @@ export const useMediaOptions = (opts: {
  * Hook to fetch TTS models from all providers that support text-to-speech.
  * Queries each provider in parallel for better performance.
  */
-export const useTTSModelsByProvider = (): ModelsByProviderResult<TTSModel> => {
+export const useTTSModelsByProvider = (
+  options?: ModelListOptions
+): ModelsByProviderResult<TTSModel> => {
   const {
-    providers,
+    providers: allProviders,
     isLoading: providersLoading,
     error: providersError
   } = useTTSProviders();
-
-  const fetchModels = useCallback(
-    async (provider: string) =>
-      providerModels<TTSModel>(await trpc.models.ttsByProvider.query({ provider })),
-    []
+  const providers = useAllowedProviders(
+    allProviders,
+    options?.allowedProviders
   );
 
   const aggregated = useAggregatedProviderModels(
     providers,
     providersLoading,
     "tts-models",
-    fetchModels
+    fetchTTSModels,
+    { enabled: options?.enabled }
   );
 
   const providerNames = useMemo(
@@ -401,20 +548,22 @@ export const useTTSModelsByProvider = (): ModelsByProviderResult<TTSModel> => {
  * Hook to fetch ASR models from all providers that support automatic speech recognition.
  * Queries each provider in parallel for better performance.
  */
-export const useASRModelsByProvider = (): ModelsByProviderResult<ASRModel> => {
-  const { providers, isLoading: providersLoading } = useASRProviders();
-
-  const fetchModels = useCallback(
-    async (provider: string) =>
-      providerModels<ASRModel>(await trpc.models.asrByProvider.query({ provider })),
-    []
+export const useASRModelsByProvider = (
+  options?: ModelListOptions
+): ModelsByProviderResult<ASRModel> => {
+  const { providers: allProviders, isLoading: providersLoading } =
+    useASRProviders();
+  const providers = useAllowedProviders(
+    allProviders,
+    options?.allowedProviders
   );
 
   const aggregated = useAggregatedProviderModels(
     providers,
     providersLoading,
     "asr-models",
-    fetchModels
+    fetchASRModels,
+    { enabled: options?.enabled }
   );
 
   const providerNames = useMemo(
@@ -436,22 +585,22 @@ export const useASRModelsByProvider = (): ModelsByProviderResult<ASRModel> => {
  * Hook to fetch audio-to-audio models from every provider that can rewrite a
  * recording (voice changers, separators, denoisers, super-resolution).
  */
-export const useAudioToAudioModelsByProvider =
-  (): ModelsByProviderResult<AudioToAudioModel> => {
-    const { providers, isLoading: providersLoading } =
+export const useAudioToAudioModelsByProvider = (
+  options?: ModelListOptions
+): ModelsByProviderResult<AudioToAudioModel> => {
+    const { providers: allProviders, isLoading: providersLoading } =
       useAudioToAudioProviders();
-
-    const fetchModels = useCallback(
-      async (provider: string) =>
-        providerModels<AudioToAudioModel>(await trpc.models.audioToAudioByProvider.query({ provider })),
-      []
+    const providers = useAllowedProviders(
+      allProviders,
+      options?.allowedProviders
     );
 
     const aggregated = useAggregatedProviderModels(
       providers,
       providersLoading,
       "audio-to-audio-models",
-      fetchModels
+      fetchAudioToAudioModels,
+      { enabled: options?.enabled }
     );
 
     const providerNames = useMemo(
@@ -473,20 +622,22 @@ export const useAudioToAudioModelsByProvider =
  * Hook to fetch music models from all providers that support music generation.
  * Queries each provider in parallel for better performance.
  */
-export const useMusicModelsByProvider = (): ModelsByProviderResult<MusicModel> => {
-  const { providers, isLoading: providersLoading } = useMusicProviders();
-
-  const fetchModels = useCallback(
-    async (provider: string) =>
-      providerModels<MusicModel>(await trpc.models.musicByProvider.query({ provider })),
-    []
+export const useMusicModelsByProvider = (
+  options?: ModelListOptions
+): ModelsByProviderResult<MusicModel> => {
+  const { providers: allProviders, isLoading: providersLoading } =
+    useMusicProviders();
+  const providers = useAllowedProviders(
+    allProviders,
+    options?.allowedProviders
   );
 
   const aggregated = useAggregatedProviderModels(
     providers,
     providersLoading,
     "music-models",
-    fetchModels
+    fetchMusicModels,
+    { enabled: options?.enabled }
   );
 
   const providerNames = useMemo(
@@ -508,42 +659,43 @@ export const useMusicModelsByProvider = (): ModelsByProviderResult<MusicModel> =
  * Hook to fetch video models from all providers that support video generation.
  * Queries each provider in parallel for better performance.
  */
-export const useVideoModelsByProvider = (opts?: {
-  task?: VideoModelTask | VideoModelTask[];
-}): ModelsByProviderResult<VideoModel> => {
+export const useVideoModelsByProvider = (
+  opts?: ModelListOptions & { task?: VideoModelTask | VideoModelTask[] }
+): ModelsByProviderResult<VideoModel> => {
   const {
-    providers,
+    providers: allProviders,
     isLoading: providersLoading,
     error: providersError
   } = useVideoProviders();
+  const providers = useAllowedProviders(allProviders, opts?.allowedProviders);
 
+  // Key by content so an inline task array doesn't refetch every render.
+  const task = opts?.task;
+  const taskKey =
+    task === undefined || (Array.isArray(task) && task.length === 0)
+      ? undefined
+      : [task].flat().join(",");
+
+  // The server keeps only the models that run every task.
   const fetchModels = useCallback(
     async (provider: string) =>
-      providerModels<VideoModel>(await trpc.models.videoByProvider.query({ provider })),
-    []
+      providerModels<VideoModel>(
+        await trpc.models.videoByProvider.query(
+          taskKey ? { provider, tasks: taskKey.split(",") } : { provider },
+          UNBATCHED
+        )
+      ),
+    [taskKey]
   );
 
   const aggregated = useAggregatedProviderModels(
     providers,
     providersLoading,
     "video-models",
-    fetchModels
+    fetchModels,
+    { enabled: opts?.enabled, keySuffix: taskKey }
   );
-
-  const allModels = useMemo(() => {
-    const videoTask = opts?.task;
-    const videoTasks = Array.isArray(videoTask)
-      ? videoTask
-      : videoTask
-        ? [videoTask]
-        : [];
-    return videoTasks.length > 0
-      ? aggregated.models.filter((m) =>
-          (videoTasks.length === 1 || !!m.supported_tasks?.length) &&
-          videoTasks.every((task) => modelMatchesTask(m.supported_tasks, task))
-        )
-      : aggregated.models;
-  }, [aggregated.models, opts?.task]);
+  const allModels = aggregated.models;
 
   const providerNames = useMemo(
     () => providers.map((p) => p.provider),

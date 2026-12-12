@@ -209,6 +209,33 @@ public:
     // navigation and source changes outside this scope invalidate them.
     bool pushingCommand() const { return m_pushingCommand; }
     void pushCommand(std::unique_ptr<QUndoCommand> command);
+    // Assistant review (issue #8146). While a staging scope is open, or once for a named edit after
+    // stageNextEdit, a document command is handed to the stager instead of the undo stack, and the
+    // document stays as it was. The stager decides what to do with the before and after roots.
+    struct StagedCommit {
+        QString label;
+        QString editName;     // the registered edit that made it, or empty for a commit of roots
+        QJsonObject payload;  // that edit's payload
+        nt::schema::Root before;
+        nt::schema::Root after;
+    };
+    using CommitStager = std::function<void(const StagedCommit&)>;
+    void setCommitStager(CommitStager stager) { m_stager = std::move(stager); }
+    // An edit that finishes later, such as filler removal after its audio analysis, is staged
+    // when it lands. Cleared by clearStagedNext or when it is staged.
+    void stageNextEdit(const QString& editName) { m_stageNext.insert(editName); }
+    void clearStagedNext() { m_stageNext.clear(); }
+    // Commits handed to the stager so far. A caller compares it before and after a call.
+    quint64 stagedCommits() const { return m_stagedCommits; }
+    class StagingScope {
+    public:
+        explicit StagingScope(TimelineModel& model) : m_model(model) { ++m_model.m_stagingDepth; }
+        ~StagingScope() { --m_model.m_stagingDepth; }
+        StagingScope(const StagingScope&) = delete;
+        StagingScope& operator=(const StagingScope&) = delete;
+    private:
+        TimelineModel& m_model;
+    };
     // Counts document replacements (setTimeline, close). A gesture started
     // under one generation never writes into another.
     quint64 documentGeneration() const override { return m_generation; }
@@ -415,6 +442,12 @@ private:
     ClipInspectorEntry* clipInspectorEntry(const QString& clipId) const;
     mutable QHash<QString, ClipInspectorEntry> m_clipInspectorMaps;
     bool m_pushingCommand = false;
+    CommitStager m_stager;
+    int m_stagingDepth = 0;
+    QSet<QString> m_stageNext;
+    QString m_applyingEdit;
+    QJsonObject m_applyingPayload;
+    quint64 m_stagedCommits = 0;
     // UI-only map. The model and published plans share each atomic handoff.
     mutable QHash<QString, std::shared_ptr<std::atomic<std::uint64_t>>> m_deviceRevisions;
     mutable QHash<QString, std::shared_ptr<nt::MixerOverride>> m_deviceOverrides;

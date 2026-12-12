@@ -16735,7 +16735,8 @@
         "settings": "Impostazioni",
         "effects": "Effetti",
         "lipsync": "Lipsync",
-        "admin": "Amministrazione"
+        "admin": "Amministrazione",
+        "scenes": "Scene"
       }
     },
     "script": {
@@ -22568,6 +22569,68 @@
     "elevenlabs": {
       "tagline": "Voci di sintesi vocale naturali e di alta qualità.",
       "costHint": "Pagamento per carattere di parlato generato."
+    }
+  },
+  "simple_entry": {
+    "rail": {
+      "media": "Media",
+      "scenes": "Scene",
+      "tools": "Strumenti",
+      "files": "File"
+    },
+    "newMenu": {
+      "imageLabel": "Immagine o video",
+      "imageSecondary": "Descrivilo. Finisce nei tuoi media.",
+      "referenceLabel": "Riferimento",
+      "referenceSecondary": "Un personaggio, luogo, stile o oggetto da riutilizzare.",
+      "sceneLabel": "Scena",
+      "sceneSecondary": "Inquadrature su una board, montate su una timeline.",
+      "toolLabel": "Strumento",
+      "toolSecondary": "Un modulo che chiunque può usare. Modifica mostra il workflow.",
+      "blankLabel": "Documento vuoto",
+      "blankSecondary": "Workflow, chat, testo, schizzo, SVG, timeline, script, 3D e altro"
+    },
+    "modes": {
+      "use": "Usa",
+      "edit": "Modifica",
+      "toolMode": "Modalità strumento"
+    },
+    "storyboard": {
+      "cut": "Montaggio"
+    },
+    "scenes": {
+      "title": "Scene",
+      "subtitle": "Inquadrature su una board, montate su una timeline. Una scena, due viste.",
+      "new": "Nuova scena",
+      "emptyTitle": "Ancora nessuna scena",
+      "emptyDescription": "Una scena contiene le tue inquadrature. Pianificale su una board, poi montale su una timeline."
+    },
+    "filter": {
+      "label": "Mostra",
+      "all": "Tutto",
+      "image": "Immagini",
+      "video": "Video",
+      "audio": "Audio"
+    },
+    "starters": {
+      "title": "Cosa vuoi creare?",
+      "subtitle": "Scegli un punto di partenza o scrivi il tuo qui sotto.",
+      "label": "Punti di partenza",
+      "lighthouse": "Un faro su una scogliera al tramonto, onde sotto, fotogramma",
+      "portrait": "Ritratto ravvicinato di un vecchio pescatore, luce morbida da finestra",
+      "product": "Una boccetta di profumo in vetro su pietra nera bagnata, foto prodotto in studio",
+      "drone": "Ripresa con drone che sale su una pineta nebbiosa all'alba",
+      "rain": "Pioggia su una strada al neon di notte, lento avanzamento della camera",
+      "theme": "Un tema di pianoforte calmo con archi morbidi, 30 secondi"
+    },
+    "take": {
+      "edit": "Modifica"
+    },
+    "referenceKinds": {
+      "character": "Personaggi",
+      "location": "Luoghi",
+      "style": "Stili",
+      "prop": "Oggetti"
     }
   }
 }

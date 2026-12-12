@@ -1,3 +1,4 @@
+import { PROTO, PROTO_VIEW_LABEL_KEYS } from "../../proto/simpleEntry";
 import { memo, useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
@@ -24,7 +25,9 @@ export const railLabel = (
   category: LeftPanelTopLevelCategory,
   t: TFunction
 ): string =>
-  t(
+  PROTO && PROTO_VIEW_LABEL_KEYS[category.id]
+    ? t(`simple_entry.rail.${PROTO_VIEW_LABEL_KEYS[category.id]}`)
+    : t(
     `i18n-next50-node-menu.quickAccess.${RAIL_LABEL_KEYS[category.id] ?? category.id}`,
     { defaultValue: category.label }
   );

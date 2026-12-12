@@ -74,6 +74,10 @@ app=$(cd "$app" && pwd -P)
     { echo "error: the build has no service modules of the in-process store in $build/modules" >&2; exit 1; }
 [[ -x "$build/nodetool-migrate" && -s "$build/modules/migrate.bin" ]] ||
     { echo "error: the build has no nodetool-migrate with its migrate.bin in $build" >&2; exit 1; }
+[[ -x "$build/nodetool-scheduler" ]] ||
+    { echo "error: the build has no nodetool-scheduler in $build" >&2; exit 1; }
+[[ -s "$build/modules/descriptors.json" ]] ||
+    { echo "error: the build has no descriptors.json in $build/modules" >&2; exit 1; }
 # nodetool-mcp-relay, the stdio MCP server an agent client starts
 # (nodetool_mcp_ship_relay). It sits beside the daemon, so a client config
 # names one stable path.
@@ -90,6 +94,10 @@ app=$(cd "$app" && pwd -P)
 mkdir -p "$app/Contents/Helpers" "$app/Contents/Resources"
 cp "$build/nodetool-daemon" "$app/Contents/Helpers/nodetool-daemon"
 cp "$build/nodetool-migrate" "$app/Contents/Helpers/nodetool-migrate"
+cp "$build/nodetool-scheduler" "$app/Contents/Helpers/nodetool-scheduler"
+if [[ -x "$build/nodetool-graph-runner" ]]; then
+    cp "$build/nodetool-graph-runner" "$app/Contents/Helpers/nodetool-graph-runner"
+fi
 cp "$build/nodetool-mcp-relay" "$app/Contents/Helpers/nodetool-mcp-relay"
 cp "$ffmpeg/bin/ffmpeg" "$app/Contents/Helpers/ffmpeg"
 rm -rf "$app/Contents/Resources/modules"

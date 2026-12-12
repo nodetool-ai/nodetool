@@ -27,7 +27,6 @@ const IpcChannels = {
   FILE_EXPLORER_OPEN_SYSTEM_DIRECTORY: "file-explorer-open-system-directory",
   START_SERVER: "start-server",
   RESTART_SERVER: "restart-server",
-  RUN_APP: "run-app",
   BOOT_MESSAGE: "boot-message",
   SERVER_STARTED: "server-started",
   SERVER_LOG: "server-log",

@@ -2,6 +2,7 @@
 
 #include "aiassist/AssistDocument.h"
 #include "edit/ClipOps.h"
+#include "edit/SpeechJoins.h"
 #include "edit/StructureEdits.h"
 #include "edit/TypedEdits.h"
 
@@ -311,8 +312,17 @@ EditResult correctTranscript(const schema::Root& root, const QJsonObject& payloa
     return {changes.commit(), {}};
 }
 
+namespace {
+// The delete of one range, with the short fades at the join that `joinFadeMs` asks for (edit/SpeechJoins.h).
+Doc deleteRangeJoined(const Doc& doc, double start, double end, const nt::edit::JoinFade& fade) {
+    auto next = deleteRange(doc, start, end);
+    if (!fade.active() || next.clips == doc.clips) { return next; }
+    return nt::edit::fadeSpeechJoins(std::move(next), fade, start, start);
+}
+}  // namespace
+
 EditResult deleteTranscriptRange(const schema::Root& root, const QJsonObject& payload) {
-    return finish(root, deleteRange(*root, payload.value("startMs").toDouble(-1), payload.value("endMs").toDouble(-1)));
+    return finish(root, deleteRangeJoined(*root, payload.value("startMs").toDouble(-1), payload.value("endMs").toDouble(-1), nt::edit::joinFadeOf(payload)));
 }
 
 namespace {
@@ -374,24 +384,78 @@ std::vector<FillerRun> fillerRuns(const schema::Document& doc) {
     return runs;
 }
 
-EditResult removeFillers(const schema::Root& root, const QJsonObject& payload) {
-    std::vector<std::pair<double, double>> ranges;
-    if (payload.contains("ranges")) {
-        // Ranges measured against the audio (AudioRoles::removeFillers). Without them, the word times.
-        ranges = payloadRanges(payload.value("ranges").toArray());
-    } else {
-        for (const auto& box : root->clips) {
-            const auto& clip = box.get();
-            const auto caption = clip.caption();
-            if (!caption) { continue; }
-            for (const auto& word : caption->get().words) {
-                if (isFiller(word)) { ranges.emplace_back(clip.startMsOr() + word.startMsOr(), clip.startMsOr() + word.endMsOr()); }
+std::optional<WordCut> wordCut(const schema::Document& doc, double startMs, double endMs) {
+    if (!std::isfinite(startMs) || !std::isfinite(endMs) || endMs <= startMs) { return std::nullopt; }
+    WordCut cut;
+    cut.removed = {startMs, endMs};
+    double firstRemoved = std::numeric_limits<double>::infinity();
+    double lastRemoved = -std::numeric_limits<double>::infinity();
+    for (const auto& box : doc.clips) {
+        const auto& clip = box.get();
+        const auto caption = clip.caption();
+        if (!caption) { continue; }
+        const double offset = clip.startMsOr(), length = clip.durationMsOr();
+        std::vector<const schema::CaptionWord*> words;
+        for (const auto& word : caption->get().words) {
+            // A word belongs to the clip when its midpoint lies in it (TranscriptDocument.h).
+            const double middle = (word.startMsOr() + word.endMsOr()) / 2;
+            if (word.endMsOr() > word.startMsOr() && middle >= 0 && middle <= length) { words.push_back(&word); }
+        }
+        std::stable_sort(words.begin(), words.end(), [](const auto* a, const auto* b) { return a->startMsOr() < b->startMsOr(); });
+        const auto inside = [&](const schema::CaptionWord* word) {
+            const double middle = offset + (word->startMsOr() + word->endMsOr()) / 2;
+            return middle >= startMs && middle < endMs;
+        };
+        const auto first = std::find_if(words.begin(), words.end(), inside);
+        if (first == words.end()) { continue; }
+        auto last = first;
+        for (auto it = first; it != words.end() && inside(*it); ++it) { last = it; }
+        cut.clipIds.append(clip.idOr());
+        cut.clipSpan = cut.clipIds.size() == 1 ? transcript::Span{offset, offset + length}
+                                               : transcript::Span{std::min(cut.clipSpan.startMs, offset), std::max(cut.clipSpan.endMs, offset + length)};
+        const auto spoken = [](const schema::CaptionWord* word) { return word->kindOr() != u"pause"; };
+        // The words beside the cut are the clip's own: the speech whose sound the cut must not clip.
+        if (offset + (*first)->startMsOr() < firstRemoved) {
+            firstRemoved = offset + (*first)->startMsOr();
+            cut.before.reset();
+            for (auto it = first; it != words.begin();) {
+                --it;
+                if (spoken(*it)) { cut.before = transcript::Span{offset + (*it)->startMsOr(), offset + (*it)->endMsOr()}; break; }
             }
         }
+        if (offset + (*last)->endMsOr() > lastRemoved) {
+            lastRemoved = offset + (*last)->endMsOr();
+            cut.after.reset();
+            for (auto it = last + 1; it != words.end(); ++it) {
+                if (spoken(*it)) { cut.after = transcript::Span{offset + (*it)->startMsOr(), offset + (*it)->endMsOr()}; break; }
+            }
+        }
+        for (auto it = first; it <= last; ++it) { cut.text += (cut.text.isEmpty() ? QString() : QStringLiteral(" ")) + (*it)->wordOr(); }
     }
+    if (cut.clipIds.isEmpty()) { return std::nullopt; }
+    return cut;
+}
+
+std::vector<std::pair<double, double>> fillerWordRanges(const schema::Document& doc) {
+    std::vector<std::pair<double, double>> ranges;
+    for (const auto& box : doc.clips) {
+        const auto& clip = box.get();
+        const auto caption = clip.caption();
+        if (!caption) { continue; }
+        for (const auto& word : caption->get().words) {
+            if (isFiller(word)) { ranges.emplace_back(clip.startMsOr() + word.startMsOr(), clip.startMsOr() + word.endMsOr()); }
+        }
+    }
+    return ranges;
+}
+
+EditResult removeFillers(const schema::Root& root, const QJsonObject& payload) {
+    // Ranges measured against the audio (AudioRoles::removeFillers). Without them, the word times.
+    auto ranges = payload.contains("ranges") ? payloadRanges(payload.value("ranges").toArray()) : fillerWordRanges(*root);
     std::sort(ranges.begin(), ranges.end(), std::greater<>());
+    const auto fade = nt::edit::joinFadeOf(payload);
     Doc doc = *root;
-    for (const auto& [start, end] : ranges) { doc = deleteRange(doc, start, end); }
+    for (const auto& [start, end] : ranges) { doc = deleteRangeJoined(doc, start, end, fade); }
     return finish(root, std::move(doc));
 }
 

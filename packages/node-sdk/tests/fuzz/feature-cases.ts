@@ -132,6 +132,8 @@ export interface FeatureRegistryOptions {
   providers?: readonly string[];
   /** Leave `listRequiredTextInputs` out while keeping the model catalog. */
   noRequiredInputs?: boolean;
+  /** Report one property issue per node the validator hands to the registry. */
+  validating?: boolean;
 }
 
 export function featureRegistry(
@@ -152,7 +154,8 @@ export function featureRegistry(
   const base: GraphValidationRegistry = {
     has: (type) => metas.has(type),
     getMetadata: (type) => metas.get(type),
-    validateNode: () => []
+    validateNode: (node) =>
+      options.validating ? [{ message: `checked ${node.type}` } as never] : []
   };
   if (options.bare) {
     return base;
@@ -435,7 +438,9 @@ export const FEATURE_GRAPHS: readonly SeedGraph[] = [
         edge("f20", "s1", "__control__", "s2", "__control__"),
         edge("f21", "", "output", "s2", "prompt"),
         edge("f22", "s1", "", "s2", "prompt"),
-        edge("f23", "s1", "output", "s2", "")
+        edge("f23", "s1", "output", "s2", ""),
+        edge("f24", "s1", "__output", "s2", "__prompt"),
+        edge("f25", "s1", "output__", "s2", "negative__")
       ]
     }
   },
@@ -510,6 +515,127 @@ export const FEATURE_GRAPHS: readonly SeedGraph[] = [
         edge("s9", "relay", "output", "each", "input_list"),
         edge("s10", "", "output", "ghost", "value"),
         edge("s11", "each", "output", "", "value")
+      ]
+    }
+  },
+  {
+    id: "stream-single-path",
+    graph: {
+      nodes: [
+        node("lone", "nodetool.control.ForEach"),
+        node("loneOut", "nodetool.output.Output")
+      ],
+      edges: [edge("p1", "lone", "output", "loneOut", "value")]
+    }
+  },
+  {
+    id: "editor-only-and-aliases",
+    graph: {
+      nodes: [
+        node("group", "x.workflows.base_node.Group", {}),
+        node("reroute", "x.workflows.base_node.Reroute", {}),
+        node("notEditor", "x.workflows.base_node.Other", {}),
+        node("plainGroup", "x.Group", {}),
+        node("a", "feat.Media", {}),
+        node("b", "feat.Media", {}),
+        {
+          id: "flowNode",
+          type: "feat.Media",
+          data: { dynamic_inputs: { d: { type: { type: "str" } } } }
+        },
+        {
+          id: "flowDyn",
+          type: "feat.Dyn",
+          data: { dynamic_inputs: { d: { type: { type: "str" } } } }
+        }
+      ],
+      edges: [
+        {
+          id: "k1",
+          source: "a",
+          sourceHandle: "",
+          source_handle: "output",
+          target: "b",
+          targetHandle: "",
+          target_handle: "prompt"
+        },
+        {
+          id: "k2",
+          source: "a",
+          source_handle: "output",
+          target: "b",
+          target_handle: "negative"
+        },
+        { id: "k3", source: 0, sourceHandle: 0, target: 0, targetHandle: 0 },
+        {
+          id: "k4",
+          source: "a",
+          sourceHandle: "output",
+          target: "b",
+          targetHandle: "prompt",
+          type: "control"
+        },
+        {
+          id: "k5",
+          source: "a",
+          sourceHandle: "output",
+          target: "b",
+          targetHandle: "tags",
+          data: { edge_type: "control" }
+        },
+        {
+          source: "a",
+          sourceHandle: "output",
+          target: "flowDyn",
+          targetHandle: "d"
+        },
+        {
+          id: 7,
+          source: "a",
+          sourceHandle: "output",
+          target: "flowNode",
+          targetHandle: "d"
+        }
+      ]
+    }
+  },
+  {
+    id: "depth-limits",
+    graph: {
+      nodes: [
+        node("arrays", "feat.Media", {
+          prompt: [[[[{ __handle: true }]]]],
+          negative: [[[[[{ __handle: true }]]]]],
+          models: [[[[LLM("nope", "x")]]]],
+          tags: [[[[[LLM("nope", "y")]]]]]
+        }),
+        node("objects", "feat.Media", {
+          config: {
+            a: { b: { c: { d: { __handle: true } } } },
+            e: { f: { g: { h: { i: { __handle: true } } } } },
+            m: { n: { o: { p: LLM("nope", "x") } } },
+            q: { r: { s: { t: { u: LLM("nope", "y") } } } }
+          }
+        })
+      ],
+      edges: []
+    }
+  },
+  {
+    id: "falsy-ids-and-types",
+    graph: {
+      nodes: [
+        { id: 0, type: "nodetool.control.ForEach", data: {}, properties: {} },
+        { id: "zeroOut", type: "nodetool.output.Output", data: {} },
+        { id: "selfZero", type: 0, data: {} },
+        { id: "cycleA", type: false, data: {} },
+        { id: "cycleB", type: "feat.Media", data: {} }
+      ],
+      edges: [
+        edge("z1", "0", "output", "zeroOut", "value"),
+        edge("z2", "selfZero", "output", "selfZero", "prompt"),
+        edge("z3", "cycleA", "output", "cycleB", "prompt"),
+        edge("z4", "cycleB", "output", "cycleA", "prompt")
       ]
     }
   }

@@ -8,6 +8,7 @@ import { colorForType } from "../../config/data_types";
 import { PROJECT_COLOR, PROJECT_GLYPH } from "../projects/projectIdentity";
 import type { WorkspaceTabType } from "../../stores/WorkspaceTabsStore";
 import { isPageTabKey, PAGE_TAB_TITLES } from "./pageTabs";
+import { PROTO } from "../../proto/simpleEntry";
 
 /** The title a chat thread gets before its first message names it. */
 const NEW_CONVERSATION_TITLE = "New conversation";
@@ -45,6 +46,9 @@ export const tabDisplayTitle = (
     isPageTabKey(tab.ref) &&
     tab.title === PAGE_TAB_TITLES[tab.ref]
   ) {
+    if (tab.ref === "examples" && PROTO) {
+      return translate("simple_entry.rail.tools");
+    }
     return translate(`i18n-next51.page.titles.${tab.ref}`);
   }
   if (tab.type === "chat" && tab.title === NEW_CONVERSATION_TITLE) {

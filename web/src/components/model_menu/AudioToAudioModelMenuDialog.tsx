@@ -27,7 +27,7 @@ function AudioToAudioModelMenuDialog({
   modelPacks
 }: AudioToAudioModelMenuDialogProps) {
   const { t } = useTranslation();
-  const modelData = useAudioToAudioModelsByProvider();
+  const modelData = useAudioToAudioModelsByProvider({ enabled: open });
   return (
     <ModelMenuDialogBase<AudioToAudioModel>
       open={open}

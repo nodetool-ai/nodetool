@@ -124,9 +124,14 @@ void twoWindowsOneProcess() {
     require(waitFor([&] { return status(*client).at("subscriptions").get<int>() == 1; }), "subscribed");
     (void)load(*client, f.timeline());
     rightWatch.attach(*client, kTimeline, f.timeline());
-    const Reply one = okValue(client->call("documents.save", saveParams(f.timeline(), f.updatedAt(), hex32(), left), bytes(timelineBody("left"))).wait(), "left save");
-    const Reply two = okValue(client->call("documents.save", saveParams(f.timeline(), updatedAtOf(one), hex32(), right), bytes(timelineBody("right"))).wait(), "right save");
-    (void)two;
+    Raw leftConn = Raw::open(f.database, "1", left);
+    Raw rightConn = Raw::open(f.database, "1", right);
+    const std::string mut1 = hex32();
+    std::string body1;
+    require(leftConn.response(leftConn.request("rows.write", {{"mutationId", mut1}}, saveWriteBody(f.timeline(), f.updatedAt(), "left", mut1)), nullptr, &body1).ok(), "left save");
+    const std::string rev1 = Json::parse(body1).at("results").at(0).at("updated_at").get<std::string>();
+    const std::string mut2 = hex32();
+    require(rightConn.response(rightConn.request("rows.write", {{"mutationId", mut2}}, saveWriteBody(f.timeline(), rev1, "right", mut2))).ok(), "right save");
     for (Watch* watch : {&leftWatch, &rightWatch}) {
         require(watch->waitCount(2) && watch->settle() == 2, "each window sees both events: " + watch->dump());
         require(watch->events->at(0).writerInstance == left && watch->events->at(1).writerInstance == right,
@@ -209,14 +214,14 @@ void rowsWatchAfterList() {
 
 } // namespace
 
-// G2: the one `updated` event of a timeline save carries the ops the save was
-// made with, so an open editor merges the change. A save with no ops, and a
-// replay of a mutation id, give an event with none.
+// G2: the `updated` event of a timeline rows.write carries the ops the write
+// sent, so an open editor merges the change. A write with no ops, and a
+// replay of a mutation id, emit no ops event.
 void timelineSaveOps() {
     const Fixture f = makeFixture("feed-ops");
     auto writer = connect(f.database);
     auto reader = connect(f.database);
-    require(writer->supports("documents.ops.v1"), "documents.ops.v1");
+    require(writer->supports("store.generic.v1"), "store.generic.v1");
     (void)load(*reader, f.timeline());  // remembers a cursor (4.6), so the watch starts with no Resync
     Watch watch;
     watch.attach(*reader, kTimeline, f.timeline());
@@ -231,32 +236,29 @@ void timelineSaveOps() {
     };
     const Json ops = Json::array({{{"tool", "add_marker"}, {"input", {{"timeMs", 0}, {"label", "take"}}}},
                                   {{"tool", "update_marker"}, {"input", {{"id", "m1"}}}}});
-    Json body = Json::parse(timelineBody("with ops"));
-    body["ops"] = ops;
     const std::string mutation = hex32();
-    const Reply first = okValue(writer->call("documents.save", saveParams(f.timeline(), f.updatedAt(), mutation), bytes(body.dump())).wait(), "save with ops");
+    const std::string withOpsBody = saveWriteBody(f.timeline(), f.updatedAt(), "with ops", mutation, 0, {}, ops);
+    const Reply first = okValue(writer->call("rows.write", {{"mutationId", mutation}}, bytes(withOpsBody)).wait(), "save with ops");
     const auto withOps = eventOf(updatedAtOf(first));
     require(withOps && withOps->ops == ops, "the event of the save carries the ops: " + watch.dump());
-    const Reply replay = okValue(writer->call("documents.save", saveParams(f.timeline(), f.updatedAt(), mutation), bytes(body.dump())).wait(), "replay");
-    require(updatedAtOf(replay) == updatedAtOf(first), "the replay answers the first revision");
+    const Reply replay = okValue(writer->call("rows.write", {{"mutationId", mutation}}, bytes(withOpsBody)).wait(), "replay");
+    require(replay.result.at("replayed").get<bool>() && updatedAtOf(replay) == updatedAtOf(first), "the replay answers the first revision");
     const Reply plain = okValue(save(*writer, f.timeline(), updatedAtOf(first), "no ops"), "save without ops");
     const auto withoutOps = eventOf(updatedAtOf(plain));
     require(withoutOps && !withoutOps->ops, "the event of a save without ops has none: " + watch.dump());
     const auto withOpsCount = std::count_if(watch.events->begin(), watch.events->end(), [](const wire::ChangeEvent& e) { return e.ops.has_value(); });
     require(withOpsCount == 1, "only the first event of the save with ops carries them: " + watch.dump());
-    // Ops above the event bound travel as none: the save lands, and an editor takes the whole document.
-    Json large = Json::parse(timelineBody("large ops"));
-    large["ops"] = Json::array({{{"tool", "add_marker"}, {"input", {{"label", std::string(std::size_t{300} * 1024U, 'x')}}}}});
-    const Reply big = okValue(writer->call("documents.save", saveParams(f.timeline(), updatedAtOf(plain), hex32()), bytes(large.dump())).wait(), "large ops");
-    const auto bigEvent = eventOf(updatedAtOf(big));
-    require(bigEvent && !bigEvent->ops, "ops above the bound travel as none: " + watch.dump());
-    for (const Json& bad : {Json("add_marker"), Json::array({{{"input", Json::object()}}}), Json::array({{{"tool", "x"}, {"input", 1}}}),
-                            Json::array({{{"tool", ""}, {"input", Json::object()}}})}) {
-        Json refusedBody = Json::parse(timelineBody("bad ops"));
-        refusedBody["ops"] = bad;
-        const auto refused = writer->call("documents.save", saveParams(f.timeline(), updatedAtOf(big), hex32()), bytes(refusedBody.dump())).wait();
-        require(!refused && refused.error().code == Errc::Invalid, "ops of the wrong shape are refused: " + bad.dump());
-    }
+    // Oversized event ops (exceeding 1 MiB event header bound) are refused before commit with TooLarge.
+    const std::string hugeMut = hex32();
+    const Json hugeOps = Json::array({{{"tool", "add_marker"}, {"input", {{"label", std::string(std::size_t{1200} * 1024U, 'x')}}}}});
+    const auto hugeRefused = writer->call("rows.write", {{"mutationId", hugeMut}},
+                                          bytes(saveWriteBody(f.timeline(), updatedAtOf(plain), "huge ops", hugeMut, 0, {}, hugeOps))).wait();
+    require(!hugeRefused, "oversized event frame refused before commit");
+    // Malformed event ops (non-array) are refused with Validation.
+    Json badBody = Json::parse(saveWriteBody(f.timeline(), updatedAtOf(plain), "bad ops", hex32()));
+    badBody["events"][0]["ops"] = "add_marker";
+    const auto badRefused = writer->call("rows.write", Json::object(), bytes(badBody.dump())).wait();
+    require(!badRefused && badRefused.error().code == Errc::Invalid, "non-array event ops are refused");
     close(reader);
     close(writer);
     finish(f);

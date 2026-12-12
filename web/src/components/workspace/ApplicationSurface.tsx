@@ -1,3 +1,4 @@
+import { PROTO } from "../../proto/simpleEntry";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
@@ -411,8 +412,8 @@ const ApplicationSurface = ({
         <ModeSwitch<ApplicationView>
           ariaLabel={t("i18n-next51.application.appView")}
           options={[
-            { value: "run", label: t("i18n-next51.application.run") },
-            { value: "design", label: t("i18n-next51.application.design") },
+            { value: "run", label: PROTO ? t("simple_entry.modes.use") : t("i18n-next51.application.run") },
+            { value: "design", label: PROTO ? t("simple_entry.modes.edit") : t("i18n-next51.application.design") },
             { value: "settings", label: t("i18n-next51.application.settings") }
           ]}
           value={view}

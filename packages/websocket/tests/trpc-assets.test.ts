@@ -442,35 +442,32 @@ describe("assets router", () => {
   });
 
   // ── recursive ───────────────────────────────────────────────────
+  // The walk reads every row in scope with one `Asset.paginate` and builds
+  // the tree from `parent_id` in memory.
+  const scopeRows = (rows: unknown[]) =>
+    (Asset.paginate as ReturnType<typeof vi.fn>).mockResolvedValue([rows, ""]);
+
   describe("recursive", () => {
     it("returns a flat list of all descendants", async () => {
-      const child1 = makeAsset({ id: "c1", content_type: "image/png" });
-      const folder = makeAsset({ id: "f1", content_type: "folder" });
-      const grandchild = makeAsset({ id: "gc", content_type: "image/png" });
-
-      (Asset.getChildren as ReturnType<typeof vi.fn>).mockImplementation(
-        (_userId: string, parentId: string) => {
-          if (parentId === "root") return Promise.resolve([child1, folder]);
-          if (parentId === "f1") return Promise.resolve([grandchild]);
-          return Promise.resolve([]);
-        }
-      );
+      const child1 = makeAsset({ id: "c1", parent_id: "root", content_type: "image/png" });
+      const folder = makeAsset({ id: "f1", parent_id: "root", content_type: "folder" });
+      const grandchild = makeAsset({ id: "gc", parent_id: "f1", content_type: "image/png" });
+      const elsewhere = makeAsset({ id: "x", parent_id: "other", content_type: "image/png" });
+      scopeRows([child1, folder, grandchild, elsewhere]);
 
       const caller = createCaller(makeCtx());
       const result = await caller.assets.recursive({ id: "root" });
       expect(result.assets.map((a) => a.id)).toEqual(["c1", "f1", "gc"]);
+      expect(Asset.paginate).toHaveBeenCalledTimes(1);
+      expect(Asset.getChildren).not.toHaveBeenCalled();
     });
 
     it("walks only descendants from the requested loose scope", async () => {
-      const childA = makeAsset({ id: "a", project_id: "default" });
-      const childB = makeAsset({ id: "b", project_id: "project-b" });
+      const childA = makeAsset({ id: "a", parent_id: "root", project_id: "default" });
       (Asset.find as ReturnType<typeof vi.fn>).mockResolvedValue(
         makeAsset({ id: "root", content_type: "folder", project_id: "default" })
       );
-      (Asset.getChildren as ReturnType<typeof vi.fn>).mockImplementation(
-        (_userId: string, _folderId: string, _limit: number, projectId?: string) =>
-          Promise.resolve(projectId === "default" ? [childA] : [childB])
-      );
+      scopeRows([childA]);
 
       const caller = createCaller(makeCtx());
       const result = await caller.assets.recursive({
@@ -479,12 +476,23 @@ describe("assets router", () => {
       });
 
       expect(result.assets.map((a) => a.id)).toEqual(["a"]);
-      expect(Asset.getChildren).toHaveBeenCalledWith(
+      expect(Asset.paginate).toHaveBeenCalledWith(
         "user-1",
-        "root",
-        10000,
-        "default"
+        expect.objectContaining({ projectId: "default" })
       );
+    });
+
+    it("does not descend into a folder of another project", async () => {
+      (Asset.find as ReturnType<typeof vi.fn>).mockResolvedValue(
+        makeAsset({ id: "root", content_type: "folder", project_id: "default" })
+      );
+      scopeRows([
+        makeAsset({ id: "f", parent_id: "root", content_type: "folder", project_id: "p9" }),
+        makeAsset({ id: "inside", parent_id: "f", project_id: "default" })
+      ]);
+      const caller = createCaller(makeCtx());
+      const result = await caller.assets.recursive({ id: "root", project_id: "default" });
+      expect(result.assets.map((a) => a.id)).toEqual(["f"]);
     });
   });
 
@@ -492,21 +500,18 @@ describe("assets router", () => {
     const tree = () => {
       const folder = makeAsset({
         id: "f1",
+        parent_id: "root",
         content_type: "folder",
         created_at: "2026-01-01T00:00:00Z"
       });
       const files = [1, 2, 3, 4, 5].map((n) =>
-        makeAsset({ id: `a${n}`, created_at: `2026-01-0${n}T00:00:00Z` })
+        makeAsset({
+          id: `a${n}`,
+          parent_id: n >= 4 ? "f1" : "root",
+          created_at: `2026-01-0${n}T00:00:00Z`
+        })
       );
-      (Asset.getChildren as ReturnType<typeof vi.fn>).mockImplementation(
-        (_userId: string, parentId: string) => {
-          if (parentId === "root") {
-            return Promise.resolve([files[0], folder, files[1], files[2]]);
-          }
-          if (parentId === "f1") return Promise.resolve([files[3], files[4]]);
-          return Promise.resolve([]);
-        }
-      );
+      scopeRows([files[0], folder, files[1], files[2], files[3], files[4]]);
     };
 
     it("walks the tree in pages, newest files first, folders on page one", async () => {
@@ -611,10 +616,10 @@ describe("assets router", () => {
       searchMock().mockResolvedValue(found([]));
       const order: string[] = [];
       const migrate = vi
-        .spyOn(Project, "migrateToPersonal")
+        .spyOn(Project, "preparePersonal")
         .mockImplementation(async () => {
           order.push("migrate");
-          return {} as Awaited<ReturnType<typeof Project.migrateToPersonal>>;
+          return {} as Awaited<ReturnType<typeof Project.preparePersonal>>;
         });
       searchMock().mockImplementation(async () => {
         order.push("search");

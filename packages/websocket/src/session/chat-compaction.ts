@@ -15,7 +15,7 @@
  */
 
 import { PROVIDER_IDS } from "@nodetool-ai/protocol";
-import { isCompactionMessage } from "@nodetool-ai/models";
+import { isCompactionMessage } from "./chat-history.js";
 import {
   estimatePromptTokens,
   sanitizeForLog,

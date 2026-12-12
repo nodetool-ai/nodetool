@@ -9,7 +9,7 @@
  * (`externalPathLookup`). An object store has no path to hand out, so it
  * reads the bytes instead.
  */
-import { FileStorageAdapter } from "@nodetool-ai/storage";
+import { FileStorageAdapter, retrieveByteRange } from "@nodetool-ai/storage";
 import type {
   DownloadUrlOptions,
   StorageAdapter,
@@ -95,6 +95,25 @@ export class ProjectAssetStorageAdapter implements StorageAdapter {
 
   store(key: string, data: Uint8Array, contentType?: string): Promise<string> {
     return this.inner.store(key, data, contentType);
+  }
+
+  copy(fromUri: string, toKey: string): Promise<string | null> {
+    return this.inner.copy
+      ? this.inner.copy(fromUri, toKey)
+      : Promise.resolve(null);
+  }
+
+  async retrieveRange(
+    uri: string,
+    range: { start: number; end: number }
+  ): Promise<Uint8Array | null> {
+    // The store holds the bytes of most assets. A file kept in a project
+    // folder has no stored object, so that answer comes from the whole file.
+    const stored = await retrieveByteRange(this.inner, uri, range);
+    if (stored) return stored;
+    const bytes = await this.retrieve(uri);
+    if (!bytes || range.start >= bytes.byteLength) return null;
+    return bytes.subarray(range.start, range.end + 1);
   }
 
   async retrieve(uri: string): Promise<Uint8Array | null> {

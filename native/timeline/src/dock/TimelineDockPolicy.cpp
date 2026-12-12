@@ -26,7 +26,7 @@ QStringList nativeHidden(const QString& name) {
         {"Editing", {"music", "trackEffects"}},
         {"Script", {"music", "trackEffects"}},
         {"Assistant", {"music", "trackEffects"}},
-        {"Review", {"effectControls", "effects", "motion", "ai", "color", "audio", "music", "trackEffects"}},
+        {"Review", {"effectControls", "effects", "motion", "ai", "assistantReview", "color", "audio", "music", "trackEffects"}},
         {"Color", {"music", "trackEffects"}},
         {"Audio", {"music", "trackEffects"}},
         {"Music", {"effectControls", "motion", "ai", "color", "scopes", "trackEffects"}}};
@@ -128,7 +128,8 @@ DockHostPolicy makeTimelineDockPolicy() {
     policy.createPreset = createLayout;
     // The tab a native panel takes its place beside when a layout first meets it.
     policy.panelNeighbours = {{"effectControls", "inspector"}, {"motion", "effectControls"}, {"effects", "assets"},
-                              {"ai", "assistant"}, {"stepEditor", "pianoRoll"}};
+                              {"ai", "assistant"}, {"assistantReview", "ai"},
+                              {"stepEditor", "pianoRoll"}};
     policy.presetHiddenPanels = nativeHidden;
     // A fresh Script workspace opens on the scripts panel.
     policy.presetFocusPanels = {{"Script", "script"}};

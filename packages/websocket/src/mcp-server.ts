@@ -13,6 +13,7 @@ import {
   StreamableHTTPError
 } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { AjvJsonSchemaValidator } from "@modelcontextprotocol/sdk/validation/ajv";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import {
   ErrorCode,
@@ -73,6 +74,18 @@ export const MCP_SCOPE_REQUIRED_MESSAGE =
 
 const log = createLogger("nodetool.websocket.mcp-server");
 
+let jsonSchemaValidator: AjvJsonSchemaValidator | null = null;
+
+/**
+ * One validator for every session. The SDK builds an Ajv instance per server
+ * when none is passed, and this server only uses it for elicitation, which it
+ * never sends.
+ */
+function sharedJsonSchemaValidator(): AjvJsonSchemaValidator {
+  jsonSchemaValidator ??= new AjvJsonSchemaValidator();
+  return jsonSchemaValidator;
+}
+
 /**
  * Create a configured MCP server: `execute_code`, `view_image`, the
  * capabilities and sandbox resources, and the guest-contract instructions.
@@ -90,7 +103,10 @@ export function createMcpServer(options?: McpServerOptions): McpServer {
       name: "NodeTool API Server",
       version: "1.0.0"
     },
-    { instructions: MCP_SERVER_INSTRUCTIONS }
+    {
+      instructions: MCP_SERVER_INSTRUCTIONS,
+      jsonSchemaValidator: sharedJsonSchemaValidator()
+    }
   );
 
   registerAgentMcpTools(server, options);
@@ -630,6 +646,18 @@ function scopeRefusal(challenge?: string): Response {
 /** Session ids this mount accepts: the spec's visible-ASCII range, bounded. */
 const SESSION_ID_PATTERN = /^[\x21-\x7E]{1,128}$/;
 
+/** Whether a POST body is, or contains, an `initialize` request. */
+async function carriesInitialize(request: Request): Promise<boolean> {
+  let body: unknown;
+  try {
+    body = await request.clone().json();
+  } catch {
+    return false;
+  }
+  const messages = Array.isArray(body) ? body : [body];
+  return messages.some((message) => isInitializeRequest(message));
+}
+
 /** JSON-RPC error body, the shape the SDK transport uses for its own refusals. */
 function jsonRpcError(status: number, code: number, message: string): Response {
   return new Response(
@@ -806,6 +834,16 @@ async function routeMcpHttpRequest(
     const scoped = { ...options, agentToolsScope: options.agentToolsScope };
     if (sessionId && !SESSION_ID_PATTERN.test(sessionId)) {
       return sessionNotFound();
+    }
+    // Only an initialize opens a session. Anything else without a session id
+    // is refused here, before a server is built for it (about 5 ms and a
+    // session's memory) and before it can evict one of the user's sessions.
+    if (!sessionId && !(await carriesInitialize(request))) {
+      return jsonRpcError(
+        400,
+        ErrorCode.ConnectionClosed,
+        "Bad Request: Server not initialized"
+      );
     }
 
     // One user's clients cannot crowd out everyone else's: their oldest

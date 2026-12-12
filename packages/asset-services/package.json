@@ -71,6 +71,11 @@
       "import": "./dist/folder-locks.js",
       "default": "./dist/folder-locks.js"
     },
+    "./project-folder-cache": {
+      "nodetool-dev": "./src/project-folder-cache.ts",
+      "types": "./dist/project-folder-cache.d.ts",
+      "import": "./dist/project-folder-cache.js"
+    },
     "./storage": {
       "nodetool-dev": "./src/storage.ts",
       "types": "./dist/storage.d.ts",

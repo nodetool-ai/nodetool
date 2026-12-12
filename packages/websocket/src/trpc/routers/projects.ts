@@ -55,7 +55,8 @@ import {
   listProjectDocuments,
   DocumentFileMoveError,
   summarizeProject,
-  summarizeProjectDocumentPage
+  summarizeProjectDocumentPage,
+  summarizeProjectList
 } from "@nodetool-ai/models";
 import { getProject, listProjects } from "@nodetool-ai/document-services/reads/projects";
 import {
@@ -229,7 +230,7 @@ async function isOwnedRestorableTab(
 }
 
 async function prepareUser(userId: string): Promise<void> {
-  const { project: personal } = await Project.migrateToPersonal(userId);
+  const personal = await Project.preparePersonal(userId);
   if (personal.workspace_id) return;
   // Personal is created lazily, after the startup migration has run, so its
   // folder is assigned the first time it is seen without one.
@@ -383,9 +384,9 @@ export const projectsRouter = router({
     }),
 
   /**
-   * Every project with the rollup its card shows. The projects list needs
-   * status and spend per card, and asking for them one project at a time is
-   * the same work over N round trips.
+   * Every project with the rollup its card shows: documents by kind, the
+   * newest status per kind, the first stills and the spend. Entities are
+   * left out, since no card shows them; `get` has them.
    */
   summaries: protectedProcedure
     .input(listInput)
@@ -393,9 +394,14 @@ export const projectsRouter = router({
     .query(async ({ ctx }) => {
       await prepareUser(ctx.userId);
       const projects = await listProjects(ctx.userId);
+      const summaries = await summarizeProjectList(
+        ctx.userId,
+        projects.map((project) => project.id)
+      );
       return Promise.all(
         projects.map(async (project) => {
-          const summary = await summarizeProject(ctx.userId, project.id);
+          const summary = summaries.get(project.id);
+          if (!summary) throw new Error(`No summary for project ${project.id}`);
           return projectDetail.parse({
             project: await toResponse(project),
             documents: summary.documents,

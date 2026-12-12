@@ -19,18 +19,16 @@
  * Design: docs/tool-class-retirement-design.md § "Migration".
  */
 
-import type { JsonSchema, ProcessingContext } from "@nodetool-ai/runtime";
+import type { ProcessingContext } from "@nodetool-ai/runtime";
 import type {
-  Script,
-  ScriptDocument,
+  ScriptDocumentSchema as ScriptDocument,
   ScriptSetup,
-  Storyboard,
   ScriptLine,
   ScriptSection,
-  ScriptSpeaker,
-  ScriptTake,
-  ScriptVoiceBinding
-} from "@nodetool-ai/models";
+  Speaker as ScriptSpeaker,
+  Take as ScriptTake,
+  VoiceBinding as ScriptVoiceBinding
+} from "@nodetool-ai/protocol/api-schemas/scripts.js";
 import type {
   Screenplay,
   ScriptLinkDocument,
@@ -75,7 +73,8 @@ import {
 import { clampConcurrency, mapWithConcurrency } from "./concurrency.js";
 
 import { resolveProjectId } from "./project-scope.js";
-import { editWithRename, parseRename, renameOwned } from "./rename.js";
+import { editWithRename, parseRename } from "./rename.js";
+import { requireCapabilityMethod } from "./store-port.js";
 /** Lines one call may voice, so a whole-script call cannot run away. */
 const MAX_LINES_PER_CALL = 60;
 /** Tokens the writer may spend on one script. */
@@ -105,9 +104,72 @@ const isError = (value: unknown): value is ToolError =>
 const errorMessage = (e: unknown): string =>
   e instanceof Error ? e.message : String(e);
 
+interface StoredScriptRow {
+  id: string;
+  user_id?: string;
+  project_id: string;
+  name: string;
+  timeline_id: string | null;
+  storyboard_id: string | null;
+  updated_at: string;
+}
+
 interface ScriptHandle {
-  row: Script;
+  row: StoredScriptRow;
   doc: ScriptDocument;
+}
+
+const emptyScriptDocument = (): ScriptDocument => ({
+  cast: [],
+  sections: []
+});
+
+function toScriptHandle(raw: unknown): ScriptHandle {
+  const rec = (isRecord(raw) ? raw : {}) as Record<string, unknown>;
+  const rawDoc = rec["document"];
+  const doc = (
+    typeof rawDoc === "string"
+      ? JSON.parse(rawDoc)
+      : isRecord(rawDoc)
+        ? rawDoc
+        : emptyScriptDocument()
+  ) as ScriptDocument;
+  const projectId =
+    typeof rec["project_id"] === "string"
+      ? rec["project_id"]
+      : typeof rec["projectId"] === "string"
+        ? rec["projectId"]
+        : "default";
+  const timelineId =
+    typeof rec["timeline_id"] === "string"
+      ? rec["timeline_id"]
+      : typeof rec["timelineId"] === "string"
+        ? rec["timelineId"]
+        : null;
+  const storyboardId =
+    typeof rec["storyboard_id"] === "string"
+      ? rec["storyboard_id"]
+      : typeof rec["storyboardId"] === "string"
+        ? rec["storyboardId"]
+        : null;
+  const updatedAt =
+    typeof rec["updated_at"] === "string"
+      ? rec["updated_at"]
+      : typeof rec["updatedAt"] === "string"
+        ? rec["updatedAt"]
+        : "";
+  const row: StoredScriptRow = {
+    id: String(rec["id"] ?? ""),
+    project_id: projectId,
+    name: String(rec["name"] ?? ""),
+    timeline_id: timelineId,
+    storyboard_id: storyboardId,
+    updated_at: updatedAt
+  };
+  if (typeof rec["user_id"] === "string") {
+    row.user_id = rec["user_id"];
+  }
+  return { row, doc };
 }
 
 async function loadScript(
@@ -117,14 +179,14 @@ async function loadScript(
   if (!isNonEmptyString(scriptId)) {
     return { error: "script_id is required (use list_scripts to find one)." };
   }
-  const { Script } = await import("@nodetool-ai/models");
-  const row = await Script.findById(scriptId);
-  // A script owned by someone else reads as missing — the same rule the tRPC
-  // router's ownership check applies.
-  if (!row || row.user_id !== run.context.userId) {
+  const userId = run.context.userId;
+  if (!userId) return { error: "No user is bound to this session." };
+  const getScriptFn = await requireCapabilityMethod(run, "getScript");
+  const raw = await getScriptFn({ userId, id: scriptId });
+  if (!raw) {
     return { error: `Script ${scriptId} was not found.` };
   }
-  return { row, doc: row.toDocument() };
+  return toScriptHandle(raw);
 }
 
 /** Resolve a line reference: line id, 0-based reading-order index, or its text. */
@@ -147,15 +209,17 @@ function findLine(lines: ScriptLine[], target: string): ScriptLine | undefined {
  * fresher document, never to the stale copy the synthesis started from.
  */
 async function appendTake(
+  run: CapabilityRun,
   scriptId: string,
   lineId: string,
   take: ScriptTake
 ): Promise<ScriptLine | ToolError> {
-  const { Script } = await import("@nodetool-ai/models");
+  const userId = run.context.userId;
+  if (!userId) return { error: "No user is bound to this session." };
   for (let attempt = 0; attempt < CAS_ATTEMPTS; attempt++) {
-    const row = await Script.findById(scriptId);
-    if (!row) return { error: `Script ${scriptId} was not found.` };
-    const doc = row.toDocument();
+    const current = await loadScript(run, scriptId);
+    if (isError(current)) return current;
+    const { row, doc } = current;
     let updated: ScriptLine | undefined;
     const sections = doc.sections.map((section) => ({
       ...section,
@@ -171,22 +235,35 @@ async function appendTake(
     }));
     if (!updated)
       return { error: `Line ${lineId} is no longer in the script.` };
-    const saved = await Script.updateFieldsIfUnchanged(
-      scriptId,
-      row.updated_at,
-      { document: JSON.stringify({ ...doc, sections }) },
-      // The take op rides on the write so an open editor merges this into its
-      // draft per line instead of treating the whole script as replaced.
-      {
-        ops: [
-          {
-            tool: "append_take",
-            input: { line_id: lineId, take_id: take.id }
-          }
-        ]
-      }
-    );
-    if (saved) return updated;
+    const nextDoc = { ...doc, sections };
+    if (run.store !== undefined) {
+      const updateScriptFn = await requireCapabilityMethod(run, "updateScript");
+      const saved = await updateScriptFn({
+        userId,
+        id: scriptId,
+        document: nextDoc,
+        baseUpdatedAt: row.updated_at
+      });
+      if (saved) return updated;
+    } else {
+      const { Script } = await import("@nodetool-ai/models");
+      const saved = await Script.updateFieldsIfUnchanged(
+        scriptId,
+        row.updated_at,
+        { document: JSON.stringify(nextDoc) },
+        // The take op rides on the write so an open editor merges this into its
+        // draft per line instead of treating the whole script as replaced.
+        {
+          ops: [
+            {
+              tool: "append_take",
+              input: { line_id: lineId, take_id: take.id }
+            }
+          ]
+        }
+      );
+      if (saved) return updated;
+    }
   }
   return {
     error: `Script ${scriptId} is being modified concurrently; the take was synthesized but could not be saved. Retry the call.`
@@ -318,13 +395,13 @@ const EMPTY_LINK: StoryboardLinkSummary = {
  * affordances do not.
  */
 async function storyboardLinkFor(
+  run: CapabilityRun,
   userId: string | undefined,
   storyboardId: string | null,
   scriptId: string,
   doc: ScriptDocument
 ): Promise<StoryboardLinkSummary> {
   if (!userId || !storyboardId) return EMPTY_LINK;
-  const { Storyboard } = await import("@nodetool-ai/models");
   const { orphanedLineIds, shotDialogueDrifted, validateScriptLink } =
     await import("@nodetool-ai/protocol");
 
@@ -334,13 +411,25 @@ async function storyboardLinkFor(
     issues: [message]
   });
 
-  const board = await Storyboard.findById(storyboardId);
-  if (!board || board.user_id !== userId) {
+  const getStoryboardFn = await requireCapabilityMethod(run, "getStoryboard");
+  const boardRaw = await getStoryboardFn({ userId, id: storyboardId });
+  if (!boardRaw) {
     return stale(
       `Storyboard ${storyboardId} is no longer available, so the script's back-pointer is stale.`
     );
   }
-  const boardDoc = board.toDocument();
+  const boardRec = (isRecord(boardRaw) ? boardRaw : {}) as Record<
+    string,
+    unknown
+  >;
+  const rawBoardDoc = boardRec["document"];
+  const boardDoc = (
+    typeof rawBoardDoc === "string"
+      ? JSON.parse(rawBoardDoc)
+      : isRecord(rawBoardDoc)
+        ? rawBoardDoc
+        : {}
+  ) as { screenplay?: Screenplay; shots?: Shot[] };
   if (boardDoc.screenplay?.script_id !== scriptId) {
     return stale(
       `Storyboard ${storyboardId} does not link this script back, so the back-pointer is stale.`
@@ -349,7 +438,7 @@ async function storyboardLinkFor(
 
   const screenplay: Screenplay = {
     ...boardDoc.screenplay,
-    shots: boardDoc.shots
+    shots: Array.isArray(boardDoc.shots) ? boardDoc.shots : []
   };
   const scriptDoc: ScriptLinkDocument = { sections: doc.sections };
   const linesById = new Map(
@@ -366,7 +455,7 @@ async function storyboardLinkFor(
   const validation = validateScriptLink(screenplay, scriptDoc);
   return {
     linked: true,
-    storyboard_id: board.id,
+    storyboard_id: String(boardRec["id"] ?? storyboardId),
     orphan_line_ids: orphanedLineIds(screenplay, scriptDoc),
     drifted_shot_ids: screenplay.shots
       .filter((shot) => shotDialogueDrifted(shot, linesById))
@@ -383,14 +472,13 @@ const listScripts: CapabilityExport = {
   impl: async (run, params) => {
     const userId = run.context.userId;
     if (!userId) return { error: "No user is bound to this session." };
-    const { Script } = await import("@nodetool-ai/models");
     const { currentTake, effectiveVoice, needsVoicing, scriptLines } =
       await import("@nodetool-ai/timeline");
     const limit = Math.max(1, Math.min(Number(params["limit"]) || 20, 100));
-    const rows = await Script.listByUser(userId, limit);
+    const listScriptsFn = await requireCapabilityMethod(run, "listScripts");
+    const rows = (await listScriptsFn({ userId, limit })).map(toScriptHandle);
     return {
-      scripts: rows.map((row) => {
-        const doc = row.toDocument();
+      scripts: rows.map(({ row, doc }) => {
         const lines = scriptLines(doc.sections);
         return {
           id: row.id,
@@ -421,44 +509,31 @@ const createScript: CapabilityExport = {
     if (!isNonBlankString(name)) {
       return { error: "name is required and must be a non-empty string." };
     }
-    const { Script, emptyScriptDocument } = await import("@nodetool-ai/models");
 
     const requestedId = isNonBlankString(params["id"])
       ? params["id"].trim()
       : undefined;
-    if (requestedId) {
-      const existing = await Script.findById(requestedId);
-      if (existing) {
-        // A script someone else owns reads as taken, not as theirs to read.
-        if (existing.user_id !== userId) {
-          return { error: `A script with id ${requestedId} already exists.` };
-        }
-        return {
-          ok: true,
-          script_id: existing.id,
-          name: existing.name,
-          project_id: existing.project_id,
-          updated_at: existing.updated_at
-        };
-      }
+    const createScriptFn = await requireCapabilityMethod(run, "createScript");
+    try {
+      const created = toScriptHandle(
+        await createScriptFn({
+          userId,
+          ...(requestedId !== undefined && { id: requestedId }),
+          projectId: resolveProjectId(run, params),
+          name: name.trim(),
+          document: emptyScriptDocument()
+        })
+      );
+      return {
+        ok: true,
+        script_id: created.row.id,
+        name: created.row.name,
+        project_id: created.row.project_id,
+        updated_at: created.row.updated_at
+      };
+    } catch (error) {
+      return { error: errorMessage(error) };
     }
-
-    const fields: ConstructorParameters<typeof Script>[0] = {
-      user_id: userId,
-      project_id: resolveProjectId(run, params),
-      name: name.trim(),
-      document: JSON.stringify(emptyScriptDocument())
-    };
-    if (requestedId) fields.id = requestedId;
-    const script = new Script(fields);
-    await script.save();
-    return {
-      ok: true,
-      script_id: script.id,
-      name: script.name,
-      project_id: script.project_id,
-      updated_at: script.updated_at
-    };
   }
 };
 
@@ -471,6 +546,7 @@ const getScript: CapabilityExport = {
     const { currentTake, effectiveVoice, needsVoicing, scriptLines } =
       await import("@nodetool-ai/timeline");
     const link = await storyboardLinkFor(
+      run,
       run.context.userId,
       row.storyboard_id ?? null,
       row.id,
@@ -757,7 +833,7 @@ const voiceScriptLines: CapabilityExport = {
             }),
             createdAt: new Date().toISOString()
           };
-          const saved = await appendTake(row.id, line.id, take);
+          const saved = await appendTake(run, row.id, line.id, take);
           if (isError(saved)) return { ...base, error: saved.error };
 
           return {
@@ -794,7 +870,8 @@ const assembleScriptTimeline: CapabilityExport = {
     if (isError(handle)) return handle;
     const { row, doc } = handle;
 
-    const { Script, TimelineSequence } = await import("@nodetool-ai/models");
+    const userId = context.userId;
+    if (!userId) return { error: "No user is bound to this session." };
     const { buildScriptTimeline, foreignTimelineParts } =
       await import("@nodetool-ai/timeline");
 
@@ -815,6 +892,141 @@ const assembleScriptTimeline: CapabilityExport = {
     const name = isNonEmptyString(params["name"])
       ? params["name"]
       : row.name;
+
+    if (run.store !== undefined) {
+      const getTimelineFn = await requireCapabilityMethod(
+        run,
+        "getTimelineSequence"
+      );
+      const updateScriptFn = await requireCapabilityMethod(run, "updateScript");
+      const existingRaw = row.timeline_id
+        ? await getTimelineFn({ userId, id: row.timeline_id })
+        : null;
+
+      if (!existingRaw) {
+        const createTimelineFn = await requireCapabilityMethod(
+          run,
+          "createTimelineSequence"
+        );
+        const createdRaw = await createTimelineFn({
+          userId,
+          sequence: {
+            projectId: row.project_id,
+            name,
+            fps,
+            durationMs: assembled.durationMs,
+            tracks: assembled.tracks,
+            clips: assembled.clips,
+            markers: []
+          }
+        });
+        const createdRec = (isRecord(createdRaw) ? createdRaw : {}) as Record<
+          string,
+          unknown
+        >;
+        const createdId = String(createdRec["id"] ?? "");
+        if (row.timeline_id !== createdId) {
+          await updateScriptFn({
+            userId,
+            id: row.id,
+            timelineId: createdId,
+            baseUpdatedAt: row.updated_at
+          });
+        }
+        return {
+          ok: true,
+          timeline_id: createdId,
+          name: String(createdRec["name"] ?? name),
+          fps,
+          duration_ms: assembled.durationMs,
+          clip_count: assembled.clips.length,
+          track_count: assembled.tracks.length,
+          skipped_line_ids: assembled.skippedLineIds
+        };
+      }
+
+      const updateTimelineFn = await requireCapabilityMethod(
+        run,
+        "updateTimelineSequence"
+      );
+      const existingRec = existingRaw as unknown as Record<string, unknown>;
+      const existingId = String(existingRec["id"] ?? row.timeline_id ?? "");
+      for (let attempt = 0; attempt < CAS_ATTEMPTS; attempt++) {
+        const currentRaw =
+          attempt === 0
+            ? existingRaw
+            : await getTimelineFn({ userId, id: existingId });
+        if (!currentRaw) {
+          return {
+            error: `Timeline ${existingId} was deleted while assembling; create a new timeline by calling this again.`
+          };
+        }
+        const currentRec = currentRaw as unknown as Record<string, unknown>;
+        const previousRaw = isRecord(currentRec["document"])
+          ? currentRec["document"]
+          : currentRec;
+        const previousDoc = previousRaw as unknown as Parameters<
+          typeof foreignTimelineParts
+        >[0] & { markers?: unknown[] };
+        const foreign = foreignTimelineParts(
+          previousDoc,
+          (clip) => clip.scriptId === row.id
+        );
+        const tracks = [...assembled.tracks, ...foreign.tracks];
+        const clips = [...assembled.clips, ...foreign.clips];
+        const durationMs = clips.reduce(
+          (end, c) => Math.max(end, c.startMs + c.durationMs),
+          0
+        );
+        const saved = await updateTimelineFn({
+          userId,
+          id: existingId,
+          sequence: {
+            ...currentRec,
+            id: existingId,
+            name,
+            fps,
+            durationMs,
+            tracks,
+            clips,
+            markers: Array.isArray(previousDoc.markers)
+              ? previousDoc.markers
+              : []
+          },
+          baseUpdatedAt:
+            typeof currentRec["updated_at"] === "string"
+              ? currentRec["updated_at"]
+              : typeof currentRec["updatedAt"] === "string"
+                ? currentRec["updatedAt"]
+                : undefined
+        });
+        if (!saved) continue;
+
+        if (row.timeline_id !== existingId) {
+          await updateScriptFn({
+            userId,
+            id: row.id,
+            timelineId: existingId,
+            baseUpdatedAt: row.updated_at
+          });
+        }
+        return {
+          ok: true,
+          timeline_id: existingId,
+          name,
+          fps,
+          duration_ms: durationMs,
+          clip_count: clips.length,
+          track_count: tracks.length,
+          skipped_line_ids: assembled.skippedLineIds
+        };
+      }
+      return {
+        error: `Timeline ${existingId} is being modified concurrently; the assembly finished but could not be saved. Retry the call.`
+      };
+    }
+
+    const { Script, TimelineSequence } = await import("@nodetool-ai/models");
 
     const existing = row.timeline_id
       ? await TimelineSequence.findById(row.timeline_id)
@@ -1478,13 +1690,30 @@ const editScript: CapabilityExport = {
       rename: async (next) => {
         const script = await loadScript(run, params["script_id"]);
         if (isError(script)) return script;
-        const { Script } = await import("@nodetool-ai/models");
-        return renameOwned(Script, {
+        const userId = run.context.userId;
+        if (!userId) return { error: "No user is bound to this session." };
+        const updateScriptFn = await requireCapabilityMethod(
+          run,
+          "updateScript"
+        );
+        const renamedRaw = await updateScriptFn({
+          userId,
           id: script.row.id,
-          userId: run.context.userId,
           name: next,
-          label: "Script"
+          baseUpdatedAt: script.row.updated_at
         });
+        if (!renamedRaw) {
+          return {
+            error: `Script ${script.row.id} changed since it was read; nothing was saved. Re-read it and retry.`
+          };
+        }
+        const renamed = toScriptHandle(renamedRaw);
+        return {
+          id: renamed.row.id,
+          user_id: userId,
+          name: renamed.row.name,
+          updated_at: renamed.row.updated_at
+        };
       }
     });
   }
@@ -1498,7 +1727,6 @@ async function applyScriptEdit(
   const ops = parseScriptOps(params["ops"]);
   if (isError(ops)) return ops;
 
-  const { Script } = await import("@nodetool-ai/models");
   const { scriptLines } = await import("@nodetool-ai/timeline");
 
   for (let attempt = 0; attempt < CAS_ATTEMPTS; attempt++) {
@@ -1540,22 +1768,38 @@ async function applyScriptEdit(
       }
     }
 
-    const saved = await Script.updateFieldsIfUnchanged(
-      row.id,
-      row.updated_at,
-      {
-        document: JSON.stringify(doc)
-      },
-      // The ops ride on the write so an open editor merges this change per
-      // merge unit instead of treating the script as replaced.
-      { ops: resolvedOps }
-    );
-    if (!saved) continue;
+    let savedUpdatedAt: string | null = null;
+    if (run.store !== undefined) {
+      const userId = run.context.userId;
+      if (!userId) return { error: "No user is bound to this session." };
+      const updateScriptFn = await requireCapabilityMethod(run, "updateScript");
+      const saved = await updateScriptFn({
+        userId,
+        id: row.id,
+        document: doc,
+        baseUpdatedAt: row.updated_at
+      });
+      if (saved) savedUpdatedAt = toScriptHandle(saved).row.updated_at;
+    } else {
+      const { Script } = await import("@nodetool-ai/models");
+      const saved = await Script.updateFieldsIfUnchanged(
+        row.id,
+        row.updated_at,
+        {
+          document: JSON.stringify(doc)
+        },
+        // The ops ride on the write so an open editor merges this change per
+        // merge unit instead of treating the script as replaced.
+        { ops: resolvedOps }
+      );
+      if (saved) savedUpdatedAt = saved.updated_at;
+    }
+    if (savedUpdatedAt === null) continue;
 
     const failed = records.filter((record) => !record.ok);
     return {
       script_id: row.id,
-      updated_at: saved.updated_at,
+      updated_at: savedUpdatedAt,
       applied: records.length - failed.length,
       failed: failed.length,
       ops: records,
@@ -1886,16 +2130,19 @@ const deriveStoryboardFromScript: CapabilityExport = {
     // pointer written first could name a board that was never created.
     // Bound as a namespace so the `Storyboard` row type imported at the top of
     // this file stays visible here.
-    const models = await import("@nodetool-ai/models");
+    const createStoryboardFn = await requireCapabilityMethod(
+      run,
+      "createStoryboard"
+    );
     const name =
       isString(params["name"]) && params["name"]
         ? (params["name"] as string)
         : row.name;
-    const board = await models.Storyboard.create<Storyboard>({
-      user_id: context.userId,
-      project_id: row.project_id,
+    const boardRaw = await createStoryboardFn({
+      userId: context.userId,
+      projectId: row.project_id,
       name,
-      document: JSON.stringify({
+      document: {
         screenplay,
         shots,
         brief: "",
@@ -1907,27 +2154,34 @@ const deriveStoryboardFromScript: CapabilityExport = {
           : null,
         imageModel: null,
         videoModel: null
-      })
+      }
     });
+    const boardRec = (isRecord(boardRaw) ? boardRaw : {}) as Record<
+      string,
+      unknown
+    >;
+    const boardId = String(boardRec["id"] ?? "");
+    const boardName = String(boardRec["name"] ?? name);
 
     const stamped = await stampScriptStoryboardId(
       row.id,
-      board.id,
-      context.userId
+      boardId,
+      context.userId,
+      run.store
     );
     if (isError(stamped)) {
       return {
-        error: `Storyboard ${board.id} was created and links script ${row.id}, but the script's back-pointer could not be written: ${stamped.error} The board is valid; the script reads as unlinked until this is retried.`,
-        storyboard_id: board.id,
+        error: `Storyboard ${boardId} was created and links script ${row.id}, but the script's back-pointer could not be written: ${stamped.error} The board is valid; the script reads as unlinked until this is retried.`,
+        storyboard_id: boardId,
         script_id: row.id
       };
     }
 
     return {
       ok: true,
-      storyboard_id: board.id,
+      storyboard_id: boardId,
       script_id: row.id,
-      name: board.name,
+      name: boardName,
       shot_count: shots.length,
       directed: shots !== scaffoldShots,
       director_rounds: directorRounds,
@@ -2100,7 +2354,9 @@ const writeScript: CapabilityExport = {
           : fallbackScript(input, parseOptions);
     }
 
-    const { Script } = await import("@nodetool-ai/models");
+    const updateScriptFn = await requireCapabilityMethod(run, "updateScript");
+    const userId = run.context.userId;
+    if (!userId) return { error: "No user is bound to this session." };
     for (let attempt = 0; attempt < CAS_ATTEMPTS; attempt++) {
       const current = await loadScript(run, row.id);
       if (isError(current)) return current;
@@ -2143,13 +2399,17 @@ const writeScript: CapabilityExport = {
         next.setup.stage = next.setup.stage === "format" ? "review" : next.setup.stage;
       }
 
-      const saved = await Script.updateFieldsIfUnchanged(row.id, current.row.updated_at, {
-        document: JSON.stringify(next)
+      const savedRaw = await updateScriptFn({
+        userId,
+        id: row.id,
+        document: next,
+        baseUpdatedAt: current.row.updated_at
       });
-      if (!saved) continue;
+      if (!savedRaw) continue;
+      const saved = toScriptHandle(savedRaw);
       return {
         script_id: row.id,
-        updated_at: saved.updated_at,
+        updated_at: saved.row.updated_at,
         rewritten: params["rewrite"] === true,
         imported: imported !== "",
         cast: next.cast.map((speaker) => ({
@@ -2188,9 +2448,9 @@ const deleteScript: CapabilityExport = {
   impl: async (run, params) => {
     const userId = run.context.userId;
     if (!userId) return { error: "No user is bound to this session." };
-    const { Script } = await import("@nodetool-ai/models");
     const id = String(params["script_id"]);
-    const deleted = await Script.deleteOwned(userId, id);
+    const deleteScriptFn = await requireCapabilityMethod(run, "deleteScript");
+    const deleted = await deleteScriptFn({ userId, id });
     return deleted
       ? { script_id: id, deleted: true }
       : { error: `Script ${id} was not found, or it is not yours.` };

@@ -26,6 +26,7 @@ import {
   GLOBAL_CREATE_SESSION,
   createDraftOf,
   useCreateViewStore,
+  CREATE_KINDS,
   type CreateKind,
   type CreateScope
 } from "../../stores/CreateViewStore";
@@ -36,15 +37,18 @@ import {
 import ErrorBanner from "../support/ErrorBanner";
 import {
   AutoGrid,
+  BORDER_RADIUS,
   Box,
   EmptyState,
   FlexColumn,
   FlexRow,
   LoadingSpinner,
   ScrollArea,
+  SHADOW,
   SPACING,
   ToggleGroup,
-  ToggleOption
+  ToggleOption,
+  Z_INDEX
 } from "../ui_primitives";
 import CreateGridItem, { type CreateGridItemActions } from "./CreateGridItem";
 import CreatePromptBar from "./CreatePromptBar";
@@ -53,6 +57,7 @@ import type { CreateFeedItem } from "./createFeed";
 import { nameSessionAfterPrompt } from "./openCreateSession";
 import { submitCreateBatch } from "./submitCreateBatch";
 import { useCreateFeed } from "./useCreateFeed";
+import HomeStarters from "../../proto/HomeStarters";
 import { noteFirstResult } from "../../lib/firstResult";
 
 // The viewer carries the asset editors and renderers, so it loads on first open.
@@ -60,6 +65,10 @@ const AssetViewer = lazy(() => import("../assets/AssetViewer"));
 
 /** Narrowest tile before the grid drops a column. */
 const TILE_MIN_WIDTH = 200;
+/** Widest the floating prompt bar grows, in px. */
+const FLOATING_PROMPT_WIDTH = 820;
+/** Room left under the grid so its last row scrolls clear of the floating bar. */
+const FLOATING_PROMPT_CLEARANCE = "280px";
 
 const errorText = (cause: unknown): string =>
   cause instanceof Error ? cause.message : String(cause);
@@ -74,9 +83,14 @@ interface CreateSurfaceProps {
    * tab starts in that kind and keeps the thread's title.
    */
   mediaThreadKind?: CreateKind;
+  /**
+   * Prototype (`proto-simple`) Home: the grid lists all media, uploads
+   * included, and the prompt bar floats over its foot instead of heading it.
+   */
+  home?: boolean;
 }
 
-const CreateSurface = ({ sessionId = null, projectId, mediaThreadKind }: CreateSurfaceProps) => {
+const CreateSurface = ({ sessionId = null, projectId, mediaThreadKind, home = false }: CreateSurfaceProps) => {
   const { t } = useTranslation();
   const promptRef = useRef<HTMLTextAreaElement>(null);
   const draftId = sessionId ?? GLOBAL_CREATE_SESSION;
@@ -99,7 +113,17 @@ const CreateSurface = ({ sessionId = null, projectId, mediaThreadKind }: CreateS
   );
   const setScope = useCreateViewStore((s) => s.setScope);
   const showsSession = sessionId !== null && scope === "session";
-  const feed = useCreateFeed(showsSession ? sessionId : null);
+  const feed = useCreateFeed(showsSession ? sessionId : null, { includeUploads: home });
+  const floatingPrompt = home;
+  // Home only: show one kind of media, or all of it.
+  const [kindFilter, setKindFilter] = useState<CreateKind | "all">("all");
+  const items = useMemo(
+    () =>
+      kindFilter === "all"
+        ? feed.items
+        : feed.items.filter((item) => item.kind === kindFilter),
+    [feed.items, kindFilter]
+  );
   // A finished take in this tab is a first result, as a chat reply is: it
   // retires Home's first-run starters (UX review, Home F1). Only this tab's
   // own takes count, never the older library assets the "All takes" view lists.
@@ -282,20 +306,43 @@ const CreateSurface = ({ sessionId = null, projectId, mediaThreadKind }: CreateS
     [draftId, setScope]
   );
 
+  const handleKindFilter = useCallback(
+    (_event: React.MouseEvent<HTMLElement>, next: CreateKind | "all" | null) => {
+      if (next) {
+        setKindFilter(next);
+      }
+    },
+    []
+  );
+  const handleStarter = useCallback(
+    (kind: CreateKind, prompt: string) => {
+      const store = useCreateViewStore.getState();
+      store.setKind(draftId, kind);
+      store.setPrompt(draftId, prompt);
+      promptRef.current?.focus();
+    },
+    [draftId]
+  );
+  const showStarters = home && feed.items.length === 0 && !feed.loadingOlder;
+
+  const promptBar = (
+    <CreatePromptBar
+      promptRef={promptRef}
+      sessionId={draftId}
+      requestTags={requestTags}
+      onSent={handleSent}
+    />
+  );
+
   return (
     <FlexColumn
       fullWidth
       fullHeight
       className="create-surface"
       aria-label={t("create_view.title")}
-      sx={{ overflow: "hidden" }}
+      sx={{ overflow: "hidden", position: "relative" }}
     >
-      <CreatePromptBar
-        promptRef={promptRef}
-        sessionId={draftId}
-        requestTags={requestTags}
-        onSent={handleSent}
-      />
+      {!floatingPrompt && promptBar}
       {sessionId !== null && (
         <FlexRow justify="flex-end" sx={{ px: SPACING.lg, pb: SPACING.sm }}>
           <ToggleGroup
@@ -308,6 +355,25 @@ const CreateSurface = ({ sessionId = null, projectId, mediaThreadKind }: CreateS
           >
             <ToggleOption value="session">{t("create_view.scope.session")}</ToggleOption>
             <ToggleOption value="all">{t("create_view.scope.all")}</ToggleOption>
+          </ToggleGroup>
+        </FlexRow>
+      )}
+      {home && feed.items.length > 0 && (
+        <FlexRow sx={{ px: SPACING.lg, pt: SPACING.lg }}>
+          <ToggleGroup
+            segmented
+            exclusive
+            size="small"
+            value={kindFilter}
+            onChange={handleKindFilter}
+            aria-label={t("simple_entry.filter.label")}
+          >
+            <ToggleOption value="all">{t("simple_entry.filter.all")}</ToggleOption>
+            {CREATE_KINDS.map((kind) => (
+              <ToggleOption key={kind} value={kind}>
+                {t(`simple_entry.filter.${kind}`)}
+              </ToggleOption>
+            ))}
           </ToggleGroup>
         </FlexRow>
       )}
@@ -327,8 +393,21 @@ const CreateSurface = ({ sessionId = null, projectId, mediaThreadKind }: CreateS
           </ErrorBanner>
         </Box>
       )}
-      <ScrollArea sx={{ flex: 1, minHeight: 0, px: SPACING.lg, pb: SPACING.lg }}>
-        {feed.items.length === 0 ? (
+      <ScrollArea
+        sx={{
+          flex: 1,
+          minHeight: 0,
+          px: SPACING.lg,
+          pt: floatingPrompt ? SPACING.lg : 0,
+          // On a phone the bar docks below the grid instead of over it.
+          pb: floatingPrompt
+            ? { xs: SPACING.lg, sm: FLOATING_PROMPT_CLEARANCE }
+            : SPACING.lg
+        }}
+      >
+        {showStarters ? (
+          <HomeStarters onPick={handleStarter} />
+        ) : items.length === 0 ? (
           feed.loadingOlder ? (
             <LoadingSpinner />
           ) : (
@@ -350,15 +429,58 @@ const CreateSurface = ({ sessionId = null, projectId, mediaThreadKind }: CreateS
             gap={SPACING.sm}
             role="list"
             aria-label={t("create_view.gridLabel")}
+            // Home on a phone: two columns, as a photo library shows them.
+            sx={
+              home
+                ? (theme) => ({
+                    [theme.breakpoints.down("sm")]: {
+                      gridTemplateColumns: "repeat(2, minmax(0, 1fr))"
+                    }
+                  })
+                : undefined
+            }
           >
-            {feed.items.map((item) => (
+            {items.map((item) => (
               <Box key={item.key} role="listitem" sx={{ minWidth: 0 }}>
-                <CreateGridItem item={item} actions={actions} />
+                <CreateGridItem item={item} actions={actions} compact={home} />
               </Box>
             ))}
           </AutoGrid>
         )}
       </ScrollArea>
+      {floatingPrompt && (
+        <Box
+          className="create-floating-prompt"
+          sx={(theme) => ({
+            position: "absolute",
+            bottom: SPACING.xl,
+            left: "50%",
+            transform: "translateX(-50%)",
+            width: `min(${FLOATING_PROMPT_WIDTH}px, calc(100% - ${theme.spacing(SPACING.xl * 2)}))`,
+            zIndex: Z_INDEX.sticky,
+            bgcolor: "background.paper",
+            border: "1px solid",
+            borderColor: "divider",
+            borderRadius: BORDER_RADIUS.xl,
+            boxShadow: SHADOW(theme).lg,
+            "&:focus-within": { borderColor: "primary.main" },
+            // A phone has no room to float the bar over the grid: it docks
+            // at the foot, full width, and the grid scrolls above it.
+            [theme.breakpoints.down("sm")]: {
+              position: "static",
+              transform: "none",
+              width: "100%",
+              border: "none",
+              borderTop: "1px solid",
+              borderTopColor: "divider",
+              borderRadius: 0,
+              boxShadow: "none"
+            }
+          })}
+        >
+          {promptBar}
+        </Box>
+      )}
       {viewing && (
         <ContextMenuProvider active={false}>
           <Suspense fallback={null}>

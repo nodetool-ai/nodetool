@@ -1,7 +1,6 @@
 import React from "react";
 import { useTranslation } from "react-i18next";
 import ModelMenuDialogBase from "./shared/ModelMenuDialogBase";
-import { useAllowedProviderModels } from "../../hooks/useAllowedProviderModels";
 import type { ModelPack, TTSModel, UnifiedModel } from "../../stores/ApiTypes";
 import {
   useTTSModelMenuStore
@@ -32,10 +31,7 @@ function TTSModelMenuDialog({
   modelPacks
 }: TTSModelMenuDialogProps) {
   const { t } = useTranslation();
-  const modelData = useAllowedProviderModels(
-    useTTSModelsByProvider(),
-    allowedProviders
-  );
+  const modelData = useTTSModelsByProvider({ allowedProviders, enabled: open });
   return (
     <ModelMenuDialogBase<TTSModel>
       open={open}

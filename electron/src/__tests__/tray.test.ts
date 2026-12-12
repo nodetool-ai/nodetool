@@ -38,19 +38,10 @@ jest.mock("../server", () => ({
   }),
 }));
 
-jest.mock("../api", () => ({
-  fetchWorkflows: jest.fn().mockResolvedValue([]),
-}));
-
 jest.mock("../settings", () => ({
   readSettings: jest.fn().mockReturnValue({ windowCloseAction: "ask" }),
   readSettingsAsync: jest.fn().mockResolvedValue({ windowCloseAction: "ask" }),
   updateSetting: jest.fn(),
-}));
-
-jest.mock("../workflowWindow", () => ({
-  createMiniAppWindow: jest.fn(),
-  createChatWindow: jest.fn(),
 }));
 
 jest.mock("child_process", () => ({
@@ -62,7 +53,6 @@ import {
   trayEvents,
   TrayEventTypes,
   emitServerStateChanged,
-  emitWorkflowsChanged,
   cleanupTrayEvents,
   createTray,
 } from "../tray";
@@ -74,7 +64,6 @@ describe("tray events module", () => {
 
   test("event types are stable strings (depended on by other modules)", () => {
     expect(TrayEventTypes.SERVER_STATE_CHANGED).toBe("server-state-changed");
-    expect(TrayEventTypes.WORKFLOWS_CHANGED).toBe("workflows-changed");
   });
 
   test("emitServerStateChanged fires SERVER_STATE_CHANGED on the shared emitter", () => {
@@ -86,23 +75,12 @@ describe("tray events module", () => {
     expect(handler).toHaveBeenCalledTimes(1);
   });
 
-  test("emitWorkflowsChanged fires WORKFLOWS_CHANGED on the shared emitter", () => {
-    const handler = jest.fn();
-    trayEvents.on(TrayEventTypes.WORKFLOWS_CHANGED, handler);
-
-    emitWorkflowsChanged();
-
-    expect(handler).toHaveBeenCalledTimes(1);
-  });
-
   test("cleanupTrayEvents removes all listeners", () => {
     trayEvents.on(TrayEventTypes.SERVER_STATE_CHANGED, jest.fn());
-    trayEvents.on(TrayEventTypes.WORKFLOWS_CHANGED, jest.fn());
 
     cleanupTrayEvents();
 
     expect(trayEvents.listenerCount(TrayEventTypes.SERVER_STATE_CHANGED)).toBe(0);
-    expect(trayEvents.listenerCount(TrayEventTypes.WORKFLOWS_CHANGED)).toBe(0);
   });
 });
 
@@ -156,5 +134,19 @@ describe("createTray platform branching", () => {
     await createTray();
 
     expect(destroySpy).toHaveBeenCalledTimes(1);
+  });
+
+  test("the menu has no chat or mini app entries", async () => {
+    Object.defineProperty(process, "platform", { value: "darwin" });
+    const buildFromTemplate = jest.mocked(electronMock.Menu.buildFromTemplate);
+    buildFromTemplate.mockClear();
+
+    await createTray();
+
+    const template = buildFromTemplate.mock.calls.at(-1)?.[0] ?? [];
+    const labels = template.map((item: { label?: string }) => item.label);
+    expect(labels).toContain("Show NodeTool");
+    expect(labels).not.toContain("Chat");
+    expect(labels).not.toContain("Mini Apps");
   });
 });

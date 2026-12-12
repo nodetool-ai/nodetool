@@ -18,8 +18,12 @@ import {
 } from "../src/triggers/dispatcher.js";
 import type { DispatchedJob } from "../src/triggers/dispatcher.js";
 
-function flush(): Promise<void> {
-  return new Promise((resolve) => setImmediate(resolve));
+async function flush(): Promise<void> {
+  // RunEvent.appendEvent runs inside withTransaction(), which yields a
+  // setImmediate turn on SQLite before dispatchOne() reaches startJob().
+  for (let i = 0; i < 4; i++) {
+    await new Promise((resolve) => setImmediate(resolve));
+  }
 }
 
 async function makeRegistration(

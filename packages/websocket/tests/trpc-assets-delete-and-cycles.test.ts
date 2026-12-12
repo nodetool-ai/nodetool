@@ -13,6 +13,7 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   assetFind: vi.fn(),
   getChildren: vi.fn(),
+  paginate: vi.fn(),
   validateParent: vi.fn(),
   existing: new Set<string>(),
   deleted: [] as string[],
@@ -33,8 +34,11 @@ mocks.adapter.exists.mockImplementation(async (uri: string) =>
 );
 mocks.adapter.delete.mockImplementation(async (uri: string) => {
   const key = uri.replace("file:///assets/", "");
+  // A real adapter answers false for a key with nothing under it.
+  if (!mocks.existing.has(key)) return false;
   await mocks.deleteImpl(key);
   mocks.deleted.push(key);
+  return true;
 });
 
 vi.mock("@nodetool-ai/models", async (orig) => {
@@ -48,7 +52,7 @@ vi.mock("@nodetool-ai/models", async (orig) => {
       validateParent: mocks.validateParent,
       // Statics are non-enumerable, so the spread above does not carry them.
       systemEntityRefusal: actual.Asset.systemEntityRefusal,
-      paginate: vi.fn(),
+      paginate: mocks.paginate,
       searchAssetsGlobal: vi.fn()
     }
   };
@@ -109,6 +113,8 @@ function installTree(assets: ReturnType<typeof makeAsset>[]): void {
   mocks.getChildren.mockImplementation(async (_userId: string, pid: string) =>
     assets.filter((a) => a.parent_id === pid)
   );
+  // assets.recursive reads the whole scope in one page and walks it in memory.
+  mocks.paginate.mockResolvedValue([assets, ""]);
 }
 
 beforeEach(() => {
@@ -130,6 +136,41 @@ describe("assets.delete removes stored objects", () => {
     expect(result.deleted_asset_ids).toEqual(["a1"]);
     expect(mocks.deleted).toEqual(["user-1/a1.png", "user-1/a1_thumb.jpg"]);
     expect(a.delete).toHaveBeenCalled();
+  });
+
+  it("sends one delete per key and asks nothing first", async () => {
+    const a = makeAsset({ id: "a1", content_type: "image/png" });
+    installTree([a]);
+    mocks.existing.add("user-1/a1.png");
+    mocks.adapter.exists.mockClear();
+
+    await createCaller(makeCtx()).assets.delete({ id: "a1" });
+
+    // `delete` answers false for a missing key, so a check first only added
+    // a round trip per key on an object store.
+    expect(mocks.adapter.exists).not.toHaveBeenCalled();
+  });
+
+  it("never has more deletes in flight than the limit", async () => {
+    const a = makeAsset({ id: "a1", content_type: "image/png" });
+    installTree([a]);
+    for (const key of ["user-1/a1.png", "a1.png", "user-1/a1_thumb.jpg", "a1_thumb.jpg"]) {
+      mocks.existing.add(key);
+    }
+    let inFlight = 0;
+    let peak = 0;
+    mocks.deleteImpl.mockImplementation(async () => {
+      inFlight += 1;
+      peak = Math.max(peak, inFlight);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      inFlight -= 1;
+    });
+
+    await createCaller(makeCtx()).assets.delete({ id: "a1" });
+
+    expect(mocks.deleted).toHaveLength(4);
+    expect(peak).toBeGreaterThan(1);
+    expect(peak).toBeLessThanOrEqual(8);
   });
 
   it("also removes flat legacy keys written before the owner prefix", async () => {

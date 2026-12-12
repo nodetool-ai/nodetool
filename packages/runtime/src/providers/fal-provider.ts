@@ -1270,16 +1270,17 @@ export class FalProvider extends BaseProvider {
     );
   }
 
-  /** The manifest's image endpoints, plus Nano Banana 3 until the manifest lists it. */
+  /**
+   * The manifest's image endpoints. Nano Banana 3 comes from its own list,
+   * which declares tasks such as `svg_layering` that the manifest can't infer.
+   */
   override async getAvailableImageModels(): Promise<ImageModel[]> {
+    const nanoBanana3 = falNanoBanana3Models();
+    const ownList = new Set(nanoBanana3.map((m) => m.id));
     const manifest = expandTopazVariants(
       loadImageModels(FAL_MANIFEST_PKG, FAL_MANIFEST_PATH, "fal_ai")
-    );
-    const listed = new Set(manifest.map((m) => m.id));
-    return [
-      ...manifest,
-      ...falNanoBanana3Models().filter((m) => !listed.has(m.id))
-    ];
+    ).filter((m) => !ownList.has(m.id));
+    return [...manifest, ...nanoBanana3];
   }
 
   override async getAvailableVideoModels(): Promise<VideoModel[]> {

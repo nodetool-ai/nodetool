@@ -74,6 +74,20 @@ describe("buildCreateFeed", () => {
     expect(feed).toEqual([]);
   });
 
+  it("lists uploads by file name when asked to, with no retake request", () => {
+    const feed = buildCreateFeed(
+      [],
+      [
+        { ...asset("upload", "2026-01-01T00:00:00Z"), name: "photo.jpg" },
+        { ...asset("doc", "2026-01-02T00:00:00Z"), content_type: "text/plain" }
+      ],
+      { includeUploads: true }
+    );
+    expect(feed.map((item) => [item.key, item.prompt, item.request])).toEqual([
+      ["upload", "photo.jpg", null]
+    ]);
+  });
+
   it("lists speech and music takes next to pictures and clips", () => {
     const feed = buildCreateFeed(
       [generation("speech", { kind: "audio", assetIds: ["s"], startedAt: Date.parse("2026-01-03") })],

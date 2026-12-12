@@ -49,9 +49,10 @@ export async function loadConfiguredProviders(
   userId: string
 ): Promise<ProviderSet> {
   const providersMod = await import("@nodetool-ai/runtime");
-  const { getSecret } = await import("@nodetool-ai/models");
-  const getSecretFor = (key: string) =>
-    getSecret(key, userId).then((v) => v ?? undefined);
+  const { getSecrets } = await import("@nodetool-ai/models");
+  const getSecretFor = batchedSecretResolver((keys) =>
+    getSecrets(keys, userId)
+  );
   const providers: ProviderSet = {};
   await Promise.all(
     providersMod.listRegisteredProviderIds().map(async (id) => {
@@ -70,6 +71,47 @@ export async function loadConfiguredProviders(
   return providers;
 }
 
+/**
+ * A secret resolver that collects the keys asked for in one turn of the event
+ * loop and reads them in one batch. Checking every registered provider asks
+ * for about 60 keys at once, and one by one each unset key cost two queries.
+ */
+export function batchedSecretResolver(
+  readMany: (keys: string[]) => Promise<Map<string, string | null>>
+): (key: string) => Promise<string | undefined> {
+  let pending: Map<string, Array<(value: string | undefined) => void>> | null =
+    null;
+  let failures: Array<(error: unknown) => void> = [];
+  const flush = (): void => {
+    const batch = pending!;
+    const rejects = failures;
+    pending = null;
+    failures = [];
+    readMany([...batch.keys()]).then(
+      (values) => {
+        for (const [key, waiters] of batch) {
+          const value = values.get(key) ?? undefined;
+          for (const resolve of waiters) resolve(value);
+        }
+      },
+      (error: unknown) => {
+        for (const reject of rejects) reject(error);
+      }
+    );
+  };
+  return (key) =>
+    new Promise((resolve, reject) => {
+      if (!pending) {
+        pending = new Map();
+        queueMicrotask(flush);
+      }
+      const waiters = pending.get(key);
+      if (waiters) waiters.push(resolve);
+      else pending.set(key, [resolve]);
+      failures.push(reject);
+    });
+}
+
 export interface ConfiguredProviderCacheOptions {
   /** Builds the provider set for a user. Injected so tests need no registry. */
   load?: (userId: string) => Promise<ProviderSet>;
@@ -81,6 +123,7 @@ export interface ConfiguredProviderCacheOptions {
 
 export class ConfiguredProviderCache {
   private readonly entries = new Map<string, CacheEntry>();
+  private readonly loading = new Map<string, Promise<ProviderSet>>();
   private readonly load: (userId: string) => Promise<ProviderSet>;
   private readonly ttlMs: number;
   private readonly now: () => number;
@@ -98,13 +141,24 @@ export class ConfiguredProviderCache {
     if (cached && this.isFresh(cached)) {
       return cached.providers;
     }
-    const providers = await this.load(userId);
-    this.entries.set(userId, {
-      providers,
-      version: this.version(),
-      builtAt: this.now()
-    });
-    return providers;
+    // Callers that miss together share one build.
+    const inFlight = this.loading.get(userId);
+    if (inFlight) return inFlight;
+    const version = this.version();
+    const loading = this.load(userId)
+      .then((providers) => {
+        this.entries.set(userId, {
+          providers,
+          version,
+          builtAt: this.now()
+        });
+        return providers;
+      })
+      .finally(() => {
+        this.loading.delete(userId);
+      });
+    this.loading.set(userId, loading);
+    return loading;
   }
 
   private isFresh(entry: CacheEntry): boolean {
@@ -112,3 +166,9 @@ export class ConfiguredProviderCache {
     return this.now() - entry.builtAt < this.ttlMs;
   }
 }
+
+/**
+ * The process's provider sets, shared by chat sessions and MCP sessions so a
+ * user's providers are built once per TTL, not once per connection.
+ */
+export const sharedConfiguredProviderCache = new ConfiguredProviderCache({});

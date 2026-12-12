@@ -2052,7 +2052,8 @@ describe("getAllMcpTools", () => {
       const pt = tool.toProviderTool();
       expect(pt.name).toBeTruthy();
       expect(pt.description).toBeTruthy();
-      expect(pt.inputSchema).toBeDefined();
+      expect(pt.inputSchema).toMatchObject({ type: "object" });
+      expect(pt.inputSchema.properties).toHaveProperty("_message");
     }
   });
 });

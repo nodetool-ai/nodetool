@@ -58,16 +58,6 @@ The update channel (stable or nightly) comes from the `updateChannel` setting.
 
 A frameless, transparent, always-on-top window that loads the workflow as an app (`apps/index.html?workflow_id=...`). It opens when you run a workflow from a global workflow shortcut and the workflow's run mode is not `headless`. Headless workflows run without a window and write the last output to the clipboard.
 
-### Mini-App Window
-
-A standard window for one workflow's mini app, opened from **Mini Apps** in the tray. It is 80% of the primary display up to 1200×900, with a minimum of 800×600, and the title is "<workflow name> - NodeTool". Closing it doesn't quit NodeTool.
-
-![A mini app in its own window](assets/screenshots/standalone-mini-app.png)
-
-### Chat Window
-
-Standalone chat opened from the tray or **Tools → Chat**. It uses the `/standalone-chat` route with the same size rules as the mini-app window. Only one chat window exists at a time. Opening it again focuses the existing one. Same content as the [Chats panel]({{ '/user-interface#chat' | relative_url }}).
-
 ### Performance Monitor
 
 A small window (700×420) opened from **Tools → Performance Monitor**. It shows a table of process metrics.
@@ -85,8 +75,6 @@ From the top, the menu has:
 | Status line | "NodeTool: Running on <port>" or "NodeTool: Stopped" (not clickable) |
 | Start Service / Stop Service | Start or stop the backend. Each is enabled only when it applies |
 | Show NodeTool | Bring up the main window, or recreate it if it was closed |
-| Chat | Open the standalone chat window (needs a running backend) |
-| Mini Apps | Submenu listing your workflows by name. Disabled when the backend is stopped or there are no workflows |
 | Log Viewer | Open the Log Viewer window |
 | Settings | Open Settings in the main window |
 | Open Log File | Open the raw log file in the OS file handler |
@@ -142,7 +130,6 @@ DevTools only work in unpackaged (dev) builds, where `Ctrl/⌘ + Shift + I` also
 
 | Item | Action |
 |------|--------|
-| Chat | Open the standalone chat window |
 | Log Viewer | Open the Log Viewer window |
 | Performance Monitor | Open the performance monitor window |
 | Model Manager | Open the Model Manager tab |
@@ -168,7 +155,7 @@ For contributors:
 
 - `electron/src/main.ts` — entry point, window lifecycle.
 - `electron/src/window.ts` — main window.
-- `electron/src/workflowWindow.ts` — workflow execution, mini-app, and chat windows.
+- `electron/src/workflowWindow.ts` — workflow execution window.
 - `electron/src/tray.ts` — tray icon and menu.
 - `electron/src/menu.ts` — native menu bar.
 - `electron/src/components/` — React components for the splash and update notices.

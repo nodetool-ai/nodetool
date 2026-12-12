@@ -16456,7 +16456,8 @@
         "settings": "Instellingen",
         "effects": "Effecten",
         "lipsync": "Lipsynchronisatie",
-        "admin": "Beheer"
+        "admin": "Beheer",
+        "scenes": "Scènes"
       }
     },
     "script": {
@@ -22235,6 +22236,68 @@
     "elevenlabs": {
       "tagline": "Natuurlijke tekst-naar-spraakstemmen van hoge kwaliteit.",
       "costHint": "Betalen per teken gegenereerde spraak."
+    }
+  },
+  "simple_entry": {
+    "rail": {
+      "media": "Media",
+      "scenes": "Scènes",
+      "tools": "Tools",
+      "files": "Bestanden"
+    },
+    "newMenu": {
+      "imageLabel": "Afbeelding of video",
+      "imageSecondary": "Beschrijf het. Het komt in je media.",
+      "referenceLabel": "Referentie",
+      "referenceSecondary": "Een personage, plek, stijl of rekwisiet om te hergebruiken.",
+      "sceneLabel": "Scène",
+      "sceneSecondary": "Shots op een bord, gemonteerd op een tijdlijn.",
+      "toolLabel": "Tool",
+      "toolSecondary": "Een formulier dat iedereen kan gebruiken. Bewerken toont de workflow.",
+      "blankLabel": "Leeg document",
+      "blankSecondary": "Workflow, chat, tekst, schets, SVG, tijdlijn, script, 3D en meer"
+    },
+    "modes": {
+      "use": "Gebruiken",
+      "edit": "Bewerken",
+      "toolMode": "Toolmodus"
+    },
+    "storyboard": {
+      "cut": "Montage"
+    },
+    "scenes": {
+      "title": "Scènes",
+      "subtitle": "Shots op een bord, gemonteerd op een tijdlijn. Eén scène, twee weergaven.",
+      "new": "Nieuwe scène",
+      "emptyTitle": "Nog geen scènes",
+      "emptyDescription": "Een scène bevat je shots. Plan ze op een bord en monteer ze op een tijdlijn."
+    },
+    "filter": {
+      "label": "Tonen",
+      "all": "Alles",
+      "image": "Afbeeldingen",
+      "video": "Video's",
+      "audio": "Audio"
+    },
+    "starters": {
+      "title": "Wat wil je maken?",
+      "subtitle": "Kies een beginpunt of schrijf hieronder je eigen.",
+      "label": "Beginpunten",
+      "lighthouse": "Een vuurtoren op een klif bij schemering, golven eronder, filmstill",
+      "portrait": "Close-up portret van een oude visser, zacht raamlicht",
+      "product": "Een glazen parfumfles op natte zwarte steen, studio-productfoto",
+      "drone": "Drone stijgt op boven een mistig dennenbos bij zonsopgang",
+      "rain": "Regen op een neonstraat 's nachts, langzame camerabeweging",
+      "theme": "Een rustig pianothema met zachte strijkers, 30 seconden"
+    },
+    "take": {
+      "edit": "Bewerken"
+    },
+    "referenceKinds": {
+      "character": "Personages",
+      "location": "Locaties",
+      "style": "Stijlen",
+      "prop": "Rekwisieten"
     }
   }
 }

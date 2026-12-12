@@ -26,7 +26,7 @@ import { CLOUD_PROFILE_ENV, NODE_ENV_VAR, isCloudProfileActive, missingRuntimePa
 import { bridge, streamedResponse } from "../lib/bridge.js";
 import { getUserId, type HttpApiOptions } from "../http-api.js";
 import { getAssetAdapter } from "@nodetool-ai/asset-services/storage";
-import { verifyGamePlayToken } from "../lib/game-play-token.js";
+import { ensureGamePlaySigningKey, verifyGamePlayToken } from "../lib/game-play-token.js";
 import { streamZip } from "@nodetool-ai/project-services/zip-stream";
 
 interface RouteOptions {
@@ -130,7 +130,11 @@ const gamesRoutes: FastifyPluginAsync<RouteOptions> = async (app, opts) => {
     }
   }, async (req, reply) => {
     const params = req.params as { token: string; "*"?: string };
-    const grant = verifyGamePlayToken(params.token);
+    const signingKey = await ensureGamePlaySigningKey();
+    const grant = verifyGamePlayToken(
+      params.token,
+      signingKey ? { masterKey: signingKey } : undefined
+    );
     if (!grant) {
       return reply.code(404).headers(GAME_PLAY_HEADERS).send({ detail: "Play link expired or not found" });
     }

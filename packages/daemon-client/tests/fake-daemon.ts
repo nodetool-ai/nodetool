@@ -9,6 +9,7 @@ import { join } from "node:path";
 
 import { endpointFor, type Endpoint } from "../src/endpoint.js";
 import { boundsAfterWelcome, encodeFrame, FrameDecoder, FrameType, type Frame } from "../src/frame.js";
+import { WIRE_VERSION } from "../src/messages.js";
 
 export interface FakeRequest {
   id: number;
@@ -37,6 +38,8 @@ export interface FakeOptions {
   welcomeTail?: { type: FrameType; header: Record<string, unknown> }[];
   /** Serve this data folder, so a second fake can take over the endpoint of the first. */
   dataDir?: string;
+  /** Called when a client sends a `retire` frame before or after welcome. */
+  onRetire?: (header: Record<string, unknown>, connection: FakeConnection) => void;
   /** Default: answer `{echo: method}` with the request payload. */
   onRequest?: (request: FakeRequest, connection: FakeConnection) => void;
 }
@@ -101,6 +104,15 @@ export async function startFakeDaemon(options: FakeOptions = {}): Promise<FakeDa
         return;
       }
       for (const frame of frames) {
+        if (frame.type === FrameType.retire) {
+          connection.frames.push(frame);
+          if (options.onRetire) {
+            options.onRetire(frame.header, connection);
+          } else {
+            socket.end();
+          }
+          return;
+        }
         if (!welcomed) {
           welcomed = true;
           if (options.goodbye) {
@@ -110,7 +122,7 @@ export async function startFakeDaemon(options: FakeOptions = {}): Promise<FakeDa
           }
           decoder.setBounds(boundsAfterWelcome(limits.maxPayloadBytes));
           const welcome = encode(FrameType.welcome, {
-            protocol: 1,
+            protocol: WIRE_VERSION,
             daemon: { version: "0.9.0", pid: process.pid, instanceId: "c0ffee00c0ffee00c0ffee00c0ffee00" },
             database: endpoint.database,
             dataDir: endpoint.dbDir,

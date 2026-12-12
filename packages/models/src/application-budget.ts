@@ -14,7 +14,12 @@
 import { and, eq, gte, sql } from "drizzle-orm";
 
 import { createTimeOrderedUuid } from "./base-model.js";
-import { getPortableDb, getDbType, type DbTransaction, forUpdate } from "./db-runtime.js";
+import {
+  getPortableDb,
+  getDbType,
+  withTransaction,
+  forUpdate
+} from "./db-runtime.js";
 import {
   applicationBudgets,
   applicationInvocations
@@ -418,9 +423,6 @@ export async function reserveInvocation(
     input.estimatedUsd ?? 0,
     "estimatedUsd"
   );
-  const db = getPortableDb();
-  // Resolved before the transaction: the SQLite branch runs synchronously and
-  // cannot await a lookup of its own.
   const userId =
     input.userId ?? (await ownerOfApplication(input.applicationId));
 
@@ -448,107 +450,62 @@ export async function reserveInvocation(
     usage: emptyUsage()
   });
 
-  if (getDbType() === "sqlite") {
-    // better-sqlite3 transactions must be fully synchronous; an async callback
-    // returns a Promise the driver rejects.
-    return db.transaction((tx: DbTransaction): Reservation => {
-      const budgetRow = tx
-        .select()
-        .from(applicationBudgets)
-        .where(eq(applicationBudgets.application_id, input.applicationId))
-        .limit(1)
-        .get();
-      if (input.appRunFields) {
-        const existing=tx.select().from(applicationInvocations).where(and(
-          eq(applicationInvocations.application_id,input.applicationId),eq(applicationInvocations.invocation_id,input.invocationId)
-        )).get();
-        if (existing) {
-          if (existing.user_id!==userId || existing.instance_id!==input.appRunFields.instance_id || existing.operation_id!==input.operationId) throw new Error("Invocation id already in use");
-          return {allowed:true,record:toRecord(existing),created:false,usage:emptyUsage()};
-        }
-      }
-      if (input.appRunFields) {
-        const instance = tx.select({ revision: appInstances.revision }).from(appInstances)
-          .where(and(eq(appInstances.id, input.appRunFields.instance_id), eq(appInstances.user_id, userId ?? ""))).get();
-        if (!instance || instance.revision !== input.appRunFields.instance_revision) {
-          throw new AppInstanceConflictError();
-        }
-      }
-      // The row was there a moment ago and is the thing being locked; if it
-      // went away, the app is unmetered and the run is simply recorded.
-      if (!budgetRow) {
-        if (input.requireFiniteBudget) return missingPublicBudget();
-        const orphan = tx
-          .insert(applicationInvocations)
-          .values(invocationRow(input, userId))
-          .returning()
-          .get();
-        return unmetered(toRecord(orphan as Record<string, unknown>));
-      }
-      const budget = toBudget(budgetRow as Record<string, unknown>);
-      if (input.requireFiniteBudget && !hasFiniteBudgetLimit(budget)) {
-        return missingPublicBudget();
-      }
-      const since = periodStart(budget.period, now);
-      const conditions = [
-        eq(applicationInvocations.application_id, input.applicationId)
-      ];
-      if (since) conditions.push(gte(applicationInvocations.created_at, since));
-      const totals = tx
-        .select({
-          spent: sql<number>`sum(coalesce(${applicationInvocations.actual_usd}, ${applicationInvocations.estimated_usd}))`,
-          count: sql<number>`count(*)`
-        })
-        .from(applicationInvocations)
-        .where(and(...conditions))
-        .get();
-      const usage: ApplicationUsage = {
-        period: budget.period,
-        since,
-        spentUsd: Number(totals?.spent ?? 0),
-        invocations: Number(totals?.count ?? 0)
-      };
-      const refused = decide(budget, usage);
-      if (refused) return { allowed: false, ...refused, usage, budget };
-      const row = tx
-        .insert(applicationInvocations)
-        .values(invocationRow(input, userId))
-        .returning()
-        .get();
-      return {
-        allowed: true,
-        record: toRecord(row as Record<string, unknown>),
-        usage
-      };
-    });
-  }
-
-  return db.transaction(async (tx: DbTransaction): Promise<Reservation> => {
-    // Locking the budget row is what makes the read-then-write atomic: every
-    // other admission for this app waits here until this one has written.
-    const [budgetRow] = await forUpdate(
-      tx
-        .select()
-        .from(applicationBudgets)
-        .where(eq(applicationBudgets.application_id, input.applicationId))
-        .limit(1)
-    );
+  return withTransaction(async (): Promise<Reservation> => {
+    const tx = getPortableDb();
+    const isPostgres = getDbType() === "postgres";
+    // On PostgreSQL, locking the budget row makes the read-then-write atomic:
+    // every other admission for this app waits here until this one has written.
+    const budgetQuery = tx
+      .select()
+      .from(applicationBudgets)
+      .where(eq(applicationBudgets.application_id, input.applicationId))
+      .limit(1);
+    const [budgetRow] = await (isPostgres ? forUpdate(budgetQuery) : budgetQuery);
     if (input.appRunFields) {
-      const [existing]=await tx.select().from(applicationInvocations).where(and(
-        eq(applicationInvocations.application_id,input.applicationId),eq(applicationInvocations.invocation_id,input.invocationId)
-      )).limit(1);
+      const [existing] = await tx
+        .select()
+        .from(applicationInvocations)
+        .where(
+          and(
+            eq(applicationInvocations.application_id, input.applicationId),
+            eq(applicationInvocations.invocation_id, input.invocationId)
+          )
+        )
+        .limit(1);
       if (existing) {
-        if (existing.user_id!==userId || existing.instance_id!==input.appRunFields.instance_id || existing.operation_id!==input.operationId) throw new Error("Invocation id already in use");
-        return {allowed:true,record:toRecord(existing),created:false,usage:emptyUsage()};
+        if (
+          existing.user_id !== userId ||
+          existing.instance_id !== input.appRunFields.instance_id ||
+          existing.operation_id !== input.operationId
+        ) {
+          throw new Error("Invocation id already in use");
+        }
+        return {
+          allowed: true,
+          record: toRecord(existing),
+          created: false,
+          usage: emptyUsage()
+        };
       }
     }
     if (input.appRunFields) {
-      const [instance] = await forUpdate(tx.select({ revision: appInstances.revision }).from(appInstances)
-        .where(and(eq(appInstances.id, input.appRunFields.instance_id), eq(appInstances.user_id, userId ?? ""))).limit(1));
+      const instanceQuery = tx
+        .select({ revision: appInstances.revision })
+        .from(appInstances)
+        .where(
+          and(
+            eq(appInstances.id, input.appRunFields.instance_id),
+            eq(appInstances.user_id, userId ?? "")
+          )
+        )
+        .limit(1);
+      const [instance] = await (isPostgres ? forUpdate(instanceQuery) : instanceQuery);
       if (!instance || instance.revision !== input.appRunFields.instance_revision) {
         throw new AppInstanceConflictError();
       }
     }
+    // The row was there a moment ago and is the thing being locked; if it
+    // went away, the app is unmetered and the run is simply recorded.
     if (!budgetRow) {
       if (input.requireFiniteBudget) return missingPublicBudget();
       const [orphan] = await tx

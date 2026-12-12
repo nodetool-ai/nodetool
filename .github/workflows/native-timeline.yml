@@ -60,6 +60,7 @@ on:
       - "packages/protocol/scripts/**"
       - ".github/workflows/native-timeline.yml"
       - ".github/actions/setup-native-timeline/**"
+      - ".github/scripts/partition-ctest-shard.mjs"
       - "docker/ci-native/**"
       - "native/.clang-tidy"
       - "scripts/native-lint.mjs"
@@ -108,6 +109,7 @@ on:
       - "packages/protocol/scripts/**"
       - ".github/workflows/native-timeline.yml"
       - ".github/actions/setup-native-timeline/**"
+      - ".github/scripts/partition-ctest-shard.mjs"
       - "docker/ci-native/**"
       - "!**/*.md"
       - "!native/**/docs/**"
@@ -139,7 +141,7 @@ env:
   # itself, the test selection, and the packages that scratch-server, oracle
   # and golden tests load, which no build file records.
   NT_TEST_FORCE: >-
-    .github/workflows/native-timeline.yml .github/actions/ docker/ci-native/
+    .github/workflows/native-timeline.yml .github/actions/ .github/scripts/partition-ctest-shard.mjs docker/ci-native/
     scripts/test-affected-native.mjs scripts/test-affected.mjs scripts/native-ci-test-selection.mjs
     packages/ package.json package-lock.json
 
@@ -192,9 +194,10 @@ jobs:
       packages: write
 
   # The TypeScript package build output is platform-independent, so one Linux
-  # leg builds it and every native leg below downloads the artifact instead
-  # of each rebuilding ~55 packages from scratch (previously five full builds
-  # per run). Mirrors the `build` job in quality-checks.yml.
+  # leg produces it and caches `packages/*/dist` under the exact hash of all
+  # TypeScript package build inputs (shared with native-daemon.yml). Native-only
+  # changes restore the cached dist in seconds without installing node_modules,
+  # restoring Turbo's cache, downloading example media, or rebuilding ~120 packages.
   ts-dist:
     name: TypeScript package dist
     needs: changes
@@ -208,11 +211,48 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Compute TypeScript dist cache key
+        id: dist-key
+        run: |
+          set -euo pipefail
+          key=$(
+            {
+              git rev-parse HEAD:packages
+              git rev-parse HEAD:reliability/harness
+              git ls-tree HEAD -- \
+                .nvmrc package.json package-lock.json tsconfig.base.json tsconfig.build.json turbo.json \
+                native/game/browser/emsdk.version native/realtime/schema/plan-v1.schema.json \
+                scripts/build-typescript-workspace.mjs scripts/copy-manifests.mjs scripts/preflight.mjs \
+                scripts/resolve-tsc.mjs scripts/run-tsc.mjs scripts/run-turbo.mjs
+            } | sha256sum | cut -d' ' -f1
+          )
+          echo "key=ts-packages-dist-v1-$key" >> "$GITHUB_OUTPUT"
+
+      - name: Restore TypeScript package dist cache
+        id: dist-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: packages/*/dist
+          key: ${{ steps.dist-key.outputs.key }}
 
       - name: Set up Node, install deps, build packages
+        if: steps.dist-cache.outputs.cache-hit != 'true'
         uses: ./.github/actions/setup-build
         with:
           build-packages: "true"
+          package-media: "false"
+
+      - name: Save TypeScript package dist cache
+        if: steps.dist-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: packages/*/dist
+          key: ${{ steps.dist-key.outputs.key }}
 
       - name: Upload package dist
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -222,18 +262,23 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
-  build:
-    name: ${{ matrix.target.name }}
+  # Linux builds and tests in parallel shards sharing the R2 sccache prefix:
+  #   - non-render 1/2: half of non-render tests + automation parity + protocol drift
+  #   - non-render 2/2: other half of non-render tests + daemon_two_editors
+  #   - render: non-golden Vulkan/lavapipe render tests
+  #   - golden: export_golden_1..4 (builds only nodetool-timeline when safe)
+  # Base-branch pushes run a single build-only leg to seed compiler caches.
+  build-linux:
+    name: ${{ matrix.shard.name }}
     needs: [changes, ci-image, ts-dist]
     if: needs.changes.outputs.run == 'true'
-    runs-on: ${{ matrix.target.os }}
-    timeout-minutes: 240
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
     permissions:
       contents: read
       packages: read
-    # An empty image runs the job on the runner itself: macOS and Windows.
     container:
-      image: ${{ matrix.target.os == 'ubuntu-24.04' && needs.ci-image.outputs.image || '' }}
+      image: ${{ needs.ci-image.outputs.image }}
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
@@ -246,9 +291,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Ordinary PR pushes run Linux only; merge_group, main, schedule, manual
-        # dispatch, and PRs labeled `full-matrix` run macOS, Linux, and Windows.
-        target: ${{ fromJSON((github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-matrix')) && '[{"name":"macOS","os":"macos-15"},{"name":"Linux","os":"ubuntu-24.04"},{"name":"Windows","os":"windows-2022"}]' || '[{"name":"Linux","os":"ubuntu-24.04"}]') }}
+        shard: ${{ fromJSON(github.event_name == 'push' && '[{"name":"Linux (build)","id":"all"}]' || '[{"name":"Linux (non-render 1/2)","id":"non-render-1"},{"name":"Linux (non-render 2/2)","id":"non-render-2"},{"name":"Linux (render)","id":"render"},{"name":"Linux (golden)","id":"golden"}]') }}
     defaults:
       run:
         shell: bash
@@ -269,12 +312,6 @@ jobs:
           echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
           echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
 
-      # Scratch-server and golden checks also load decorated node packages.
-      # The TypeScript build output is platform-independent, so the `ts-dist`
-      # job below builds it once and every native leg downloads it instead of
-      # rebuilding it (previously five full builds per run). The shared setup
-      # still installs node_modules (cached per OS) and restores the example
-      # media; only the dist comes from the artifact.
       - name: Install dependencies
         uses: ./.github/actions/setup-build
         with:
@@ -294,12 +331,404 @@ jobs:
           name: packages-dist
           path: packages
 
-      # libvips, libwebp and Tesseract at the versions native/graph-runner
-      # pins. The action builds them on Linux only. On macOS and Windows,
-      # setup-native-timeline installs them from Homebrew and vcpkg.
+      # libvips, libwebp and Tesseract at the versions native/graph-runner pins.
       - name: Pinned graph runner dependencies
-        if: runner.os == 'Linux'
         uses: ./.github/actions/graph-runner-deps
+
+      # sccache on the shared R2 bucket keeps every object across pull
+      # requests, shards and branches.
+      - name: Select compiler cache
+        id: sccache
+        uses: ./.github/actions/native-compiler-cache
+        with:
+          r2: ${{ secrets.NATIVE_CACHE_R2_READ_KEY_ID != '' && secrets.NATIVE_CACHE_R2_WRITE_KEY_ID != '' }}
+          key-prefix: native-timeline/${{ runner.os }}/release
+          aws-access-key-id: ${{ (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && secrets.NATIVE_CACHE_R2_WRITE_KEY_ID || secrets.NATIVE_CACHE_R2_READ_KEY_ID }}
+          aws-secret-access-key: ${{ (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && secrets.NATIVE_CACHE_R2_WRITE_SECRET || secrets.NATIVE_CACHE_R2_READ_SECRET }}
+
+      - name: Restore compiler cache
+        id: compiler-cache
+        if: env.NT_COMPILER_LAUNCHER == 'ccache'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: native-ccache-${{ runner.os }}-qt${{ env.QT_VERSION }}-${{ github.sha }}
+          restore-keys: |
+            native-ccache-${{ runner.os }}-qt${{ env.QT_VERSION }}-
+
+      - name: Bound restored compiler cache
+        if: env.NT_COMPILER_LAUNCHER == 'ccache'
+        run: |
+          ccache --cleanup
+          ccache --zero-stats
+
+      # The File API query makes the configure write the target model the
+      # test selection reads, so selecting needs no second configure.
+      - name: Configure
+        run: |
+          query=native/timeline/build-ci/.cmake/api/v1/query
+          mkdir -p "$query" && touch "$query/codemodel-v2" "$query/cmakeFiles-v1"
+          # About 200+ executables link the static timeline libraries. lld links them faster than GNU ld.
+          # NT_ISOLATE_XVFB gives each Linux windowed render test its own Xvfb display so ctest can run them in parallel without focus races.
+          cmake -S native/timeline -B native/timeline/build-ci -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_PREFIX_PATH="$QT_PREFIX" \
+            -DCMAKE_C_COMPILER_LAUNCHER="$NT_COMPILER_LAUNCHER" \
+            -DCMAKE_CXX_COMPILER_LAUNCHER="$NT_COMPILER_LAUNCHER" \
+            -DCMAKE_EXE_LINKER_FLAGS="-fuse-ld=lld" \
+            -DNT_ISOLATE_XVFB=ON
+        env:
+          # JUCE builds juceaide during configure, so sccache already needs the R2 key here.
+          AWS_ACCESS_KEY_ID: ${{ (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && secrets.NATIVE_CACHE_R2_WRITE_KEY_ID || secrets.NATIVE_CACHE_R2_READ_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && secrets.NATIVE_CACHE_R2_WRITE_SECRET || secrets.NATIVE_CACHE_R2_READ_SECRET }}
+
+      - name: Build
+        id: native-build
+        env:
+          SHARD_ID: ${{ matrix.shard.id }}
+          # Pushes and same-repo PRs write the shared R2 compiler cache. Other runs only read it.
+          AWS_ACCESS_KEY_ID: ${{ (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && secrets.NATIVE_CACHE_R2_WRITE_KEY_ID || secrets.NATIVE_CACHE_R2_READ_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && secrets.NATIVE_CACHE_R2_WRITE_SECRET || secrets.NATIVE_CACHE_R2_READ_SECRET }}
+        run: |
+          set -euo pipefail
+          jobs=$(nproc)
+          targets=()
+          if [[ "$SHARD_ID" == "golden" ]]; then
+            only_target=$(node .github/scripts/partition-ctest-shard.mjs \
+              --build native/timeline/build-ci --label '^golden$' --check-only-target nodetool-timeline \
+              | awk -F= '$1 == "only_target" { print $2 }')
+            if [[ "$only_target" == "true" ]]; then
+              echo "Golden tests only invoke nodetool-timeline; building --target nodetool-timeline."
+              targets=(--target nodetool-timeline)
+            fi
+          fi
+          bash "$GITHUB_WORKSPACE/.github/scripts/disk-usage.sh" \
+            cmake --build native/timeline/build-ci --parallel "$jobs" "${targets[@]}" -- -k 0
+
+      - name: Show compiler cache statistics
+        if: success() || failure()
+        continue-on-error: true
+        run: |
+          "$NT_COMPILER_LAUNCHER" --show-stats
+
+      # Preserve successful compilation even when a later test fails. Save from
+      # one shard only so parallel shards do not race for the same cache key.
+      - name: Save compiler cache
+        if: env.NT_COMPILER_LAUNCHER == 'ccache' && steps.compiler-cache.outputs.cache-hit != 'true' && (matrix.shard.id == 'all' || matrix.shard.id == 'non-render-1')
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: ${{ steps.compiler-cache.outputs.cache-primary-key }}
+
+      # Pull requests restore the preprocessor cache that `main` saved and
+      # keep what they add to themselves, as with the R2 objects.
+      - name: Save sccache preprocessor cache
+        if: github.event_name == 'push' && steps.sccache.outputs.preprocessor-key != ''
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/sccache/preprocessor
+          key: ${{ steps.sccache.outputs.preprocessor-key }}
+
+      - name: Verify TypeScript automation parity
+        if: github.event_name != 'push' && matrix.shard.id == 'non-render-1'
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          NODETOOL_NATIVE_AUTOMATION_BINARY="$PWD/native/timeline/build-ci/tst_automation" \
+            npm run test --workspace=packages/timeline -- tests/ops.automation.test.ts
+
+      - name: Verify prerequisites and prepare media
+        if: github.event_name != 'push'
+        env:
+          SHARD_ID: ${{ matrix.shard.id }}
+        run: |
+          node native/timeline/scripts/check-ci-prerequisites.mjs
+          if [[ "$SHARD_ID" == "non-render-1" ]]; then
+            node native/timeline/scripts/generate-tool-manifest.mjs --check
+            node --test native/timeline/scripts/check-ci-prerequisites.test.mjs \
+              native/timeline/scripts/measure-psnr.test.mjs \
+              native/timeline/src/server/sync/sync-e2e-transport.test.mjs
+          fi
+          native/timeline/scripts/make-fixtures.sh
+
+      - name: Check generated protocol C++ drift
+        if: github.event_name != 'push' && matrix.shard.id == 'non-render-1'
+        run: npx tsx packages/protocol/scripts/generate-protocol-cpp.ts --check
+
+      # A pull request runs only the tests that depend on its changed files:
+      # the selection of `npm run test:affected:native`, read from this
+      # build's target model and compiler depfiles. Changes to CI, to the
+      # selection scripts or to any package run every test, as scheduled and
+      # manual runs do. If the selection fails, every test runs.
+      - name: Select affected tests
+        id: select
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        run: |
+          force=()
+          for prefix in $NT_TEST_FORCE; do force+=(--force "$prefix"); done
+          node scripts/native-ci-test-selection.mjs --project timeline --build native/timeline/build-ci \
+            --base HEAD^1 --label render "${force[@]}"
+
+      # Linux renders on xcb under Xvfb with Vulkan on Mesa lavapipe. Each shard
+      # runs a disjoint, deterministic slice of the selected tests via
+      # `.github/scripts/partition-ctest-shard.mjs`.
+      - name: Test (headless, Linux)
+        if: github.event_name != 'push' && steps.select.outputs.run != 'false'
+        env:
+          QT_QPA_PLATFORM: xcb
+          QSG_RHI_BACKEND: vulkan
+          SHARD_ID: ${{ matrix.shard.id }}
+          NT_TEST_FILTER: ${{ steps.select.outputs.filter }}
+          NT_TEST_RENDER: ${{ steps.select.outputs.render }}
+          NT_TEST_OTHERS: ${{ steps.select.outputs.others }}
+        run: |
+          set -uo pipefail
+          status=0
+          jobs=$(nproc)
+          part_args=(--build native/timeline/build-ci)
+          if [[ -n "$NT_TEST_FILTER" ]]; then part_args+=(--filter "$NT_TEST_FILTER"); fi
+          is_render=false
+          ctest_jobs="$jobs"
+
+          case "$SHARD_ID" in
+            non-render-1)
+              if [[ "$NT_TEST_OTHERS" == false ]]; then
+                echo "No non-render tests affected; skipping."
+                exit 0
+              fi
+              part_args+=(--exclude-label 'render|benchmark' --shard 1/2)
+              ;;
+            non-render-2)
+              if [[ "$NT_TEST_OTHERS" == false ]]; then
+                echo "No non-render tests affected; skipping."
+                exit 0
+              fi
+              part_args+=(--exclude-label 'render|benchmark' --shard 2/2)
+              ;;
+            render)
+              if [[ "$NT_TEST_RENDER" == false ]]; then
+                echo "No render tests affected; skipping."
+                exit 0
+              fi
+              part_args+=(--label render --exclude-label '^golden$' --shard 1/1)
+              is_render=true
+              ;;
+            golden)
+              if [[ "$NT_TEST_RENDER" == false ]]; then
+                echo "No golden tests affected; skipping."
+                exit 0
+              fi
+              part_args+=(--label '^golden$' --shard 1/1)
+              is_render=true
+              # Two golden shards already saturate a 4-vCPU runner (llvmpipe + ffmpeg).
+              ctest_jobs=2
+              ;;
+            *)
+              echo "::error::Unknown Linux shard id: $SHARD_ID"
+              exit 1
+              ;;
+          esac
+
+          shard_out="$RUNNER_TEMP/ctest-shard.out"
+          node .github/scripts/partition-ctest-shard.mjs "${part_args[@]}" > "$shard_out" || exit $?
+          shard_count=$(awk -F= '$1 == "count" { print $2 }' "$shard_out")
+          shard_regex=$(sed -n 's/^regex=//p' "$shard_out")
+          if [[ ! "$shard_count" =~ ^[0-9]+$ ]]; then
+            echo "::error::Invalid shard count from partition-ctest-shard.mjs: '$shard_count'"
+            exit 1
+          fi
+          if [[ "$shard_count" == "0" ]]; then
+            echo "No matching tests for Linux shard $SHARD_ID; skipping ctest."
+            exit 0
+          fi
+          if [[ -z "$shard_regex" ]]; then
+            echo "::error::Empty shard regex for non-empty shard count ($shard_count)"
+            exit 1
+          fi
+
+          if [[ "$is_render" == true ]]; then
+            # Windowed render tests each receive their own Xvfb -displayfd display via NT_ISOLATE_XVFB=ON; RUN_SERIAL tests still run alone.
+            QSG_INFO=1 QT_LOGGING_RULES="qt.scenegraph.general=true;qt.rhi.general=true" xvfb-run -a -s "-screen 0 1920x1080x24" \
+              ctest --test-dir native/timeline/build-ci --output-on-failure --timeout 600 -j "$ctest_jobs" -R "$shard_regex" -V \
+              | tee "$RUNNER_TEMP/render.log" || status=$?
+            grep -q "Creating QRhi with backend Vulkan" "$RUNNER_TEMP/render.log" ||
+              { echo "::error::the render tests did not run on Vulkan"; exit 1; }
+            # Track adjacency per ctest test-ID prefix because parallel -V output interleaves across workers.
+            awk '
+              {
+                id = ($0 ~ /^[0-9]+: /) ? $1 : ""
+                if ($0 ~ /Physical device [0-9]*: \047llvmpipe/) { saw[id] = 1; next }
+                if (saw[id]) {
+                  if ($0 ~ /using this physical device/) { found = 1; exit 0 }
+                  saw[id] = 0
+                }
+              }
+              END { exit (found ? 0 : 1) }
+            ' "$RUNNER_TEMP/render.log" ||
+              { echo "::error::the render tests did not run on lavapipe"; exit 1; }
+          else
+            xvfb-run -a -s "-screen 0 1920x1080x24" \
+              ctest --test-dir native/timeline/build-ci --output-on-failure --timeout 600 -j "$ctest_jobs" -R "$shard_regex" \
+              | tee "$RUNNER_TEMP/non-render.log" || status=$?
+          fi
+          exit "$status"
+
+      # native/daemon/tests/tst_daemon_two_editors runs the real editors. This
+      # leg has nodetool-timeline built; it builds the document editor preview
+      # next to it, then configures the daemon project with both and runs its
+      # suites. On pull requests, skip it unless daemon, document-editor, host,
+      # persistence, or server/startup paths changed.
+      - name: Check whether daemon two-editors suite is affected (Linux)
+        id: daemon-two-editors
+        if: github.event_name != 'push' && matrix.shard.id == 'non-render-2'
+        run: |
+          set -uo pipefail
+          run=true
+          if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]] && files=$(git diff --name-only HEAD^1 HEAD); then
+            pattern='^(native/(daemon|document-editor|app-host|datastore|documents|rows|host-files|server-session|settings|secrets|protocol|core|ui_primitives|timeline/src/(server|app|projectfiles))/|\.github/workflows/native-timeline\.yml$|docker/ci-native/)'
+            if ! grep -qE "$pattern" <<< "$files"; then
+              run=false
+              echo "No daemon/editor integration path changed; skipping daemon_two_editors."
+            fi
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
+      - name: Daemon suites with both editors (Linux)
+        if: github.event_name != 'push' && matrix.shard.id == 'non-render-2' && steps.daemon-two-editors.outputs.run == 'true'
+        env:
+          QT_QPA_PLATFORM: offscreen
+          QT_QUICK_BACKEND: software
+        run: |
+          set -euo pipefail
+          cmake -S native/document-editor -B native/document-editor/build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_PREFIX_PATH="$QT_PREFIX" -DBUILD_TESTING=OFF \
+            -DCMAKE_C_COMPILER_LAUNCHER="$NT_COMPILER_LAUNCHER" \
+            -DCMAKE_CXX_COMPILER_LAUNCHER="$NT_COMPILER_LAUNCHER" \
+            -DCMAKE_EXE_LINKER_FLAGS="-fuse-ld=lld"
+          cmake --build native/document-editor/build --parallel "$(nproc)" --target nodetool-document-editor-preview
+          cmake -S native/daemon -B native/daemon/build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER_LAUNCHER="$NT_COMPILER_LAUNCHER" \
+            -DCMAKE_CXX_COMPILER_LAUNCHER="$NT_COMPILER_LAUNCHER" \
+            -DCMAKE_EXE_LINKER_FLAGS="-fuse-ld=lld" \
+            -DNODETOOL_DAEMON_TIMELINE_BIN="$GITHUB_WORKSPACE/native/timeline/build-ci/nodetool-timeline" \
+            -DNODETOOL_DAEMON_DOCUMENT_EDITOR_BIN="$GITHUB_WORKSPACE/native/document-editor/build/nodetool-document-editor-preview"
+          cmake --build native/daemon/build --parallel "$(nproc)"
+          ctest --test-dir native/daemon/build --output-on-failure --no-tests=error --timeout 600 -R '^daemon_two_editors$'
+
+      - name: Diagnose Linux matte crash
+        if: github.event_name != 'push' && failure() && matrix.shard.id == 'render'
+        continue-on-error: true
+        timeout-minutes: 3
+        env:
+          QT_QPA_PLATFORM: xcb
+          QSG_RHI_BACKEND: vulkan
+          QSG_INFO: "1"
+        run: |
+          failed=native/timeline/build-ci/Testing/Temporary/LastTestsFailed.log
+          if [[ ! -f "$failed" ]] || ! grep -q ':tst_mattecarrier$' "$failed"; then
+            exit 0
+          fi
+          diagnostic_status=0
+          xvfb-run -a -s "-screen 0 1920x1080x24" \
+            gdb --return-child-result -batch -ex 'set pagination off' -ex 'set debuginfod enabled off' \
+              -ex run -ex 'thread apply all bt' --args native/timeline/build-ci/tst_mattecarrier \
+              > "$RUNNER_TEMP/matte-gdb.log" 2>&1 || diagnostic_status=$?
+          cat "$RUNNER_TEMP/matte-gdb.log"
+          exit "$diagnostic_status"
+
+      - name: Upload export golden failure frames
+        if: github.event_name != 'push' && failure() && matrix.shard.id == 'golden'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-timeline-export-golden-Linux
+          path: native/timeline/build-ci/**/export-golden-failures/
+          if-no-files-found: ignore
+
+      - name: Upload Linux matte diagnostics
+        if: github.event_name != 'push' && failure() && matrix.shard.id == 'render'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-timeline-matte-backtrace
+          path: ${{ runner.temp }}/matte-gdb.log
+          if-no-files-found: ignore
+
+  # Lightweight aggregator preserving the stable `Native timeline / Linux`
+  # check name across the parallel Linux shards (or single build on push).
+  linux:
+    name: Linux
+    needs: [changes, build-linux]
+    if: ${{ (success() || failure()) && needs.changes.outputs.run == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Verify Linux shards passed
+        env:
+          LINUX_RESULT: ${{ needs.build-linux.result }}
+        run: |
+          if [[ "$LINUX_RESULT" != "success" ]]; then
+            echo "::error::Native timeline Linux shards failed (build-linux=$LINUX_RESULT)"
+            exit 1
+          fi
+
+  build:
+    name: ${{ matrix.target.name }}
+    needs: [changes, ts-dist]
+    # Ordinary PR pushes run Linux shards only; merge_group, main, schedule,
+    # manual dispatch, and PRs labeled `full-matrix` also run macOS and Windows.
+    if: ${{ needs.changes.outputs.run == 'true' && (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-matrix')) }}
+    runs-on: ${{ matrix.target.os }}
+    timeout-minutes: 240
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          - name: macOS
+            os: macos-15
+          - name: Windows
+            os: windows-2022
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # Depth 2 keeps the merge commit's first parent, the base the test
+      # selection diffs against. Performance gates read the checkout budgets
+      # and do not require origin/main.
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+
+      - name: Set native temporary paths
+        run: |
+          echo "CCACHE_DIR=$RUNNER_TEMP/native-ccache" >> "$GITHUB_ENV"
+          echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
+          echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+
+      # Scratch-server and golden checks also load decorated node packages.
+      # The TypeScript build output is platform-independent, so the `ts-dist`
+      # job builds it once and every native leg downloads it instead of
+      # rebuilding it. The shared setup still installs node_modules (cached per
+      # OS) and restores the example media; only the dist comes from the artifact.
+      - name: Install dependencies
+        uses: ./.github/actions/setup-build
+        with:
+          build-packages: "false"
+          turbo: "off"
+          cache: read-only
+          free-disk: background
+
+      - name: Set up native dependencies
+        uses: ./.github/actions/setup-native-timeline
+
+      # The build bundles the service modules (native/graph-runner/guest/modules)
+      # and migrate.bin, which import the @nodetool-ai packages through their dist.
+      - name: Download TypeScript package dist
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packages-dist
+          path: packages
 
       # sccache on the shared R2 bucket keeps every object across pull
       # requests and branches. Pushes and same-repo pull requests write to R2;
@@ -341,9 +770,6 @@ jobs:
             -DCMAKE_CXX_COMPILER_LAUNCHER="$NT_COMPILER_LAUNCHER"
           )
           if [[ "$RUNNER_OS" == macOS ]]; then launcher+=(-DCMAKE_OBJCXX_COMPILER_LAUNCHER="$NT_COMPILER_LAUNCHER"); fi
-          # About 200+ executables link the static timeline libraries. lld links them faster than GNU ld or MSVC link.exe.
-          # NT_ISOLATE_XVFB gives each Linux windowed render test its own Xvfb display so ctest can run them in parallel without focus races.
-          if [[ "$RUNNER_OS" == Linux ]]; then launcher+=(-DCMAKE_EXE_LINKER_FLAGS="-fuse-ld=lld" -DNT_ISOLATE_XVFB=ON); fi
           if [[ "$RUNNER_OS" == Windows ]]; then
             lld_link=$(command -v lld-link.exe 2>/dev/null || command -v lld-link 2>/dev/null || true)
             if [[ -z "$lld_link" ]]; then
@@ -375,9 +801,8 @@ jobs:
           # Pushes and same-repo PRs write the shared R2 compiler cache. Other runs only read it.
           AWS_ACCESS_KEY_ID: ${{ (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && secrets.NATIVE_CACHE_R2_WRITE_KEY_ID || secrets.NATIVE_CACHE_R2_READ_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && secrets.NATIVE_CACHE_R2_WRITE_SECRET || secrets.NATIVE_CACHE_R2_READ_SECRET }}
-        # One compile per core: 4 on the Linux and Windows runners, 3 on
-        # macOS (no nproc there). -k 0 reports every failing file in one run,
-        # not only the first.
+        # One compile per core: 4 on Windows, 3 on macOS (no nproc there).
+        # -k 0 reports every failing file in one run, not only the first.
         run: |
           jobs=$(nproc 2>/dev/null || sysctl -n hw.ncpu)
           bash "$GITHUB_WORKSPACE/.github/scripts/disk-usage.sh" cmake --build native/timeline/build-ci --parallel "$jobs" -- -k 0
@@ -405,14 +830,6 @@ jobs:
           path: ${{ runner.temp }}/sccache/preprocessor
           key: ${{ steps.sccache.outputs.preprocessor-key }}
 
-      - name: Verify TypeScript automation parity
-        if: github.event_name != 'push' && matrix.target.os == 'ubuntu-24.04'
-        env:
-          QT_QPA_PLATFORM: offscreen
-        run: |
-          NODETOOL_NATIVE_AUTOMATION_BINARY="$PWD/native/timeline/build-ci/tst_automation" \
-            npm run test --workspace=packages/timeline -- tests/ops.automation.test.ts
-
       - name: Verify prerequisites and prepare media
         if: github.event_name != 'push'
         run: |
@@ -422,10 +839,6 @@ jobs:
             native/timeline/scripts/measure-psnr.test.mjs \
             native/timeline/src/server/sync/sync-e2e-transport.test.mjs
           native/timeline/scripts/make-fixtures.sh
-
-      - name: Check generated protocol C++ drift
-        if: github.event_name != 'push' && runner.os == 'Linux'
-        run: npx tsx packages/protocol/scripts/generate-protocol-cpp.ts --check
 
       # A pull request runs only the tests that depend on its changed files:
       # the selection of `npm run test:affected:native`, read from this
@@ -446,10 +859,8 @@ jobs:
       # software scene graph there, and tst_editpreview cannot initialize its
       # render control. So no step sets QT_QPA_PLATFORM=offscreen globally;
       # the window-event tests set it in their ctest ENVIRONMENT.
-      # macOS renders windowless through Metal on the Cocoa platform. Linux:
-      # xcb on Xvfb, Vulkan on lavapipe (the renderers attach a
-      # QVulkanInstance, hw/HwWindow.cpp). Windows: the Windows platform,
-      # D3D11 on the WARP software adapter.
+      # macOS renders windowless through Metal on the Cocoa platform. Windows:
+      # the Windows platform, D3D11 on the WARP software adapter.
       # The render tests run apart, with the scene graph and QRhi logs on, and
       # the log must name the backend and the adapter.
       - name: Test (headless, macOS)
@@ -483,64 +894,6 @@ jobs:
             cat "$RUNNER_TEMP/failed-golden.log" "$RUNNER_TEMP/failed-non-render.log" >> "$failed" 2>/dev/null || true
             grep -q "Creating QRhi with backend Metal" "$RUNNER_TEMP/render.log" ||
               { echo "::error::the render tests did not run on Metal"; exit 1; }
-          fi
-          exit "$status"
-
-      - name: Test (headless, Linux)
-        if: github.event_name != 'push' && runner.os == 'Linux' && steps.select.outputs.run != 'false'
-        env:
-          QT_QPA_PLATFORM: xcb
-          QSG_RHI_BACKEND: vulkan
-          NT_TEST_FILTER: ${{ steps.select.outputs.filter }}
-          NT_TEST_RENDER: ${{ steps.select.outputs.render }}
-          NT_TEST_OTHERS: ${{ steps.select.outputs.others }}
-        run: |
-          # The render tests run even when the others fail, so one failure cannot hide
-          # theirs. The crash diagnoses read the failure list, which each run rewrites.
-          failed=native/timeline/build-ci/Testing/Temporary/LastTestsFailed.log
-          status=0
-          jobs=$(nproc)
-          sel=()
-          if [[ -n "$NT_TEST_FILTER" ]]; then sel=(-R "$NT_TEST_FILTER"); fi
-          if [[ "$NT_TEST_OTHERS" != false ]]; then
-            xvfb-run -a -s "-screen 0 1920x1080x24" \
-              ctest --test-dir native/timeline/build-ci --output-on-failure --timeout 600 -j "$jobs" -LE 'render|benchmark' "${sel[@]}" \
-              | tee "$RUNNER_TEMP/non-render.log" || status=$?
-            cp "$failed" "$RUNNER_TEMP/failed-non-render.log" 2>/dev/null || true
-          fi
-          if [[ "$NT_TEST_RENDER" != false ]]; then
-            # Two golden shards already saturate a 4-vCPU runner (llvmpipe + ffmpeg).
-            # Windowed render tests each receive their own Xvfb -displayfd display via NT_ISOLATE_XVFB=ON; RUN_SERIAL tests still run alone.
-            QSG_INFO=1 QT_LOGGING_RULES="qt.scenegraph.general=true;qt.rhi.general=true" xvfb-run -a -s "-screen 0 1920x1080x24" \
-              ctest --test-dir native/timeline/build-ci --output-on-failure --timeout 600 -j 2 -L '^golden$' "${sel[@]}" --no-tests=ignore -V \
-              | tee "$RUNNER_TEMP/render.log" || status=$?
-            cp "$failed" "$RUNNER_TEMP/failed-golden.log" 2>/dev/null || true
-            QSG_INFO=1 QT_LOGGING_RULES="qt.scenegraph.general=true;qt.rhi.general=true" xvfb-run -a -s "-screen 0 1920x1080x24" \
-              ctest --test-dir native/timeline/build-ci --output-on-failure --timeout 600 -j "$jobs" -L render -LE '^golden$' "${sel[@]}" --no-tests=ignore -V \
-              | tee -a "$RUNNER_TEMP/render.log" || status=$?
-            cat "$RUNNER_TEMP/failed-golden.log" "$RUNNER_TEMP/failed-non-render.log" >> "$failed" 2>/dev/null || true
-            grep -q "Creating QRhi with backend Vulkan" "$RUNNER_TEMP/render.log" ||
-              { echo "::error::the render tests did not run on Vulkan"; exit 1; }
-            # Track adjacency per ctest test-ID prefix because parallel -V output interleaves across workers.
-            awk '
-              {
-                id = ($0 ~ /^[0-9]+: /) ? $1 : ""
-                if ($0 ~ /Physical device [0-9]*: \047llvmpipe/) { saw[id] = 1; next }
-                if (saw[id]) {
-                  if ($0 ~ /using this physical device/) { found = 1; exit 0 }
-                  saw[id] = 0
-                }
-              }
-              END { exit (found ? 0 : 1) }
-            ' "$RUNNER_TEMP/render.log" ||
-              { echo "::error::the render tests did not run on lavapipe"; exit 1; }
-          fi
-          # The verbose render log buries the other tests' failures, so repeat them last.
-          if [[ -s "$RUNNER_TEMP/failed-non-render.log" ]]; then
-            echo "::error::non-render tests failed: $(cut -d: -f2 "$RUNNER_TEMP/failed-non-render.log" | paste -sd ' ')"
-            echo "::group::Non-render test output"
-            tail -n 2000 "$RUNNER_TEMP/non-render.log"
-            echo "::endgroup::"
           fi
           exit "$status"
 
@@ -595,48 +948,6 @@ jobs:
           fi
           exit "$status"
 
-      # native/daemon/tests/tst_daemon_two_editors runs the real editors. This
-      # leg has nodetool-timeline built; it builds the document editor preview
-      # next to it, then configures the daemon project with both and runs its
-      # suites. On pull requests, skip it unless daemon, document-editor, host,
-      # persistence, or server/startup paths changed.
-      - name: Check whether daemon two-editors suite is affected (Linux)
-        id: daemon-two-editors
-        if: github.event_name != 'push' && runner.os == 'Linux'
-        run: |
-          set -uo pipefail
-          run=true
-          if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]] && files=$(git diff --name-only HEAD^1 HEAD); then
-            pattern='^(native/(daemon|document-editor|app-host|datastore|documents|rows|host-files|server-session|settings|secrets|protocol|core|ui_primitives|timeline/src/(server|app|projectfiles))/|\.github/workflows/native-timeline\.yml$|docker/ci-native/)'
-            if ! grep -qE "$pattern" <<< "$files"; then
-              run=false
-              echo "No daemon/editor integration path changed; skipping daemon_two_editors."
-            fi
-          fi
-          echo "run=$run" >> "$GITHUB_OUTPUT"
-
-      - name: Daemon suites with both editors (Linux)
-        if: github.event_name != 'push' && runner.os == 'Linux' && steps.daemon-two-editors.outputs.run == 'true'
-        env:
-          QT_QPA_PLATFORM: offscreen
-          QT_QUICK_BACKEND: software
-        run: |
-          set -euo pipefail
-          cmake -S native/document-editor -B native/document-editor/build -G Ninja -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_PREFIX_PATH="$QT_PREFIX" -DBUILD_TESTING=OFF \
-            -DCMAKE_C_COMPILER_LAUNCHER="$NT_COMPILER_LAUNCHER" \
-            -DCMAKE_CXX_COMPILER_LAUNCHER="$NT_COMPILER_LAUNCHER" \
-            -DCMAKE_EXE_LINKER_FLAGS="-fuse-ld=lld"
-          cmake --build native/document-editor/build --parallel "$(nproc)" --target nodetool-document-editor-preview
-          cmake -S native/daemon -B native/daemon/build -G Ninja -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_C_COMPILER_LAUNCHER="$NT_COMPILER_LAUNCHER" \
-            -DCMAKE_CXX_COMPILER_LAUNCHER="$NT_COMPILER_LAUNCHER" \
-            -DCMAKE_EXE_LINKER_FLAGS="-fuse-ld=lld" \
-            -DNODETOOL_DAEMON_TIMELINE_BIN="$GITHUB_WORKSPACE/native/timeline/build-ci/nodetool-timeline" \
-            -DNODETOOL_DAEMON_DOCUMENT_EDITOR_BIN="$GITHUB_WORKSPACE/native/document-editor/build/nodetool-document-editor-preview"
-          cmake --build native/daemon/build --parallel "$(nproc)"
-          ctest --test-dir native/daemon/build --output-on-failure --no-tests=error --timeout 600 -R '^daemon_two_editors$'
-
       - name: Diagnose macOS entity panel crash
         if: github.event_name != 'push' && failure() && runner.os == 'macOS'
         continue-on-error: true
@@ -654,41 +965,12 @@ jobs:
           xcrun lldb --batch -o run -k 'thread backtrace all' \
             -- native/timeline/build-ci/tst_entitypanel
 
-      - name: Diagnose Linux matte crash
-        if: github.event_name != 'push' && failure() && runner.os == 'Linux'
-        continue-on-error: true
-        timeout-minutes: 3
-        env:
-          QT_QPA_PLATFORM: xcb
-          QSG_RHI_BACKEND: vulkan
-          QSG_INFO: "1"
-        run: |
-          failed=native/timeline/build-ci/Testing/Temporary/LastTestsFailed.log
-          if [[ ! -f "$failed" ]] || ! grep -q ':tst_mattecarrier$' "$failed"; then
-            exit 0
-          fi
-          diagnostic_status=0
-          xvfb-run -a -s "-screen 0 1920x1080x24" \
-            gdb --return-child-result -batch -ex 'set pagination off' -ex 'set debuginfod enabled off' \
-              -ex run -ex 'thread apply all bt' --args native/timeline/build-ci/tst_mattecarrier \
-              > "$RUNNER_TEMP/matte-gdb.log" 2>&1 || diagnostic_status=$?
-          cat "$RUNNER_TEMP/matte-gdb.log"
-          exit "$diagnostic_status"
-
       - name: Upload export golden failure frames
         if: github.event_name != 'push' && failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: native-timeline-export-golden-${{ runner.os }}
           path: native/timeline/build-ci/**/export-golden-failures/
-          if-no-files-found: ignore
-
-      - name: Upload Linux matte diagnostics
-        if: github.event_name != 'push' && failure() && runner.os == 'Linux'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: native-timeline-matte-backtrace
-          path: ${{ runner.temp }}/matte-gdb.log
           if-no-files-found: ignore
 
   sanitizers:

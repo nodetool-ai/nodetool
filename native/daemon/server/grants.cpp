@@ -78,35 +78,18 @@ WireError denied(std::string message) { return WireError::make(ErrorCode::GrantD
 using enum MethodClass;
 // Ordered as section 7. A method that is not in this table is refused.
 constexpr std::array kRules{
-    // 7.1 Documents
+    // 7.1 Documents (read-only in v2; writes use rows.write)
     MethodRule{"documents.load", ProjectScoped, GrantRule::DocumentsRead, {}, ScopeRule::OperationInput},
-    MethodRule{"documents.save", ProjectScoped, GrantRule::DocumentsWrite, {}, ScopeRule::OperationInput},
-    MethodRule{"documents.create", ProjectScoped, GrantRule::DocumentsWrite, {}, ScopeRule::OperationInput},
-    MethodRule{"documents.remove", ProjectScoped, GrantRule::DocumentsWrite, {}, ScopeRule::OperationInput},
-    MethodRule{"documents.rename", ProjectScoped, GrantRule::DocumentsWrite, {}, ScopeRule::OperationInput},
-    MethodRule{"documents.versions", ProjectScoped, GrantRule::DocumentsRead, {}, ScopeRule::OperationInput},
-    // One version of a document (gap C4). A restore is a save, and a version holds the whole document.
-    MethodRule{"documents.version", ProjectScoped, GrantRule::DocumentsRead, {}, ScopeRule::OperationInput},
-    MethodRule{"documents.createVersion", ProjectScoped, GrantRule::DocumentsWrite, {}, ScopeRule::OperationInput},
-    MethodRule{"documents.renameVersion", ProjectScoped, GrantRule::DocumentsWrite, {}, ScopeRule::OperationInput},
-    MethodRule{"documents.deleteVersion", ProjectScoped, GrantRule::DocumentsWrite, {}, ScopeRule::OperationInput},
-    MethodRule{"documents.restoreVersion", ProjectScoped, GrantRule::DocumentsWrite, {}, ScopeRule::OperationInput},
     // 7.2 Rows
     MethodRule{"rows.get", ProjectScoped, GrantRule::KindRead, {}, ScopeRule::OperationInput},
     MethodRule{"rows.getMany", ProjectScoped, GrantRule::KindRead, {}, ScopeRule::OperationInput},
     MethodRule{"rows.list", ProjectScoped, GrantRule::KindRead, {}, ScopeRule::OperationInput},
     MethodRule{"rows.loadDocument", ProjectScoped, GrantRule::DocumentsRead, {}, ScopeRule::OperationInput},
-    // The generic row writes of gap C14. No manifest names their kinds yet (sidecar.md Q2).
+    // The generic row writes of gap C14 and T2/T3.
     MethodRule{"rows.put", ProjectScoped, GrantRule::TrustedOnly, {}, ScopeRule::OperationInput},
     MethodRule{"rows.patch", ProjectScoped, GrantRule::TrustedOnly, {}, ScopeRule::OperationInput},
     MethodRule{"rows.batch", ProjectScoped, GrantRule::TrustedOnly, {}, ScopeRule::OperationInput},
-    // 7.3 Settings
-    MethodRule{"settings.list", UserScoped, GrantRule::SettingsReadAny, {}, ScopeRule::None},
-    MethodRule{"settings.update", UserScoped, GrantRule::SettingsWriteKeys, {}, ScopeRule::None},
-    MethodRule{"settings.toolRules", UserScoped, GrantRule::SettingsRead, "tool_rules", ScopeRule::None},
-    MethodRule{"settings.setToolRule", UserScoped, GrantRule::SettingsWrite, "tool_rules", ScopeRule::None},
-    MethodRule{"settings.get", UserScoped, GrantRule::SettingsReadKeys, {}, ScopeRule::None},
-    MethodRule{"settings.delete", UserScoped, GrantRule::SettingsDeleteKeys, {}, ScopeRule::None},
+    MethodRule{"rows.write", ProjectScoped, GrantRule::TrustedOnly, {}, ScopeRule::OperationInput},
     // 7.4 Secrets
     MethodRule{"secrets.list", UserScoped, GrantRule::SecretsReadAny, {}, ScopeRule::None},
     MethodRule{"secrets.get", UserScoped, GrantRule::SecretsRead, {}, ScopeRule::None},
@@ -128,35 +111,10 @@ constexpr std::array kRules{
     MethodRule{"assets.relinkExternal", ProjectScoped, GrantRule::TrustedOnly, {}, ScopeRule::OperationInput},
     // The path of the file of an asset (G5). A path is for a host that reads the file itself.
     MethodRule{"assets.localPath", ProjectScoped, GrantRule::TrustedOnly, {}, ScopeRule::OperationInput},
-    // 7.8 Markdown documents and their versions. A version holds the whole text, so every write of one needs `bytes`.
-    MethodRule{"assets.writeText", ProjectScoped, GrantRule::AssetsWrite, "bytes", ScopeRule::OperationInput},
-    MethodRule{"assets.textVersions", ProjectScoped, GrantRule::RowsRead, "asset", ScopeRule::OperationInput},
-    MethodRule{"assets.textVersion", ProjectScoped, GrantRule::RowsRead, "asset", ScopeRule::OperationInput},
-    MethodRule{"assets.createTextVersion", ProjectScoped, GrantRule::AssetsWrite, "bytes", ScopeRule::OperationInput},
-    MethodRule{"assets.renameTextVersion", ProjectScoped, GrantRule::AssetsWrite, "bytes", ScopeRule::OperationInput},
-    MethodRule{"assets.deleteTextVersion", ProjectScoped, GrantRule::AssetsWrite, "bytes", ScopeRule::OperationInput},
-    MethodRule{"assets.restoreTextVersion", ProjectScoped, GrantRule::AssetsWrite, "bytes", ScopeRule::OperationInput},
-    // 7.6 Projects and other row writes
+    // 7.6 Projects (folder creation, disposal + file lookup kept in v2; project updates/deletes use rows.write / sql.tx.*)
     MethodRule{"projects.documentByFile", ProjectScoped, GrantRule::RowsRead, "project", ScopeRule::OperationInput},
-    MethodRule{"projects.assignDocument", ProjectScoped, GrantRule::AssignDocument, {}, ScopeRule::OperationInput},
     MethodRule{"projects.create", ProjectScoped, GrantRule::RowsWrite, "project", ScopeRule::OperationInput},
-    MethodRule{"projects.update", ProjectScoped, GrantRule::RowsWrite, "project", ScopeRule::OperationInput},
-    MethodRule{"projects.remove", ProjectScoped, GrantRule::RowsWrite, "project", ScopeRule::OperationInput},
-    MethodRule{"projects.relocate", ProjectScoped, GrantRule::RowsWrite, "project", ScopeRule::NotYet},
-    MethodRule{"projects.restoreDocumentFile", ProjectScoped, GrantRule::RowsWrite, "project", ScopeRule::NotYet},
-    MethodRule{"threads.create", ProjectScoped, GrantRule::RowsWrite, "thread", ScopeRule::OperationInput},
-    MethodRule{"threads.update", ProjectScoped, GrantRule::RowsWrite, "thread", ScopeRule::OperationInput},
-    MethodRule{"threads.remove", ProjectScoped, GrantRule::RowsWrite, "thread", ScopeRule::OperationInput},
-    MethodRule{"messages.create", ProjectScoped, GrantRule::RowsWrite, "message", ScopeRule::OperationInput},
-    MethodRule{"workflows.create", ProjectScoped, GrantRule::RowsWrite, "workflow", ScopeRule::OperationInput},
-    MethodRule{"workflows.remove", ProjectScoped, GrantRule::RowsWrite, "workflow", ScopeRule::OperationInput},
-    MethodRule{"workflows.examples", UserScoped, GrantRule::TrustedOnly, {}, ScopeRule::None},
-    MethodRule{"workflows.example", UserScoped, GrantRule::TrustedOnly, {}, ScopeRule::None},
-    MethodRule{"workflows.exampleThumbnail", UserScoped, GrantRule::TrustedOnly, {}, ScopeRule::None},
-    MethodRule{"runs.list", UserScoped, GrantRule::TrustedOnly, {}, ScopeRule::None},
-    MethodRule{"runs.get", UserScoped, GrantRule::TrustedOnly, {}, ScopeRule::None},
-    MethodRule{"runs.trace", UserScoped, GrantRule::TrustedOnly, {}, ScopeRule::None},
-    MethodRule{"runs.logs", UserScoped, GrantRule::TrustedOnly, {}, ScopeRule::None},
+    MethodRule{"projects.disposeFolder", ProjectScoped, GrantRule::RowsWrite, "project", ScopeRule::OperationInput},
     // Triggers and triggered job control (triggers.v1)
     MethodRule{"triggers.listByWorkflow", UserScoped, GrantRule::TrustedOnly, {}, ScopeRule::None},
     MethodRule{"triggers.running", UserScoped, GrantRule::TrustedOnly, {}, ScopeRule::None},
@@ -167,9 +125,6 @@ constexpr std::array kRules{
     MethodRule{"jobs.triggerStart", UserScoped, GrantRule::TrustedOnly, {}, ScopeRule::None},
     MethodRule{"jobs.triggerStop", UserScoped, GrantRule::TrustedOnly, {}, ScopeRule::None},
     MethodRule{"jobs.cancel", UserScoped, GrantRule::TrustedOnly, {}, ScopeRule::None},
-    MethodRule{"entities.upsert", ProjectScoped, GrantRule::RowsWrite, "entity", ScopeRule::OperationInput},
-    MethodRule{"entities.update", ProjectScoped, GrantRule::RowsWrite, "entity", ScopeRule::OperationInput},
-    MethodRule{"entities.remove", ProjectScoped, GrantRule::RowsWrite, "entity", ScopeRule::OperationInput},
     // 7.7 Change feed and session
     MethodRule{"changes.subscribe", ProjectScoped, GrantRule::SubscribeKinds, {}, ScopeRule::Dispatcher},
     MethodRule{"changes.unsubscribe", UserScoped, GrantRule::None, {}, ScopeRule::None},
@@ -178,6 +133,19 @@ constexpr std::array kRules{
     MethodRule{"daemon.status", UserScoped, GrantRule::None, {}, ScopeRule::None},
     // The exit of 6.3 on request. An app with a manifest cannot stop the daemon.
     MethodRule{"daemon.stop", UserScoped, GrantRule::TrustedOnly, {}, ScopeRule::None},
+    // Guarded SQL escape hatch (sql.v1, daemon-generic-store.md section 3.8).
+    MethodRule{"sql.query", UserScoped, GrantRule::TrustedOnly, {}, ScopeRule::None},
+    MethodRule{"sql.exec", UserScoped, GrantRule::TrustedOnly, {}, ScopeRule::None},
+    MethodRule{"sql.batch", UserScoped, GrantRule::TrustedOnly, {}, ScopeRule::None},
+    MethodRule{"sql.tx.begin", UserScoped, GrantRule::TrustedOnly, {}, ScopeRule::None},
+    MethodRule{"sql.tx.savepoint", UserScoped, GrantRule::TrustedOnly, {}, ScopeRule::None},
+    MethodRule{"sql.tx.commit", UserScoped, GrantRule::TrustedOnly, {}, ScopeRule::None},
+    MethodRule{"sql.tx.rollback", UserScoped, GrantRule::TrustedOnly, {}, ScopeRule::None},
+    // Guarded document_mutations store (mutations.v1, NEW1).
+    MethodRule{"mutations.find", UserScoped, GrantRule::TrustedOnly, {}, ScopeRule::None},
+    MethodRule{"mutations.record", UserScoped, GrantRule::TrustedOnly, {}, ScopeRule::None},
+    MethodRule{"mutations.removeDocument", UserScoped, GrantRule::TrustedOnly, {}, ScopeRule::None},
+    MethodRule{"mutations.prune", UserScoped, GrantRule::TrustedOnly, {}, ScopeRule::None},
 };
 
 } // namespace

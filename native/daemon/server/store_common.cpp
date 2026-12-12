@@ -3,6 +3,8 @@
 #include "nodetool/daemon/transport.h"
 #include "nodetool/daemon/wire/paths.h"
 
+#include <sqlite-vec.h>
+
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -36,22 +38,82 @@ std::string isoOf(std::int64_t ms) {
     return text.data();
 }
 
-// Milliseconds of an ISO time of the shape isoOf writes, or -1.
-std::int64_t msOfIso(const std::string& text) {
+constexpr std::int64_t maxIsoMs() noexcept {
     using namespace std::chrono;
-    int y = 0;
-    unsigned mo = 0;
-    unsigned d = 0;
-    int h = 0;
-    int mi = 0;
-    int sec = 0;
+    const year_month_day maxDate{year(9999), month(12), day(31)};
+    const sys_time<milliseconds> maxAt = sys_days(maxDate) + hours(23) + minutes(59) + seconds(59) + milliseconds(999);
+    return maxAt.time_since_epoch().count();
+}
+
+// Parses an ISO-8601 timestamp with optional fractional seconds and 'Z' or +/-HH:MM
+// offset into UTC milliseconds since epoch, or nullopt if not a valid bounded ISO timestamp
+// (years 0000..9999, UTC ms <= 9999-12-31T23:59:59.999Z).
+std::optional<std::int64_t> parseIsoMsImpl(std::string_view text) noexcept {
+    using namespace std::chrono;
+    auto parseDigits = [&](std::size_t pos, std::size_t count, int& out) noexcept -> bool {
+        if (pos + count > text.size()) return false;
+        int val = 0;
+        for (std::size_t i = 0; i < count; ++i) {
+            const char c = text[pos + i];
+            if (c < '0' || c > '9') return false;
+            val = val * 10 + (c - '0');
+        }
+        out = val;
+        return true;
+    };
+    if (text.size() < 20) return std::nullopt;
+    int y = 0, mo = 0, d = 0, h = 0, mi = 0, sec = 0;
+    if (!parseDigits(0, 4, y) || text[4] != '-' ||
+        !parseDigits(5, 2, mo) || text[7] != '-' ||
+        !parseDigits(8, 2, d) || (text[10] != 'T' && text[10] != 't' && text[10] != ' ') ||
+        !parseDigits(11, 2, h) || text[13] != ':' ||
+        !parseDigits(14, 2, mi) || text[16] != ':' ||
+        !parseDigits(17, 2, sec)) {
+        return std::nullopt;
+    }
+    if (h > 23 || mi > 59 || sec > 59) return std::nullopt;
+    const year_month_day date{year(y), month(static_cast<unsigned>(mo)), day(static_cast<unsigned>(d))};
+    if (!date.ok()) return std::nullopt;
+
+    std::size_t pos = 19;
     int millis = 0;
-    // NOLINTNEXTLINE(cert-err34-c,bugprone-unchecked-string-to-number-conversion): the count of converted fields is checked
-    if (std::sscanf(text.c_str(), "%4d-%2u-%2uT%2d:%2d:%2d.%3dZ", &y, &mo, &d, &h, &mi, &sec, &millis) != 7) return -1;
-    const year_month_day date{year(y), month(mo), day(d)};
-    if (!date.ok()) return -1;
-    const sys_time<milliseconds> at = sys_days(date) + hours(h) + minutes(mi) + seconds(sec) + milliseconds(millis);
-    return at.time_since_epoch().count();
+    if (pos < text.size() && text[pos] == '.') {
+        ++pos;
+        const std::size_t start = pos;
+        int scale = 100;
+        while (pos < text.size() && text[pos] >= '0' && text[pos] <= '9') {
+            if (scale > 0) {
+                millis += (text[pos] - '0') * scale;
+                scale /= 10;
+            }
+            ++pos;
+        }
+        if (pos == start) return std::nullopt;
+    }
+
+    std::int64_t offsetMinutes = 0;
+    if (pos == text.size()) {
+        return std::nullopt;
+    }
+    if (text[pos] == 'Z' || text[pos] == 'z') {
+        if (pos + 1 != text.size()) return std::nullopt;
+    } else if (text[pos] == '+' || text[pos] == '-') {
+        const std::int64_t sign = text[pos] == '+' ? 1 : -1;
+        int offH = 0, offM = 0;
+        if (pos + 6 != text.size() || !parseDigits(pos + 1, 2, offH) || text[pos + 3] != ':' || !parseDigits(pos + 4, 2, offM)) {
+            return std::nullopt;
+        }
+        if (offH > 23 || offM > 59) return std::nullopt;
+        offsetMinutes = sign * (static_cast<std::int64_t>(offH) * 60 + offM);
+    } else {
+        return std::nullopt;
+    }
+
+    const sys_time<milliseconds> at =
+        sys_days(date) + hours(h) + minutes(mi) + seconds(sec) + milliseconds(millis) - minutes(offsetMinutes);
+    const std::int64_t ms = at.time_since_epoch().count();
+    if (ms > maxIsoMs()) return std::nullopt;
+    return ms;
 }
 
 // Workspace.isVirtual of the models: a path on a disk is absolute.
@@ -121,23 +183,82 @@ bool isShortId(std::string_view id) noexcept {
 
 std::string nowIso() { return isoOf(transport::nowMs()); }
 
-std::string nextIsoAfter(const std::string& previous) {
-    const std::int64_t now = transport::nowMs();
-    const std::int64_t before = msOfIso(previous);
-    return isoOf(before >= 0 && now <= before ? before + 1 : now);
+std::optional<std::int64_t> parseIsoMs(std::string_view text) noexcept { return parseIsoMsImpl(text); }
+
+std::optional<std::string> tryNextIsoAfter(const std::string& previous) {
+    const auto before = parseIsoMsImpl(previous);
+    if (!before) return std::nullopt;
+    constexpr std::int64_t kMax = maxIsoMs();
+    if (*before >= kMax) return std::nullopt;
+
+    std::int64_t target = std::max(transport::nowMs(), *before + 1);
+    if (target > kMax) return std::nullopt;
+    std::string candidate = isoOf(target);
+    // N7: when `previous` omits fractional seconds (e.g. "2035-01-01T00:00:00Z"),
+    // "2035-01-01T00:00:00.001Z" sorts lexicographically before `previous` ('.' < 'Z').
+    // Bump to the next whole second so `candidate` strictly advances BOTH chronologically
+    // and lexicographically, failing cleanly if that overflows 9999-12-31T23:59:59.999Z.
+    if (candidate <= previous) {
+        const std::int64_t nextSec = (*before >= 0) ? ((*before / 1000) + 1) * 1000 : ((*before / 1000) * 1000 + 1000);
+        if (nextSec > kMax) return std::nullopt;
+        target = std::max(target, nextSec);
+        if (target > kMax) return std::nullopt;
+        candidate = isoOf(target);
+    }
+    if (candidate <= previous || !parseIsoMsImpl(candidate)) return std::nullopt;
+    return candidate;
 }
 
-Db openDb(const fs::path& database, bool readOnly, std::string* error) {
+std::string nextIsoAfter(const std::string& previous) {
+    if (auto next = tryNextIsoAfter(previous)) return std::move(*next);
+    std::string candidate = isoOf(transport::nowMs());
+    if (candidate <= previous) return previous + ".1";
+    return candidate;
+}
+
+Db openDb(const fs::path& database, bool readOnly, std::string* error, const char* vfsName,
+          bool createIfMissing, bool enableSqliteVec) {
     sqlite3* raw = nullptr;
-    const unsigned flags = static_cast<unsigned>(readOnly ? SQLITE_OPEN_READONLY : SQLITE_OPEN_READWRITE) | static_cast<unsigned>(SQLITE_OPEN_NOMUTEX);
-    const int rc = sqlite3_open_v2(wire::pathUtf8(database).c_str(), &raw, static_cast<int>(flags), nullptr);
+    unsigned flags = static_cast<unsigned>(readOnly ? SQLITE_OPEN_READONLY : SQLITE_OPEN_READWRITE) |
+                     static_cast<unsigned>(SQLITE_OPEN_NOMUTEX);
+    if (!readOnly && createIfMissing) {
+        flags |= static_cast<unsigned>(SQLITE_OPEN_CREATE);
+    }
+    const int rc = sqlite3_open_v2(wire::pathUtf8(database).c_str(), &raw, static_cast<int>(flags), vfsName);
     Db db(raw);
     if (rc != SQLITE_OK) {
         if (error != nullptr) *error = raw != nullptr ? sqlite3_errmsg(raw) : "out of memory";
         return nullptr;
     }
     (void)sqlite3_busy_timeout(raw, 5000);
-    if (readOnly) (void)savesql::exec(raw, "PRAGMA query_only = ON");
+    (void)sqlite3_db_config(raw, SQLITE_DBCONFIG_ENABLE_LOAD_EXTENSION, 0, nullptr);
+    if (enableSqliteVec) {
+        char* vecErr = nullptr;
+        const int vecRc = sqlite3_vec_init(raw, &vecErr, nullptr);
+        if (vecRc != SQLITE_OK) {
+            if (error != nullptr) *error = vecErr != nullptr ? std::string(vecErr) : "sqlite3_vec_init failed";
+            if (vecErr != nullptr) sqlite3_free(vecErr);
+            return nullptr;
+        }
+        if (vecErr != nullptr) sqlite3_free(vecErr);
+    }
+    if (readOnly) {
+        (void)savesql::exec(raw, "PRAGMA query_only = ON");
+    } else {
+        (void)savesql::exec(raw, "PRAGMA journal_mode = WAL");
+#if defined(NODETOOL_DAEMON_TEST_HOOKS)
+        // NOLINTNEXTLINE(concurrency-mt-unsafe): test-only env hook set before daemon startup
+        const char* syncMode = std::getenv("NODETOOL_DAEMON_TEST_SYNC_MODE");
+        if (syncMode != nullptr && std::string_view(syncMode) == "off") {
+            (void)savesql::exec(raw, "PRAGMA synchronous = OFF");
+            return db;
+        }
+#endif
+        (void)savesql::exec(raw, "PRAGMA synchronous = FULL");
+#if defined(__APPLE__)
+        (void)savesql::exec(raw, "PRAGMA fullfsync = ON");
+#endif
+    }
     return db;
 }
 

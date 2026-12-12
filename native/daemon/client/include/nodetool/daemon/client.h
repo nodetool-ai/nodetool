@@ -40,6 +40,9 @@ struct ConnectOptions {
     std::filesystem::path appManifest;
     std::string appId;
     std::string appVersion;
+    // Version of the shipped nodetool-daemon binary (semver, e.g. "0.2.0").
+    // Used for section 6.5 upgrade handoff (`retire`). Empty defaults to "0.2.0".
+    std::string daemonVersion;
     // The connection's editing instance, 32 lowercase hex. Generated when empty.
     std::string instanceId;
     std::string projectId;
@@ -69,6 +72,30 @@ struct CallOptions {
     Priority priority = Priority::Default;
     // 0: the default deadline of the method.
     std::chrono::milliseconds timeout{0};
+    // Capabilities the active daemon connection must advertise right before
+    // sending (initial send and every reconnect retry). Missing capability on
+    // an unsent call fails with Unsupported (subject = capability); missing
+    // capability when retrying a previously transmitted write fails with
+    // Offline ("outcome_unknown").
+    std::vector<std::string> requireCapabilities = {};
+};
+
+// Guarded read-only SQL query request over `sql.query` (sql.v1).
+struct SqlQueryRequest {
+    std::string sql = {};
+    // Positional bind parameters (JSON array). Values may be null, boolean,
+    // integer, real, string, or `{"$blob": "<base64>"}`.
+    nlohmann::json params = nlohmann::json::array();
+    // Optional active transaction id from `sql.tx.begin`. Empty runs on the read lane.
+    std::string txId = {};
+    // Optional database selector ("main" or "vectors"). Empty defaults to "main".
+    std::string database = {};
+};
+
+// Decoded `sql.query` result: column metadata and row arrays.
+struct SqlQueryResult {
+    std::vector<std::string> columns;
+    std::vector<std::vector<nlohmann::json>> rows;
 };
 
 // Counters for tests and diagnostics. A snapshot.
@@ -114,6 +141,11 @@ public:
     Op<Reply> call(std::string method, nlohmann::json params = nlohmann::json::object(), Bytes payload = {},
                    CallOptions options = {});
 
+    // Typed helper for `sql.query` (sql.v1), reusing `call()`. Queries without
+    // `txId` are retried on reconnect; queries with `txId` fail with Offline
+    // ("outcome_unknown") if the connection drops while in flight.
+    Op<SqlQueryResult> sqlQuery(SqlQueryRequest request, CallOptions options = {});
+
     // The pass-through of 7.3 for settings::module: the procedure is the
     // method, the input the request payload, the reply the response payload.
     // Holds the shared state, never this object.
@@ -135,6 +167,9 @@ public:
     const std::filesystem::path& database() const noexcept;
     // True on the thread that completes operations. Op::wait there never returns.
     bool onIoThread() const noexcept;
+    // Shared single-thread worker lane owned by this Client for off-IO-thread document
+    // and file staging I/O (shut down cleanly in Client::shutdown()). Returns null after shutdown.
+    std::shared_ptr<Lane> workLane() const;
     ClientStats stats() const;
 
     // Fails every pending Op with Cancelled, sends goodbye, closes the socket
@@ -146,6 +181,7 @@ public:
     explicit Client(std::shared_ptr<State> state);
 
 private:
+    friend struct RawClientAdapter makeRawAdapter(const Client& client);
     // Shared with the IO thread, moduleCall() closures and watcher lifetimes,
     // which can outlive this object.
     std::shared_ptr<State> m_state;
@@ -167,5 +203,29 @@ std::shared_ptr<Secrets> openSecrets(std::shared_ptr<Client> client, std::vector
 
 // The document versions of 7.1 as the read module's JSON.
 Op<Bytes> documentVersions(Client& client, documents::DocumentKind kind, std::string id);
+
+// Generic atomic row + staged file write request over `rows.write` (store.generic.v1).
+struct RowsWriteRequest {
+    // Non-empty enables idempotent replay and safe reconnect retry.
+    std::string mutationId;
+    // Empty defaults to the session's hello.instance.
+    std::string writerId;
+    nlohmann::json ops = nlohmann::json::array();
+    nlohmann::json files = nlohmann::json::array();
+    nlohmann::json events = nlohmann::json::array();
+};
+
+struct RowsWriteReply {
+    bool replayed = false;
+    nlohmann::json results = nlohmann::json::array();
+};
+
+// Executes one atomic `rows.write` batch. Requests with a non-empty mutationId
+// are retried on reconnect; requests without a mutationId fail with
+// Offline ("outcome_unknown") if the connection drops while in flight.
+Op<RowsWriteReply> rowsWrite(Client& client, RowsWriteRequest request, CallOptions options = {});
+
+// Free-function wrapper for `Client::sqlQuery` (sql.v1).
+Op<SqlQueryResult> sqlQuery(Client& client, SqlQueryRequest request, CallOptions options = {});
 
 } // namespace nodetool::daemon

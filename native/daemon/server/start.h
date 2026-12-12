@@ -15,7 +15,7 @@
 // The start decisions and the per-folder files of daemon.md 6.1 and 6.2.
 namespace nodetool::daemon::server {
 
-inline constexpr std::string_view kDaemonVersion = "0.1.0";
+inline constexpr std::string_view kDaemonVersion = "0.2.0";
 inline constexpr std::string_view kNodeServerAppName = "nodetool-server";
 
 // Process exit statuses of `serve`.

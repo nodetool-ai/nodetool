@@ -1,6 +1,7 @@
 #include "nodetool/daemon/client.h"
 
 #include "discovery.h"
+#include "nodetool/daemon/generic_ops.h"
 #include "nodetool/daemon/transport.h"
 #include "nodetool/daemon/wire/errors.h"
 #include "nodetool/daemon/wire/frame.h"
@@ -35,19 +36,65 @@ constexpr auto kBackoffMax = std::chrono::milliseconds(2000);
 // How the client treats an in-flight request when the connection is lost (4.10).
 enum class Repeat : std::uint8_t { Read, Save, Import, Write, Internal };
 
-// Only the named reads are sent again. rows.put, rows.patch and rows.batch,
-// and any method this list does not name, complete with outcome_unknown.
-Repeat repeatOf(std::string_view method) {
-    if (method == "documents.save") return Repeat::Save;
+// Only the named reads and idempotent writes are sent again. `rows.write` with
+// a non-empty `mutationId` is safe to repeat; `rows.write` without one,
+// `sql.exec`, `sql.batch`, `sql.tx.*`, `sql.query` with a `txId`, `rows.put`,
+// `rows.patch`, `rows.batch`, and any method this list does not name complete
+// with `outcome_unknown`.
+bool hasNonEmptyStringField(const Json& obj, std::string_view key) {
+    if (!obj.is_object()) return false;
+    const auto it = obj.find(key);
+    return it != obj.end() && it->is_string() && !it->get_ref<const std::string&>().empty();
+}
+
+struct RowsWriteClassification {
+    std::optional<Error> error;
+    bool hasMutationId = false;
+};
+
+// Matches daemon.cpp::acceptRowsWrite body precedence: a non-empty payload is
+// the entire write body; only an empty payload falls back to request.params.
+// Rejects inconsistent header vs payload mutationId locally.
+RowsWriteClassification classifyRowsWrite(const Json& params, const Bytes& payload) {
+    const auto view = payload.view();
+    const bool headerHasKey = params.is_object() && params.contains("mutationId");
+    const Json headerVal = headerHasKey ? params.at("mutationId") : Json(nullptr);
+
+    if (view.empty()) {
+        return {std::nullopt, hasNonEmptyStringField(params, "mutationId")};
+    }
+
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): UTF-8 JSON bytes
+    const Json body = Json::parse(std::string_view(reinterpret_cast<const char*>(view.data()), view.size()), nullptr, false);
+    if (!body.is_object()) {
+        if (headerHasKey && !headerVal.is_null()) {
+            return {Error{Errc::Invalid, "rows.write header mutationId does not match non-object payload", "mutationId"}, false};
+        }
+        return {std::nullopt, false};
+    }
+
+    const bool bodyHasKey = body.contains("mutationId");
+    const Json bodyVal = bodyHasKey ? body.at("mutationId") : Json(nullptr);
+    if (headerHasKey) {
+        if (headerVal.is_null()) {
+            if (bodyHasKey && !bodyVal.is_null()) {
+                return {Error{Errc::Invalid, "rows.write header mutationId is null while payload sets mutationId", "mutationId"}, false};
+            }
+        } else if (!bodyHasKey || bodyVal != headerVal) {
+            return {Error{Errc::Invalid, "rows.write header mutationId does not match payload mutationId", "mutationId"}, false};
+        }
+    }
+    return {std::nullopt, hasNonEmptyStringField(body, "mutationId")};
+}
+
+Repeat repeatOf(std::string_view method, const Json& params) {
     if (method == "assets.import") return Repeat::Import;
-    if (method == "documents.load" || method == "documents.versions" || method == "documents.version" || method == "settings.list" ||
-        method == "settings.get" || method == "settings.toolRules" || method == "daemon.status" || method == "secrets.list" ||
-        method == "secrets.get" || method == "assets.textVersions" || method == "assets.textVersion" || method == "assets.localPath" ||
-        method == "projects.documentByFile" || method == "rows.get" || method == "rows.getMany" || method == "rows.list" ||
-        method == "rows.loadDocument" || method == "runs.list" || method == "runs.get" || method == "runs.trace" ||
-        method == "runs.logs" || method == "workflows.examples" || method == "workflows.example" ||
-        method == "workflows.exampleThumbnail" || method == "triggers.listByWorkflow" || method == "triggers.running" ||
-        method == "jobs.triggersRunning") {
+    if (method == "sql.query") return hasNonEmptyStringField(params, "txId") ? Repeat::Write : Repeat::Read;
+    if (method == "documents.load" || method == "daemon.status" || method == "secrets.list" ||
+        method == "secrets.get" || method == "assets.localPath" || method == "projects.documentByFile" ||
+        method == "workspaces.folders" || method == "rows.get" || method == "rows.getMany" ||
+        method == "rows.list" || method == "rows.loadDocument" || method == "triggers.listByWorkflow" ||
+        method == "triggers.running" || method == "jobs.triggersRunning") {
         return Repeat::Read;
     }
     return Repeat::Write;
@@ -87,11 +134,13 @@ struct Client::State : std::enable_shared_from_this<Client::State> {
         Bytes payload;
         Priority priority = Priority::Default;
         Repeat repeat = Repeat::Write;
+        std::vector<std::string> requireCapabilities;
         Clock::time_point deadline;
         Completion<Reply> done;
         // Internal requests (subscribe, unsubscribe): runs on the IO thread, outside the mutex.
         std::function<void(State&, Result<Reply>)> internal;
         std::uint64_t wireId = 0;  // 0: waiting for credit or for a connection
+        bool everSent = false;     // true once transmitted on any connection
         bool finished = false;     // the Op has its result. The id still holds credit.
         bool resent = false;       // an assets.import that was sent a second time (4.10)
         // The stop registration of the caller's Op. It dies outside the mutex:
@@ -155,6 +204,14 @@ struct Client::State : std::enable_shared_from_this<Client::State> {
     std::deque<FilterKey> cursorOrder;
     std::uint64_t connects = 0;
     std::uint64_t resubscribes = 0;
+    std::shared_ptr<Lane> workLane;  // lazily created for off-IO-thread file I/O; guarded by mutex
+
+    std::shared_ptr<Lane> ensureWorkLane() {
+        std::lock_guard lock(mutex);
+        if (shutdownCalled || stop.load()) return nullptr;
+        if (!workLane) workLane = std::make_shared<Lane>(1);
+        return workLane;
+    }
 
     bool onIoThread() const noexcept { return ioThreadId.load() == std::this_thread::get_id(); }
     void wakeIo() const noexcept { transport::wake(wakePipe.write.get()); }
@@ -164,12 +221,32 @@ struct Client::State : std::enable_shared_from_this<Client::State> {
     Op<Reply> call(std::string method, Json params, Bytes payload, CallOptions callOptions) {
         Completion<Reply> done;
         auto op = done.operation();
+        std::optional<Error> validationError;
+        Repeat repeat = Repeat::Write;
+        if (method == "rows.write") {
+            auto classified = classifyRowsWrite(params, payload);
+            if (classified.error) validationError = std::move(*classified.error);
+            else repeat = classified.hasMutationId ? Repeat::Save : Repeat::Write;
+        } else {
+            repeat = repeatOf(method, params);
+        }
         std::uint64_t localId = 0;
         {
             std::lock_guard lock(mutex);
             if (shutdownCalled || stop.load()) {
                 done.complete(Error{Errc::Cancelled, "the daemon client is shut down", {}});
                 return op;
+            }
+            if (validationError) {
+                done.complete(std::move(*validationError));
+                return op;
+            }
+            if (connected) {
+                if (const auto missing = missingCapabilityLocked(callOptions.requireCapabilities)) {
+                    done.complete(Error{Errc::Unsupported,
+                                        "the daemon does not advertise required capability " + *missing, *missing, false});
+                    return op;
+                }
             }
             if (payload.size() > welcome.limits.maxPayloadBytes) {
                 done.complete(Error{Errc::Invalid, "the payload is above the daemon's limit of " +
@@ -179,10 +256,12 @@ struct Client::State : std::enable_shared_from_this<Client::State> {
             }
             Pending entry;
             entry.localId = localId = nextLocalId++;
-            entry.repeat = repeatOf(method);
+            entry.repeat = repeat;
+            entry.requireCapabilities = std::move(callOptions.requireCapabilities);
             auto timeout = callOptions.timeout;
             if (timeout.count() <= 0) {
-                timeout = (method == "documents.save" || method == "assets.import") ? options.saveTimeout : options.requestTimeout;
+                timeout = (method == "assets.import" || method == "rows.write") ? options.saveTimeout
+                                                                                : options.requestTimeout;
             }
             entry.deadline = Clock::now() + timeout;
             entry.method = std::move(method);
@@ -231,31 +310,74 @@ struct Client::State : std::enable_shared_from_this<Client::State> {
         if (encoded) outbound.push_back(std::move(encoded).value());
     }
 
+    std::optional<std::string> missingCapabilityLocked(const std::vector<std::string>& required) const {
+        for (const auto& cap : required) {
+            if (std::find(welcome.capabilities.begin(), welcome.capabilities.end(), cap) == welcome.capabilities.end()) {
+                return cap;
+            }
+        }
+        return std::nullopt;
+    }
+
+    static void completeRejected(std::vector<std::pair<Pending, Error>> rejected) {
+        for (auto& [entry, err] : rejected) {
+            if (!entry.finished && entry.repeat != Repeat::Internal) entry.done.complete(std::move(err));
+        }
+    }
+
     // Sends waiting requests while the credits of 4.7 allow it. IO thread, under the mutex.
-    void pumpLocked() {
+    // Returns any requests rejected for missing required capabilities so the caller
+    // completes them after releasing the mutex.
+    std::vector<std::pair<Pending, Error>> pumpLocked() {
+        std::vector<std::pair<Pending, Error>> rejected;
         while (connected) {
             Pending* best = nullptr;
+            std::uint64_t bestId = 0;
             for (auto& [id, entry] : pending) {
                 if (entry.wireId != 0 || entry.finished) continue;
-                if (best == nullptr || entry.priority < best->priority) best = &entry;
+                if (best == nullptr || entry.priority < best->priority) {
+                    best = &entry;
+                    bestId = id;
+                }
             }
-            if (best == nullptr) return;
-            if (open.size() >= welcome.limits.maxRequests) return;
+            if (best == nullptr) break;
+            if (!best->requireCapabilities.empty()) {
+                if (const auto missing = missingCapabilityLocked(best->requireCapabilities)) {
+                    Error err = (best->everSent && best->repeat != Repeat::Read)
+                                    ? Error{Errc::Offline,
+                                            "the connection was lost and the reconnected daemon does not advertise "
+                                            "required capability " +
+                                                *missing,
+                                            "outcome_unknown", false}
+                                    : Error{Errc::Unsupported,
+                                            "the daemon does not advertise required capability " + *missing, *missing,
+                                            false};
+                    auto it = pending.find(bestId);
+                    if (it != pending.end()) {
+                        rejected.emplace_back(std::move(it->second), std::move(err));
+                        pending.erase(it);
+                    }
+                    continue;
+                }
+            }
+            if (open.size() >= welcome.limits.maxRequests) break;
             // The last credit is kept for an Interactive request. A request can
             // wait in the daemon without limit, such as a secrets.get while the
             // master key waits for a keychain prompt, and an Interactive call
             // must still go out. `best` has the most urgent priority that waits.
             if (best->priority != Priority::Interactive && welcome.limits.maxRequests > 1 &&
                 open.size() + 1 == welcome.limits.maxRequests) {
-                return;
+                break;
             }
-            if (!open.empty() && openBytes + best->payload.size() > welcome.limits.maxInboundBytes) return;
+            if (!open.empty() && openBytes + best->payload.size() > welcome.limits.maxInboundBytes) break;
             best->wireId = nextWireId++;
+            best->everSent = true;
             open.emplace(best->wireId, best->localId);
             openBytes += best->payload.size();
             wire::Request request{best->wireId, best->method, best->priority, best->params};
             enqueueLocked(wire::FrameType::Request, wire::toJson(request), best->payload.view());
         }
+        return rejected;
     }
 
     // ---- cursors and the feed (4.6) --------------------------------------
@@ -383,6 +505,7 @@ struct Client::State : std::enable_shared_from_this<Client::State> {
     // One `event` frame. IO thread, outside the mutex.
     void onEvent(const wire::EventFrame& frame) {
         std::vector<Delivery> deliveries;
+        std::vector<std::pair<Pending, Error>> rejected;
         {
             std::lock_guard lock(mutex);
             const auto subIt = subs.find(frame.sub);
@@ -397,16 +520,17 @@ struct Client::State : std::enable_shared_from_this<Client::State> {
                 filter.wireSub = 0;
                 ++resubscribes;
                 subscribeLocked(key, filter, filter.applied);
-                pumpLocked();
-                return;
-            }
-            if (filter.applied) filter.applied->seq = frame.seq;
-            if (frame.event) {
-                for (const auto& watcher : filter.watchers) {
-                    deliveries.push_back({watcher.on, watcher.fn, watcher.life, *frame.event});
+                rejected = pumpLocked();
+            } else {
+                if (filter.applied) filter.applied->seq = frame.seq;
+                if (frame.event) {
+                    for (const auto& watcher : filter.watchers) {
+                        deliveries.push_back({watcher.on, watcher.fn, watcher.life, *frame.event});
+                    }
                 }
             }
         }
+        completeRejected(std::move(rejected));
         deliver(std::move(deliveries));
     }
 
@@ -506,18 +630,22 @@ void Client::State::unwatch(const FilterKey& key, std::uint64_t watcherId) {
 }
 
 void Client::State::adopt(const detail::Connected& session) {
-    std::lock_guard lock(mutex);
-    welcome = session.welcome;
-    connected = true;
-    ++connects;
-    nextWireId = 1;
-    outbound.clear();
-    outboundOffset = 0;
-    // Subscribe again with the applied cursor. A new epoch answers resync (4.10).
-    for (auto& [key, filter] : filters) {
-        if (filter.wireSub == 0 && !filter.requested) subscribeLocked(key, filter, filter.applied ? filter.applied : filter.sentSince);
+    std::vector<std::pair<Pending, Error>> rejected;
+    {
+        std::lock_guard lock(mutex);
+        welcome = session.welcome;
+        connected = true;
+        ++connects;
+        nextWireId = 1;
+        outbound.clear();
+        outboundOffset = 0;
+        // Subscribe again with the applied cursor. A new epoch answers resync (4.10).
+        for (auto& [key, filter] : filters) {
+            if (filter.wireSub == 0 && !filter.requested) subscribeLocked(key, filter, filter.applied ? filter.applied : filter.sentSince);
+        }
+        rejected = pumpLocked();
     }
-    pumpLocked();
+    completeRejected(std::move(rejected));
 }
 
 // The connection is gone: sort the in-flight requests by the classes of 4.10.
@@ -629,6 +757,7 @@ void Client::State::run(std::shared_ptr<State> self, detail::Connected first) {
     wire::FrameDecoder decoder = std::move(first.decoder);
     bool haveSocket = true;
     auto backoff = kBackoffMin;
+    Clock::time_point upgradeConnectOnlyUntil{};
     std::array<std::byte, 65536> buffer{};
 
     const auto disconnect = [&](const Error& reason, bool violation) {
@@ -647,7 +776,8 @@ void Client::State::run(std::shared_ptr<State> self, detail::Connected first) {
                 transport::drainWake(self->wakePipe.read.get());
                 continue;
             }
-            detail::DiscoveryInput input{self->options, self->endpoint, self->hello, self->stop, self->launches};
+            const bool connectOnly = upgradeConnectOnlyUntil != Clock::time_point{} && Clock::now() < upgradeConnectOnlyUntil;
+            detail::DiscoveryInput input{self->options, self->endpoint, self->hello, self->stop, self->launches, connectOnly};
             auto session = detail::discover(input);
             if (self->stop.load()) break;
             if (!session) {
@@ -663,6 +793,7 @@ void Client::State::run(std::shared_ptr<State> self, detail::Connected first) {
                 continue;
             }
             backoff = kBackoffMin;
+            upgradeConnectOnlyUntil = {};
             fd = std::move(session.value().fd);
             decoder = std::move(session.value().decoder);
             haveSocket = true;
@@ -671,9 +802,10 @@ void Client::State::run(std::shared_ptr<State> self, detail::Connected first) {
 
         bool wantWrite = false;
         int waitMs = 1000;
+        std::vector<std::pair<Pending, Error>> rejected;
         {
             std::lock_guard lock(self->mutex);
-            self->pumpLocked();
+            rejected = self->pumpLocked();
             wantWrite = !self->outbound.empty();
             const auto now = Clock::now();
             for (const auto& [id, entry] : self->pending) {
@@ -682,6 +814,7 @@ void Client::State::run(std::shared_ptr<State> self, detail::Connected first) {
                 waitMs = static_cast<int>(std::clamp<long long>(left, 0, waitMs));
             }
         }
+        completeRejected(std::move(rejected));
         std::array<transport::PollItem, 2> fds{
             {{fd.get(), wantWrite ? transport::pollWith(transport::kPollIn, transport::kPollOut) : transport::kPollIn, 0},
              {self->wakePipe.read.get(), transport::kPollIn, 0}}};
@@ -741,6 +874,7 @@ void Client::State::run(std::shared_ptr<State> self, detail::Connected first) {
                     break;
                 }
                 std::optional<Pending> entry;
+                std::vector<std::pair<Pending, Error>> rejected;
                 {
                     std::lock_guard lock(self->mutex);
                     const auto openIt = self->open.find(response.value().id);
@@ -752,8 +886,9 @@ void Client::State::run(std::shared_ptr<State> self, detail::Connected first) {
                     entry = std::move(it->second);
                     self->pending.erase(it);
                     if (response.value().ok()) self->rememberReplyLocked(*entry, response.value().result);
-                    self->pumpLocked();
+                    rejected = self->pumpLocked();
                 }
+                completeRejected(std::move(rejected));
                 if (entry->finished) continue;
                 auto& parsed = response.value();
                 Result<Reply> result = parsed.error.has_value()
@@ -774,7 +909,13 @@ void Client::State::run(std::shared_ptr<State> self, detail::Connected first) {
                 if (goodbye) {
                     const wire::Goodbye& bye = goodbye.value();
                     if (bye.error.has_value()) why = bye.error->message;
-                    else if (bye.reason.has_value()) why = *bye.reason;
+                    else if (bye.reason.has_value()) {
+                        why = *bye.reason;
+                        if (*bye.reason == "upgrade") {
+                            // Section 6.5: wait 5 s with connect-only retries so the newer app takes the lock first.
+                            upgradeConnectOnlyUntil = Clock::now() + std::chrono::seconds(5);
+                        }
+                    }
                 }
                 disconnect(Error{Errc::Offline, why, {}}, false);
                 break;
@@ -790,12 +931,16 @@ void Client::State::run(std::shared_ptr<State> self, detail::Connected first) {
         fd.reset();
     }
     self->failAll(Error{Errc::Cancelled, "the daemon client is shut down", {}});
+    std::shared_ptr<Lane> detachedWork;
     {
         std::lock_guard lock(self->mutex);
         self->connected = false;
         self->ioDone = true;
+        // If shutdown() ran from the IO thread (detaching `io`), retire workLane here once IO stops.
+        if (!self->io.joinable()) detachedWork = std::move(self->workLane);
     }
     self->ioEnded.notify_all();
+    if (detachedWork) (void)detachedWork->shutdown(Clock::now() + std::chrono::seconds(2));
 }
 
 // ---- Client ---------------------------------------------------------------
@@ -810,7 +955,8 @@ Result<std::shared_ptr<Client>> Client::connect(ConnectOptions options) {
     if (options.instanceId.empty()) options.instanceId = transport::randomHex32();
     state->endpoint = std::move(endpoint).value();
     state->wakePipe = std::move(pipe).value();
-    state->hello.client = {options.appName, options.appVersion, transport::selfPid(), options.appVersion};
+    const std::string daemonVersion = !options.daemonVersion.empty() ? options.daemonVersion : std::string("0.2.0");
+    state->hello.client = {options.appName, options.appVersion, transport::selfPid(), daemonVersion};
     state->hello.database = wire::pathUtf8(state->endpoint.database);
     state->hello.instance = options.instanceId;
     state->hello.userId = options.userId;
@@ -856,21 +1002,32 @@ Op<Reply> Client::call(std::string method, Json params, Bytes payload, CallOptio
     return m_state->call(std::move(method), std::move(params), std::move(payload), options);
 }
 
-ModuleCall Client::moduleCall() const {
-    return [weak = std::weak_ptr<State>(m_state)](std::string procedure, std::string input, Priority priority) {
+Op<SqlQueryResult> Client::sqlQuery(SqlQueryRequest request, CallOptions options) {
+    return nodetool::daemon::sqlQuery(*this, std::move(request), options);
+}
+
+RawClientAdapter makeRawAdapter(const Client& client) {
+    auto weak = std::weak_ptr<Client::State>(client.m_state);
+    RawClientAdapter adapter;
+    adapter.call = [weak](std::string method, Json params, Bytes payload, CallOptions options) {
         auto state = weak.lock();
-        if (!state) return failedOp<Bytes>(Error{Errc::Cancelled, "the daemon client is gone", {}});
-        std::vector<std::byte> body(input.size());
-        if (!input.empty()) std::memcpy(body.data(), input.data(), input.size());
-        Completion<Bytes> out;
-        auto op = out.operation();
-        documents::detail::link(state->call(std::move(procedure), Json::object(), Bytes(std::move(body)), {priority, {}}),
-                                out, [](Result<Reply> reply, const Completion<Bytes>& done) {
-                                    if (!reply) done.complete(reply.error());
-                                    else done.complete(std::move(reply).value().payload);
-                                });
-        return op;
+        if (!state) return failedOp<Reply>(Error{Errc::Cancelled, "the daemon client is gone", {}});
+        return state->call(std::move(method), std::move(params), std::move(payload), std::move(options));
     };
+    adapter.supports = [weak](std::string_view capability) {
+        auto state = weak.lock();
+        if (!state) return false;
+        std::lock_guard lock(state->mutex);
+        const auto& list = state->welcome.capabilities;
+        return std::find(list.begin(), list.end(), capability) != list.end();
+    };
+    adapter.workLane = [weak]() -> std::shared_ptr<Lane> {
+        auto state = weak.lock();
+        return state ? state->ensureWorkLane() : nullptr;
+    };
+    adapter.userId = client.m_state->hello.userId;
+    adapter.instanceId = client.m_state->hello.instance;
+    return adapter;
 }
 
 Subscription Client::watch(std::string kind, std::string id, std::shared_ptr<Receiver> on,
@@ -893,6 +1050,7 @@ std::string_view Client::instanceId() const noexcept { return m_state->hello.ins
 std::string_view Client::userId() const noexcept { return m_state->hello.userId; }
 const std::filesystem::path& Client::database() const noexcept { return m_state->endpoint.database; }
 bool Client::onIoThread() const noexcept { return m_state->onIoThread(); }
+std::shared_ptr<Lane> Client::workLane() const { return m_state->ensureWorkLane(); }
 
 ClientStats Client::stats() const {
     std::lock_guard lock(m_state->mutex);
@@ -939,17 +1097,134 @@ ShutdownStatus Client::shutdown(std::chrono::steady_clock::time_point deadline) 
     ended.clear();
     state.stop.store(true);
     state.wakeIo();
-    if (!io.joinable()) return ShutdownStatus::Complete;
-    {
-        std::unique_lock lock(state.mutex);
-        if (!state.ioEnded.wait_until(lock, deadline, [&state] { return state.ioDone; })) {
-            lock.unlock();
-            io.detach();
-            return ShutdownStatus::TimedOut;
+    ShutdownStatus status = ShutdownStatus::Complete;
+    if (io.joinable()) {
+        {
+            std::unique_lock lock(state.mutex);
+            if (!state.ioEnded.wait_until(lock, deadline, [&state] { return state.ioDone; })) {
+                lock.unlock();
+                io.detach();
+                status = ShutdownStatus::TimedOut;
+            }
         }
+        if (io.joinable()) io.join();
     }
-    io.join();
-    return ShutdownStatus::Complete;
+    std::shared_ptr<Lane> work;
+    {
+        std::lock_guard lock(state.mutex);
+        work = std::move(state.workLane);
+    }
+    if (work) {
+        if (work->shutdown(deadline) == ShutdownStatus::TimedOut) status = ShutdownStatus::TimedOut;
+    }
+    return status;
+}
+
+Op<RowsWriteReply> rowsWrite(Client& client, RowsWriteRequest request, CallOptions options) {
+    Json body = Json::object();
+    Json params = Json::object();
+    if (!request.mutationId.empty()) {
+        body["mutationId"] = request.mutationId;
+        params["mutationId"] = request.mutationId;
+    }
+    if (!request.writerId.empty()) body["writerId"] = std::move(request.writerId);
+    if (!request.ops.is_null() && !request.ops.empty()) body["ops"] = std::move(request.ops);
+    if (!request.files.is_null() && !request.files.empty()) body["files"] = std::move(request.files);
+    if (!request.events.is_null() && !request.events.empty()) body["events"] = std::move(request.events);
+
+    const std::string encoded = body.dump();
+    std::vector<std::byte> bytes(encoded.size());
+    if (!encoded.empty()) std::memcpy(bytes.data(), encoded.data(), encoded.size());
+
+    Completion<RowsWriteReply> out;
+    auto op = out.operation();
+    documents::detail::link(client.call("rows.write", std::move(params), Bytes(std::move(bytes)), options), out,
+                            [](Result<Reply> reply, const Completion<RowsWriteReply>& done) {
+                                if (!reply) {
+                                    done.complete(reply.error());
+                                    return;
+                                }
+                                RowsWriteReply parsed;
+                                const Reply& value = reply.value();
+                                if (value.result.is_object()) parsed.replayed = value.result.value("replayed", false);
+                                const auto view = value.payload.view();
+                                if (!view.empty()) {
+                                    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): UTF-8 JSON bytes
+                                    const Json json = Json::parse(std::string_view(reinterpret_cast<const char*>(view.data()), view.size()),
+                                                                  nullptr, false);
+                                    if (json.is_discarded() || !json.is_object()) {
+                                        done.complete(Error{Errc::Corrupt, "rows.write payload is not a JSON object", {}});
+                                        return;
+                                    }
+                                    if (const auto it = json.find("results"); it != json.end() && it->is_array()) {
+                                        parsed.results = *it;
+                                    }
+                                }
+                                done.complete(std::move(parsed));
+                            });
+    return op;
+}
+
+Op<SqlQueryResult> sqlQuery(Client& client, SqlQueryRequest request, CallOptions options) {
+    Json params = {{"sql", std::move(request.sql)}};
+    if (!request.params.is_null() && (!request.params.is_array() || !request.params.empty())) {
+        params["params"] = std::move(request.params);
+    }
+    if (!request.txId.empty()) params["txId"] = std::move(request.txId);
+    if (!request.database.empty()) params["database"] = std::move(request.database);
+
+    Completion<SqlQueryResult> out;
+    auto op = out.operation();
+    documents::detail::link(
+        client.call("sql.query", std::move(params), {}, options), out,
+        [](Result<Reply> reply, const Completion<SqlQueryResult>& done) {
+            if (!reply) {
+                done.complete(reply.error());
+                return;
+            }
+            const Reply& value = reply.value();
+            if (!value.result.is_object()) {
+                done.complete(Error{Errc::Corrupt, "sql.query reply result is not a JSON object", {}});
+                return;
+            }
+            const auto colsIt = value.result.find("columns");
+            if (colsIt == value.result.end() || !colsIt->is_array()) {
+                done.complete(Error{Errc::Corrupt, "sql.query reply has no columns array", {}});
+                return;
+            }
+            SqlQueryResult parsed;
+            parsed.columns.reserve(colsIt->size());
+            for (const auto& col : *colsIt) {
+                if (!col.is_string()) {
+                    done.complete(Error{Errc::Corrupt, "sql.query column name is not a string", {}});
+                    return;
+                }
+                parsed.columns.push_back(col.get<std::string>());
+            }
+            const auto view = value.payload.view();
+            if (!view.empty()) {
+                // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): UTF-8 JSON bytes
+                const Json json = Json::parse(
+                    std::string_view(reinterpret_cast<const char*>(view.data()), view.size()), nullptr, false);
+                if (json.is_discarded() || !json.is_array()) {
+                    done.complete(Error{Errc::Corrupt, "sql.query payload is not a JSON array", {}});
+                    return;
+                }
+                parsed.rows.reserve(json.size());
+                for (const auto& row : json) {
+                    if (!row.is_array()) {
+                        done.complete(Error{Errc::Corrupt, "sql.query row is not a JSON array", {}});
+                        return;
+                    }
+                    std::vector<Json> cells;
+                    cells.reserve(row.size());
+                    for (const auto& cell : row) cells.push_back(cell);
+                    parsed.rows.push_back(std::move(cells));
+                }
+            }
+            done.complete(std::move(parsed));
+        });
+    return op;
 }
 
 } // namespace nodetool::daemon

@@ -17014,7 +17014,8 @@
         "settings": "Ustawienia",
         "effects": "Efekty",
         "lipsync": "Lipsync",
-        "admin": "Administracja"
+        "admin": "Administracja",
+        "scenes": "Sceny"
       }
     },
     "script": {
@@ -22901,6 +22902,68 @@
     "elevenlabs": {
       "tagline": "Naturalne głosy syntezy mowy wysokiej jakości.",
       "costHint": "Płatność za każdy znak wygenerowanej mowy."
+    }
+  },
+  "simple_entry": {
+    "rail": {
+      "media": "Media",
+      "scenes": "Sceny",
+      "tools": "Narzędzia",
+      "files": "Pliki"
+    },
+    "newMenu": {
+      "imageLabel": "Obraz lub wideo",
+      "imageSecondary": "Opisz go. Trafi do twoich mediów.",
+      "referenceLabel": "Referencja",
+      "referenceSecondary": "Postać, miejsce, styl lub rekwizyt do ponownego użycia.",
+      "sceneLabel": "Scena",
+      "sceneSecondary": "Ujęcia na tablicy, zmontowane na osi czasu.",
+      "toolLabel": "Narzędzie",
+      "toolSecondary": "Formularz dla każdego. Edycja pokazuje przepływ pracy.",
+      "blankLabel": "Pusty dokument",
+      "blankSecondary": "Przepływ pracy, czat, tekst, szkic, SVG, oś czasu, scenariusz, 3D i więcej"
+    },
+    "modes": {
+      "use": "Używaj",
+      "edit": "Edytuj",
+      "toolMode": "Tryb narzędzia"
+    },
+    "storyboard": {
+      "cut": "Montaż"
+    },
+    "scenes": {
+      "title": "Sceny",
+      "subtitle": "Ujęcia na tablicy, zmontowane na osi czasu. Jedna scena, dwa widoki.",
+      "new": "Nowa scena",
+      "emptyTitle": "Brak scen",
+      "emptyDescription": "Scena zbiera twoje ujęcia. Zaplanuj je na tablicy, a potem zmontuj na osi czasu."
+    },
+    "filter": {
+      "label": "Pokaż",
+      "all": "Wszystko",
+      "image": "Obrazy",
+      "video": "Filmy",
+      "audio": "Dźwięk"
+    },
+    "starters": {
+      "title": "Co chcesz stworzyć?",
+      "subtitle": "Wybierz punkt wyjścia lub napisz własny poniżej.",
+      "label": "Punkty wyjścia",
+      "lighthouse": "Latarnia morska na klifie o zmierzchu, fale w dole, kadr filmowy",
+      "portrait": "Portret starego rybaka z bliska, miękkie światło z okna",
+      "product": "Szklany flakon perfum na mokrym czarnym kamieniu, zdjęcie produktowe w studiu",
+      "drone": "Dron wznoszący się nad zamglonym lasem sosnowym o wschodzie słońca",
+      "rain": "Deszcz na neonowej ulicy nocą, powolny najazd kamery",
+      "theme": "Spokojny motyw fortepianowy z delikatnymi smyczkami, 30 sekund"
+    },
+    "take": {
+      "edit": "Edytuj"
+    },
+    "referenceKinds": {
+      "character": "Postacie",
+      "location": "Miejsca",
+      "style": "Style",
+      "prop": "Rekwizyty"
     }
   }
 }

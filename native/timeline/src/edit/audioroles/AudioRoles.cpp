@@ -3,6 +3,7 @@
 #include "AudioRoleJson.h"
 #include "aiassist/StoryEdits.h"
 #include "app/Preferences/PreferencesSettings.h"
+#include "edit/SpeechJoins.h"
 
 #include <QJsonArray>
 #include <QMetaObject>
@@ -27,6 +28,12 @@ QString clock(double ms) {
     const double seconds = std::max(0.0, ms) / 1000.0;
     const int minutes = static_cast<int>(seconds / 60);
     return QStringLiteral("%1:%2").arg(minutes).arg(seconds - minutes * 60, 4, 'f', 1, QLatin1Char('0'));
+}
+
+nt::edit::JoinFade joinFadeOn(const QStringList& trackIds) {
+    nt::edit::JoinFade fade{nt::edit::kSpeechJoinFadeMs, {}};
+    for (const auto& id : trackIds) fade.trackIds.insert(id);
+    return fade;
 }
 
 bool ducked(const QString& role) { return role == u"music" || role == u"ambience"; }
@@ -414,6 +421,53 @@ void AudioRoles::duck(const QStringList& ids) {
         });
 }
 
+bool AudioRoles::measureWordCut(const WordCutRequest& request, std::function<bool(const WordCutPlan&)> apply) {
+    if (!m_timeline || busy() || !apply) return false;
+    report({}, false);
+    const auto snapshot = m_timeline->snapshot();
+    // Shared because two lambdas hold it and either can be destroyed last: the worker fills it before its
+    // thread ends, and the finish handler reads it after QThread::finished, which is the handoff.
+    auto plan = std::make_shared<WordCutPlan>();
+    start(QStringLiteral("words"), [](const nt::Timeline& t) { return analysisKey(t, true, {}); },
+        [snapshot, plan, request](const CancelFn& cancelled, const ProgressFn&) {
+            *plan = planWordCut(*snapshot, request, cancelled);
+        },
+        [plan, apply = std::move(apply)] { return apply(*plan); });
+    return true;
+}
+
+void AudioRoles::deleteWords(double startMs, double endMs) {
+    if (!m_timeline || busy()) return;
+    const auto cut = nt::aiassist::typed::wordCut(*m_timeline->root(), startMs, endMs);
+    if (!cut) {
+        report(QStringLiteral("No caption words lie in that range."), true);
+        return;
+    }
+    const WordCutRequest request{cut->clipIds, cut->clipSpan.startMs, cut->clipSpan.endMs, cut->removed, cut->before, cut->after};
+    const QString text = cut->text;
+    const QPointer<AudioRoles> self(this);
+    measureWordCut(request, [self, text, startMs](const WordCutPlan& plan) {
+        if (!self || !self->m_timeline) return false;
+        const QString words = QStringLiteral("\"%1\" at %2").arg(text, clock(startMs));
+        if (plan.held) {
+            self->report(QStringLiteral("Nothing was cut: %1 runs straight into speech, with no quiet to cut at.").arg(words), true);
+            return false;
+        }
+        QJsonObject payload{{"startMs", plan.startMs}, {"endMs", plan.endMs}};
+        nt::edit::insertJoinFade(payload, joinFadeOn(plan.fadeTrackIds));
+        const bool applied = self->m_timeline->applyEdit("assist.deleteTranscriptRange", payload) != 0;
+        if (!applied) {
+            self->report(QStringLiteral("Nothing was cut. Unlock the clips under %1.").arg(words), true);
+        } else if (!plan.measured) {
+            self->report(QStringLiteral("Cut %1 at the word times, because no sound was found for the clip.").arg(words), false);
+        } else {
+            self->report(plan.snapped ? QStringLiteral("Cut %1, moved off the word times onto quiet so no word is clipped.").arg(words)
+                                      : QStringLiteral("Cut %1.").arg(words), false);
+        }
+        return applied;
+    });
+}
+
 void AudioRoles::removeFillers() {
     if (!m_timeline || busy()) return;
     if (!nt::aiassist::typed::removeFillers(m_timeline->root(), {}).root) {
@@ -432,7 +486,9 @@ void AudioRoles::removeFillers() {
         [this, plan] {
             const int held = static_cast<int>(plan->held.size());
             const int cut = static_cast<int>(plan->ranges.size());
-            const bool applied = cut > 0 && m_timeline->applyEdit("assist.removeFillers", {{"ranges", plan->ranges}}) != 0;
+            QJsonObject payload{{"ranges", plan->ranges}};
+            nt::edit::insertJoinFade(payload, joinFadeOn(plan->fadeTrackIds));
+            const bool applied = cut > 0 && m_timeline->applyEdit("assist.removeFillers", payload) != 0;
             QString text;
             if (applied) {
                 text = QStringLiteral("Cut %1.").arg(plural(cut, "filler", "fillers"));

@@ -93,10 +93,10 @@ def _populate_package(root, platform):
     for name in lib_names:
         _write_file(libs / name, b'LGPL shared library')
     _write_file(libs / wasmtime, b'wasmtime')
-    for helper in ('nodetool-daemon', 'nodetool-migrate', 'nodetool-mcp-relay', 'ffmpeg'):
+    for helper in ('nodetool-daemon', 'nodetool-migrate', 'nodetool-scheduler', 'nodetool-mcp-relay', 'ffmpeg'):
         _write_file(helpers / f'{helper}{ext}', b'LGPL helper binary')
     for module in ('documents.bin', 'documents.manifest.json', 'reads.bin', 'reads.manifest.json',
-                   'migrate.bin', 'provider-sidecar.mjs'):
+                   'migrate.bin', 'descriptors.json', 'provider-sidecar.mjs'):
         _write_file(modules / module, b'module')
     _write_file(backend / 'sidecar.mjs', b'export {};')
     _write_file(backend / f'runtime/node{ext}', b'node')
@@ -150,7 +150,17 @@ class PackageLayoutTest(unittest.TestCase):
                 smoke.check_package(root, exe, platform='linux')
             _write_file(helpers / 'nodetool-mcp-relay', b'LGPL helper binary')
 
+            (helpers / 'nodetool-scheduler').unlink()
+            with self.assertRaisesRegex(ValueError, 'missing packaged helper'):
+                smoke.check_package(root, exe, platform='linux')
+            _write_file(helpers / 'nodetool-scheduler', b'LGPL helper binary')
+
             (modules / 'migrate.bin').unlink()
+            with self.assertRaisesRegex(ValueError, 'missing packaged module'):
+                smoke.check_package(root, exe, platform='linux')
+            _write_file(modules / 'migrate.bin', b'module')
+
+            (modules / 'descriptors.json').unlink()
             with self.assertRaisesRegex(ValueError, 'missing packaged module'):
                 smoke.check_package(root, exe, platform='linux')
 
@@ -166,12 +176,68 @@ class PackageLayoutTest(unittest.TestCase):
                 path.write_text('#!/bin/sh\n' + body)
                 path.chmod(path.stat().st_mode | stat.S_IXUSR)
                 return path
-            make_script('nodetool-daemon', 'echo "usage" >&2\nexit 2\n')
+            log_file = root / 'daemon-calls.log'
+            daemon = make_script(
+                'nodetool-daemon',
+                f'if [ "$#" -eq 0 ]; then echo "usage" >&2; exit 2; fi\n'
+                f'echo "$@" >> "{log_file}"\n'
+                f'if [ "$1" = "call" ] && [ "$2" = "rows.list" ]; then printf \'{{"cursor":0}}\\n{{"rows":[],"next":null}}\\n\'; exit 0; fi\n'
+                f'if [ "$1" = "call" ] && [ "$2" = "triggers.running" ]; then printf \'{{"triggers":[]}}\\n\'; exit 0; fi\n'
+                f'if [ "$1" = "stop" ]; then printf \'{{"stopping":true}}\\n\'; exit 0; fi\n'
+                f'exit 1\n',
+            )
             make_script('nodetool-migrate', 'echo "usage" >&2\nexit 2\n')
+            make_script('nodetool-scheduler', 'echo "usage" >&2\nexit 2\n')
             make_script('nodetool-mcp-relay', 'exit 0\n')
             ff = make_script('ffmpeg', 'echo "configuration: --enable-shared"\necho "GNU Lesser General Public License"\nexit 0\n')
             paths = {'helpers': helpers, 'exe_ext': ''}
             smoke.smoke_helpers(paths, dict(os.environ), root)
+            calls = log_file.read_text().splitlines()
+            self.assertEqual(len(calls), 3, calls)
+            self.assertTrue(calls[0].startswith('call rows.list --start --database '), calls[0])
+            self.assertTrue(calls[1].startswith('call triggers.running --database '), calls[1])
+            self.assertTrue(calls[2].startswith('stop --database '), calls[2])
+
+            # Incompatible descriptor / failed daemon startup must fail smoke_helpers (N28).
+            daemon.write_text(
+                '#!/bin/sh\n'
+                'if [ "$#" -eq 0 ]; then echo "usage" >&2; exit 2; fi\n'
+                'if [ "$1" = "call" ]; then echo "descriptors.json invalid" >&2; exit 1; fi\n'
+                'exit 0\n'
+            )
+            with self.assertRaisesRegex(ValueError, 'generic read failed'):
+                smoke.smoke_helpers(paths, dict(os.environ), root)
+
+            # Non-rows output must fail smoke_helpers.
+            daemon.write_text(
+                '#!/bin/sh\n'
+                'if [ "$#" -eq 0 ]; then echo "usage" >&2; exit 2; fi\n'
+                'if [ "$1" = "call" ]; then printf \'{}\\n\'; exit 0; fi\n'
+                'exit 0\n'
+            )
+            with self.assertRaisesRegex(ValueError, 'did not return a rows list'):
+                smoke.smoke_helpers(paths, dict(os.environ), root)
+
+            # Broken scheduler forwarding must fail smoke_helpers (W2-13).
+            daemon.write_text(
+                '#!/bin/sh\n'
+                'if [ "$#" -eq 0 ]; then echo "usage" >&2; exit 2; fi\n'
+                'if [ "$1" = "call" ] && [ "$2" = "rows.list" ]; then printf \'{"rows":[],"next":null}\\n\'; exit 0; fi\n'
+                'if [ "$1" = "call" ] && [ "$2" = "triggers.running" ]; then echo "scheduler launch failed" >&2; exit 1; fi\n'
+                'exit 0\n'
+            )
+            with self.assertRaisesRegex(ValueError, 'triggers.running failed'):
+                smoke.smoke_helpers(paths, dict(os.environ), root)
+
+            daemon.write_text(
+                '#!/bin/sh\n'
+                'if [ "$#" -eq 0 ]; then echo "usage" >&2; exit 2; fi\n'
+                'if [ "$1" = "call" ] && [ "$2" = "rows.list" ]; then printf \'{"rows":[],"next":null}\\n\'; exit 0; fi\n'
+                'if [ "$1" = "call" ] && [ "$2" = "triggers.running" ]; then printf \'{}\\n\'; exit 0; fi\n'
+                'exit 0\n'
+            )
+            with self.assertRaisesRegex(ValueError, 'did not return a triggers list'):
+                smoke.smoke_helpers(paths, dict(os.environ), root)
 
             ff.write_text('#!/bin/sh\necho "configuration: --enable-gpl"\necho "GNU Lesser General Public License"\nexit 0\n')
             with self.assertRaisesRegex(ValueError, 'GPL/nonfree'):

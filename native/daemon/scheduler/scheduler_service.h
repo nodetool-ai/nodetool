@@ -1,0 +1,102 @@
+#pragma once
+
+#include "scheduler_store.h"
+
+#include "nodetool/core/lane.h"
+#include "nodetool/core/result.h"
+#include "nodetool/daemon/wire/errors.h"
+
+#include <nlohmann/json.hpp>
+
+#include <atomic>
+#include <chrono>
+#include <cstdint>
+#include <filesystem>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <string>
+
+// Standalone trigger scheduler, file-watcher, and job dispatcher (T7).
+// Backed by SchedulerStore over nodetool::daemon::Client (no direct SQLite).
+namespace nodetool::daemon::scheduler {
+
+struct TriggerJobSpec {
+    std::string jobId;
+    std::string userId;
+    std::string workflowId;
+    std::string projectId;
+    std::string workflowName;
+    std::string graphJson;
+    nlohmann::json params = nlohmann::json::object();
+    nlohmann::json triggerEvent = nlohmann::json::object();
+    std::filesystem::path dataDir;
+    std::filesystem::path graphRunner;
+};
+
+struct TriggerJobResult {
+    std::string status = "completed"; // "completed" | "failed" | "cancelled"
+    std::optional<std::string> error;
+};
+
+struct TriggerRpcOutcome {
+    std::optional<wire::WireError> error;
+    nlohmann::json result = nlohmann::json::object();
+    bool active = false;
+};
+
+using JobRunnerFn = std::function<TriggerJobResult(const TriggerJobSpec&, const std::atomic<bool>& cancelFlag)>;
+
+class SchedulerService {
+public:
+    struct Options {
+        Client* client = nullptr;
+        std::function<std::shared_ptr<Client>(const std::string& userId)> clientForUser;
+        std::filesystem::path dataDir;
+        std::filesystem::path graphRunner;
+        std::chrono::milliseconds sweepInterval{5000};
+        bool backgroundSweeps = true;
+        std::function<std::int64_t()> nowMs;
+        JobRunnerFn jobRunner;
+        std::function<void(bool active)> onActiveChanged;
+        // Test-only hooks invoked around the W2-2 launch fence:
+        // - onBeforeCommitLaunchForTest: after spawning the fenced runner and before markJobRunning.
+        // - onBeforeReleaseFenceForTest: after markJobRunning persists the PID and before releasing the fence.
+        std::function<void(std::int64_t runnerPid)> onBeforeCommitLaunchForTest;
+        std::function<void(std::int64_t runnerPid)> onBeforeReleaseFenceForTest;
+    };
+
+    struct Impl;
+
+    static Result<std::unique_ptr<SchedulerService>> open(Options options);
+    static std::filesystem::path discoverGraphRunner(const std::filesystem::path& explicitPath = {});
+
+    explicit SchedulerService(std::shared_ptr<Impl> impl);
+    ~SchedulerService();
+    SchedulerService(const SchedulerService&) = delete;
+    SchedulerService& operator=(const SchedulerService&) = delete;
+
+    void notify();
+    [[nodiscard]] bool hasActiveWork() const noexcept;
+
+    void handleRpc(std::string method, std::string userId, nlohmann::json params,
+                   std::function<void(TriggerRpcOutcome)> done);
+
+    void listByWorkflow(std::string userId, std::string workflowId, std::function<void(TriggerRpcOutcome)> done);
+    void listRunning(std::string userId, std::function<void(TriggerRpcOutcome)> done);
+    void startTrigger(std::string userId, std::string id, std::function<void(TriggerRpcOutcome)> done);
+    void stopTrigger(std::string userId, std::string id, std::function<void(TriggerRpcOutcome)> done);
+    void fireTrigger(std::string userId, std::string registrationId, nlohmann::json payload,
+                     std::optional<std::string> idempotencyKey, std::function<void(TriggerRpcOutcome)> done);
+    void cancelJob(std::string userId, std::string jobId, std::function<void(TriggerRpcOutcome)> done);
+
+    void runSweepNowForTest();
+    void waitForIdleForTest(std::chrono::milliseconds timeout = std::chrono::milliseconds(10000));
+
+    ShutdownStatus shutdown(std::chrono::steady_clock::time_point deadline);
+
+private:
+    std::shared_ptr<Impl> m_impl;
+};
+
+} // namespace nodetool::daemon::scheduler

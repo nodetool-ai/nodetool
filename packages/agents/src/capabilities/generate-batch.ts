@@ -19,7 +19,8 @@ import {
   MAX_BATCH_REQUESTS,
   generateBatchSpec
 } from "./media.specs.js";
-import type { CapabilityExport } from "./types.js";
+import type { CapabilityExport, CapabilityRun } from "./types.js";
+import { resolveCapabilityMethod } from "./store-port.js";
 import { userIdOf } from "../tools/mcp-tool-support.js";
 import { isNonEmptyString, isRecord, isString } from "../utils/type-guards.js";
 
@@ -100,13 +101,18 @@ export function parseRequests(value: unknown): Request[] | { error: string } {
  * or null when it has none. A lookup failure counts as no history.
  */
 async function historicalSeconds(
-  context: ProcessingContext,
+  run: CapabilityRun,
   provider: string,
   model: string
 ): Promise<number | null> {
   try {
-    const { Prediction } = await import("@nodetool-ai/models");
-    const [rows] = await Prediction.listGenerations(userIdOf(context), {
+    const listGenerationsFn = await resolveCapabilityMethod(
+      run,
+      "listGenerations"
+    );
+    if (!listGenerationsFn) return null;
+    const { generations: rows } = await listGenerationsFn({
+      userId: userIdOf(run.context),
       provider,
       status: "completed",
       limit: HISTORY_ROWS
@@ -124,7 +130,7 @@ async function historicalSeconds(
 }
 
 async function estimates(
-  context: ProcessingContext,
+  run: CapabilityRun,
   requests: readonly Request[]
 ): Promise<number[]> {
   const cache = new Map<string, Promise<number | null>>();
@@ -133,7 +139,7 @@ async function estimates(
       const { provider, model } = modelRef(request.args);
       if (provider && model) {
         const key = `${provider}\n${model}`;
-        if (!cache.has(key)) cache.set(key, historicalSeconds(context, provider, model));
+        if (!cache.has(key)) cache.set(key, historicalSeconds(run, provider, model));
         const seconds = await cache.get(key)!;
         if (seconds !== null) return seconds;
       }
@@ -168,7 +174,7 @@ const generateBatch: CapabilityExport = {
     const callId = isNonEmptyString(params["_tool_call_id"])
       ? params["_tool_call_id"]
       : randomUUID();
-    const seconds = await estimates(run.context, requests);
+    const seconds = await estimates(run, requests);
     const items: GenerationBatchItem[] = requests.map((request, index) => {
       const { provider, model } = modelRef(request.args);
       return {

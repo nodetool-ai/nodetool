@@ -36,7 +36,7 @@ The left rail's labelled buttons are **Chats**, **Project files**, **Library**,
 and game editors. **Examples** opens the Examples page as a workspace tab. The
 light and dark switch is in **Settings**.
 
-The [mobile app](mobile-app.md) has its own Chat, Mini-Apps, and Graph Editor. The [desktop app](electron-views.md) adds an install wizard, a system tray, and frameless mini-app windows.
+The [mobile app](mobile-app.md) has its own Chat, Mini-Apps, and Graph Editor. The [desktop app](electron-views.md) adds an install wizard, a system tray, and frameless workflow windows.
 
 ## Projects
 
@@ -84,9 +84,6 @@ output slots, and help.
 ![Chat Interface](assets/screenshots/global-chat-interface.png)
 
 The agent edits the document you have open and runs workflows. Chat takes image, audio, and document attachments. Each thread keeps its own history.
-
-On desktop, the tray icon opens a standalone chat window. Threads sync with the
-main app.
 
 ---
 

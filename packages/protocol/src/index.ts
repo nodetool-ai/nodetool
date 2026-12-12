@@ -26,6 +26,7 @@ export * from "./resource-uri.js";
 export * from "./closure.js";
 export * from "./identity-encoding.js";
 export * from "./model-selection.js";
+export * from "./model-task-matching.js";
 export * from "./reasoning-effort.js";
 export * from "./gemini-models.js";
 export * from "./example-needs.js";

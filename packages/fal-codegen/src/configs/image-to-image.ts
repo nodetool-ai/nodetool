@@ -16,6 +16,381 @@ export const config: ModuleConfig = {
     }
   },
   configs: {
+    "baidu/unlimited-svg": {
+      className: "BaiduUnlimitedSvg",
+      docstring:
+        "Unlimited SVG converts a raster image into editable SVG, reconstructing shapes, colors, and overlapping elements as vector graphics.",
+      tags: [
+        "image-to-image",
+        "baidu",
+        "svg",
+        "vectorization",
+        "image-to-svg",
+        "vectorgraphics"
+      ]
+    },
+
+    "blackforestlabs/flux-3.1/edit-image": {
+      className: "Flux31EditImage",
+      docstring:
+        "FLUX 3.1 Image Edit from Black Forest Labs makes precise local edits without changing the rest of the image, and keeps people and objects consistent across up to 10 reference images.",
+      tags: [
+        "image-to-image",
+        "blackforestlabs",
+        "flux-31-image",
+        "black-forest-labs",
+        "multi-reference"
+      ]
+    },
+
+    "blackforestlabs/flux-3.1/fast/edit-image": {
+      className: "Flux31FastEditImage",
+      docstring:
+        "FLUX 3.1 Image Fast Edit is the fast mode of Black Forest Labs' newest image model, at a lower price for high-volume edits.",
+      tags: [
+        "image-to-image",
+        "blackforestlabs",
+        "flux-31-image",
+        "black-forest-labs",
+        "multi-reference"
+      ]
+    },
+
+    "blackforestlabs/flux-3/klein/base/edit-image/lora": {
+      className: "Flux3KleinBaseEditImageLora",
+      docstring:
+        "Edit images with FLUX 3 Image Klein base and up to 3 custom LoRAs.",
+      tags: ["image-to-image", "blackforestlabs", "flux", "lora", "editing"]
+    },
+
+    "blackforestlabs/flux-3/klein/edit-image/lora": {
+      className: "Flux3KleinEditImageLora",
+      docstring:
+        "Edit images fast with distilled FLUX 3 Image Klein and up to 3 custom LoRAs.",
+      tags: ["image-to-image", "blackforestlabs", "flux", "lora", "editing"]
+    },
+
+    "bria/rmbg-3": {
+      className: "BriaRmbg3",
+      docstring: "RMBG-3.0 removes backgrounds and returns a transparent PNG.",
+      tags: [
+        "image-to-image",
+        "bria",
+        "backgroundremoval",
+        "removebackgroundapi",
+        "transparentpng",
+        "alphamatte"
+      ]
+    },
+
+    "bria/upscale/image/exact": {
+      className: "BriaUpscaleImageExact",
+      docstring:
+        "Bria Upscale Exact increases image resolution while preserving original content, facial features, text, and colors.",
+      tags: [
+        "image-to-image",
+        "bria",
+        "upscale",
+        "super-resolution",
+        "imageenhancement",
+        "detailpreservation"
+      ]
+    },
+
+    "bytedance/seedream/v5.5/edit": {
+      className: "SeedreamV55Edit",
+      docstring:
+        "Seedream 5.5 edits images from text instructions and up to 10 reference images, with configurable output dimensions and support for transparent PNG backgrounds.",
+      tags: [
+        "image-to-image",
+        "bytedance",
+        "image-editing",
+        "multi-reference",
+        "transparent-background"
+      ]
+    },
+
+    "bytedance/seedream/v5.5/layerize": {
+      className: "SeedreamV55Layerize",
+      docstring:
+        "Seedream 5.5 decomposes an image into a base image and independently editable PNG layers, with layer positions, stacking order, and optional text recognition.",
+      tags: [
+        "image-to-image",
+        "bytedance",
+        "image-layers",
+        "image-decomposition",
+        "transparency"
+      ]
+    },
+
+    "bytedance/seedream/v5/pro/us/edit": {
+      className: "SeedreamV5ProUsEdit",
+      docstring: "US inference endpoint for Seedream 5.0 Pro Image Editing.",
+      tags: ["image-to-image", "bytedance", "realism", "typography", "stylized"]
+    },
+
+    "google/nano-banana-3/dense-perception": {
+      className: "NanoBanana3DensePerception",
+      docstring:
+        "Nano Banana 3 by Google turns images into pixel-aligned PNG maps for instance segmentation, metric depth estimation, and surface normals, guided by text instructions.",
+      tags: [
+        "image-to-image",
+        "google",
+        "depthestimation",
+        "surfacenormals",
+        "instancesegmentation",
+        "denseperception"
+      ]
+    },
+
+    "google/nano-banana-3/edit": {
+      className: "NanoBanana3Edit",
+      docstring:
+        "Nano Banana 3 Edit by Google edits reference images with text instructions, keeping multi-turn edits consistent, with editable SVG layers, transparent backgrounds, adaptive scene effects and output up to 8K.",
+      tags: [
+        "image-to-image",
+        "google",
+        "imageediting",
+        "imagetoimage",
+        "editablelayers",
+        "transparentbackground"
+      ]
+    },
+
+    "google/nano-banana-3/layer-decomposition": {
+      className: "NanoBanana3LayerDecomposition",
+      docstring:
+        "Nano Banana 3 by Google decomposes an image into 3 to 6 aligned PNG layers, with an inpainted background and transparent foreground objects for compositing.",
+      tags: [
+        "image-to-image",
+        "google",
+        "layerdecomposition",
+        "imagelayers",
+        "transparentbackground",
+        "compositing"
+      ]
+    },
+
+    "google/nano-banana-3/segment": {
+      className: "NanoBanana3Segment",
+      docstring:
+        "Nano Banana 3 by Google extracts objects from images as transparent PNG cutouts, using text descriptions or visual markup to select subjects and control their placement.",
+      tags: [
+        "image-to-image",
+        "google",
+        "segmentation",
+        "objectextraction",
+        "transparentbackground",
+        "imagecutouts"
+      ]
+    },
+
+    "google/nano-banana-3/svg-layering": {
+      className: "NanoBanana3SvgLayering",
+      docstring:
+        "Nano Banana 3 SVG Layering by Google generates layered SVG graphics with editable text and independently editable visual elements.",
+      tags: [
+        "image-to-image",
+        "google",
+        "svg",
+        "vector-graphics",
+        "graphic-design",
+        "image-generation"
+      ]
+    },
+
+    "google/nano-banana-3/upsample": {
+      className: "NanoBanana3Upsample",
+      docstring:
+        "Nano Banana 3 Upsample by Google upscales images to higher resolutions while enhancing fine details, textures, and visual clarity.",
+      tags: ["image-to-image", "google", "upscale"]
+    },
+
+    "google/nano-banana-3/video-to-image": {
+      className: "NanoBanana3VideoToImage",
+      docstring:
+        "Nano Banana 3 Video to Image by Google generates images from video inputs and text instructions, leveraging temporal context and visual understanding, with support for direct video and YouTube URLs.",
+      tags: [
+        "unknown",
+        "google",
+        "video-to-image",
+        "image-generation",
+        "video-understanding",
+        "video-reference"
+      ]
+    },
+
+    "ideogram/v4.6/edit": {
+      className: "IdeogramV46Edit",
+      docstring:
+        "Ideogram 4.6 edits an image from a text instruction, with optional masks, reference images, and precision controls.",
+      tags: [
+        "image-to-image",
+        "ideogram",
+        "imageediting",
+        "preciseediting",
+        "inpainting"
+      ]
+    },
+
+    "kandinsky/image-sr/v2": {
+      className: "KandinskyImageSrV2",
+      docstring:
+        "Kandinsky ImageSR 2.0 enhances and upscales images, reconstructing fine details and textures while maintaining the overall structure and composition of the source image.",
+      tags: [
+        "image-to-image",
+        "kandinsky",
+        "upscale",
+        "super-resolution",
+        "imageenhancement",
+        "restoration"
+      ]
+    },
+
+    "kling/v4/image-to-image": {
+      className: "KlingV4ImageToImage",
+      docstring: "Kling Image V4 image-to-image endpoint.",
+      tags: ["image-to-image", "kling"]
+    },
+
+    "krea/v3/edit/lora": {
+      className: "KreaV3EditLora",
+      docstring:
+        "Edit and combine reference images with Krea 3, with up to 3 custom LoRAs applied.",
+      tags: [
+        "image-to-image",
+        "krea",
+        "imageediting",
+        "multi-reference",
+        "lora",
+        "krea-3"
+      ]
+    },
+
+    "microsoft/mai-image-2.7/edit": {
+      className: "MaiImage27Edit",
+      docstring:
+        "MAI-Image-2.7 edits images from text instructions and up to five input images, with preset or custom dimensions and PNG, JPEG, or WebP output.",
+      tags: ["image-to-image", "microsoft"]
+    },
+
+    "microsoft/mai-image-2.7/flash/edit": {
+      className: "MaiImage27FlashEdit",
+      docstring:
+        "MAI-Image-2.7 Flash edits images from text instructions and up to five input images, using Microsoft’s lower-cost Flash variant with PNG, JPEG, or WebP output.",
+      tags: ["image-to-image", "microsoft"]
+    },
+
+    "minimax/h3-image/edit": {
+      className: "MinimaxH3ImageEdit",
+      docstring:
+        "MiniMax H3 Image Edit transforms and combines up to 16 reference images using text instructions, supporting targeted edits, style changes, and multi-image composition.",
+      tags: [
+        "image-to-image",
+        "minimax",
+        "image-editing",
+        "multi-image",
+        "image-composition"
+      ]
+    },
+
+    "minimax/h3-image/highspeed/edit": {
+      className: "MinimaxH3ImageHighspeedEdit",
+      docstring:
+        "MiniMax H3 Image Highspeed Edit transforms and combines up to 16 reference images using text instructions.",
+      tags: [
+        "image-to-image",
+        "minimax",
+        "image-editing",
+        "multi-image",
+        "image-composition"
+      ]
+    },
+
+    "openai/gpt-image-2.6/flare/edit": {
+      className: "GptImage26FlareEdit",
+      docstring:
+        "Precise image editing that changes only what's asked, keeping subject, composition, and background intact, with reference subjects staying recognizable across styles and successive edits.",
+      tags: ["image-to-image", "openai", "stylized", "transform", "editing"]
+    },
+
+    "openai/gpt-image-2.6/sunburst/edit": {
+      className: "GptImage26SunburstEdit",
+      docstring:
+        "Editing built for the tightest control, edits scoped precisely to the instruction, with subject and composition preserved across many rounds of revision.",
+      tags: ["image-to-image", "openai", "stylized", "transform", "editing"]
+    },
+
+    "recraft/remove-background": {
+      className: "RecraftRemoveBackground",
+      docstring:
+        "Remove the background from photos, illustrations and SVG vectors with Recraft, returning a transparent image or a clean SVG.",
+      tags: ["image-to-image", "recraft", "background-removal", "svg", "vector"]
+    },
+
+    "recraft/vectorize/pro": {
+      className: "RecraftVectorizePro",
+      docstring:
+        "Recraft Vectorize Pro converts raster images into editable SVG vectors, preserving sharp corners, straight lines, and smooth curves.",
+      tags: ["image-to-image", "recraft", "vectorization", "svg", "vector"]
+    },
+
+    "speridlabs/iris-z": {
+      className: "SperidlabsIrisZ",
+      docstring:
+        "Estimates relative depth from a single image with Iris-Z, a FLUX.2-based joint RGB and depth model, returning a colorized depth map and a float32 log-depth array at the input resolution.",
+      tags: [
+        "image-to-image",
+        "speridlabs",
+        "depthestimation",
+        "depthmap",
+        "monoculardepth",
+        "imagetodepth"
+      ]
+    },
+
+    "speridlabs/iris-z/depth-to-image": {
+      className: "SperidlabsIrisZDepthToImage",
+      docstring:
+        "Generates an image that follows the geometry of a depth map with Iris-Z, a FLUX.2-based joint RGB and depth model, guided by an optional text prompt.",
+      tags: [
+        "image-to-image",
+        "speridlabs",
+        "depthtoimage",
+        "depthconditioning",
+        "imagegeneration",
+        "flux2"
+      ]
+    },
+
+    "speridlabs/iris-z/small": {
+      className: "SperidlabsIrisZSmall",
+      docstring:
+        "Estimates relative depth from a single image with Iris-Z Small, the lighter variant of the FLUX.2-based joint RGB and depth model, returning a colorized depth map and a float32 log-depth array at the input resolution.",
+      tags: [
+        "image-to-image",
+        "speridlabs",
+        "depthestimation",
+        "depthmap",
+        "monoculardepth",
+        "imagetodepth"
+      ]
+    },
+
+    "speridlabs/iris-z/small/depth-to-image": {
+      className: "SperidlabsIrisZSmallDepthToImage",
+      docstring:
+        "Generates an image that follows the geometry of a depth map with Iris-Z Small, the lighter variant of the FLUX.2-based joint RGB and depth model, at roughly a third of the generation time of Iris-Z.",
+      tags: [
+        "image-to-image",
+        "speridlabs",
+        "depthtoimage",
+        "depthconditioning",
+        "imagegeneration",
+        "flux2"
+      ]
+    },
+
     "fal-ai/aura-sr": {
       className: "AuraSr",
       docstring:

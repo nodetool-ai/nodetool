@@ -1,9 +1,8 @@
-#include "examples_store.h"
 #include "read_store.h"
 
 #include "asset_directories.h"
 #include "row_generic.h"
-#include "run_trace_reads.h"
+#include "sql_store.h"
 
 #include "nodetool/daemon/wire/paths.h"
 
@@ -1188,59 +1187,30 @@ Json documentByFile(sqlite3* db, const std::string& userId, const Json& input, c
     return nullptr;
 }
 
-// ---- versions.list ----------------------------------------------------------
-
-Json versions(sqlite3* db, const std::string& userId, const Json& input, const Scope& scope) {
-    const std::string type = input.contains("documentType") && input["documentType"].is_string() ? input["documentType"].get<std::string>()
-                                                                                                   : store::stringOf(input, "kind");
-    const Kind* kind = documentKind(type);
-    if (kind == nullptr) throw store::refuse(ErrorCode::Validation, "unknown document kind " + type);
-    const std::string id = input.contains("documentId") && input["documentId"].is_string() ? input["documentId"].get<std::string>()
-                                                                                             : store::stringOf(input, "id");
-    if (id.empty()) throw store::refuse(ErrorCode::Validation, "id is required");
-    // The caller reads versions only of a document it can read.
-    if (get(db, *kind, userId, id, scope).is_null()) throw store::refuse(ErrorCode::NotFound, type + " " + id + " not found");
-    Json items = Json::array();
-    std::string table;
-    std::string column;
-    if (kind->prefix == "workflows") table = "nodetool_workflow_versions", column = "workflow_id";
-    else if (kind->prefix == "timelines") table = "timeline_sequence_versions", column = "timeline_id";
-    else if (kind->prefix == "imageDocuments") table = "image_document_versions", column = "image_document_id";
-    else if (kind->prefix == "jsScripts") table = "js_script_versions", column = "js_script_id";
-    else if (kind->prefix == "applications") table = "application_versions", column = "application_id";
-    if (table.empty()) return {{"versions", std::move(items)}};
-    // The owner's row decides the full id when the caller sent a short one.
-    const auto owned = rowOf(db, *kind, userId, id);
-    const std::string fullId = owned ? text(*owned, "id") : id;
-    Where where;
-    where.equals(column, fullId);
-    // A release of an application may hold no user: the owner of the document was checked above.
-    if (kind->prefix == "applications") where.add("(user_id = ? OR user_id IS NULL)"), where.values.emplace_back(userId);
-    else where.equals("user_id", userId);
-    const bool includeGraph = input.contains("includeGraph") && input["includeGraph"].is_boolean() && input["includeGraph"].get<bool>();
-    for (const Row& row : select(db, "*", table, where, "ORDER BY version DESC LIMIT " + std::to_string(limitOf(input, "limit", 100)))) {
-        Json item = store::rowJson(row, includeGraph ? std::initializer_list<std::string_view>{"autosave_metadata", "capabilities", "graph"}
-                                                     : std::initializer_list<std::string_view>{"autosave_metadata", "capabilities"},
-                                   kind->prefix == "applications" ? std::initializer_list<std::string_view>{"released"} : std::initializer_list<std::string_view>{});
-        item.erase("document");
-        if (!includeGraph) item.erase("graph");
-        item.erase("workflow_graphs");
-        items.push_back(std::move(item));
-    }
-    return {{"versions", std::move(items)}};
-}
-
-Json dispatch(sqlite3* db, const ReadRequest& request) {
+Json dispatch(sqlite3* db, const ReadRequest& request, const DescriptorRegistry* registry) {
     Json input = request.input.empty() ? Json::object() : Json::parse(request.input, nullptr, false);
     if (!input.is_object()) throw store::refuse(ErrorCode::Validation, "the input is not a JSON object");
     const Scope scope = Scope::of(input);
     if (!scope.valid) throw store::invalidScope();
     const std::string& procedure = request.procedure;
-    if (procedure == "workspaces.folders") return {{"folders", store::workspaceFolders(db, request.userId)}};
+    if (procedure == "workspaces.folders") {
+        Json allRegistered = Json::array();
+        Statement q(db, "SELECT id, path FROM nodetool_workspaces WHERE path IS NOT NULL AND path != ''");
+        while (q.row()) {
+            const auto row = q.all();
+            const std::string id = savesql::textOf(row, "id");
+            const std::string p = savesql::textOf(row, "path");
+            if (!id.empty() && !p.empty()) {
+                allRegistered.push_back({{"id", id}, {"path", p}});
+            }
+        }
+        store::requireOk(db, q, "the read of all registered workspace folders");
+        return {{"folders", store::workspaceFolders(db, request.userId)},
+                {"allRegistered", std::move(allRegistered)}};
+    }
     if (procedure == "projects.documentByFile") return documentByFile(db, request.userId, input, scope);
-    if (procedure == "versions.list") return versions(db, request.userId, input, scope);
-    if (procedure == rowgeneric::kListProcedure) return rowgeneric::list(db, request.userId, input, scope);
-    if (runtraces::serves(procedure)) return runtraces::run(db, request.userId, procedure, input);
+    if (procedure == rowgeneric::kListProcedure) return rowgeneric::list(db, request.userId, input, scope, registry);
+    if (procedure == rowgeneric::kGetProcedure) return rowgeneric::get(db, request.userId, input, scope, registry);
     if (procedure == "documents.load") {
         const std::string type = store::stringOf(input, "kind");
         const Kind* kind = documentKind(type);
@@ -1281,7 +1251,7 @@ Json dispatch(sqlite3* db, const ReadRequest& request) {
 
 namespace reads {
 
-ReadOutcome run(sqlite3* db, const ReadRequest& request) {
+ReadOutcome run(sqlite3* db, const ReadRequest& request, const DescriptorRegistry* registry) {
     // One read transaction: every query of the read, the scope check included, sees one snapshot.
     struct Snapshot {
         explicit Snapshot(sqlite3* handle) : db(handle), open(savesql::exec(handle, "BEGIN")) {}
@@ -1293,37 +1263,44 @@ ReadOutcome run(sqlite3* db, const ReadRequest& request) {
         sqlite3* db;
         bool open;
     };
-    if (examples::serves(request.procedure)) {
-        const Json input = request.input.empty() ? Json::object() : Json::parse(request.input, nullptr, false);
-        if (!input.is_object()) return {wire::WireError::make(ErrorCode::Validation, "the input is not a JSON object"), {}, {}};
-        const auto mapError = [](const Error& err) -> wire::WireError {
-            ErrorCode code = ErrorCode::Internal;
-            if (err.code == Errc::Invalid) code = ErrorCode::Validation;
-            else if (err.code == Errc::NotFound) code = ErrorCode::NotFound;
-            else if (err.code == Errc::NotGranted) code = ErrorCode::GrantDenied;
-            return wire::WireError::make(code, err.message);
-        };
-        if (request.procedure == "workflows.examples") {
-            return {std::nullopt, examples::listExamples(store::stringOf(input, "query")).dump(), {}};
+    if (request.procedure == sqlstore::kReadQueryProcedure) {
+        try {
+            const Json input = request.input.empty() ? Json::object() : Json::parse(request.input, nullptr, false);
+            if (!input.is_object()) return {wire::WireError::make(ErrorCode::Validation, "the input is not a JSON object"), {}, {}, {}};
+            const Snapshot snapshot(db);
+            if (!snapshot.open) return {wire::WireError::make(ErrorCode::Busy, "the read did not start"), {}, {}, {}};
+            SqlOutcome sql = sqlstore::runReadQuery(db, input, request.maxReplyBytes);
+            if (sql.error) return {std::move(sql.error), {}, {}, {}};
+            return {std::nullopt, std::move(sql.payload), {}, sql.result.dump(-1, ' ', false, Json::error_handler_t::replace)};
+        } catch (const std::exception& error) {
+            return {wire::WireError::make(ErrorCode::Internal, std::string("the SQL read failed: ") + error.what()), {}, {}, {}};
+        } catch (...) {
+            return {wire::WireError::make(ErrorCode::Internal, "the SQL read failed with an unknown exception"), {}, {}, {}};
         }
-        if (request.procedure == "workflows.example") {
-            auto loaded = examples::loadExample(store::stringOf(input, "package_name"), store::stringOf(input, "name"));
-            if (!loaded) return {mapError(loaded.error()), {}, {}};
-            return {std::nullopt, loaded.value().dump(), {}};
+    }
+    if (request.procedure == sqlstore::kMutationsFindProcedure) {
+        try {
+            const Json input = request.input.empty() ? Json::object() : Json::parse(request.input, nullptr, false);
+            if (!input.is_object()) return {wire::WireError::make(ErrorCode::Validation, "the input is not a JSON object"), {}, {}, {}};
+            const Snapshot snapshot(db);
+            if (!snapshot.open) return {wire::WireError::make(ErrorCode::Busy, "the read did not start"), {}, {}, {}};
+            SqlOutcome sql = sqlstore::runMutationsFind(db, input);
+            if (sql.error) return {std::move(sql.error), {}, {}, {}};
+            return {std::nullopt, {}, {}, sql.result.dump(-1, ' ', false, Json::error_handler_t::replace)};
+        } catch (const std::exception& error) {
+            return {wire::WireError::make(ErrorCode::Internal, std::string("mutations.find failed: ") + error.what()), {}, {}, {}};
+        } catch (...) {
+            return {wire::WireError::make(ErrorCode::Internal, "mutations.find failed with an unknown exception"), {}, {}, {}};
         }
-        auto thumb = examples::readThumbnail(store::stringOf(input, "filename"));
-        if (!thumb) return {mapError(thumb.error()), {}, {}};
-        std::string raw(reinterpret_cast<const char*>(thumb.value().bytes.data()), thumb.value().bytes.size());
-        return {std::nullopt, std::move(raw), std::move(thumb.value().contentType)};
     }
     try {
         const Snapshot snapshot(db);
-        if (!snapshot.open) return {wire::WireError::make(ErrorCode::Busy, "the read did not start"), {}, {}};
-        return {std::nullopt, dispatch(db, request).dump(), {}};
+        if (!snapshot.open) return {wire::WireError::make(ErrorCode::Busy, "the read did not start"), {}, {}, {}};
+        return {std::nullopt, dispatch(db, request, registry).dump(), {}, {}};
     } catch (Refusal& refusal) {
-        return {std::move(refusal.error), {}, {}};
+        return {std::move(refusal.error), {}, {}, {}};
     } catch (const Json::exception& error) {
-        return {wire::WireError::make(ErrorCode::Internal, std::string("the read failed: ") + error.what()), {}, {}};
+        return {wire::WireError::make(ErrorCode::Internal, std::string("the read failed: ") + error.what()), {}, {}, {}};
     }
 }
 
@@ -1336,23 +1313,26 @@ store::Json document(sqlite3* db, const std::string& userId, std::string_view ki
 
 } // namespace reads
 
-Result<std::unique_ptr<ReadStore>> ReadStore::open(const std::filesystem::path& database, std::size_t threads) {
+Result<std::unique_ptr<ReadStore>> ReadStore::open(const std::filesystem::path& database, std::size_t threads,
+                                                   std::shared_ptr<const DescriptorRegistry> registry,
+                                                   bool enableSqliteVec) {
     std::vector<std::unique_ptr<store::Worker>> workers;
     for (std::size_t i = 0; i < std::max<std::size_t>(threads, 1); ++i) {
         std::string error;
-        store::Db db = store::openDb(database, true, &error);
+        store::Db db = store::openDb(database, true, &error, nullptr, false, enableSqliteVec);
         if (!db) return Error{Errc::Internal, "the read store cannot open the database: " + error, {}};
         workers.push_back(std::make_unique<store::Worker>(std::move(db)));
     }
-    return std::make_unique<ReadStore>(std::move(workers));
+    return std::make_unique<ReadStore>(std::move(workers), std::move(registry));
 }
 
-ReadStore::ReadStore(std::vector<std::unique_ptr<store::Worker>> workers) : m_workers(std::move(workers)) {}
+ReadStore::ReadStore(std::vector<std::unique_ptr<store::Worker>> workers, std::shared_ptr<const DescriptorRegistry> registry)
+    : m_workers(std::move(workers)), m_registry(std::move(registry)) {}
 
 bool ReadStore::serves(std::string_view procedure) {
-    if (procedure == "documents.load" || procedure == "versions.list" || procedure == "workspaces.folders" ||
-        procedure == "projects.documentByFile" || procedure == rowgeneric::kListProcedure || runtraces::serves(procedure) ||
-        examples::serves(procedure)) {
+    if (procedure == "documents.load" || procedure == "workspaces.folders" ||
+        procedure == "projects.documentByFile" || procedure == rowgeneric::kListProcedure || procedure == rowgeneric::kGetProcedure ||
+        procedure == sqlstore::kReadQueryProcedure) {
         return true;
     }
     const std::size_t dot = procedure.find('.');
@@ -1363,8 +1343,10 @@ bool ReadStore::serves(std::string_view procedure) {
 
 void ReadStore::submit(ReadRequest request, std::function<void(ReadOutcome)> done) {
     store::Worker& worker = *m_workers[m_next.fetch_add(1, std::memory_order_relaxed) % m_workers.size()];
-    // The closure holds values only: the worker gives it its own connection.
-    worker.post([request = std::move(request), done = std::move(done)](sqlite3* db) { done(reads::run(db, request)); });
+    // The closure holds values and immutable shared registry only: the worker gives it its own connection.
+    worker.post([registry = m_registry, request = std::move(request), done = std::move(done)](sqlite3* db) {
+        done(reads::run(db, request, registry.get()));
+    });
 }
 
 ShutdownStatus ReadStore::shutdown(std::chrono::steady_clock::time_point deadline) {

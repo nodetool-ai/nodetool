@@ -54,6 +54,7 @@ import {
 } from "../utils/type-guards.js";
 
 import { resolveProjectId } from "./project-scope.js";
+import { requireCapabilityMethod } from "./store-port.js";
 import { localizeProjectAssets, withCopiedAssets } from "./project-asset-copies.js";
 import { editWithRename, parseRename, renameOwned } from "./rename.js";
 import {
@@ -218,6 +219,40 @@ const createSketch: CapabilityExport = {
       ? params["id"].trim()
       : undefined;
 
+    if (run.store !== undefined) {
+      const createImageDocFn = await requireCapabilityMethod(
+        run,
+        "createImageDocument"
+      );
+      const document = emptySketchDocument(width, height, backgroundColor);
+      try {
+        const createdRaw = await createImageDocFn({
+          userId,
+          ...(requestedId !== undefined && { id: requestedId }),
+          name: name.trim(),
+          projectId,
+          width,
+          height,
+          backgroundColor,
+          document
+        });
+        const rec = createdRaw as unknown as Record<string, unknown>;
+        return {
+          ok: true,
+          image_document_id: String(rec["id"] ?? ""),
+          name: String(rec["name"] ?? name.trim()),
+          width: Number(rec["width"] ?? width),
+          height: Number(rec["height"] ?? height),
+          project_id: String(rec["project_id"] ?? rec["projectId"] ?? projectId),
+          updated_at: String(rec["updated_at"] ?? rec["updatedAt"] ?? "")
+        };
+      } catch (error) {
+        return {
+          error: error instanceof Error ? error.message : String(error)
+        };
+      }
+    }
+
     const { ImageDocument } = await import("@nodetool-ai/models");
     if (requestedId) {
       const existing = await ImageDocument.findById(requestedId);
@@ -272,12 +307,31 @@ const listSketches: CapabilityExport = {
   impl: async (run, params) => {
     const userId = run.context.userId;
     if (!userId) return { error: "No user is bound to this session." };
-    const { ImageDocument } = await import("@nodetool-ai/models");
     const limit = Math.max(1, Math.min(Number(params["limit"]) || 20, 100));
-    const query =
-      isString(params["query"])
-        ? params["query"].trim()
-        : "";
+    const query = isString(params["query"]) ? params["query"].trim() : "";
+    if (run.store !== undefined) {
+      const listImageDocsFn = await requireCapabilityMethod(
+        run,
+        "listImageDocuments"
+      );
+      const rawRows = await listImageDocsFn({ userId, limit: 100 });
+      let rows = rawRows.map((row) => {
+        const rec = row as unknown as Record<string, unknown>;
+        return {
+          id: String(rec["id"] ?? ""),
+          name: String(rec["name"] ?? ""),
+          width: Number(rec["width"] ?? DEFAULT_CANVAS_SIZE),
+          height: Number(rec["height"] ?? DEFAULT_CANVAS_SIZE),
+          updated_at: String(rec["updated_at"] ?? rec["updatedAt"] ?? "")
+        };
+      });
+      if (query) {
+        const needle = query.toLowerCase();
+        rows = rows.filter((row) => row.name.toLowerCase().includes(needle));
+      }
+      return { sketches: rows.slice(0, limit) };
+    }
+    const { ImageDocument } = await import("@nodetool-ai/models");
     // A query goes to the library index, which matches names, tags and the
     // text of layers.
     const matching = query
@@ -302,6 +356,21 @@ const listSketches: CapabilityExport = {
 const getSketch: CapabilityExport = {
   spec: getSketchSpec,
   impl: async (run, params) => {
+    if (run.store !== undefined) {
+      const userId = run.context.userId;
+      if (!userId) return { error: "No user is bound to this session." };
+      const id = params["image_document_id"];
+      if (!isNonBlankString(id)) {
+        return { error: "image_document_id is required (use list_sketches to find one)." };
+      }
+      const getImageDocFn = await requireCapabilityMethod(
+        run,
+        "getImageDocument"
+      );
+      const sketch = await getImageDocFn({ userId, id: id.trim() });
+      if (!sketch) return { error: `Sketch ${id} was not found.` };
+      return { sketch };
+    }
     const doc = await loadSketch(run, params["image_document_id"]);
     if (isError(doc)) return doc;
     return { sketch: doc.toResponse() };
@@ -1525,8 +1594,18 @@ const deleteSketch: CapabilityExport = {
   impl: async (run, params) => {
     const userId = run.context.userId;
     if (!userId) return { error: "No user is bound to this session." };
-    const { ImageDocument } = await import("@nodetool-ai/models");
     const id = String(params["image_document_id"]);
+    if (run.store !== undefined) {
+      const deleteImageDocFn = await requireCapabilityMethod(
+        run,
+        "deleteImageDocument"
+      );
+      const deleted = await deleteImageDocFn({ userId, id });
+      return deleted
+        ? { image_document_id: id, deleted: true }
+        : { error: `Sketch ${id} was not found, or it is not yours.` };
+    }
+    const { ImageDocument } = await import("@nodetool-ai/models");
     const deleted = await ImageDocument.deleteOwned(userId, id);
     return deleted
       ? { image_document_id: id, deleted: true }

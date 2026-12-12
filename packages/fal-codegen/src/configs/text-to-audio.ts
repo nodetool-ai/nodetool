@@ -2,6 +2,115 @@ import type { ModuleConfig } from "../types.js";
 
 export const config: ModuleConfig = {
   configs: {
+    "bytedance/seed-audio-1.5/text-to-audio": {
+      className: "SeedAudio15TextToAudio",
+      docstring:
+        "Seed Audio 1.5 generates speech, music, and sound effects from text, with optional audio or image references.",
+      tags: [
+        "text-to-audio",
+        "bytedance",
+        "audio",
+        "speech",
+        "music",
+        "sound-effects"
+      ]
+    },
+
+    "bytedance/seed-tts/v3": {
+      className: "SeedTtsV3",
+      docstring:
+        "Seed TTS 3.0 generates multilingual speech from text with selectable voices and natural-language delivery instructions, plus controls for speaking speed, pitch, and volume.",
+      tags: [
+        "text-to-audio",
+        "bytedance",
+        "audio",
+        "text-to-speech",
+        "multilingual",
+        "speechsynthesis"
+      ]
+    },
+
+    "elevenlabs/sound-effects/v3": {
+      className: "ElevenlabsSoundEffectsV3",
+      docstring:
+        "Generate sound effects up to 30 seconds from a text prompt with ElevenLabs SFX v3, with optional seamless looping.",
+      tags: ["text-to-audio", "elevenlabs", "sound", "sfx", "audio"]
+    },
+
+    "mureka/api/generate/speech": {
+      className: "MurekaApiGenerateSpeech",
+      docstring:
+        "Synthesizes speech from text using a built-in voice preset or an uploaded custom voice.",
+      tags: ["text-to-audio", "mureka", "speech", "texttospeech", "voice"]
+    },
+
+    "mureka/v8/generate/instrumental": {
+      className: "MurekaV8GenerateInstrumental",
+      docstring:
+        "Generates instrumental music from a text description or uploaded instrumental reference, with support for multiple variations.",
+      tags: [
+        "text-to-audio",
+        "mureka",
+        "music",
+        "instrumental",
+        "musicgeneration"
+      ]
+    },
+
+    "mureka/v8/generate/song": {
+      className: "MurekaV8GenerateSong",
+      docstring:
+        "Generates songs from a text prompt or supplied lyrics, with musical style, vocal, reference-audio, and melody controls, plus support for multiple variations.",
+      tags: ["text-to-audio", "mureka", "music", "vocals", "songgeneration"]
+    },
+
+    "mureka/v8/generate/soundtrack": {
+      className: "MurekaV8GenerateSoundtrack",
+      docstring:
+        "Generates soundtracks from an uploaded image or video, with optional style and mood guidance, audio-range selection, and multiple variations.",
+      tags: ["text-to-audio", "mureka"]
+    },
+
+    "mureka/v9.5/generate/instrumental": {
+      className: "MurekaV95GenerateInstrumental",
+      docstring:
+        "Generates instrumental music from a text description or uploaded instrumental reference, with support for multiple variations.",
+      tags: [
+        "text-to-audio",
+        "mureka",
+        "music",
+        "instrumental",
+        "musicgeneration"
+      ]
+    },
+
+    "mureka/v9.5/generate/song": {
+      className: "MurekaV95GenerateSong",
+      docstring:
+        "Generates songs from a text prompt or supplied lyrics, with musical style, vocal, reference-audio, and melody controls, plus support for multiple variations.",
+      tags: ["text-to-audio", "mureka", "music", "vocals", "songgeneration"]
+    },
+
+    "mureka/v9/generate/instrumental": {
+      className: "MurekaV9GenerateInstrumental",
+      docstring:
+        "Generates instrumental music from a text description or uploaded instrumental reference, with support for multiple variations.",
+      tags: [
+        "text-to-audio",
+        "mureka",
+        "music",
+        "instrumental",
+        "musicgeneration"
+      ]
+    },
+
+    "mureka/v9/generate/song": {
+      className: "MurekaV9GenerateSong",
+      docstring:
+        "Generates songs from a text prompt or supplied lyrics, with musical style, vocal, reference-audio, and melody controls, plus support for multiple variations.",
+      tags: ["text-to-audio", "mureka", "music", "vocals", "songgeneration"]
+    },
+
     "mureka/api/generate/podcast": {
       className: "MurekaPodcast",
       docstring:

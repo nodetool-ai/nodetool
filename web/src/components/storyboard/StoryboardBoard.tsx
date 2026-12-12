@@ -1,3 +1,4 @@
+import { PROTO } from "../../proto/simpleEntry";
 /**
  * StoryboardBoard
  *
@@ -1480,7 +1481,7 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
                 },
                 {
                   value: "preview",
-                  label: t("screens4_20.storyboardBoard.preview"),
+                  label: PROTO ? t("simple_entry.storyboard.cut") : t("screens4_20.storyboardBoard.preview"),
                   icon: <PlayCircleOutlineIcon />
                 },
                 {

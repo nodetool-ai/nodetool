@@ -1,4 +1,5 @@
 import React, { Suspense, useState } from "react";
+import { useTranslation } from "react-i18next";
 
 import { useInstallExampleApp } from "../../hooks/useInstallExampleApp";
 import type { WorkspaceTab } from "../../stores/WorkspaceTabsStore";
@@ -7,10 +8,12 @@ import {
   EditorButton,
   FlexColumn,
   LoadingSpinner,
+  ModeSwitch,
   SaveStatus,
   SPACING
 } from "../ui_primitives";
 import WorkspaceDocumentBar from "./WorkspaceDocumentBar";
+import { PROTO } from "../../proto/simpleEntry";
 
 const ExampleAppUseView = React.lazy(
   () => import("../portal/ExampleAppUseView")
@@ -41,23 +44,35 @@ interface ExampleAppSurfaceProps {
 const ExampleAppSurface = ({ slug, title, tab }: ExampleAppSurfaceProps) => {
   const install = useInstallExampleApp();
   const installing = install.isPending;
+  const { t } = useTranslation();
   const [runActionsHost, setRunActionsHost] = useState<HTMLElement | null>(null);
   return (
     <>
       <WorkspaceDocumentBar
         tab={tab}
-        status={<SaveStatus state="readOnly" />}
+        status={PROTO ? undefined : <SaveStatus state="readOnly" />}
+        mode={PROTO ? (
+          <ModeSwitch<"use" | "edit">
+            ariaLabel={t("simple_entry.modes.toolMode")}
+            value="use"
+            options={[
+              { value: "use", label: t("simple_entry.modes.use") },
+              { value: "edit", label: t("simple_entry.modes.edit") }
+            ]}
+            onChange={(next) => { if (next === "edit") install.mutate({ slug, name: title }); }}
+          />
+        ) : undefined}
         actions={
           <>
             <Box ref={setRunActionsHost} sx={{ display: "contents" }} />
-            <EditorButton
+            {!PROTO && <EditorButton
               variant="contained"
               density="normal"
               loading={installing}
               onClick={() => install.mutate({ slug, name: title })}
             >
               {installing ? "Installing…" : "Edit app"}
-            </EditorButton>
+            </EditorButton>}
           </>
         }
       />

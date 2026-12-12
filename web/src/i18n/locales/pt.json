@@ -16735,7 +16735,8 @@
         "settings": "Configurações",
         "effects": "Efeitos",
         "lipsync": "Sincronização labial",
-        "admin": "Administração"
+        "admin": "Administração",
+        "scenes": "Cenas"
       }
     },
     "script": {
@@ -22568,6 +22569,68 @@
     "elevenlabs": {
       "tagline": "Vozes de texto para fala naturais e de alta qualidade.",
       "costHint": "Pagamento por caractere de fala gerado."
+    }
+  },
+  "simple_entry": {
+    "rail": {
+      "media": "Mídia",
+      "scenes": "Cenas",
+      "tools": "Ferramentas",
+      "files": "Arquivos"
+    },
+    "newMenu": {
+      "imageLabel": "Imagem ou vídeo",
+      "imageSecondary": "Descreva. Vai para a sua mídia.",
+      "referenceLabel": "Referência",
+      "referenceSecondary": "Um personagem, lugar, estilo ou objeto para reutilizar.",
+      "sceneLabel": "Cena",
+      "sceneSecondary": "Planos num quadro, montados numa linha do tempo.",
+      "toolLabel": "Ferramenta",
+      "toolSecondary": "Um formulário que qualquer pessoa pode usar. Editar mostra o fluxo de trabalho.",
+      "blankLabel": "Documento em branco",
+      "blankSecondary": "Fluxo de trabalho, chat, texto, esboço, SVG, linha do tempo, roteiro, 3D e mais"
+    },
+    "modes": {
+      "use": "Usar",
+      "edit": "Editar",
+      "toolMode": "Modo da ferramenta"
+    },
+    "storyboard": {
+      "cut": "Montagem"
+    },
+    "scenes": {
+      "title": "Cenas",
+      "subtitle": "Planos num quadro, montados numa linha do tempo. Uma cena, duas vistas.",
+      "new": "Nova cena",
+      "emptyTitle": "Ainda não há cenas",
+      "emptyDescription": "Uma cena reúne seus planos. Planeje-os num quadro e monte-os numa linha do tempo."
+    },
+    "filter": {
+      "label": "Mostrar",
+      "all": "Tudo",
+      "image": "Imagens",
+      "video": "Vídeos",
+      "audio": "Áudio"
+    },
+    "starters": {
+      "title": "O que você quer criar?",
+      "subtitle": "Escolha um ponto de partida ou escreva o seu abaixo.",
+      "label": "Pontos de partida",
+      "lighthouse": "Um farol num penhasco ao entardecer, ondas abaixo, quadro de filme",
+      "portrait": "Retrato de perto de um velho pescador, luz suave de janela",
+      "product": "Um frasco de perfume de vidro sobre pedra preta molhada, foto de produto em estúdio",
+      "drone": "Drone subindo sobre uma floresta de pinheiros com névoa ao nascer do sol",
+      "rain": "Chuva numa rua de neon à noite, avanço lento da câmera",
+      "theme": "Um tema de piano calmo com cordas suaves, 30 segundos"
+    },
+    "take": {
+      "edit": "Editar"
+    },
+    "referenceKinds": {
+      "character": "Personagens",
+      "location": "Lugares",
+      "style": "Estilos",
+      "prop": "Objetos"
     }
   }
 }

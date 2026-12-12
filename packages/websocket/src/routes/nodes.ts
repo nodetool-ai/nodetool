@@ -20,6 +20,8 @@ import {
   isString
 } from "../lib/wire-values.js";
 import { parseJsonBodies } from "../lib/json-body.js";
+import { TRPC_GZIP_THRESHOLD } from "../lib/compression.js";
+import { cachedMetadataReply, matchesEtag } from "../lib/node-metadata-cache.js";
 
 interface RouteOptions {
   apiOptions: HttpApiOptions;
@@ -34,9 +36,42 @@ const nodesRoutes: FastifyPluginAsync<RouteOptions> = async (app, opts) => {
    * Must NOT require authentication — the frontend calls this before auth.
    */
   app.get("/api/nodes/metadata", async (req, reply) => {
-    await bridge(req, reply, (request) =>
-      handleNodeMetadata(request, apiOptions)
+    const registry = apiOptions.registry;
+    if (!registry) {
+      await bridge(req, reply, (request) =>
+        handleNodeMetadata(request, apiOptions)
+      );
+      return;
+    }
+    const queryAt = req.url.indexOf("?");
+    const search = queryAt === -1 ? "" : req.url.slice(queryAt);
+    const cached = await cachedMetadataReply(registry, search, () =>
+      handleNodeMetadata(
+        new Request(`http://localhost/api/nodes/metadata${search}`),
+        apiOptions
+      )
     );
+    reply.status(cached.status);
+    reply.header("content-type", cached.contentType);
+    reply.header("etag", cached.etag);
+    // Revalidate on every load: installing a pack changes the registry.
+    reply.header("cache-control", "no-cache");
+    reply.header("vary", "Accept-Encoding");
+    if (cached.status === 200 && matchesEtag(req.headers["if-none-match"], cached.etag)) {
+      reply.status(304).send();
+      return;
+    }
+    const encoding = req.headers["accept-encoding"];
+    const acceptsGzip = (Array.isArray(encoding) ? encoding.join(",") : (encoding ?? ""))
+      .includes("gzip");
+    if (acceptsGzip && cached.body.length > TRPC_GZIP_THRESHOLD) {
+      reply.header("content-encoding", "gzip");
+      reply.header("content-length", String(cached.gzipped.length));
+      reply.send(cached.gzipped);
+      return;
+    }
+    reply.header("content-length", String(cached.body.length));
+    reply.send(cached.body);
   });
 
   /**

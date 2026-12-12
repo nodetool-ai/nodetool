@@ -13,8 +13,8 @@
 // completes on the client's IO thread.
 namespace nodetool::daemon {
 
-// The capability a daemon with these methods lists in its welcome.
-inline constexpr std::string_view kTextDocumentsCapability = "assets.text.v1";
+// The capability a v2 daemon serving generic text-document writes/versions lists in its welcome.
+inline constexpr std::string_view kTextDocumentsCapability = wire::capability::kStoreGeneric;
 
 // Why a write keeps the content it replaces. A value.
 struct TextCause {

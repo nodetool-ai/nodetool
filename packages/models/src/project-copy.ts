@@ -1,5 +1,11 @@
 import { and, eq, isNull } from "drizzle-orm";
-import { forUpdate, getPortableDb, getDbType, type DbTransaction } from "./db-runtime.js";
+import {
+  forUpdate,
+  getDbType,
+  getPortableDb,
+  withTransaction,
+  type DbTransaction
+} from "./db-runtime.js";
 import { applications } from "./schema/applications.js";
 import { assets } from "./schema/assets.js";
 import { imageDocuments } from "./schema/image-documents.js";
@@ -58,9 +64,8 @@ export async function persistProjectCopy(args: {
   readonly assets: readonly ProjectCopyAsset[];
   readonly documents: readonly ProjectCopyDocument[];
 }): Promise<void> {
-  const db = getPortableDb();
-  const writes = (tx: DbTransaction) => {
-    const statements: Array<{ run: () => void }> = [];
+  const writes = (tx: DbTransaction): PromiseLike<unknown>[] => {
+    const statements: PromiseLike<unknown>[] = [];
     for (const asset of args.assets)
       statements.push(tx.insert(assets).values(asset));
     for (const document of args.documents) {
@@ -68,42 +73,24 @@ export async function persistProjectCopy(args: {
     }
     return statements;
   };
-  if (getDbType() === "sqlite") {
-    db.transaction((tx: DbTransaction): void => {
-      const destination = tx
-        .select({ id: projects.id })
-        .from(projects)
-        .where(
-          and(
-            eq(projects.id, args.destinationProjectId),
-            eq(projects.user_id, args.userId),
-            isNull(projects.deleted_at)
-          )
+  await withTransaction(async (): Promise<void> => {
+    const tx = getPortableDb();
+    const destQuery = tx
+      .select({ id: projects.id })
+      .from(projects)
+      .where(
+        and(
+          eq(projects.id, args.destinationProjectId),
+          eq(projects.user_id, args.userId),
+          isNull(projects.deleted_at)
         )
-        .limit(1)
-        .all();
-      if (!destination[0])
-        throw new Error("Destination project is unavailable");
-      for (const statement of writes(tx)) statement.run();
-    });
-  } else {
-    await db.transaction(async (tx: DbTransaction): Promise<void> => {
-      const destination = await forUpdate(
-        tx
-          .select({ id: projects.id })
-          .from(projects)
-          .where(
-            and(
-              eq(projects.id, args.destinationProjectId),
-              eq(projects.user_id, args.userId),
-              isNull(projects.deleted_at)
-            )
-          )
-          .limit(1)
-      );
-      if (!destination[0])
-        throw new Error("Destination project is unavailable");
-      for (const statement of writes(tx)) await statement;
-    });
-  }
+      )
+      .limit(1);
+    const destination = await (
+      getDbType() === "postgres" ? forUpdate(destQuery) : destQuery
+    );
+    if (!destination[0])
+      throw new Error("Destination project is unavailable");
+    for (const statement of writes(tx)) await statement;
+  });
 }

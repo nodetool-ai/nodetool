@@ -137,6 +137,20 @@ export interface ProjectSpendRow {
   metadata: Record<string, unknown> | null;
 }
 
+/**
+ * The ledger rows of one project, document and spend category inputs,
+ * summed. `usd` totals the priced rows and `unpriced` counts the rest.
+ */
+export interface ProjectSpendGroup {
+  project_id: string;
+  document_id: string | null;
+  node_type: string | null;
+  billing_unit: string | null;
+  metadata: Record<string, unknown> | null;
+  usd: number;
+  unpriced: number;
+}
+
 export interface ProviderAggregateResult {
   provider: string;
   total_cost: number;
@@ -898,6 +912,57 @@ export class Prediction extends DBModel {
       });
     }
     return totals;
+  }
+
+  /**
+   * A user's settled spend in some projects, summed by the database into one
+   * row per project, document and spend category inputs. The project list
+   * shows a total per card; reading every ledger row of every project to sum
+   * them was most of that call's cost.
+   */
+  static async spendGroupsByProject(
+    userId: string,
+    projectIds: readonly string[]
+  ): Promise<ProjectSpendGroup[]> {
+    if (projectIds.length === 0) return [];
+    const db = getPortableDb();
+    const rows = await db
+      .select({
+        project_id: predictions.project_id,
+        document_id: predictions.document_id,
+        node_type: predictions.node_type,
+        billing_unit: predictions.billing_unit,
+        metadata: predictions.metadata,
+        usd: sql<number | string | null>`SUM(${predictions.cost})`,
+        unpriced: sql<
+          number | string
+        >`SUM(CASE WHEN ${predictions.cost} IS NULL THEN 1 ELSE 0 END)`
+      })
+      .from(predictions)
+      .where(
+        and(
+          eq(predictions.user_id, userId),
+          inArray(predictions.project_id, [...projectIds]),
+          ne(predictions.status, "running")
+        )
+      )
+      .groupBy(
+        predictions.project_id,
+        predictions.document_id,
+        predictions.node_type,
+        predictions.billing_unit,
+        predictions.metadata
+      );
+    // PostgreSQL returns an integer SUM as a bigint string.
+    return rows.map((row) => ({
+      project_id: row.project_id ?? "",
+      document_id: row.document_id,
+      node_type: row.node_type,
+      billing_unit: row.billing_unit,
+      metadata: row.metadata,
+      usd: Number(row.usd ?? 0),
+      unpriced: Number(row.unpriced)
+    }));
   }
 
   static async paginate(

@@ -63,12 +63,12 @@ def package_paths(root, exe, platform=sys.platform):
 def check_runtime_files(root, exe, platform=sys.platform):
     paths = package_paths(root, exe, platform)
     ext = paths['exe_ext']
-    for helper in ('nodetool-daemon', 'nodetool-migrate', 'nodetool-mcp-relay', 'ffmpeg'):
+    for helper in ('nodetool-daemon', 'nodetool-migrate', 'nodetool-scheduler', 'nodetool-mcp-relay', 'ffmpeg'):
         path = paths['helpers'] / f'{helper}{ext}'
         if not path.is_file() or not path.stat().st_size:
             raise ValueError(f'missing packaged helper: {path}')
     for module in ('documents.bin', 'documents.manifest.json', 'reads.bin', 'reads.manifest.json',
-                   'migrate.bin', 'provider-sidecar.mjs'):
+                   'migrate.bin', 'descriptors.json', 'provider-sidecar.mjs'):
         path = paths['modules'] / module
         if not path.is_file() or not path.stat().st_size:
             raise ValueError(f'missing packaged module: {path}')
@@ -131,9 +131,100 @@ def check_package(root, exe=None, platform=sys.platform):
     return None
 
 
+def _parse_json_stream(text):
+    decoder = json.JSONDecoder()
+    values = []
+    idx = 0
+    length = len(text)
+    while idx < length:
+        while idx < length and text[idx].isspace():
+            idx += 1
+        if idx >= length:
+            break
+        value, end = decoder.raw_decode(text, idx)
+        values.append(value)
+        idx = end
+    return values
+
+
+def smoke_daemon_read(paths, env, work):
+    ext = paths['exe_ext']
+    daemon = paths['helpers'] / f'nodetool-daemon{ext}'
+    daemon_dir = work / 'daemon-smoke'
+    daemon_dir.mkdir(parents=True, exist_ok=True)
+    database = daemon_dir / 'nodetool.sqlite3'
+    daemon_env = dict(env)
+    daemon_env.setdefault('NODETOOL_DAEMON_TEST_KEY_STORE', 'none')
+    params = json.dumps({'kind': 'script', 'columns': ['id', 'name']})
+    started = False
+    try:
+        call_res = subprocess.run(
+            [str(daemon), 'call', 'rows.list', '--start', '--database', str(database),
+             '--daemon', str(daemon), '--params', params],
+            timeout=120, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            env=daemon_env, cwd=work,
+        )
+        if call_res.returncode != 0:
+            out = call_res.stdout.decode(errors='replace').strip()
+            err = call_res.stderr.decode(errors='replace').strip()
+            raise ValueError(
+                f'packaged nodetool-daemon generic read failed (exit {call_res.returncode}): '
+                f'{err or out}'
+            )
+        started = True
+        stdout_text = call_res.stdout.decode(errors='replace')
+        try:
+            objects = _parse_json_stream(stdout_text)
+        except json.JSONDecodeError as exc:
+            raise ValueError(
+                f'packaged nodetool-daemon returned non-JSON output: {stdout_text.strip()}'
+            ) from exc
+        payload = next((obj for obj in objects if isinstance(obj, dict) and 'rows' in obj), None)
+        if payload is None or not isinstance(payload.get('rows'), list):
+            raise ValueError(
+                f'packaged nodetool-daemon generic read did not return a rows list: {stdout_text.strip()}'
+            )
+        trig_res = subprocess.run(
+            [str(daemon), 'call', 'triggers.running', '--database', str(database)],
+            timeout=120, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            env=daemon_env, cwd=work,
+        )
+        if trig_res.returncode != 0:
+            out = trig_res.stdout.decode(errors='replace').strip()
+            err = trig_res.stderr.decode(errors='replace').strip()
+            raise ValueError(
+                f'packaged nodetool-daemon triggers.running failed (exit {trig_res.returncode}): '
+                f'{err or out}'
+            )
+        trig_text = trig_res.stdout.decode(errors='replace')
+        try:
+            trig_objects = _parse_json_stream(trig_text)
+        except json.JSONDecodeError as exc:
+            raise ValueError(
+                f'packaged nodetool-daemon triggers.running returned non-JSON output: {trig_text.strip()}'
+            ) from exc
+        trig_payload = next((obj for obj in trig_objects if isinstance(obj, dict) and 'triggers' in obj), None)
+        if trig_payload is None or not isinstance(trig_payload.get('triggers'), list):
+            raise ValueError(
+                f'packaged nodetool-daemon triggers.running did not return a triggers list: {trig_text.strip()}'
+            )
+    finally:
+        stop_res = subprocess.run(
+            [str(daemon), 'stop', '--database', str(database)],
+            timeout=60, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            env=daemon_env, cwd=work,
+        )
+        if started and stop_res.returncode != 0:
+            err = stop_res.stderr.decode(errors='replace').strip()
+            out = stop_res.stdout.decode(errors='replace').strip()
+            raise ValueError(
+                f'packaged nodetool-daemon stop failed (exit {stop_res.returncode}): {err or out}'
+            )
+
+
 def smoke_helpers(paths, env, work):
     ext = paths['exe_ext']
-    for name in ('nodetool-daemon', 'nodetool-migrate'):
+    for name in ('nodetool-daemon', 'nodetool-migrate', 'nodetool-scheduler'):
         helper = paths['helpers'] / f'{name}{ext}'
         result = subprocess.run([str(helper)], timeout=60, stdout=subprocess.PIPE,
                                 stderr=subprocess.STDOUT, env=env, cwd=work)
@@ -156,6 +247,7 @@ def smoke_helpers(paths, env, work):
         raise ValueError(f'packaged ffmpeg does not report LGPL: {ff_out.strip()}')
     if '--enable-gpl' in ff_out or '--enable-nonfree' in ff_out:
         raise ValueError(f'packaged ffmpeg reports GPL/nonfree configuration: {ff_out.strip()}')
+    smoke_daemon_read(paths, env, work)
 
 
 def main():

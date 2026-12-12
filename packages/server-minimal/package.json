@@ -15,6 +15,7 @@
   },
   "dependencies": {
     "@nodetool-ai/auth": "*",
+    "@nodetool-ai/daemon-client": "*",
     "@nodetool-ai/database-sqlite": "*",
     "@nodetool-ai/models-core": "*",
     "@nodetool-ai/runtime-core": "*",

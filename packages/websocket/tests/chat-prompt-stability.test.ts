@@ -123,6 +123,14 @@ async function runTurn(
       ...extra
     }
   });
+  // The turn reaches the provider after the command returns. A fixed sleep
+  // lost that race on a cold first turn, which imports lazily loaded modules.
+  await vi.waitFor(
+    () => {
+      if (captured.length === 0) throw new Error("the provider was not called yet");
+    },
+    { timeout: 10_000, interval: 20 }
+  );
   await new Promise((r) => setTimeout(r, 200));
   await runner.disconnect();
   return captured;

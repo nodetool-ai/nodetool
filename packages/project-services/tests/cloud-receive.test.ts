@@ -179,6 +179,22 @@ function receiveSuite(name: string, init: () => Promise<void>): void {
       expect(await receiveFile(host, OWNER, { set_id: set.set_id, hash })).toEqual(bytes);
     });
 
+    it("asks the host about the one file it serves, not every file of the document", async () => {
+      const projectId = await cloudProject();
+      const assetId = id();
+      const hash = await storeBlob(host, assetId, new Uint8Array(randomBytes(32)));
+      await workflowIn(projectId, assetId);
+      const set = await captureRevisionSet(host, OWNER, { project_id: projectId });
+      const asked: Array<string | undefined> = [];
+      const inner = host.readableFiles;
+      host.readableFiles = async (userId, kind, documentId, content, onlyAssetId) => {
+        asked.push(onlyAssetId);
+        return inner(userId, kind, documentId, content, onlyAssetId);
+      };
+      await receiveFile(host, OWNER, { set_id: set.set_id, hash });
+      expect(asked).toEqual([assetId]);
+    });
+
     it("holds the file as a retention root until the set is released", async () => {
       const projectId = await cloudProject();
       const assetId = id();

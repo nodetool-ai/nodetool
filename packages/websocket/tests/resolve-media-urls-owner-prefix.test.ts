@@ -13,6 +13,10 @@ const fileUri = (key: string) => pathToFileURL(`/var/assets/${key}`).href;
 
 const fsMocks = vi.hoisted(() => ({ existing: new Set<string>() }));
 
+vi.mock("@nodetool-ai/models", () => ({
+  Asset: { getMany: vi.fn(async () => []) }
+}));
+
 vi.mock("@nodetool-ai/config", () => ({
   buildAssetUrl: (key: string) => `/api/storage/${key}`,
   getAssetFilePath: (key: string) => `/var/assets/${key}`,

@@ -16,6 +16,221 @@ export const config: ModuleConfig = {
     }
   },
   configs: {
+    "blackforestlabs/flux-3.1/fast/text-to-image": {
+      className: "Flux31FastTextToImage",
+      docstring:
+        "FLUX 3.1 Image Fast is the fast mode of Black Forest Labs' newest image model, at a lower price for high-volume work.",
+      tags: [
+        "text-to-image",
+        "blackforestlabs",
+        "flux-31-image",
+        "black-forest-labs",
+        "typography",
+        "4k"
+      ]
+    },
+
+    "blackforestlabs/flux-3.1/text-to-image": {
+      className: "Flux31TextToImage",
+      docstring: "FLUX 3.1 Image is Black Forest Labs' newest image model.",
+      tags: [
+        "text-to-image",
+        "blackforestlabs",
+        "flux-31-image",
+        "black-forest-labs",
+        "typography",
+        "4k"
+      ]
+    },
+
+    "blackforestlabs/flux-3/klein/base/text-to-image/lora": {
+      className: "Flux3KleinBaseTextToImageLora",
+      docstring:
+        "Generate images with FLUX 3 Image Klein base and up to 3 custom LoRAs.",
+      tags: ["text-to-image", "blackforestlabs", "flux", "lora", "texttoimage"]
+    },
+
+    "blackforestlabs/flux-3/klein/text-to-image/lora": {
+      className: "Flux3KleinTextToImageLora",
+      docstring:
+        "Generate images fast with distilled FLUX 3 Image Klein and up to 3 custom LoRAs.",
+      tags: ["text-to-image", "blackforestlabs", "flux", "lora", "texttoimage"]
+    },
+
+    "bytedance/seedream/v5.5/text-to-image": {
+      className: "SeedreamV55TextToImage",
+      docstring:
+        "Seedream 5.5 generates images from text prompts with configurable dimensions, batch generation, and support for transparent PNG backgrounds.",
+      tags: [
+        "text-to-image",
+        "bytedance",
+        "image-generation",
+        "transparent-background"
+      ]
+    },
+
+    "bytedance/seedream/v5/pro/us/text-to-image": {
+      className: "SeedreamV5ProUsTextToImage",
+      docstring: "US Inference endpoint for Seedream 5.0 Pro Text-to-Image.",
+      tags: ["text-to-image", "bytedance", "realism", "typography", "stylized"]
+    },
+
+    "google/nano-banana-3": {
+      className: "NanoBanana3",
+      docstring:
+        "Nano Banana 3 by Google generates images from text prompts, with editable SVG layers, transparent backgrounds, color and font control, and output up to 8K.",
+      tags: [
+        "text-to-image",
+        "google",
+        "imagegeneration",
+        "editablelayers",
+        "transparentbackground",
+        "typography"
+      ]
+    },
+
+    "ideogram/v4.6": {
+      className: "IdeogramV46",
+      docstring:
+        "Ideogram 4.6 generates images from text prompts with configurable quality, image dimensions, and optional transparent backgrounds.",
+      tags: [
+        "text-to-image",
+        "ideogram",
+        "texttoimage",
+        "typography",
+        "illustration"
+      ]
+    },
+
+    "kling/v4/long-image": {
+      className: "KlingV4LongImage",
+      docstring:
+        "Generates long-form visual designs for webpages and ecommerce from a text prompt, with optional reference images and controls for length and resolution.",
+      tags: ["text-to-image", "kling", "long-image", "webpage", "ecommerce"]
+    },
+
+    "kling/v4/text-to-image": {
+      className: "KlingV4TextToImage",
+      docstring: "Kling Image V4 text-to-image endpoint.",
+      tags: ["text-to-image", "kling"]
+    },
+
+    "krea/v3/text-to-image/lora": {
+      className: "KreaV3TextToImageLora",
+      docstring:
+        "Generate images from text with Krea 3, with up to 3 custom LoRAs applied.",
+      tags: ["text-to-image", "krea", "imagegeneration", "lora", "krea-3"]
+    },
+
+    "microsoft/mai-image-2.7/flash/text-to-image": {
+      className: "MaiImage27FlashTextToImage",
+      docstring:
+        "MAI-Image-2.7 Flash is Microsoft’s lower-cost image generation variant, producing images from text prompts with preset or custom dimensions and PNG, JPEG, or WebP output.",
+      tags: ["text-to-image", "microsoft"]
+    },
+
+    "microsoft/mai-image-2.7/text-to-image": {
+      className: "MaiImage27TextToImage",
+      docstring:
+        "MAI-Image-2.7 is Microsoft’s image model for generating images from text prompts, with preset or custom image dimensions and PNG, JPEG, or WebP output.",
+      tags: ["text-to-image", "microsoft"]
+    },
+
+    "minimax/h3-image/highspeed/text-to-image": {
+      className: "MinimaxH3ImageHighspeedTextToImage",
+      docstring:
+        "MiniMax H3 Image Highspeed generates detailed images from text prompts using the Highspeed variant of MiniMax H3 Image.",
+      tags: ["text-to-image", "minimax", "high-resolution", "prompt-expansion"]
+    },
+
+    "minimax/h3-image/text-to-image": {
+      className: "MinimaxH3ImageTextToImage",
+      docstring:
+        "MiniMax H3 Image generates detailed images from text prompts, with precise instruction following across photorealistic scenes, illustrations, and visual designs.",
+      tags: ["text-to-image", "minimax", "high-resolution", "prompt-expansion"]
+    },
+
+    "openai/gpt-image-2.6/flare/text-to-image": {
+      className: "GptImage26FlareTextToImage",
+      docstring: "OpenAI's default image model for most applications.",
+      tags: ["text-to-image", "openai", "realism", "typography", "stylized"]
+    },
+
+    "openai/gpt-image-2.6/sunburst/text-to-image": {
+      className: "GptImage26SunburstTextToImage",
+      docstring:
+        "OpenAI's precision-focused image model, built for premium visual work, extra fidelity on intricate detail, in exchange for longer generation times.",
+      tags: ["text-to-image", "openai", "realism", "typography", "stylized"]
+    },
+
+    "recraft/v4.1/flash/v2/text-to-image": {
+      className: "RecraftV41FlashV2TextToImage",
+      docstring:
+        "Recraft V4.1 Flash V2 generates raster images from text prompts, including photography, illustrations, and mixed-media compositions, with controls for image size, color palette, and background color.",
+      tags: [
+        "unknown",
+        "recraft",
+        "photography",
+        "editorial",
+        "illustration",
+        "mixedmedia"
+      ]
+    },
+
+    "speridlabs/iris-z/small/text-to-image": {
+      className: "SperidlabsIrisZSmallTextToImage",
+      docstring:
+        "Generates an image from a text prompt with Iris-Z Small, the lighter variant of the FLUX.2-based joint RGB and depth model, at roughly a third of the generation time of Iris-Z.",
+      tags: [
+        "text-to-image",
+        "speridlabs",
+        "texttoimage",
+        "imagegeneration",
+        "flux2"
+      ]
+    },
+
+    "speridlabs/iris-z/small/text-to-rgbd": {
+      className: "SperidlabsIrisZSmallTextToRgbd",
+      docstring:
+        "Generates an image and its aligned depth together from a text prompt with Iris-Z Small, the lighter variant of the FLUX.2-based joint RGB and depth model, at roughly a third of the generation time of Iris-Z.",
+      tags: [
+        "text-to-image",
+        "speridlabs",
+        "texttoimage",
+        "rgbd",
+        "depthmap",
+        "imagegeneration"
+      ]
+    },
+
+    "speridlabs/iris-z/text-to-image": {
+      className: "SperidlabsIrisZTextToImage",
+      docstring:
+        "Generates an image from a text prompt with Iris-Z, a FLUX.2-based joint RGB and depth model.",
+      tags: [
+        "text-to-image",
+        "speridlabs",
+        "texttoimage",
+        "imagegeneration",
+        "flux2"
+      ]
+    },
+
+    "speridlabs/iris-z/text-to-rgbd": {
+      className: "SperidlabsIrisZTextToRgbd",
+      docstring:
+        "Generates an image and its aligned depth together from a text prompt with Iris-Z, a FLUX.2-based joint RGB and depth model, returning the RGB image, a colorized depth map and a float32 log-depth array.",
+      tags: [
+        "text-to-image",
+        "speridlabs",
+        "texttoimage",
+        "rgbd",
+        "depthmap",
+        "imagegeneration"
+      ]
+    },
+
     "fal-ai/flux-general": {
       className: "FluxGeneral",
       docstring:
@@ -129,7 +344,13 @@ export const config: ModuleConfig = {
       className: "IdeogramV45",
       docstring:
         "Ideogram 4.5 generates images, posters, and logos from text with accurate text rendering and low, medium, or high quality tiers.",
-      tags: ["generation", "text-to-image", "txt2img", "ideogram", "typography"],
+      tags: [
+        "generation",
+        "text-to-image",
+        "txt2img",
+        "ideogram",
+        "typography"
+      ],
       useCases: [
         "Design posters with legible text",
         "Generate logos and brand marks",

@@ -11,6 +11,7 @@ import {
 } from "./http-transport.js";
 import { bytesToImageDataUri } from "./image-mime.js";
 import { sniffSpeechAudioMimeOrNull } from "./audio-mime.js";
+import { recordGenerationReceipt } from "../generation-receipt.js";
 import type {
   ASRModel,
   ASRResult,
@@ -75,6 +76,32 @@ const VIDEO_FAILURE_STATES: ReadonlySet<string> = new Set([
 
 /** Default polling window when the caller sets no timeout. */
 const VIDEO_DEFAULT_TIMEOUT_SECONDS = 20 * 60;
+
+/**
+ * Video resolutions from low to high, under the names OpenRouter's
+ * `/videos/models` uses, lower-cased. `1440p` and `2160p` are accepted as
+ * aliases of `2k` and `4k`.
+ */
+const VIDEO_RESOLUTION_ORDER = [
+  "360p",
+  "480p",
+  "540p",
+  "720p",
+  "768p",
+  "1080p",
+  "2k",
+  "4k"
+];
+const VIDEO_RESOLUTION_ALIASES = new Map([
+  ["1440p", "2k"],
+  ["2160p", "4k"]
+]);
+
+/** Position of a resolution in VIDEO_RESOLUTION_ORDER, or -1 when unknown. */
+function videoResolutionRank(value: string): number {
+  const key = value.trim().toLowerCase();
+  return VIDEO_RESOLUTION_ORDER.indexOf(VIDEO_RESOLUTION_ALIASES.get(key) ?? key);
+}
 
 function stringList(value: unknown): string[] {
   return Array.isArray(value)
@@ -160,8 +187,14 @@ export class OpenRouterProvider extends OpenAICompatProvider {
     return ["OPENROUTER_API_KEY"];
   }
 
+  /** OPENROUTER_VIDEO_MAX_RESOLUTION from the stored setting, if any. */
+  private readonly videoMaxResolution: string | undefined;
+
   constructor(
-    secrets: { OPENROUTER_API_KEY?: string },
+    secrets: {
+      OPENROUTER_API_KEY?: string;
+      OPENROUTER_VIDEO_MAX_RESOLUTION?: string;
+    },
     options: OpenAICompatProviderOptions = {}
   ) {
     const apiKey = secrets.OPENROUTER_API_KEY;
@@ -180,6 +213,7 @@ export class OpenRouterProvider extends OpenAICompatProvider {
       },
       options
     );
+    this.videoMaxResolution = secrets.OPENROUTER_VIDEO_MAX_RESOLUTION;
   }
 
   override getContainerEnv() {
@@ -619,6 +653,63 @@ export class OpenRouterProvider extends OpenAICompatProvider {
   }
 
   /**
+   * OPENROUTER_VIDEO_MAX_RESOLUTION caps the requested resolution, since the
+   * price of a clip grows with it. The stored setting wins over the
+   * environment. The highest resolution the model offers at or below the cap
+   * is sent, else its lowest one. When the model's offered resolutions are
+   * unknown the job is refused before submit, because sending the cap blind
+   * fails with a 400 when the model does not offer it.
+   */
+  private async cappedVideoResolution(
+    model: VideoModel,
+    requested: string,
+    signal: AbortSignal
+  ): Promise<string> {
+    const cap =
+      this.videoMaxResolution ||
+      globalThis.process?.env?.["OPENROUTER_VIDEO_MAX_RESOLUTION"];
+    if (!cap) return requested;
+    const capRank = videoResolutionRank(cap);
+    if (capRank < 0) {
+      log.warn("OPENROUTER_VIDEO_MAX_RESOLUTION is not a known resolution, ignoring it", {
+        value: cap
+      });
+      return requested;
+    }
+    const requestedRank = videoResolutionRank(requested);
+    if (requestedRank < 0) {
+      log.warn("OpenRouter video resolution not capped: unknown value", {
+        model: model.id,
+        requested
+      });
+      return requested;
+    }
+    if (requestedRank <= capRank) return requested;
+
+    const offered =
+      model.resolutions ??
+      (await this.getAvailableVideoModels(signal)).find((m) => m.id === model.id)
+        ?.resolutions ??
+      [];
+    const known = offered
+      .filter((r) => videoResolutionRank(r) >= 0)
+      .sort((a, b) => videoResolutionRank(a) - videoResolutionRank(b));
+    if (known.length === 0) {
+      throw new Error(
+        `OPENROUTER_VIDEO_MAX_RESOLUTION is ${cap}, but OpenRouter lists no resolutions for ${model.id}, so the ${requested} request cannot be capped`
+      );
+    }
+    const belowCap = known.filter((r) => videoResolutionRank(r) <= capRank);
+    const chosen = belowCap[belowCap.length - 1] ?? known[0]!;
+    log.info("OpenRouter video resolution capped", {
+      model: model.id,
+      requested,
+      used: chosen
+    });
+    return chosen;
+  }
+
+  /**
    * Submit to `POST /videos`, poll the job, and download its first output.
    * The status and content URLs are built from the job id rather than taken
    * from the response, so the API key is only ever sent to OpenRouter.
@@ -648,7 +739,13 @@ export class OpenRouterProvider extends OpenAICompatProvider {
         signal
       );
     }
-    if (params.resolution) request.resolution = params.resolution;
+    if (params.resolution) {
+      request.resolution = await this.cappedVideoResolution(
+        params.model,
+        params.resolution,
+        signal
+      );
+    }
     if (params.aspectRatio) request.aspect_ratio = params.aspectRatio;
     if (params.seed != null && params.seed >= 0) request.seed = params.seed;
 
@@ -713,6 +810,9 @@ export class OpenRouterProvider extends OpenAICompatProvider {
     if (cost !== undefined) {
       // Stryker disable next-line StringLiteral,ObjectLiteral: diagnostic log, not asserted.
       log.info("OpenRouter video cost", { model: params.model.id, cost });
+      // The stated charge reflects the resolution actually rendered, so the
+      // generation record does not price the requested one.
+      recordGenerationReceipt({ cost: { amount: cost, currency: "USD" } });
     }
 
     const content = await this.compatFetch(`${jobUrl}/content?index=0`, {

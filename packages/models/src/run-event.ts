@@ -11,7 +11,7 @@ import {
   ModelObserver,
   createTimeOrderedUuid
 } from "./base-model.js";
-import { getPortableDb, getDbType, type DbTransaction } from "./db-runtime.js";
+import { getPortableDb, withTransaction } from "./db-runtime.js";
 import { runEvents } from "./schema/run-events.js";
 
 // ── Types ────────────────────────────────────────────────────────────
@@ -83,7 +83,6 @@ export class RunEvent extends DBModel {
     payload: Record<string, unknown>,
     nodeId?: string
   ): Promise<RunEvent> {
-    const db = getPortableDb();
     const buildRow = (seq: number) => ({
       id: createTimeOrderedUuid(),
       run_id: runId,
@@ -94,33 +93,18 @@ export class RunEvent extends DBModel {
       payload
     });
 
-    let row: Record<string, unknown>;
-    if (getDbType() === "sqlite") {
-      row = db.transaction((tx: DbTransaction) => {
-        const existing = tx
-          .select({ seq: runEvents.seq })
-          .from(runEvents)
-          .where(eq(runEvents.run_id, runId))
-          .orderBy(desc(runEvents.seq))
-          .limit(1)
-          .get();
-        const r = buildRow(existing ? existing.seq + 1 : 0);
-        tx.insert(runEvents).values(r).run();
-        return r;
-      });
-    } else {
-      row = await db.transaction(async (tx: DbTransaction) => {
-        const rows = await tx
-          .select({ seq: runEvents.seq })
-          .from(runEvents)
-          .where(eq(runEvents.run_id, runId))
-          .orderBy(desc(runEvents.seq))
-          .limit(1);
-        const r = buildRow(rows.length > 0 ? rows[0].seq + 1 : 0);
-        await tx.insert(runEvents).values(r);
-        return r;
-      });
-    }
+    const row = await withTransaction(async () => {
+      const tx = getPortableDb();
+      const rows = await tx
+        .select({ seq: runEvents.seq })
+        .from(runEvents)
+        .where(eq(runEvents.run_id, runId))
+        .orderBy(desc(runEvents.seq))
+        .limit(1);
+      const r = buildRow(rows.length > 0 ? rows[0].seq + 1 : 0);
+      await tx.insert(runEvents).values(r);
+      return r;
+    });
 
     const instance = new RunEvent(row);
     ModelObserver.notify(instance, ModelChangeEvent.CREATED);

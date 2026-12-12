@@ -22,6 +22,7 @@ const LipsyncStudio = React.lazy(() => import("../lipsync/LipsyncStudio"));
 const EffectsGallery = React.lazy(() => import("../effects/EffectsGallery"));
 const MemoryPage = React.lazy(() => import("../memory/MemoryPage"));
 const AdminPage = React.lazy(() => import("../admin/AdminPage"));
+const ScenesPage = React.lazy(() => import("../../proto/ScenesPage"));
 
 const PAGE_COMPONENTS = {
   assets: AssetExplorer,
@@ -36,7 +37,8 @@ const PAGE_COMPONENTS = {
   effects: EffectsGallery,
   memory: MemoryPage,
   settings: SettingsPage,
-  admin: AdminPage
+  admin: AdminPage,
+  scenes: ScenesPage
 } satisfies Record<PageTabKey, React.ComponentType>;
 
 const surfaceStyle: React.CSSProperties = {

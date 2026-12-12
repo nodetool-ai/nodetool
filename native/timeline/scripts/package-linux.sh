@@ -15,6 +15,10 @@ ffmpeg_dir=native/timeline/build-ffmpeg-lgpl/install
     { echo "error: the build has no service modules of the in-process store in $build/modules" >&2; exit 1; }
 [[ -x "$build/nodetool-migrate" && -s "$build/modules/migrate.bin" ]] ||
     { echo "error: the build has no nodetool-migrate with its migrate.bin in $build" >&2; exit 1; }
+[[ -x "$build/nodetool-scheduler" ]] ||
+    { echo "error: the build has no nodetool-scheduler in $build" >&2; exit 1; }
+[[ -s "$build/modules/descriptors.json" ]] ||
+    { echo "error: the build has no descriptors.json in $build/modules" >&2; exit 1; }
 [[ -x "$build/nodetool-mcp-relay" ]] ||
     { echo "error: the build has no nodetool-mcp-relay in $build" >&2; exit 1; }
 [[ -s "$build/modules/provider-sidecar.mjs" ]] ||
@@ -66,10 +70,16 @@ export PATH="$RUNNER_TEMP:$PATH" QMAKE="$QT_PREFIX/bin/qmake" QML_SOURCES_PATHS=
 # libavfilter and the other FFmpeg SONAMEs from the LGPL build rather than system libs.
 export LD_LIBRARY_PATH="$PWD/$ffmpeg_dir/lib${wasmtime_lib:+:$wasmtime_lib}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 ln -sf "$RUNNER_TEMP/linuxdeploy-qt" "$RUNNER_TEMP/linuxdeploy-plugin-qt"
+optional_execs=()
+if [[ -x "$build/nodetool-graph-runner" ]]; then
+    optional_execs+=(--executable "$build/nodetool-graph-runner")
+fi
 linuxdeploy --appdir "$dir" \
   --executable "$build/nodetool-timeline" \
   --executable "$build/nodetool-daemon" \
   --executable "$build/nodetool-migrate" \
+  --executable "$build/nodetool-scheduler" \
+  ${optional_execs[@]+"${optional_execs[@]}"} \
   --executable "$build/nodetool-mcp-relay" \
   --executable "$ffmpeg_dir/bin/ffmpeg" \
   --desktop-file "$dir/nodetool-timeline.desktop" --icon-file "$dir/nodetool-timeline.png" \

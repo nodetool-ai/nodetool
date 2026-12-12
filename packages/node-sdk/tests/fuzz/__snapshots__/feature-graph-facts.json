@@ -620,5 +620,130 @@
   "missing": [],
   "silent": [],
   "links": []
+ },
+ {
+  "id": "stream-single-path",
+  "models": [],
+  "providers": [],
+  "sites": [],
+  "missing": [],
+  "silent": [],
+  "links": []
+ },
+ {
+  "id": "editor-only-and-aliases",
+  "models": [],
+  "providers": [],
+  "sites": [
+   {
+    "nodeId": "a",
+    "nodeType": "feat.Media",
+    "key": "FEAT_KEY",
+    "source": "required_setting"
+   },
+   {
+    "nodeId": "a",
+    "nodeType": "feat.Media",
+    "key": "OTHER_KEY",
+    "source": "required_setting"
+   },
+   {
+    "nodeId": "b",
+    "nodeType": "feat.Media",
+    "key": "FEAT_KEY",
+    "source": "required_setting"
+   },
+   {
+    "nodeId": "b",
+    "nodeType": "feat.Media",
+    "key": "OTHER_KEY",
+    "source": "required_setting"
+   },
+   {
+    "nodeId": "flowNode",
+    "nodeType": "feat.Media",
+    "key": "FEAT_KEY",
+    "source": "required_setting"
+   },
+   {
+    "nodeId": "flowNode",
+    "nodeType": "feat.Media",
+    "key": "OTHER_KEY",
+    "source": "required_setting"
+   }
+  ],
+  "missing": [
+   "Node \"a\" (feat.Media) needs \"FEAT_KEY\", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.",
+   "Node \"b\" (feat.Media) needs \"FEAT_KEY\", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.",
+   "Node \"flowNode\" (feat.Media) needs \"FEAT_KEY\", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs."
+  ],
+  "silent": [],
+  "links": []
+ },
+ {
+  "id": "depth-limits",
+  "models": [
+   "unknown_provider arrays Property \"models[0][0][0][0]\" selects provider \"nope\", which is not registered. Known providers: anthropic, openai",
+   "unknown_provider objects Property \"config.m.n.o.p\" selects provider \"nope\", which is not registered. Known providers: anthropic, openai"
+  ],
+  "providers": [
+   "nope"
+  ],
+  "sites": [
+   {
+    "nodeId": "arrays",
+    "nodeType": "feat.Media",
+    "key": "FEAT_KEY",
+    "source": "required_setting"
+   },
+   {
+    "nodeId": "arrays",
+    "nodeType": "feat.Media",
+    "key": "OTHER_KEY",
+    "source": "required_setting"
+   },
+   {
+    "nodeId": "objects",
+    "nodeType": "feat.Media",
+    "key": "FEAT_KEY",
+    "source": "required_setting"
+   },
+   {
+    "nodeId": "objects",
+    "nodeType": "feat.Media",
+    "key": "OTHER_KEY",
+    "source": "required_setting"
+   }
+  ],
+  "missing": [
+   "Node \"arrays\" (feat.Media) needs \"FEAT_KEY\", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.",
+   "Node \"objects\" (feat.Media) needs \"FEAT_KEY\", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs."
+  ],
+  "silent": [],
+  "links": []
+ },
+ {
+  "id": "falsy-ids-and-types",
+  "models": [],
+  "providers": [],
+  "sites": [
+   {
+    "nodeId": "cycleB",
+    "nodeType": "feat.Media",
+    "key": "FEAT_KEY",
+    "source": "required_setting"
+   },
+   {
+    "nodeId": "cycleB",
+    "nodeType": "feat.Media",
+    "key": "OTHER_KEY",
+    "source": "required_setting"
+   }
+  ],
+  "missing": [
+   "Node \"cycleB\" (feat.Media) needs \"FEAT_KEY\", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs."
+  ],
+  "silent": [],
+  "links": []
  }
 ]
