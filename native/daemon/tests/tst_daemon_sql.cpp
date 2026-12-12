@@ -7,13 +7,17 @@
 // authorizer + untrusted session refusals.
 #include "daemon_test.h"
 
+#include "nodetool/daemon/wire/frame.h"
 #include "save_sql.h"
+#include "sql_store.h"
+#include "store_common.h"
 
 #include <sqlite3.h>
 
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cstddef>
 #include <cstring>
 #include <fstream>
 #include <future>
@@ -1041,6 +1045,461 @@ void vectorDatabaseAndSqliteVec() {
     }
 }
 
+// Minimal v1 SQLite VFS used by SQL-3 tests to force rollback-journal mode and inject
+// deterministic ROLLBACK I/O and reopen failures without affecting WAL tests.
+struct RollbackFaultState {
+    std::atomic<bool> failJournalRead{false};
+    std::atomic<int> failJournalGen{0};
+    std::atomic<int> nextMainGen{0};
+    std::atomic<bool> failMainOpen{false};
+};
+
+struct FaultFile {
+    sqlite3_file base;
+    RollbackFaultState* state;
+    bool isJournal;
+    int gen;
+};
+
+constexpr std::size_t kFaultInnerOffset =
+    (sizeof(FaultFile) + alignof(std::max_align_t) - 1U) & ~(alignof(std::max_align_t) - 1U);
+
+sqlite3_file* faultInner(sqlite3_file* f) noexcept {
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): SQLite VFS subclassing layout
+    return reinterpret_cast<sqlite3_file*>(reinterpret_cast<unsigned char*>(f) + kFaultInnerOffset);
+}
+
+FaultFile* faultSelf(sqlite3_file* f) noexcept {
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): SQLite VFS subclassing layout
+    return reinterpret_cast<FaultFile*>(f);
+}
+
+int ffClose(sqlite3_file* f) {
+    sqlite3_file* inner = faultInner(f);
+    return (inner->pMethods != nullptr) ? inner->pMethods->xClose(inner) : SQLITE_OK;
+}
+int ffRead(sqlite3_file* f, void* buf, int amt, sqlite3_int64 off) {
+    FaultFile* ff = faultSelf(f);
+    if (ff->isJournal && ff->state != nullptr &&
+        ff->state->failJournalRead.load(std::memory_order_acquire) &&
+        ff->gen == ff->state->failJournalGen.load(std::memory_order_acquire)) {
+        return SQLITE_IOERR_READ;
+    }
+    return faultInner(f)->pMethods->xRead(faultInner(f), buf, amt, off);
+}
+int ffWrite(sqlite3_file* f, const void* buf, int amt, sqlite3_int64 off) {
+    return faultInner(f)->pMethods->xWrite(faultInner(f), buf, amt, off);
+}
+int ffTruncate(sqlite3_file* f, sqlite3_int64 size) { return faultInner(f)->pMethods->xTruncate(faultInner(f), size); }
+int ffSync(sqlite3_file* f, int flags) { return faultInner(f)->pMethods->xSync(faultInner(f), flags); }
+int ffFileSize(sqlite3_file* f, sqlite3_int64* out) { return faultInner(f)->pMethods->xFileSize(faultInner(f), out); }
+int ffLock(sqlite3_file* f, int level) { return faultInner(f)->pMethods->xLock(faultInner(f), level); }
+int ffUnlock(sqlite3_file* f, int level) { return faultInner(f)->pMethods->xUnlock(faultInner(f), level); }
+int ffCheckReservedLock(sqlite3_file* f, int* out) { return faultInner(f)->pMethods->xCheckReservedLock(faultInner(f), out); }
+int ffFileControl(sqlite3_file* f, int op, void* arg) { return faultInner(f)->pMethods->xFileControl(faultInner(f), op, arg); }
+int ffSectorSize(sqlite3_file* f) { return faultInner(f)->pMethods->xSectorSize(faultInner(f)); }
+int ffDeviceCharacteristics(sqlite3_file* f) { return faultInner(f)->pMethods->xDeviceCharacteristics(faultInner(f)); }
+
+const sqlite3_io_methods kFaultIoV1 = {
+    1, ffClose, ffRead, ffWrite, ffTruncate, ffSync, ffFileSize, ffLock, ffUnlock, ffCheckReservedLock,
+    ffFileControl, ffSectorSize, ffDeviceCharacteristics, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,
+};
+
+struct FaultVfsCtx {
+    sqlite3_vfs* base = nullptr;
+    RollbackFaultState* state = nullptr;
+};
+
+FaultVfsCtx* faultVfsCtx(sqlite3_vfs* vfs) noexcept { return static_cast<FaultVfsCtx*>(vfs->pAppData); }
+
+int fvOpen(sqlite3_vfs* vfs, const char* zName, sqlite3_file* pFile, int flags, int* pOutFlags) {
+    FaultVfsCtx* ctx = faultVfsCtx(vfs);
+    FaultFile* ff = faultSelf(pFile);
+    ff->base.pMethods = nullptr;
+    ff->state = ctx->state;
+    ff->isJournal = ((flags & SQLITE_OPEN_MAIN_JOURNAL) != 0) ||
+                    (zName != nullptr && std::string_view(zName).ends_with("-journal"));
+    if ((flags & SQLITE_OPEN_MAIN_DB) != 0) {
+        if (ctx->state->failMainOpen.load(std::memory_order_acquire)) {
+            return SQLITE_CANTOPEN;
+        }
+        ff->gen = ctx->state->nextMainGen.fetch_add(1, std::memory_order_acq_rel) + 1;
+    } else {
+        ff->gen = ctx->state->nextMainGen.load(std::memory_order_acquire);
+    }
+    sqlite3_file* inner = faultInner(pFile);
+    inner->pMethods = nullptr;
+    const int rc = ctx->base->xOpen(ctx->base, zName, inner, flags, pOutFlags);
+    if (rc == SQLITE_OK && inner->pMethods != nullptr) {
+        ff->base.pMethods = &kFaultIoV1;
+    }
+    return rc;
+}
+int fvDelete(sqlite3_vfs* vfs, const char* zName, int syncDir) { return faultVfsCtx(vfs)->base->xDelete(faultVfsCtx(vfs)->base, zName, syncDir); }
+int fvAccess(sqlite3_vfs* vfs, const char* zName, int flags, int* pResOut) {
+    return faultVfsCtx(vfs)->base->xAccess(faultVfsCtx(vfs)->base, zName, flags, pResOut);
+}
+int fvFullPathname(sqlite3_vfs* vfs, const char* zName, int nOut, char* zOut) {
+    return faultVfsCtx(vfs)->base->xFullPathname(faultVfsCtx(vfs)->base, zName, nOut, zOut);
+}
+void* fvDlOpen(sqlite3_vfs* vfs, const char* zFilename) { return faultVfsCtx(vfs)->base->xDlOpen(faultVfsCtx(vfs)->base, zFilename); }
+void fvDlError(sqlite3_vfs* vfs, int nByte, char* zErrMsg) { faultVfsCtx(vfs)->base->xDlError(faultVfsCtx(vfs)->base, nByte, zErrMsg); }
+void (*fvDlSym(sqlite3_vfs* vfs, void* p, const char* zSymbol))(void) {
+    return faultVfsCtx(vfs)->base->xDlSym(faultVfsCtx(vfs)->base, p, zSymbol);
+}
+void fvDlClose(sqlite3_vfs* vfs, void* p) { faultVfsCtx(vfs)->base->xDlClose(faultVfsCtx(vfs)->base, p); }
+int fvRandomness(sqlite3_vfs* vfs, int nByte, char* zOut) {
+    return faultVfsCtx(vfs)->base->xRandomness(faultVfsCtx(vfs)->base, nByte, zOut);
+}
+int fvSleep(sqlite3_vfs* vfs, int microseconds) { return faultVfsCtx(vfs)->base->xSleep(faultVfsCtx(vfs)->base, microseconds); }
+int fvCurrentTime(sqlite3_vfs* vfs, double* p) { return faultVfsCtx(vfs)->base->xCurrentTime(faultVfsCtx(vfs)->base, p); }
+int fvGetLastError(sqlite3_vfs* vfs, int n, char* buf) {
+    return faultVfsCtx(vfs)->base->xGetLastError(faultVfsCtx(vfs)->base, n, buf);
+}
+
+class ScopedRollbackFaultVfs {
+public:
+    ScopedRollbackFaultVfs(std::string name, RollbackFaultState& state)
+        : m_name(std::move(name)), m_ctx(std::make_unique<FaultVfsCtx>(FaultVfsCtx{sqlite3_vfs_find(nullptr), &state})) {
+        require(m_ctx->base != nullptr, "default SQLite VFS exists");
+        m_vfs.iVersion = 1;
+        m_vfs.szOsFile = static_cast<int>(kFaultInnerOffset) + m_ctx->base->szOsFile;
+        m_vfs.mxPathname = m_ctx->base->mxPathname;
+        m_vfs.zName = m_name.c_str();
+        m_vfs.pAppData = m_ctx.get();
+        m_vfs.xOpen = &fvOpen;
+        m_vfs.xDelete = &fvDelete;
+        m_vfs.xAccess = &fvAccess;
+        m_vfs.xFullPathname = &fvFullPathname;
+        m_vfs.xDlOpen = m_ctx->base->xDlOpen != nullptr ? &fvDlOpen : nullptr;
+        m_vfs.xDlError = m_ctx->base->xDlError != nullptr ? &fvDlError : nullptr;
+        m_vfs.xDlSym = m_ctx->base->xDlSym != nullptr ? &fvDlSym : nullptr;
+        m_vfs.xDlClose = m_ctx->base->xDlClose != nullptr ? &fvDlClose : nullptr;
+        m_vfs.xRandomness = &fvRandomness;
+        m_vfs.xSleep = &fvSleep;
+        m_vfs.xCurrentTime = &fvCurrentTime;
+        m_vfs.xGetLastError = m_ctx->base->xGetLastError != nullptr ? &fvGetLastError : nullptr;
+        m_registered = (sqlite3_vfs_register(&m_vfs, 0) == SQLITE_OK);
+        require(m_registered, "register ScopedRollbackFaultVfs");
+    }
+    ScopedRollbackFaultVfs(const ScopedRollbackFaultVfs&) = delete;
+    ScopedRollbackFaultVfs& operator=(const ScopedRollbackFaultVfs&) = delete;
+    ~ScopedRollbackFaultVfs() {
+        if (m_registered) (void)sqlite3_vfs_unregister(&m_vfs);
+    }
+
+    const char* name() const noexcept { return m_name.c_str(); }
+
+private:
+    std::string m_name;
+    std::unique_ptr<FaultVfsCtx> m_ctx;
+    sqlite3_vfs m_vfs{};
+    bool m_registered = false;
+};
+
+server::SqlOutcome syncSql(const std::function<void(std::function<void(server::SqlOutcome)>)>& submit) {
+    std::promise<server::SqlOutcome> p;
+    auto f = p.get_future();
+    submit([&](server::SqlOutcome outcome) { p.set_value(std::move(outcome)); });
+    return f.get();
+}
+
+// Regression tests for SQL-1, SQL-2, SQL-3, SQL-5, SQL-8, and SQL-9.
+void sqlHardeningRegressions() {
+    // SQL-1: interactive sql.exec RETURNING write exceeding maxReplyBytes rolls back via savepoint while keeping tx open.
+    {
+        const Fixture f = makeFixture("sql-reg-1", 1);
+        auto store = okValue(server::SqlStore::open(f.database), "open SqlStore for SQL-1");
+        auto mk = syncSql([&](auto done) {
+            store->execStandalone({{"sql", "CREATE TABLE sql1_t (id INTEGER PRIMARY KEY, val TEXT)"}}, 65536, std::move(done));
+        });
+        require(!mk.error.has_value(), "SQL-1: create table");
+        require(!syncSql([&](auto done) { store->beginTx(1, std::move(done)); }).error.has_value(), "SQL-1: beginTx");
+        require(!syncSql([&](auto done) {
+                     store->execInTx(1, {{"sql", "INSERT INTO sql1_t VALUES (1, 'keep')"}}, 4096, std::move(done));
+                 }).error.has_value(),
+                "SQL-1: first insert ok");
+        const auto tooBig = syncSql([&](auto done) {
+            store->execInTx(1,
+                            {{"sql", "INSERT INTO sql1_t VALUES (2, '0123456789012345678901234567890123456789') RETURNING id, val"}},
+                            16, std::move(done));
+        });
+        require(tooBig.error.has_value() && tooBig.error->code == ErrorCode::TooLarge && !tooBig.transactionClosed,
+                "SQL-1: oversized RETURNING returns TooLarge without closing tx");
+        require(!syncSql([&](auto done) {
+                     store->execInTx(1, {{"sql", "INSERT INTO sql1_t VALUES (3, 'also_keep')"}}, 4096, std::move(done));
+                 }).error.has_value(),
+                "SQL-1: tx remains open for subsequent writes");
+        const auto committed = syncSql([&](auto done) { store->commitTx(1, {}, "1", std::move(done)); });
+        require(!committed.error.has_value() && committed.committed, "SQL-1: commitTx succeeds");
+        store.reset();
+        require(sqlText(f.database, "SELECT group_concat(id, ',') FROM (SELECT id FROM sql1_t ORDER BY id)") == "1,3",
+                "SQL-1: TooLarge RETURNING row rolled back while rows 1 and 3 committed");
+        finish(f);
+    }
+
+    // SQL-2: sql.batch, execStandalone, execInTx, and runReadQuery reject >1 MiB response headers BEFORE committing.
+    {
+        const Fixture f = makeFixture("sql-reg-2", 1);
+        auto store = okValue(server::SqlStore::open(f.database), "open SqlStore for SQL-2");
+        require(!syncSql([&](auto done) {
+                     store->execStandalone({{"sql", "CREATE TABLE sql2_t (id INTEGER PRIMARY KEY, val TEXT)"}}, 65536, std::move(done));
+                 }).error.has_value(),
+                "SQL-2: create table");
+
+        const std::string bigAlias(wire::kMaxHeaderBytes + 4096, 'c');
+
+        const auto batchRes = syncSql([&](auto done) {
+            store->batch(
+                {{"statements",
+                  {{{"sql", "INSERT INTO sql2_t VALUES (1, 'no_batch')"}},
+                   {{"sql", "SELECT 1 AS \"" + bigAlias + "\""}}}}},
+                {}, "1", 16U * 1024U * 1024U, std::move(done));
+        });
+        require(batchRes.error.has_value() && batchRes.error->code == ErrorCode::TooLarge,
+                "SQL-2: sql.batch refuses >1 MiB header with TooLarge");
+        require(sqlText(f.database, "SELECT COUNT(*) FROM sql2_t") == "0",
+                "SQL-2: sql.batch rolled back before commit on oversized header");
+
+        const auto execRes = syncSql([&](auto done) {
+            store->execStandalone(
+                {{"sql", "INSERT INTO sql2_t VALUES (2, 'no_exec') RETURNING id AS \"" + bigAlias + "\""}},
+                16U * 1024U * 1024U, std::move(done));
+        });
+        require(execRes.error.has_value() && execRes.error->code == ErrorCode::TooLarge,
+                "SQL-2: execStandalone refuses >1 MiB header with TooLarge");
+        require(sqlText(f.database, "SELECT COUNT(*) FROM sql2_t") == "0",
+                "SQL-2: execStandalone rolled back before commit on oversized header");
+
+        require(!syncSql([&](auto done) { store->beginTx(1, std::move(done)); }).error.has_value(), "SQL-2: beginTx");
+        require(!syncSql([&](auto done) {
+                     store->execInTx(1, {{"sql", "INSERT INTO sql2_t VALUES (3, 'keep')"}}, 65536, std::move(done));
+                 }).error.has_value(),
+                "SQL-2: insert row 3 in tx");
+        const auto txExecRes = syncSql([&](auto done) {
+            store->execInTx(1,
+                            {{"sql", "INSERT INTO sql2_t VALUES (4, 'no_tx_exec') RETURNING id AS \"" + bigAlias + "\""}},
+                            16U * 1024U * 1024U, std::move(done));
+        });
+        require(txExecRes.error.has_value() && txExecRes.error->code == ErrorCode::TooLarge && !txExecRes.transactionClosed,
+                "SQL-2: execInTx refuses >1 MiB header with TooLarge and keeps tx open");
+        require(syncSql([&](auto done) { store->commitTx(1, {}, "1", std::move(done)); }).committed, "SQL-2: commitTx");
+        store.reset();
+        require(sqlText(f.database, "SELECT group_concat(id, ',') FROM (SELECT id FROM sql2_t ORDER BY id)") == "3",
+                "SQL-2: execInTx rolled back oversized-header write while preserving row 3");
+
+        std::string openErr;
+        auto roDb = server::store::openDb(f.database, true, &openErr);
+        require(roDb != nullptr, "SQL-2: open read-only db: " + openErr);
+        const auto readRes =
+            server::sqlstore::runReadQuery(roDb.get(), {{"sql", "SELECT 1 AS \"" + bigAlias + "\""}}, 16U * 1024U * 1024U);
+        require(readRes.error.has_value() && readRes.error->code == ErrorCode::TooLarge,
+                "SQL-2: runReadQuery refuses >1 MiB header with TooLarge");
+        roDb.reset();
+        finish(f);
+    }
+
+    // SQL-3: rollbackTx and cancelLease detect ROLLBACK failure and reopen or retire the connection.
+    {
+        const Fixture f = makeFixture("sql-reg-3", 1);
+        const fs::path sql3Db = f.work / "sql3-rollback-fault.db";
+        RollbackFaultState faultState;
+        const std::string vfsName = "sql3-fault-vfs-" + hex32();
+        ScopedRollbackFaultVfs vfs(vfsName, faultState);
+
+        {
+            auto store = okValue(server::SqlStore::open(sql3Db, nullptr, {}, nullptr, vfs.name(), true),
+                                 "open SqlStore for SQL-3");
+            require(!syncSql([&](auto done) {
+                         store->execStandalone({{"sql", "CREATE TABLE sql3_t (id INTEGER PRIMARY KEY, pad BLOB)"}}, 65536, std::move(done));
+                     }).error.has_value(),
+                    "SQL-3: create table");
+            require(!syncSql([&](auto done) {
+                         store->execStandalone({{"sql", "INSERT INTO sql3_t VALUES (1, zeroblob(4096))"}}, 65536, std::move(done));
+                     }).error.has_value(),
+                    "SQL-3: seed row");
+
+            auto spillTx = [&](std::uint64_t gen) {
+                require(!syncSql([&](auto done) { store->beginTx(gen, std::move(done)); }).error.has_value(), "SQL-3: beginTx");
+                for (int i = 0; i < 6; ++i) {
+                    const std::string q = "INSERT INTO sql3_t VALUES (" + std::to_string(100 * static_cast<int>(gen) + i) +
+                                          ", zeroblob(1048576))";
+                    require(!syncSql([&](auto done) { store->execInTx(gen, {{"sql", q}}, 65536, std::move(done)); }).error.has_value(),
+                            "SQL-3: spill dirty pages to rollback journal");
+                }
+            };
+
+            // (a) rollbackTx failure reports error and recovers via reopen so later writes succeed.
+            spillTx(1);
+            faultState.failJournalGen.store(faultState.nextMainGen.load(std::memory_order_acquire), std::memory_order_release);
+            faultState.failJournalRead.store(true, std::memory_order_release);
+            const auto rb = syncSql([&](auto done) { store->rollbackTx(1, std::move(done)); });
+            faultState.failJournalRead.store(false, std::memory_order_release);
+            require(rb.error.has_value() && rb.transactionClosed,
+                    "SQL-3(a): failed rollbackTx surfaces error instead of silent success");
+            const auto afterRb = syncSql([&](auto done) {
+                store->execStandalone({{"sql", "INSERT INTO sql3_t VALUES (99, zeroblob(16))"}}, 65536, std::move(done));
+            });
+            require(!afterRb.error.has_value(),
+                    "SQL-3(a): reopened connection serves later writes: " + (afterRb.error ? afterRb.error->message : std::string("ok")));
+
+            // (b) cancelLease failure recovers via reopen so later writes succeed.
+            spillTx(2);
+            faultState.failJournalGen.store(faultState.nextMainGen.load(std::memory_order_acquire), std::memory_order_release);
+            faultState.failJournalRead.store(true, std::memory_order_release);
+            std::promise<void> cleaned;
+            store->cancelLease(2, [&] { cleaned.set_value(); });
+            cleaned.get_future().get();
+            faultState.failJournalRead.store(false, std::memory_order_release);
+            const auto afterCancel = syncSql([&](auto done) {
+                store->execStandalone({{"sql", "INSERT INTO sql3_t VALUES (100, zeroblob(16))"}}, 65536, std::move(done));
+            });
+            require(!afterCancel.error.has_value(),
+                    "SQL-3(b): cancelLease recovery allows later writes: " +
+                        (afterCancel.error ? afterCancel.error->message : std::string("ok")));
+
+            // (c) rollbackTx failure + reopen failure retires connection cleanly.
+            spillTx(3);
+            faultState.failJournalGen.store(faultState.nextMainGen.load(std::memory_order_acquire), std::memory_order_release);
+            faultState.failJournalRead.store(true, std::memory_order_release);
+            faultState.failMainOpen.store(true, std::memory_order_release);
+            const auto retiredRb = syncSql([&](auto done) { store->rollbackTx(3, std::move(done)); });
+            faultState.failJournalRead.store(false, std::memory_order_release);
+            faultState.failMainOpen.store(false, std::memory_order_release);
+            require(retiredRb.error.has_value() && retiredRb.transactionClosed &&
+                        retiredRb.error->message.find("retired") != std::string::npos,
+                    "SQL-3(c): unrecoverable rollback retires connection");
+            const auto afterRetire = syncSql([&](auto done) {
+                store->execStandalone({{"sql", "SELECT 1"}}, 65536, std::move(done));
+            });
+            require(afterRetire.error.has_value() && afterRetire.error->code == ErrorCode::Internal,
+                    "SQL-3(c): retired connection refuses subsequent writes with Internal");
+        }
+        finish(f);
+    }
+
+    // SQL-5: store::insideFolder rejects `..` final segments, symlink escapes, dangling symlinks, and loops.
+    {
+        const Fixture f = makeFixture("sql-reg-5", 1);
+        const fs::path folder = f.work / "folder";
+        const fs::path outside = f.work / "outside";
+        fs::create_directories(folder / "sub");
+        fs::create_directories(outside);
+        {
+            std::ofstream out(outside / "secret.txt", std::ios::binary);
+            out << "secret";
+        }
+        {
+            std::ofstream out(folder / "sub" / "ok.txt", std::ios::binary);
+            out << "ok";
+        }
+
+        require(server::store::insideFolder(folder, folder / "new.txt"), "SQL-5: non-existent child inside folder allowed");
+        require(server::store::insideFolder(folder, folder / "sub" / "deep" / "new.txt"), "SQL-5: nested non-existent child allowed");
+        require(!server::store::insideFolder(folder, folder / ".."), "SQL-5: folder/.. rejected");
+        require(!server::store::insideFolder(folder, folder / ".." / ""), "SQL-5: folder/../ rejected");
+        require(!server::store::insideFolder(folder, folder / "sub" / ".."), "SQL-5: folder/sub/.. rejected");
+        require(!server::store::insideFolder(folder, outside / "secret.txt"), "SQL-5: sibling outside folder rejected");
+
+#if !defined(_WIN32)
+        std::error_code ec;
+        fs::create_symlink(outside / "secret.txt", folder / "escape_link", ec);
+        require(!ec, "SQL-5: create escape symlink");
+        fs::create_symlink(outside / "future.txt", folder / "dangling_link", ec);
+        require(!ec, "SQL-5: create dangling symlink");
+        fs::create_symlink(outside / "missing_dir", folder / "dangling_dir", ec);
+        require(!ec, "SQL-5: create dangling dir symlink");
+        fs::create_symlink("loop_b", folder / "loop_a", ec);
+        require(!ec, "SQL-5: create loop_a");
+        fs::create_symlink("loop_a", folder / "loop_b", ec);
+        require(!ec, "SQL-5: create loop_b");
+        fs::create_symlink("sub/ok.txt", folder / "ok_link", ec);
+        require(!ec, "SQL-5: create in-folder symlink");
+
+        require(!server::store::insideFolder(folder, folder / "escape_link"), "SQL-5: symlink to outside file rejected");
+        require(!server::store::insideFolder(folder, folder / "dangling_link"), "SQL-5: dangling symlink to outside rejected");
+        require(!server::store::insideFolder(folder, folder / "dangling_dir" / "x.txt"), "SQL-5: dangling dir symlink escape rejected");
+        require(!server::store::insideFolder(folder, folder / "loop_a"), "SQL-5: symlink loop rejected");
+        require(server::store::insideFolder(folder, folder / "ok_link"), "SQL-5: in-folder symlink allowed");
+#endif
+        finish(f);
+    }
+
+    // SQL-8: SqlStore::savepointInTx enforces savepoint name validation and exact action allowlist directly.
+    {
+        const Fixture f = makeFixture("sql-reg-8", 1);
+        auto store = okValue(server::SqlStore::open(f.database), "open SqlStore for SQL-8");
+        require(!syncSql([&](auto done) {
+                     store->execStandalone({{"sql", "CREATE TABLE sql8_t (id INTEGER PRIMARY KEY)"}}, 65536, std::move(done));
+                 }).error.has_value(),
+                "SQL-8: create table");
+        require(!syncSql([&](auto done) { store->beginTx(1, std::move(done)); }).error.has_value(), "SQL-8: beginTx");
+
+        const auto inj = syncSql([&](auto done) {
+            store->savepointInTx(1, "create", "bad\"; DROP TABLE sql8_t; --", std::move(done));
+        });
+        require(inj.error.has_value() && inj.error->code == ErrorCode::Validation && !inj.transactionClosed,
+                "SQL-8: injected savepoint name rejected with Validation");
+
+        const auto badAction = syncSql([&](auto done) {
+            store->savepointInTx(1, "drop", "sp1", std::move(done));
+        });
+        require(badAction.error.has_value() && badAction.error->code == ErrorCode::Validation && !badAction.transactionClosed,
+                "SQL-8: unknown savepoint action rejected with Validation");
+
+        require(!syncSql([&](auto done) { store->savepointInTx(1, "create", "sp1", std::move(done)); }).error.has_value(),
+                "SQL-8: valid savepoint create succeeds");
+        require(!syncSql([&](auto done) {
+                     store->execInTx(1, {{"sql", "INSERT INTO sql8_t VALUES (1)"}}, 65536, std::move(done));
+                 }).error.has_value(),
+                "SQL-8: insert inside savepoint");
+        require(!syncSql([&](auto done) { store->savepointInTx(1, "rollback", "sp1", std::move(done)); }).error.has_value(),
+                "SQL-8: valid savepoint rollback succeeds");
+        require(!syncSql([&](auto done) { store->savepointInTx(1, "release", "sp1", std::move(done)); }).error.has_value(),
+                "SQL-8: valid savepoint release succeeds");
+        require(syncSql([&](auto done) { store->commitTx(1, {}, "1", std::move(done)); }).committed, "SQL-8: commitTx");
+        store.reset();
+        require(sqlText(f.database, "SELECT COUNT(*) FROM sql8_t") == "0", "SQL-8: table survived and savepoint rolled back");
+        finish(f);
+    }
+
+    // SQL-9: missing or extra SQL parameters return Validation instead of silently binding NULL.
+    {
+        const Fixture f = makeFixture("sql-reg-9", 1);
+        auto keeper = connect(f.database);
+        Raw raw = Raw::open(f.database);
+
+        require(ask(raw, "sql.exec", {{"sql", "CREATE TABLE sql9_t (id INTEGER PRIMARY KEY, name TEXT)"}}).ok(),
+                "SQL-9: create table");
+        require(refusedWith(ask(raw, "sql.query", {{"sql", "SELECT ?, ?"}, {"params", {1}}}), ErrorCode::Validation),
+                "SQL-9: fewer params on sql.query rejected");
+        require(refusedWith(ask(raw, "sql.query", {{"sql", "SELECT ?"}}), ErrorCode::Validation),
+                "SQL-9: omitted params on sql.query with placeholder rejected");
+        require(refusedWith(ask(raw, "sql.query", {{"sql", "SELECT 1"}, {"params", {1}}}), ErrorCode::Validation),
+                "SQL-9: extra params on sql.query rejected");
+        require(refusedWith(ask(raw, "sql.exec",
+                                {{"sql", "INSERT INTO sql9_t (id, name) VALUES (?, ?)"}, {"params", {1}}}),
+                            ErrorCode::Validation),
+                "SQL-9: fewer params on sql.exec rejected without writing");
+        require(sqlText(f.database, "SELECT COUNT(*) FROM sql9_t") == "0", "SQL-9: sql.exec wrote no NULL row");
+
+        const auto badBatch = ask(raw, "sql.batch",
+                                  {{"statements",
+                                    {{{"sql", "INSERT INTO sql9_t (id, name) VALUES (?, ?)"}, {"params", {1, "ok"}}},
+                                     {{"sql", "INSERT INTO sql9_t (id, name) VALUES (?, ?)"}, {"params", {2}}}}}});
+        require(refusedWith(badBatch, ErrorCode::Validation), "SQL-9: sql.batch rejects missing params");
+        require(sqlText(f.database, "SELECT COUNT(*) FROM sql9_t") == "0", "SQL-9: sql.batch rolled back on param mismatch");
+
+        std::string payload;
+        const auto repeated = ask(raw, "sql.query", {{"sql", "SELECT ?1, ?1"}, {"params", {"ok"}}}, &payload);
+        require(repeated.ok() && Json::parse(payload) == Json::array({Json::array({"ok", "ok"})}),
+                "SQL-9: repeated numbered placeholder ?1 binds cleanly with 1 param");
+
+        close(keeper);
+        finish(f);
+    }
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -1057,5 +1516,6 @@ int main(int argc, char** argv) {
                                     {"sql-cancel-invalid-utf8-and-commit-error-fidelity", sqlCancelInvalidUtf8AndCommitErrorFidelity},
                                     {"mutations-rpc-and-tx-parity", mutationsRpcAndTxParity},
                                     {"vector-database-and-sqlite-vec", vectorDatabaseAndSqliteVec},
+                                    {"sql-hardening-regressions", sqlHardeningRegressions},
                                 });
 }

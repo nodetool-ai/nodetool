@@ -1301,6 +1301,10 @@ ReadOutcome run(sqlite3* db, const ReadRequest& request, const DescriptorRegistr
         return {std::move(refusal.error), {}, {}, {}};
     } catch (const Json::exception& error) {
         return {wire::WireError::make(ErrorCode::Internal, std::string("the read failed: ") + error.what()), {}, {}, {}};
+    } catch (const std::exception& error) {
+        return {wire::WireError::make(ErrorCode::Internal, std::string("the read failed: ") + error.what()), {}, {}, {}};
+    } catch (...) {
+        return {wire::WireError::make(ErrorCode::Internal, "the read failed with an unknown exception"), {}, {}, {}};
     }
 }
 

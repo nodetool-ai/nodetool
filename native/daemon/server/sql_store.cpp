@@ -1,6 +1,7 @@
 #include "sql_store.h"
 
 #include "nodetool/daemon/transport.h"
+#include "nodetool/daemon/wire/frame.h"
 
 #include <sqlite3.h>
 
@@ -26,12 +27,21 @@ namespace nodetool::daemon::server {
 // `cancelledGen` is atomic for lock-free observation in SQLite progress/busy
 // handlers (N18); all compound transitions and other members are guarded by `mutex`.
 struct SqlStore::LeaseControl {
+    struct OpenOptions {
+        std::filesystem::path database;
+        std::optional<std::string> vfsName;
+        bool createIfMissing = false;
+        bool enableSqliteVec = false;
+    };
+
+    OpenOptions openOptions;                     // immutable after SqlStore::open()
     std::mutex mutex;
     sqlite3* db = nullptr;                       // non-owning; cleared by worker before db closes
     std::uint64_t activeGen = 0;                 // lease generation currently open on worker
     std::atomic<std::uint64_t> cancelledGen{0};  // highest generation cancelled by IO thread
     std::uint64_t committingGen = 0;             // synchronized commit point (N5)
     bool inStatement = false;                    // true while worker is inside prepare/step for activeGen
+    bool retired = false;                        // true if rollback recovery could not reopen db
 };
 
 namespace {
@@ -89,6 +99,13 @@ std::string sanitizeUtf8(std::string_view input) {
 
 std::string dumpJsonSafe(const Json& value) {
     return value.dump(-1, ' ', false, Json::error_handler_t::replace);
+}
+
+// Verifies that the wire Response frame header carrying `result` fits within
+// wire::kMaxHeaderBytes (1 MiB) using the worst-case uint64 request id.
+bool responseHeaderFits(const Json& result) {
+    const Json envelope = wire::toJson(wire::Response{std::numeric_limits<std::uint64_t>::max(), result, std::nullopt});
+    return dumpJsonSafe(envelope).size() <= wire::kMaxHeaderBytes;
 }
 
 // ---- generation-scoped cancellation progress & busy handlers (N18) ---------
@@ -483,6 +500,18 @@ StatementResult executeStatement(sqlite3* db, const std::string& sql, const Json
         return out;
     }
 
+    const int expectedParams = sqlite3_bind_parameter_count(stmt.get());
+    const std::size_t providedParams = params.is_array() ? params.size() : 0;
+    if (expectedParams < 0 || providedParams != static_cast<std::size_t>(expectedParams)) {
+        Json data = batchIndex ? Json{{"index", *batchIndex}} : Json(nullptr);
+        out.error = WireError::make(
+            ErrorCode::Validation,
+            "SQL statement expects " + std::to_string(std::max(expectedParams, 0)) + " parameter(s), got " +
+                std::to_string(providedParams),
+            std::move(data));
+        return out;
+    }
+
     if (params.is_array()) {
         for (std::size_t i = 0; i < params.size(); ++i) {
             if (auto bindErr = bindValue(stmt.get(), static_cast<int>(i + 1), params[i])) {
@@ -556,6 +585,77 @@ void maybeDelayBeforeSqlCommit(const std::shared_ptr<filebatch::Hooks>& hooks) {
 #endif
 }
 
+// Worker thread only. Closes a wedged SQLite connection (after clearing
+// control->db under control->mutex so the IO thread never interrupts a closing
+// handle) and attempts to reopen a clean connection with the original options.
+bool recoverConnection(store::Db& db, const std::shared_ptr<SqlStore::LeaseControl>& control) {
+    {
+        std::lock_guard lock(control->mutex);
+        control->db = nullptr;
+    }
+    db.reset();
+    const auto& opts = control->openOptions;
+    std::string reopenErr;
+    store::Db fresh = store::openDb(opts.database, false, &reopenErr,
+                                    opts.vfsName ? opts.vfsName->c_str() : nullptr,
+                                    opts.createIfMissing, opts.enableSqliteVec);
+    if (!fresh) {
+        std::lock_guard lock(control->mutex);
+        control->retired = true;
+        return false;
+    }
+    (void)sqlite3_busy_timeout(fresh.get(), 30000);
+    (void)sqlite3_db_config(fresh.get(), SQLITE_DBCONFIG_ENABLE_LOAD_EXTENSION, 0, nullptr);
+    db = std::move(fresh);
+    {
+        std::lock_guard lock(control->mutex);
+        control->db = db.get();
+        control->retired = false;
+    }
+    return true;
+}
+
+// Worker thread only. If `db` is in an open transaction, runs ROLLBACK and
+// verifies both the return code and sqlite3_get_autocommit(). If rollback fails
+// or leaves a transaction open, reopens or retires the connection and returns
+// the captured error.
+std::optional<WireError> rollbackOrRecover(store::Db& db, const std::shared_ptr<SqlStore::LeaseControl>& control) {
+    if (!db) {
+        return WireError::make(ErrorCode::Internal, "SQL store connection was retired after a rollback failure");
+    }
+    if (sqlite3_get_autocommit(db.get()) != 0) {
+        return std::nullopt;
+    }
+    const bool ok = savesql::exec(db.get(), "ROLLBACK");
+    const bool stillOpen = (sqlite3_get_autocommit(db.get()) == 0);
+    if (ok && !stillOpen) {
+        return std::nullopt;
+    }
+    WireError err = !ok ? makeSqlError(db.get(), true)
+                        : WireError::make(ErrorCode::Internal, "SQL rollback did not restore autocommit");
+    if (!recoverConnection(db, control)) {
+        err.message += " (connection retired after reopen failed)";
+    }
+    return err;
+}
+
+WireError retiredConnectionError() {
+    return WireError::make(ErrorCode::Internal, "SQL store connection was retired after a rollback failure");
+}
+
+// Worker thread only. Executes one single savepoint statement without allowing
+// multi-statement SQL execution.
+bool execSingleStatement(sqlite3* db, const std::string& stmtSql) {
+    sqlite3_stmt* raw = nullptr;
+    const char* tail = nullptr;
+    if (sqlite3_prepare_v2(db, stmtSql.c_str(), static_cast<int>(stmtSql.size()), &raw, &tail) != SQLITE_OK) {
+        return false;
+    }
+    StmtPtr stmt(raw);
+    if (!stmt || hasTrailingSql(tail)) return false;
+    return sqlite3_step(stmt.get()) == SQLITE_DONE;
+}
+
 } // namespace
 
 namespace sqlstore {
@@ -603,7 +703,13 @@ SqlOutcome runReadQuery(sqlite3* db, const Json& params, std::uint64_t maxReplyB
             outcome.error = WireError::make(ErrorCode::TooLarge, "the SQL result is above the payload limit", {{"limit", maxReplyBytes}});
             return outcome;
         }
-        outcome.result = {{"columns", std::move(res.columns)}};
+        Json header = {{"columns", std::move(res.columns)}};
+        if (!responseHeaderFits(header)) {
+            outcome.error = WireError::make(ErrorCode::TooLarge, "the SQL result header is above the 1 MiB frame limit",
+                                            {{"limit", wire::kMaxHeaderBytes}});
+            return outcome;
+        }
+        outcome.result = std::move(header);
         outcome.payload = std::move(body);
     } catch (const std::exception& e) {
         outcome.error = WireError::make(ErrorCode::Internal, std::string("SQL read failed: ") + e.what());
@@ -877,10 +983,14 @@ Result<std::unique_ptr<SqlStore>> SqlStore::open(const std::filesystem::path& da
     (void)sqlite3_busy_timeout(db.get(), 30000);
     (void)sqlite3_db_config(db.get(), SQLITE_DBCONFIG_ENABLE_LOAD_EXTENSION, 0, nullptr);
     auto control = std::make_shared<LeaseControl>();
+    control->openOptions.database = database;
+    if (vfsName != nullptr && *vfsName != '\0') control->openOptions.vfsName = std::string(vfsName);
+    control->openOptions.createIfMissing = createIfMissing;
+    control->openOptions.enableSqliteVec = enableSqliteVec;
     auto worker = std::make_unique<store::Worker>(std::move(db));
-    worker->post([control](sqlite3* handle) {
+    worker->postWithDb([control](store::Db& handle) {
         std::lock_guard lock(control->mutex);
-        control->db = handle;
+        control->db = handle.get();
     });
     return std::make_unique<SqlStore>(database, std::move(worker), std::move(control),
                                       std::move(roots), std::move(stagedRegistry), std::move(fileHooks));
@@ -896,50 +1006,67 @@ SqlStore::SqlStore(std::filesystem::path database, std::unique_ptr<store::Worker
 SqlStore::~SqlStore() { (void)shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(10)); }
 
 void SqlStore::execStandalone(Json params, std::uint64_t maxReplyBytes, std::function<void(SqlOutcome)> done) {
-    m_worker->post([params = std::move(params), maxReplyBytes, done = std::move(done)](sqlite3* db) mutable {
+    m_worker->postWithDb([control = m_control, params = std::move(params), maxReplyBytes,
+                          done = std::move(done)](store::Db& db) mutable {
         SqlOutcome outcome;
         try {
-            std::string sql;
-            Json bindParams;
-            if (auto err = extractSqlAndParams(params, sql, bindParams)) {
-                outcome.error = std::move(*err);
+            if (!db) {
+                outcome.error = retiredConnectionError();
             } else {
-                savesql::Transaction tx(db);
-                if (!tx.open()) {
-                    outcome.error = makeSqlError(db);
+                std::string sql;
+                Json bindParams;
+                if (auto err = extractSqlAndParams(params, sql, bindParams)) {
+                    outcome.error = std::move(*err);
                 } else {
-                    StatementResult res = executeStatement(db, sql, bindParams, false);
-                    if (res.error) {
-                        outcome.error = std::move(*res.error);
+                    savesql::Transaction tx(db.get());
+                    if (!tx.open()) {
+                        outcome.error = makeSqlError(db.get());
                     } else {
-                        std::string body;
-                        if (res.hasColumns) {
-                            body = dumpJsonSafe(res.rows);
-                            if (body.size() > maxReplyBytes) {
-                                outcome.error = WireError::make(
-                                    ErrorCode::TooLarge, "the SQL result is above the payload limit, so nothing was written",
-                                    {{"limit", maxReplyBytes}});
+                        StatementResult res = executeStatement(db.get(), sql, bindParams, false);
+                        if (res.error) {
+                            outcome.error = std::move(*res.error);
+                        } else {
+                            std::string body;
+                            if (res.hasColumns) {
+                                body = dumpJsonSafe(res.rows);
+                                if (body.size() > maxReplyBytes) {
+                                    outcome.error = WireError::make(
+                                        ErrorCode::TooLarge, "the SQL result is above the payload limit, so nothing was written",
+                                        {{"limit", maxReplyBytes}});
+                                }
                             }
-                        }
-                        if (!outcome.error) {
-                            if (!tx.commit()) {
-                                // N26: propagate original COMMIT error captured before ROLLBACK.
-                                outcome.error = makeSqlError(tx.commitError());
-                            } else {
-                                Json header = {{"changes", res.changes}, {"lastInsertRowid", res.lastInsertRowid}};
+                            Json header;
+                            if (!outcome.error) {
+                                header = {{"changes", res.changes}, {"lastInsertRowid", res.lastInsertRowid}};
                                 if (res.hasColumns) header["columns"] = std::move(res.columns);
-                                outcome.result = std::move(header);
-                                outcome.payload = std::move(body);
+                                if (!responseHeaderFits(header)) {
+                                    outcome.error = WireError::make(
+                                        ErrorCode::TooLarge,
+                                        "the SQL result header is above the 1 MiB frame limit, so nothing was written",
+                                        {{"limit", wire::kMaxHeaderBytes}});
+                                }
+                            }
+                            if (!outcome.error) {
+                                if (!tx.commit()) {
+                                    // N26: propagate original COMMIT error captured before ROLLBACK.
+                                    outcome.error = makeSqlError(tx.commitError());
+                                } else {
+                                    outcome.result = std::move(header);
+                                    outcome.payload = std::move(body);
+                                }
                             }
                         }
                     }
                 }
             }
+            if (db && sqlite3_get_autocommit(db.get()) == 0) {
+                (void)rollbackOrRecover(db, control);
+            }
         } catch (const std::exception& e) {
-            if (sqlite3_get_autocommit(db) == 0) (void)savesql::exec(db, "ROLLBACK");
+            if (db && sqlite3_get_autocommit(db.get()) == 0) (void)rollbackOrRecover(db, control);
             outcome.error = WireError::make(ErrorCode::Internal, std::string("SQL exec failed: ") + e.what());
         } catch (...) {
-            if (sqlite3_get_autocommit(db) == 0) (void)savesql::exec(db, "ROLLBACK");
+            if (db && sqlite3_get_autocommit(db.get()) == 0) (void)rollbackOrRecover(db, control);
             outcome.error = WireError::make(ErrorCode::Internal, "SQL exec failed with an unknown exception");
         }
         // N6: guaranteed exactly-once settlement on all paths including exceptions.
@@ -949,19 +1076,22 @@ void SqlStore::execStandalone(Json params, std::uint64_t maxReplyBytes, std::fun
 
 void SqlStore::batch(Json params, std::vector<filebatch::FileOp> files, std::string userId,
                      std::uint64_t maxReplyBytes, std::function<void(SqlOutcome)> done) {
-    m_worker->post([database = m_database, roots = m_roots, stagedRegistry = m_stagedRegistry, fileHooks = m_fileHooks,
-                    params = std::move(params), files = std::move(files), userId = std::move(userId),
-                    maxReplyBytes, done = std::move(done)](sqlite3* db) mutable {
+    m_worker->postWithDb([database = m_database, roots = m_roots, stagedRegistry = m_stagedRegistry, fileHooks = m_fileHooks,
+                          control = m_control, params = std::move(params), files = std::move(files), userId = std::move(userId),
+                          maxReplyBytes, done = std::move(done)](store::Db& db) mutable {
         SqlOutcome outcome;
         std::optional<filebatch::PreparedBatch> preparedFiles;
+        bool committed = false;
         try {
-            if (!params.is_object() || !params.contains("statements") || !params["statements"].is_array()) {
+            if (!db) {
+                outcome.error = retiredConnectionError();
+            } else if (!params.is_object() || !params.contains("statements") || !params["statements"].is_array()) {
                 outcome.error = WireError::make(ErrorCode::Validation, "sql.batch requires a statements array");
             } else {
                 const Json& statements = params["statements"];
-                savesql::Transaction tx(db);
+                savesql::Transaction tx(db.get());
                 if (!tx.open()) {
-                    outcome.error = makeSqlError(db);
+                    outcome.error = makeSqlError(db.get());
                 } else {
                     Json results = Json::array();
                     Json allRows = Json::array();
@@ -973,7 +1103,7 @@ void SqlStore::batch(Json params, std::vector<filebatch::FileOp> files, std::str
                             outcome.error = std::move(*err);
                             break;
                         }
-                        StatementResult res = executeStatement(db, sql, bindParams, false, i);
+                        StatementResult res = executeStatement(db.get(), sql, bindParams, false, i);
                         if (res.error) {
                             outcome.error = std::move(*res.error);
                             break;
@@ -997,12 +1127,22 @@ void SqlStore::batch(Json params, std::vector<filebatch::FileOp> files, std::str
                                 {{"limit", maxReplyBytes}});
                         }
                     }
+                    Json header;
+                    if (!outcome.error) {
+                        header = {{"results", std::move(results)}};
+                        if (!responseHeaderFits(header)) {
+                            outcome.error = WireError::make(
+                                ErrorCode::TooLarge,
+                                "the SQL batch result header is above the 1 MiB frame limit, so nothing was written",
+                                {{"limit", wire::kMaxHeaderBytes}});
+                        }
+                    }
                     if (!outcome.error && !files.empty()) {
                         const FolderRoots emptyRoots;
                         const FolderRoots& activeRoots = roots ? *roots : emptyRoots;
                         const std::string privateMutId = transport::randomHex32();
                         auto prepared = filebatch::PreparedBatch::prepare(
-                            db, database, std::string(filebatch::kSqlFileMutationKind),
+                            db.get(), database, std::string(filebatch::kSqlFileMutationKind),
                             std::string(filebatch::kSqlPrivateDocId), privateMutId, files, activeRoots,
                             userId, stagedRegistry, fileHooks);
                         if (auto* err = std::get_if<WireError>(&prepared)) {
@@ -1015,8 +1155,8 @@ void SqlStore::batch(Json params, std::vector<filebatch::FileOp> files, std::str
                             } else {
                                 const std::string now = store::nowIso();
                                 savesql::Statement insMut(
-                                    db, "INSERT INTO document_mutations (id, kind, document_id, mutation_id, result_updated_at, "
-                                        "schema_version, stripped_json, left_file_json, created_at) VALUES (?, ?, ?, ?, ?, 0, '{}', NULL, ?)");
+                                    db.get(), "INSERT INTO document_mutations (id, kind, document_id, mutation_id, result_updated_at, "
+                                              "schema_version, stripped_json, left_file_json, created_at) VALUES (?, ?, ?, ?, ?, 0, '{}', NULL, ?)");
                                 if (!insMut.text(transport::randomHex32())
                                          .text(std::string(filebatch::kSqlFileMutationKind))
                                          .text(std::string(filebatch::kSqlPrivateDocId))
@@ -1024,7 +1164,7 @@ void SqlStore::batch(Json params, std::vector<filebatch::FileOp> files, std::str
                                          .text(now)
                                          .text(now)
                                          .done()) {
-                                    outcome.error = makeSqlError(db);
+                                    outcome.error = makeSqlError(db.get());
                                     preparedFiles->rollbackApplied();
                                     preparedFiles.reset();
                                 } else {
@@ -1042,20 +1182,36 @@ void SqlStore::batch(Json params, std::vector<filebatch::FileOp> files, std::str
                                 preparedFiles.reset();
                             }
                         } else {
-                            if (preparedFiles) (void)preparedFiles->afterDurableCommit(db, true);
-                            outcome.result = {{"results", std::move(results)}};
+                            committed = true;
+                            if (preparedFiles) (void)preparedFiles->afterDurableCommit(db.get(), true);
+                            outcome.result = std::move(header);
                             outcome.payload = std::move(body);
                         }
                     }
                 }
             }
+            if (!committed && db && sqlite3_get_autocommit(db.get()) == 0) {
+                (void)rollbackOrRecover(db, control);
+            }
         } catch (const std::exception& e) {
-            if (preparedFiles) preparedFiles->rollbackApplied();
-            if (sqlite3_get_autocommit(db) == 0) (void)savesql::exec(db, "ROLLBACK");
+            if (!committed && preparedFiles) {
+                try {
+                    preparedFiles->rollbackApplied();
+                } catch (...) { // NOLINT(bugprone-empty-catch): best-effort cleanup inside catch
+                }
+                preparedFiles.reset();
+            }
+            if (!committed && db && sqlite3_get_autocommit(db.get()) == 0) (void)rollbackOrRecover(db, control);
             outcome.error = WireError::make(ErrorCode::Internal, std::string("SQL batch failed: ") + e.what());
         } catch (...) {
-            if (preparedFiles) preparedFiles->rollbackApplied();
-            if (sqlite3_get_autocommit(db) == 0) (void)savesql::exec(db, "ROLLBACK");
+            if (!committed && preparedFiles) {
+                try {
+                    preparedFiles->rollbackApplied();
+                } catch (...) { // NOLINT(bugprone-empty-catch): best-effort cleanup inside catch
+                }
+                preparedFiles.reset();
+            }
+            if (!committed && db && sqlite3_get_autocommit(db.get()) == 0) (void)rollbackOrRecover(db, control);
             outcome.error = WireError::make(ErrorCode::Internal, "SQL batch failed with an unknown exception");
         }
         done(std::move(outcome));
@@ -1063,7 +1219,7 @@ void SqlStore::batch(Json params, std::vector<filebatch::FileOp> files, std::str
 }
 
 void SqlStore::beginTx(std::uint64_t generation, std::function<void(SqlOutcome)> done) {
-    m_worker->post([control = m_control, generation, done = std::move(done)](sqlite3* db) mutable {
+    m_worker->postWithDb([control = m_control, generation, done = std::move(done)](store::Db& db) mutable {
         SqlOutcome outcome;
         bool entered = false;
         try {
@@ -1071,6 +1227,9 @@ void SqlStore::beginTx(std::uint64_t generation, std::function<void(SqlOutcome)>
                 std::lock_guard lock(control->mutex);
                 if (control->cancelledGen.load(std::memory_order_acquire) >= generation) {
                     outcome.cancelled = true;
+                } else if (!db) {
+                    outcome.error = retiredConnectionError();
+                    outcome.transactionClosed = true;
                 } else {
                     control->activeGen = generation;
                     control->inStatement = true;
@@ -1078,10 +1237,10 @@ void SqlStore::beginTx(std::uint64_t generation, std::function<void(SqlOutcome)>
                 }
             }
             if (entered) {
-                const ExecutionCancelGuard cancelGuard(db, control, generation);
-                const bool ok = !cancelGuard.isCancelled() && savesql::exec(db, "BEGIN IMMEDIATE");
+                const ExecutionCancelGuard cancelGuard(db.get(), control, generation);
+                const bool ok = !cancelGuard.isCancelled() && savesql::exec(db.get(), "BEGIN IMMEDIATE");
                 WireError beginErr;
-                if (!ok && !cancelGuard.isCancelled()) beginErr = makeSqlError(db);
+                if (!ok && !cancelGuard.isCancelled()) beginErr = makeSqlError(db.get());
                 bool cancelled = false;
                 {
                     std::lock_guard lock(control->mutex);
@@ -1090,7 +1249,7 @@ void SqlStore::beginTx(std::uint64_t generation, std::function<void(SqlOutcome)>
                     if (!ok) control->activeGen = 0;
                 }
                 if (cancelled) {
-                    if (sqlite3_get_autocommit(db) == 0) (void)savesql::exec(db, "ROLLBACK");
+                    if (db && sqlite3_get_autocommit(db.get()) == 0) (void)rollbackOrRecover(db, control);
                     {
                         std::lock_guard lock(control->mutex);
                         if (control->activeGen == generation) control->activeGen = 0;
@@ -1101,7 +1260,7 @@ void SqlStore::beginTx(std::uint64_t generation, std::function<void(SqlOutcome)>
                 }
             }
         } catch (const std::exception& e) {
-            if (sqlite3_get_autocommit(db) == 0) (void)savesql::exec(db, "ROLLBACK");
+            if (db && sqlite3_get_autocommit(db.get()) == 0) (void)rollbackOrRecover(db, control);
             {
                 std::lock_guard lock(control->mutex);
                 control->inStatement = false;
@@ -1109,7 +1268,7 @@ void SqlStore::beginTx(std::uint64_t generation, std::function<void(SqlOutcome)>
             }
             outcome.error = WireError::make(ErrorCode::Internal, std::string("SQL tx begin failed: ") + e.what());
         } catch (...) {
-            if (sqlite3_get_autocommit(db) == 0) (void)savesql::exec(db, "ROLLBACK");
+            if (db && sqlite3_get_autocommit(db.get()) == 0) (void)rollbackOrRecover(db, control);
             {
                 std::lock_guard lock(control->mutex);
                 control->inStatement = false;
@@ -1122,7 +1281,8 @@ void SqlStore::beginTx(std::uint64_t generation, std::function<void(SqlOutcome)>
 }
 
 void SqlStore::queryInTx(std::uint64_t generation, Json params, std::uint64_t maxReplyBytes, std::function<void(SqlOutcome)> done) {
-    m_worker->post([control = m_control, generation, params = std::move(params), maxReplyBytes, done = std::move(done)](sqlite3* db) mutable {
+    m_worker->postWithDb([control = m_control, generation, params = std::move(params), maxReplyBytes,
+                          done = std::move(done)](store::Db& db) mutable {
         SqlOutcome outcome;
         bool entered = false;
         try {
@@ -1134,6 +1294,9 @@ void SqlStore::queryInTx(std::uint64_t generation, Json params, std::uint64_t ma
                 std::lock_guard lock(control->mutex);
                 if (control->cancelledGen.load(std::memory_order_acquire) >= generation || control->activeGen != generation) {
                     outcome.cancelled = true;
+                } else if (!db) {
+                    outcome.error = retiredConnectionError();
+                    outcome.transactionClosed = true;
                 } else {
                     control->inStatement = true;
                     entered = true;
@@ -1144,12 +1307,12 @@ void SqlStore::queryInTx(std::uint64_t generation, Json params, std::uint64_t ma
                 if (extractErr) {
                     res.error = *extractErr;
                 } else {
-                    const ExecutionCancelGuard cancelGuard(db, control, generation);
+                    const ExecutionCancelGuard cancelGuard(db.get(), control, generation);
                     if (!cancelGuard.isCancelled()) {
-                        res = executeStatement(db, sql, bindParams, true);
+                        res = executeStatement(db.get(), sql, bindParams, true);
                     }
                 }
-                const bool closedBySqlite = res.error.has_value() && (sqlite3_get_autocommit(db) != 0);
+                const bool closedBySqlite = res.error.has_value() && (sqlite3_get_autocommit(db.get()) != 0);
                 bool cancelled = false;
                 {
                     std::lock_guard lock(control->mutex);
@@ -1171,8 +1334,15 @@ void SqlStore::queryInTx(std::uint64_t generation, Json params, std::uint64_t ma
                         outcome.error = WireError::make(ErrorCode::TooLarge, "the SQL result is above the payload limit",
                                                         {{"limit", maxReplyBytes}});
                     } else {
-                        outcome.result = {{"columns", std::move(res.columns)}};
-                        outcome.payload = std::move(body);
+                        Json header = {{"columns", std::move(res.columns)}};
+                        if (!responseHeaderFits(header)) {
+                            outcome.error = WireError::make(ErrorCode::TooLarge,
+                                                            "the SQL result header is above the 1 MiB frame limit",
+                                                            {{"limit", wire::kMaxHeaderBytes}});
+                        } else {
+                            outcome.result = std::move(header);
+                            outcome.payload = std::move(body);
+                        }
                     }
                 }
             }
@@ -1194,9 +1364,11 @@ void SqlStore::queryInTx(std::uint64_t generation, Json params, std::uint64_t ma
 }
 
 void SqlStore::execInTx(std::uint64_t generation, Json params, std::uint64_t maxReplyBytes, std::function<void(SqlOutcome)> done) {
-    m_worker->post([control = m_control, generation, params = std::move(params), maxReplyBytes, done = std::move(done)](sqlite3* db) mutable {
+    m_worker->postWithDb([control = m_control, generation, params = std::move(params), maxReplyBytes,
+                          done = std::move(done)](store::Db& db) mutable {
         SqlOutcome outcome;
         bool entered = false;
+        bool savepointOpen = false;
         try {
             std::string sql;
             Json bindParams;
@@ -1205,6 +1377,9 @@ void SqlStore::execInTx(std::uint64_t generation, Json params, std::uint64_t max
                 std::lock_guard lock(control->mutex);
                 if (control->cancelledGen.load(std::memory_order_acquire) >= generation || control->activeGen != generation) {
                     outcome.cancelled = true;
+                } else if (!db) {
+                    outcome.error = retiredConnectionError();
+                    outcome.transactionClosed = true;
                 } else {
                     control->inStatement = true;
                     entered = true;
@@ -1215,12 +1390,17 @@ void SqlStore::execInTx(std::uint64_t generation, Json params, std::uint64_t max
                 if (extractErr) {
                     res.error = *extractErr;
                 } else {
-                    const ExecutionCancelGuard cancelGuard(db, control, generation);
+                    const ExecutionCancelGuard cancelGuard(db.get(), control, generation);
                     if (!cancelGuard.isCancelled()) {
-                        res = executeStatement(db, sql, bindParams, false);
+                        if (!savesql::exec(db.get(), "SAVEPOINT \"__nodetool_exec_sp\"")) {
+                            res.error = makeSqlError(db.get());
+                        } else {
+                            savepointOpen = true;
+                            res = executeStatement(db.get(), sql, bindParams, false);
+                        }
                     }
                 }
-                const bool closedBySqlite = res.error.has_value() && (sqlite3_get_autocommit(db) != 0);
+                const bool closedBySqlite = res.error.has_value() && (sqlite3_get_autocommit(db.get()) != 0);
                 bool cancelled = false;
                 {
                     std::lock_guard lock(control->mutex);
@@ -1228,9 +1408,18 @@ void SqlStore::execInTx(std::uint64_t generation, Json params, std::uint64_t max
                     cancelled = control->cancelledGen.load(std::memory_order_acquire) >= generation;
                     if (closedBySqlite && control->activeGen == generation) control->activeGen = 0;
                 }
+                auto rollbackSavepoint = [&]() -> bool {
+                    if (!savepointOpen) return true;
+                    savepointOpen = false;
+                    if (!db || sqlite3_get_autocommit(db.get()) != 0) return true;
+                    return savesql::exec(db.get(), "ROLLBACK TO SAVEPOINT \"__nodetool_exec_sp\"") &&
+                           savesql::exec(db.get(), "RELEASE SAVEPOINT \"__nodetool_exec_sp\"");
+                };
                 if (cancelled) {
+                    (void)rollbackSavepoint();
                     outcome.cancelled = true;
                 } else if (res.error) {
+                    (void)rollbackSavepoint();
                     if (closedBySqlite && res.error->code == ErrorCode::SqlError && res.error->data.is_object()) {
                         res.error->data["transactionClosed"] = true;
                     }
@@ -1241,25 +1430,70 @@ void SqlStore::execInTx(std::uint64_t generation, Json params, std::uint64_t max
                     if (res.hasColumns) {
                         body = dumpJsonSafe(res.rows);
                         if (body.size() > maxReplyBytes) {
-                            outcome.error = WireError::make(ErrorCode::TooLarge, "the SQL result is above the payload limit",
-                                                            {{"limit", maxReplyBytes}});
+                            outcome.error = WireError::make(
+                                ErrorCode::TooLarge,
+                                "the SQL result is above the payload limit, so the statement was rolled back",
+                                {{"limit", maxReplyBytes}});
                         }
                     }
+                    Json header;
                     if (!outcome.error) {
-                        Json header = {{"changes", res.changes}, {"lastInsertRowid", res.lastInsertRowid}};
+                        header = {{"changes", res.changes}, {"lastInsertRowid", res.lastInsertRowid}};
                         if (res.hasColumns) header["columns"] = std::move(res.columns);
-                        outcome.result = std::move(header);
-                        outcome.payload = std::move(body);
+                        if (!responseHeaderFits(header)) {
+                            outcome.error = WireError::make(
+                                ErrorCode::TooLarge,
+                                "the SQL result header is above the 1 MiB frame limit, so the statement was rolled back",
+                                {{"limit", wire::kMaxHeaderBytes}});
+                        }
+                    }
+                    if (outcome.error) {
+                        if (!rollbackSavepoint()) {
+                            if (auto rbErr = rollbackOrRecover(db, control)) {
+                                outcome.error = std::move(*rbErr);
+                            }
+                            {
+                                std::lock_guard lock(control->mutex);
+                                if (control->activeGen == generation) control->activeGen = 0;
+                            }
+                            outcome.transactionClosed = true;
+                        }
+                    } else {
+                        if (savepointOpen) {
+                            savepointOpen = false;
+                            if (db && sqlite3_get_autocommit(db.get()) == 0 &&
+                                !savesql::exec(db.get(), "RELEASE SAVEPOINT \"__nodetool_exec_sp\"")) {
+                                outcome.error = makeSqlError(db.get());
+                                const bool closedNow = (sqlite3_get_autocommit(db.get()) != 0);
+                                if (closedNow) {
+                                    std::lock_guard lock(control->mutex);
+                                    if (control->activeGen == generation) control->activeGen = 0;
+                                }
+                                outcome.transactionClosed = closedNow;
+                            }
+                        }
+                        if (!outcome.error) {
+                            outcome.result = std::move(header);
+                            outcome.payload = std::move(body);
+                        }
                     }
                 }
             }
         } catch (const std::exception& e) {
+            if (savepointOpen && db && sqlite3_get_autocommit(db.get()) == 0) {
+                (void)savesql::exec(db.get(), "ROLLBACK TO SAVEPOINT \"__nodetool_exec_sp\"");
+                (void)savesql::exec(db.get(), "RELEASE SAVEPOINT \"__nodetool_exec_sp\"");
+            }
             {
                 std::lock_guard lock(control->mutex);
                 control->inStatement = false;
             }
             outcome.error = WireError::make(ErrorCode::Internal, std::string("SQL tx exec failed: ") + e.what());
         } catch (...) {
+            if (savepointOpen && db && sqlite3_get_autocommit(db.get()) == 0) {
+                (void)savesql::exec(db.get(), "ROLLBACK TO SAVEPOINT \"__nodetool_exec_sp\"");
+                (void)savesql::exec(db.get(), "RELEASE SAVEPOINT \"__nodetool_exec_sp\"");
+            }
             {
                 std::lock_guard lock(control->mutex);
                 control->inStatement = false;
@@ -1271,32 +1505,47 @@ void SqlStore::execInTx(std::uint64_t generation, Json params, std::uint64_t max
 }
 
 void SqlStore::savepointInTx(std::uint64_t generation, std::string action, std::string name, std::function<void(SqlOutcome)> done) {
-    m_worker->post([control = m_control, generation, action = std::move(action), name = std::move(name),
-                    done = std::move(done)](sqlite3* db) mutable {
+    m_worker->postWithDb([control = m_control, generation, action = std::move(action), name = std::move(name),
+                          done = std::move(done)](store::Db& db) mutable {
         SqlOutcome outcome;
         bool entered = false;
         try {
+            std::optional<WireError> validationErr;
             std::string stmtSql;
-            if (action == "create") stmtSql = "SAVEPOINT \"" + name + "\"";
-            else if (action == "release") stmtSql = "RELEASE SAVEPOINT \"" + name + "\"";
-            else stmtSql = "ROLLBACK TO SAVEPOINT \"" + name + "\"";
+            if (!sqlstore::isValidSavepointName(name)) {
+                validationErr = WireError::make(ErrorCode::Validation, "invalid savepoint name");
+            } else if (action == "create") {
+                stmtSql = "SAVEPOINT \"" + name + "\"";
+            } else if (action == "release") {
+                stmtSql = "RELEASE SAVEPOINT \"" + name + "\"";
+            } else if (action == "rollback") {
+                stmtSql = "ROLLBACK TO SAVEPOINT \"" + name + "\"";
+            } else {
+                validationErr = WireError::make(ErrorCode::Validation,
+                                                R"(sql.tx.savepoint action must be "create", "release", or "rollback")");
+            }
             {
                 std::lock_guard lock(control->mutex);
                 if (control->cancelledGen.load(std::memory_order_acquire) >= generation || control->activeGen != generation) {
                     outcome.cancelled = true;
+                } else if (validationErr) {
+                    outcome.error = std::move(*validationErr);
+                } else if (!db) {
+                    outcome.error = retiredConnectionError();
+                    outcome.transactionClosed = true;
                 } else {
                     control->inStatement = true;
                     entered = true;
                 }
             }
             if (entered) {
-                const ExecutionCancelGuard cancelGuard(db, control, generation);
-                const bool ok = !cancelGuard.isCancelled() && savesql::exec(db, stmtSql.c_str());
+                const ExecutionCancelGuard cancelGuard(db.get(), control, generation);
+                const bool ok = !cancelGuard.isCancelled() && execSingleStatement(db.get(), stmtSql);
                 WireError err;
                 bool closedBySqlite = false;
                 if (!ok && !cancelGuard.isCancelled()) {
-                    closedBySqlite = (sqlite3_get_autocommit(db) != 0);
-                    err = makeSqlError(db, closedBySqlite);
+                    closedBySqlite = (sqlite3_get_autocommit(db.get()) != 0);
+                    err = makeSqlError(db.get(), closedBySqlite);
                 }
                 bool cancelled = false;
                 {
@@ -1331,17 +1580,21 @@ void SqlStore::savepointInTx(std::uint64_t generation, std::string action, std::
 
 void SqlStore::commitTx(std::uint64_t generation, std::vector<filebatch::FileOp> files, std::string userId,
                         std::function<void(SqlOutcome)> done) {
-    m_worker->post([database = m_database, roots = m_roots, stagedRegistry = m_stagedRegistry, fileHooks = m_fileHooks,
-                    control = m_control, generation, files = std::move(files), userId = std::move(userId),
-                    done = std::move(done)](sqlite3* db) mutable {
+    m_worker->postWithDb([database = m_database, roots = m_roots, stagedRegistry = m_stagedRegistry, fileHooks = m_fileHooks,
+                          control = m_control, generation, files = std::move(files), userId = std::move(userId),
+                          done = std::move(done)](store::Db& db) mutable {
         SqlOutcome outcome;
         std::optional<filebatch::PreparedBatch> preparedFiles;
         bool entered = false;
+        bool committed = false;
         try {
             {
                 std::lock_guard lock(control->mutex);
                 if (control->cancelledGen.load(std::memory_order_acquire) >= generation || control->activeGen != generation) {
                     outcome.cancelled = true;
+                } else if (!db) {
+                    outcome.error = retiredConnectionError();
+                    outcome.transactionClosed = true;
                 } else {
                     control->inStatement = true;
                     entered = true;
@@ -1355,7 +1608,7 @@ void SqlStore::commitTx(std::uint64_t generation, std::vector<filebatch::FileOp>
                     const FolderRoots& activeRoots = roots ? *roots : emptyRoots;
                     const std::string privateMutId = transport::randomHex32();
                     auto prepared = filebatch::PreparedBatch::prepare(
-                        db, database, std::string(filebatch::kSqlFileMutationKind),
+                        db.get(), database, std::string(filebatch::kSqlFileMutationKind),
                         std::string(filebatch::kSqlPrivateDocId), privateMutId, files, activeRoots,
                         userId, stagedRegistry, fileHooks);
                     if (auto* prepErr = std::get_if<WireError>(&prepared)) {
@@ -1371,11 +1624,11 @@ void SqlStore::commitTx(std::uint64_t generation, std::vector<filebatch::FileOp>
                             if (control->cancelledGen.load(std::memory_order_acquire) >= generation) {
                                 cancelledBeforeCommit = true;
                             } else {
-                                const ExecutionCancelGuard cancelGuard(db, control, generation);
+                                const ExecutionCancelGuard cancelGuard(db.get(), control, generation);
                                 const std::string now = store::nowIso();
                                 savesql::Statement insMut(
-                                    db, "INSERT INTO document_mutations (id, kind, document_id, mutation_id, result_updated_at, "
-                                        "schema_version, stripped_json, left_file_json, created_at) VALUES (?, ?, ?, ?, ?, 0, '{}', NULL, ?)");
+                                    db.get(), "INSERT INTO document_mutations (id, kind, document_id, mutation_id, result_updated_at, "
+                                              "schema_version, stripped_json, left_file_json, created_at) VALUES (?, ?, ?, ?, ?, 0, '{}', NULL, ?)");
                                 if (cancelGuard.isCancelled() ||
                                     !insMut.text(transport::randomHex32())
                                          .text(std::string(filebatch::kSqlFileMutationKind))
@@ -1387,7 +1640,7 @@ void SqlStore::commitTx(std::uint64_t generation, std::vector<filebatch::FileOp>
                                     if (cancelGuard.isCancelled()) {
                                         cancelledBeforeCommit = true;
                                     } else {
-                                        err = makeSqlError(db, true);
+                                        err = makeSqlError(db.get(), true);
                                     }
                                 } else {
                                     preparedFiles->beforeCommit();
@@ -1414,18 +1667,25 @@ void SqlStore::commitTx(std::uint64_t generation, std::vector<filebatch::FileOp>
 
                 bool ok = false;
                 if (enterCommit) {
-                    ok = savesql::exec(db, "COMMIT");
+                    ok = savesql::exec(db.get(), "COMMIT");
                     if (!ok) {
-                        err = makeSqlError(db, true);
+                        err = makeSqlError(db.get(), true);
+                    } else {
+                        committed = true;
                     }
                 }
                 if (!ok) {
+                    {
+                        std::lock_guard lock(control->mutex);
+                        if (control->committingGen == generation) control->committingGen = 0;
+                        control->inStatement = false;
+                    }
                     if (preparedFiles) {
                         preparedFiles->rollbackApplied();
                         preparedFiles.reset();
                     }
-                    if (sqlite3_get_autocommit(db) == 0) {
-                        (void)savesql::exec(db, "ROLLBACK");
+                    if (db && sqlite3_get_autocommit(db.get()) == 0) {
+                        (void)rollbackOrRecover(db, control);
                     }
                 }
                 {
@@ -1435,7 +1695,7 @@ void SqlStore::commitTx(std::uint64_t generation, std::vector<filebatch::FileOp>
                     if (control->activeGen == generation) control->activeGen = 0;
                 }
                 if (ok) {
-                    if (preparedFiles) (void)preparedFiles->afterDurableCommit(db, true);
+                    if (preparedFiles) (void)preparedFiles->afterDurableCommit(db.get(), true);
                     outcome.committed = true;
                 } else if (cancelledBeforeCommit) {
                     outcome.cancelled = true;
@@ -1446,23 +1706,41 @@ void SqlStore::commitTx(std::uint64_t generation, std::vector<filebatch::FileOp>
                 }
             }
         } catch (const std::exception& e) {
-            if (preparedFiles) preparedFiles->rollbackApplied();
-            if (sqlite3_get_autocommit(db) == 0) (void)savesql::exec(db, "ROLLBACK");
             {
                 std::lock_guard lock(control->mutex);
                 if (control->committingGen == generation) control->committingGen = 0;
                 control->inStatement = false;
+            }
+            if (!committed && preparedFiles) {
+                try {
+                    preparedFiles->rollbackApplied();
+                } catch (...) { // NOLINT(bugprone-empty-catch): best-effort cleanup inside catch
+                }
+                preparedFiles.reset();
+            }
+            if (!committed && db && sqlite3_get_autocommit(db.get()) == 0) (void)rollbackOrRecover(db, control);
+            {
+                std::lock_guard lock(control->mutex);
                 if (control->activeGen == generation) control->activeGen = 0;
             }
             outcome.transactionClosed = true;
             outcome.error = WireError::make(ErrorCode::Internal, std::string("SQL tx commit failed: ") + e.what());
         } catch (...) {
-            if (preparedFiles) preparedFiles->rollbackApplied();
-            if (sqlite3_get_autocommit(db) == 0) (void)savesql::exec(db, "ROLLBACK");
             {
                 std::lock_guard lock(control->mutex);
                 if (control->committingGen == generation) control->committingGen = 0;
                 control->inStatement = false;
+            }
+            if (!committed && preparedFiles) {
+                try {
+                    preparedFiles->rollbackApplied();
+                } catch (...) { // NOLINT(bugprone-empty-catch): best-effort cleanup inside catch
+                }
+                preparedFiles.reset();
+            }
+            if (!committed && db && sqlite3_get_autocommit(db.get()) == 0) (void)rollbackOrRecover(db, control);
+            {
+                std::lock_guard lock(control->mutex);
                 if (control->activeGen == generation) control->activeGen = 0;
             }
             outcome.transactionClosed = true;
@@ -1473,7 +1751,7 @@ void SqlStore::commitTx(std::uint64_t generation, std::vector<filebatch::FileOp>
 }
 
 void SqlStore::rollbackTx(std::uint64_t generation, std::function<void(SqlOutcome)> done) {
-    m_worker->post([control = m_control, generation, done = std::move(done)](sqlite3* db) mutable {
+    m_worker->postWithDb([control = m_control, generation, done = std::move(done)](store::Db& db) mutable {
         SqlOutcome outcome;
         bool entered = false;
         try {
@@ -1482,52 +1760,69 @@ void SqlStore::rollbackTx(std::uint64_t generation, std::function<void(SqlOutcom
                 if (control->cancelledGen.load(std::memory_order_acquire) >= generation || control->activeGen != generation) {
                     outcome.cancelled = true;
                 } else {
-                    control->inStatement = true;
                     entered = true;
                 }
             }
             if (entered) {
-                if (sqlite3_get_autocommit(db) == 0) {
-                    (void)savesql::exec(db, "ROLLBACK");
+                if (auto rbErr = rollbackOrRecover(db, control)) {
+                    outcome.error = std::move(*rbErr);
+                    outcome.transactionClosed = true;
                 }
                 {
                     std::lock_guard lock(control->mutex);
-                    control->inStatement = false;
                     if (control->activeGen == generation) control->activeGen = 0;
                 }
             }
+        } catch (const std::exception& e) {
+            if (db && sqlite3_get_autocommit(db.get()) == 0) (void)rollbackOrRecover(db, control);
+            {
+                std::lock_guard lock(control->mutex);
+                if (control->activeGen == generation) control->activeGen = 0;
+            }
+            outcome.transactionClosed = true;
+            outcome.error = WireError::make(ErrorCode::Internal, std::string("SQL tx rollback failed: ") + e.what());
         } catch (...) {
-            if (sqlite3_get_autocommit(db) == 0) (void)savesql::exec(db, "ROLLBACK");
-            std::lock_guard lock(control->mutex);
-            control->inStatement = false;
-            if (control->activeGen == generation) control->activeGen = 0;
+            if (db && sqlite3_get_autocommit(db.get()) == 0) (void)rollbackOrRecover(db, control);
+            {
+                std::lock_guard lock(control->mutex);
+                if (control->activeGen == generation) control->activeGen = 0;
+            }
+            outcome.transactionClosed = true;
+            outcome.error = WireError::make(ErrorCode::Internal, "SQL tx rollback failed with an unknown exception");
         }
         done(std::move(outcome));
     });
 }
 
 void SqlStore::mutationsStandalone(std::string method, Json params, std::function<void(SqlOutcome)> done) {
-    m_worker->post([database = m_database, method = std::move(method), params = std::move(params),
-                    done = std::move(done)](sqlite3* db) mutable {
+    m_worker->postWithDb([database = m_database, control = m_control, method = std::move(method), params = std::move(params),
+                          done = std::move(done)](store::Db& db) mutable {
         SqlOutcome outcome;
         try {
-            savesql::Transaction tx(db);
-            if (!tx.open()) {
-                outcome.error = makeSqlError(db);
+            if (!db) {
+                outcome.error = retiredConnectionError();
             } else {
-                outcome = sqlstore::runMutationsWrite(db, database, method, params);
-                if (!outcome.error) {
-                    if (!tx.commit()) {
-                        outcome.error = makeSqlError(tx.commitError());
-                        outcome.result = Json::object();
+                savesql::Transaction tx(db.get());
+                if (!tx.open()) {
+                    outcome.error = makeSqlError(db.get());
+                } else {
+                    outcome = sqlstore::runMutationsWrite(db.get(), database, method, params);
+                    if (!outcome.error) {
+                        if (!tx.commit()) {
+                            outcome.error = makeSqlError(tx.commitError());
+                            outcome.result = Json::object();
+                        }
                     }
                 }
             }
+            if (db && sqlite3_get_autocommit(db.get()) == 0) {
+                (void)rollbackOrRecover(db, control);
+            }
         } catch (const std::exception& e) {
-            if (sqlite3_get_autocommit(db) == 0) (void)savesql::exec(db, "ROLLBACK");
+            if (db && sqlite3_get_autocommit(db.get()) == 0) (void)rollbackOrRecover(db, control);
             outcome.error = WireError::make(ErrorCode::Internal, method + " failed: " + e.what());
         } catch (...) {
-            if (sqlite3_get_autocommit(db) == 0) (void)savesql::exec(db, "ROLLBACK");
+            if (db && sqlite3_get_autocommit(db.get()) == 0) (void)rollbackOrRecover(db, control);
             outcome.error = WireError::make(ErrorCode::Internal, method + " failed with an unknown exception");
         }
         done(std::move(outcome));
@@ -1536,8 +1831,8 @@ void SqlStore::mutationsStandalone(std::string method, Json params, std::functio
 
 void SqlStore::mutationsInTx(std::uint64_t generation, std::string method, Json params,
                              std::function<void(SqlOutcome)> done) {
-    m_worker->post([database = m_database, control = m_control, generation, method = std::move(method),
-                    params = std::move(params), done = std::move(done)](sqlite3* db) mutable {
+    m_worker->postWithDb([database = m_database, control = m_control, generation, method = std::move(method),
+                          params = std::move(params), done = std::move(done)](store::Db& db) mutable {
         SqlOutcome outcome;
         bool entered = false;
         try {
@@ -1545,6 +1840,9 @@ void SqlStore::mutationsInTx(std::uint64_t generation, std::string method, Json 
                 std::lock_guard lock(control->mutex);
                 if (control->cancelledGen.load(std::memory_order_acquire) >= generation || control->activeGen != generation) {
                     outcome.cancelled = true;
+                } else if (!db) {
+                    outcome.error = retiredConnectionError();
+                    outcome.transactionClosed = true;
                 } else {
                     control->inStatement = true;
                     entered = true;
@@ -1553,14 +1851,14 @@ void SqlStore::mutationsInTx(std::uint64_t generation, std::string method, Json 
             if (entered) {
                 SqlOutcome step;
                 {
-                    const ExecutionCancelGuard cancelGuard(db, control, generation);
+                    const ExecutionCancelGuard cancelGuard(db.get(), control, generation);
                     if (!cancelGuard.isCancelled()) {
                         step = (method == "mutations.find")
-                                   ? sqlstore::runMutationsFind(db, params)
-                                   : sqlstore::runMutationsWrite(db, database, method, params);
+                                   ? sqlstore::runMutationsFind(db.get(), params)
+                                   : sqlstore::runMutationsWrite(db.get(), database, method, params);
                     }
                 }
-                const bool closedBySqlite = step.error.has_value() && (sqlite3_get_autocommit(db) != 0);
+                const bool closedBySqlite = step.error.has_value() && (sqlite3_get_autocommit(db.get()) != 0);
                 bool cancelled = false;
                 {
                     std::lock_guard lock(control->mutex);
@@ -1608,21 +1906,22 @@ void SqlStore::cancelLease(std::uint64_t generation, std::function<void()> onCle
             sqlite3_interrupt(m_control->db);
         }
     }
-    m_worker->post([control = m_control, generation, onCleanedUp = std::move(onCleanedUp)](sqlite3* db) mutable {
+    m_worker->postWithDb([control = m_control, generation, onCleanedUp = std::move(onCleanedUp)](store::Db& db) mutable {
         try {
             bool shouldRollback = false;
             {
                 std::lock_guard lock(control->mutex);
                 shouldRollback = (control->activeGen == generation);
             }
-            if (shouldRollback && sqlite3_get_autocommit(db) == 0) {
-                (void)savesql::exec(db, "ROLLBACK");
+            if (shouldRollback && db && sqlite3_get_autocommit(db.get()) == 0) {
+                (void)rollbackOrRecover(db, control);
             }
             {
                 std::lock_guard lock(control->mutex);
                 if (control->activeGen == generation) control->activeGen = 0;
             }
         } catch (...) {
+            if (db && sqlite3_get_autocommit(db.get()) == 0) (void)rollbackOrRecover(db, control);
             std::lock_guard lock(control->mutex);
             if (control->activeGen == generation) control->activeGen = 0;
         }
@@ -1639,8 +1938,8 @@ ShutdownStatus SqlStore::shutdown(std::chrono::steady_clock::time_point deadline
             sqlite3_interrupt(m_control->db);
         }
     }
-    m_worker->post([control = m_control](sqlite3* db) {
-        if (sqlite3_get_autocommit(db) == 0) (void)savesql::exec(db, "ROLLBACK");
+    m_worker->postWithDb([control = m_control](store::Db& db) {
+        if (db && sqlite3_get_autocommit(db.get()) == 0) (void)savesql::exec(db.get(), "ROLLBACK");
         std::lock_guard lock(control->mutex);
         control->db = nullptr;
         control->activeGen = 0;
