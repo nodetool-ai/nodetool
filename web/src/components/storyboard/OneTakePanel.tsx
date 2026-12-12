@@ -62,6 +62,7 @@ import {
   resolveOneTakeSettings
 } from "../../hooks/storyboard/useRenderOneTake";
 import { useVideoModelsByProvider } from "../../hooks/useModelsByProvider";
+import { toShotModelRef } from "../../lib/storyboard/shotModelRef";
 import type { VideoModelValue } from "../../stores/ApiTypes";
 import { ASPECT_OPTIONS } from "./aspectOptions";
 import { modelFieldSx } from "./shotRenderModels";
@@ -270,7 +271,7 @@ const OneTakePanelInner: React.FC<OneTakePanelProps> = ({
   const handleModelChange = useCallback(
     (value: VideoModelValue) =>
       update({
-        model: { id: value.id, provider: value.provider, name: value.name }
+        model: toShotModelRef(value)
       }),
     [update]
   );

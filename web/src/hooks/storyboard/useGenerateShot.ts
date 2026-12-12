@@ -61,6 +61,7 @@ import {
   applyBlockoutToClipRequest,
   type ClipBlockoutSource
 } from "../../lib/storyboard/blockoutRequest";
+import { toShotModelRef } from "../../lib/storyboard/shotModelRef";
 import { useEntities } from "../../serverState/useEntities";
 import {
   useImageModelsByProvider,
@@ -418,18 +419,19 @@ export const useGenerateShot = (): UseGenerateShotResult => {
         resolution: STILL_RESOLUTION,
         variations: 1
       };
-      if (model) {
-        data.provider = model.provider;
-        data.model = model.id;
+      const shotModel = model ? toShotModelRef(model) : undefined;
+      if (shotModel) {
+        data.provider = shotModel.provider;
+        data.model = shotModel.id;
         useStoryboardStore
           .getState()
-          .updateShot(boardId, shot.id, { still_model: model });
+          .updateShot(boardId, shot.id, { still_model: shotModel });
         useLastModelStore.getState().remember("image", {
-          provider: model.provider,
-          model: model.id
+          provider: shotModel.provider,
+          model: shotModel.id
         });
       }
-      const renderShot = model ? { ...shot, still_model: model } : shot;
+      const renderShot = shotModel ? { ...shot, still_model: shotModel } : shot;
       await startDirectGeneration(
         boardId,
         renderShot,
@@ -623,22 +625,23 @@ export const useGenerateShot = (): UseGenerateShotResult => {
       if (requestedDurationMs !== undefined) {
         data.duration = requestedDurationMs / 1000;
       }
-      if (model) {
-        data.provider = model.provider;
-        data.model = model.id;
+      const shotModel = model ? toShotModelRef(model) : undefined;
+      if (shotModel) {
+        data.provider = shotModel.provider;
+        data.model = shotModel.id;
         useStoryboardStore
           .getState()
-          .updateShot(boardId, shot.id, { clip_model: model });
+          .updateShot(boardId, shot.id, { clip_model: shotModel });
         useLastModelStore.getState().remember("video", {
-          provider: model.provider,
-          model: model.id
+          provider: shotModel.provider,
+          model: shotModel.id
         });
         useLastModelStore.getState().rememberForTask("video", requiredTask, {
-          provider: model.provider,
-          model: model.id
+          provider: shotModel.provider,
+          model: shotModel.id
         });
       }
-      const renderShot = model ? { ...shot, clip_model: model } : shot;
+      const renderShot = shotModel ? { ...shot, clip_model: shotModel } : shot;
       await Promise.all(
         productionCandidates.map((production) =>
           startDirectGeneration(
