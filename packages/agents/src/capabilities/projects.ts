@@ -24,6 +24,7 @@ import {
   requireCapabilityMethod,
   resolveCapabilityMethod
 } from "./store-port.js";
+import { resolveOwnedProjectIdParam } from "./project-scope.js";
 import {
   listProjectsSpec,
   searchProjectsSpec,
@@ -433,19 +434,88 @@ const moveToProject: CapabilityExport = {
     const itemId = rawId.trim();
 
     if (run.store !== undefined) {
+      if (
+        type === "asset" &&
+        run.store.updateAsset !== undefined &&
+        run.store.getProject !== undefined
+      ) {
+        const resolved = await resolveOwnedProjectIdParam(run, {
+          project_id: named
+        });
+        if ("error" in resolved || !resolved.projectId) {
+          return "error" in resolved ? resolved : notFound(named);
+        }
+        try {
+          let existingProjectId: string | null | undefined;
+          if (run.store.getAsset !== undefined) {
+            const existing = await run.store.getAsset({ userId, id: itemId });
+            if (!existing) return { error: `Asset ${itemId} was not found.` };
+            if (
+              existing.project_id !== resolved.projectId &&
+              existing.content_type === "folder"
+            ) {
+              return {
+                error:
+                  "Folders cannot be moved to another project directly — move their assets instead."
+              };
+            }
+            existingProjectId = existing.project_id;
+          }
+          const updated = await run.store.updateAsset({
+            userId,
+            id: itemId,
+            projectId: resolved.projectId,
+            ...(existingProjectId !== resolved.projectId && {
+              parentId: userId
+            })
+          });
+          if (!updated) return { error: `Asset ${itemId} was not found.` };
+          return {
+            moved: true,
+            type,
+            id: updated.id,
+            project_id: resolved.projectId
+          };
+        } catch (error) {
+          return {
+            error: error instanceof Error ? error.message : String(error)
+          };
+        }
+      }
       return {
         error: "move_to_project is not available on this store."
       };
     }
 
     const models = await import("@nodetool-ai/models");
-    const target = await models.Project.findOwned(userId, named);
+    let target;
+    try {
+      target =
+        named === `personal:${userId}`
+          ? await models.Project.ensurePersonal(userId)
+          : await models.Project.findOwned(userId, named);
+    } catch (error) {
+      return {
+        error: error instanceof Error ? error.message : String(error)
+      };
+    }
     if (!target) return notFound(named);
 
     try {
       if (type === "asset") {
         const asset = await models.Asset.find(userId, itemId);
         if (!asset) return { error: `Asset ${itemId} was not found.` };
+        if (asset.project_id !== target.id) {
+          if (asset.content_type === "folder") {
+            return {
+              error:
+                "Folders cannot be moved to another project directly — move their assets instead."
+            };
+          }
+          // Reset folder parent to the destination project's Home root so the
+          // moved asset is never left attached to a folder in the old project.
+          asset.parent_id = userId;
+        }
         await models.saveAssetInProject(asset, target.id);
         return { moved: true, type, id: asset.id, project_id: target.id };
       }

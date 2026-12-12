@@ -175,7 +175,12 @@ export function createCapabilityRun(
         throw new Error(`no capability is registered for "${name}"`);
       }
       return invokeCapability(run, entry, args ?? {});
-    }
+    },
+    withSignal: (signal) =>
+      createCapabilityRun({
+        ...options,
+        signal
+      })
   };
 
   return run;

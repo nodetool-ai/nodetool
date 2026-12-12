@@ -132,6 +132,10 @@ import {
 } from "./media.specs.js";
 import { assetUriForBareId, ownedStorageReference } from "./storage-reference.js";
 import {
+  parseOptionalDirectoryParam,
+  resolveOwnedProjectIdParam
+} from "./project-scope.js";
+import {
   generateText,
   imagePart,
   messageText,
@@ -201,11 +205,42 @@ interface MediaGeneration {
   mime?: string;
 }
 
+interface MediaDestination {
+  projectId?: string;
+  directory?: string;
+}
+
+async function resolveMediaDestination(
+  run: CapabilityRun,
+  params: Record<string, unknown>
+): Promise<MediaDestination | { error: string }> {
+  const project = await resolveOwnedProjectIdParam(run, params);
+  if ("error" in project) return project;
+  const dir = parseOptionalDirectoryParam(params);
+  if ("error" in dir) return dir;
+  if (
+    dir.directory !== undefined &&
+    !outputFileOf(params) &&
+    !run.context.hasModelInterface?.("createAsset") &&
+    run.context.hasModelInterface?.("createAssetFromStream")
+  ) {
+    return {
+      error:
+        "Custom directory placement is not supported on a daemon-backed store. Omit directory or pass output_file instead."
+    };
+  }
+  return {
+    ...(project.projectId !== undefined && { projectId: project.projectId }),
+    ...(dir.directory !== undefined && { directory: dir.directory })
+  };
+}
+
 /** The request every media capability hands `runGeneration`. */
 function generationRequest(
   id: string,
   params: Record<string, unknown>,
-  spec: MediaGeneration
+  spec: MediaGeneration,
+  destination?: MediaDestination
 ): GenerationRequest {
   const outputFile = outputFileOf(params);
   const persist: GenerationRequest["persist"] = {};
@@ -214,6 +249,12 @@ function generationRequest(
   if (outputFile) {
     persist.name = path.basename(outputFile);
     persist.path = outputFile;
+  }
+  if (destination?.projectId !== undefined) {
+    persist.projectId = destination.projectId;
+  }
+  if (destination?.directory !== undefined) {
+    persist.directory = destination.directory;
   }
   if (spec.mime) persist.mime = spec.mime;
   return {
@@ -237,7 +278,13 @@ async function finishOutput(
   context: ProcessingContext,
   bytes: Uint8Array,
   assets: ReadonlyArray<{ asset_id?: string | null; uri: string }>,
-  opts: { namePrefix: string; mime: string; outputFile?: string }
+  opts: {
+    namePrefix: string;
+    mime: string;
+    outputFile?: string;
+    projectId?: string;
+    directory?: string;
+  }
 ): Promise<SavedOutput> {
   const first = assets[0];
   if (!first || !isNonEmptyString(first.asset_id)) {
@@ -252,8 +299,16 @@ async function finishOutput(
   };
   if (opts.outputFile) {
     try {
+      const effectiveContext =
+        opts.projectId !== undefined
+          ? {
+              userId: context.userId,
+              projectId: opts.projectId,
+              workspace: context.workspace
+            }
+          : context;
       const written = await ensureRunFile(
-        context,
+        effectiveContext,
         bytes,
         opts.outputFile,
         opts.mime,
@@ -293,15 +348,24 @@ function startMediaBackgroundGeneration(
   context: ProcessingContext,
   req: GenerationRequest,
   spec: MediaGeneration,
-  params: Record<string, unknown>
+  params: Record<string, unknown>,
+  destination?: MediaDestination
 ): Record<string, unknown> {
   const outputFile = outputFileOf(params);
   const started = startBackgroundGeneration(context, async () => {
     const result = await context.runGeneration(req);
     const bytes = generatedBytes(result.output);
     if (bytes && outputFile) {
+      const effectiveContext =
+        destination?.projectId !== undefined
+          ? {
+              userId: context.userId,
+              projectId: destination.projectId,
+              workspace: context.workspace
+            }
+          : context;
       await ensureRunFile(
-        context,
+        effectiveContext,
         bytes,
         outputFile,
         spec.mime ?? inferImageMime(bytes),
@@ -339,9 +403,11 @@ async function runMediaGeneration(
       return { error: error instanceof Error ? error.message : String(error) };
     }
   }
-  const req = generationRequest(id, params, spec);
+  const destination = await resolveMediaDestination(run, params);
+  if ("error" in destination) return destination;
+  const req = generationRequest(id, params, spec, destination);
   if (params["background"] === true) {
-    return startMediaBackgroundGeneration(context, req, spec, params);
+    return startMediaBackgroundGeneration(context, req, spec, params, destination);
   }
   try {
     const result = await context.runGeneration(req);
@@ -359,7 +425,13 @@ async function runMediaGeneration(
     const persisted = await finishOutput(context, bytes, result.assets, {
       namePrefix: spec.namePrefix,
       mime: spec.mime ?? inferImageMime(bytes),
-      outputFile: outputFileOf(params)
+      outputFile: outputFileOf(params),
+      ...(destination.projectId !== undefined && {
+        projectId: destination.projectId
+      }),
+      ...(destination.directory !== undefined && {
+        directory: destination.directory
+      })
     });
     if (!hasOutputHandle(persisted)) {
       return {
@@ -493,6 +565,9 @@ const segmentImage: CapabilityExport = {
     if (!isNonEmptyString(inputFile))
       return { error: "input_file is required" };
 
+    const destination = await resolveMediaDestination(run, params);
+    if ("error" in destination) return destination;
+
     const rawPoints = params["points"];
     const points = Array.isArray(rawPoints)
       ? rawPoints
@@ -520,7 +595,13 @@ const segmentImage: CapabilityExport = {
       for (const [index, found] of masks.entries()) {
         const persisted = await persistOutput(context, found.mask, {
           namePrefix: `segment-mask-${index + 1}`,
-          mime: found.mimeType || inferImageMime(found.mask)
+          mime: found.mimeType || inferImageMime(found.mask),
+          ...(destination.projectId !== undefined && {
+            projectId: destination.projectId
+          }),
+          ...(destination.directory !== undefined && {
+            directory: destination.directory
+          })
         });
         saved.push({
           label: found.label ?? null,
@@ -1191,8 +1272,16 @@ function runAudioGeneration(
             try {
               // The seam already wrote a named file into the project folder,
               // which is the run's workspace on every server host.
+              const effectiveContext =
+                req.persist?.projectId !== undefined
+                  ? {
+                      userId: context.userId,
+                      projectId: req.persist.projectId,
+                      workspace: context.workspace
+                    }
+                  : context;
               await ensureRunFile(
-                context,
+                effectiveContext,
                 output.data,
                 destination,
                 mime,
@@ -1247,6 +1336,8 @@ const generateSpeech: CapabilityExport = {
     if (!isNonEmptyString(text)) {
       return { error: "text is required" };
     }
+    const destination = await resolveMediaDestination(run, params);
+    if ("error" in destination) return destination;
     const outputFile = outputFileOf(params);
     const speechParams: EncodedSpeechParams = {
       text,
@@ -1264,7 +1355,7 @@ const generateSpeech: CapabilityExport = {
       namePrefix: "generated-speech",
       params: { ...speechParams }
     };
-    const req = generationRequest(randomUUID(), params, spec);
+    const req = generationRequest(randomUUID(), params, spec, destination);
     return runAudioGeneration(
       run.context,
       req,
@@ -1287,6 +1378,8 @@ const generateMusic: CapabilityExport = {
     if (!isNonEmptyString(prompt)) {
       return { error: "prompt is required" };
     }
+    const destination = await resolveMediaDestination(run, params);
+    if ("error" in destination) return destination;
     const outputFile = outputFileOf(params);
     const musicParams = {
       prompt,
@@ -1306,7 +1399,7 @@ const generateMusic: CapabilityExport = {
       namePrefix: "generated-music",
       params: musicParams
     };
-    const req = generationRequest(randomUUID(), params, spec);
+    const req = generationRequest(randomUUID(), params, spec, destination);
     return runAudioGeneration(
       run.context,
       req,

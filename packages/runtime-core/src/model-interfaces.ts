@@ -66,9 +66,15 @@ export interface AssetCreateParamsLike {
    * Exact path in the run's project folder, when the caller named the file
    * (an agent's `output_file`, a Save-file node's name). The file is written
    * there and the row points at it. Unset, the host picks a free name in
-   * `Generated/`.
+   * `directory` (or `Generated/`).
    */
   path?: string | null;
+  /**
+   * Optional project-relative subdirectory used when `path` is absent (for
+   * example `"refs/animatic"` or `""` for the project root). Unset defaults
+   * to `Generated/`.
+   */
+  directory?: string | null;
 }
 
 /** A non-folder asset surfaced when listing a folder's contents. */
@@ -417,6 +423,8 @@ export interface AssetSourceParams {
   contentType: string;
   /** Asset folder row the asset is listed under. Unset, the user's home folder. */
   parentId?: string | null;
+  /** Optional project-relative subdirectory when no exact path is given. */
+  directory?: string | null;
   metadata?: Record<string, unknown> | null;
   /**
    * The id a replayed write must find again, such as the stable id of one

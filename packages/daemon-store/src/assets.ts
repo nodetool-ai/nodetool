@@ -68,6 +68,11 @@ export function assetMethods(
   localPath: ((assetId: string) => Promise<string | null>) | undefined
 ): AssetMethods {
   const stage = async (args: AssetSourceParams): Promise<Staged> => {
+    if (args.directory !== undefined && args.directory !== null) {
+      throw new Error(
+        "Custom asset directory placement is not supported on a daemon-backed store."
+      );
+    }
     // A project of null names Personal, which the daemon picks for no project.
     const params = defined({ name: args.name, contentType: args.contentType, projectId: args.projectId ?? undefined });
     const result = resultOf(await call("assets.stage", params));

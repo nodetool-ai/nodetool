@@ -473,6 +473,24 @@ describe("assets from files and streams", () => {
     expect(daemon.sent("assets.stage")[0]?.params).toEqual({ name: "out.mp4", contentType: "video/mp4", projectId: "p1" });
   });
 
+  it("refuses custom directory placement instead of silently dropping it", async () => {
+    const { daemon, store } = setup();
+    async function* bytes(): AsyncGenerator<Uint8Array> {
+      yield new Uint8Array(4);
+    }
+    await expect(
+      required(store.createAssetFromStream, "createAssetFromStream")({
+        userId: OWNER,
+        stream: bytes(),
+        name: "out.mp4",
+        contentType: "video/mp4",
+        projectId: "p1",
+        directory: "renders/ep01"
+      })
+    ).rejects.toThrow("Custom asset directory placement is not supported");
+    expect(daemon.sent("assets.stage")).toHaveLength(0);
+  });
+
   it("answers the owned asset of the replay id and stages nothing", async () => {
     const daemon = seeded();
     const files = recordingFiles();

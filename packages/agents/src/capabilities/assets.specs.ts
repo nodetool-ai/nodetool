@@ -37,6 +37,11 @@ export const LIST_ASSETS_SCHEMA: JsonSchema = {
       type: "number",
       description: "Maximum number of assets to return",
       default: 100
+    },
+    project_id: {
+      type: "string",
+      description:
+        "Optional project id (full id, 12-char prefix, or personal:<user_id>) to list from. Defaults to the current project or Personal."
     }
   },
   required: []
@@ -75,6 +80,16 @@ export const SAVE_ASSET_SCHEMA: JsonSchema = {
       type: "string",
       description:
         "MIME type (e.g. 'text/markdown', 'application/json', 'image/png'). Defaults to text/plain for text and application/octet-stream for binary; with `source` it is taken from the response or the file extension when omitted."
+    },
+    project_id: {
+      type: "string",
+      description:
+        "Optional destination project id (full id, 12-char prefix, or personal:<user_id>). Defaults to the current project or Personal."
+    },
+    directory: {
+      type: "string",
+      description:
+        "Optional project-relative subfolder (e.g. 'refs/animatic', or '.' for the project root). Defaults to 'Generated'."
     }
   },
   required: ["name"]
@@ -97,6 +112,11 @@ export const ASSET_SEARCH_SCHEMA: JsonSchema = {
     limit: {
       type: "number",
       description: `Maximum results (default ${DEFAULT_LIMIT}, max ${MAX_LIMIT}).`
+    },
+    project_id: {
+      type: "string",
+      description:
+        "Optional project id (full id, 12-char prefix, or personal:<user_id>) to search in. Defaults to the current project or Personal."
     }
   },
   required: []
@@ -114,6 +134,11 @@ export const ASSET_LIST_SCHEMA: JsonSchema = {
     limit: {
       type: "number",
       description: `Maximum results (default ${DEFAULT_LIMIT}, max ${MAX_LIMIT}).`
+    },
+    project_id: {
+      type: "string",
+      description:
+        "Optional project id (full id, 12-char prefix, or personal:<user_id>) to list from. Defaults to the current project or Personal."
     }
   },
   required: []
@@ -131,7 +156,13 @@ export const LIST_IMAGES_SCHEMA = z
       .positive()
       .max(100)
       .optional()
-      .describe("Max handles to return (default 25).")
+      .describe("Max handles to return (default 25)."),
+    project_id: z
+      .string()
+      .optional()
+      .describe(
+        "Optional project id (full id, 12-char prefix, or personal:<user_id>) to list from. Defaults to the current project or Personal."
+      )
   })
   .loose();
 
@@ -190,6 +221,11 @@ export const getAssetSpec: CapabilitySpec = {
       asset_id: {
         type: "string",
         description: "The ID of the asset"
+      },
+      project_id: {
+        type: "string",
+        description:
+          "Optional project id (full id, 12-char prefix, or personal:<user_id>) containing the asset."
       }
     },
     required: ["asset_id"]
@@ -225,6 +261,11 @@ export const readAssetSpec: CapabilitySpec = {
         type: "string",
         description:
           "What to read: an asset:// URI, an asset id, a /api/storage/ key, or a stored file name."
+      },
+      project_id: {
+        type: "string",
+        description:
+          "Optional project id (full id, 12-char prefix, or personal:<user_id>) containing the asset."
       }
     },
     required: ["name"]
@@ -302,10 +343,10 @@ export const viewImageSpec: CapabilitySpec = {
 export const updateAssetSpec: CapabilitySpec = {
   name: "update_asset",
   description:
-    "Rename one of your assets, move it into a different folder, or set its " +
-    "tags. Pass parent_id to move it; the folder must be yours, must be a " +
-    "folder, and must not sit under the asset itself. Pass tags to replace " +
-    "its tags; asset_search finds assets by them. Content type and bytes " +
+    "Rename one of your assets, move it into a different folder or project, or set its " +
+    "tags. Pass parent_id to move it into a folder; pass project_id to move it into " +
+    "another project you own (accepts full id, 12-char prefix, or personal:<user_id>). " +
+    "Pass tags to replace its tags; asset_search finds assets by them. Content type and bytes " +
     "cannot be changed here — replace the asset instead.",
   inputSchema: {
     type: "object",
@@ -316,6 +357,11 @@ export const updateAssetSpec: CapabilitySpec = {
         type: "string",
         description:
           "Id of the destination folder. Your user id names the top-level Home folder."
+      },
+      project_id: {
+        type: "string",
+        description:
+          "Destination project id (full id, 12-char prefix, or personal:<user_id>) to move the asset into."
       },
       tags: {
         type: "array",

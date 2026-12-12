@@ -242,6 +242,11 @@ export interface CapabilityRun {
   readonly store?: ProcessingContextModelInterfaces;
   /** The single choke point: lookup → gate → impl. Every surface calls this. */
   invoke(name: string, args: Record<string, unknown>): Promise<unknown>;
+  /**
+   * Derive a child run bound to a per-call abort signal (e.g. one MCP
+   * `execute_code` invocation) while sharing context, gate, budget, and store.
+   */
+  withSignal?(signal: AbortSignal): CapabilityRun;
 }
 
 /** One registered capability: what it is, and what it does. */

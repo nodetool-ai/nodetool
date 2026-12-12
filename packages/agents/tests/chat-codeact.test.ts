@@ -24,6 +24,7 @@ import {
   renderNodetoolNamespaceLine
 } from "../src/codeact/nodetool-api.js";
 import { createSandboxClock } from "../src/js-sandbox.js";
+import { UNGATED, createCapabilityRun } from "../src/capabilities/invoke.js";
 import { createMockContext } from "./_helpers/mock-context.js";
 
 const objectSchema = (props: Record<string, unknown>) => ({
@@ -1126,4 +1127,73 @@ describe("turn-scoped prompt in a chat session", () => {
     expect(obs.error ?? "").not.toContain("allowlist");
     expect(obs.error).toContain("no readable SKILL.md");
   }, 60_000);
+});
+
+describe("per-action cancellation reaches imported capabilities", () => {
+  it("propagates executeAction's per-call signal into an in-flight imported capability", async () => {
+    let observedSignal: AbortSignal | undefined;
+    const capabilityAborted = new Promise<void>((resolve) => {
+      const capabilityRun = createCapabilityRun({
+        context: createMockContext({ userId: "u1" }) as unknown as ProcessingContext,
+        gate: UNGATED,
+        capabilities: [
+          {
+            spec: {
+              name: "list_assets",
+              description: "list",
+              inputSchema: objectSchema({}),
+              category: "read"
+            },
+            impl: async (run) => {
+              observedSignal = run.signal;
+              await new Promise<void>((done) => {
+                if (run.signal?.aborted) {
+                  resolve();
+                  done();
+                  return;
+                }
+                run.signal?.addEventListener(
+                  "abort",
+                  () => {
+                    resolve();
+                    done();
+                  },
+                  { once: true }
+                );
+              });
+              return { cancelled: true };
+            }
+          }
+        ]
+      });
+
+      const session = createChatCodeActSession({
+        tools: [
+          {
+            name: "list_assets",
+            description: "list",
+            inputSchema: objectSchema({})
+          }
+        ],
+        executeTool: async () => ({}),
+        capabilityRun
+      });
+
+      const controller = new AbortController();
+      const pending = session.executeAction(
+        {
+          code:
+            'import { list_assets } from "@nodetool-ai/sandbox-nodetool/assets";\n' +
+            "return await list_assets({});"
+        },
+        { signal: controller.signal }
+      );
+      setTimeout(() => controller.abort(), 150);
+      void pending;
+    });
+
+    await capabilityAborted;
+    expect(observedSignal).toBeDefined();
+    expect(observedSignal?.aborted).toBe(true);
+  }, 15_000);
 });

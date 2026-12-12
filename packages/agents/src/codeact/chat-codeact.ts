@@ -53,13 +53,15 @@ import {
   type ChatCodeActCoreOptions,
   type ChatCodeActInSessionTool,
   type ChatCodeActSession,
-  type ChatCodeActToolCall
+  type ChatCodeActToolCall,
+  type ExecuteCodeActionOptions
 } from "./chat-codeact-core.js";
 
 export {
   completedCallsNote,
   type ChatCodeActSession,
-  type ChatCodeActToolCall
+  type ChatCodeActToolCall,
+  type ExecuteCodeActionOptions
 };
 
 export interface ChatCodeActSessionOptions extends ChatCodeActCoreOptions {

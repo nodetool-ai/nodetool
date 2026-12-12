@@ -58,6 +58,10 @@ export interface GenerationAssetArgs {
   parentId: string | null;
   nodeId: string | null;
   metadata: Record<string, unknown>;
+  /** Target project id override; unset uses the context's bound project. */
+  projectId?: string | null;
+  /** Project-relative subdirectory when `path` is unset. */
+  directory?: string | null;
   /** Exact path in the run's project folder; see `GenerationRequest.persist`. */
   path?: string;
 }
@@ -70,6 +74,10 @@ export interface GenerationStreamAssetArgs {
   parentId: string | null;
   nodeId: string | null;
   metadata: Record<string, unknown>;
+  /** Target project id override; unset uses the context's bound project. */
+  projectId?: string | null;
+  /** Project-relative subdirectory when no exact path is given. */
+  directory?: string | null;
   signal?: AbortSignal;
   /** The id a replay finds again: `GenerationOutputAsset.id`. */
   id?: string;
