@@ -179,6 +179,7 @@ export function createCapabilityRun(
     withSignal: (signal) =>
       createCapabilityRun({
         ...options,
+        availableSecrets: options.availableSecrets,
         signal
       })
   };
