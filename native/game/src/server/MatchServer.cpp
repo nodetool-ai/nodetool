@@ -7,9 +7,11 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <fstream>
 #include <iomanip>
 #include <numeric>
+#include <set>
 #include <sstream>
 #include <type_traits>
 
@@ -90,12 +92,133 @@ double percentileNearestRank(const std::vector<double> &sorted, double pct) noex
   return sorted[idx];
 }
 
+// Strict JSON-free scalar parser for declared OpaqueJson entity property values.
+std::optional<net::ReplicatedProp>
+parseDeclaredProp(const schema::NativeGameReplicationProperty &decl,
+                  const schema::OpaqueJson &rawVal) {
+  std::string_view s = rawVal.raw;
+  while (!s.empty() && (s.front() == ' ' || s.front() == '\t' || s.front() == '\n' || s.front() == '\r')) {
+    s.remove_prefix(1);
+  }
+  while (!s.empty() && (s.back() == ' ' || s.back() == '\t' || s.back() == '\n' || s.back() == '\r')) {
+    s.remove_suffix(1);
+  }
+  if (s.empty() || s == "null") {
+    return std::nullopt;
+  }
+
+  net::ReplicatedProp out;
+  out.key = decl.key.substr(0, net::kMaxStringBytes);
+
+  switch (decl.valueType) {
+  case schema::NativeGameReplicationPropertyValueType::Bool:
+    out.kind = net::ReplicatedPropKind::Bool;
+    if (s == "true") {
+      out.boolValue = true;
+      return out;
+    }
+    if (s == "false") {
+      out.boolValue = false;
+      return out;
+    }
+    return std::nullopt;
+
+  case schema::NativeGameReplicationPropertyValueType::Number: {
+    out.kind = net::ReplicatedPropKind::Number;
+    std::string tmp(s);
+    char *end = nullptr;
+    const double val = std::strtod(tmp.c_str(), &end);
+    if (end == tmp.c_str() || *end != '\0' || !std::isfinite(val)) {
+      return std::nullopt;
+    }
+    out.numberValue = val;
+    return out;
+  }
+
+  case schema::NativeGameReplicationPropertyValueType::String: {
+    out.kind = net::ReplicatedPropKind::String;
+    if (s.size() < 2 || s.front() != '"' || s.back() != '"') {
+      return std::nullopt;
+    }
+    std::string unescaped;
+    unescaped.reserve(s.size() - 2);
+    for (std::size_t i = 1; i + 1 < s.size(); ++i) {
+      if (s[i] == '\\' && i + 2 < s.size()) {
+        ++i;
+        switch (s[i]) {
+        case '"':
+          unescaped.push_back('"');
+          break;
+        case '\\':
+          unescaped.push_back('\\');
+          break;
+        case '/':
+          unescaped.push_back('/');
+          break;
+        case 'n':
+          unescaped.push_back('\n');
+          break;
+        case 'r':
+          unescaped.push_back('\r');
+          break;
+        case 't':
+          unescaped.push_back('\t');
+          break;
+        default:
+          unescaped.push_back(s[i]);
+          break;
+        }
+      } else {
+        unescaped.push_back(s[i]);
+      }
+    }
+    std::size_t maxLen = net::kMaxStringBytes;
+    if (decl.maxBytes.has_value() && *decl.maxBytes > 0) {
+      maxLen = std::min<std::size_t>(maxLen, static_cast<std::size_t>(*decl.maxBytes));
+    }
+    out.stringValue = unescaped.substr(0, maxLen);
+    return out;
+  }
+  }
+  return std::nullopt;
+}
+
+std::vector<replication::AuthoritativeProp>
+extractDeclaredProps(const std::optional<schema::NativeGameReplication> &repSpec,
+                     const std::map<std::string, schema::OpaqueJson> &props) {
+  std::vector<replication::AuthoritativeProp> out;
+  if (!repSpec.has_value() || !repSpec->properties.has_value()) {
+    return out;
+  }
+  for (const auto &decl : *repSpec->properties) {
+    if (out.size() >= net::kMaxEntityProps) {
+      break;
+    }
+    const auto it = props.find(decl.key);
+    if (it == props.end()) {
+      continue;
+    }
+    auto parsed = parseDeclaredProp(decl, it->second);
+    if (!parsed.has_value()) {
+      continue;
+    }
+    replication::AuthoritativeProp ap;
+    ap.prop = std::move(*parsed);
+    ap.audience = (decl.audience == schema::NativeGameReplicationPropertyAudience::Owner)
+                      ? replication::PropAudience::Owner
+                      : replication::PropAudience::All;
+    out.push_back(std::move(ap));
+  }
+  return out;
+}
+
 net::ReplicatedEvent toReplicatedEvent(const schema::NativeGameEvent &ev, std::uint32_t tick,
                                        std::uint16_t ordinal) {
   net::ReplicatedEvent repEv;
-  repEv.epoch = 0; // Stamped with active matchEpoch by MatchServer.
+  repEv.epoch = 0; // Stamped with active matchEpoch by ServerReplicator.
   repEv.tick = tick;
   repEv.ordinal = ordinal;
+  repEv.persistent = false;
   std::visit(
       [&](const auto &v) {
         using T = std::decay_t<decltype(v)>;
@@ -120,6 +243,41 @@ net::ReplicatedEvent toReplicatedEvent(const schema::NativeGameEvent &ev, std::u
         }
       },
       ev);
+  return repEv;
+}
+
+std::optional<net::ReplicatedEvent>
+toReplicatedPresentationEvent(const schema::NativePresentationEvent &ev, std::uint32_t tick,
+                              std::uint16_t ordinal, bool persistent) {
+  net::ReplicatedEvent repEv;
+  repEv.epoch = 0;
+  repEv.tick = tick;
+  repEv.ordinal = ordinal;
+  repEv.persistent = persistent;
+  bool valid = false;
+  std::visit(
+      [&](const auto &v) {
+        using T = std::decay_t<decltype(v)>;
+        if constexpr (std::is_same_v<T, schema::NativePresentationEventOption1>) {
+          repEv.kind = v.music ? "music" : "playAudio";
+          if (v.entityId.has_value()) {
+            repEv.entityId = v.entityId->substr(0, net::kMaxStringBytes);
+          }
+          repEv.detail = v.assetId.substr(0, net::kMaxStringBytes);
+          valid = true;
+        } else if constexpr (std::is_same_v<T, schema::NativePresentationEventOption2>) {
+          repEv.kind = "stopAudio";
+          if (v.entityId.has_value()) {
+            repEv.entityId = v.entityId->substr(0, net::kMaxStringBytes);
+          }
+          repEv.detail = v.voiceId.substr(0, net::kMaxStringBytes);
+          valid = true;
+        }
+      },
+      ev);
+  if (!valid) {
+    return std::nullopt;
+  }
   return repEv;
 }
 
@@ -180,6 +338,8 @@ std::uint32_t SessionMatchSimulation::currentTick() const { return currentTick_;
 
 std::uint8_t SessionMatchSimulation::dimension() const { return dimension_; }
 
+std::uint32_t SessionMatchSimulation::matchEpoch() const { return session_->matchEpoch(); }
+
 std::string SessionMatchSimulation::findEntityForSlot(std::uint16_t spawnSlot) const {
   const std::string candidate = "player_" + std::to_string(static_cast<unsigned>(spawnSlot) + 1u);
   const auto frame = session_->frameTyped();
@@ -223,28 +383,152 @@ std::string SessionMatchSimulation::findEntityForSlot(std::uint16_t spawnSlot) c
   return {};
 }
 
-void SessionMatchSimulation::onPlayerJoin(std::uint32_t playerId, std::uint16_t spawnSlot) {
-  playerSlots_[playerId] = spawnSlot;
-  const std::string entityId = findEntityForSlot(spawnSlot);
-  if (!entityId.empty() && !entityOwners_.contains(entityId)) {
-    playerEntities_[playerId] = entityId;
-    entityOwners_[entityId] = playerId;
+void SessionMatchSimulation::bindFallbackSlotEntities() {
+  for (const auto &[serverPid, sessionPid] : serverToSessionPlayer_) {
+    const auto &roster = session_->roster();
+    const auto rIt = roster.find(sessionPid);
+    if (rIt == roster.end() || !rIt->second.controlledEntityId.empty()) {
+      continue;
+    }
+    const auto slotIt = playerSlots_.find(serverPid);
+    if (slotIt == playerSlots_.end()) {
+      continue;
+    }
+    const std::string fallback = findEntityForSlot(slotIt->second);
+    if (!fallback.empty() && !session_->ownerOfEntity(fallback).has_value()) {
+      session_->setEntityOwner(fallback, sessionPid);
+    }
   }
 }
 
+void SessionMatchSimulation::onPlayerJoin(std::uint32_t playerId, std::uint16_t spawnSlot) {
+  playerSlots_[playerId] = spawnSlot;
+  const PlayerId sessionPid = session_->joinPlayer(static_cast<std::uint32_t>(spawnSlot));
+  serverToSessionPlayer_[playerId] = sessionPid;
+  sessionToServerPlayer_[sessionPid] = playerId;
+
+  const auto &roster = session_->roster();
+  const auto rIt = roster.find(sessionPid);
+  if (rIt != roster.end() && rIt->second.controlledEntityId.empty()) {
+    const std::string fallback = findEntityForSlot(spawnSlot);
+    if (!fallback.empty() && !session_->ownerOfEntity(fallback).has_value()) {
+      session_->setEntityOwner(fallback, sessionPid);
+    }
+  }
+}
+
+void SessionMatchSimulation::onPlayerDisconnect(std::uint32_t playerId) {
+  const auto it = serverToSessionPlayer_.find(playerId);
+  if (it == serverToSessionPlayer_.end()) {
+    return;
+  }
+  const PlayerId sessionPid = it->second;
+  if (session_->roster().contains(sessionPid)) {
+    session_->disconnectPlayer(sessionPid);
+  }
+}
+
+void SessionMatchSimulation::onPlayerResume(std::uint32_t playerId) {
+  const auto it = serverToSessionPlayer_.find(playerId);
+  if (it == serverToSessionPlayer_.end()) {
+    return;
+  }
+  const PlayerId sessionPid = it->second;
+  const auto &roster = session_->roster();
+  const auto rIt = roster.find(sessionPid);
+  if (rIt != roster.end() && rIt->second.connectionState == PlayerConnectionState::DisconnectedGrace) {
+    session_->resumePlayer(sessionPid);
+  }
+}
+
+std::vector<std::uint32_t> SessionMatchSimulation::expireDisconnectedPlayers() {
+  const auto expiredSessionIds = session_->expireDisconnectedPlayers();
+  std::vector<std::uint32_t> expiredServerIds;
+  expiredServerIds.reserve(expiredSessionIds.size());
+  for (PlayerId sessionPid : expiredSessionIds) {
+    const auto it = sessionToServerPlayer_.find(sessionPid);
+    if (it != sessionToServerPlayer_.end()) {
+      const std::uint32_t serverPid = it->second;
+      expiredServerIds.push_back(serverPid);
+      playerSlots_.erase(serverPid);
+      serverToSessionPlayer_.erase(serverPid);
+      sessionToServerPlayer_.erase(it);
+      leaveCallbackCount_ += 1;
+    }
+  }
+  return expiredServerIds;
+}
+
 void SessionMatchSimulation::onPlayerLeave(std::uint32_t playerId) {
+  const auto it = serverToSessionPlayer_.find(playerId);
+  if (it == serverToSessionPlayer_.end()) {
+    playerSlots_.erase(playerId);
+    return;
+  }
+  const PlayerId sessionPid = it->second;
   playerSlots_.erase(playerId);
-  if (auto it = playerEntities_.find(playerId); it != playerEntities_.end()) {
-    entityOwners_.erase(it->second);
-    playerEntities_.erase(it);
+  serverToSessionPlayer_.erase(it);
+  sessionToServerPlayer_.erase(sessionPid);
+  leaveCallbackCount_ += 1;
+
+  if (!session_->roster().contains(sessionPid)) {
+    return;
+  }
+
+  // First try tick-based natural expiration if already past grace deadline.
+  (void)session_->expireDisconnectedPlayers();
+  if (!session_->roster().contains(sessionPid)) {
+    return;
+  }
+
+  // Forced clean leave or wall-clock expiry ahead of tick counter: remove player from Session
+  // roster cleanly so the slot is freed immediately and Luau receives one Leave event.
+  SessionSnapshot snap = session_->snapshotTyped();
+  if (const auto rIt = snap.roster.find(sessionPid); rIt != snap.roster.end()) {
+    PlayerLifecycleEvent leaveEv{
+        PlayerLifecycleEventKind::Leave,
+        rIt->second.playerId,
+        rIt->second.spawnSlot,
+        rIt->second.controlledEntityId,
+        rIt->second.team,
+    };
+    snap.roster.erase(rIt);
+    for (auto ownIt = snap.entityOwners.begin(); ownIt != snap.entityOwners.end();) {
+      if (ownIt->second == sessionPid) {
+        ownIt = snap.entityOwners.erase(ownIt);
+      } else {
+        ++ownIt;
+      }
+    }
+    snap.pendingPlayerEvents.push_back(std::move(leaveEv));
+    session_->restoreTyped(snap);
   }
 }
 
 std::string SessionMatchSimulation::controlledEntityForPlayer(std::uint32_t playerId) const {
-  if (auto it = playerEntities_.find(playerId); it != playerEntities_.end()) {
-    return it->second;
+  const auto it = serverToSessionPlayer_.find(playerId);
+  if (it == serverToSessionPlayer_.end()) {
+    return {};
   }
-  return {};
+  const auto &roster = session_->roster();
+  const auto rIt = roster.find(it->second);
+  if (rIt == roster.end()) {
+    return {};
+  }
+  return rIt->second.controlledEntityId;
+}
+
+double SessionMatchSimulation::scoreForPlayer(std::uint32_t playerId) const {
+  const auto it = serverToSessionPlayer_.find(playerId);
+  if (it == serverToSessionPlayer_.end()) {
+    return 0.0;
+  }
+  const auto &roster = session_->roster();
+  const auto rIt = roster.find(it->second);
+  if (rIt == roster.end()) {
+    return 0.0;
+  }
+  return rIt->second.playerScore;
 }
 
 ServerTickOutput SessionMatchSimulation::extractFrame(const schema::NativeFrame &frame,
@@ -253,32 +537,60 @@ ServerTickOutput SessionMatchSimulation::extractFrame(const schema::NativeFrame 
   out.dimension = dimension_;
   out.sceneChanged = sceneChanged;
 
-  auto resolveHandle = [&](const std::string &entityId) -> net::EntityHandleGen {
-    auto it = entityHandles_.find(entityId);
-    if (it != entityHandles_.end()) {
-      return it->second;
+  auto resolveOwnerServerId = [&](std::string_view entityId) -> std::uint32_t {
+    const auto sessionOwner = session_->ownerOfEntity(entityId);
+    if (!sessionOwner.has_value()) {
+      return 0u;
     }
-    net::EntityHandleGen hg{nextHandle_++, 1u};
-    entityHandles_.emplace(entityId, hg);
-    return hg;
+    const auto it = sessionToServerPlayer_.find(*sessionOwner);
+    return (it != sessionToServerPlayer_.end()) ? it->second : 0u;
   };
 
   if (const auto *f3 = std::get_if<schema::NativeFrame3D>(&frame)) {
     out.tick = static_cast<std::uint32_t>(f3->tick);
     out.score = f3->score;
     out.sceneId = f3->sceneId;
-    out.entities.reserve(std::min(f3->entities.size(), net::kMaxEntitiesPerSnapshot));
+
+    // Collect moving kinematic platforms so grounded characters can publish their platform velocity.
+    struct KinematicPlatform {
+      std::array<float, 3> pos;
+      std::array<float, 3> halfExtents;
+      std::array<float, 3> vel;
+    };
+    std::vector<KinematicPlatform> platforms;
     for (const auto &e : f3->entities) {
-      if (out.entities.size() >= net::kMaxEntitiesPerSnapshot) {
+      if (e.body.has_value() && e.body->type == schema::NativeGameBodyType::Kinematic &&
+          e.velocity.has_value() && e.collider.has_value()) {
+        if (const auto *box = std::get_if<schema::NativeGameColliderOption0>(&*e.collider);
+            box && box->shape == schema::NativeGameColliderOption0Shape::Box) {
+          const schema::NativeGameTransform *tr = &e.transform;
+          if (auto wtIt = f3->worldTransforms.find(e.id); wtIt != f3->worldTransforms.end()) {
+            tr = &wtIt->second;
+          }
+          platforms.push_back(KinematicPlatform{
+              {static_cast<float>(tr->position[0]), static_cast<float>(tr->position[1]),
+               static_cast<float>(tr->position[2])},
+              {static_cast<float>(box->halfExtents[0]), static_cast<float>(box->halfExtents[1]),
+               static_cast<float>(box->halfExtents[2])},
+              {static_cast<float>((*e.velocity)[0]), static_cast<float>((*e.velocity)[1]),
+               static_cast<float>((*e.velocity)[2])},
+          });
+        }
+      }
+    }
+
+    out.authoritativeEntities.reserve(std::min(f3->entities.size(), net::kMaxEntitiesPerSnapshot));
+    for (const auto &e : f3->entities) {
+      if (out.authoritativeEntities.size() >= net::kMaxEntitiesPerSnapshot) {
         break;
       }
-      net::ReplicatedEntity rep;
-      const auto hg = resolveHandle(e.id);
-      rep.handle = hg.handle;
-      rep.generation = hg.generation;
-      if (auto ownerIt = entityOwners_.find(e.id); ownerIt != entityOwners_.end()) {
-        rep.ownerPlayerId = ownerIt->second;
+      if (e.replication.has_value() && e.replication->replicated.has_value() &&
+          !*e.replication->replicated) {
+        continue;
       }
+
+      replication::AuthoritativeEntityState rep;
+      rep.ownerPlayerId = resolveOwnerServerId(e.id);
       rep.entityId = e.id.substr(0, net::kMaxStringBytes);
 
       const schema::NativeGameTransform *tr = &e.transform;
@@ -292,15 +604,53 @@ ServerTickOutput SessionMatchSimulation::extractFrame(const schema::NativeFrame 
       rep.scale = {static_cast<float>(tr->scale[0]), static_cast<float>(tr->scale[1]),
                    static_cast<float>(tr->scale[2])};
 
-      if (e.grounded.value_or(false)) {
+      const bool grounded = e.grounded.value_or(false);
+      if (grounded) {
         rep.entityFlags |= net::kEntityFlagGrounded;
       }
+      float linSpeedSq = 0.0f;
       if (e.velocity.has_value()) {
         rep.entityFlags |= net::kEntityFlagHasVelocity;
         rep.linearVelocity = {static_cast<float>((*e.velocity)[0]),
                               static_cast<float>((*e.velocity)[1]),
                               static_cast<float>((*e.velocity)[2])};
+        linSpeedSq = rep.linearVelocity[0] * rep.linearVelocity[0] +
+                     rep.linearVelocity[1] * rep.linearVelocity[1] +
+                     rep.linearVelocity[2] * rep.linearVelocity[2];
       }
+      float angSpeedSq = 0.0f;
+      if (e.body.has_value() && e.body->angularVelocity.has_value()) {
+        rep.angularVelocity = {static_cast<float>((*e.body->angularVelocity)[0]),
+                               static_cast<float>((*e.body->angularVelocity)[1]),
+                               static_cast<float>((*e.body->angularVelocity)[2])};
+        angSpeedSq = rep.angularVelocity[0] * rep.angularVelocity[0] +
+                     rep.angularVelocity[1] * rep.angularVelocity[1] +
+                     rep.angularVelocity[2] * rep.angularVelocity[2];
+        if (angSpeedSq > 1e-10f) {
+          rep.entityFlags |= net::kEntityFlagHasAngularVelocity;
+        }
+      }
+      if (e.body.has_value() && e.body->type == schema::NativeGameBodyType::Dynamic &&
+          linSpeedSq < 1e-6f && angSpeedSq < 1e-6f) {
+        rep.entityFlags |= net::kEntityFlagSleeping;
+      }
+
+      if (e.character.has_value()) {
+        rep.entityFlags |= net::kEntityFlagHasMotorState;
+        if (grounded) {
+          for (const auto &plat : platforms) {
+            const float dx = std::fabs(rep.position[0] - plat.pos[0]);
+            const float dz = std::fabs(rep.position[2] - plat.pos[2]);
+            const float topY = plat.pos[1] + plat.halfExtents[1];
+            if (dx <= plat.halfExtents[0] + 0.5f && dz <= plat.halfExtents[2] + 0.5f &&
+                rep.position[1] >= topY - 0.25f && rep.position[1] <= topY + 2.0f) {
+              rep.platformVelocity = plat.vel;
+              break;
+            }
+          }
+        }
+      }
+
       if (e.visual.has_value()) {
         if (const auto *model = std::get_if<schema::NativeFrameEntity3DVisualModel>(&*e.visual)) {
           if (model->animation.has_value()) {
@@ -310,7 +660,9 @@ ServerTickOutput SessionMatchSimulation::extractFrame(const schema::NativeFrame 
           }
         }
       }
-      out.entities.push_back(std::move(rep));
+
+      rep.props = extractDeclaredProps(e.replication, e.props);
+      out.authoritativeEntities.push_back(std::move(rep));
     }
 
     std::uint16_t ordinal = 0;
@@ -320,22 +672,40 @@ ServerTickOutput SessionMatchSimulation::extractFrame(const schema::NativeFrame 
       }
       out.events.push_back(toReplicatedEvent(ev, out.tick, ordinal++));
     }
+    for (const auto &pe : f3->presentationEvents) {
+      if (out.events.size() >= net::kMaxEventsPerSnapshot) {
+        break;
+      }
+      if (auto repEv = toReplicatedPresentationEvent(pe, out.tick, ordinal++, false);
+          repEv.has_value()) {
+        out.events.push_back(std::move(*repEv));
+      }
+    }
+    std::uint16_t musicOrd = 0;
+    for (const auto &m : f3->music) {
+      if (out.persistentEffects.size() >= net::kMaxEventsPerSnapshot) {
+        break;
+      }
+      if (auto repEv = toReplicatedPresentationEvent(m, out.tick, musicOrd++, true);
+          repEv.has_value()) {
+        out.persistentEffects.push_back(std::move(*repEv));
+      }
+    }
   } else if (const auto *f2 = std::get_if<schema::NativeFrame2D>(&frame)) {
     out.tick = static_cast<std::uint32_t>(f2->tick);
     out.score = f2->score;
     out.sceneId = f2->sceneId;
-    out.entities.reserve(std::min(f2->entities.size(), net::kMaxEntitiesPerSnapshot));
+    out.authoritativeEntities.reserve(std::min(f2->entities.size(), net::kMaxEntitiesPerSnapshot));
     for (const auto &e : f2->entities) {
-      if (out.entities.size() >= net::kMaxEntitiesPerSnapshot) {
+      if (out.authoritativeEntities.size() >= net::kMaxEntitiesPerSnapshot) {
         break;
       }
-      net::ReplicatedEntity rep;
-      const auto hg = resolveHandle(e.id);
-      rep.handle = hg.handle;
-      rep.generation = hg.generation;
-      if (auto ownerIt = entityOwners_.find(e.id); ownerIt != entityOwners_.end()) {
-        rep.ownerPlayerId = ownerIt->second;
+      if (e.replication.has_value() && e.replication->replicated.has_value() &&
+          !*e.replication->replicated) {
+        continue;
       }
+      replication::AuthoritativeEntityState rep;
+      rep.ownerPlayerId = resolveOwnerServerId(e.id);
       rep.entityId = e.id.substr(0, net::kMaxStringBytes);
 
       const schema::NativeGame2dTransform *tr = &e.transform;
@@ -361,7 +731,8 @@ ServerTickOutput SessionMatchSimulation::extractFrame(const schema::NativeFrame 
         rep.animation = e.animation->substr(0, net::kMaxStringBytes);
         rep.animationTime = static_cast<float>(e.animationTick.value_or(0)) / 60.0f;
       }
-      out.entities.push_back(std::move(rep));
+      rep.props = extractDeclaredProps(e.replication, e.props);
+      out.authoritativeEntities.push_back(std::move(rep));
     }
 
     std::uint16_t ordinal = 0;
@@ -371,21 +742,54 @@ ServerTickOutput SessionMatchSimulation::extractFrame(const schema::NativeFrame 
       }
       out.events.push_back(toReplicatedEvent(ev, out.tick, ordinal++));
     }
+    for (const auto &pe : f2->presentationEvents) {
+      if (out.events.size() >= net::kMaxEventsPerSnapshot) {
+        break;
+      }
+      if (auto repEv = toReplicatedPresentationEvent(pe, out.tick, ordinal++, false);
+          repEv.has_value()) {
+        out.events.push_back(std::move(*repEv));
+      }
+    }
+    std::uint16_t musicOrd = 0;
+    for (const auto &m : f2->music) {
+      if (out.persistentEffects.size() >= net::kMaxEventsPerSnapshot) {
+        break;
+      }
+      if (auto repEv = toReplicatedPresentationEvent(m, out.tick, musicOrd++, true);
+          repEv.has_value()) {
+        out.persistentEffects.push_back(std::move(*repEv));
+      }
+    }
   }
   return out;
 }
 
 ServerTickOutput SessionMatchSimulation::step(std::span<const ServerPlayerInput> inputs) {
-  TickInput tickInput;
-  if (!inputs.empty()) {
-    tickInput = toSessionTickInput(inputs.front(), dimension_);
+  MultiplayerTickInput multi;
+  multi.headlessServerMode = true;
+  multi.players.reserve(inputs.size());
+  for (const auto &in : inputs) {
+    const auto it = serverToSessionPlayer_.find(in.playerId);
+    if (it == serverToSessionPlayer_.end()) {
+      continue;
+    }
+    PlayerInputFrame pf;
+    pf.playerId = it->second;
+    pf.sequence = in.inputSeq;
+    pf.input = toSessionTickInput(in, dimension_);
+    multi.players.push_back(std::move(pf));
   }
+
   const std::string previousScene = currentSceneId_;
-  const schema::NativeFrame frame = session_->stepTyped(tickInput);
+  const schema::NativeFrame frame = session_->stepMultiplayerTyped(multi);
   const auto insp = session_->inspectTyped();
   currentTick_ = static_cast<std::uint32_t>(insp.tick);
   const bool sceneChanged = (insp.sceneId != previousScene);
   currentSceneId_ = insp.sceneId;
+  if (sceneChanged) {
+    bindFallbackSlotEntities();
+  }
   return extractFrame(frame, sceneChanged);
 }
 
@@ -417,6 +821,8 @@ MatchServer::MatchServer(MatchServerConfig config,
   snapshotIntervalTicks_ =
       std::max<std::uint32_t>(1u, static_cast<std::uint32_t>(config_.tickRate / config_.snapshotRate));
   currentTick_ = simulation_->currentTick();
+  matchEpoch_ = std::max<std::uint32_t>(1u, simulation_->matchEpoch());
+  replicator_.onSceneTransition(matchEpoch_, currentTick_);
   tokenPrngState_ ^= static_cast<std::uint64_t>(config_.seed) * 0x9E3779B97F4A7C15ULL;
 }
 
@@ -462,6 +868,7 @@ std::optional<std::uint16_t> MatchServer::allocateSpawnSlot() const noexcept {
   for (std::uint16_t slot = 0; slot < config_.maxPlayers; ++slot) {
     bool used = false;
     for (const auto &[pid, entry] : players_) {
+      (void)pid;
       if (entry.spawnSlot == slot) {
         used = true;
         break;
@@ -487,38 +894,66 @@ std::vector<net::ReplicatedPlayer> MatchServer::buildRosterView() const {
   std::vector<net::ReplicatedPlayer> roster;
   roster.reserve(players_.size());
   for (const auto &[pid, entry] : players_) {
+    (void)pid;
     net::ReplicatedPlayer rp;
     rp.playerId = entry.playerId;
     rp.spawnSlot = entry.spawnSlot;
     rp.connectionState = entry.connectionState;
     rp.lastProcessedInputSeq = entry.lastProcessedInputSeq;
     rp.controlledEntityId = simulation_->controlledEntityForPlayer(entry.playerId);
-    rp.playerScore = entry.playerScore;
+    rp.playerScore = entry.playerScore + simulation_->scoreForPlayer(entry.playerId);
     roster.push_back(std::move(rp));
   }
   return roster;
 }
 
-net::SnapshotBaselineMessage MatchServer::buildBaselineMessage(const ServerTickOutput &output,
-                                                               std::uint64_t nowMs) {
-  net::SnapshotBaselineMessage snap;
-  snap.snapshotId = nextSnapshotId_++;
-  snap.serverTick = output.tick;
-  snap.serverTimeMs = nowMs;
-  snap.dimension = output.dimension;
-  snap.score = output.score;
-  snap.sceneId = output.sceneId;
-  snap.roster = buildRosterView();
-  snap.entities = output.entities;
-  snap.events = output.events;
-  for (auto &ev : snap.events) {
-    ev.epoch = matchEpoch_;
+replication::AuthoritativeWorldState
+MatchServer::buildAuthoritativeWorld(const ServerTickOutput &output, std::uint64_t nowMs) const {
+  replication::AuthoritativeWorldState world;
+  world.matchEpoch = matchEpoch_;
+  world.serverTick = output.tick;
+  world.serverTimeMs = nowMs;
+  world.dimension = output.dimension;
+  world.score = output.score;
+  world.sceneId = output.sceneId;
+  world.roster = buildRosterView();
+  world.transientEvents = output.events;
+  world.persistentEffects = output.persistentEffects;
+
+  if (!output.authoritativeEntities.empty()) {
+    world.entities = output.authoritativeEntities;
+  } else {
+    // Compatibility bridge for custom IServerMatchSimulation implementations that populate
+    // ServerTickOutput::entities directly.
+    world.entities.reserve(output.entities.size());
+    for (const auto &ent : output.entities) {
+      replication::AuthoritativeEntityState ae;
+      ae.handle = ent.handle;
+      ae.generation = ent.generation;
+      ae.ownerPlayerId = ent.ownerPlayerId;
+      ae.entityFlags = ent.entityFlags;
+      ae.entityId = ent.entityId;
+      ae.position = ent.position;
+      ae.rotation = ent.rotation;
+      ae.scale = ent.scale;
+      ae.linearVelocity = ent.linearVelocity;
+      ae.angularVelocity = ent.angularVelocity;
+      ae.platformVelocity = ent.platformVelocity;
+      ae.animation = ent.animation;
+      ae.animationTime = ent.animationTime;
+      ae.props.reserve(ent.props.size());
+      for (const auto &p : ent.props) {
+        ae.props.push_back(replication::AuthoritativeProp{p, replication::PropAudience::All});
+      }
+      world.entities.push_back(std::move(ae));
+    }
   }
-  return snap;
+  return world;
 }
 
 bool MatchServer::sendPacket(PeerSession &peer, net::PacketChannel channel,
-                             net::PacketPayload payload, std::uint32_t tick) {
+                             net::PacketPayload payload, std::uint32_t tick,
+                             std::size_t *outWireBytes) {
   net::Packet pkt;
   pkt.header.flags = (channel == net::PacketChannel::ReplaceableState)
                          ? net::kPacketFlagReplaceable
@@ -528,7 +963,24 @@ bool MatchServer::sendPacket(PeerSession &peer, net::PacketChannel channel,
   pkt.header.tick = tick;
   pkt.payload = std::move(payload);
   const auto bytes = net::encodePacket(pkt);
+  if (outWireBytes != nullptr) {
+    *outWireBytes = bytes.size();
+  }
   return transport_.send(peer.connectionId, channel, bytes);
+}
+
+bool MatchServer::sendPeerSnapshot(PeerSession &peer, std::uint64_t nowMs) {
+  auto snapPkt = replicator_.buildSnapshotForPeer(peer.connectionId, nowMs);
+  if (!snapPkt.has_value()) {
+    return false;
+  }
+  std::size_t wireBytes = 0;
+  const bool sent = sendPacket(peer, net::PacketChannel::ReplaceableState,
+                               std::move(snapPkt->payload), snapPkt->serverTick, &wireBytes);
+  if (sent) {
+    replicator_.recordEncodedBytes(peer.connectionId, snapPkt->isBaseline, wireBytes);
+  }
+  return sent;
 }
 
 void MatchServer::sendJoinRejectAndClose(PeerSession &peer, net::JoinRejectReason reason,
@@ -604,6 +1056,7 @@ void MatchServer::handleJoinRequest(PeerSession &peer, const net::JoinRequestMes
     it->second.connectionState = net::PlayerConnectionState::Connected;
     it->second.disconnectDeadlineMs = 0;
     assigned = &it->second;
+    simulation_->onPlayerResume(assigned->playerId);
   } else {
     const auto slot = allocateSpawnSlot();
     if (!slot.has_value()) {
@@ -628,6 +1081,8 @@ void MatchServer::handleJoinRequest(PeerSession &peer, const net::JoinRequestMes
   peer.rateWindowStartMs = nowMs;
   peer.inputsInCurrentWindow = 0;
 
+  replicator_.registerPeer(peer.connectionId, assigned->playerId, currentTick_);
+
   net::JoinAcceptMessage accept;
   accept.playerId = assigned->playerId;
   accept.spawnSlot = assigned->spawnSlot;
@@ -641,11 +1096,12 @@ void MatchServer::handleJoinRequest(PeerSession &peer, const net::JoinRequestMes
   accept.sceneId = simulation_->currentSceneId();
   (void)sendPacket(peer, net::PacketChannel::ReliableOrdered, std::move(accept), currentTick_);
 
-  // Immediately deliver an authoritative baseline snapshot upon join.
+  // Immediately deliver an authoritative recipient-filtered baseline snapshot upon join/resume.
   const ServerTickOutput baselineOut = simulation_->captureBaseline();
-  auto snap = buildBaselineMessage(baselineOut, nowMs);
-  (void)sendPacket(peer, net::PacketChannel::ReplaceableState, std::move(snap), baselineOut.tick);
-  snapshotsBroadcast_ += 1;
+  replicator_.updateWorldState(buildAuthoritativeWorld(baselineOut, nowMs));
+  if (sendPeerSnapshot(peer, nowMs)) {
+    snapshotsBroadcast_ += 1;
+  }
 }
 
 void MatchServer::handleInputFrame(PeerSession &peer, const net::InputFrameMessage &input,
@@ -708,8 +1164,20 @@ void MatchServer::handlePacket(PeerSession &peer, const net::Packet &packet,
         } else if constexpr (std::is_same_v<T, net::InputFrameMessage>) {
           handleInputFrame(peer, msg, nowMs);
         } else if constexpr (std::is_same_v<T, net::SnapshotAckMessage>) {
-          if (peer.joined && msg.matchEpoch == matchEpoch_) {
-            peer.lastAckedSnapshotId = std::max(peer.lastAckedSnapshotId, msg.snapshotId);
+          if (peer.joined) {
+            if (msg.snapshotId == 0u) {
+              replicator_.requestBaselineForPeer(peer.connectionId);
+              const ServerTickOutput baselineOut = simulation_->captureBaseline();
+              replicator_.updateWorldState(buildAuthoritativeWorld(baselineOut, nowMs));
+              if (sendPeerSnapshot(peer, nowMs)) {
+                snapshotsBroadcast_ += 1;
+              }
+            } else {
+              replicator_.onSnapshotAck(peer.connectionId, msg.snapshotId, msg.matchEpoch);
+              if (msg.matchEpoch == matchEpoch_) {
+                peer.lastAckedSnapshotId = std::max(peer.lastAckedSnapshotId, msg.snapshotId);
+              }
+            }
           }
         } else if constexpr (std::is_same_v<T, net::PingMessage>) {
           net::PongMessage pong;
@@ -739,6 +1207,7 @@ void MatchServer::handlePeerDisconnected(net::ConnectionId connectionId,
   const bool wasJoined = peerIt->second.joined;
   const std::uint32_t playerId = peerIt->second.playerId;
   peers_.erase(peerIt);
+  replicator_.removePeer(connectionId);
 
   if (!wasJoined) {
     return;
@@ -756,6 +1225,7 @@ void MatchServer::handlePeerDisconnected(net::ConnectionId connectionId,
     playerIt->second.connectionId = net::kInvalidConnectionId;
     playerIt->second.connectionState = net::PlayerConnectionState::DisconnectedGrace;
     playerIt->second.disconnectDeadlineMs = nowMs + config_.reconnectGraceMs;
+    simulation_->onPlayerDisconnect(playerId);
   } else {
     players_.erase(playerIt);
     simulation_->onPlayerLeave(playerId);
@@ -763,14 +1233,20 @@ void MatchServer::handlePeerDisconnected(net::ConnectionId connectionId,
 }
 
 void MatchServer::expireDisconnectedPlayers(std::uint64_t nowMs) {
-  std::vector<std::uint32_t> expired;
+  std::set<std::uint32_t> expiredBySim;
+  for (std::uint32_t pid : simulation_->expireDisconnectedPlayers()) {
+    expiredBySim.insert(pid);
+    players_.erase(pid);
+  }
+
+  std::vector<std::uint32_t> expiredByClock;
   for (const auto &[pid, entry] : players_) {
     if (entry.connectionState == net::PlayerConnectionState::DisconnectedGrace &&
-        nowMs >= entry.disconnectDeadlineMs) {
-      expired.push_back(pid);
+        nowMs >= entry.disconnectDeadlineMs && !expiredBySim.contains(pid)) {
+      expiredByClock.push_back(pid);
     }
   }
-  for (std::uint32_t pid : expired) {
+  for (std::uint32_t pid : expiredByClock) {
     players_.erase(pid);
     simulation_->onPlayerLeave(pid);
   }
@@ -839,6 +1315,7 @@ TickStepStatus MatchServer::stepOnce(std::uint64_t nowMs) {
   std::vector<ServerPlayerInput> tickInputs;
   tickInputs.reserve(players_.size());
   for (auto &[pid, entry] : players_) {
+    (void)pid;
     if (entry.connectionState != net::PlayerConnectionState::Connected) {
       continue;
     }
@@ -898,11 +1375,13 @@ TickStepStatus MatchServer::stepOnce(std::uint64_t nowMs) {
     }
   }
 
-  // Handle scene transition by incrementing matchEpoch and sending reliable transition + baseline.
+  // Handle scene transition by incrementing matchEpoch, discarding prior delta baselines,
+  // and sending reliable SceneTransition + fresh SnapshotBaseline to all joined peers.
   if (tickOut.sceneChanged) {
-    matchEpoch_ += 1;
+    matchEpoch_ = std::max(matchEpoch_ + 1u, simulation_->matchEpoch());
     status.sceneTransitioned = true;
     status.matchEpoch = matchEpoch_;
+    replicator_.onSceneTransition(matchEpoch_, currentTick_);
 
     std::vector<net::ConnectionId> joinedConns;
     for (const auto &[cid, p] : peers_) {
@@ -915,6 +1394,7 @@ TickStepStatus MatchServer::stepOnce(std::uint64_t nowMs) {
       if (peerIt == peers_.end()) {
         continue;
       }
+      peerIt->second.lastAckedSnapshotId = 0;
       net::SceneTransitionMessage tr;
       tr.newEpoch = matchEpoch_;
       tr.serverTick = currentTick_;
@@ -924,12 +1404,15 @@ TickStepStatus MatchServer::stepOnce(std::uint64_t nowMs) {
     }
   }
 
+  // Update authoritative replication state on every committed tick so transient events and
+  // handle reuse/generations stay exact across all ticks between snapshots.
+  replicator_.updateWorldState(buildAuthoritativeWorld(tickOut, nowMs));
+
   ticksSinceSnapshot_ += 1;
   const bool shouldBroadcastSnapshot =
       tickOut.sceneChanged || ticksSinceSnapshot_ >= snapshotIntervalTicks_;
   if (shouldBroadcastSnapshot) {
     ticksSinceSnapshot_ = 0;
-    const net::SnapshotBaselineMessage baseline = buildBaselineMessage(tickOut, nowMs);
     std::vector<net::ConnectionId> joinedConns;
     joinedConns.reserve(peers_.size());
     for (const auto &[cid, p] : peers_) {
@@ -937,15 +1420,17 @@ TickStepStatus MatchServer::stepOnce(std::uint64_t nowMs) {
         joinedConns.push_back(cid);
       }
     }
+    bool sentAny = false;
     for (net::ConnectionId cid : joinedConns) {
       auto peerIt = peers_.find(cid);
       if (peerIt == peers_.end()) {
         continue;
       }
-      (void)sendPacket(peerIt->second, net::PacketChannel::ReplaceableState, baseline,
-                       currentTick_);
+      if (sendPeerSnapshot(peerIt->second, nowMs)) {
+        sentAny = true;
+      }
     }
-    if (!joinedConns.empty()) {
+    if (sentAny) {
       snapshotsBroadcast_ += 1;
       status.snapshotPublished = true;
     }
@@ -962,6 +1447,7 @@ void MatchServer::shutdown(std::uint64_t nowMs) {
   std::vector<net::ConnectionId> conns;
   conns.reserve(peers_.size());
   for (const auto &[cid, p] : peers_) {
+    (void)p;
     conns.push_back(cid);
   }
   for (net::ConnectionId cid : conns) {
@@ -1001,6 +1487,7 @@ MatchServerTelemetry MatchServer::telemetry() const {
   t.bytesReceived = netStats.bytesReceived;
   t.snapshotsBroadcast = snapshotsBroadcast_;
   t.rejectedJoins = rejectedJoins_;
+  t.replication = replicator_.totalBandwidth();
   t.disconnectReasons = disconnectReasons_;
   return t;
 }
@@ -1015,7 +1502,10 @@ std::string MatchServer::formatTelemetryLine() const {
       << " tickMaxMs=" << t.tickMaxMs << " activePeers=" << t.activePeers
       << " activePlayers=" << t.activePlayers << " maxQueueBytes=" << t.maxQueueBytes
       << " bytesSent=" << t.bytesSent << " bytesReceived=" << t.bytesReceived
-      << " snapshotsBroadcast=" << t.snapshotsBroadcast << " rejectedJoins=" << t.rejectedJoins;
+      << " snapshotsBroadcast=" << t.snapshotsBroadcast
+      << " baselinePkts=" << t.replication.baselinePackets
+      << " deltaPkts=" << t.replication.deltaPackets
+      << " rejectedJoins=" << t.rejectedJoins;
   if (!t.disconnectReasons.empty()) {
     oss << " disconnectReasons=";
     bool first = true;

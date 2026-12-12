@@ -5,6 +5,7 @@
 #include "NativeGameTypes.h"
 #include "network/Protocol.h"
 #include "network/Transport.h"
+#include "replication/ServerReplicator.h"
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -41,11 +42,13 @@ struct ServerTickOutput {
   std::string sceneId;
   bool sceneChanged = false;
   std::vector<net::ReplicatedEntity> entities;
+  std::vector<replication::AuthoritativeEntityState> authoritativeEntities;
   std::vector<net::ReplicatedEvent> events;
+  std::vector<net::ReplicatedEvent> persistentEffects;
 };
 
-// Decouples MatchServer from Session internals so Wave 3 (A4 multiplayer Session + A6 delta)
-// plugs in without rewriting network/match orchestration.
+// Decouples MatchServer from Session internals so authoritative multiplayer sessions and test
+// doubles plug into MatchServer without rewriting network/match orchestration.
 // Thread affinity: single simulation thread only.
 class IServerMatchSimulation {
 public:
@@ -57,10 +60,18 @@ public:
   virtual std::string currentSceneId() const = 0;
   virtual std::uint32_t currentTick() const = 0;
   virtual std::uint8_t dimension() const = 0;
+  virtual std::uint32_t matchEpoch() const { return 1u; }
 
   virtual void onPlayerJoin(std::uint32_t playerId, std::uint16_t spawnSlot) = 0;
+  virtual void onPlayerDisconnect(std::uint32_t playerId) { (void)playerId; }
+  virtual void onPlayerResume(std::uint32_t playerId) { (void)playerId; }
   virtual void onPlayerLeave(std::uint32_t playerId) = 0;
+  virtual std::vector<std::uint32_t> expireDisconnectedPlayers() { return {}; }
   virtual std::string controlledEntityForPlayer(std::uint32_t playerId) const = 0;
+  virtual double scoreForPlayer(std::uint32_t playerId) const {
+    (void)playerId;
+    return 0.0;
+  }
 
   // Advances simulation by one fixed tick. Must throw on simulation error;
   // MatchServer guarantees zero snapshots/events are published on a failed tick.
@@ -70,7 +81,7 @@ public:
   virtual ServerTickOutput captureBaseline() const = 0;
 };
 
-// Default simulation adapter wrapping nodetool::game::Session.
+// Default simulation adapter wrapping nodetool::game::Session with full A4/A8 multiplayer support.
 // Thread affinity: single simulation thread only.
 class SessionMatchSimulation final : public IServerMatchSimulation {
 public:
@@ -84,17 +95,27 @@ public:
   std::string currentSceneId() const override;
   std::uint32_t currentTick() const override;
   std::uint8_t dimension() const override;
+  std::uint32_t matchEpoch() const override;
 
   void onPlayerJoin(std::uint32_t playerId, std::uint16_t spawnSlot) override;
+  void onPlayerDisconnect(std::uint32_t playerId) override;
+  void onPlayerResume(std::uint32_t playerId) override;
   void onPlayerLeave(std::uint32_t playerId) override;
+  std::vector<std::uint32_t> expireDisconnectedPlayers() override;
   std::string controlledEntityForPlayer(std::uint32_t playerId) const override;
+  double scoreForPlayer(std::uint32_t playerId) const override;
 
   ServerTickOutput step(std::span<const ServerPlayerInput> inputs) override;
   ServerTickOutput captureBaseline() const override;
 
+  Session &session() noexcept { return *session_; }
+  const Session &session() const noexcept { return *session_; }
+  std::uint64_t leaveCallbackCount() const noexcept { return leaveCallbackCount_; }
+
 private:
   ServerTickOutput extractFrame(const schema::NativeFrame &frame, bool sceneChanged) const;
   std::string findEntityForSlot(std::uint16_t spawnSlot) const;
+  void bindFallbackSlotEntities();
 
   std::unique_ptr<Session> session_;
   std::string buildIdentity_;
@@ -103,11 +124,10 @@ private:
   std::string currentSceneId_;
   std::uint8_t dimension_ = 3;
   std::uint32_t currentTick_ = 0;
+  std::uint64_t leaveCallbackCount_ = 0;
   std::map<std::uint32_t, std::uint16_t> playerSlots_;
-  std::map<std::uint32_t, std::string> playerEntities_;
-  std::map<std::string, std::uint32_t> entityOwners_;
-  mutable std::map<std::string, net::EntityHandleGen> entityHandles_;
-  mutable std::uint32_t nextHandle_ = 1;
+  std::map<std::uint32_t, std::uint32_t> serverToSessionPlayer_;
+  std::map<std::uint32_t, std::uint32_t> sessionToServerPlayer_;
 };
 
 struct MatchServerConfig {
@@ -136,6 +156,7 @@ struct MatchServerTelemetry {
   std::uint64_t bytesReceived = 0;
   std::uint64_t snapshotsBroadcast = 0;
   std::uint64_t rejectedJoins = 0;
+  replication::ReplicationBandwidthStats replication;
   std::map<net::DisconnectReason, std::uint64_t> disconnectReasons;
 };
 
@@ -150,8 +171,8 @@ struct TickStepStatus {
 };
 
 // Qt-free authoritative match host.
-// Ownership: owns simulation_ uniquely via std::unique_ptr; borrows transport_ (caller must
-// keep transport_ alive for the lifetime of MatchServer).
+// Ownership: owns simulation_ uniquely via std::unique_ptr and replicator_ by value; borrows
+// transport_ (caller must keep transport_ alive for the lifetime of MatchServer).
 // Thread affinity: single simulation thread only.
 class MatchServer {
 public:
@@ -166,7 +187,7 @@ public:
   void pollNetwork(std::uint64_t nowMs);
 
   // Advances one fixed simulation tick: polls transport, drains bounded per-peer inputs,
-  // steps simulation, and broadcasts snapshots at configured snapshotRate.
+  // steps simulation, and broadcasts recipient-filtered baselines/deltas at snapshotRate.
   // Publishes nothing if simulation throws.
   TickStepStatus stepOnce(std::uint64_t nowMs);
 
@@ -178,6 +199,9 @@ public:
   std::uint32_t currentTick() const noexcept { return currentTick_; }
   std::size_t joinedPlayerCount() const noexcept { return players_.size(); }
   bool isShuttingDown() const noexcept { return shuttingDown_; }
+  const replication::ServerReplicator &replicator() const noexcept { return replicator_; }
+  IServerMatchSimulation &simulation() noexcept { return *simulation_; }
+  const IServerMatchSimulation &simulation() const noexcept { return *simulation_; }
 
   MatchServerTelemetry telemetry() const;
   std::string formatTelemetryLine() const;
@@ -223,11 +247,12 @@ private:
   std::optional<std::uint16_t> allocateSpawnSlot() const noexcept;
   std::string generateReconnectToken(std::uint32_t playerId);
   std::vector<net::ReplicatedPlayer> buildRosterView() const;
-  net::SnapshotBaselineMessage buildBaselineMessage(const ServerTickOutput &output,
-                                                    std::uint64_t nowMs);
+  replication::AuthoritativeWorldState buildAuthoritativeWorld(const ServerTickOutput &output,
+                                                               std::uint64_t nowMs) const;
+  bool sendPeerSnapshot(PeerSession &peer, std::uint64_t nowMs);
 
   bool sendPacket(PeerSession &peer, net::PacketChannel channel, net::PacketPayload payload,
-                  std::uint32_t tick);
+                  std::uint32_t tick, std::size_t *outWireBytes = nullptr);
   void sendJoinRejectAndClose(PeerSession &peer, net::JoinRejectReason reason,
                               std::string_view message);
   void sendProtocolError(PeerSession &peer, net::ProtocolErrorCode code, std::string_view message,
@@ -237,11 +262,11 @@ private:
   MatchServerConfig config_;
   std::unique_ptr<IServerMatchSimulation> simulation_;
   net::INetworkTransport &transport_;
+  replication::ServerReplicator replicator_;
   bool shuttingDown_ = false;
   std::uint32_t matchEpoch_ = 1;
   std::uint32_t currentTick_ = 0;
   std::uint32_t nextPlayerId_ = 1;
-  std::uint32_t nextSnapshotId_ = 1;
   std::uint32_t ticksSinceSnapshot_ = 0;
   std::uint32_t snapshotIntervalTicks_ = 3;
   std::uint64_t tokenPrngState_ = 0xD1B54A32D192ED03ULL;

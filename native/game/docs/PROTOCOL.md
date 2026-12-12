@@ -171,13 +171,14 @@ Both encoders and decoders enforce these bounds before allocating or applying st
 | `handle` | `u32` | Compact match-scoped entity handle |
 | `generation` | `u32` | Handle generation counter |
 | `ownerPlayerId` | `u32` | `0` when server-owned |
-| `entityFlags` | `u8` | Bit `0`: `grounded`, Bit `1`: `sleeping`, Bit `2`: `hasVelocity`, Bit `3`: `hasAngularVelocity`, Bit `4`: `hasAnimation`. Unknown bits must be `0`. |
+| `entityFlags` | `u8` | Bit `0`: `grounded`, Bit `1`: `sleeping`, Bit `2`: `hasVelocity`, Bit `3`: `hasAngularVelocity`, Bit `4`: `hasAnimation`, Bit `5`: `hasMotorState`. Unknown bits must be `0`. |
 | `entityId` | `string` | Authored or runtime entity ID |
 | `position` | `f32[3]` | World position `(x, y, z)`, finite |
 | `rotation` | `f32[4]` | Orientation quaternion `(x, y, z, w)`, finite |
 | `scale` | `f32[3]` | Scale `(x, y, z)`, finite |
 | `linearVelocity` | `f32[3]` | Linear velocity `(vx, vy, vz)`, finite |
 | `angularVelocity` | `f32[3]` | Angular velocity `(wx, wy, wz)`, finite |
+| `platformVelocity` | `f32[3]` (optional) | Present only when `entityFlags` bit `5` (`hasMotorState`) is set, finite |
 | `animation` | `string` | Active clip name (empty if none) |
 | `animationTime` | `f32` | Playback time in seconds, finite |
 | `propCount` | `u16` | `<= 32` |
@@ -195,6 +196,7 @@ Both encoders and decoders enforce these bounds before allocating or applying st
 | `kind` | `string` | Event kind |
 | `entityId` | `string` | Source entity ID |
 | `detail` | `string` | Bounded public event detail |
+| `eventFlags` | `u8` | Bit `0`: `persistent` (active persistent effect re-synced in baselines). Unknown bits must be `0`. |
 
 ### `7`: `SnapshotDelta`
 
@@ -211,18 +213,29 @@ Defined in v1 for A6 delta replication.
 | `rosterCount` | `u16` | `<= 16` |
 | `roster[rosterCount]` | `ReplicatedPlayer` | Updated roster entries |
 | `changedEntityCount` | `u16` | `<= 2048` |
-| `changedEntities[changedEntityCount]` | `ReplicatedEntity` | Spawned or modified entities |
+| `changedEntities[changedEntityCount]` | `ReplicatedEntity` | Newly spawned or full-replacement entities |
+| `entityDeltaCount` | `u16` | `<= 2048` |
+| `entityDeltas[entityDeltaCount]` | `ReplicatedEntityDelta` | Component-bitmask partial updates for existing entities |
 | `removedCount` | `u16` | `<= 2048` |
 | `removed[removedCount]` | `{ u32 handle, u32 generation }` | Despawned entity handles |
 | `eventCount` | `u16` | `<= 256` |
 | `events[eventCount]` | `ReplicatedEvent` | New transient events |
 
+#### `ReplicatedEntityDelta`
+
+| Field | Type | Constraints |
+|---|---|---|
+| `handle` | `u32` | Compact match-scoped entity handle |
+| `generation` | `u32` | Handle generation counter |
+| `changedMask` | `u16` | Bit `0`: transform (`position` + `rotation`), Bit `1`: `scale`, Bit `2`: `linearVelocity`, Bit `3`: `angularVelocity`, Bit `4`: `entityFlags` (+ `platformVelocity` if bit 5 set), Bit `5`: `animation` + `animationTime`, Bit `6`: `ownerPlayerId`, Bit `7`: `props`. Unknown bits must be `0`. |
+| Conditional fields | — | Encoded in ascending bit order only for bits set in `changedMask`. |
+
 ### `8`: `SnapshotAck`
 
 | Field | Type | Constraints |
 |---|---|---|
-| `snapshotId` | `u32` | Acknowledged snapshot ID |
-| `matchEpoch` | `u32` | Match epoch of the acknowledged snapshot |
+| `snapshotId` | `u32` | Acknowledged snapshot ID (`0` requests a fresh `SnapshotBaseline` from the server) |
+| `matchEpoch` | `u32` | Match epoch of the acknowledged snapshot or baseline request |
 
 ### `9`: `SceneTransition`
 

@@ -46,10 +46,25 @@ inline constexpr std::uint8_t kEntityFlagSleeping = 1u << 1u;
 inline constexpr std::uint8_t kEntityFlagHasVelocity = 1u << 2u;
 inline constexpr std::uint8_t kEntityFlagHasAngularVelocity = 1u << 3u;
 inline constexpr std::uint8_t kEntityFlagHasAnimation = 1u << 4u;
-inline constexpr std::uint8_t kEntityFlagsMask = kEntityFlagGrounded | kEntityFlagSleeping |
-                                                 kEntityFlagHasVelocity |
-                                                 kEntityFlagHasAngularVelocity |
-                                                 kEntityFlagHasAnimation;
+inline constexpr std::uint8_t kEntityFlagHasMotorState = 1u << 5u;
+inline constexpr std::uint8_t kEntityFlagsMask =
+    kEntityFlagGrounded | kEntityFlagSleeping | kEntityFlagHasVelocity |
+    kEntityFlagHasAngularVelocity | kEntityFlagHasAnimation | kEntityFlagHasMotorState;
+
+inline constexpr std::uint8_t kEventFlagPersistent = 1u << 0u;
+inline constexpr std::uint8_t kEventFlagsMask = kEventFlagPersistent;
+
+inline constexpr std::uint16_t kDeltaMaskTransform = 1u << 0u;
+inline constexpr std::uint16_t kDeltaMaskScale = 1u << 1u;
+inline constexpr std::uint16_t kDeltaMaskLinearVelocity = 1u << 2u;
+inline constexpr std::uint16_t kDeltaMaskAngularVelocity = 1u << 3u;
+inline constexpr std::uint16_t kDeltaMaskFlagsAndMotor = 1u << 4u;
+inline constexpr std::uint16_t kDeltaMaskAnimation = 1u << 5u;
+inline constexpr std::uint16_t kDeltaMaskOwner = 1u << 6u;
+inline constexpr std::uint16_t kDeltaMaskProps = 1u << 7u;
+inline constexpr std::uint16_t kDeltaMaskAll =
+    kDeltaMaskTransform | kDeltaMaskScale | kDeltaMaskLinearVelocity | kDeltaMaskAngularVelocity |
+    kDeltaMaskFlagsAndMotor | kDeltaMaskAnimation | kDeltaMaskOwner | kDeltaMaskProps;
 
 enum class MessageType : std::uint16_t {
   JoinRequest = 1,
@@ -207,10 +222,29 @@ struct ReplicatedEntity {
   std::array<float, 3> scale{1.0f, 1.0f, 1.0f};
   std::array<float, 3> linearVelocity{0.0f, 0.0f, 0.0f};
   std::array<float, 3> angularVelocity{0.0f, 0.0f, 0.0f};
+  std::array<float, 3> platformVelocity{0.0f, 0.0f, 0.0f};
   std::string animation;
   float animationTime = 0.0f;
   std::vector<ReplicatedProp> props;
   bool operator==(const ReplicatedEntity &) const = default;
+};
+
+struct ReplicatedEntityDelta {
+  std::uint32_t handle = 0;
+  std::uint32_t generation = 0;
+  std::uint16_t changedMask = 0;
+  std::uint32_t ownerPlayerId = 0;
+  std::uint8_t entityFlags = 0;
+  std::array<float, 3> position{0.0f, 0.0f, 0.0f};
+  std::array<float, 4> rotation{0.0f, 0.0f, 0.0f, 1.0f};
+  std::array<float, 3> scale{1.0f, 1.0f, 1.0f};
+  std::array<float, 3> linearVelocity{0.0f, 0.0f, 0.0f};
+  std::array<float, 3> angularVelocity{0.0f, 0.0f, 0.0f};
+  std::array<float, 3> platformVelocity{0.0f, 0.0f, 0.0f};
+  std::string animation;
+  float animationTime = 0.0f;
+  std::vector<ReplicatedProp> props;
+  bool operator==(const ReplicatedEntityDelta &) const = default;
 };
 
 struct ReplicatedEvent {
@@ -220,6 +254,7 @@ struct ReplicatedEvent {
   std::string kind;
   std::string entityId;
   std::string detail;
+  bool persistent = false;
   bool operator==(const ReplicatedEvent &) const = default;
 };
 
@@ -251,6 +286,7 @@ struct SnapshotDeltaMessage {
   double score = 0.0;
   std::vector<ReplicatedPlayer> roster;
   std::vector<ReplicatedEntity> changedEntities;
+  std::vector<ReplicatedEntityDelta> entityDeltas;
   std::vector<EntityHandleGen> removedEntities;
   std::vector<ReplicatedEvent> events;
   bool operator==(const SnapshotDeltaMessage &) const = default;

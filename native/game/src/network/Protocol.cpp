@@ -216,12 +216,74 @@ bool readReplicatedPlayer(ByteReader &r, ReplicatedPlayer &p) {
   return true;
 }
 
+void writeReplicatedProps(ByteWriter &w, const std::vector<ReplicatedProp> &props) {
+  if (props.size() > kMaxEntityProps) {
+    throw Error("resource_limit", "Entity props exceed kMaxEntityProps");
+  }
+  w.writeU16(static_cast<std::uint16_t>(props.size()));
+  for (const auto &prop : props) {
+    const auto kindRaw = static_cast<std::uint8_t>(prop.kind);
+    if (!isValidPropKind(kindRaw)) {
+      throw Error("validation_error", "Invalid ReplicatedPropKind");
+    }
+    w.writeString(prop.key, "prop.key");
+    w.writeU8(kindRaw);
+    switch (prop.kind) {
+    case ReplicatedPropKind::Bool:
+      w.writeU8(prop.boolValue ? 1u : 0u);
+      break;
+    case ReplicatedPropKind::Number:
+      w.writeF64(prop.numberValue, "prop.numberValue");
+      break;
+    case ReplicatedPropKind::String:
+      w.writeString(prop.stringValue, "prop.stringValue");
+      break;
+    }
+  }
+}
+
+bool readReplicatedProps(ByteReader &r, std::vector<ReplicatedProp> &props) {
+  std::uint16_t propCount = 0;
+  if (!r.readU16(propCount) || propCount > kMaxEntityProps) {
+    return false;
+  }
+  props.clear();
+  props.reserve(propCount);
+  for (std::uint16_t i = 0; i < propCount; ++i) {
+    ReplicatedProp prop;
+    std::uint8_t kindRaw = 0;
+    if (!r.readString(prop.key) || !r.readU8(kindRaw) || !isValidPropKind(kindRaw)) {
+      return false;
+    }
+    prop.kind = static_cast<ReplicatedPropKind>(kindRaw);
+    switch (prop.kind) {
+    case ReplicatedPropKind::Bool: {
+      std::uint8_t b = 0;
+      if (!r.readU8(b) || b > 1u) {
+        return false;
+      }
+      prop.boolValue = (b == 1u);
+      break;
+    }
+    case ReplicatedPropKind::Number:
+      if (!r.readF64(prop.numberValue)) {
+        return false;
+      }
+      break;
+    case ReplicatedPropKind::String:
+      if (!r.readString(prop.stringValue)) {
+        return false;
+      }
+      break;
+    }
+    props.push_back(std::move(prop));
+  }
+  return true;
+}
+
 void writeReplicatedEntity(ByteWriter &w, const ReplicatedEntity &e) {
   if ((static_cast<unsigned>(e.entityFlags) & ~static_cast<unsigned>(kEntityFlagsMask)) != 0u) {
     throw Error("validation_error", "Unknown bits in ReplicatedEntity::entityFlags");
-  }
-  if (e.props.size() > kMaxEntityProps) {
-    throw Error("resource_limit", "Entity props exceed kMaxEntityProps");
   }
   w.writeU32(e.handle);
   w.writeU32(e.generation);
@@ -243,28 +305,14 @@ void writeReplicatedEntity(ByteWriter &w, const ReplicatedEntity &e) {
   for (float v : e.angularVelocity) {
     w.writeF32(v, "angularVelocity");
   }
-  w.writeString(e.animation, "animation");
-  w.writeF32(e.animationTime, "animationTime");
-  w.writeU16(static_cast<std::uint16_t>(e.props.size()));
-  for (const auto &prop : e.props) {
-    const auto kindRaw = static_cast<std::uint8_t>(prop.kind);
-    if (!isValidPropKind(kindRaw)) {
-      throw Error("validation_error", "Invalid ReplicatedPropKind");
-    }
-    w.writeString(prop.key, "prop.key");
-    w.writeU8(kindRaw);
-    switch (prop.kind) {
-    case ReplicatedPropKind::Bool:
-      w.writeU8(prop.boolValue ? 1u : 0u);
-      break;
-    case ReplicatedPropKind::Number:
-      w.writeF64(prop.numberValue, "prop.numberValue");
-      break;
-    case ReplicatedPropKind::String:
-      w.writeString(prop.stringValue, "prop.stringValue");
-      break;
+  if ((e.entityFlags & kEntityFlagHasMotorState) != 0u) {
+    for (float v : e.platformVelocity) {
+      w.writeF32(v, "platformVelocity");
     }
   }
+  w.writeString(e.animation, "animation");
+  w.writeF32(e.animationTime, "animationTime");
+  writeReplicatedProps(w, e.props);
 }
 
 bool readReplicatedEntity(ByteReader &r, ReplicatedEntity &e) {
@@ -299,43 +347,139 @@ bool readReplicatedEntity(ByteReader &r, ReplicatedEntity &e) {
       return false;
     }
   }
+  e.platformVelocity = {0.0f, 0.0f, 0.0f};
+  if ((e.entityFlags & kEntityFlagHasMotorState) != 0u) {
+    for (float &v : e.platformVelocity) {
+      if (!r.readF32(v)) {
+        return false;
+      }
+    }
+  }
   if (!r.readString(e.animation) || !r.readF32(e.animationTime)) {
     return false;
   }
-  std::uint16_t propCount = 0;
-  if (!r.readU16(propCount) || propCount > kMaxEntityProps) {
+  return readReplicatedProps(r, e.props);
+}
+
+void writeReplicatedEntityDelta(ByteWriter &w, const ReplicatedEntityDelta &d) {
+  if ((static_cast<unsigned>(d.changedMask) & ~static_cast<unsigned>(kDeltaMaskAll)) != 0u) {
+    throw Error("validation_error", "Unknown bits in ReplicatedEntityDelta::changedMask");
+  }
+  w.writeU32(d.handle);
+  w.writeU32(d.generation);
+  w.writeU16(d.changedMask);
+  if ((d.changedMask & kDeltaMaskTransform) != 0u) {
+    for (float v : d.position) {
+      w.writeF32(v, "delta.position");
+    }
+    for (float v : d.rotation) {
+      w.writeF32(v, "delta.rotation");
+    }
+  }
+  if ((d.changedMask & kDeltaMaskScale) != 0u) {
+    for (float v : d.scale) {
+      w.writeF32(v, "delta.scale");
+    }
+  }
+  if ((d.changedMask & kDeltaMaskLinearVelocity) != 0u) {
+    for (float v : d.linearVelocity) {
+      w.writeF32(v, "delta.linearVelocity");
+    }
+  }
+  if ((d.changedMask & kDeltaMaskAngularVelocity) != 0u) {
+    for (float v : d.angularVelocity) {
+      w.writeF32(v, "delta.angularVelocity");
+    }
+  }
+  if ((d.changedMask & kDeltaMaskFlagsAndMotor) != 0u) {
+    if ((static_cast<unsigned>(d.entityFlags) & ~static_cast<unsigned>(kEntityFlagsMask)) != 0u) {
+      throw Error("validation_error", "Unknown bits in ReplicatedEntityDelta::entityFlags");
+    }
+    w.writeU8(d.entityFlags);
+    if ((d.entityFlags & kEntityFlagHasMotorState) != 0u) {
+      for (float v : d.platformVelocity) {
+        w.writeF32(v, "delta.platformVelocity");
+      }
+    }
+  }
+  if ((d.changedMask & kDeltaMaskAnimation) != 0u) {
+    w.writeString(d.animation, "delta.animation");
+    w.writeF32(d.animationTime, "delta.animationTime");
+  }
+  if ((d.changedMask & kDeltaMaskOwner) != 0u) {
+    w.writeU32(d.ownerPlayerId);
+  }
+  if ((d.changedMask & kDeltaMaskProps) != 0u) {
+    writeReplicatedProps(w, d.props);
+  }
+}
+
+bool readReplicatedEntityDelta(ByteReader &r, ReplicatedEntityDelta &d) {
+  if (!r.readU32(d.handle) || !r.readU32(d.generation) || !r.readU16(d.changedMask) ||
+      (static_cast<unsigned>(d.changedMask) & ~static_cast<unsigned>(kDeltaMaskAll)) != 0u) {
     return false;
   }
-  e.props.clear();
-  e.props.reserve(propCount);
-  for (std::uint16_t i = 0; i < propCount; ++i) {
-    ReplicatedProp prop;
-    std::uint8_t kindRaw = 0;
-    if (!r.readString(prop.key) || !r.readU8(kindRaw) || !isValidPropKind(kindRaw)) {
+  if ((d.changedMask & kDeltaMaskTransform) != 0u) {
+    for (float &v : d.position) {
+      if (!r.readF32(v)) {
+        return false;
+      }
+    }
+    for (float &v : d.rotation) {
+      if (!r.readF32(v)) {
+        return false;
+      }
+    }
+  }
+  if ((d.changedMask & kDeltaMaskScale) != 0u) {
+    for (float &v : d.scale) {
+      if (!r.readF32(v)) {
+        return false;
+      }
+    }
+  }
+  if ((d.changedMask & kDeltaMaskLinearVelocity) != 0u) {
+    for (float &v : d.linearVelocity) {
+      if (!r.readF32(v)) {
+        return false;
+      }
+    }
+  }
+  if ((d.changedMask & kDeltaMaskAngularVelocity) != 0u) {
+    for (float &v : d.angularVelocity) {
+      if (!r.readF32(v)) {
+        return false;
+      }
+    }
+  }
+  if ((d.changedMask & kDeltaMaskFlagsAndMotor) != 0u) {
+    if (!r.readU8(d.entityFlags) ||
+        (static_cast<unsigned>(d.entityFlags) & ~static_cast<unsigned>(kEntityFlagsMask)) != 0u) {
       return false;
     }
-    prop.kind = static_cast<ReplicatedPropKind>(kindRaw);
-    switch (prop.kind) {
-    case ReplicatedPropKind::Bool: {
-      std::uint8_t b = 0;
-      if (!r.readU8(b) || b > 1u) {
-        return false;
+    d.platformVelocity = {0.0f, 0.0f, 0.0f};
+    if ((d.entityFlags & kEntityFlagHasMotorState) != 0u) {
+      for (float &v : d.platformVelocity) {
+        if (!r.readF32(v)) {
+          return false;
+        }
       }
-      prop.boolValue = (b == 1u);
-      break;
     }
-    case ReplicatedPropKind::Number:
-      if (!r.readF64(prop.numberValue)) {
-        return false;
-      }
-      break;
-    case ReplicatedPropKind::String:
-      if (!r.readString(prop.stringValue)) {
-        return false;
-      }
-      break;
+  }
+  if ((d.changedMask & kDeltaMaskAnimation) != 0u) {
+    if (!r.readString(d.animation) || !r.readF32(d.animationTime)) {
+      return false;
     }
-    e.props.push_back(std::move(prop));
+  }
+  if ((d.changedMask & kDeltaMaskOwner) != 0u) {
+    if (!r.readU32(d.ownerPlayerId)) {
+      return false;
+    }
+  }
+  if ((d.changedMask & kDeltaMaskProps) != 0u) {
+    if (!readReplicatedProps(r, d.props)) {
+      return false;
+    }
   }
   return true;
 }
@@ -347,11 +491,18 @@ void writeReplicatedEvent(ByteWriter &w, const ReplicatedEvent &ev) {
   w.writeString(ev.kind, "event.kind");
   w.writeString(ev.entityId, "event.entityId");
   w.writeString(ev.detail, "event.detail");
+  w.writeU8(ev.persistent ? kEventFlagPersistent : 0u);
 }
 
 bool readReplicatedEvent(ByteReader &r, ReplicatedEvent &ev) {
-  return r.readU32(ev.epoch) && r.readU32(ev.tick) && r.readU16(ev.ordinal) &&
-         r.readString(ev.kind) && r.readString(ev.entityId) && r.readString(ev.detail);
+  std::uint8_t flags = 0;
+  if (!r.readU32(ev.epoch) || !r.readU32(ev.tick) || !r.readU16(ev.ordinal) ||
+      !r.readString(ev.kind) || !r.readString(ev.entityId) || !r.readString(ev.detail) ||
+      !r.readU8(flags) || (static_cast<unsigned>(flags) & ~static_cast<unsigned>(kEventFlagsMask)) != 0u) {
+    return false;
+  }
+  ev.persistent = (flags & kEventFlagPersistent) != 0u;
+  return true;
 }
 
 DecodeResult fail(ProtocolErrorCode code, std::string message) noexcept {
@@ -508,6 +659,7 @@ std::vector<std::uint8_t> encodePacket(const Packet &packet) {
           }
           if (msg.roster.size() > kMaxPlayers ||
               msg.changedEntities.size() > kMaxEntitiesPerSnapshot ||
+              msg.entityDeltas.size() > kMaxEntitiesPerSnapshot ||
               msg.removedEntities.size() > kMaxDeltaRemovedEntities ||
               msg.events.size() > kMaxEventsPerSnapshot) {
             throw Error("resource_limit", "SnapshotDelta exceeds array bounds");
@@ -525,6 +677,10 @@ std::vector<std::uint8_t> encodePacket(const Packet &packet) {
           w.writeU16(static_cast<std::uint16_t>(msg.changedEntities.size()));
           for (const auto &entity : msg.changedEntities) {
             writeReplicatedEntity(w, entity);
+          }
+          w.writeU16(static_cast<std::uint16_t>(msg.entityDeltas.size()));
+          for (const auto &delta : msg.entityDeltas) {
+            writeReplicatedEntityDelta(w, delta);
           }
           w.writeU16(static_cast<std::uint16_t>(msg.removedEntities.size()));
           for (const auto &rem : msg.removedEntities) {
@@ -783,6 +939,18 @@ DecodeResult decodePacket(std::span<const std::uint8_t> bytes) {
           return fail(ProtocolErrorCode::InvalidPayload, "Malformed SnapshotDelta entity");
         }
         msg.changedEntities.push_back(std::move(e));
+      }
+      std::uint16_t deltaCount = 0;
+      if (!r.readU16(deltaCount) || deltaCount > kMaxEntitiesPerSnapshot) {
+        return fail(ProtocolErrorCode::InvalidPayload, "Invalid SnapshotDelta entityDeltaCount");
+      }
+      msg.entityDeltas.reserve(deltaCount);
+      for (std::uint16_t i = 0; i < deltaCount; ++i) {
+        ReplicatedEntityDelta d;
+        if (!readReplicatedEntityDelta(r, d)) {
+          return fail(ProtocolErrorCode::InvalidPayload, "Malformed SnapshotDelta entityDelta");
+        }
+        msg.entityDeltas.push_back(std::move(d));
       }
       std::uint16_t removedCount = 0;
       if (!r.readU16(removedCount) || removedCount > kMaxDeltaRemovedEntities) {

@@ -195,10 +195,12 @@ bool InMemoryNetworkHub::sendFromServer(ConnectionId connectionId, PacketChannel
     return true;
   }
 
-  // Coalesce unsent queued ReplaceableState packets in place when stalled or awaiting delivery.
+  // Coalesce unsent queued ReplaceableState packets in place when stalled or sent in the same tick.
+  // Packets already in flight over simulated WAN propagation delay are not recalled from the wire.
   if (channel == PacketChannel::ReplaceableState) {
     for (auto qIt = link.serverToClient.begin(); qIt != link.serverToClient.end(); ++qIt) {
-      if (qIt->channel == PacketChannel::ReplaceableState) {
+      if (qIt->channel == PacketChannel::ReplaceableState &&
+          (link.stalled || qIt->sendTimeMs == currentTimeMs_)) {
         link.serverToClientBytes -= qIt->bytes.size();
         qIt->bytes.assign(bytes.begin(), bytes.end());
         qIt->sendOrder = sendOrder;

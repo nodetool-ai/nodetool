@@ -869,13 +869,24 @@ void Session::createSpatialWorld() {
   if (!is2D_) {
     const auto &doc3d = std::get<schema::NativeGame3dDocument>(typedDocument_);
     Vec3 gravity3d = doc3d.gravity.value_or(Vec3{0.0, -9.81, 0.0});
+    std::span<const schema::NativeGameJoint3D> sceneJoints{};
     for (const auto &scene : doc3d.scenes) {
-      if (scene.id == sceneId_ && scene.gravity.has_value()) {
-        gravity3d = *scene.gravity;
+      if (scene.id == sceneId_) {
+        if (scene.gravity.has_value()) {
+          gravity3d = *scene.gravity;
+        }
+        if (scene.joints.has_value()) {
+          sceneJoints = *scene.joints;
+        }
         break;
       }
     }
-    physics_ = makeSpatialWorldTyped(view, false, {0.0, -9.81}, 60.0, gravity3d);
+    std::span<const schema::NativeGamePhysicsMaterial> materials{};
+    if (doc3d.physicsMaterials.has_value()) {
+      materials = *doc3d.physicsMaterials;
+    }
+    physics_ = makeSpatialWorldTyped(view, false, {0.0, -9.81}, 60.0, gravity3d, materials,
+                                     sceneJoints);
     return;
   }
   const auto &doc2d = std::get<schema::NativeGame2dDocument>(typedDocument_);
@@ -2918,6 +2929,8 @@ schema::NativeFrame Session::stepInternal(const TickInput *singleInput,
           }
           if (s.angularVelocity.has_value()) {
             angularVelocities_[s.id] = *s.angularVelocity;
+          } else if (const auto angVel = physics_->angularVelocityTyped(s.id); angVel.has_value()) {
+            angularVelocities_[s.id] = *angVel;
           } else if (!angularVelocities_.empty()) {
             angularVelocities_.erase(s.id);
           }
@@ -4145,6 +4158,8 @@ schema::NativeFrame Session::baseFrameTyped(bool skipCosmetics,
       if (gp) {
         fe.gameplay = *gp;
       }
+      fe.playerSpawn = a.playerSpawn;
+      fe.replication = a.replication;
       fe.props = a.props;
       fe.assetIds = a.assetIds;
       fe.behaviors = a.behaviors;
@@ -4398,6 +4413,14 @@ schema::NativeFrame Session::baseFrameTyped(bool skipCosmetics,
     fe.prefabId = a.prefabId;
     fe.prefabOverrides = a.prefabOverrides;
     fe.body = a.body;
+    if (fe.body.has_value() && fe.body->type != schema::NativeGameBodyType::Static &&
+        e3d.angularVelocity.has_value()) {
+      const auto &w = *e3d.angularVelocity;
+      const double magSq = w[0] * w[0] + w[1] * w[1] + w[2] * w[2];
+      if (fe.body->angularVelocity.has_value() || magSq > 1e-12) {
+        fe.body->angularVelocity = w;
+      }
+    }
     fe.collider = a.collider;
     fe.character = a.character;
     fe.gameplay = a.gameplay;
@@ -4434,6 +4457,8 @@ schema::NativeFrame Session::baseFrameTyped(bool skipCosmetics,
     fe.decal3d = a.decal3d;
     fe.particles = a.particles;
     fe.transform = a.transform;
+    fe.playerSpawn = a.playerSpawn;
+    fe.replication = a.replication;
     fe.props = a.props;
     fe.assetIds = a.assetIds;
     fe.behaviors = a.behaviors;
