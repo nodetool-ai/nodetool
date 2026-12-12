@@ -21,9 +21,12 @@
 
 namespace nodetool::game {
 // Thread-safe: latestTyped_ is guarded by mutex_.
-// A single immutable committed frame replaces the previous one. Simulation
-// events are consumed by their own host channel and are never dropped by this
-// mailbox.
+// Sticky (non-destructive) single-slot mailbox: publishTyped() atomically
+// replaces latestTyped_ with an immutable committed frame snapshot, and
+// latestTyped() returns a shared reference to the current snapshot without
+// clearing it (returning nullptr only before the first publishTyped() call).
+// Simulation events are consumed by their own host channel and are never
+// dropped by this mailbox.
 class FrameMailbox {
 public:
   void publishTyped(schema::NativeFrame frame) {
@@ -38,6 +41,8 @@ public:
 
 private:
   mutable std::mutex mutex_;
+  // Shared because simulation, GUI, and Qt RHI render threads hold immutable
+  // frame snapshots concurrently across independent lifetimes.
   std::shared_ptr<const schema::NativeFrame> latestTyped_;
 };
 
@@ -147,7 +152,9 @@ private:
   std::shared_ptr<const RenderModels> models_;
   std::shared_ptr<const RenderImages> images_;
   std::shared_ptr<const RenderFonts> fonts_;
+  // Shared with host/simulation producer across GUI and simulation threads.
   std::shared_ptr<FrameMailbox> mailbox_;
+  std::uint64_t mailboxRevision_ = 0;
   EditorOverlayState editorOverlay_;
   QString error_;
   RenderReport typedReport_;

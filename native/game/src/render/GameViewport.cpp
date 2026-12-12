@@ -380,6 +380,10 @@ private:
   std::deque<GameViewport::PickRequest> pendingPicks_;
   schema::NativeGameDocument document_;
   std::uint64_t documentRevision_ = 0;
+  std::uint64_t mailboxRevision_ = 0;
+  // Shared immutable snapshot read from FrameMailbox at synchronize(); shared
+  // ownership lets simulation publish newer frames without mutating the frame
+  // currently rendered on the Qt RHI render thread.
   std::shared_ptr<const schema::NativeFrame> framePtr_;
   RenderReport report_;
   std::string backendName_;
@@ -603,7 +607,8 @@ private:
     for (const auto &req : dropped) {
       deliverPickResult(pickBridge_, std::nullopt, req.requestId, req.tagged);
     }
-    if (documentRevision_ != item->documentRevision_ || images_ != item->images_ ||
+    if (documentRevision_ != item->documentRevision_ ||
+        mailboxRevision_ != item->mailboxRevision_ || images_ != item->images_ ||
         models_ != item->models_ || fonts_ != item->fonts_) {
       error_.clear();
     }
@@ -611,14 +616,15 @@ private:
       document_ = item->typedDocument_;
       documentRevision_ = item->documentRevision_;
     }
+    mailboxRevision_ = item->mailboxRevision_;
     models_ = item->models_;
     images_ = item->images_;
     fonts_ = item->fonts_;
-    if (item->mailbox_) {
-      if (const auto frame = item->mailbox_->latestTyped()) {
-        framePtr_ = frame;
-      }
-    }
+    // FrameMailbox::latestTyped() is sticky (non-destructive), so assigning
+    // unconditionally preserves the latest published frame across redraws on an
+    // active mailbox while clearing framePtr_ whenever the mailbox is
+    // disconnected (nullptr) or replaced with an empty mailbox.
+    framePtr_ = item->mailbox_ ? item->mailbox_->latestTyped() : nullptr;
     if (editorOverlay_ != item->editorOverlay_) {
       editorOverlay_ = item->editorOverlay_;
       scene3d_.setEditorOverlay(editorOverlay_);
@@ -1425,7 +1431,10 @@ void GameViewport::setDocumentTyped(schema::NativeGameDocument document) {
   update();
 }
 void GameViewport::setMailbox(std::shared_ptr<FrameMailbox> mailbox) {
-  mailbox_ = std::move(mailbox);
+  if (mailbox_ != mailbox) {
+    mailbox_ = std::move(mailbox);
+    ++mailboxRevision_;
+  }
   update();
 }
 std::optional<schema::NativeFrame> GameViewport::frameTyped() const {
