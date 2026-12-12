@@ -254,6 +254,7 @@ void testAudioInterruptionNoDuplicateStreams() {
 
   ios_host::IosAudioSession audio(std::move(callbacks));
   audio.attachSystemNotifications();
+  audio.attachSystemNotifications(); // Re-attach must swap and destroy previous bridge cleanly.
 
   CHECK(audio.activate());
   CHECK(audio.activate()); // Idempotent: must not start a duplicate stream.
@@ -337,6 +338,14 @@ void testSuspendResumeOfflineAndMultiplayer() {
   CHECK(host.audio().activate());
   host.loadBundledDocument("multiplayer-playground.json", 7);
 
+  // Cold-start onResume (UIKit applicationDidBecomeActive on launch when not suspended)
+  // must be a no-op: no surface rebuild forced, no spurious resume count.
+  host.onResume(/*allowRestoreAudio=*/true);
+  CHECK(!host.status().suspended);
+  CHECK(!host.status().needsSurfaceRebuild);
+  CHECK(host.status().resumeCount == 0);
+  CHECK(audioRunning == 1);
+
   // Hold movement & jump before stepping.
   host.input().onTouchBegan(1, 150.0, 260.0);
   host.input().onTouchMoved(1, 150.0, 200.0);
@@ -347,9 +356,11 @@ void testSuspendResumeOfflineAndMultiplayer() {
   CHECK(r1.presented);
   CHECK(r1.currentTick == 3);
 
-  // Suspend: inputs cleared, offline time frozen, audio released, Metal stopped.
+  // Paired UIKit WillResignActive + DidEnterBackground: second onSuspend must be idempotent.
+  host.onSuspend();
   host.onSuspend();
   CHECK(host.status().suspended);
+  CHECK(host.status().suspendCount == 1);
   CHECK(!host.input().hasAnyActiveControl());
   CHECK(audioRunning == 0);
   CHECK(!host.audio().isAudioActive());
@@ -367,9 +378,11 @@ void testSuspendResumeOfflineAndMultiplayer() {
   CHECK(approx(host.status().accumulatorSeconds, 0.0));
   CHECK(host.session()->inspectTyped().tick == 3);
 
-  // Resume: GPU surface rebuild required, audio restored, no stale frames presented.
+  // Paired UIKit WillEnterForeground + DidBecomeActive: second onResume must be idempotent.
+  host.onResume(/*allowRestoreAudio=*/true);
   host.onResume(/*allowRestoreAudio=*/true);
   CHECK(!host.status().suspended);
+  CHECK(host.status().resumeCount == 1);
   CHECK(host.status().needsSurfaceRebuild);
   CHECK(audioRunning == 1);
   CHECK(host.audio().isAudioActive());
@@ -385,12 +398,17 @@ void testSuspendResumeOfflineAndMultiplayer() {
   CHECK(!host.status().needsSurfaceRebuild);
   CHECK(host.metal().state().surfaceGeneration > genBefore);
 
+  // Spurious onResume after surface rebuild must not re-invalidate the surface.
+  host.onResume(/*allowRestoreAudio=*/true);
+  CHECK(!host.status().needsSurfaceRebuild);
+  CHECK(host.status().resumeCount == 1);
+
   const auto afterRebuild = host.advanceFrame(ios_host::kFixedStepSeconds);
   CHECK(afterRebuild.ticksExecuted == 1);
   CHECK(afterRebuild.presented);
   CHECK(afterRebuild.currentTick == 5); // 3 + 1 + 1, zero catch-up for the 35s suspended gap.
 
-  // Multiplayer transport hook + state resync on resume.
+  // Multiplayer transport hook + state resync on resume (with idempotent paired callbacks).
   std::vector<PlayerInputFrame> sentInputs;
   std::vector<std::uint32_t> resyncEpochs;
   int transportSuspended = 0;
@@ -404,6 +422,12 @@ void testSuspendResumeOfflineAndMultiplayer() {
 
   host.configureMultiplayer(/*enabled=*/true, /*localPlayerId=*/4, /*matchEpoch=*/1,
                             std::move(hook));
+  // Cold-start / active onResume in multiplayer must not trigger resync.
+  host.onResume(/*allowRestoreAudio=*/true);
+  CHECK(transportResumed == 0);
+  CHECK(resyncEpochs.empty());
+  CHECK(!host.status().needsMultiplayerResync);
+
   const auto mp1 = host.advanceFrame(ios_host::kFixedStepSeconds * 2.0);
   CHECK(mp1.ticksExecuted == 2);
   CHECK(sentInputs.size() == 2);
@@ -412,10 +436,12 @@ void testSuspendResumeOfflineAndMultiplayer() {
   CHECK(sentInputs[1].sequence == 2);
 
   host.onSuspend();
+  host.onSuspend();
   CHECK(transportSuspended == 1);
   (void)host.advanceFrame(12.0);
   CHECK(sentInputs.size() == 2);
 
+  host.onResume(/*allowRestoreAudio=*/true);
   host.onResume(/*allowRestoreAudio=*/true);
   CHECK(transportResumed == 1);
   CHECK(resyncEpochs.size() == 1);

@@ -17,9 +17,15 @@ IosAudioSession::~IosAudioSession() {
 }
 
 void IosAudioSession::attachSystemNotifications() {
-  std::unique_ptr<IosAudioNotificationBridge> bridge = createIosAudioNotificationBridge(*this);
-  std::scoped_lock lock(mutex_);
-  systemBridge_ = std::move(bridge);
+  std::unique_ptr<IosAudioNotificationBridge> newBridge = createIosAudioNotificationBridge(*this);
+  std::unique_ptr<IosAudioNotificationBridge> oldBridge;
+  {
+    std::scoped_lock lock(mutex_);
+    oldBridge = std::exchange(systemBridge_, std::move(newBridge));
+  }
+  // Destroy any previous bridge outside mutex_ to prevent AB-BA lock inversion
+  // with notification callbacks (target->mutex -> IosAudioSession::mutex_).
+  oldBridge.reset();
 }
 
 void IosAudioSession::detachSystemNotifications() {

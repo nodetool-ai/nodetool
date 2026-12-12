@@ -384,14 +384,15 @@ void IosPlatformAdapter::receiveAuthoritativeFrame(schema::NativeFrame frame,
 }
 
 void IosPlatformAdapter::onSuspend() {
-  if (!suspended_) {
-    ++suspendCount_;
+  // Always ensure controls remain neutral and offline accumulator stays zero.
+  input_.resetAll();
+  stepAccumulatorSeconds_ = 0.0;
+  if (suspended_) {
+    // Idempotent across paired UIKit WillResignActive + DidEnterBackground callbacks.
+    return;
   }
   suspended_ = true;
-  // Clear all active controls so touches/buttons cannot stick across backgrounding.
-  input_.resetAll();
-  // Freeze offline simulation clock; never simulate suspended intervals on resume.
-  stepAccumulatorSeconds_ = 0.0;
+  ++suspendCount_;
   // Release audio focus and halt Metal presentation immediately.
   audio_.onSuspend();
   metal_.onSuspend();
@@ -401,11 +402,12 @@ void IosPlatformAdapter::onSuspend() {
 }
 
 void IosPlatformAdapter::onResume(bool allowRestoreAudio) {
-  const bool wasSuspended = suspended_;
-  suspended_ = false;
-  if (wasSuspended) {
-    ++resumeCount_;
+  if (!suspended_) {
+    // Idempotent on cold-start DidBecomeActive and paired WillEnterForeground + DidBecomeActive.
+    return;
   }
+  suspended_ = false;
+  ++resumeCount_;
   // Never catch up suspended wall-clock intervals locally.
   stepAccumulatorSeconds_ = 0.0;
   // Mark GPU surface rebuild needed before presenting any frame.

@@ -12,6 +12,14 @@
 
 namespace ios_host = nodetool::game::platform::ios;
 
+// Weak forwarding proxy so CADisplayLink never creates a strong retain cycle
+// with NTGameViewController. Thread affinity: UIKit main thread only.
+@interface NTDisplayLinkProxy : NSObject
+@property(nonatomic, weak) NTGameViewController *target;
+- (instancetype)initWithTarget:(NTGameViewController *)target;
+- (void)handleDisplayLink:(CADisplayLink *)link;
+@end
+
 // UIView subclass backed directly by CAMetalLayer for QRhi/Metal presentation.
 // Thread affinity: UIKit main thread only.
 @interface NTMetalGameView : UIView
@@ -32,6 +40,28 @@ namespace ios_host = nodetool::game::platform::ios;
   id<NSObject> _controllerDisconnectObserver;
 }
 @property(nonatomic, strong) NTMetalGameView *metalView;
+- (void)onDisplayLink:(CADisplayLink *)link;
+@end
+
+@implementation NTDisplayLinkProxy
+
+- (instancetype)initWithTarget:(NTGameViewController *)target {
+  self = [super init];
+  if (self != nil) {
+    _target = target;
+  }
+  return self;
+}
+
+- (void)handleDisplayLink:(CADisplayLink *)link {
+  NTGameViewController *strongTarget = self.target;
+  if (strongTarget == nil) {
+    [link invalidate];
+    return;
+  }
+  [strongTarget onDisplayLink:link];
+}
+
 @end
 
 @implementation NTGameViewController
@@ -96,6 +126,18 @@ namespace ios_host = nodetool::game::platform::ios;
 
   [self registerGameControllerObservers];
   [self startDisplayLink];
+}
+
+- (void)viewDidAppear:(BOOL)animated {
+  [super viewDidAppear:animated];
+  if (_adapter && !_adapter->status().suspended) {
+    [self startDisplayLink];
+  }
+}
+
+- (void)viewWillDisappear:(BOOL)animated {
+  [super viewWillDisappear:animated];
+  [self stopDisplayLink];
 }
 
 - (void)viewDidLayoutSubviews {
@@ -227,7 +269,8 @@ namespace ios_host = nodetool::game::platform::ios;
     return;
   }
   _hasLastTimestamp = NO;
-  _displayLink = [CADisplayLink displayLinkWithTarget:self selector:@selector(onDisplayLink:)];
+  NTDisplayLinkProxy *proxy = [[NTDisplayLinkProxy alloc] initWithTarget:self];
+  _displayLink = [CADisplayLink displayLinkWithTarget:proxy selector:@selector(handleDisplayLink:)];
   _displayLink.preferredFrameRateRange = CAFrameRateRangeMake(30, 60, 60);
   [_displayLink addToRunLoop:[NSRunLoop mainRunLoop] forMode:NSRunLoopCommonModes];
 }
