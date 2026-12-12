@@ -1,4 +1,4 @@
-import { chmod, readFile } from "node:fs/promises";
+import { chmod, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import type { NativeGameDocument } from "@nodetool-ai/protocol/native-game";
 import {
@@ -33,6 +33,7 @@ export interface ExportAndroidOptions {
   readonly appVersion?: string;
   readonly multiplayerEndpoint?: string;
   readonly noticesPath?: string;
+  readonly templateDir?: string;
   readonly env?: NodeJS.ProcessEnv;
   readonly toolchainProbe?: ToolchainProbe;
 }
@@ -160,14 +161,24 @@ android {
     }
 
     // Release signing credentials are read strictly from environment variables at packaging time.
-    val releaseKeystorePath = System.getenv("NODETOOL_ANDROID_KEYSTORE_FILE")
-    val releaseKeystorePassword = System.getenv("NODETOOL_ANDROID_KEYSTORE_PASSWORD")
-    val releaseKeyAlias = System.getenv("NODETOOL_ANDROID_KEY_ALIAS")
-    val releaseKeyPassword = System.getenv("NODETOOL_ANDROID_KEY_PASSWORD")
-    val hasReleaseSigning = !releaseKeystorePath.isNullOrBlank() &&
-        !releaseKeystorePassword.isNullOrBlank() &&
-        !releaseKeyAlias.isNullOrBlank() &&
-        !releaseKeyPassword.isNullOrBlank()
+    val signingEnvVars = linkedMapOf(
+        "NODETOOL_ANDROID_KEYSTORE_FILE" to System.getenv("NODETOOL_ANDROID_KEYSTORE_FILE"),
+        "NODETOOL_ANDROID_KEYSTORE_PASSWORD" to System.getenv("NODETOOL_ANDROID_KEYSTORE_PASSWORD"),
+        "NODETOOL_ANDROID_KEY_ALIAS" to System.getenv("NODETOOL_ANDROID_KEY_ALIAS"),
+        "NODETOOL_ANDROID_KEY_PASSWORD" to System.getenv("NODETOOL_ANDROID_KEY_PASSWORD")
+    )
+    val providedSigningVars = signingEnvVars.filterValues { !it.isNullOrBlank() }
+    val missingSigningVars = signingEnvVars.filterValues { it.isNullOrBlank() }.keys
+    if (providedSigningVars.isNotEmpty() && missingSigningVars.isNotEmpty()) {
+        throw GradleException(
+            "Incomplete Android release signing configuration. Missing environment variable(s): \${missingSigningVars.joinToString(", ")}"
+        )
+    }
+    val hasReleaseSigning = providedSigningVars.size == signingEnvVars.size
+    val releaseKeystorePath = signingEnvVars["NODETOOL_ANDROID_KEYSTORE_FILE"]
+    val releaseKeystorePassword = signingEnvVars["NODETOOL_ANDROID_KEYSTORE_PASSWORD"]
+    val releaseKeyAlias = signingEnvVars["NODETOOL_ANDROID_KEY_ALIAS"]
+    val releaseKeyPassword = signingEnvVars["NODETOOL_ANDROID_KEY_PASSWORD"]
 
     signingConfigs {
         if (hasReleaseSigning) {
@@ -261,9 +272,48 @@ if [[ -z "$SDK_DIR" || ! -d "$SDK_DIR" ]]; then
 fi
 
 NDK_DIR="\${ANDROID_NDK_HOME:-}"
+if [[ -z "$NDK_DIR" && -d "$SDK_DIR/ndk" ]]; then
+  while IFS= read -r ver; do
+    if [[ -n "$ver" && -f "$SDK_DIR/ndk/$ver/build/cmake/android.toolchain.cmake" ]]; then
+      NDK_DIR="$SDK_DIR/ndk/$ver"
+      break
+    fi
+  done < <(ls -1 "$SDK_DIR/ndk" 2>/dev/null | LC_ALL=C sort -r)
+fi
+if [[ -z "$NDK_DIR" && -f "$SDK_DIR/ndk-bundle/build/cmake/android.toolchain.cmake" ]]; then
+  NDK_DIR="$SDK_DIR/ndk-bundle"
+fi
 if [[ -z "$NDK_DIR" || ! -f "$NDK_DIR/build/cmake/android.toolchain.cmake" ]]; then
-  echo "ANDROID_NDK_HOME is not set or is missing build/cmake/android.toolchain.cmake." >&2
+  echo "Android NDK not found (checked ANDROID_NDK_HOME, $SDK_DIR/ndk/*, and $SDK_DIR/ndk-bundle for build/cmake/android.toolchain.cmake)." >&2
   exit 1
+fi
+export ANDROID_NDK_HOME="$NDK_DIR"
+
+if [[ "$TASK" == "bundleRelease" ]]; then
+  SIGNING_VARS=(
+    NODETOOL_ANDROID_KEYSTORE_FILE
+    NODETOOL_ANDROID_KEYSTORE_PASSWORD
+    NODETOOL_ANDROID_KEY_ALIAS
+    NODETOOL_ANDROID_KEY_PASSWORD
+  )
+  SET_COUNT=0
+  MISSING_VARS=""
+  for var in "\${SIGNING_VARS[@]}"; do
+    val="\${!var:-}"
+    if [[ -n "$val" ]]; then
+      SET_COUNT=$((SET_COUNT + 1))
+    else
+      if [[ -n "$MISSING_VARS" ]]; then
+        MISSING_VARS="$MISSING_VARS, $var"
+      else
+        MISSING_VARS="$var"
+      fi
+    fi
+  done
+  if [[ "$SET_COUNT" -gt 0 && -n "$MISSING_VARS" ]]; then
+    echo "Incomplete Android release signing configuration. Missing environment variable(s): $MISSING_VARS" >&2
+    exit 1
+  fi
 fi
 
 GRADLE_CMD="gradle"
@@ -335,29 +385,50 @@ export async function exportNativeAndroidBundle(
     version: options.appVersion
   });
 
-  const androidRoot = join(repoRootFromModule(), "native", "game", "android");
+  const androidRoot = options.templateDir ?? join(repoRootFromModule(), "native", "game", "android");
   const androidAppSrc = join(androidRoot, "app", "src");
   const proguardSrc = join(androidRoot, "app", "proguard-rules.pro");
-
-  return commitStagedExport(options.out, options.force === true, async (stageDir) => {
-    await copyDirectoryIfPresent(androidAppSrc, join(stageDir, "app", "src"));
-
-    const files = new Map<string, string | Uint8Array>();
-    files.set("settings.gradle.kts", buildSettingsGradle(app));
-    files.set("build.gradle.kts", buildRootGradle());
-    files.set("gradle.properties", buildGradleProperties());
-    files.set("app/build.gradle.kts", buildAppGradle(app));
-    files.set(
-      "app/proguard-rules.pro",
-      await pathExists(proguardSrc) ? await readFile(proguardSrc, "utf8") : "-keep class ai.nodetool.game.** { *; }\n"
-    );
-
-    if (!await pathExists(join(stageDir, "app", "src", "main", "cpp", "CMakeLists.txt"))) {
-      files.set(
-        "app/src/main/cpp/CMakeLists.txt",
-        "cmake_minimum_required(VERSION 3.22.1)\nproject(nodetool_game_android LANGUAGES C CXX)\n"
-      );
+  const requiredAndroidTemplates = [
+    join(androidAppSrc, "main", "AndroidManifest.xml"),
+    join(androidAppSrc, "main", "cpp", "CMakeLists.txt"),
+    join(androidAppSrc, "main", "kotlin", "ai", "nodetool", "game", "MainActivity.kt"),
+    join(androidAppSrc, "main", "kotlin", "ai", "nodetool", "game", "NativeBridge.kt"),
+    join(androidAppSrc, "main", "kotlin", "ai", "nodetool", "game", "GameSurfaceView.kt"),
+    join(androidAppSrc, "main", "kotlin", "ai", "nodetool", "game", "TouchInputController.kt")
+  ];
+  const missingTemplates: string[] = [];
+  if (!await pathExists(androidAppSrc) || !(await stat(androidAppSrc)).isDirectory()) {
+    missingTemplates.push(androidAppSrc);
+  }
+  for (const requiredPath of requiredAndroidTemplates) {
+    if (!await pathExists(requiredPath) || !(await stat(requiredPath)).isFile()) {
+      missingTemplates.push(requiredPath);
     }
+  }
+  if (missingTemplates.length > 0) {
+    throw new Error(
+      `Missing required Android template file(s): ${missingTemplates.join(", ")}`
+    );
+  }
+
+  return commitStagedExport(
+    options.out,
+    options.force === true,
+    async (stageDir) => {
+      const copied = await copyDirectoryIfPresent(androidAppSrc, join(stageDir, "app", "src"));
+      if (!copied) {
+        throw new Error(`Failed to copy Android template directory: ${androidAppSrc}`);
+      }
+
+      const files = new Map<string, string | Uint8Array>();
+      files.set("settings.gradle.kts", buildSettingsGradle(app));
+      files.set("build.gradle.kts", buildRootGradle());
+      files.set("gradle.properties", buildGradleProperties());
+      files.set("app/build.gradle.kts", buildAppGradle(app));
+      files.set(
+        "app/proguard-rules.pro",
+        await pathExists(proguardSrc) ? await readFile(proguardSrc, "utf8") : "-keep class ai.nodetool.game.** { *; }\n"
+      );
 
     files.set("app/src/main/assets/game.json", content.documentBytes);
     files.set("app/src/main/assets/assets.manifest.json", content.assetsManifestBytes);
@@ -408,5 +479,7 @@ export async function exportNativeAndroidBundle(
       new Map<string, string | Uint8Array>([["bundle.json", `${JSON.stringify(report, null, 2)}\n`]])
     );
     return report;
-  });
+    },
+    { protectedPaths: [options.assetsDir, options.noticesPath, androidRoot] }
+  );
 }

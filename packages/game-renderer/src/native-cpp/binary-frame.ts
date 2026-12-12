@@ -5,7 +5,11 @@ import {
   type NativeFrame3D,
   type NativeFrameEntity2D,
   type NativeFrameEntity3D,
+  type NativeGameCharacterMotor,
   type NativeGameEvent,
+  type NativeGamePlayerSpawn,
+  type NativeGameReplication,
+  type NativeGameReplicationProperty,
   type NativePresentationEvent,
   type NativeSaveRequest
 } from "@nodetool-ai/protocol/native-game";
@@ -85,6 +89,14 @@ const MAX_BACKGROUNDS = 128;
 const MAX_UI_NODES = 1024;
 const MAX_SUB_ITEMS = 16384;
 const MAX_STRINGS = 262144;
+const MAX_INPUT_ACTIONS = 256;
+const MAX_INPUT_LOADED = 64;
+const MAX_INPUT_EXTRAS = 256;
+const MAX_INPUT_KEY_BYTES = 128;
+const MAX_INPUT_LOADED_SCOPE_BYTES = 64;
+const MAX_INPUT_LOADED_SLOT_BYTES = 64;
+const MAX_INPUT_LOADED_DATA_BYTES = 16384;
+const MAX_INPUT_EXTRA_VALUE_BYTES = 65536;
 
 const ENT3D_HAS_VELOCITY = 1 << 0;
 const ENT3D_HAS_GROUNDED = 1 << 1;
@@ -106,6 +118,9 @@ const ENT3D_HAS_PROPS = 1 << 16;
 const ENT3D_HAS_ASSET_IDS = 1 << 17;
 const ENT3D_HAS_BEHAVIORS = 1 << 18;
 const ENT3D_HAS_PREFAB_OVERRIDES = 1 << 19;
+const ENT3D_HAS_PLAYER_SPAWN = 1 << 20;
+const ENT3D_HAS_REPLICATION = 1 << 21;
+const ENT3D_HAS_CHARACTER_MOTOR = 1 << 22;
 
 const ENT2D_HAS_VELOCITY = 1 << 0;
 const ENT2D_HAS_TOUCHING = 1 << 1;
@@ -132,6 +147,8 @@ const ENT2D_HAS_PROPS = 1 << 21;
 const ENT2D_HAS_ASSET_IDS = 1 << 22;
 const ENT2D_HAS_BEHAVIORS = 1 << 23;
 const ENT2D_HAS_PREFAB_OVERRIDES = 1 << 24;
+const ENT2D_HAS_PLAYER_SPAWN = 1 << 25;
+const ENT2D_HAS_REPLICATION = 1 << 26;
 
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder("utf-8", { fatal: true });
@@ -331,6 +348,45 @@ function readBehaviors(r: BinaryReader, strings: StringTable): NativeBehavior[] 
     r.u8("beh.omitted");
     const props = readOpaqueMap(r, strings);
     out.push({ id, scriptId, props, maxCommands, maxTickMs, maxStateBytes, maxTimers });
+  }
+  return out;
+}
+
+function readPlayerSpawn(ar: BinaryReader, strings: StringTable): NativeGamePlayerSpawn {
+  ar.u8("ps.omit");
+  const slot = ar.i64("ps.slot");
+  const team = strings.opt(ar.u32("ps.team"), "ps.team");
+  const out: NativeGamePlayerSpawn = { slot };
+  if (team !== undefined) { out.team = team; }
+  return out;
+}
+
+function readReplication(ar: BinaryReader, strings: StringTable): NativeGameReplication {
+  const rf = ar.u8("rep.flags");
+  const out: NativeGameReplication = {};
+  if ((rf & (1 << 0)) !== 0) { out.replicated = (rf & (1 << 1)) !== 0; }
+  if ((rf & (1 << 2)) !== 0) {
+    const om = ar.u8("rep.ownerMode");
+    out.ownerMode = om === 0 ? "server" : om === 1 ? "player" : om === 2 ? "none" : (() => { throw new Error("Invalid binary replication ownerMode"); })();
+  }
+  if ((rf & (1 << 3)) !== 0) { out.priority = ar.f64("rep.priority"); }
+  if ((rf & (1 << 4)) !== 0) {
+    const pc = ar.u32("rep.propCount");
+    if (pc > MAX_SUB_ITEMS) { throw new Error("Replication properties exceed cap"); }
+    const props: NativeGameReplicationProperty[] = [];
+    for (let j = 0; j < pc; j += 1) {
+      const key = strings.at(ar.u32("rep.prop.key"), "rep.prop.key");
+      const vt = ar.u8("rep.prop.vt");
+      const valueType = vt === 0 ? "bool" : vt === 1 ? "number" : vt === 2 ? "string" : (() => { throw new Error("Invalid binary replication property valueType"); })();
+      const aud = ar.u8("rep.prop.aud");
+      const audience = aud === 0 ? "all" : aud === 1 ? "owner" : (() => { throw new Error("Invalid binary replication property audience"); })();
+      const pf = ar.u8("rep.prop.flags");
+      ar.u8("rep.prop.omit");
+      const prop: NativeGameReplicationProperty = { key, valueType, audience };
+      if ((pf & 1) !== 0) { prop.maxBytes = ar.i64("rep.prop.maxBytes"); }
+      props.push(prop);
+    }
+    out.properties = props;
   }
   return out;
 }
@@ -1033,12 +1089,23 @@ export function decodeBinaryFrame(buffer: ArrayBuffer | Uint8Array, byteLength?:
       }
       if ((flags & ENT3D_HAS_CHARACTER) !== 0) {
         ar.u8("ch.omit");
-        entity.character = {
+        const ch: NonNullable<NativeFrameEntity3D["character"]> = {
           speed: ar.f64("ch.sp"),
           jumpSpeed: ar.f64("ch.js"),
           maxSlopeDegrees: ar.f64("ch.ms"),
           stepHeight: ar.f64("ch.sh")
         };
+        if ((flags & ENT3D_HAS_CHARACTER_MOTOR) !== 0) {
+          const mf = ar.u8("ch.mf");
+          const motor: NativeGameCharacterMotor = {};
+          if ((mf & (1 << 0)) !== 0) { motor.acceleration = ar.f64("ch.m.acc"); }
+          if ((mf & (1 << 1)) !== 0) { motor.braking = ar.f64("ch.m.brk"); }
+          if ((mf & (1 << 2)) !== 0) { motor.airControl = ar.f64("ch.m.air"); }
+          if ((mf & (1 << 3)) !== 0) { motor.maxSlopeDegrees = ar.f64("ch.m.ms"); }
+          if ((mf & (1 << 4)) !== 0) { motor.inheritPlatformVelocity = (mf & (1 << 5)) !== 0; }
+          ch.motor = motor;
+        }
+        entity.character = ch;
       }
       if ((flags & ENT3D_HAS_GAMEPLAY) !== 0) { entity.gameplay = readGameplay(ar); }
       if ((flags & ENT3D_HAS_CAMERA_3D) !== 0) {
@@ -1121,6 +1188,8 @@ export function decodeBinaryFrame(buffer: ArrayBuffer | Uint8Array, byteLength?:
         }
         entity.prefabOverrides = list;
       }
+      if ((flags & ENT3D_HAS_PLAYER_SPAWN) !== 0) { entity.playerSpawn = readPlayerSpawn(ar, strings); }
+      if ((flags & ENT3D_HAS_REPLICATION) !== 0) { entity.replication = readReplication(ar, strings); }
       if (ar.remaining !== 0) { throw new Error("Trailing bytes in binary 3D entity aux slice"); }
       entities.push(entity);
     }
@@ -1436,6 +1505,8 @@ export function decodeBinaryFrame(buffer: ArrayBuffer | Uint8Array, byteLength?:
       }
       entity.prefabOverrides = list;
     }
+    if ((flags & ENT2D_HAS_PLAYER_SPAWN) !== 0) { entity.playerSpawn = readPlayerSpawn(ar, strings); }
+    if ((flags & ENT2D_HAS_REPLICATION) !== 0) { entity.replication = readReplication(ar, strings); }
     if (ar.remaining !== 0) { throw new Error("Trailing bytes in binary 2D entity aux slice"); }
     entities.push(entity);
   }
@@ -1515,27 +1586,59 @@ export function encodeBinaryTickInput(
         let allBooleans = true;
         for (const [ak, av] of Object.entries(value)) {
           if (typeof av === "boolean") {
-            actions.push({ key: textEncoder.encode(ak), pressed: av });
+            const keyBytes = textEncoder.encode(ak);
+            if (keyBytes.byteLength < 1 || keyBytes.byteLength > MAX_INPUT_KEY_BYTES) {
+              throw new Error(`Invalid binary input action key length: ${keyBytes.byteLength}`);
+            }
+            actions.push({ key: keyBytes, pressed: av });
+            if (actions.length > MAX_INPUT_ACTIONS) {
+              throw new Error(`Binary input actions exceed ${MAX_INPUT_ACTIONS} entry limit`);
+            }
           } else {
             allBooleans = false;
           }
         }
         if (!allBooleans) {
-          extras.push({ key: textEncoder.encode(key), raw: textEncoder.encode(JSON.stringify(value)) });
+          const extraKey = textEncoder.encode(key);
+          const extraRaw = textEncoder.encode(JSON.stringify(value));
+          if (extraKey.byteLength < 1 || extraKey.byteLength > MAX_INPUT_KEY_BYTES || extraRaw.byteLength > MAX_INPUT_EXTRA_VALUE_BYTES) {
+            throw new Error("Binary input extra length exceeds bounds");
+          }
+          extras.push({ key: extraKey, raw: extraRaw });
+          if (extras.length > MAX_INPUT_EXTRAS) {
+            throw new Error(`Binary input extras exceed ${MAX_INPUT_EXTRAS} entry limit`);
+          }
         }
       }
     } else if (key === "loaded") {
       if (!Array.isArray(value)) { throw new Error("input.loaded must be an array"); }
       for (const item of value) {
         if (typeof item !== "object" || item === null || Array.isArray(item)) { continue; }
-        loaded.push({
-          scope: textEncoder.encode(typeof item.scope === "string" ? item.scope : ""),
-          slot: textEncoder.encode(typeof item.slot === "string" ? item.slot : ""),
-          data: textEncoder.encode(JSON.stringify(item.data ?? null))
-        });
+        const scope = textEncoder.encode(typeof item.scope === "string" ? item.scope : "");
+        const slot = textEncoder.encode(typeof item.slot === "string" ? item.slot : "");
+        const data = textEncoder.encode(JSON.stringify(item.data ?? null));
+        if (
+          scope.byteLength > MAX_INPUT_LOADED_SCOPE_BYTES ||
+          slot.byteLength > MAX_INPUT_LOADED_SLOT_BYTES ||
+          data.byteLength > MAX_INPUT_LOADED_DATA_BYTES
+        ) {
+          throw new Error("Binary input loaded entry length exceeds bounds");
+        }
+        loaded.push({ scope, slot, data });
+        if (loaded.length > MAX_INPUT_LOADED) {
+          throw new Error(`Binary input loaded saves exceed ${MAX_INPUT_LOADED} entry limit`);
+        }
       }
     } else {
-      extras.push({ key: textEncoder.encode(key), raw: textEncoder.encode(JSON.stringify(value)) });
+      const extraKey = textEncoder.encode(key);
+      const extraRaw = textEncoder.encode(JSON.stringify(value));
+      if (extraKey.byteLength < 1 || extraKey.byteLength > MAX_INPUT_KEY_BYTES || extraRaw.byteLength > MAX_INPUT_EXTRA_VALUE_BYTES) {
+        throw new Error("Binary input extra length exceeds bounds");
+      }
+      extras.push({ key: extraKey, raw: extraRaw });
+      if (extras.length > MAX_INPUT_EXTRAS) {
+        throw new Error(`Binary input extras exceed ${MAX_INPUT_EXTRAS} entry limit`);
+      }
     }
   }
 

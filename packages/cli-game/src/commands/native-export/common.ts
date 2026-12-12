@@ -107,7 +107,37 @@ export async function pathExists(targetPath: string): Promise<boolean> {
   }
 }
 
-export async function assertNoOutputCollision(outputDir: string, force = false): Promise<string> {
+export function comparePaths(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+export async function resolveCanonicalPath(targetPath: string): Promise<string> {
+  const resolved = resolve(targetPath);
+  const missingSegments: string[] = [];
+  let cursor = resolved;
+  while (true) {
+    try {
+      const real = await realpath(cursor);
+      return missingSegments.length === 0 ? real : join(real, ...missingSegments.reverse());
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+        throw error;
+      }
+      const parent = dirname(cursor);
+      if (parent === cursor) {
+        return resolved;
+      }
+      missingSegments.push(relative(parent, cursor));
+      cursor = parent;
+    }
+  }
+}
+
+export async function assertNoOutputCollision(
+  outputDir: string,
+  force = false,
+  protectedPaths: readonly (string | undefined)[] = []
+): Promise<string> {
   if (outputDir.trim().length === 0) {
     throw new Error("Export destination path is required");
   }
@@ -115,6 +145,27 @@ export async function assertNoOutputCollision(outputDir: string, force = false):
     throw new Error(`Unsafe export destination path: ${outputDir}`);
   }
   const resolved = resolve(outputDir);
+  const canonicalOutput = await resolveCanonicalPath(resolved);
+  if (dirname(canonicalOutput) === canonicalOutput) {
+    throw new Error(`Unsafe export destination path: refusing to export to filesystem root (${resolved})`);
+  }
+  const canonicalCwd = await resolveCanonicalPath(process.cwd());
+  if (canonicalOutput === canonicalCwd || isPathInside(canonicalOutput, canonicalCwd)) {
+    throw new Error(
+      `Unsafe export destination path: destination cannot be the current working directory or its ancestor (${resolved})`
+    );
+  }
+  for (const rawProtected of protectedPaths) {
+    if (!rawProtected || rawProtected.trim().length === 0) {
+      continue;
+    }
+    const canonicalProtected = await resolveCanonicalPath(rawProtected);
+    if (canonicalOutput === canonicalProtected || isPathInside(canonicalOutput, canonicalProtected)) {
+      throw new Error(
+        `Unsafe export destination path: destination overlaps or contains required input path (${resolved})`
+      );
+    }
+  }
   if (!force && await pathExists(resolved)) {
     throw new Error(`Export destination already exists: ${resolved}. Pass --force to overwrite.`);
   }
@@ -130,7 +181,7 @@ export function validateMultiplayerEndpoint(rawEndpoint: string): { readonly url
   try {
     parsed = new URL(trimmed);
   } catch {
-    throw new Error(`Invalid --multiplayer-endpoint URL: ${rawEndpoint}`);
+    throw new Error("Invalid --multiplayer-endpoint: must be a valid ws:// or wss:// URL");
   }
   if (parsed.protocol !== "ws:" && parsed.protocol !== "wss:") {
     throw new Error(`Invalid --multiplayer-endpoint protocol "${parsed.protocol}": must use ws:// or wss://`);
@@ -140,6 +191,14 @@ export function validateMultiplayerEndpoint(rawEndpoint: string): { readonly url
   }
   if (parsed.username || parsed.password) {
     throw new Error("Invalid --multiplayer-endpoint: embedded credentials in URL are forbidden");
+  }
+  if (trimmed.includes("#") || parsed.hash.length > 0) {
+    throw new Error("Invalid --multiplayer-endpoint: URL fragments are not allowed in WebSocket endpoints");
+  }
+  if (trimmed.includes("?") || parsed.search.length > 0) {
+    throw new Error(
+      "Invalid --multiplayer-endpoint: query parameters are not allowed in exported endpoints; supply runtime authentication separately"
+    );
   }
   return { url: parsed.toString(), origin: `${parsed.protocol}//${parsed.host}` };
 }
@@ -235,8 +294,18 @@ export async function validateAndStageContent(
       }
       throw error;
     }
-    if (!isPathInside(assetsRoot, sourcePath) || !(await stat(sourcePath)).isFile()) {
+    const sourceStat = await stat(sourcePath);
+    if (!isPathInside(assetsRoot, sourcePath) || !sourceStat.isFile()) {
       throw new Error(`Prepared asset escapes assets directory or is not a file: ${asset.id}`);
+    }
+    if (sourceStat.size > MAX_SINGLE_ASSET_BYTES) {
+      throw new Error(`Prepared asset exceeds ${MAX_SINGLE_ASSET_BYTES} byte budget: ${asset.id}`);
+    }
+    if (sourceStat.size !== asset.size) {
+      throw new Error(`Asset size mismatch for ${asset.id}: expected ${asset.size}, got ${sourceStat.size}`);
+    }
+    if (assetBytes + sourceStat.size > MAX_TOTAL_ASSET_BYTES) {
+      throw new Error(`Prepared assets exceed ${MAX_TOTAL_ASSET_BYTES} byte budget`);
     }
     const bytes = await readFile(sourcePath);
     assetBytes += bytes.byteLength;
@@ -262,7 +331,7 @@ export async function validateAndStageContent(
     }
   }
 
-  stagedSummaries.sort((a, b) => a.path.localeCompare(b.path));
+  stagedSummaries.sort((a, b) => comparePaths(a.path, b.path));
   const assetsManifestBytes = Buffer.from(`${JSON.stringify(stagedSummaries, null, 2)}\n`, "utf8");
   return {
     document,
@@ -325,23 +394,37 @@ export function assertNoEmbeddedSigningCredentials(files: ReadonlyMap<string, st
   }
 }
 
-export async function collectDirectoryInventory(rootDir: string, currentDir = rootDir): Promise<ExportFileDigest[]> {
+export async function collectDirectoryInventory(
+  rootDir: string,
+  currentDir = rootDir,
+  excludePaths: ReadonlySet<string> = new Set()
+): Promise<ExportFileDigest[]> {
   const items: ExportFileDigest[] = [];
   for (const entry of await readdir(currentDir, { withFileTypes: true })) {
     const fullPath = join(currentDir, entry.name);
     if (entry.isDirectory()) {
-      items.push(...await collectDirectoryInventory(rootDir, fullPath));
+      items.push(...await collectDirectoryInventory(rootDir, fullPath, excludePaths));
     } else if (entry.isFile()) {
+      const relPath = relative(rootDir, fullPath).split(sep).join("/");
+      if (excludePaths.has(relPath)) {
+        continue;
+      }
       const bytes = await readFile(fullPath);
       items.push({
-        path: relative(rootDir, fullPath).split(sep).join("/"),
+        path: relPath,
         size: bytes.byteLength,
         digest: sha256Hex(bytes)
       });
     }
   }
-  items.sort((a, b) => a.path.localeCompare(b.path));
+  items.sort((a, b) => comparePaths(a.path, b.path));
   return items;
+}
+
+export interface StagedExportCommitOptions {
+  readonly protectedPaths?: readonly (string | undefined)[];
+  readonly createBundleSubdir?: boolean;
+  readonly renameFn?: (oldPath: string, newPath: string) => Promise<void>;
 }
 
 export async function copyDirectoryIfPresent(sourceDir: string, destinationDir: string): Promise<boolean> {
@@ -356,25 +439,45 @@ export async function copyDirectoryIfPresent(sourceDir: string, destinationDir: 
 export async function commitStagedExport<T>(
   outputDir: string,
   force: boolean,
-  populate: (stageDir: string) => Promise<T>
+  populate: (stageDir: string, resolvedOutput: string) => Promise<T>,
+  options: StagedExportCommitOptions = {}
 ): Promise<T> {
-  const resolvedOutput = await assertNoOutputCollision(outputDir, force);
+  const resolvedOutput = await assertNoOutputCollision(outputDir, force, options.protectedPaths);
+  const renameFn = options.renameFn ?? rename;
   await mkdir(dirname(resolvedOutput), { recursive: true });
   const parentReal = await realpath(dirname(resolvedOutput));
-  const stageDir = await mkdtemp(join(parentReal, ".nodetool-native-export-"));
+  const stageContainer = await mkdtemp(join(parentReal, ".nodetool-native-export-"));
+  const stageTarget = options.createBundleSubdir ? join(stageContainer, "bundle") : stageContainer;
+  let backupContainer: string | undefined;
+  let backupPath: string | undefined;
   try {
-    const result = await populate(stageDir);
+    const result = await populate(stageTarget, resolvedOutput);
     if (await pathExists(resolvedOutput)) {
       if (!force) {
         throw new Error(`Export destination appeared during staging: ${resolvedOutput}`);
       }
-      await rm(resolvedOutput, { recursive: true, force: true });
+      backupContainer = await mkdtemp(join(parentReal, ".nodetool-native-export-backup-"));
+      backupPath = join(backupContainer, "previous");
+      await renameFn(resolvedOutput, backupPath);
     }
-    await rename(stageDir, resolvedOutput);
+    try {
+      await renameFn(stageTarget, resolvedOutput);
+    } catch (publishError) {
+      if (backupPath && await pathExists(backupPath) && !await pathExists(resolvedOutput)) {
+        try {
+          await renameFn(backupPath, resolvedOutput);
+        } catch {
+          // Preserve the original publication failure if rollback also fails.
+        }
+      }
+      throw publishError;
+    }
     return result;
-  } catch (error) {
-    await rm(stageDir, { recursive: true, force: true });
-    throw error;
+  } finally {
+    if (backupContainer) {
+      await rm(backupContainer, { recursive: true, force: true }).catch(() => undefined);
+    }
+    await rm(stageContainer, { recursive: true, force: true }).catch(() => undefined);
   }
 }
 

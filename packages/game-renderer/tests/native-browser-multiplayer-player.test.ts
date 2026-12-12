@@ -349,4 +349,89 @@ describe("startNativeBrowserPlayer online multiplayer wiring & offline static pa
       multiplayerEndpoint: "http://127.0.0.1:9001/not-ws"
     })).rejects.toThrow("ws:// or wss://");
   });
+
+  it("A3-F5 & A3-F17: disconnects ResizeObserver on failed multiplayer startup and returns pooled buffer on diagnostics callback error", async () => {
+    const game: NativeGame3dDocument = nativePlayerStartupDocument();
+    const scene = game.scenes[0]!;
+    let observerDisconnected = 0;
+    const returnedBuffers: ArrayBuffer[] = [];
+
+    doubles.factory.mockResolvedValue({ render() {}, resize() {}, dispose() {} });
+    doubles.session.mockResolvedValue({
+      supportsBinary: () => true,
+      supportsMultiplayer: () => true,
+      async request() { return { status: "ok", result: {} }; },
+      async connectMultiplayer() {
+        throw new Error("multiplayer handshake failed");
+      },
+      async pollMultiplayer(): Promise<NativeMultiplayerFrameReply> {
+        const raw = buildMinimal3DBinaryFrame(1, 1, scene.id);
+        return { kind: "frame", frameSeq: 1, byteLength: raw.byteLength, buffer: raw.buffer, diagnostics: makeDiagnostics() };
+      },
+      async submitMultiplayerInput(): Promise<NativeMultiplayerFrameReply> {
+        return { kind: "no_frame", diagnostics: makeDiagnostics() };
+      },
+      returnFrameBuffer(buf: ArrayBuffer) { returnedBuffers.push(buf); },
+      async disconnectMultiplayer() { return makeDiagnostics({ connected: false, connectionState: "disconnected" }); },
+      async releaseAssets() {},
+      async close() {},
+      metrics: () => null
+    });
+
+    vi.stubGlobal("fetch", async () => ({ ok: true, async json() { return game; } }));
+    vi.stubGlobal("requestAnimationFrame", () => 1);
+    vi.stubGlobal("cancelAnimationFrame", () => {});
+    vi.stubGlobal("ResizeObserver", class {
+      observe() {}
+      disconnect() { observerDisconnected += 1; }
+    });
+
+    await expect(
+      startNativeBrowserPlayer({
+        canvas: document.createElement("canvas"),
+        hud: document.createElement("div"),
+        status: document.createElement("div"),
+        baseUrl: "http://localhost/online-export/",
+        multiplayerEndpoint: "ws://127.0.0.1:9001/match"
+      })
+    ).rejects.toThrow("multiplayer handshake failed");
+    expect(observerDisconnected).toBe(1);
+
+    // Also verify A3-F5 when onMultiplayerDiagnostics throws on initialPoll frame reply!
+    doubles.session.mockResolvedValue({
+      supportsBinary: () => true,
+      supportsMultiplayer: () => true,
+      async request() { return { status: "ok", result: {} }; },
+      async connectMultiplayer() { return makeDiagnostics(); },
+      async pollMultiplayer(): Promise<NativeMultiplayerFrameReply> {
+        const raw = buildMinimal3DBinaryFrame(1, 1, scene.id);
+        return { kind: "frame", frameSeq: 1, byteLength: raw.byteLength, buffer: raw.buffer, diagnostics: makeDiagnostics() };
+      },
+      async submitMultiplayerInput(): Promise<NativeMultiplayerFrameReply> {
+        return { kind: "no_frame", diagnostics: makeDiagnostics() };
+      },
+      returnFrameBuffer(buf: ArrayBuffer) { returnedBuffers.push(buf); },
+      async disconnectMultiplayer() { return makeDiagnostics({ connected: false, connectionState: "disconnected" }); },
+      async releaseAssets() {},
+      async close() {},
+      metrics: () => null
+    });
+
+    let diagCall = 0;
+    await expect(
+      startNativeBrowserPlayer({
+        canvas: document.createElement("canvas"),
+        hud: document.createElement("div"),
+        status: document.createElement("div"),
+        baseUrl: "http://localhost/online-export/",
+        multiplayerEndpoint: "ws://127.0.0.1:9001/match",
+        onMultiplayerDiagnostics: () => {
+          diagCall += 1;
+          if (diagCall === 2) { throw new Error("diagnostics observer crash"); }
+        }
+      })
+    ).rejects.toThrow("diagnostics observer crash");
+    expect(returnedBuffers).toHaveLength(1);
+    expect(observerDisconnected).toBe(2);
+  });
 });

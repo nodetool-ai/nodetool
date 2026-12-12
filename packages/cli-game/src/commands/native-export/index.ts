@@ -1,7 +1,6 @@
-import { rm } from "node:fs/promises";
 import type { NativeGameDocument } from "@nodetool-ai/protocol/native-game";
 import { exportNativeCppGame } from "@nodetool-ai/game-runtime/native";
-import { assertNoOutputCollision, pathExists, type NativeExportTarget } from "./common.js";
+import { commitStagedExport, type NativeExportTarget } from "./common.js";
 import { exportNativeAndroidBundle, type ExportAndroidReport } from "./android.js";
 import { exportNativeIosBundle, type ExportIosReport } from "./ios.js";
 import { exportNativeServerBundle, type ExportServerReport } from "./server.js";
@@ -11,12 +10,15 @@ import type { ToolchainProbe } from "./toolchain.js";
 export {
   assertNoEmbeddedSigningCredentials,
   assertNoOutputCollision,
+  commitStagedExport,
+  comparePaths,
   resolveAppMetadata,
   validateAndStageContent,
   validateMultiplayerEndpoint,
   verifyAndLoadDependencyLicenses,
   REQUIRED_DEPENDENCY_LICENSES,
-  type NativeExportTarget
+  type NativeExportTarget,
+  type StagedExportCommitOptions
 } from "./common.js";
 export {
   assertToolchainReady,
@@ -47,6 +49,10 @@ export interface DispatchNativeExportOptions {
   readonly env?: NodeJS.ProcessEnv;
   readonly toolchainProbe?: ToolchainProbe;
   readonly baseWebExporter?: BaseWebExporter;
+  readonly baseDesktopExporter?: (
+    document: NativeGameDocument,
+    options: { readonly assetsDir?: string; readonly buildDir?: string; readonly out: string; readonly target: "desktop" }
+  ) => Promise<Readonly<Record<string, unknown>>>;
 }
 
 const VALID_TARGETS: readonly NativeExportTarget[] = ["desktop", "web", "ios", "android", "server"];
@@ -76,16 +82,27 @@ export async function runNativeExport(
     if (options.multiplayerEndpoint !== undefined) {
       throw new Error("--multiplayer-endpoint is not supported for the desktop export target");
     }
-    const resolvedOut = await assertNoOutputCollision(options.out, options.force === true);
-    if (options.force && await pathExists(resolvedOut)) {
-      await rm(resolvedOut, { recursive: true, force: true });
-    }
-    return exportNativeCppGame(document, {
-      assetsDir: options.assetsDir,
-      buildDir: options.buildDir,
-      target: "desktop",
-      out: resolvedOut
-    });
+    const runBaseDesktop = options.baseDesktopExporter ?? exportNativeCppGame;
+    return commitStagedExport(
+      options.out,
+      options.force === true,
+      async (stagedBundleDir, resolvedOut) => {
+        const report = await runBaseDesktop(document, {
+          assetsDir: options.assetsDir,
+          buildDir: options.buildDir,
+          target: "desktop",
+          out: stagedBundleDir
+        });
+        return {
+          ...report,
+          output: resolvedOut
+        };
+      },
+      {
+        protectedPaths: [options.assetsDir, options.buildDir],
+        createBundleSubdir: true
+      }
+    );
   }
 
   if (target === "web") {

@@ -1,12 +1,14 @@
 import { createHash } from "node:crypto";
 import { createServer, type Socket } from "node:net";
 import { describe, expect, it, vi } from "vitest";
-import { installNativeBrowserWorker } from "../src/native-browser/worker.js";
+import { hasSkippedFrameSideEffects, installNativeBrowserWorker } from "../src/native-browser/worker.js";
 import {
+  BinaryFrameBufferPool,
   BrowserMultiplayerTransport,
   WS_READY_STATE,
   validateMultiplayerEndpoint,
   createNativeBrowserSession,
+  NativeBrowserSessionError,
   NativeWasmDispatcher,
   NATIVE_BINARY_FRAME_HEADER_BYTES,
   NATIVE_BINARY_FRAME_MAGIC,
@@ -14,7 +16,9 @@ import {
   NATIVE_BINARY_INPUT_HEADER_BYTES,
   NATIVE_BINARY_INPUT_MAGIC,
   NATIVE_BINARY_INPUT_VERSION,
+  NATIVE_BINARY_SECTION,
   NATIVE_BINARY_SECTION_COUNT,
+  inspectBinaryFrameHeader,
   type BrowserWebSocketLike,
   type NativeBrowserWorkerTransport,
   type NativeMultiplayerDiagnostics,
@@ -844,6 +848,467 @@ describe("NativeWasmDispatcher and NativeBrowserSession multiplayer wiring", () 
       expect(processedPacketTags).toEqual(Array.from({ length: 70 }, (_, idx) => idx));
 
       await session.disconnectMultiplayer();
+      await session.close();
+    } finally {
+      Object.defineProperty(globalThis, "location", { value: prevLocation, configurable: true });
+    }
+  });
+
+  it("A3-F2 & A3-F3: enforces strict FIFO when inboundQueue is non-empty and clears queued packets on reconnect", async () => {
+    vi.useFakeTimers();
+    try {
+      const sockets: FakeWebSocket[] = [];
+      const delivered: number[] = [];
+      let wasmBytesUsed = 0;
+      const wasmByteLimit = 256;
+      const transport = new BrowserMultiplayerTransport({
+        endpoint: "ws://127.0.0.1:9001/match",
+        reconnectBaseMs: 100,
+        reconnectGraceMs: 2000,
+        createWebSocket: (url) => {
+          const ws = new FakeWebSocket(url);
+          sockets.push(ws);
+          return ws;
+        },
+        onPacket: (bytes) => {
+          if (wasmBytesUsed + bytes.byteLength > wasmByteLimit) {
+            throw new Error("queue_full");
+          }
+          wasmBytesUsed += bytes.byteLength;
+          delivered.push(bytes[0]!);
+        }
+      });
+
+      transport.connect();
+      sockets[0]!.emitOpen();
+
+      // Fill 200 of 256 bytes with packets 1 and 2 (100 bytes each).
+      const p1 = new Uint8Array(100).fill(1);
+      const p2 = new Uint8Array(100).fill(2);
+      const p3Big = new Uint8Array(80).fill(3); // Fails direct push (200+80 > 256) -> enters inboundQueue
+      const p4Small = new Uint8Array(20).fill(4); // Would fit in remaining 56 bytes, MUST NOT overtake p3!
+      sockets[0]!.emitBinary(p1);
+      sockets[0]!.emitBinary(p2);
+      sockets[0]!.emitBinary(p3Big);
+      sockets[0]!.emitBinary(p4Small);
+
+      expect(delivered).toEqual([1, 2]);
+      expect(transport.stats().inboundQueuedPackets).toBe(2);
+
+      // Draining yields strict FIFO: 3 then 4.
+      wasmBytesUsed = 0;
+      transport.drainInbound((pkt) => delivered.push(pkt[0]!));
+      expect(delivered).toEqual([1, 2, 3, 4]);
+
+      // A3-F3: overflow packets from connection A are cleared on unexpected close / reconnect.
+      wasmBytesUsed = 256;
+      sockets[0]!.emitBinary(new Uint8Array(32).fill(99));
+      expect(transport.stats().inboundQueuedPackets).toBe(1);
+      sockets[0]!.emitUnexpectedClose(1006, "drop");
+      expect(transport.stats().inboundQueuedPackets).toBe(0);
+
+      await vi.advanceTimersByTimeAsync(100);
+      expect(sockets).toHaveLength(2);
+      sockets[1]!.emitOpen();
+      const postReconnect: number[] = [];
+      transport.drainInbound((pkt) => postReconnect.push(pkt[0]!));
+      expect(postReconnect).toEqual([]);
+      transport.close();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("A3-F6, A3-F9, A3-F10: keeps suspension authoritative, enforces reconnect grace deadline, and uses valid browser close codes", async () => {
+    vi.useFakeTimers();
+    try {
+      let clockMs = 0;
+      const sockets: FakeWebSocket[] = [];
+      const opens: boolean[] = [];
+      const errors: string[] = [];
+
+      const transport = new BrowserMultiplayerTransport({
+        endpoint: "ws://127.0.0.1:9001/match",
+        reconnectBaseMs: 250,
+        reconnectMaxMs: 4000,
+        reconnectGraceMs: 1000,
+        now: () => clockMs,
+        createWebSocket: (url) => {
+          const ws = new FakeWebSocket(url);
+          sockets.push(ws);
+          return ws;
+        },
+        onOpen: (isReconnect) => opens.push(isReconnect),
+        onError: (err) => errors.push(err.message)
+      });
+
+      // A3-F6 Case 1: Connecting reconnect socket opens while suspended -> suspension stays authoritative.
+      transport.connect();
+      sockets[0]!.emitOpen();
+      sockets[0]!.emitUnexpectedClose(1006, "drop");
+      clockMs += 250;
+      await vi.advanceTimersByTimeAsync(250);
+      expect(sockets).toHaveLength(2); // CONNECTING
+      transport.suspend(false);
+      expect(transport.currentState).toBe("suspended");
+      sockets[1]!.emitOpen();
+      expect(transport.currentState).toBe("suspended");
+      expect(opens).toEqual([false]); // onOpen did NOT fire while suspended
+
+      // Resume delivers the pending reconnect open notification cleanly.
+      expect(transport.resume()).toBe(false);
+      expect(transport.currentState).toBe("open");
+      expect(opens).toEqual([false, true]);
+
+      // A3-F6 Case 2: Resume while CONNECTING reuses the existing connecting socket (no orphan!).
+      sockets[1]!.emitUnexpectedClose(1006, "drop2");
+      clockMs += 250;
+      await vi.advanceTimersByTimeAsync(250);
+      expect(sockets).toHaveLength(3); // CONNECTING
+      transport.suspend(false);
+      expect(transport.resume()).toBe(false);
+      expect(sockets).toHaveLength(3); // Reused socket #3 instead of spawning an orphaned #4!
+
+      // A3-F10: Reconnect grace deadline (1000ms) prevents attempts beyond deadline.
+      sockets[2]!.emitOpen();
+      const beforeDropCount = sockets.length;
+      sockets[2]!.emitUnexpectedClose(1006, "drop3"); // t=clockMs (elapsed 0) -> schedules +250ms
+      clockMs += 250;
+      await vi.advanceTimersByTimeAsync(250); // t+250 -> opens attempt 1
+      expect(sockets.length).toBe(beforeDropCount + 1);
+      sockets[sockets.length - 1]!.emitUnexpectedClose(1006, "fail1"); // schedules +500ms -> t+750
+      clockMs += 500;
+      await vi.advanceTimersByTimeAsync(500); // t+750 -> opens attempt 2
+      expect(sockets.length).toBe(beforeDropCount + 2);
+      sockets[sockets.length - 1]!.emitUnexpectedClose(1006, "fail2"); // raw 1000ms capped to remaining 250ms -> t+1000
+      clockMs += 250;
+      await vi.advanceTimersByTimeAsync(250); // t+1000 -> deadline reached, NO 3rd socket!
+      expect(sockets.length).toBe(beforeDropCount + 2);
+      expect(errors.some((e) => /grace period expired/i.test(e))).toBe(true);
+
+      // A3-F9: Passing an invalid close code (1011/1006) normalizes to a valid browser code (1000) and still closes!
+      const strictSockets: Array<FakeWebSocket & { throwOnInvalidCode?: boolean }> = [];
+      const transport2 = new BrowserMultiplayerTransport({
+        endpoint: "ws://127.0.0.1:9001/match",
+        autoReconnect: false,
+        createWebSocket: (url) => {
+          const ws = new FakeWebSocket(url);
+          const origClose = ws.close.bind(ws);
+          ws.close = (code?: number, reason?: string) => {
+            if (code !== undefined && code !== 1000 && (code < 3000 || code > 4999)) {
+              throw new Error("InvalidAccessError: invalid close code");
+            }
+            origClose(code, reason);
+          };
+          strictSockets.push(ws);
+          return ws;
+        }
+      });
+      transport2.connect();
+      strictSockets[0]!.emitOpen();
+      transport2.close(1011, "invalid_code_test");
+      expect(strictSockets[0]!.readyState).toBe(WS_READY_STATE.CLOSED);
+      expect(strictSockets[0]!.closedCode).toBe(1000);
+      transport.close();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("A3-F1, A3-F4, A3-F7, A3-F8, A3-F11, A3-F15, A3-F16: protects worker events, packet backpressure, reconnects, queue accounting, and buffer pool leases", async () => {
+    // A3-F16: BinaryFrameBufferPool rejects duplicate returns and unknown buffers without corrupting inFlight.
+    const pool = new BinaryFrameBufferPool(2, 1024);
+    const leaseA = pool.acquireLease(512)!;
+    const leaseB = pool.acquireLease(512)!;
+    expect(pool.inFlight).toBe(2);
+    expect(pool.release(new ArrayBuffer(512))).toBe(false); // unknown buffer rejected
+    expect(pool.inFlight).toBe(2);
+    expect(pool.release(leaseA.buffer)).toBe(true);
+    expect(pool.inFlight).toBe(1);
+    expect(pool.release(leaseA.buffer)).toBe(false); // duplicate rejected
+    expect(pool.release(leaseA.buffer, leaseA.leaseId)).toBe(false); // duplicate leaseId rejected
+    expect(pool.inFlight).toBe(1);
+    expect(pool.availableCount).toBe(1);
+    const leaseC = pool.acquireLease(512)!;
+    expect(leaseC.buffer).toBe(leaseA.buffer);
+    expect(pool.acquireLease(512)).toBeNull(); // still at maxBuffers=2 because leaseB is in-flight!
+    expect(pool.release(leaseB.buffer, leaseB.leaseId)).toBe(true);
+    expect(pool.release(leaseC.buffer, leaseC.leaseId)).toBe(true);
+    expect(pool.inFlight).toBe(0);
+
+    // A3-F11: hasSkippedFrameSideEffects detects Particles and Music sections.
+    const baseFrame = buildMinimalBinaryFrame(1, 1);
+    const particleFrame = baseFrame.slice();
+    const pView = new DataView(particleFrame.buffer);
+    // Patch Particles section count = 1, offset/length = 0/0? Build valid header summary directly.
+    const baseHeader = inspectBinaryFrameHeader(baseFrame);
+    expect(hasSkippedFrameSideEffects(baseHeader, 1)).toBe(false);
+    const withParticles = {
+      ...baseHeader,
+      sections: baseHeader.sections.map((sec, idx) =>
+        idx === NATIVE_BINARY_SECTION.Particles ? { ...sec, count: 1 } : sec
+      )
+    };
+    const withMusic = {
+      ...baseHeader,
+      sections: baseHeader.sections.map((sec, idx) =>
+        idx === NATIVE_BINARY_SECTION.Music ? { ...sec, count: 1 } : sec
+      )
+    };
+    expect(hasSkippedFrameSideEffects(withParticles, 1)).toBe(true);
+    expect(hasSkippedFrameSideEffects(withMusic, 1)).toBe(true);
+    void pView;
+
+    // Build an in-memory worker harness to test A3-F1, A3-F4, A3-F7, A3-F8, A3-F15.
+    const origin = "http://localhost:4173";
+    const sockets: FakeWebSocket[] = [];
+    let connected = false;
+    let mpActive = false;
+    let failNextResume = false;
+    let failNextSocketOpen = false;
+    let emitEventOnPoll = false;
+    let pollCalls = 0;
+
+    const createHarnessModule = async (): Promise<NativeWasmModule> => {
+      const heap = new Uint8Array(1024 * 1024);
+      let bump = 4096;
+      let respPtr = 0;
+      let respLen = 0;
+      let framePtr = 0;
+      let frameLen = 0;
+      let frameSeq = 0;
+      let errPtr = 0;
+      let errLen = 0;
+      const wasmInbound: Uint8Array[] = [];
+      const queueFullErr = new TextEncoder().encode("Inbound packet queue budget exceeded");
+      const resumeErr = new TextEncoder().encode("Failed to enqueue NGMP reconnect JoinRequest packet");
+
+      const alloc = (bytes: Uint8Array): number => {
+        if (bump + bytes.byteLength + 16 > heap.byteLength) { bump = 4096; }
+        const p = bump;
+        heap.set(bytes, p);
+        bump += bytes.byteLength + 16;
+        return p;
+      };
+
+      const buildEventFrame = (seq: number, withEvent: boolean): Uint8Array => {
+        const sBytes = new TextEncoder().encode("playground");
+        const strIdx = new Uint8Array(8);
+        new DataView(strIdx.buffer).setUint32(0, 0, true);
+        new DataView(strIdx.buffer).setUint32(4, sBytes.byteLength, true);
+        const evBytes = withEvent ? new Uint8Array(40) : new Uint8Array(0);
+        if (withEvent) {
+          const evView = new DataView(evBytes.buffer);
+          evView.setUint32(0, 1, true); // emit
+          evView.setUint32(4, 0, true);
+          evView.setUint32(8, 0, true); // name = "playground"
+        }
+        const sections: Array<{ bytes: Uint8Array; stride: number; count: number }> = [
+          { bytes: strIdx, stride: 8, count: 1 },
+          { bytes: sBytes, stride: 1, count: sBytes.byteLength },
+          { bytes: new Uint8Array(0), stride: 0, count: 0 },
+          { bytes: new Uint8Array(0), stride: 16, count: 0 },
+          { bytes: new Uint8Array(0), stride: 88, count: 0 },
+          { bytes: new Uint8Array(0), stride: 184, count: 0 },
+          { bytes: new Uint8Array(0), stride: 0, count: 0 },
+          { bytes: new Uint8Array(0), stride: 168, count: 0 },
+          { bytes: new Uint8Array(0), stride: 56, count: 0 },
+          { bytes: evBytes, stride: 40, count: withEvent ? 1 : 0 },
+          { bytes: new Uint8Array(0), stride: 80, count: 0 },
+          { bytes: new Uint8Array(0), stride: 80, count: 0 },
+          { bytes: new Uint8Array(0), stride: 0, count: 0 },
+          { bytes: new Uint8Array(0), stride: 72, count: 0 },
+          { bytes: new Uint8Array(0), stride: 24, count: 0 }
+        ];
+        let offset = NATIVE_BINARY_FRAME_HEADER_BYTES;
+        const descriptors = sections.map((sec) => {
+          if (sec.bytes.byteLength > 0) { offset += (8 - (offset % 8)) % 8; }
+          const d = { offset, length: sec.bytes.byteLength, stride: sec.stride, count: sec.count };
+          offset += sec.bytes.byteLength;
+          return d;
+        });
+        const out = new Uint8Array(offset);
+        const view = new DataView(out.buffer);
+        view.setUint32(0, NATIVE_BINARY_FRAME_MAGIC, true);
+        view.setUint32(4, NATIVE_BINARY_FRAME_VERSION, true);
+        view.setUint32(8, 3, true);
+        view.setUint32(12, 0, true);
+        view.setBigUint64(16, BigInt(seq), true);
+        view.setBigUint64(24, BigInt(seq), true);
+        view.setBigUint64(32, 1n, true);
+        view.setFloat64(40, 0, true);
+        view.setFloat64(48, 100, true);
+        view.setUint32(56, 0, true);
+        view.setUint32(60, offset, true);
+        for (let i = 0; i < NATIVE_BINARY_SECTION_COUNT; i += 1) {
+          const d = descriptors[i]!;
+          const base = 64 + i * 16;
+          view.setUint32(base, d.offset, true);
+          view.setUint32(base + 4, d.length, true);
+          view.setUint32(base + 8, d.stride, true);
+          view.setUint32(base + 12, d.count, true);
+          if (d.length > 0) { out.set(sections[i]!.bytes, d.offset); }
+        }
+        return out;
+      };
+
+      return {
+        get HEAPU8() { return heap; },
+        _malloc: (bytes) => { const p = bump; bump += bytes + 16; return p; },
+        _free: () => {},
+        _ng_create: () => 1,
+        _ng_dispatch: () => 0,
+        _ng_response_pointer: () => respPtr,
+        _ng_response_length: () => respLen,
+        _ng_destroy: () => {},
+        _ng_step_binary: () => 0,
+        _ng_frame_binary: () => 0,
+        _ng_binary_frame_pointer: () => framePtr,
+        _ng_binary_frame_length: () => frameLen,
+        _ng_binary_frame_seq: () => frameSeq,
+        _ng_binary_error_pointer: () => errPtr,
+        _ng_binary_error_length: () => errLen,
+        _ng_push_packet: (_c, p, l) => {
+          if (wasmInbound.length >= 64) {
+            errPtr = alloc(queueFullErr);
+            errLen = queueFullErr.byteLength;
+            return 1;
+          }
+          wasmInbound.push(heap.slice(p, p + l));
+          return 0;
+        },
+        _ng_pop_packet: () => 0,
+        _ng_packet_pointer: () => 0,
+        _ng_packet_length: () => 0,
+        _ng_mp_connect: () => { connected = true; mpActive = true; return 0; },
+        _ng_mp_disconnect: (_c, reason) => {
+          connected = false;
+          if (reason === 1) { mpActive = false; }
+          return 0;
+        },
+        _ng_mp_poll: () => {
+          pollCalls += 1;
+          wasmInbound.length = 0;
+          frameSeq += 1;
+          const withEv = emitEventOnPoll;
+          emitEventOnPoll = false;
+          const bytes = buildEventFrame(frameSeq, withEv);
+          framePtr = alloc(bytes);
+          frameLen = bytes.byteLength;
+          return 0;
+        },
+        _ng_mp_submit_input: () => 0,
+        _ng_mp_suspend: () => { connected = false; return 0; },
+        _ng_mp_resume: () => {
+          if (failNextResume) {
+            failNextResume = false;
+            errPtr = alloc(resumeErr);
+            errLen = resumeErr.byteLength;
+            return 1;
+          }
+          connected = true;
+          return 0;
+        },
+        _ng_mp_diagnostics: () => {
+          const d = new TextEncoder().encode(JSON.stringify(sampleDiagnostics({
+            active: mpActive,
+            connected,
+            connectionState: connected ? "joined" : "disconnected"
+          })));
+          respPtr = alloc(d);
+          respLen = d.byteLength;
+          return 0;
+        },
+        FS: { mkdirTree() {}, writeFile() {}, unlink() {} }
+      };
+    };
+
+    const prevLocation = globalThis.location;
+    Object.defineProperty(globalThis, "location", { value: new URL(`${origin}/index.html`), configurable: true });
+    try {
+      let toWorker: ((event: MessageEvent<unknown>) => void) | undefined;
+      let toMain: ((event: MessageEvent<unknown>) => void) | undefined;
+      installNativeBrowserWorker(
+        {
+          postMessage(data: unknown) { queueMicrotask(() => toMain?.(new MessageEvent("message", { data }))); },
+          addEventListener(_type, listener) { toWorker = listener; }
+        },
+        {
+          importModule: async () => ({ default: createHarnessModule }),
+          createWebSocket: (url) => {
+            const ws = new FakeWebSocket(url);
+            sockets.push(ws);
+            if (failNextSocketOpen) {
+              failNextSocketOpen = false;
+              queueMicrotask(() => ws.emitUnexpectedClose(1006, "connect_refused"));
+            } else {
+              queueMicrotask(() => ws.emitOpen());
+            }
+            return ws;
+          }
+        }
+      );
+
+      const bridgeTransport: NativeBrowserWorkerTransport = {
+        postMessage(data: unknown) { queueMicrotask(() => toWorker?.(new MessageEvent("message", { data }))); },
+        terminate() {},
+        addEventListener(type, listener) { if (type === "message") { toMain = listener; } },
+        removeEventListener(type) { if (type === "message") { toMain = undefined; } }
+      };
+
+      const session = await createNativeBrowserSession({
+        workerUrl: `${origin}/worker.js`,
+        moduleUrl: `${origin}/mock-native.mjs`,
+        wasmUrl: `${origin}/mock-native.wasm`,
+        maxQueuedBytes: 1024,
+        createWorker: () => bridgeTransport
+      });
+
+      // A3-F15: Backing ArrayBuffer.byteLength (8192 > maxQueuedBytes 1024) is rejected even when byteLength=1!
+      const hugeBacking = new ArrayBuffer(8192);
+      await expect(session.pushPacket(hugeBacking, 1)).rejects.toMatchObject({ code: "backpressure" });
+
+      // A3-F4: 65th pushPacket rejects with backpressure WITHOUT killing the worker session.
+      for (let i = 0; i < 64; i += 1) {
+        await session.pushPacket(NGMP_PING_FIXTURE.slice().buffer);
+      }
+      await expect(session.pushPacket(NGMP_PING_FIXTURE.slice().buffer)).rejects.toBeInstanceOf(NativeBrowserSessionError);
+      await expect(session.pushPacket(NGMP_PING_FIXTURE.slice().buffer)).rejects.toMatchObject({ code: "backpressure" });
+
+      // Worker is STILL alive and can connect multiplayer!
+      const diagA = await session.connectMultiplayer({ endpoint: "ws://127.0.0.1:9999/a", nowMs: 1000, autoReconnect: false });
+      expect(diagA.connected).toBe(true);
+
+      // A3-F1: Overflow poll preserves the first frame when it carries events (does NOT overwrite with a 2nd poll).
+      for (let i = 0; i < 65; i += 1) {
+        sockets[sockets.length - 1]!.emitBinary(NGMP_PING_FIXTURE.slice());
+      }
+      emitEventOnPoll = true;
+      pollCalls = 0;
+      const evReply = await session.pollMultiplayer(1017, 1 / 60);
+      expect(pollCalls).toBe(1); // Did NOT discard frame 1 by issuing a second mpPoll
+      expect(evReply.kind).toBe("frame");
+      if (evReply.kind === "frame") {
+        const hdr = inspectBinaryFrameHeader(new Uint8Array(evReply.buffer, 0, evReply.byteLength));
+        expect(hdr.sections[NATIVE_BINARY_SECTION.Events]!.count).toBe(1);
+        session.returnFrameBuffer(evReply.buffer);
+      }
+
+      // A3-F8: Failed native resume rejects resumeMultiplayer and closes the failed replacement socket!
+      await session.suspendMultiplayer(1034, true);
+      failNextResume = true;
+      await expect(session.resumeMultiplayer(1050)).rejects.toThrow(/reconnect JoinRequest/i);
+      expect(sockets[sockets.length - 1]!.readyState).toBe(WS_READY_STATE.CLOSED);
+
+      // A3-F7: Failed replacement connectMultiplayer leaves WASM disconnected (not still connected to A).
+      failNextSocketOpen = true;
+      await expect(
+        session.connectMultiplayer({ endpoint: "ws://127.0.0.1:9999/b", nowMs: 1100, autoReconnect: false })
+      ).rejects.toThrow();
+      const postFailDiag = await session.multiplayerDiagnostics(1100);
+      expect(postFailDiag.active).toBe(false);
+      expect(postFailDiag.connected).toBe(false);
+
       await session.close();
     } finally {
       Object.defineProperty(globalThis, "location", { value: prevLocation, configurable: true });

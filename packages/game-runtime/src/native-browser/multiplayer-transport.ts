@@ -119,9 +119,11 @@ export class BrowserMultiplayerTransport {
   private socket: BrowserWebSocketLike | null = null;
   private state: BrowserTransportState = "idle";
   private hasOpenedOnce = false;
+  private pendingReconnectOpen = false;
   private disconnectStartedAtMs: number | null = null;
   private reconnectAttempts = 0;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private graceDeadlineTimer: ReturnType<typeof setTimeout> | null = null;
 
   private readonly inboundQueue: Uint8Array[] = [];
   private inboundQueueBytes = 0;
@@ -159,16 +161,19 @@ export class BrowserMultiplayerTransport {
     if (this.state === "closed") {
       throw new Error("Cannot connect a closed BrowserMultiplayerTransport");
     }
-    this.clearReconnectTimer();
-    this.teardownSocket(false);
+    this.clearReconnectTimers();
+    this.pendingReconnectOpen = false;
+    this.teardownSocket(true, 1000, "reconnect_override");
+    this.clearInboundQueue();
     this.openSocket(false);
   }
 
   suspend(disconnectSocket: boolean = false): void {
     if (this.state === "closed") { return; }
-    this.clearReconnectTimer();
+    this.clearReconnectTimers();
     this.state = "suspended";
     if (disconnectSocket) {
+      this.pendingReconnectOpen = false;
       this.teardownSocket(true, 1000, "client_suspended");
       this.clearInboundQueue();
     }
@@ -176,15 +181,30 @@ export class BrowserMultiplayerTransport {
 
   /**
    * Resumes transport after suspension. Returns true if an existing open socket is reused,
-   * or false if a new socket connection was initiated (onOpen(true) will fire when ready).
+   * or false if a new socket connection (or reconnect handshake) is needed (onOpen(true) will fire).
    */
   resume(): boolean {
     if (this.state === "closed") { return false; }
-    this.clearReconnectTimer();
+    this.clearReconnectTimers();
     if (this.socket && this.socket.readyState === WS_READY_STATE.OPEN) {
       this.state = "open";
+      if (this.pendingReconnectOpen) {
+        this.pendingReconnectOpen = false;
+        this.onOpenCb?.(true);
+        return false;
+      }
       return true;
     }
+    if (this.socket && this.socket.readyState === WS_READY_STATE.CONNECTING) {
+      this.state = this.hasOpenedOnce ? "reconnecting" : "connecting";
+      if (this.disconnectStartedAtMs === null) {
+        this.disconnectStartedAtMs = this.now();
+      }
+      this.armGraceDeadlineTimer();
+      return false;
+    }
+    this.pendingReconnectOpen = false;
+    this.teardownSocket(true, 1000, "resume_reconnect");
     this.clearInboundQueue();
     this.disconnectStartedAtMs = this.now();
     this.reconnectAttempts = 0;
@@ -192,10 +212,26 @@ export class BrowserMultiplayerTransport {
     return false;
   }
 
+  /** Closes a failed active/reconnected socket with a valid code and schedules bounded retry if enabled. */
+  retrySocket(code: number = 3001, reason: string = "mp_resume_failed"): void {
+    if (this.state === "closed") { return; }
+    this.clearReconnectTimers();
+    this.pendingReconnectOpen = false;
+    this.teardownSocket(true, code, reason);
+    this.clearInboundQueue();
+    if (this.state === "suspended") { return; }
+    if (this.autoReconnect) {
+      this.scheduleReconnect();
+    } else {
+      this.state = "idle";
+    }
+  }
+
   close(code: number = 1000, reason: string = "client_closed"): void {
     if (this.state === "closed") { return; }
     this.state = "closed";
-    this.clearReconnectTimer();
+    this.pendingReconnectOpen = false;
+    this.clearReconnectTimers();
     this.teardownSocket(true, code, reason);
     this.clearInboundQueue();
   }
@@ -267,17 +303,34 @@ export class BrowserMultiplayerTransport {
   }
 
   private openSocket(isReconnect: boolean): void {
+    if (this.socket) {
+      this.teardownSocket(true, 1000, "socket_replaced");
+    }
+    this.clearInboundQueue();
+    if (isReconnect && this.disconnectStartedAtMs !== null && this.remainingGraceMs() <= 0) {
+      this.expireReconnectGrace();
+      return;
+    }
     this.state = isReconnect ? "reconnecting" : "connecting";
     const socket = this.createWebSocket(this.endpointUrl);
     socket.binaryType = "arraybuffer";
     this.socket = socket;
+    if (isReconnect && this.disconnectStartedAtMs !== null) {
+      this.armGraceDeadlineTimer();
+    }
 
     const handleOpen = (): void => {
       if (this.socket !== socket || this.state === "closed") { return; }
+      this.clearGraceDeadlineTimer();
       const wasReconnect = this.hasOpenedOnce || isReconnect;
       this.hasOpenedOnce = true;
       this.disconnectStartedAtMs = null;
       this.reconnectAttempts = 0;
+      if (this.state === "suspended") {
+        this.pendingReconnectOpen = wasReconnect;
+        return;
+      }
+      this.pendingReconnectOpen = false;
       this.state = "open";
       this.onOpenCb?.(wasReconnect);
     };
@@ -314,8 +367,11 @@ export class BrowserMultiplayerTransport {
 
     const handleClose = (event: CloseEvent): void => {
       if (this.socket !== socket) { return; }
+      this.clearGraceDeadlineTimer();
       this.detachSocketListeners();
       this.socket = null;
+      this.pendingReconnectOpen = false;
+      this.clearInboundQueue();
       const code = typeof event?.code === "number" ? event.code : 1006;
       const reason = typeof event?.reason === "string" ? event.reason : "";
       const unexpected = this.state !== "closed" && this.state !== "suspended";
@@ -346,7 +402,7 @@ export class BrowserMultiplayerTransport {
     }
     this.packetsReceived += 1;
     this.bytesReceived += bytes.byteLength;
-    if (this.onPacketCb) {
+    if (this.onPacketCb && this.inboundQueue.length === 0) {
       try {
         this.onPacketCb(bytes);
         return;
@@ -363,25 +419,62 @@ export class BrowserMultiplayerTransport {
     this.inboundQueueBytes += bytes.byteLength;
   }
 
+  private remainingGraceMs(nowMs: number = this.now()): number {
+    if (this.disconnectStartedAtMs === null) {
+      return this.reconnectGraceMs;
+    }
+    return this.reconnectGraceMs - (nowMs - this.disconnectStartedAtMs);
+  }
+
+  private expireReconnectGrace(): void {
+    this.clearReconnectTimers();
+    this.pendingReconnectOpen = false;
+    this.teardownSocket(true, 3005, "reconnect_grace_expired");
+    this.clearInboundQueue();
+    if (this.state === "closed" || this.state === "suspended") { return; }
+    this.state = "idle";
+    this.onErrorCb?.(new Error("Multiplayer reconnect grace period expired"));
+  }
+
+  private armGraceDeadlineTimer(): void {
+    this.clearGraceDeadlineTimer();
+    const remaining = this.remainingGraceMs();
+    if (remaining <= 0) {
+      this.expireReconnectGrace();
+      return;
+    }
+    this.graceDeadlineTimer = setTimeout(() => {
+      this.graceDeadlineTimer = null;
+      if (this.state !== "reconnecting") { return; }
+      if (this.remainingGraceMs() <= 0) {
+        this.expireReconnectGrace();
+      }
+    }, remaining);
+  }
+
   private scheduleReconnect(): void {
     if (this.state === "closed" || this.state === "suspended") { return; }
     const nowMs = this.now();
     if (this.disconnectStartedAtMs === null) {
       this.disconnectStartedAtMs = nowMs;
     }
-    const elapsed = nowMs - this.disconnectStartedAtMs;
-    if (elapsed >= this.reconnectGraceMs) {
-      this.state = "idle";
-      this.onErrorCb?.(new Error("Multiplayer reconnect grace period expired"));
+    const remaining = this.remainingGraceMs(nowMs);
+    if (remaining <= 0) {
+      this.expireReconnectGrace();
       return;
     }
     this.state = "reconnecting";
-    const delayMs = Math.min(this.reconnectMaxMs, this.reconnectBaseMs * Math.pow(2, this.reconnectAttempts));
+    const rawDelayMs = Math.min(this.reconnectMaxMs, this.reconnectBaseMs * Math.pow(2, this.reconnectAttempts));
+    const delayMs = Math.min(rawDelayMs, remaining);
     this.reconnectAttempts += 1;
     this.clearReconnectTimer();
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = null;
       if (this.state !== "reconnecting") { return; }
+      if (this.remainingGraceMs() <= 0) {
+        this.expireReconnectGrace();
+        return;
+      }
       this.openSocket(true);
     }, delayMs);
   }
@@ -391,6 +484,18 @@ export class BrowserMultiplayerTransport {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
     }
+  }
+
+  private clearGraceDeadlineTimer(): void {
+    if (this.graceDeadlineTimer !== null) {
+      clearTimeout(this.graceDeadlineTimer);
+      this.graceDeadlineTimer = null;
+    }
+  }
+
+  private clearReconnectTimers(): void {
+    this.clearReconnectTimer();
+    this.clearGraceDeadlineTimer();
   }
 
   private clearInboundQueue(): void {
@@ -408,8 +513,17 @@ export class BrowserMultiplayerTransport {
     this.detachSocketListeners();
     this.socket = null;
     if (socket && sendClose && (socket.readyState === WS_READY_STATE.CONNECTING || socket.readyState === WS_READY_STATE.OPEN)) {
-      try { socket.close(code, reason); }
-      catch { /* Ignore already-closing socket errors. */ }
+      const safeCode = code === 1000 || (Number.isInteger(code) && code >= 3000 && code <= 4999) ? code : 1000;
+      const safeReason = reason.slice(0, 123);
+      try {
+        socket.close(safeCode, safeReason);
+      } catch {
+        try {
+          socket.close();
+        } catch {
+          /* Ignore already-closing socket errors. */
+        }
+      }
     }
   }
 }

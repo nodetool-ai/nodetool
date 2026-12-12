@@ -138,6 +138,7 @@ type Pending =
       readonly kind: "stepBinary";
       readonly requestId: string;
       readonly inputBuffer: ArrayBuffer;
+      readonly payloadBytes: number;
       readonly bytes: number;
       readonly signal?: AbortSignal;
       readonly resolve: (value: NativeBinaryFrameReply) => void;
@@ -160,6 +161,7 @@ type Pending =
       readonly kind: "pushPacket";
       readonly requestId: string;
       readonly buffer: ArrayBuffer;
+      readonly payloadBytes: number;
       readonly bytes: number;
       readonly signal?: AbortSignal;
       readonly resolve: () => void;
@@ -204,6 +206,7 @@ type Pending =
       readonly kind: "mpSubmitInput";
       readonly requestId: string;
       readonly inputBuffer: ArrayBuffer;
+      readonly payloadBytes: number;
       readonly nowMs: number;
       readonly fixedDt: number;
       readonly bytes: number;
@@ -249,6 +252,7 @@ export async function createNativeBrowserSession(options: NativeBrowserSessionOp
   }
   const worker: NativeBrowserWorkerTransport = options.createWorker?.(options.workerUrl) ?? new Worker(options.workerUrl, { type: "module" });
   const queue: Pending[] = [];
+  const bufferLeases = new WeakMap<ArrayBuffer, number>();
   let active: Pending | undefined;
   let queuedBytes = 0;
   let closed = false;
@@ -277,11 +281,11 @@ export async function createNativeBrowserSession(options: NativeBrowserSessionOp
       if (active.kind === "json") {
         worker.postMessage(active.releaseAssets ? { type: "releaseAssets", requestId: active.requestId } : { type: "request", request: active.request });
       } else if (active.kind === "stepBinary") {
-        worker.postMessage({ type: "stepBinary", requestId: active.requestId, inputBuffer: active.inputBuffer, byteLength: active.bytes }, [active.inputBuffer]);
+        worker.postMessage({ type: "stepBinary", requestId: active.requestId, inputBuffer: active.inputBuffer, byteLength: active.payloadBytes }, [active.inputBuffer]);
       } else if (active.kind === "frameBinary") {
         worker.postMessage({ type: "frameBinary", requestId: active.requestId, sessionId: active.sessionId });
       } else if (active.kind === "pushPacket") {
-        worker.postMessage({ type: "pushPacket", requestId: active.requestId, buffer: active.buffer, byteLength: active.bytes }, [active.buffer]);
+        worker.postMessage({ type: "pushPacket", requestId: active.requestId, buffer: active.buffer, byteLength: active.payloadBytes }, [active.buffer]);
       } else if (active.kind === "popPacket") {
         worker.postMessage({ type: "popPacket", requestId: active.requestId });
       } else if (active.kind === "mpConnect") {
@@ -293,7 +297,7 @@ export async function createNativeBrowserSession(options: NativeBrowserSessionOp
           type: "mpSubmitInput",
           requestId: active.requestId,
           inputBuffer: active.inputBuffer,
-          byteLength: active.bytes,
+          byteLength: active.payloadBytes,
           nowMs: active.nowMs,
           fixedDt: active.fixedDt
         }, [active.inputBuffer]);
@@ -375,6 +379,9 @@ export async function createNativeBrowserSession(options: NativeBrowserSessionOp
           item.resolve({ kind: "skipped", frameSeq: value.frameSeq, tick, generation, byteLength: value.byteLength, sideEffectBuffer: value.buffer });
         }
       } else {
+        if ("leaseId" in value && typeof value.leaseId === "number") {
+          bufferLeases.set(value.buffer, value.leaseId);
+        }
         if (item.kind === "mpPoll" || item.kind === "mpSubmitInput") {
           item.resolve({ kind: "frame", frameSeq: value.frameSeq, byteLength: value.byteLength, buffer: value.buffer, diagnostics: diag! });
         } else {
@@ -416,6 +423,12 @@ export async function createNativeBrowserSession(options: NativeBrowserSessionOp
     if (value.type === "packetAck" && active?.kind === "pushPacket" && "requestId" in value && value.requestId === active.requestId) {
       const item = active; active = undefined; dispose(item);
       item.resolve(); pump(); return;
+    }
+    if (value.type === "packetError" && active?.kind === "pushPacket" && "requestId" in value && value.requestId === active.requestId &&
+        "message" in value && typeof value.message === "string") {
+      const item = active; active = undefined; dispose(item);
+      const code = "code" in value && value.code === "backpressure" ? "backpressure" : "protocol";
+      item.reject(new NativeBrowserSessionError(code, value.message)); pump(); return;
     }
     if (value.type === "packet" && active?.kind === "popPacket" && "requestId" in value && value.requestId === active.requestId &&
         "buffer" in value && (value.buffer === null || value.buffer instanceof ArrayBuffer)) {
@@ -491,13 +504,14 @@ export async function createNativeBrowserSession(options: NativeBrowserSessionOp
     supportsBinary: () => binarySupported,
     supportsMultiplayer: () => multiplayerSupported,
     async stepBinary(inputBuffer, byteLength, signal) {
-      const bytes = byteLength ?? inputBuffer.byteLength;
-      if (!Number.isSafeInteger(bytes) || bytes < 1 || bytes > inputBuffer.byteLength || bytes > NATIVE_BINARY_MAX_INPUT_BYTES) {
+      const payloadBytes = byteLength ?? inputBuffer.byteLength;
+      if (!Number.isSafeInteger(payloadBytes) || payloadBytes < 1 || payloadBytes > inputBuffer.byteLength || payloadBytes > NATIVE_BINARY_MAX_INPUT_BYTES) {
         throw new Error("Invalid binary input buffer length");
       }
+      const accountingBytes = inputBuffer.byteLength;
       const requestId = `bin-step-${binarySeq++}`;
-      return admit<NativeBinaryFrameReply>(requestId, bytes, signal, (resolve, reject, abort) => ({
-        kind: "stepBinary", requestId, inputBuffer, bytes, signal, resolve, reject, abort
+      return admit<NativeBinaryFrameReply>(requestId, accountingBytes, signal, (resolve, reject, abort) => ({
+        kind: "stepBinary", requestId, inputBuffer, payloadBytes, bytes: accountingBytes, signal, resolve, reject, abort
       }));
     },
     async frameBinary(sessionId, signal) {
@@ -510,17 +524,23 @@ export async function createNativeBrowserSession(options: NativeBrowserSessionOp
     },
     returnFrameBuffer(buffer) {
       if (closed || !(buffer instanceof ArrayBuffer) || buffer.byteLength === 0) { return; }
-      try { worker.postMessage({ type: "returnBuffer", buffer }, [buffer]); }
+      const leaseId = bufferLeases.get(buffer);
+      bufferLeases.delete(buffer);
+      const message = leaseId !== undefined
+        ? { type: "returnBuffer", buffer, leaseId }
+        : { type: "returnBuffer", buffer };
+      try { worker.postMessage(message, [buffer]); }
       catch { /* Session may already be closing; ignore detached transfer errors. */ }
     },
     async pushPacket(packet, byteLength, signal) {
-      const bytes = byteLength ?? packet.byteLength;
-      if (!Number.isSafeInteger(bytes) || bytes < 1 || bytes > packet.byteLength || bytes > NATIVE_BINARY_MAX_PACKET_BYTES) {
+      const payloadBytes = byteLength ?? packet.byteLength;
+      if (!Number.isSafeInteger(payloadBytes) || payloadBytes < 1 || payloadBytes > packet.byteLength || payloadBytes > NATIVE_BINARY_MAX_PACKET_BYTES) {
         throw new Error("Invalid packet buffer length");
       }
+      const accountingBytes = packet.byteLength;
       const requestId = `pkt-push-${binarySeq++}`;
-      return admit<void>(requestId, bytes, signal, (resolve, reject, abort) => ({
-        kind: "pushPacket", requestId, buffer: packet, bytes, signal, resolve, reject, abort
+      return admit<void>(requestId, accountingBytes, signal, (resolve, reject, abort) => ({
+        kind: "pushPacket", requestId, buffer: packet, payloadBytes, bytes: accountingBytes, signal, resolve, reject, abort
       }));
     },
     async popPacket(signal) {
@@ -557,16 +577,17 @@ export async function createNativeBrowserSession(options: NativeBrowserSessionOp
       }));
     },
     async submitMultiplayerInput(inputBuffer, byteLength, nowMs, fixedDt, signal) {
-      const bytes = byteLength ?? inputBuffer.byteLength;
-      if (!Number.isSafeInteger(bytes) || bytes < 1 || bytes > inputBuffer.byteLength || bytes > NATIVE_BINARY_MAX_INPUT_BYTES) {
+      const payloadBytes = byteLength ?? inputBuffer.byteLength;
+      if (!Number.isSafeInteger(payloadBytes) || payloadBytes < 1 || payloadBytes > inputBuffer.byteLength || payloadBytes > NATIVE_BINARY_MAX_INPUT_BYTES) {
         throw new Error("Invalid binary input buffer length");
       }
       if (!Number.isFinite(nowMs) || nowMs < 0 || !Number.isFinite(fixedDt) || fixedDt < 0 || fixedDt > 1) {
         throw new Error("Invalid multiplayer input timing parameters");
       }
+      const accountingBytes = inputBuffer.byteLength;
       const requestId = `mp-input-${binarySeq++}`;
-      return admit<NativeMultiplayerFrameReply>(requestId, bytes, signal, (resolve, reject, abort) => ({
-        kind: "mpSubmitInput", requestId, inputBuffer, nowMs, fixedDt, bytes, signal, resolve, reject, abort
+      return admit<NativeMultiplayerFrameReply>(requestId, accountingBytes, signal, (resolve, reject, abort) => ({
+        kind: "mpSubmitInput", requestId, inputBuffer, payloadBytes, nowMs, fixedDt, bytes: accountingBytes, signal, resolve, reject, abort
       }));
     },
     async suspendMultiplayer(nowMs, disconnectTransport = false, signal) {

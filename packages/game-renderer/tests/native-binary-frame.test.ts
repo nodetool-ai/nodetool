@@ -9,6 +9,7 @@ import {
   NATIVE_BINARY_FRAME_HEADER_BYTES,
   NATIVE_BINARY_FRAME_MAGIC,
   NATIVE_BINARY_FRAME_VERSION,
+  NATIVE_BINARY_INPUT_HEADER_BYTES,
   NATIVE_BINARY_SECTION,
   NATIVE_BINARY_SECTION_COUNT,
   NativeWasmDispatcher,
@@ -566,6 +567,179 @@ describe("WASM heap growth safety & bounded transferable buffer pool", () => {
     expect(Array.from(new Uint8Array(popped!))).toEqual([9, 8, 7, 6]);
     expect(await session.popPacket()).toBeNull();
     await session.close();
+  });
+
+  it("A3-F14: enforces C++ NGBI per-entry save, action, and extra limits before allocating", () => {
+    // Loaded save data > 16384 bytes rejected even though total input < 65536 bytes.
+    const bigSaveData = "x".repeat(16385);
+    expect(() =>
+      encodeBinaryTickInput("browser", {
+        loaded: [{ scope: "progress", slot: "s1", data: bigSaveData }]
+      }, "3d")
+    ).toThrow(/loaded entry length exceeds bounds/i);
+
+    // Loaded scope/slot > 64 bytes rejected.
+    expect(() =>
+      encodeBinaryTickInput("browser", {
+        loaded: [{ scope: "p".repeat(65), slot: "s1", data: {} }]
+      }, "3d")
+    ).toThrow(/loaded entry length exceeds bounds/i);
+
+    // > 256 actions rejected.
+    const manyActions: Record<string, boolean> = {};
+    for (let i = 0; i < 257; i += 1) { manyActions[`act_${i}`] = true; }
+    expect(() => encodeBinaryTickInput("browser", { actions: manyActions }, "3d")).toThrow(/256/);
+
+    // Action key > 128 bytes rejected.
+    expect(() =>
+      encodeBinaryTickInput("browser", { actions: { ["k".repeat(129)]: true } }, "3d")
+    ).toThrow(/action key length/i);
+
+    // > 64 loaded saves rejected.
+    const manyLoaded = Array.from({ length: 65 }, (_, i) => ({ scope: "progress", slot: `s${i}`, data: {} }));
+    expect(() => encodeBinaryTickInput("browser", { loaded: manyLoaded }, "3d")).toThrow(/64/);
+
+    // Valid loaded save within 16384 bytes succeeds.
+    const okSave = encodeBinaryTickInput("browser", {
+      loaded: [{ scope: "progress", slot: "s1", data: { hp: 100 } }]
+    }, "3d");
+    expect(okSave.byteLength).toBeGreaterThan(NATIVE_BINARY_INPUT_HEADER_BYTES);
+  });
+
+  it("A3-F12: decodes 3D character.motor, playerSpawn, and replication metadata from NGBF v1", () => {
+    const enc = new TextEncoder();
+    const strings = ["mp-scene", "player_1", "Hero", "blue", "score"];
+    const strDataParts = strings.map((s) => enc.encode(s));
+    const strDataLen = strDataParts.reduce((a, b) => a + b.byteLength, 0);
+    const strData = new Uint8Array(strDataLen);
+    const strIdx = new Uint8Array(strings.length * 8);
+    const idxView = new DataView(strIdx.buffer);
+    let strOff = 0;
+    for (let i = 0; i < strings.length; i += 1) {
+      const part = strDataParts[i]!;
+      idxView.setUint32(i * 8, strOff, true);
+      idxView.setUint32(i * 8 + 4, part.byteLength, true);
+      strData.set(part, strOff);
+      strOff += part.byteLength;
+    }
+
+    // Build aux buffer: character (33 bytes) + motor (1 + 4*8 = 33 bytes) + playerSpawn (1 + 8 + 4 = 13 bytes) + replication (1 + 1 + 8 + 4 + (4+1+1+1+1+8) = 30 bytes)
+    const aux = new Uint8Array(33 + 33 + 13 + 30);
+    const av = new DataView(aux.buffer);
+    let p = 0;
+    // character
+    av.setUint8(p, 0); p += 1;
+    av.setFloat64(p, 6.5, true); p += 8;
+    av.setFloat64(p, 8.0, true); p += 8;
+    av.setFloat64(p, 42.0, true); p += 8;
+    av.setFloat64(p, 0.4, true); p += 8;
+    // character.motor: all 5 fields set, inheritPlatformVelocity = true
+    av.setUint8(p, 0b111111); p += 1;
+    av.setFloat64(p, 24.0, true); p += 8;
+    av.setFloat64(p, 18.0, true); p += 8;
+    av.setFloat64(p, 0.35, true); p += 8;
+    av.setFloat64(p, 40.0, true); p += 8;
+    // playerSpawn: slot=2, team="blue" (strIdx 3)
+    av.setUint8(p, 0); p += 1;
+    av.setBigInt64(p, 2n, true); p += 8;
+    av.setUint32(p, 3, true); p += 4;
+    // replication: replicated=true, ownerMode=player(1), priority=5.5, properties=[{key="score"(4), valueType=number(1), audience=owner(1), maxBytes=128}]
+    av.setUint8(p, 0b11111); p += 1;
+    av.setUint8(p, 1); p += 1;
+    av.setFloat64(p, 5.5, true); p += 8;
+    av.setUint32(p, 1, true); p += 4;
+    av.setUint32(p, 4, true); p += 4;
+    av.setUint8(p, 1); p += 1;
+    av.setUint8(p, 1); p += 1;
+    av.setUint8(p, 1); p += 1;
+    av.setUint8(p, 0); p += 1;
+    av.setBigInt64(p, 128n, true); p += 8;
+    expect(p).toBe(aux.byteLength);
+
+    // 3D entity fixed record (184 bytes)
+    const ent = new Uint8Array(184);
+    const ev = new DataView(ent.buffer);
+    ev.setUint32(0, 1, true); // id = "player_1"
+    ev.setUint32(4, 2, true); // name = "Hero"
+    ev.setUint32(8, 0xffffffff, true); // parentId = none
+    ev.setUint32(12, 0xffffffff, true); // prefabId = none
+    // flags: HAS_CHARACTER (1<<9) | HAS_PLAYER_SPAWN (1<<20) | HAS_REPLICATION (1<<21) | HAS_CHARACTER_MOTOR (1<<22)
+    ev.setUint32(16, (1 << 9) | (1 << 20) | (1 << 21) | (1 << 22), true);
+    ev.setUint32(20, 0, true);
+    // rot = [0,0,0,1], scale = [1,1,1]
+    ev.setFloat64(24 + 24 + 24, 1, true);
+    ev.setFloat64(24 + 56, 1, true);
+    ev.setFloat64(24 + 64, 1, true);
+    ev.setFloat64(24 + 72, 1, true);
+    ev.setFloat64(104 + 24 + 24, 1, true);
+    ev.setUint32(176, 0, true); // auxOff
+    ev.setUint32(180, aux.byteLength, true); // auxLen
+
+    const sections: Array<{ bytes: Uint8Array; stride: number; count: number }> = [
+      { bytes: strIdx, stride: 8, count: strings.length },
+      { bytes: strData, stride: 1, count: strData.byteLength },
+      { bytes: new Uint8Array(0), stride: 0, count: 0 },
+      { bytes: new Uint8Array(0), stride: 16, count: 0 },
+      { bytes: new Uint8Array(0), stride: 88, count: 0 },
+      { bytes: ent, stride: 184, count: 1 },
+      { bytes: aux, stride: 0, count: 1 },
+      { bytes: new Uint8Array(0), stride: 168, count: 0 },
+      { bytes: new Uint8Array(0), stride: 56, count: 0 },
+      { bytes: new Uint8Array(0), stride: 40, count: 0 },
+      { bytes: new Uint8Array(0), stride: 80, count: 0 },
+      { bytes: new Uint8Array(0), stride: 80, count: 0 },
+      { bytes: new Uint8Array(0), stride: 0, count: 0 },
+      { bytes: new Uint8Array(0), stride: 72, count: 0 },
+      { bytes: new Uint8Array(0), stride: 24, count: 0 }
+    ];
+    let offset = NATIVE_BINARY_FRAME_HEADER_BYTES;
+    const descriptors = sections.map((sec) => {
+      if (sec.bytes.byteLength > 0) { offset += (8 - (offset % 8)) % 8; }
+      const d = { offset, length: sec.bytes.byteLength, stride: sec.stride, count: sec.count };
+      offset += sec.bytes.byteLength;
+      return d;
+    });
+    const out = new Uint8Array(offset);
+    const view = new DataView(out.buffer);
+    view.setUint32(0, NATIVE_BINARY_FRAME_MAGIC, true);
+    view.setUint32(4, NATIVE_BINARY_FRAME_VERSION, true);
+    view.setUint32(8, 3, true);
+    view.setUint32(12, 0, true);
+    view.setBigUint64(16, 1n, true);
+    view.setBigUint64(24, 7n, true);
+    view.setBigUint64(32, 2n, true);
+    view.setFloat64(40, 0, true);
+    view.setFloat64(48, 100, true);
+    view.setUint32(56, 0, true);
+    view.setUint32(60, offset, true);
+    for (let i = 0; i < NATIVE_BINARY_SECTION_COUNT; i += 1) {
+      const d = descriptors[i]!;
+      const base = 64 + i * 16;
+      view.setUint32(base, d.offset, true);
+      view.setUint32(base + 4, d.length, true);
+      view.setUint32(base + 8, d.stride, true);
+      view.setUint32(base + 12, d.count, true);
+      if (d.length > 0) { out.set(sections[i]!.bytes, d.offset); }
+    }
+
+    const decoded = decodeBinaryFrame(out);
+    expect(decoded.frame.dimension).toBe("3d");
+    if (decoded.frame.dimension !== "3d") { throw new Error("expected 3d"); }
+    const entity = decoded.frame.entities[0]!;
+    expect(entity.character?.motor).toEqual({
+      acceleration: 24,
+      braking: 18,
+      airControl: 0.35,
+      maxSlopeDegrees: 40,
+      inheritPlatformVelocity: true
+    });
+    expect(entity.playerSpawn).toEqual({ slot: 2, team: "blue" });
+    expect(entity.replication).toEqual({
+      replicated: true,
+      ownerMode: "player",
+      priority: 5.5,
+      properties: [{ key: "score", valueType: "number", audience: "owner", maxBytes: 128 }]
+    });
   });
 });
 

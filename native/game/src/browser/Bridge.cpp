@@ -77,6 +77,14 @@ public:
     return connectionId_;
   }
 
+  void clearQueues() {
+    inboundPackets_.clear();
+    inboundPacketBytes_ = 0;
+    outboundPackets_.clear();
+    outboundPacketBytes_ = 0;
+    pendingEvents_.clear();
+  }
+
   void notifyDisconnected(net::DisconnectReason reason, std::string_view detail) {
     if (!connected_) {
       return;
@@ -585,14 +593,17 @@ schema::NativeFrame buildEnrichedMultiplayerFrame(Context &context) {
   const auto transientEvents = client.drainAcceptedEvents();
   auto appendEvents = [&](std::vector<schema::NativeGameEvent> &outEvents) {
     for (const auto &ev : transientEvents) {
-      schema::NativeGameEventOption1 custom;
-      custom.kind = ev.kind.empty() ? "custom" : ev.kind;
-      custom.name = ev.detail.empty() ? custom.kind : ev.detail;
+      schema::NativeGameEventOption1 emitted;
+      emitted.kind = "emit";
+      emitted.name = ev.kind.empty() ? "custom" : ev.kind;
       if (!ev.entityId.empty()) {
-        custom.entityId = ev.entityId;
+        emitted.entityId = ev.entityId;
       }
-      custom.omittedFields_.reset();
-      outEvents.emplace_back(std::move(custom));
+      if (!ev.detail.empty()) {
+        emitted.data = schema::OpaqueJson{Json(ev.detail).dump()};
+      }
+      emitted.omittedFields_.reset();
+      outEvents.emplace_back(std::move(emitted));
     }
   };
 
@@ -1229,6 +1240,12 @@ int ng_mp_disconnect(std::uint32_t handle, std::uint32_t reasonCode) {
   try {
     const auto reason = disconnectReasonFromCode(reasonCode);
     context.mpTransport.notifyDisconnected(reason, "browser_transport_closed");
+    if (reason == net::DisconnectReason::ClientRequested) {
+      context.mpClient.reset();
+      context.mpSessionId.clear();
+      context.mpActiveSceneId.clear();
+      context.mpTransport.clearQueues();
+    }
     return 0;
   } catch (const std::exception &error) {
     recordBinaryError(context, error.what());

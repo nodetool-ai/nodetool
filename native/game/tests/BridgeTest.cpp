@@ -1061,8 +1061,132 @@ void testBrowserBridgeMultiplayerAndFixtures() {
                 discDiag.at("connectionState") == "disconnected",
             "transport disconnect transitions state to disconnected");
 
+    // A3-F7: ClientRequested disconnect (reason 1) resets native mpClient immediately.
+    require(ng_mp_disconnect(hBrowser, 1u) == 0, "ng_mp_disconnect client requested ok");
+    require(ng_mp_diagnostics(hBrowser, static_cast<double>(nowMs)) == 0,
+            "client-reset diagnostics ok");
+    const auto resetDiag =
+        Json::parse(std::string_view(ng_response_pointer(hBrowser), ng_response_length(hBrowser)));
+    require(resetDiag.at("active") == false && resetDiag.at("connected") == false &&
+                resetDiag.at("connectionState") == "disconnected",
+            "A3-F7: ClientRequested disconnect clears active native multiplayer client");
+    require(ng_mp_poll(hBrowser, static_cast<double>(nowMs + 16u), 1.0 / 60.0) == 1,
+            "A3-F7: mpPoll rejects after ClientRequested reset");
+
     ng_destroy(hBrowser);
     server.shutdown(nowMs + 10u);
+  }
+
+  // A3-F12: NGBF v1 preserves playerSpawn, replication, and character.motor in both 3D and 2D frames.
+  {
+    schema::NativeFrame3D frame3d;
+    frame3d.dimension = "3d";
+    frame3d.tick = 7;
+    frame3d.generation = 2;
+    frame3d.sceneId = "mp-scene";
+    schema::NativeFrameEntity3D ent3d;
+    ent3d.id = "player_1";
+    ent3d.name = "Hero";
+    schema::NativeGameCharacter ch;
+    ch.speed = 6.5;
+    ch.jumpSpeed = 8.0;
+    ch.maxSlopeDegrees = 42.0;
+    ch.stepHeight = 0.4;
+    schema::NativeGameCharacterMotor motor;
+    motor.acceleration = 24.0;
+    motor.braking = 18.0;
+    motor.airControl = 0.35;
+    motor.maxSlopeDegrees = 40.0;
+    motor.inheritPlatformVelocity = true;
+    ch.motor = motor;
+    ent3d.character = ch;
+    schema::NativeGamePlayerSpawn ps;
+    ps.slot = 2;
+    ps.team = "blue";
+    ent3d.playerSpawn = ps;
+    schema::NativeGameReplication rep;
+    rep.replicated = true;
+    rep.ownerMode = schema::NativeGameReplicationOwnerMode::Player;
+    rep.priority = 5.5;
+    schema::NativeGameReplicationProperty rp;
+    rp.key = "score";
+    rp.valueType = schema::NativeGameReplicationPropertyValueType::Number;
+    rp.audience = schema::NativeGameReplicationPropertyAudience::Owner;
+    rp.maxBytes = 128;
+    rep.properties = std::vector<schema::NativeGameReplicationProperty>{rp};
+    ent3d.replication = rep;
+    frame3d.entities.push_back(ent3d);
+
+    std::vector<std::uint8_t> encoded3d;
+    encodeBinaryFrame(frame3d, 11u, encoded3d);
+    const auto decoded3dVar = decodeBinaryFrame(encoded3d);
+    const auto &dec3d = std::get<schema::NativeFrame3D>(decoded3dVar);
+    require(dec3d.entities.size() == 1u, "A3-F12 3D entity count");
+    const auto &de3 = dec3d.entities[0];
+    require(de3.character.has_value() && de3.character->motor.has_value(),
+            "A3-F12 3D character.motor preserved");
+    require(de3.character->motor->acceleration == 24.0 &&
+                de3.character->motor->braking == 18.0 &&
+                de3.character->motor->airControl == 0.35 &&
+                de3.character->motor->maxSlopeDegrees == 40.0 &&
+                de3.character->motor->inheritPlatformVelocity == true,
+            "A3-F12 3D character.motor fields match");
+    require(de3.playerSpawn.has_value() && de3.playerSpawn->slot == 2 &&
+                de3.playerSpawn->team == std::optional<std::string>("blue"),
+            "A3-F12 3D playerSpawn preserved");
+    require(de3.replication.has_value() && de3.replication->replicated == true &&
+                de3.replication->ownerMode == schema::NativeGameReplicationOwnerMode::Player &&
+                de3.replication->priority == 5.5 &&
+                de3.replication->properties.has_value() &&
+                de3.replication->properties->size() == 1u &&
+                (*de3.replication->properties)[0].key == "score" &&
+                (*de3.replication->properties)[0].audience ==
+                    schema::NativeGameReplicationPropertyAudience::Owner &&
+                (*de3.replication->properties)[0].maxBytes == 128,
+            "A3-F12 3D replication preserved");
+
+    schema::NativeFrame2D frame2d;
+    frame2d.dimension = "2d";
+    frame2d.tick = 9;
+    frame2d.generation = 3;
+    frame2d.sceneId = "mp-scene-2d";
+    schema::NativeFrameEntity2D ent2d;
+    ent2d.id = "p2d";
+    ent2d.name = "Hero2D";
+    ent2d.playerSpawn = ps;
+    ent2d.replication = rep;
+    frame2d.entities.push_back(ent2d);
+    std::vector<std::uint8_t> encoded2d;
+    encodeBinaryFrame(frame2d, 12u, encoded2d);
+    const auto decoded2dVar = decodeBinaryFrame(encoded2d);
+    const auto &dec2d = std::get<schema::NativeFrame2D>(decoded2dVar);
+    require(dec2d.entities.size() == 1u && dec2d.entities[0].playerSpawn == ps &&
+                dec2d.entities[0].replication == rep,
+            "A3-F12 2D playerSpawn and replication preserved");
+  }
+
+  // A3-F13: Emitted multiplayer events keep kind="emit", name=<event kind>, and data=<detail JSON>.
+  {
+    schema::NativeFrame3D frame3d;
+    frame3d.dimension = "3d";
+    frame3d.tick = 3;
+    frame3d.generation = 1;
+    frame3d.sceneId = "ev-scene";
+    schema::NativeGameEventOption1 ev;
+    ev.kind = "emit";
+    ev.name = "checkpoint";
+    ev.entityId = "gate_1";
+    ev.data = schema::OpaqueJson{Json("blue").dump()};
+    frame3d.events.emplace_back(ev);
+    std::vector<std::uint8_t> encoded;
+    encodeBinaryFrame(frame3d, 13u, encoded);
+    const auto decoded = std::get<schema::NativeFrame3D>(decodeBinaryFrame(encoded));
+    require(decoded.events.size() == 1u, "A3-F13 event count");
+    const auto *em = std::get_if<schema::NativeGameEventOption1>(&decoded.events[0]);
+    require(em != nullptr && em->kind == "emit" && em->name == "checkpoint" &&
+                em->entityId == std::optional<std::string>("gate_1") &&
+                em->data.has_value() && em->data->raw == "\"blue\"",
+            "A3-F13 emit event preserves event kind in name and detail in data");
   }
 }
 } // namespace

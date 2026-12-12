@@ -1,10 +1,10 @@
-import { readFile, rm, writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { NativeGameDocument } from "@nodetool-ai/protocol/native-game";
 import { exportNativeCppGame } from "@nodetool-ai/game-runtime/native";
 import {
-  assertNoOutputCollision,
   collectDirectoryInventory,
+  commitStagedExport,
   pathExists,
   validateMultiplayerEndpoint
 } from "./common.js";
@@ -37,12 +37,12 @@ function applyOnlineEndpointToHtml(html: string, endpointUrl: string, origin: st
   if (!connectPattern.test(updated)) {
     throw new Error("Web export index.html is missing expected connect-src 'self' CSP directive");
   }
-  updated = updated.replace(connectPattern, `connect-src 'self' ${origin}`);
+  updated = updated.replace(connectPattern, () => `connect-src 'self' ${origin}`);
   const metaTag = `<meta name="nodetool-multiplayer-endpoint" content="${escapeHtmlAttr(endpointUrl)}">`;
   if (!updated.includes("</head>")) {
     throw new Error("Web export index.html is missing </head> element");
   }
-  updated = updated.replace("</head>", `${metaTag}</head>`);
+  updated = updated.replace("</head>", () => `${metaTag}</head>`);
   return updated;
 }
 
@@ -64,63 +64,77 @@ export async function exportNativeWebBundle(
   const endpointInfo = options.multiplayerEndpoint !== undefined
     ? validateMultiplayerEndpoint(options.multiplayerEndpoint)
     : undefined;
-  const resolvedOut = await assertNoOutputCollision(options.out, options.force === true);
-  if (options.force && await pathExists(resolvedOut)) {
-    await rm(resolvedOut, { recursive: true, force: true });
-  }
-
   const runBaseExport: BaseWebExporter = options.baseExporter ?? exportNativeCppGame;
-  const baseReport = await runBaseExport(document, {
-    assetsDir: options.assetsDir,
-    out: resolvedOut,
-    target: "web"
-  });
 
-  if (!endpointInfo) {
-    return {
-      ...baseReport,
-      multiplayerMode: "offline"
-    };
-  }
+  return commitStagedExport(
+    options.out,
+    options.force === true,
+    async (stagedBundleDir, resolvedOut) => {
+      const baseReport = await runBaseExport(document, {
+        assetsDir: options.assetsDir,
+        out: stagedBundleDir,
+        target: "web"
+      });
 
-  const indexPath = join(resolvedOut, "index.html");
-  const originalHtml = await readFile(indexPath, "utf8");
-  const updatedHtml = applyOnlineEndpointToHtml(originalHtml, endpointInfo.url, endpointInfo.origin);
-  await writeFile(indexPath, updatedHtml, "utf8");
+      if (!endpointInfo) {
+        return {
+          ...baseReport,
+          output: resolvedOut,
+          multiplayerMode: "offline"
+        };
+      }
 
-  const configPayload = {
-    schemaVersion: 1,
-    mode: "online",
-    endpoint: endpointInfo.url,
-    origin: endpointInfo.origin
-  };
-  await writeFile(
-    join(resolvedOut, "multiplayer.config.json"),
-    `${JSON.stringify(configPayload, null, 2)}\n`,
-    "utf8"
+      const indexPath = join(stagedBundleDir, "index.html");
+      const originalHtml = await readFile(indexPath, "utf8");
+      const updatedHtml = applyOnlineEndpointToHtml(originalHtml, endpointInfo.url, endpointInfo.origin);
+      await writeFile(indexPath, updatedHtml, "utf8");
+
+      const configPayload = {
+        schemaVersion: 1,
+        mode: "online",
+        endpoint: endpointInfo.url,
+        origin: endpointInfo.origin
+      };
+      await writeFile(
+        join(stagedBundleDir, "multiplayer.config.json"),
+        `${JSON.stringify(configPayload, null, 2)}\n`,
+        "utf8"
+      );
+
+      // Recompute bundle.json inventory without deleting an existing manifest before replacement is ready.
+      const bundlePath = join(stagedBundleDir, "bundle.json");
+      let existingBundle: Record<string, unknown> = {};
+      if (await pathExists(bundlePath)) {
+        existingBundle = JSON.parse(await readFile(bundlePath, "utf8")) as Record<string, unknown>;
+      }
+      const files = await collectDirectoryInventory(
+        stagedBundleDir,
+        stagedBundleDir,
+        new Set(["bundle.json"])
+      );
+      const fileCount = files.length;
+      const updatedBundle = {
+        ...existingBundle,
+        target: "web",
+        multiplayerMode: "online",
+        multiplayerEndpoint: endpointInfo.url,
+        files,
+        fileCount
+      };
+      await writeFile(bundlePath, `${JSON.stringify(updatedBundle, null, 2)}\n`, "utf8");
+
+      return {
+        ...baseReport,
+        output: resolvedOut,
+        multiplayerMode: "online",
+        multiplayerEndpoint: endpointInfo.url,
+        files,
+        fileCount
+      };
+    },
+    {
+      protectedPaths: [options.assetsDir],
+      createBundleSubdir: true
+    }
   );
-
-  // Recompute bundle.json inventory so SHA-256 digests include updated index.html and multiplayer.config.json.
-  const bundlePath = join(resolvedOut, "bundle.json");
-  let existingBundle: Record<string, unknown> = {};
-  if (await pathExists(bundlePath)) {
-    existingBundle = JSON.parse(await readFile(bundlePath, "utf8")) as Record<string, unknown>;
-    await rm(bundlePath, { force: true });
-  }
-  const files = await collectDirectoryInventory(resolvedOut);
-  const updatedBundle = {
-    ...existingBundle,
-    target: "web",
-    multiplayerMode: "online",
-    multiplayerEndpoint: endpointInfo.url,
-    files
-  };
-  await writeFile(bundlePath, `${JSON.stringify(updatedBundle, null, 2)}\n`, "utf8");
-
-  return {
-    ...baseReport,
-    multiplayerMode: "online",
-    multiplayerEndpoint: endpointInfo.url,
-    fileCount: files.length + 1
-  };
 }

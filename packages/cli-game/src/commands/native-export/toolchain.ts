@@ -144,6 +144,11 @@ export function checkAndroidToolchain(
   const gradlePath = probe.commandExists("gradle", env);
   if (gradlePath) {
     detected.gradle = gradlePath;
+  } else {
+    missing.push("gradle");
+    remediation.push(
+      "Install Gradle and ensure `gradle` is in PATH (or add an executable `./gradlew` wrapper to the project)."
+    );
   }
 
   return {

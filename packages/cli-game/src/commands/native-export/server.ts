@@ -136,7 +136,7 @@ exec "$SERVER_BIN" \\
   --manifest "$ROOT_DIR/content/content-manifest.json" \\
   --host "$HOST" \\
   --port "$PORT" \\
-  "$@"
+  \${1+"$@"}
 `;
 }
 
@@ -192,18 +192,76 @@ ${hasPrebuiltBinary ? "- `bin/game-server` — Prebuilt dedicated server binary\
 `;
 }
 
-async function resolveOptionalServerBinary(options: ExportServerOptions): Promise<string | undefined> {
+const ELF_MAGIC_0 = 0x7f;
+const ELF_MAGIC_1 = 0x45; // 'E'
+const ELF_MAGIC_2 = 0x4c; // 'L'
+const ELF_MAGIC_3 = 0x46; // 'F'
+const ELF_CLASS_64 = 2;
+const ELF_DATA_LSB = 1;
+const ELF_TYPE_EXEC = 2;
+const ELF_TYPE_DYN = 3;
+const ELF_MACHINE_X86_64 = 62;
+const ELF_MACHINE_AARCH64 = 183;
+const MIN_ELF64_HEADER_BYTES = 64;
+
+function validateLinuxServerBinary(bytes: Uint8Array): string | null {
+  if (bytes.byteLength === 0) {
+    return "binary is empty";
+  }
+  if (
+    bytes.byteLength < MIN_ELF64_HEADER_BYTES
+    || bytes[0] !== ELF_MAGIC_0
+    || bytes[1] !== ELF_MAGIC_1
+    || bytes[2] !== ELF_MAGIC_2
+    || bytes[3] !== ELF_MAGIC_3
+  ) {
+    return "binary is not a Linux ELF executable";
+  }
+  if (bytes[4] !== ELF_CLASS_64 || bytes[5] !== ELF_DATA_LSB) {
+    return "binary must be a 64-bit little-endian Linux ELF executable";
+  }
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const elfType = view.getUint16(16, true);
+  if (elfType !== ELF_TYPE_EXEC && elfType !== ELF_TYPE_DYN) {
+    return `unsupported ELF type ${elfType} (expected executable or PIE binary)`;
+  }
+  const elfMachine = view.getUint16(18, true);
+  if (elfMachine !== ELF_MACHINE_X86_64 && elfMachine !== ELF_MACHINE_AARCH64) {
+    return `unsupported Linux ELF architecture ${elfMachine} (expected x86_64 or aarch64)`;
+  }
+  return null;
+}
+
+async function resolveOptionalServerBinary(options: ExportServerOptions): Promise<Buffer | undefined> {
   if (options.serverBinary) {
     const resolved = resolve(options.serverBinary);
-    if (!await pathExists(resolved) || !(await stat(resolved)).isFile()) {
+    if (!await pathExists(resolved)) {
       throw new Error(`Dedicated server binary not found: ${resolved}`);
     }
-    return resolved;
+    const info = await stat(resolved);
+    if (!info.isFile()) {
+      throw new Error(`Dedicated server binary is not a regular file: ${resolved}`);
+    }
+    if (info.size === 0) {
+      throw new Error(`Incompatible dedicated server binary (${resolved}): binary is empty`);
+    }
+    const bytes = await readFile(resolved);
+    const reason = validateLinuxServerBinary(bytes);
+    if (reason) {
+      throw new Error(`Incompatible dedicated server binary (${resolved}): ${reason}`);
+    }
+    return bytes;
   }
   if (options.buildDir) {
     const candidate = join(resolve(options.buildDir), "game-server");
-    if (await pathExists(candidate) && (await stat(candidate)).isFile()) {
-      return candidate;
+    if (await pathExists(candidate)) {
+      const info = await stat(candidate);
+      if (info.isFile() && info.size >= MIN_ELF64_HEADER_BYTES) {
+        const bytes = await readFile(candidate);
+        if (validateLinuxServerBinary(bytes) === null) {
+          return bytes;
+        }
+      }
     }
   }
   return undefined;
@@ -236,8 +294,7 @@ export async function exportNativeServerBundle(
 
   const content = await validateAndStageContent(document, options.assetsDir);
   const licenses = await verifyAndLoadDependencyLicenses(options.noticesPath);
-  const serverBinaryPath = await resolveOptionalServerBinary(options);
-  const serverBinaryBytes = serverBinaryPath ? await readFile(serverBinaryPath) : undefined;
+  const serverBinaryBytes = await resolveOptionalServerBinary(options);
   const serverBinaryDigest = serverBinaryBytes ? sha256Hex(serverBinaryBytes) : undefined;
   const hasPrebuilt = serverBinaryBytes !== undefined;
 
@@ -256,7 +313,10 @@ export async function exportNativeServerBundle(
     assetManifestDigest: content.assetManifestDigest
   };
 
-  return commitStagedExport(options.out, options.force === true, async (stageDir) => {
+  return commitStagedExport(
+    options.out,
+    options.force === true,
+    async (stageDir) => {
     const files = new Map<string, string | Uint8Array>();
     files.set("content/game.json", content.documentBytes);
     files.set("content/assets.manifest.json", content.assetsManifestBytes);
@@ -314,5 +374,7 @@ export async function exportNativeServerBundle(
       new Map<string, string | Uint8Array>([["bundle.json", `${JSON.stringify(report, null, 2)}\n`]])
     );
     return report;
-  });
+    },
+    { protectedPaths: [options.assetsDir, options.serverBinary, options.buildDir, options.noticesPath] }
+  );
 }

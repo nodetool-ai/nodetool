@@ -1,4 +1,4 @@
-import { chmod, readFile } from "node:fs/promises";
+import { chmod, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import type { NativeGameDocument } from "@nodetool-ai/protocol/native-game";
 import {
@@ -32,6 +32,7 @@ export interface ExportIosOptions {
   readonly appVersion?: string;
   readonly multiplayerEndpoint?: string;
   readonly noticesPath?: string;
+  readonly templateDir?: string;
   readonly env?: NodeJS.ProcessEnv;
   readonly toolchainProbe?: ToolchainProbe;
 }
@@ -61,6 +62,17 @@ function escapeXml(value: string): string {
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&apos;");
+}
+
+function encodeCmakeString(value: string): string {
+  return value
+    .replace(/\\/g, "\\\\")
+    .replace(/"/g, '\\"')
+    .replace(/\$/g, "\\$")
+    .replace(/;/g, "\\;")
+    .replace(/\r/g, "\\r")
+    .replace(/\n/g, "\\n")
+    .replace(/\t/g, "\\t");
 }
 
 function buildInfoPlist(app: AppMetadata, multiplayerEndpoint?: string): string {
@@ -150,6 +162,7 @@ endif()
 set(GAME_SOURCE_DIR "\${NODETOOL_GAME_ENGINE_DIR}")
 set(GAME_IOS_BUNDLED_DOCUMENT "\${CMAKE_CURRENT_SOURCE_DIR}/content/game.json" CACHE FILEPATH "Bundled game document")
 set(GAME_IOS_BUNDLED_MANIFEST "\${CMAKE_CURRENT_SOURCE_DIR}/content/content-manifest.json" CACHE FILEPATH "Bundled SHA-256 content manifest")
+set(GAME_IOS_BUNDLED_ASSETS_MANIFEST "\${CMAKE_CURRENT_SOURCE_DIR}/content/assets.manifest.json" CACHE FILEPATH "Bundled assets manifest")
 
 include(FetchContent)
 FetchContent_Declare(
@@ -183,11 +196,31 @@ endif()
 
 if(IOS)
   file(GLOB_RECURSE GAME_BUNDLED_ASSETS CONFIGURE_DEPENDS "\${CMAKE_CURRENT_SOURCE_DIR}/content/assets/*")
-  set(IOS_APP_RESOURCES
+  set(IOS_ROOT_RESOURCES
     "\${CMAKE_CURRENT_SOURCE_DIR}/App/LaunchScreen.storyboard"
+    "\${CMAKE_CURRENT_SOURCE_DIR}/THIRD_PARTY_NOTICES.txt"
+  )
+  set(IOS_CONTENT_RESOURCES
     "\${GAME_IOS_BUNDLED_DOCUMENT}"
     "\${GAME_IOS_BUNDLED_MANIFEST}"
-    "\${CMAKE_CURRENT_SOURCE_DIR}/THIRD_PARTY_NOTICES.txt"
+    "\${GAME_IOS_BUNDLED_ASSETS_MANIFEST}"
+  )
+  set_source_files_properties(
+    \${IOS_CONTENT_RESOURCES}
+    PROPERTIES MACOSX_PACKAGE_LOCATION "Resources/content"
+  )
+  foreach(ASSET_FILE IN LISTS GAME_BUNDLED_ASSETS)
+    file(RELATIVE_PATH ASSET_REL "\${CMAKE_CURRENT_SOURCE_DIR}/content/assets" "\${ASSET_FILE}")
+    get_filename_component(ASSET_REL_DIR "\${ASSET_REL}" DIRECTORY)
+    if(ASSET_REL_DIR STREQUAL "")
+      set_source_files_properties("\${ASSET_FILE}" PROPERTIES MACOSX_PACKAGE_LOCATION "Resources/content/assets")
+    else()
+      set_source_files_properties("\${ASSET_FILE}" PROPERTIES MACOSX_PACKAGE_LOCATION "Resources/content/assets/\${ASSET_REL_DIR}")
+    endif()
+  endforeach()
+  set(IOS_APP_RESOURCES
+    \${IOS_ROOT_RESOURCES}
+    \${IOS_CONTENT_RESOURCES}
     \${GAME_BUNDLED_ASSETS}
   )
 
@@ -204,11 +237,11 @@ if(IOS)
 
   set_target_properties(NodeToolGameIOS PROPERTIES
     MACOSX_BUNDLE_INFO_PLIST "\${CMAKE_CURRENT_SOURCE_DIR}/App/Info.plist"
-    MACOSX_BUNDLE_BUNDLE_NAME "${app.name.replace(/"/g, "")}"
+    MACOSX_BUNDLE_BUNDLE_NAME "${encodeCmakeString(app.name)}"
     MACOSX_BUNDLE_GUI_IDENTIFIER "${app.identifier}"
     MACOSX_BUNDLE_SHORT_VERSION_STRING "${app.version}"
     MACOSX_BUNDLE_BUNDLE_VERSION "1"
-    RESOURCE "\${IOS_APP_RESOURCES}"
+    RESOURCE "\${IOS_ROOT_RESOURCES}"
     XCODE_ATTRIBUTE_PRODUCT_BUNDLE_IDENTIFIER "${app.identifier}"
     XCODE_ATTRIBUTE_TARGETED_DEVICE_FAMILY "1,2"
     XCODE_ATTRIBUTE_CLANG_ENABLE_OBJC_ARC "YES"
@@ -253,31 +286,34 @@ if [[ -z "$ENGINE_DIR" ]]; then
   exit 2
 fi
 
-DEPS_ARGS=()
-if [[ -n "$DEPS_ROOT" ]]; then
-  for pair in "FETCHCONTENT_SOURCE_DIR_JSON:json-src" "FETCHCONTENT_SOURCE_DIR_JOLT:jolt-src" "FETCHCONTENT_SOURCE_DIR_ENTT:entt-src" "FETCHCONTENT_SOURCE_DIR_LUAU:luau-src"; do
-    var="\${pair%%:*}"
-    sub="\${pair##*:}"
-    if [[ -d "$DEPS_ROOT/$sub" ]]; then
-      DEPS_ARGS+=("-D\${var}=$DEPS_ROOT/$sub")
-    fi
-  done
-fi
-
 SYSROOT="iphonesimulator"
 if [[ "$MODE" == "device" || "$MODE" == "archive" ]]; then
   SYSROOT="iphoneos"
 fi
 
 BUILD_DIR="$ROOT_DIR/build-\${MODE}"
-cmake -S "$ROOT_DIR" -B "$BUILD_DIR" -G Xcode \\
-  -DCMAKE_SYSTEM_NAME=iOS \\
-  -DCMAKE_OSX_SYSROOT="$SYSROOT" \\
-  -DCMAKE_OSX_ARCHITECTURES=arm64 \\
-  -DCMAKE_OSX_DEPLOYMENT_TARGET=16.4 \\
-  -DGAME_LUAU_CODEGEN=OFF \\
-  -DNODETOOL_GAME_ENGINE_DIR="$ENGINE_DIR" \\
-  "\${DEPS_ARGS[@]}"
+CMAKE_ARGS=(
+  -S "$ROOT_DIR"
+  -B "$BUILD_DIR"
+  -G Xcode
+  -DCMAKE_SYSTEM_NAME=iOS
+  -DCMAKE_OSX_SYSROOT="$SYSROOT"
+  -DCMAKE_OSX_ARCHITECTURES=arm64
+  -DCMAKE_OSX_DEPLOYMENT_TARGET=16.4
+  -DGAME_LUAU_CODEGEN=OFF
+  -DNODETOOL_GAME_ENGINE_DIR="$ENGINE_DIR"
+)
+if [[ -n "$DEPS_ROOT" ]]; then
+  for pair in "FETCHCONTENT_SOURCE_DIR_JSON:json-src" "FETCHCONTENT_SOURCE_DIR_JOLT:jolt-src" "FETCHCONTENT_SOURCE_DIR_ENTT:entt-src" "FETCHCONTENT_SOURCE_DIR_LUAU:luau-src"; do
+    var="\${pair%%:*}"
+    sub="\${pair##*:}"
+    if [[ -d "$DEPS_ROOT/$sub" ]]; then
+      CMAKE_ARGS+=("-D\${var}=$DEPS_ROOT/$sub")
+    fi
+  done
+fi
+
+cmake "\${CMAKE_ARGS[@]}"
 
 SIGN_ARGS=(CODE_SIGNING_ALLOWED=NO)
 if [[ "$MODE" == "archive" && -n "\${NODETOOL_IOS_DEVELOPMENT_TEAM:-}" ]]; then
@@ -353,7 +389,7 @@ export async function exportNativeIosBundle(
     version: options.appVersion
   });
 
-  const iosAppTemplateDir = join(repoRootFromModule(), "native", "game", "ios", "App");
+  const iosAppTemplateDir = options.templateDir ?? join(repoRootFromModule(), "native", "game", "ios", "App");
   const appTemplateFiles = [
     "main.mm",
     "AppDelegate.h",
@@ -362,19 +398,32 @@ export async function exportNativeIosBundle(
     "GameViewController.mm",
     "LaunchScreen.storyboard"
   ];
-
-  return commitStagedExport(options.out, options.force === true, async (stageDir) => {
-    const files = new Map<string, string | Uint8Array>();
-    files.set("CMakeLists.txt", buildIosCmakeLists(app));
-    files.set("App/Info.plist", buildInfoPlist(app, endpointInfo?.url));
-    for (const fileName of appTemplateFiles) {
-      const templatePath = join(iosAppTemplateDir, fileName);
-      if (await pathExists(templatePath)) {
-        files.set(`App/${fileName}`, await readFile(templatePath, "utf8"));
-      } else {
-        files.set(`App/${fileName}`, `// Generated placeholder for ${fileName}\n`);
-      }
+  const templateContents = new Map<string, string>();
+  const missingTemplates: string[] = [];
+  for (const fileName of appTemplateFiles) {
+    const templatePath = join(iosAppTemplateDir, fileName);
+    if (!await pathExists(templatePath) || !(await stat(templatePath)).isFile()) {
+      missingTemplates.push(templatePath);
+      continue;
     }
+    templateContents.set(fileName, await readFile(templatePath, "utf8"));
+  }
+  if (missingTemplates.length > 0) {
+    throw new Error(
+      `Missing required iOS app template file(s): ${missingTemplates.join(", ")}`
+    );
+  }
+
+  return commitStagedExport(
+    options.out,
+    options.force === true,
+    async (stageDir) => {
+      const files = new Map<string, string | Uint8Array>();
+      files.set("CMakeLists.txt", buildIosCmakeLists(app));
+      files.set("App/Info.plist", buildInfoPlist(app, endpointInfo?.url));
+      for (const [fileName, source] of templateContents) {
+        files.set(`App/${fileName}`, source);
+      }
 
     files.set("content/game.json", content.documentBytes);
     files.set("content/assets.manifest.json", content.assetsManifestBytes);
@@ -421,5 +470,7 @@ export async function exportNativeIosBundle(
     ]);
     await writeStagedFiles(stageDir, bundleMap);
     return report;
-  });
+    },
+    { protectedPaths: [options.assetsDir, options.noticesPath, iosAppTemplateDir] }
+  );
 }

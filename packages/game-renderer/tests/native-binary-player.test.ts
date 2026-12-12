@@ -176,4 +176,73 @@ describe("startNativeBrowserPlayer binary vs json transport & offline startup", 
       }
     }
   });
+
+  it("A3-F5 & A3-F14: returns pooled buffer if onCommittedFrame throws and preserves loaded saves if NGBI encoding fails", async () => {
+    const game: NativeGame3dDocument = nativePlayerStartupDocument();
+    const scene = game.scenes[0]!;
+    const returnedBuffers: ArrayBuffer[] = [];
+    let frameSeq = 0;
+
+    doubles.factory.mockResolvedValue({ render() {}, resize() {}, dispose() {} });
+    doubles.session.mockResolvedValue({
+      supportsBinary: () => true,
+      async request(req: NativeRuntimeRequest) {
+        if (req.operation === "start") {
+          return {
+            status: "ok",
+            result: nativeFrame3D.parse({
+              dimension: "3d", tick: 0, generation: 1, sceneId: scene.id,
+              camera: game.camera, entities: scene.entities, environment: scene.environment,
+              presentation: game.presentation, ui: { ...game.ui, safeArea: false, focusNavigation: false },
+              score: 0, health: 100, hud: [], events: [], presentationEvents: [], hostRequests: [],
+              queryResults: [], music: [], logs: [], lighting: {}, backgrounds: []
+            })
+          };
+        }
+        return { status: "ok", result: {} };
+      },
+      async frameBinary(): Promise<NativeBinaryFrameReply> {
+        frameSeq += 1;
+        const raw = buildMinimal3DBinaryFrame(frameSeq, 0, scene.id);
+        return { kind: "frame", frameSeq, byteLength: raw.byteLength, buffer: raw.buffer };
+      },
+      async stepBinary(): Promise<NativeBinaryFrameReply> {
+        frameSeq += 1;
+        const raw = buildMinimal3DBinaryFrame(frameSeq, frameSeq, scene.id);
+        return { kind: "frame", frameSeq, byteLength: raw.byteLength, buffer: raw.buffer };
+      },
+      returnFrameBuffer(buf: ArrayBuffer) { returnedBuffers.push(buf); },
+      async pushPacket() {},
+      async popPacket() { return null; },
+      async releaseAssets() {},
+      async close() {},
+      metrics: () => null
+    });
+
+    vi.stubGlobal("fetch", async () => ({ ok: true, async json() { return game; } }));
+    vi.stubGlobal("requestAnimationFrame", () => 1);
+    vi.stubGlobal("cancelAnimationFrame", () => {});
+    vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
+
+    const canvas = document.createElement("canvas");
+    const hud = document.createElement("div");
+    const status = document.createElement("div");
+
+    await expect(
+      startNativeBrowserPlayer({
+        canvas,
+        hud,
+        status,
+        baseUrl: "http://localhost/static-export/",
+        frameTransport: "binary",
+        binaryPoolSize: 1,
+        onCommittedFrame: () => {
+          throw new Error("boom in onCommittedFrame");
+        }
+      })
+    ).rejects.toThrow("boom in onCommittedFrame");
+
+    // Buffer was returned despite the exception inside onCommittedFrame!
+    expect(returnedBuffers).toHaveLength(1);
+  });
 });

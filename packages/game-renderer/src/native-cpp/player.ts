@@ -63,15 +63,26 @@ export function createNativePresentationPlayer(options: {
     }
   };
   const unsubscribe = options.host.subscribe((frame) => {
-    if (disposed) { return; }
-    options.audio?.consume(frame);
-    options.hud?.render(frame);
-    options.onCommittedFrame?.(frame);
-    if (unconsumed && unconsumed !== frame) { releasePending(); }
-    latest = frame;
-    unconsumed = frame;
-    if (lost) { releasePending(); return; }
-    if (scheduled === undefined) { scheduled = requestAnimationFrame(draw); }
+    if (disposed) {
+      options.onFrameConsumed?.(frame);
+      return;
+    }
+    let handedToQueue = false;
+    try {
+      options.audio?.consume(frame);
+      options.hud?.render(frame);
+      options.onCommittedFrame?.(frame);
+      if (unconsumed && unconsumed !== frame) { releasePending(); }
+      latest = frame;
+      unconsumed = frame;
+      handedToQueue = true;
+      if (lost) { releasePending(); return; }
+      if (scheduled === undefined) { scheduled = requestAnimationFrame(draw); }
+    } finally {
+      if (!handedToQueue) {
+        options.onFrameConsumed?.(frame);
+      }
+    }
   });
   return {
     resize(width, height, ratio) { options.renderer.resize(width, height, ratio); options.hud?.resize(width, height); },
@@ -283,12 +294,32 @@ export async function startNativeBrowserPlayer(options: {
     }
   };
   const commitParsed = (frame: NativeFrame, transferBuffer?: ArrayBuffer): void => {
-    if (frame.generation !== generation) { saves.reset(frame.generation); bindings.releaseAll(); }
-    generation = frame.generation;
-    tick = frame.tick;
-    saves.consume(frame.hostRequests, generation);
-    if (transferBuffer) { pendingBuffers.set(frame, transferBuffer); }
-    for (const listener of listeners) { listener(frame); }
+    let bufferRegistered = false;
+    try {
+      if (frame.generation !== generation) { saves.reset(frame.generation); bindings.releaseAll(); }
+      generation = frame.generation;
+      tick = frame.tick;
+      saves.consume(frame.hostRequests, generation);
+      if (transferBuffer) {
+        pendingBuffers.set(frame, transferBuffer);
+        bufferRegistered = true;
+      }
+      for (const listener of listeners) { listener(frame); }
+      if (bufferRegistered && listeners.size === 0 && pendingBuffers.has(frame)) {
+        pendingBuffers.delete(frame);
+        session.returnFrameBuffer?.(transferBuffer!);
+      }
+    } catch (error) {
+      if (transferBuffer) {
+        if (!bufferRegistered) {
+          session.returnFrameBuffer?.(transferBuffer);
+        } else if (pendingBuffers.has(frame)) {
+          pendingBuffers.delete(frame);
+          session.returnFrameBuffer?.(transferBuffer);
+        }
+      }
+      throw error;
+    }
     options.canvas.dataset.nativeTick = String(frame.tick);
     options.canvas.dataset.nativeGeneration = String(frame.generation);
     options.canvas.dataset.nativeFrames = String(Number(options.canvas.dataset.nativeFrames ?? 0) + 1);
@@ -301,9 +332,15 @@ export async function startNativeBrowserPlayer(options: {
     options.canvas.dataset.nativeBinaryFrameSeq = String(reply.frameSeq);
     options.canvas.dataset.nativeBinaryFrameBytes = String(reply.byteLength);
     if (reply.kind === "frame") {
-      const started = performance.now();
-      const decoded = decodeBinaryFrame(reply.buffer, reply.byteLength);
-      options.canvas.dataset.nativeBinaryDecodeMs = String(performance.now() - started);
+      let decoded: ReturnType<typeof decodeBinaryFrame>;
+      try {
+        const started = performance.now();
+        decoded = decodeBinaryFrame(reply.buffer, reply.byteLength);
+        options.canvas.dataset.nativeBinaryDecodeMs = String(performance.now() - started);
+      } catch (error) {
+        session.returnFrameBuffer?.(reply.buffer);
+        throw error;
+      }
       commitParsed(decoded.frame, reply.buffer);
       return;
     }
@@ -334,6 +371,7 @@ export async function startNativeBrowserPlayer(options: {
     }
     updateMetricsDataset();
   };
+  const observerHolder: { current?: ResizeObserver } = {};
   const host: NativePresentationHost = {
     subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); },
     pause() {
@@ -354,7 +392,7 @@ export async function startNativeBrowserPlayer(options: {
       }
     },
     async close() {
-      closed = true; cancelAnimationFrame(animation); controller.abort(); bindings.dispose(); observer.disconnect(); storage.close(); assets.dispose();
+      closed = true; cancelAnimationFrame(animation); controller.abort(); bindings.dispose(); observerHolder.current?.disconnect(); storage.close(); assets.dispose();
       if (multiplayerEndpoint && session.disconnectMultiplayer) {
         await session.disconnectMultiplayer().catch(() => {});
       }
@@ -386,8 +424,12 @@ export async function startNativeBrowserPlayer(options: {
       options.canvas.dispatchEvent(new CustomEvent("native-game-commit", { detail: frame }));
     } });
   owner.presentation = presentation;
+  // Once presentation owns renderer/hud/audio/host, replace individual disposers so startup failure
+  // cancels any scheduled presentation RAF, disconnects ResizeObserver, and avoids double-disposal.
+  cleanup.length = 0;
+  cleanup.push(() => presentation.dispose());
   const resize = (): void => presentation.resize(options.canvas.clientWidth, options.canvas.clientHeight, devicePixelRatio);
-  const observer = new ResizeObserver(resize); observer.observe(options.canvas); resize();
+  const observer = new ResizeObserver(resize); observerHolder.current = observer; observer.observe(options.canvas); resize();
   options.canvas.addEventListener("pointerdown", () => { void presentation?.unlockAudio().catch(onError); options.canvas.focus(); }, { signal: controller.signal });
   options.canvas.ownerDocument.addEventListener("visibilitychange", () => {
     if (options.canvas.ownerDocument.hidden) { host.pause(); } else { host.resume(); }
@@ -403,17 +445,27 @@ export async function startNativeBrowserPlayer(options: {
       if (multiplayerEndpoint && session.pollMultiplayer && session.submitMultiplayerInput) {
         for (let index = 0; index < due && !paused; index++) {
           bindings.pollGamepads();
-          const sampled = nativeRuntimeInput.parse({ ...input.sample(), loaded: saves.takeLoaded(generation) });
+          const pendingLoaded = saves.peekLoaded(generation);
+          const sampled = nativeRuntimeInput.parse({ ...input.sample(), loaded: pendingLoaded });
           const entry = { generation, tick: tick + 1, input: sampled };
           try {
             const encoded = encodeBinaryTickInput("browser", sampled, document.dimension);
+            saves.consumeLoaded(generation, pendingLoaded.length);
             const reply = await stepWithNativeInputRecording(recording, entry, () =>
               session.submitMultiplayerInput(encoded.buffer, encoded.byteLength, now, 1 / 60, controller.signal));
-            options.onRecordedInput?.(structuredClone(entry));
-            options.canvas.dispatchEvent(new CustomEvent("native-game-input", { detail: structuredClone(entry) }));
-            updateMultiplayerDiagnostics(reply.diagnostics);
-            if (reply.kind !== "no_frame") {
-              commitBinaryReply(reply);
+            let handedToCommit = false;
+            try {
+              options.onRecordedInput?.(structuredClone(entry));
+              options.canvas.dispatchEvent(new CustomEvent("native-game-input", { detail: structuredClone(entry) }));
+              updateMultiplayerDiagnostics(reply.diagnostics);
+              if (reply.kind !== "no_frame") {
+                handedToCommit = true;
+                commitBinaryReply(reply);
+              }
+            } finally {
+              if (!handedToCommit && reply.kind === "frame") {
+                session.returnFrameBuffer?.(reply.buffer);
+              }
             }
           } catch (error) {
             if (recording) { recordingStatus = "failed"; options.canvas.dataset.nativeRecordingStatus = recordingStatus; }
@@ -421,24 +473,43 @@ export async function startNativeBrowserPlayer(options: {
           }
         }
         const pollReply = await session.pollMultiplayer(now, renderDt, controller.signal);
-        updateMultiplayerDiagnostics(pollReply.diagnostics);
-        if (pollReply.kind !== "no_frame") {
-          commitBinaryReply(pollReply);
+        let pollHandedToCommit = false;
+        try {
+          updateMultiplayerDiagnostics(pollReply.diagnostics);
+          if (pollReply.kind !== "no_frame") {
+            pollHandedToCommit = true;
+            commitBinaryReply(pollReply);
+          }
+        } finally {
+          if (!pollHandedToCommit && pollReply.kind === "frame") {
+            session.returnFrameBuffer?.(pollReply.buffer);
+          }
         }
       } else {
         for (let index = 0; index < due && !paused; index++) {
           bindings.pollGamepads();
-          const sampled = nativeRuntimeInput.parse({ ...input.sample(), loaded: saves.takeLoaded(generation) });
+          const pendingLoaded = saves.peekLoaded(generation);
+          const sampled = nativeRuntimeInput.parse({ ...input.sample(), loaded: pendingLoaded });
           const entry = { generation, tick: tick + 1, input: sampled };
           try {
             if (activeTransport === "binary" && session.stepBinary) {
               const encoded = encodeBinaryTickInput("browser", sampled, document.dimension);
+              saves.consumeLoaded(generation, pendingLoaded.length);
               const reply = await stepWithNativeInputRecording(recording, entry, () =>
                 session.stepBinary(encoded.buffer, encoded.byteLength, controller.signal));
-              options.onRecordedInput?.(structuredClone(entry));
-              options.canvas.dispatchEvent(new CustomEvent("native-game-input", { detail: structuredClone(entry) }));
-              commitBinaryReply(reply);
+              let handedToCommit = false;
+              try {
+                options.onRecordedInput?.(structuredClone(entry));
+                options.canvas.dispatchEvent(new CustomEvent("native-game-input", { detail: structuredClone(entry) }));
+                handedToCommit = true;
+                commitBinaryReply(reply);
+              } finally {
+                if (!handedToCommit && reply.kind === "frame") {
+                  session.returnFrameBuffer?.(reply.buffer);
+                }
+              }
             } else {
+              saves.consumeLoaded(generation, pendingLoaded.length);
               const frame = await stepWithNativeInputRecording(recording, entry, () => request({ ...envelope(), operation: "step", input: sampled }));
               options.onRecordedInput?.(structuredClone(entry));
               options.canvas.dispatchEvent(new CustomEvent("native-game-input", { detail: structuredClone(entry) }));
@@ -474,9 +545,17 @@ export async function startNativeBrowserPlayer(options: {
     const initialDiag = await session.connectMultiplayer(connectOptions, controller.signal);
     updateMultiplayerDiagnostics(initialDiag);
     const initialPoll = await session.pollMultiplayer(connectNow, 0, controller.signal);
-    updateMultiplayerDiagnostics(initialPoll.diagnostics);
-    if (initialPoll.kind !== "no_frame") {
-      commitBinaryReply(initialPoll);
+    let initialHandedToCommit = false;
+    try {
+      updateMultiplayerDiagnostics(initialPoll.diagnostics);
+      if (initialPoll.kind !== "no_frame") {
+        initialHandedToCommit = true;
+        commitBinaryReply(initialPoll);
+      }
+    } finally {
+      if (!initialHandedToCommit && initialPoll.kind === "frame") {
+        session.returnFrameBuffer?.(initialPoll.buffer);
+      }
     }
   } else {
     const startedFrame = await request({ ...envelope(), operation: "start" });

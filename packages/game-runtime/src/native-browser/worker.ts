@@ -9,6 +9,7 @@ import {
 import {
   BinaryFrameBufferPool,
   NATIVE_BINARY_SECTION,
+  NativePacketQueueError,
   NativeWasmDispatcher,
   nativeWasmResponse,
   type BinaryFrameHeaderSummary,
@@ -49,10 +50,12 @@ const mpConnectCommand = z.strictObject({
   autoReconnect: z.boolean().optional()
 });
 
-function hasSkippedFrameSideEffects(header: BinaryFrameHeaderSummary, lastGeneration: number): boolean {
+export function hasSkippedFrameSideEffects(header: BinaryFrameHeaderSummary, lastGeneration: number): boolean {
   if (lastGeneration >= 0 && header.generation !== lastGeneration) { return true; }
   const s = header.sections;
-  return (s[NATIVE_BINARY_SECTION.Events]?.count ?? 0) > 0 ||
+  return (s[NATIVE_BINARY_SECTION.Particles]?.count ?? 0) > 0 ||
+    (s[NATIVE_BINARY_SECTION.Music]?.count ?? 0) > 0 ||
+    (s[NATIVE_BINARY_SECTION.Events]?.count ?? 0) > 0 ||
     (s[NATIVE_BINARY_SECTION.PresentationEvents]?.count ?? 0) > 0 ||
     (s[NATIVE_BINARY_SECTION.HostRequests]?.count ?? 0) > 0 ||
     (s[NATIVE_BINARY_SECTION.QueryResults]?.count ?? 0) > 0 ||
@@ -64,15 +67,36 @@ export function installNativeBrowserWorker(scope: WorkerScope, options: InstallN
   let dispatcher: NativeWasmDispatcher | undefined;
   let pool: BinaryFrameBufferPool | undefined;
   let mpTransport: BrowserMultiplayerTransport | undefined;
+  let pendingResume: { readonly requestId: string; readonly nowMs: number; readonly started: number } | undefined;
   let lastGeneration = -1;
   let initializing = false;
   let failed = false;
   let releaseAssets: () => void = () => {};
   let observeMetrics: (dispatchMs: number) => NativeBrowserMetrics = () => { throw new Error("Native module is not ready"); };
 
+  const acquireWithLease = (): { acquire: (needed: number) => ArrayBuffer | null; getLeaseId: () => number | undefined } => {
+    let capturedLeaseId: number | undefined;
+    return {
+      acquire: (needed: number) => {
+        const lease = pool?.acquireLease(needed) ?? null;
+        capturedLeaseId = lease?.leaseId;
+        return lease?.buffer ?? null;
+      },
+      getLeaseId: () => capturedLeaseId
+    };
+  };
+
+  const rejectPendingResume = (message: string): void => {
+    if (!pendingResume) { return; }
+    const req = pendingResume;
+    pendingResume = undefined;
+    scope.postMessage({ type: "mpError", requestId: req.requestId, message });
+  };
+
   const postPollResult = (
     requestId: string,
     result: NativeBinaryWasmPollResult,
+    leaseId: number | undefined,
     nextMetrics: NativeBrowserMetrics,
     diagnostics: NativeMultiplayerDiagnostics
   ): void => {
@@ -92,6 +116,7 @@ export function installNativeBrowserWorker(scope: WorkerScope, options: InstallN
         frameSeq: result.frameSeq,
         byteLength: result.byteLength,
         buffer: result.buffer,
+        leaseId,
         visualSkipped: false,
         metrics: nextMetrics,
         diagnostics
@@ -183,7 +208,8 @@ export function installNativeBrowserWorker(scope: WorkerScope, options: InstallN
         }
         if (value.type === "returnBuffer") {
           if ("buffer" in value && value.buffer instanceof ArrayBuffer && pool) {
-            pool.release(value.buffer);
+            const leaseId = "leaseId" in value && typeof value.leaseId === "number" ? value.leaseId : undefined;
+            pool.release(value.buffer, leaseId);
           }
           return;
         }
@@ -198,9 +224,10 @@ export function installNativeBrowserWorker(scope: WorkerScope, options: InstallN
             throw new Error("Invalid binary step input byteLength");
           }
           const started = performance.now();
+          const leaseSlot = acquireWithLease();
           const result = dispatcher.stepBinary(
             new Uint8Array(value.inputBuffer, 0, byteLength),
-            (needed) => pool!.acquire(needed),
+            leaseSlot.acquire,
             (header) => hasSkippedFrameSideEffects(header, lastGeneration)
           );
           const nextMetrics = observeMetrics(performance.now() - started);
@@ -216,6 +243,7 @@ export function installNativeBrowserWorker(scope: WorkerScope, options: InstallN
               frameSeq: result.frameSeq,
               byteLength: result.byteLength,
               buffer: result.buffer,
+              leaseId: leaseSlot.getLeaseId(),
               visualSkipped: false,
               metrics: nextMetrics
             }, [result.buffer]);
@@ -249,9 +277,10 @@ export function installNativeBrowserWorker(scope: WorkerScope, options: InstallN
         if (value.type === "frameBinary" && "requestId" in value && typeof value.requestId === "string" &&
             "sessionId" in value && typeof value.sessionId === "string" && dispatcher && pool) {
           const started = performance.now();
+          const leaseSlot = acquireWithLease();
           const result = dispatcher.frameBinary(
             value.sessionId,
-            (needed) => pool!.acquire(needed),
+            leaseSlot.acquire,
             (header) => hasSkippedFrameSideEffects(header, lastGeneration)
           );
           const nextMetrics = observeMetrics(performance.now() - started);
@@ -267,6 +296,7 @@ export function installNativeBrowserWorker(scope: WorkerScope, options: InstallN
               frameSeq: result.frameSeq,
               byteLength: result.byteLength,
               buffer: result.buffer,
+              leaseId: leaseSlot.getLeaseId(),
               visualSkipped: false,
               metrics: nextMetrics
             }, [result.buffer]);
@@ -302,10 +332,24 @@ export function installNativeBrowserWorker(scope: WorkerScope, options: InstallN
           const byteLength = "byteLength" in value && typeof value.byteLength === "number"
             ? value.byteLength : value.buffer.byteLength;
           if (!Number.isSafeInteger(byteLength) || byteLength < 1 || byteLength > value.buffer.byteLength) {
-            throw new Error("Invalid packet byteLength");
+            scope.postMessage({ type: "packetError", requestId: value.requestId, code: "protocol", message: "Invalid packet byteLength" });
+            return;
           }
-          dispatcher.pushPacket(new Uint8Array(value.buffer, 0, byteLength));
-          scope.postMessage({ type: "packetAck", requestId: value.requestId });
+          try {
+            dispatcher.pushPacket(new Uint8Array(value.buffer, 0, byteLength));
+            scope.postMessage({ type: "packetAck", requestId: value.requestId });
+          } catch (error) {
+            if (error instanceof NativePacketQueueError) {
+              scope.postMessage({
+                type: "packetError",
+                requestId: value.requestId,
+                code: error.isBackpressure ? "backpressure" : "protocol",
+                message: error.message
+              });
+              return;
+            }
+            throw error;
+          }
           return;
         }
         if (value.type === "popPacket" && "requestId" in value && typeof value.requestId === "string" && dispatcher) {
@@ -323,8 +367,16 @@ export function installNativeBrowserWorker(scope: WorkerScope, options: InstallN
             scope.postMessage({ type: "mpError", requestId: cmd.requestId, message: "Native WASM module does not support multiplayer" });
             return;
           }
-          mpTransport?.close(1000, "reconnect_override");
-          mpTransport = undefined;
+          rejectPendingResume("Multiplayer connection replaced");
+          if (mpTransport) {
+            mpTransport.close(1000, "reconnect_override");
+            mpTransport = undefined;
+          }
+          try {
+            dispatcher.mpDisconnect(1);
+          } catch {
+            /* Ignore if no previous multiplayer client was active. */
+          }
           const connectConfigBase: { -readonly [K in keyof NativeMultiplayerConnectConfig]: NativeMultiplayerConnectConfig[K] } = {
             nowMs: cmd.nowMs
           };
@@ -348,7 +400,8 @@ export function installNativeBrowserWorker(scope: WorkerScope, options: InstallN
                   if (!isReconnect) {
                     activeDispatcher.mpConnect(connectConfig);
                   } else {
-                    activeDispatcher.mpResume(performance.now(), true);
+                    const resumeNow = pendingResume?.nowMs ?? performance.now();
+                    activeDispatcher.mpResume(resumeNow, true);
                   }
                   transport.flushOutbound(() => activeDispatcher.popPacket());
                   if (!initialSettled) {
@@ -360,17 +413,35 @@ export function installNativeBrowserWorker(scope: WorkerScope, options: InstallN
                       diagnostics,
                       metrics: observeMetrics(performance.now() - started)
                     });
+                  } else if (pendingResume) {
+                    const req = pendingResume;
+                    pendingResume = undefined;
+                    const diagnostics = activeDispatcher.mpDiagnostics(req.nowMs);
+                    scope.postMessage({
+                      type: "mpAck",
+                      requestId: req.requestId,
+                      diagnostics,
+                      metrics: observeMetrics(performance.now() - req.started)
+                    });
                   }
                 } catch (error) {
+                  const message = error instanceof Error ? error.message : String(error);
                   if (!initialSettled) {
                     initialSettled = true;
-                    transport.close(1011, "mp_connect_failed");
+                    transport.close(3001, "mp_connect_failed");
                     if (mpTransport === transport) { mpTransport = undefined; }
+                    try { activeDispatcher.mpDisconnect(1); }
+                    catch { /* Ignore cleanup disconnect error. */ }
                     scope.postMessage({
                       type: "mpError",
                       requestId: cmd.requestId,
-                      message: error instanceof Error ? error.message : String(error)
+                      message
                     });
+                  } else {
+                    rejectPendingResume(message);
+                    try { activeDispatcher.mpDisconnect(8); }
+                    catch { /* Ignore disconnect notification error. */ }
+                    transport.retrySocket(3001, "mp_resume_failed");
                   }
                 }
               },
@@ -382,8 +453,10 @@ export function installNativeBrowserWorker(scope: WorkerScope, options: InstallN
                 if (failed || mpTransport !== transport) { return; }
                 if (!initialSettled) {
                   initialSettled = true;
-                  transport.close(1006, "connect_closed");
+                  transport.close(3002, "connect_closed");
                   if (mpTransport === transport) { mpTransport = undefined; }
+                  try { activeDispatcher.mpDisconnect(1); }
+                  catch { /* Ignore cleanup disconnect error. */ }
                   scope.postMessage({
                     type: "mpError",
                     requestId: cmd.requestId,
@@ -391,19 +464,28 @@ export function installNativeBrowserWorker(scope: WorkerScope, options: InstallN
                   });
                   return;
                 }
+                if (pendingResume && (!unexpected || cmd.autoReconnect === false)) {
+                  rejectPendingResume("Multiplayer WebSocket closed before resume completed");
+                }
                 try { activeDispatcher.mpDisconnect(unexpected ? 8 : 1); }
                 catch { /* Ignore disconnect notification errors during shutdown. */ }
               },
               onError: (error) => {
                 if (!initialSettled && mpTransport === transport) {
                   initialSettled = true;
-                  transport.close(1006, "connect_error");
+                  transport.close(3003, "connect_error");
                   mpTransport = undefined;
+                  try { activeDispatcher.mpDisconnect(1); }
+                  catch { /* Ignore cleanup disconnect error. */ }
                   scope.postMessage({
                     type: "mpError",
                     requestId: cmd.requestId,
                     message: error.message
                   });
+                  return;
+                }
+                if (pendingResume && transport.currentState !== "reconnecting") {
+                  rejectPendingResume(error.message);
                 }
               }
             };
@@ -414,6 +496,11 @@ export function installNativeBrowserWorker(scope: WorkerScope, options: InstallN
             mpTransport = transport;
             transport.connect();
           } catch (error) {
+            if (mpTransport === transport) {
+              mpTransport = undefined;
+            }
+            try { activeDispatcher.mpDisconnect(1); }
+            catch { /* Ignore cleanup disconnect error. */ }
             if (!initialSettled) {
               initialSettled = true;
               scope.postMessage({
@@ -430,31 +517,37 @@ export function installNativeBrowserWorker(scope: WorkerScope, options: InstallN
             "renderDt" in value && typeof value.renderDt === "number" && dispatcher && pool) {
           const started = performance.now();
           mpTransport?.drainInbound((bytes) => dispatcher!.pushPacket(bytes));
+          let leaseSlot = acquireWithLease();
           let result = dispatcher.mpPoll(
             value.nowMs,
             value.renderDt,
-            (needed) => pool!.acquire(needed),
+            leaseSlot.acquire,
             (header) => hasSkippedFrameSideEffects(header, lastGeneration)
           );
-          // Drain any overflow packets buffered while WASM's inbound queue was full and run one
-          // bounded follow-up poll so bursts >64 clear cleanly without stalling or crashing.
+          // Drain overflow packets buffered while WASM's inbound queue was full. Preserve the first
+          // frame whenever it carries events or other side effects; coalesce only pure visual output.
           if (result.status !== "error" && mpTransport) {
             const drainedAfter = mpTransport.drainInbound((bytes) => dispatcher!.pushPacket(bytes));
-            if (drainedAfter > 0) {
+            const hasSideEffects = result.status === "ok" && (
+              hasSkippedFrameSideEffects(result.header, lastGeneration) ||
+              (result.visualSkipped && result.sideEffectBuffer !== null)
+            );
+            if (drainedAfter > 0 && !hasSideEffects) {
               if (result.status === "ok" && !result.visualSkipped) {
-                pool.release(result.buffer);
+                pool.release(result.buffer, leaseSlot.getLeaseId());
               }
+              leaseSlot = acquireWithLease();
               result = dispatcher.mpPoll(
                 value.nowMs,
                 0,
-                (needed) => pool!.acquire(needed),
+                leaseSlot.acquire,
                 (header) => hasSkippedFrameSideEffects(header, lastGeneration)
               );
             }
           }
           mpTransport?.flushOutbound(() => dispatcher!.popPacket());
           const diagnostics = dispatcher.mpDiagnostics(value.nowMs);
-          postPollResult(value.requestId, result, observeMetrics(performance.now() - started), diagnostics);
+          postPollResult(value.requestId, result, leaseSlot.getLeaseId(), observeMetrics(performance.now() - started), diagnostics);
           return;
         }
         if (value.type === "mpSubmitInput" && "requestId" in value && typeof value.requestId === "string" &&
@@ -468,20 +561,22 @@ export function installNativeBrowserWorker(scope: WorkerScope, options: InstallN
           }
           const started = performance.now();
           mpTransport?.drainInbound((bytes) => dispatcher!.pushPacket(bytes));
+          const leaseSlot = acquireWithLease();
           const result = dispatcher.mpSubmitInput(
             new Uint8Array(value.inputBuffer, 0, byteLength),
             value.nowMs,
             value.fixedDt,
-            (needed) => pool!.acquire(needed),
+            leaseSlot.acquire,
             (header) => hasSkippedFrameSideEffects(header, lastGeneration)
           );
           mpTransport?.flushOutbound(() => dispatcher!.popPacket());
           const diagnostics = dispatcher.mpDiagnostics(value.nowMs);
-          postPollResult(value.requestId, result, observeMetrics(performance.now() - started), diagnostics);
+          postPollResult(value.requestId, result, leaseSlot.getLeaseId(), observeMetrics(performance.now() - started), diagnostics);
           return;
         }
         if (value.type === "mpSuspend" && "requestId" in value && typeof value.requestId === "string" &&
             "nowMs" in value && typeof value.nowMs === "number" && dispatcher) {
+          rejectPendingResume("Multiplayer suspended before previous resume completed");
           const disconnectTransport = "disconnectTransport" in value && value.disconnectTransport === true;
           const started = performance.now();
           dispatcher.mpSuspend(value.nowMs, disconnectTransport);
@@ -495,16 +590,22 @@ export function installNativeBrowserWorker(scope: WorkerScope, options: InstallN
             "nowMs" in value && typeof value.nowMs === "number" && dispatcher) {
           const started = performance.now();
           if (mpTransport) {
+            pendingResume = { requestId: value.requestId, nowMs: value.nowMs, started };
             const reusedOpen = mpTransport.resume();
             if (reusedOpen) {
+              pendingResume = undefined;
               dispatcher.mpResume(value.nowMs, false);
               mpTransport.flushOutbound(() => dispatcher!.popPacket());
+              const diagnostics = dispatcher.mpDiagnostics(value.nowMs);
+              scope.postMessage({ type: "mpAck", requestId: value.requestId, diagnostics, metrics: observeMetrics(performance.now() - started) });
+            } else if (pendingResume && mpTransport.currentState === "closed") {
+              rejectPendingResume("Multiplayer transport is closed");
             }
           } else {
             dispatcher.mpResume(value.nowMs, false);
+            const diagnostics = dispatcher.mpDiagnostics(value.nowMs);
+            scope.postMessage({ type: "mpAck", requestId: value.requestId, diagnostics, metrics: observeMetrics(performance.now() - started) });
           }
-          const diagnostics = dispatcher.mpDiagnostics(value.nowMs);
-          scope.postMessage({ type: "mpAck", requestId: value.requestId, diagnostics, metrics: observeMetrics(performance.now() - started) });
           return;
         }
         if (value.type === "mpDiagnostics" && "requestId" in value && typeof value.requestId === "string" &&
@@ -514,6 +615,7 @@ export function installNativeBrowserWorker(scope: WorkerScope, options: InstallN
           return;
         }
         if (value.type === "mpDisconnect" && "requestId" in value && typeof value.requestId === "string" && dispatcher) {
+          rejectPendingResume("Multiplayer disconnected");
           const nowMs = "nowMs" in value && typeof value.nowMs === "number" ? value.nowMs : performance.now();
           mpTransport?.close(1000, "client_disconnect");
           mpTransport = undefined;
@@ -529,7 +631,8 @@ export function installNativeBrowserWorker(scope: WorkerScope, options: InstallN
         scope.postMessage({ type: "response", response, metrics: observeMetrics(performance.now() - started) });
       } catch (error) {
         failed = true;
-        mpTransport?.close(1011, "worker_fatal");
+        rejectPendingResume(error instanceof Error ? error.message : String(error));
+        mpTransport?.close(3004, "worker_fatal");
         mpTransport = undefined;
         dispatcher?.close();
         scope.postMessage({ type: "fatal", message: error instanceof Error ? error.message : String(error) });

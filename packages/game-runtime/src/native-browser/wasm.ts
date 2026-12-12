@@ -135,10 +135,18 @@ export function readCheckedWasmSlice(
   return heap.subarray(pointer, pointer + length);
 }
 
+export interface BinaryFrameBufferLease {
+  readonly buffer: ArrayBuffer;
+  readonly leaseId: number;
+}
+
 /** Bounded pool of transferable ArrayBuffers owned by the worker and recycled by the main thread. */
 export class BinaryFrameBufferPool {
   private readonly available: ArrayBuffer[] = [];
-  private inFlightCount = 0;
+  private readonly availableSet = new WeakSet<ArrayBuffer>();
+  private readonly activeLeases = new Set<number>();
+  private readonly bufferToLease = new WeakMap<ArrayBuffer, number>();
+  private nextLeaseId = 1;
   private allocatedCount = 0;
 
   constructor(
@@ -154,7 +162,7 @@ export class BinaryFrameBufferPool {
     }
   }
 
-  get inFlight(): number { return this.inFlightCount; }
+  get inFlight(): number { return this.activeLeases.size; }
   get availableCount(): number { return this.available.length; }
   get allocated(): number { return this.allocatedCount; }
 
@@ -169,29 +177,62 @@ export class BinaryFrameBufferPool {
     return Math.max(capacity, requiredBytes);
   }
 
-  acquire(requiredBytes: number): ArrayBuffer | null {
+  acquireLease(requiredBytes: number): BinaryFrameBufferLease | null {
     const minCapacity = this.nextCapacity(requiredBytes);
+    let buffer: ArrayBuffer | null = null;
     while (this.available.length > 0) {
       const candidate = this.available.pop();
-      if (!candidate || candidate.byteLength === 0) { continue; }
-      this.inFlightCount += 1;
-      if (candidate.byteLength >= requiredBytes) { return candidate; }
-      this.allocatedCount += 1;
-      return new ArrayBuffer(minCapacity);
+      if (!candidate) { continue; }
+      this.availableSet.delete(candidate);
+      if (candidate.byteLength === 0) { continue; }
+      if (candidate.byteLength >= requiredBytes) {
+        buffer = candidate;
+      } else {
+        this.allocatedCount += 1;
+        buffer = new ArrayBuffer(minCapacity);
+      }
+      break;
     }
-    if (this.inFlightCount >= this.maxBuffers) { return null; }
-    this.inFlightCount += 1;
-    this.allocatedCount += 1;
-    return new ArrayBuffer(minCapacity);
+    if (buffer === null) {
+      if (this.activeLeases.size >= this.maxBuffers) { return null; }
+      this.allocatedCount += 1;
+      buffer = new ArrayBuffer(minCapacity);
+    }
+    const leaseId = this.nextLeaseId++;
+    this.activeLeases.add(leaseId);
+    this.bufferToLease.set(buffer, leaseId);
+    return { buffer, leaseId };
   }
 
-  release(buffer: ArrayBuffer): boolean {
-    if (this.inFlightCount > 0) { this.inFlightCount -= 1; }
+  acquire(requiredBytes: number): ArrayBuffer | null {
+    return this.acquireLease(requiredBytes)?.buffer ?? null;
+  }
+
+  release(buffer: ArrayBuffer, leaseId?: number): boolean {
     if (!(buffer instanceof ArrayBuffer) || buffer.byteLength === 0 || buffer.byteLength > this.maxByteLength) {
       return false;
     }
+    if (this.availableSet.has(buffer)) {
+      return false;
+    }
+    let resolvedLeaseId: number | undefined;
+    if (leaseId !== undefined) {
+      if (!Number.isSafeInteger(leaseId) || !this.activeLeases.has(leaseId)) {
+        return false;
+      }
+      resolvedLeaseId = leaseId;
+    } else {
+      const tracked = this.bufferToLease.get(buffer);
+      if (tracked === undefined || !this.activeLeases.has(tracked)) {
+        return false;
+      }
+      resolvedLeaseId = tracked;
+    }
+    this.activeLeases.delete(resolvedLeaseId);
+    this.bufferToLease.delete(buffer);
     if (this.available.length >= this.maxBuffers) { return false; }
     this.available.push(buffer);
+    this.availableSet.add(buffer);
     return true;
   }
 }
@@ -304,6 +345,13 @@ export type NativeBinaryWasmStepResult =
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder("utf-8", { fatal: true });
+
+export class NativePacketQueueError extends Error {
+  constructor(message: string, readonly isBackpressure: boolean) {
+    super(message);
+    this.name = "NativePacketQueueError";
+  }
+}
 
 export class NativeWasmDispatcher {
   private context: number;
@@ -460,7 +508,11 @@ export class NativeWasmDispatcher {
       }
       writeHeap.set(packetBytes, pointer);
       const status = this.module._ng_push_packet(this.context, pointer, packetBytes.byteLength);
-      if (status === 1) { throw new Error(this.readBinaryError()); }
+      if (status === 1) {
+        const message = this.readBinaryError();
+        const isBackpressure = /queue|budget|full|limit/i.test(message);
+        throw new NativePacketQueueError(message, isBackpressure);
+      }
       if (status !== 0) { throw new Error("Native WASM packet enqueue rejected its context"); }
     } finally { this.module._free(pointer); }
   }

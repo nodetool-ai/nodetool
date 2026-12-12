@@ -60,6 +60,9 @@ constexpr std::uint32_t kEnt3DHasProps = 1u << 16u;
 constexpr std::uint32_t kEnt3DHasAssetIds = 1u << 17u;
 constexpr std::uint32_t kEnt3DHasBehaviors = 1u << 18u;
 constexpr std::uint32_t kEnt3DHasPrefabOverrides = 1u << 19u;
+constexpr std::uint32_t kEnt3DHasPlayerSpawn = 1u << 20u;
+constexpr std::uint32_t kEnt3DHasReplication = 1u << 21u;
+constexpr std::uint32_t kEnt3DHasCharacterMotor = 1u << 22u;
 
 // 2D Entity flags
 constexpr std::uint32_t kEnt2DHasVelocity = 1u << 0u;
@@ -87,6 +90,8 @@ constexpr std::uint32_t kEnt2DHasProps = 1u << 21u;
 constexpr std::uint32_t kEnt2DHasAssetIds = 1u << 22u;
 constexpr std::uint32_t kEnt2DHasBehaviors = 1u << 23u;
 constexpr std::uint32_t kEnt2DHasPrefabOverrides = 1u << 24u;
+constexpr std::uint32_t kEnt2DHasPlayerSpawn = 1u << 25u;
+constexpr std::uint32_t kEnt2DHasReplication = 1u << 26u;
 
 void requireFinite(double v, const char *label) {
   if (!std::isfinite(v)) {
@@ -1863,6 +1868,101 @@ void decodeScene2D(ByteReader &r, const StringTableView &strings, std::uint32_t 
 
 // --- 3D Entities & Particles encoding & decoding ---
 
+void writePlayerSpawn(ByteWriter &w, StringTableBuilder &strings,
+                      const schema::NativeGamePlayerSpawn &ps) {
+  w.writeU8(static_cast<std::uint8_t>(bitsetToMask(ps.omittedFields_)));
+  w.writeI64(ps.slot);
+  w.writeU32(strings.internOpt(ps.team));
+}
+
+schema::NativeGamePlayerSpawn readPlayerSpawn(ByteReader &r, const StringTableView &strings) {
+  schema::NativeGamePlayerSpawn ps;
+  maskToBitset(r.readU8("ps.omit"), ps.omittedFields_);
+  ps.slot = r.readI64("ps.slot");
+  ps.team = strings.opt(r.readU32("ps.team"), "ps.team");
+  return ps;
+}
+
+void writeReplication(ByteWriter &w, StringTableBuilder &strings,
+                      const schema::NativeGameReplication &rep) {
+  std::uint8_t rf = 0u;
+  if (rep.replicated.has_value()) {
+    rf |= 1u << 0u;
+    if (*rep.replicated) { rf |= 1u << 1u; }
+  }
+  if (rep.ownerMode.has_value()) { rf |= 1u << 2u; }
+  if (rep.priority.has_value()) { rf |= 1u << 3u; }
+  if (rep.properties.has_value()) { rf |= 1u << 4u; }
+  w.writeU8(rf);
+  if (rep.ownerMode.has_value()) {
+    std::uint8_t om = 0u;
+    if (*rep.ownerMode == schema::NativeGameReplicationOwnerMode::Player) { om = 1u; }
+    else if (*rep.ownerMode == schema::NativeGameReplicationOwnerMode::None) { om = 2u; }
+    w.writeU8(om);
+  }
+  if (rep.priority.has_value()) {
+    w.writeF64(*rep.priority, "rep.priority");
+  }
+  if (rep.properties.has_value()) {
+    requireWithinBudget(rep.properties->size(), kMaxSubItems, "rep.properties");
+    w.writeU32(static_cast<std::uint32_t>(rep.properties->size()));
+    for (const auto &prop : *rep.properties) {
+      w.writeU32(strings.intern(prop.key));
+      std::uint8_t vt = 0u;
+      if (prop.valueType == schema::NativeGameReplicationPropertyValueType::Number) { vt = 1u; }
+      else if (prop.valueType == schema::NativeGameReplicationPropertyValueType::String) { vt = 2u; }
+      w.writeU8(vt);
+      const std::uint8_t aud =
+          prop.audience == schema::NativeGameReplicationPropertyAudience::Owner ? 1u : 0u;
+      w.writeU8(aud);
+      w.writeU8(prop.maxBytes.has_value() ? 1u : 0u);
+      w.writeU8(static_cast<std::uint8_t>(bitsetToMask(prop.omittedFields_)));
+      if (prop.maxBytes.has_value()) {
+        w.writeI64(*prop.maxBytes);
+      }
+    }
+  }
+}
+
+schema::NativeGameReplication readReplication(ByteReader &r, const StringTableView &strings) {
+  schema::NativeGameReplication rep;
+  const std::uint8_t rf = r.readU8("rep.flags");
+  if ((rf & (1u << 0u)) != 0u) { rep.replicated = (rf & (1u << 1u)) != 0u; }
+  if ((rf & (1u << 2u)) != 0u) {
+    const std::uint8_t om = r.readU8("rep.ownerMode");
+    if (om == 0u) { rep.ownerMode = schema::NativeGameReplicationOwnerMode::Server; }
+    else if (om == 1u) { rep.ownerMode = schema::NativeGameReplicationOwnerMode::Player; }
+    else if (om == 2u) { rep.ownerMode = schema::NativeGameReplicationOwnerMode::None; }
+    else { throw Error("protocol_error", "Invalid replication ownerMode"); }
+  }
+  if ((rf & (1u << 3u)) != 0u) { rep.priority = r.readF64("rep.priority"); }
+  if ((rf & (1u << 4u)) != 0u) {
+    const std::uint32_t pc = r.readU32("rep.propCount");
+    requireWithinBudget(pc, kMaxSubItems, "rep.properties");
+    std::vector<schema::NativeGameReplicationProperty> props;
+    props.reserve(pc);
+    for (std::uint32_t j = 0; j < pc; ++j) {
+      schema::NativeGameReplicationProperty prop;
+      prop.key = strings.at(r.readU32("rep.prop.key"), "rep.prop.key");
+      const std::uint8_t vt = r.readU8("rep.prop.vt");
+      if (vt == 0u) { prop.valueType = schema::NativeGameReplicationPropertyValueType::Bool; }
+      else if (vt == 1u) { prop.valueType = schema::NativeGameReplicationPropertyValueType::Number; }
+      else if (vt == 2u) { prop.valueType = schema::NativeGameReplicationPropertyValueType::String; }
+      else { throw Error("protocol_error", "Invalid replication property valueType"); }
+      const std::uint8_t aud = r.readU8("rep.prop.aud");
+      if (aud == 0u) { prop.audience = schema::NativeGameReplicationPropertyAudience::All; }
+      else if (aud == 1u) { prop.audience = schema::NativeGameReplicationPropertyAudience::Owner; }
+      else { throw Error("protocol_error", "Invalid replication property audience"); }
+      const std::uint8_t pf = r.readU8("rep.prop.flags");
+      maskToBitset(r.readU8("rep.prop.omit"), prop.omittedFields_);
+      if ((pf & 1u) != 0u) { prop.maxBytes = r.readI64("rep.prop.maxBytes"); }
+      props.push_back(std::move(prop));
+    }
+    rep.properties = std::move(props);
+  }
+  return rep;
+}
+
 void encodeEntities3D(const std::vector<schema::NativeFrameEntity3D> &entities,
                       StringTableBuilder &strings,
                       std::vector<std::uint8_t> &entBuf,
@@ -1884,7 +1984,10 @@ void encodeEntities3D(const std::vector<schema::NativeFrameEntity3D> &entities,
     if (e.visual.has_value()) { flags |= kEnt3DHasVisual; }
     if (e.body.has_value()) { flags |= kEnt3DHasBody; }
     if (e.collider.has_value()) { flags |= kEnt3DHasCollider; }
-    if (e.character.has_value()) { flags |= kEnt3DHasCharacter; }
+    if (e.character.has_value()) {
+      flags |= kEnt3DHasCharacter;
+      if (e.character->motor.has_value()) { flags |= kEnt3DHasCharacterMotor; }
+    }
     if (e.gameplay.has_value()) { flags |= kEnt3DHasGameplay; }
     if (e.camera3d.has_value()) { flags |= kEnt3DHasCamera3d; }
     if (e.animator3d.has_value()) { flags |= kEnt3DHasAnimator3d; }
@@ -1895,6 +1998,8 @@ void encodeEntities3D(const std::vector<schema::NativeFrameEntity3D> &entities,
     if (!e.assetIds.empty()) { flags |= kEnt3DHasAssetIds; }
     if (!e.behaviors.empty()) { flags |= kEnt3DHasBehaviors; }
     if (!e.prefabOverrides.empty()) { flags |= kEnt3DHasPrefabOverrides; }
+    if (e.playerSpawn.has_value()) { flags |= kEnt3DHasPlayerSpawn; }
+    if (e.replication.has_value()) { flags |= kEnt3DHasReplication; }
 
     const auto auxStart = static_cast<std::uint32_t>(aw.size());
     if (e.visual.has_value()) {
@@ -2007,6 +2112,23 @@ void encodeEntities3D(const std::vector<schema::NativeFrameEntity3D> &entities,
       aw.writeF64(e.character->jumpSpeed, "char.jumpSpeed");
       aw.writeF64(e.character->maxSlopeDegrees, "char.maxSlope");
       aw.writeF64(e.character->stepHeight, "char.stepHeight");
+      if (e.character->motor.has_value()) {
+        const auto &m = *e.character->motor;
+        std::uint8_t mf = 0u;
+        if (m.acceleration.has_value()) { mf |= 1u << 0u; }
+        if (m.braking.has_value()) { mf |= 1u << 1u; }
+        if (m.airControl.has_value()) { mf |= 1u << 2u; }
+        if (m.maxSlopeDegrees.has_value()) { mf |= 1u << 3u; }
+        if (m.inheritPlatformVelocity.has_value()) {
+          mf |= 1u << 4u;
+          if (*m.inheritPlatformVelocity) { mf |= 1u << 5u; }
+        }
+        aw.writeU8(mf);
+        if (m.acceleration.has_value()) { aw.writeF64(*m.acceleration, "char.motor.accel"); }
+        if (m.braking.has_value()) { aw.writeF64(*m.braking, "char.motor.braking"); }
+        if (m.airControl.has_value()) { aw.writeF64(*m.airControl, "char.motor.airControl"); }
+        if (m.maxSlopeDegrees.has_value()) { aw.writeF64(*m.maxSlopeDegrees, "char.motor.maxSlope"); }
+      }
     }
     if (e.gameplay.has_value()) {
       writeGameplay(aw, *e.gameplay);
@@ -2113,6 +2235,8 @@ void encodeEntities3D(const std::vector<schema::NativeFrameEntity3D> &entities,
         if (ov.assetIds.has_value()) { writeStringVec(aw, strings, *ov.assetIds); }
       }
     }
+    if (e.playerSpawn.has_value()) { writePlayerSpawn(aw, strings, *e.playerSpawn); }
+    if (e.replication.has_value()) { writeReplication(aw, strings, *e.replication); }
     const auto auxLen = static_cast<std::uint32_t>(aw.size() - auxStart);
 
     const std::uint32_t omitted = bitsetToMask(e.omittedFields_) |
@@ -2279,6 +2403,16 @@ void decodeEntities3D(ByteReader &entR, std::uint32_t count, const ByteReader &a
       ch.jumpSpeed = ar.readF64("char.jumpSpeed");
       ch.maxSlopeDegrees = ar.readF64("char.maxSlope");
       ch.stepHeight = ar.readF64("char.stepHeight");
+      if ((flags & kEnt3DHasCharacterMotor) != 0u) {
+        schema::NativeGameCharacterMotor m;
+        const std::uint8_t mf = ar.readU8("char.motor.flags");
+        if ((mf & (1u << 0u)) != 0u) { m.acceleration = ar.readF64("char.motor.accel"); }
+        if ((mf & (1u << 1u)) != 0u) { m.braking = ar.readF64("char.motor.braking"); }
+        if ((mf & (1u << 2u)) != 0u) { m.airControl = ar.readF64("char.motor.airControl"); }
+        if ((mf & (1u << 3u)) != 0u) { m.maxSlopeDegrees = ar.readF64("char.motor.maxSlope"); }
+        if ((mf & (1u << 4u)) != 0u) { m.inheritPlatformVelocity = (mf & (1u << 5u)) != 0u; }
+        ch.motor = m;
+      }
       e.character = ch;
     }
     if ((flags & kEnt3DHasGameplay) != 0u) {
@@ -2391,6 +2525,8 @@ void decodeEntities3D(ByteReader &entR, std::uint32_t count, const ByteReader &a
         e.prefabOverrides.push_back(std::move(ov));
       }
     }
+    if ((flags & kEnt3DHasPlayerSpawn) != 0u) { e.playerSpawn = readPlayerSpawn(ar, strings); }
+    if ((flags & kEnt3DHasReplication) != 0u) { e.replication = readReplication(ar, strings); }
     if (ar.remaining() != 0u) {
       throw Error("protocol_error", "Trailing bytes in binary 3D entity aux slice");
     }
@@ -2536,6 +2672,8 @@ void encodeEntities2D(const std::vector<schema::NativeFrameEntity2D> &entities,
     if (!e.assetIds.empty()) { flags |= kEnt2DHasAssetIds; }
     if (!e.behaviors.empty()) { flags |= kEnt2DHasBehaviors; }
     if (!e.prefabOverrides.empty()) { flags |= kEnt2DHasPrefabOverrides; }
+    if (e.playerSpawn.has_value()) { flags |= kEnt2DHasPlayerSpawn; }
+    if (e.replication.has_value()) { flags |= kEnt2DHasReplication; }
 
     const auto auxStart = static_cast<std::uint32_t>(aw.size());
     if (e.visualOverride.has_value()) {
@@ -2719,6 +2857,8 @@ void encodeEntities2D(const std::vector<schema::NativeFrameEntity2D> &entities,
         if (ov.assetIds.has_value()) { writeStringVec(aw, strings, *ov.assetIds); }
       }
     }
+    if (e.playerSpawn.has_value()) { writePlayerSpawn(aw, strings, *e.playerSpawn); }
+    if (e.replication.has_value()) { writeReplication(aw, strings, *e.replication); }
     const auto auxLen = static_cast<std::uint32_t>(aw.size() - auxStart);
 
     const std::uint32_t omitted = bitsetToMask(e.omittedFields_) |
@@ -2964,6 +3104,8 @@ void decodeEntities2D(ByteReader &entR, std::uint32_t count, const ByteReader &a
         e.prefabOverrides.push_back(std::move(ov));
       }
     }
+    if ((flags & kEnt2DHasPlayerSpawn) != 0u) { e.playerSpawn = readPlayerSpawn(ar, strings); }
+    if ((flags & kEnt2DHasReplication) != 0u) { e.replication = readReplication(ar, strings); }
     if (ar.remaining() != 0u) {
       throw Error("protocol_error", "Trailing bytes in binary 2D entity aux slice");
     }
