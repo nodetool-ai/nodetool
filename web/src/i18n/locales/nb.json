@@ -14380,7 +14380,8 @@
       "description": "Søk og åpne flere paneler.",
       "group": {
         "workflow-tools": "Arbeidsflytverktøy",
-        "agent-tools": "Agentverktøy"
+        "agent-tools": "Agentverktøy",
+        "simple-hidden": "Paneler"
       },
       "category": {
         "favorites": {
@@ -14398,6 +14399,14 @@
         "skills": {
           "label": "Ferdigheter",
           "description": "Agentferdigheter – instruksjoner for nedvurdering samsvarer med målet."
+        },
+        "chats": {
+          "label": "Chatter",
+          "description": "Snakk med assistenten og åpne tidligere chatter."
+        },
+        "library": {
+          "label": "Bibliotek",
+          "description": "Bla gjennom, sorter og dra prosjektets ressurser."
         }
       }
     },
@@ -22255,7 +22264,9 @@
       "toolLabel": "Verktøy",
       "toolSecondary": "Et skjema alle kan bruke. Rediger viser arbeidsflyten.",
       "blankLabel": "Tomt dokument",
-      "blankSecondary": "Arbeidsflyt, chat, tekst, skisse, SVG, tidslinje, manus, 3D og mer"
+      "blankSecondary": "Arbeidsflyt, chat, tekst, skisse, SVG, tidslinje, manus, 3D og mer",
+      "moreLabel": "Flere startere",
+      "moreSecondary": "Video, manus, tale, arbeidsflyt, spill, lipsync og effekter."
     },
     "modes": {
       "use": "Bruk",
@@ -22298,6 +22309,14 @@
       "location": "Steder",
       "style": "Stiler",
       "prop": "Rekvisitter"
+    },
+    "setting": {
+      "label": "Enkel modus",
+      "description": "Start viser mediene dine med ett promptfelt, og sidefeltet beholder Medier, Referanser, Scener, Verktøy og Filer. Alt annet ligger under Mer og + Ny."
+    },
+    "leave": {
+      "label": "Hele arbeidsområdet",
+      "notice": "Enkel modus er av. Slå den på igjen under Innstillinger > Utseende."
     }
   }
 }

@@ -14622,7 +14622,8 @@
       "description": "Cerca e apri pannelli aggiuntivi.",
       "group": {
         "workflow-tools": "Strumenti del flusso di lavoro",
-        "agent-tools": "Strumenti dell'agente"
+        "agent-tools": "Strumenti dell'agente",
+        "simple-hidden": "Pannelli"
       },
       "category": {
         "favorites": {
@@ -14640,6 +14641,14 @@
         "skills": {
           "label": "Abilità",
           "description": "Competenze dell'agente: istruzioni di riduzione corrispondenti all'obiettivo."
+        },
+        "chats": {
+          "label": "Chat",
+          "description": "Parla con l'assistente e apri le chat precedenti."
+        },
+        "library": {
+          "label": "Libreria",
+          "description": "Sfoglia, ordina e trascina gli asset del progetto."
         }
       }
     },
@@ -22588,7 +22597,9 @@
       "toolLabel": "Strumento",
       "toolSecondary": "Un modulo che chiunque può usare. Modifica mostra il workflow.",
       "blankLabel": "Documento vuoto",
-      "blankSecondary": "Workflow, chat, testo, schizzo, SVG, timeline, script, 3D e altro"
+      "blankSecondary": "Workflow, chat, testo, schizzo, SVG, timeline, script, 3D e altro",
+      "moreLabel": "Altri avvii",
+      "moreSecondary": "Video, script, voce, workflow, gioco, lipsync ed effetti."
     },
     "modes": {
       "use": "Usa",
@@ -22631,6 +22642,14 @@
       "location": "Luoghi",
       "style": "Stili",
       "prop": "Oggetti"
+    },
+    "setting": {
+      "label": "Modalità semplice",
+      "description": "Home mostra i tuoi media con una sola barra del prompt, e la barra laterale tiene Media, Riferimenti, Scene, Strumenti e File. Tutto il resto resta in Altro e + Nuovo."
+    },
+    "leave": {
+      "label": "Area completa",
+      "notice": "La modalità semplice è disattivata. Riattivala in Impostazioni > Aspetto."
     }
   }
 }

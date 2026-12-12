@@ -1,5 +1,5 @@
 /**
- * Prototype (`proto-simple`): the Scenes page tab. Lists the project's
+ * Simple mode: the Scenes page tab. Lists the project's
  * storyboards and timelines as one kind, and "New scene" starts the
  * storyboard flow, as + New > Scene does.
  */
@@ -8,8 +8,8 @@ import { useTranslation } from "react-i18next";
 import AddOutlinedIcon from "@mui/icons-material/AddOutlined";
 import MovieCreationOutlinedIcon from "@mui/icons-material/MovieCreationOutlined";
 
-import { LOOSE_PROJECT_ID, useWorkspaceTabsStore } from "../stores/WorkspaceTabsStore";
-import { trpc } from "../trpc/client";
+import { LOOSE_PROJECT_ID, useWorkspaceTabsStore } from "../../stores/WorkspaceTabsStore";
+import { trpc } from "../../trpc/client";
 import {
   Box,
   EditorButton,
@@ -18,11 +18,11 @@ import {
   LoadingSpinner,
   ScrollArea,
   SPACING
-} from "../components/ui_primitives";
-import ProjectDocumentCard from "../components/projects/ProjectDocumentCard";
-import StartSection, { START_CARD_GRID_SX } from "../components/projects/StartSection";
-import { useGuidedFlowStarters } from "../components/workspace/useGuidedFlowStarters";
-import type { ProjectDocument } from "../components/projects/projectStatus";
+} from "../ui_primitives";
+import ProjectDocumentCard from "../projects/ProjectDocumentCard";
+import StartSection, { START_CARD_GRID_SX } from "../projects/StartSection";
+import { useGuidedFlowStarters } from "../workspace/useGuidedFlowStarters";
+import type { ProjectDocument } from "../projects/projectStatus";
 
 /** Widest the page's column grows, in px, as on Home. */
 const PAGE_WIDTH = 1200;
@@ -82,7 +82,7 @@ const ScenesPage = () => {
         sx={{ maxWidth: PAGE_WIDTH, mx: "auto", width: "100%", px: SPACING.xl, py: SPACING.xl }}
       >
         <StartSection
-          id="proto-scenes"
+          id="simple-scenes"
           title={t("simple_entry.scenes.title")}
           ariaLabel={t("simple_entry.scenes.title")}
           subtitle={t("simple_entry.scenes.subtitle")}

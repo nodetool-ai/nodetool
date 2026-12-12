@@ -57,7 +57,8 @@ import type { CreateFeedItem } from "./createFeed";
 import { nameSessionAfterPrompt } from "./openCreateSession";
 import { submitCreateBatch } from "./submitCreateBatch";
 import { useCreateFeed } from "./useCreateFeed";
-import HomeStarters from "../../proto/HomeStarters";
+import HomeStarters from "../simple_mode/HomeStarters";
+import LeaveSimpleModeButton from "../simple_mode/LeaveSimpleModeButton";
 import { noteFirstResult } from "../../lib/firstResult";
 
 // The viewer carries the asset editors and renderers, so it loads on first open.
@@ -84,7 +85,7 @@ interface CreateSurfaceProps {
    */
   mediaThreadKind?: CreateKind;
   /**
-   * Prototype (`proto-simple`) Home: the grid lists all media, uploads
+   * Simple mode Home: the grid lists all media, uploads
    * included, and the prompt bar floats over its foot instead of heading it.
    */
   home?: boolean;
@@ -358,23 +359,33 @@ const CreateSurface = ({ sessionId = null, projectId, mediaThreadKind, home = fa
           </ToggleGroup>
         </FlexRow>
       )}
-      {home && feed.items.length > 0 && (
-        <FlexRow sx={{ px: SPACING.lg, pt: SPACING.lg }}>
-          <ToggleGroup
-            segmented
-            exclusive
-            size="small"
-            value={kindFilter}
-            onChange={handleKindFilter}
-            aria-label={t("simple_entry.filter.label")}
-          >
-            <ToggleOption value="all">{t("simple_entry.filter.all")}</ToggleOption>
-            {CREATE_KINDS.map((kind) => (
-              <ToggleOption key={kind} value={kind}>
-                {t(`simple_entry.filter.${kind}`)}
-              </ToggleOption>
-            ))}
-          </ToggleGroup>
+      {home && (
+        <FlexRow
+          justify="space-between"
+          align="center"
+          gap={SPACING.sm}
+          sx={{ px: SPACING.lg, pt: SPACING.lg, flexWrap: "wrap" }}
+        >
+          {feed.items.length > 0 ? (
+            <ToggleGroup
+              segmented
+              exclusive
+              size="small"
+              value={kindFilter}
+              onChange={handleKindFilter}
+              aria-label={t("simple_entry.filter.label")}
+            >
+              <ToggleOption value="all">{t("simple_entry.filter.all")}</ToggleOption>
+              {CREATE_KINDS.map((kind) => (
+                <ToggleOption key={kind} value={kind}>
+                  {t(`simple_entry.filter.${kind}`)}
+                </ToggleOption>
+              ))}
+            </ToggleGroup>
+          ) : (
+            <Box />
+          )}
+          <LeaveSimpleModeButton />
         </FlexRow>
       )}
       {feed.olderError && (

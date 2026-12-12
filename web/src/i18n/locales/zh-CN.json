@@ -14380,7 +14380,8 @@
       "description": "搜索并打开其他面板。",
       "group": {
         "workflow-tools": "工作流工具",
-        "agent-tools": "智能体工具"
+        "agent-tools": "智能体工具",
+        "simple-hidden": "面板"
       },
       "category": {
         "favorites": {
@@ -14398,6 +14399,14 @@
         "skills": {
           "label": "技能",
           "description": "智能体技能：根据目标匹配的 Markdown 指令。"
+        },
+        "chats": {
+          "label": "对话",
+          "description": "与助手对话并打开以前的对话。"
+        },
+        "library": {
+          "label": "资源库",
+          "description": "浏览、排序和拖动项目中的素材。"
         }
       }
     },
@@ -22255,7 +22264,9 @@
       "toolLabel": "工具",
       "toolSecondary": "人人可用的表单。编辑会显示工作流。",
       "blankLabel": "空白文档",
-      "blankSecondary": "工作流、聊天、文本、草图、SVG、时间线、脚本、3D 等"
+      "blankSecondary": "工作流、聊天、文本、草图、SVG、时间线、脚本、3D 等",
+      "moreLabel": "更多起点",
+      "moreSecondary": "视频、脚本、语音、工作流、游戏、口型同步和特效。"
     },
     "modes": {
       "use": "使用",
@@ -22298,6 +22309,14 @@
       "location": "地点",
       "style": "风格",
       "prop": "道具"
+    },
+    "setting": {
+      "label": "简洁模式",
+      "description": "首页显示你的媒体和一个提示栏，侧栏只保留媒体、参考、场景、工具和文件。其他功能都在“更多”和“+ 新建”中。"
+    },
+    "leave": {
+      "label": "完整工作区",
+      "notice": "简洁模式已关闭。可在 设置 > 外观 中重新开启。"
     }
   }
 }

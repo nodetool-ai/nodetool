@@ -487,6 +487,13 @@ function SettingsPage() {
     },
     [setTextSize]
   );
+  const handleSimpleModeChange = useCallback(
+    (checked: boolean) => {
+      updateSettings({ simpleMode: checked });
+    },
+    [updateSettings]
+  );
+
   const handleThemeContrastChange = useCallback(
     (value: string) => {
       setThemeContrast(isThemeContrast(value) ? value : DEFAULT_THEME_CONTRAST);
@@ -858,6 +865,17 @@ function SettingsPage() {
                       >
                         {t("screens4_6.settings.sections.appearance")}
                       </Text>
+                      <SearchItem
+                        search={search}
+                        keywords="appearance simple mode simplified beginner flow media home full workspace advanced"
+                      >
+                        <LabeledSwitch
+                          label={t("simple_entry.setting.label")}
+                          checked={settings.simpleMode}
+                          onChange={handleSimpleModeChange}
+                          description={t("simple_entry.setting.description")}
+                        />
+                      </SearchItem>
                       <SearchItem search={search} keywords="language English Chinese 简体中文 语言 appearance">
                         <LanguageSetting />
                       </SearchItem>

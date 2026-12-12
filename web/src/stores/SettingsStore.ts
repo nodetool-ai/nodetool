@@ -50,6 +50,11 @@ export interface Settings {
   textSize: TextSize;
   /** Standard or soft theme contrast, picked under Settings > General > Appearance. */
   themeContrast: ThemeContrast;
+  /**
+   * Simple mode: media Home with one prompt bar, four nouns on the rail,
+   * Use/Edit on tools. Picked under Settings > General > Appearance.
+   */
+  simpleMode: boolean;
   alertBeforeTabClose: boolean;
   selectNodesOnDrag: boolean;
   soundNotifications: boolean;
@@ -144,6 +149,7 @@ export const defaultSettings: Settings = {
   timeFormat: "12h",
   textSize: DEFAULT_TEXT_SIZE,
   themeContrast: DEFAULT_THEME_CONTRAST,
+  simpleMode: false,
   alertBeforeTabClose: true,
   selectNodesOnDrag: false,
   soundNotifications: true,
@@ -158,6 +164,16 @@ export const defaultSettings: Settings = {
   timelinePreviewDecoder: "element",
   showNodesWithoutKey: false,
   autosave: { ...defaultAutosaveSettings }
+};
+
+const LEGACY_SIMPLE_FLAG = "proto-simple";
+
+const readLegacySimpleFlag = (): boolean => {
+  try {
+    return globalThis.localStorage?.getItem(LEGACY_SIMPLE_FLAG) === "1";
+  } catch {
+    return false;
+  }
 };
 
 export const useSettingsStore = create<SettingsStore>()(
@@ -338,6 +354,11 @@ export const useSettingsStore = create<SettingsStore>()(
             ...persistedSettings?.autosave
           }
         };
+        // The simple mode prototype was a localStorage flag. Whoever had it on
+        // keeps simple mode once it becomes a setting.
+        if (persistedSettings?.simpleMode === undefined && readLegacySimpleFlag()) {
+          settings.simpleMode = true;
+        }
         if (legacyGridSnap) {
           settings.gridSnap = defaultSettings.gridSnap;
         }

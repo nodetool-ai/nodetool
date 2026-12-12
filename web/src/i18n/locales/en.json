@@ -14380,7 +14380,8 @@
       "description": "Search and open additional panels.",
       "group": {
         "workflow-tools": "Workflow tools",
-        "agent-tools": "Agent tools"
+        "agent-tools": "Agent tools",
+        "simple-hidden": "Panels"
       },
       "category": {
         "favorites": {
@@ -14398,6 +14399,14 @@
         "skills": {
           "label": "Skills",
           "description": "Agent skills — markdown instructions matched to the objective."
+        },
+        "chats": {
+          "label": "Chats",
+          "description": "Talk to the assistant and open earlier chats."
+        },
+        "library": {
+          "label": "Library",
+          "description": "Browse, sort and drag the project's assets."
         }
       }
     },
@@ -22255,7 +22264,9 @@
       "toolLabel": "Tool",
       "toolSecondary": "A form anyone can use. Edit shows the workflow.",
       "blankLabel": "Blank document",
-      "blankSecondary": "Workflow, chat, text, sketch, SVG, timeline, script, 3D and more"
+      "blankSecondary": "Workflow, chat, text, sketch, SVG, timeline, script, 3D and more",
+      "moreLabel": "More starters",
+      "moreSecondary": "Video, script, speech, workflow, game, lipsync and effects."
     },
     "modes": {
       "use": "Use",
@@ -22298,6 +22309,14 @@
       "location": "Locations",
       "style": "Styles",
       "prop": "Props"
+    },
+    "setting": {
+      "label": "Simple mode",
+      "description": "Home shows your media with one prompt bar, and the rail keeps Media, References, Scenes, Tools and Files. Everything else stays under More and + New."
+    },
+    "leave": {
+      "label": "Full workspace",
+      "notice": "Simple mode is off. Turn it back on under Settings > Appearance."
     }
   }
 }

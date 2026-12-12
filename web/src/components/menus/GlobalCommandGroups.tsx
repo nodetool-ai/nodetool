@@ -42,6 +42,7 @@ import {
 } from "../workspace/newDocumentCatalog";
 import { MEDIA_MODES } from "../chat/composer/mediaModes";
 import { TYPE_GLYPH, tabDisplayTitle } from "../workspace/tabTypeIdentity";
+import { useSimpleMode } from "../../hooks/useSimpleMode";
 import { PROJECT_GLYPH } from "../projects/projectIdentity";
 import { navigateTo } from "../../lib/appNavigation";
 import {
@@ -89,6 +90,7 @@ const uniqueValues = (labels: readonly string[]): string[] => {
 /** The open tabs of the current project, so any tab is a few keys away. */
 export const SwitchTabCommands = memo(function SwitchTabCommands() {
   const { t } = useTranslation();
+  const simple = useSimpleMode();
   const tabs = useWorkspaceTabsStore((state) => state.tabs);
   const activeTabId = useWorkspaceTabsStore((state) => state.activeTabId);
   const activeProjectId = useWorkspaceTabsStore(
@@ -110,8 +112,8 @@ export const SwitchTabCommands = memo(function SwitchTabCommands() {
     [tabs, activeProjectId, activeTabId, onWorkspace]
   );
   const values = useMemo(
-    () => uniqueValues(targets.map((tab) => t("screens4_4.globalCommands.goToTab", { title: tabDisplayTitle(tab, t) }))),
-    [targets, t]
+    () => uniqueValues(targets.map((tab) => t("screens4_4.globalCommands.goToTab", { title: tabDisplayTitle(tab, t, simple) }))),
+    [targets, t, simple]
   );
 
   const switchTo = useCallback(
@@ -135,7 +137,7 @@ export const SwitchTabCommands = memo(function SwitchTabCommands() {
           keywords={[tab.type]}
           onSelect={() => runCommandAndClose(() => switchTo(tab))}
         >
-          <Glyph>{TYPE_GLYPH[tab.type]}</Glyph> {tabDisplayTitle(tab, t)}
+          <Glyph>{TYPE_GLYPH[tab.type]}</Glyph> {tabDisplayTitle(tab, t, simple)}
         </Command.Item>
       ))}
     </Command.Group>

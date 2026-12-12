@@ -14380,7 +14380,8 @@
       "description": "Sök och öppna ytterligare paneler.",
       "group": {
         "workflow-tools": "Arbetsflödesverktyg",
-        "agent-tools": "Agentverktyg"
+        "agent-tools": "Agentverktyg",
+        "simple-hidden": "Paneler"
       },
       "category": {
         "favorites": {
@@ -14398,6 +14399,14 @@
         "skills": {
           "label": "Färdigheter",
           "description": "Agentfärdigheter — nedskrivningsinstruktioner som matchar målet."
+        },
+        "chats": {
+          "label": "Chattar",
+          "description": "Prata med assistenten och öppna tidigare chattar."
+        },
+        "library": {
+          "label": "Bibliotek",
+          "description": "Bläddra, sortera och dra projektets tillgångar."
         }
       }
     },
@@ -22255,7 +22264,9 @@
       "toolLabel": "Verktyg",
       "toolSecondary": "Ett formulär som alla kan använda. Redigera visar arbetsflödet.",
       "blankLabel": "Tomt dokument",
-      "blankSecondary": "Arbetsflöde, chatt, text, skiss, SVG, tidslinje, manus, 3D med mera"
+      "blankSecondary": "Arbetsflöde, chatt, text, skiss, SVG, tidslinje, manus, 3D med mera",
+      "moreLabel": "Fler starter",
+      "moreSecondary": "Video, manus, tal, arbetsflöde, spel, lipsync och effekter."
     },
     "modes": {
       "use": "Använd",
@@ -22298,6 +22309,14 @@
       "location": "Platser",
       "style": "Stilar",
       "prop": "Rekvisita"
+    },
+    "setting": {
+      "label": "Enkelt läge",
+      "description": "Start visar dina medier med ett promptfält, och sidofältet behåller Media, Referenser, Scener, Verktyg och Filer. Allt annat finns kvar under Mer och + Ny."
+    },
+    "leave": {
+      "label": "Hela arbetsytan",
+      "notice": "Enkelt läge är av. Slå på det igen under Inställningar > Utseende."
     }
   }
 }

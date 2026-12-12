@@ -14380,7 +14380,8 @@
       "description": "Hae ja avaa lisäpaneeleja.",
       "group": {
         "workflow-tools": "Työnkulkutyökalut",
-        "agent-tools": "Agenttityökalut"
+        "agent-tools": "Agenttityökalut",
+        "simple-hidden": "Paneelit"
       },
       "category": {
         "favorites": {
@@ -14398,6 +14399,14 @@
         "skills": {
           "label": "Taidot",
           "description": "Agenttitaidot — tavoitteeseen sovitettuja markdown-ohjeita."
+        },
+        "chats": {
+          "label": "Keskustelut",
+          "description": "Keskustele avustajan kanssa ja avaa aiempia keskusteluja."
+        },
+        "library": {
+          "label": "Kirjasto",
+          "description": "Selaa, järjestä ja vedä projektin aineistoja."
         }
       }
     },
@@ -22255,7 +22264,9 @@
       "toolLabel": "Työkalu",
       "toolSecondary": "Lomake, jota kuka tahansa voi käyttää. Muokkaa näyttää työnkulun.",
       "blankLabel": "Tyhjä dokumentti",
-      "blankSecondary": "Työnkulku, chat, teksti, luonnos, SVG, aikajana, käsikirjoitus, 3D ja muuta"
+      "blankSecondary": "Työnkulku, chat, teksti, luonnos, SVG, aikajana, käsikirjoitus, 3D ja muuta",
+      "moreLabel": "Lisää aloituksia",
+      "moreSecondary": "Video, käsikirjoitus, puhe, työnkulku, peli, lipsync ja efektit."
     },
     "modes": {
       "use": "Käytä",
@@ -22298,6 +22309,14 @@
       "location": "Paikat",
       "style": "Tyylit",
       "prop": "Rekvisiitta"
+    },
+    "setting": {
+      "label": "Yksinkertainen tila",
+      "description": "Aloitus näyttää mediasi yhdellä kehotepalkilla, ja sivupalkissa pysyvät Media, Viitteet, Kohtaukset, Työkalut ja Tiedostot. Kaikki muu löytyy kohdista Lisää ja + Uusi."
+    },
+    "leave": {
+      "label": "Koko työtila",
+      "notice": "Yksinkertainen tila on pois päältä. Ota se takaisin käyttöön kohdassa Asetukset > Ulkoasu."
     }
   }
 }

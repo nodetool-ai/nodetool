@@ -14380,7 +14380,8 @@
       "description": "Zoek en open extra panelen.",
       "group": {
         "workflow-tools": "Workflow-hulpmiddelen",
-        "agent-tools": "Hulpmiddelen voor agenten"
+        "agent-tools": "Hulpmiddelen voor agenten",
+        "simple-hidden": "Panelen"
       },
       "category": {
         "favorites": {
@@ -14398,6 +14399,14 @@
         "skills": {
           "label": "Vaardigheden",
           "description": "Vaardigheden van agenten: afprijsinstructies afgestemd op het doel."
+        },
+        "chats": {
+          "label": "Chats",
+          "description": "Praat met de assistent en open eerdere chats."
+        },
+        "library": {
+          "label": "Bibliotheek",
+          "description": "Blader door, sorteer en sleep de assets van het project."
         }
       }
     },
@@ -22255,7 +22264,9 @@
       "toolLabel": "Tool",
       "toolSecondary": "Een formulier dat iedereen kan gebruiken. Bewerken toont de workflow.",
       "blankLabel": "Leeg document",
-      "blankSecondary": "Workflow, chat, tekst, schets, SVG, tijdlijn, script, 3D en meer"
+      "blankSecondary": "Workflow, chat, tekst, schets, SVG, tijdlijn, script, 3D en meer",
+      "moreLabel": "Meer starters",
+      "moreSecondary": "Video, script, spraak, workflow, game, lipsync en effecten."
     },
     "modes": {
       "use": "Gebruiken",
@@ -22298,6 +22309,14 @@
       "location": "Locaties",
       "style": "Stijlen",
       "prop": "Rekwisieten"
+    },
+    "setting": {
+      "label": "Eenvoudige modus",
+      "description": "Start toont je media met één promptbalk, en de zijbalk houdt Media, Referenties, Scènes, Tools en Bestanden. Al het andere blijft onder Meer en + Nieuw."
+    },
+    "leave": {
+      "label": "Volledige werkruimte",
+      "notice": "Eenvoudige modus staat uit. Zet hem weer aan via Instellingen > Weergave."
     }
   }
 }

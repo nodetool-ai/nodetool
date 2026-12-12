@@ -14622,7 +14622,8 @@
       "description": "Recherchez et ouvrez des panneaux supplémentaires.",
       "group": {
         "workflow-tools": "Outils de flux de travail",
-        "agent-tools": "Outils d'agent"
+        "agent-tools": "Outils d'agent",
+        "simple-hidden": "Panneaux"
       },
       "category": {
         "favorites": {
@@ -14640,6 +14641,14 @@
         "skills": {
           "label": "Compétences",
           "description": "Compétences de l'agent – instructions de démarque adaptées à l'objectif."
+        },
+        "chats": {
+          "label": "Discussions",
+          "description": "Parler à l'assistant et ouvrir les discussions précédentes."
+        },
+        "library": {
+          "label": "Bibliothèque",
+          "description": "Parcourir, trier et glisser les ressources du projet."
         }
       }
     },
@@ -22588,7 +22597,9 @@
       "toolLabel": "Outil",
       "toolSecondary": "Un formulaire utilisable par tous. Modifier affiche le workflow.",
       "blankLabel": "Document vierge",
-      "blankSecondary": "Workflow, chat, texte, croquis, SVG, timeline, script, 3D et plus"
+      "blankSecondary": "Workflow, chat, texte, croquis, SVG, timeline, script, 3D et plus",
+      "moreLabel": "Autres départs",
+      "moreSecondary": "Vidéo, script, voix, workflow, jeu, lipsync et effets."
     },
     "modes": {
       "use": "Utiliser",
@@ -22631,6 +22642,14 @@
       "location": "Lieux",
       "style": "Styles",
       "prop": "Accessoires"
+    },
+    "setting": {
+      "label": "Mode simple",
+      "description": "L'accueil montre vos médias avec une seule barre de prompt, et la barre latérale garde Médias, Références, Scènes, Outils et Fichiers. Tout le reste reste sous Plus et + Nouveau."
+    },
+    "leave": {
+      "label": "Espace complet",
+      "notice": "Le mode simple est désactivé. Réactivez-le dans Paramètres > Apparence."
     }
   }
 }
