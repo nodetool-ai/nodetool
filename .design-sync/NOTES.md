@@ -56,9 +56,6 @@ Repo-specific gotchas for future syncs of `web/src/components/ui_primitives`.
   rendering `background="paper"`/`"default"`/bordered Surfaces light-on-dark. Now
   reads `theme.vars.palette.*` (with a `?? theme.palette` fallback). Its preview
   showcases the real dark paper/default/elevation surfaces.
-  - `SettingsButton.tsx:144` has the same shape (`alpha(theme.palette.background.paper,
-    0.08)`) but `alpha()` can't take a `var()` string; it's a barely-visible hover
-    tint that reads fine on dark, so it was left as-is.
 - **HoverActionGroup** wrapping `DeleteButton` crashes ONLY in the design-sync
   esbuild bundle — same root cause as the `DeleteButton` svg issue below (the
   `svg?react` icon resolves to a data-URL string, not a component). In the real
