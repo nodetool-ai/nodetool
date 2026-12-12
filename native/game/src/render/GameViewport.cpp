@@ -380,7 +380,9 @@ private:
   std::deque<GameViewport::PickRequest> pendingPicks_;
   schema::NativeGameDocument document_;
   std::uint64_t documentRevision_ = 0;
+  std::uint64_t documentContentRevision_ = 0;
   std::uint64_t mailboxRevision_ = 0;
+  std::uint32_t presentationMatchEpoch_ = 0;
   // Shared immutable snapshot read from FrameMailbox at synchronize(); shared
   // ownership lets simulation publish newer frames without mutating the frame
   // currently rendered on the Qt RHI render thread.
@@ -395,15 +397,19 @@ private:
   std::shared_ptr<const RenderImages> images_;
   std::shared_ptr<const RenderFonts> fonts_;
   Scene3D scene3d_;
-  std::unique_ptr<Scene2D> scene2d_ = std::make_unique<Scene2D>();
+  std::unique_ptr<Scene2D> scene2d_;
   EditorOverlayState editorOverlay_;
   EditorOverlayPass3D editorOverlayPass3d_;
   RenderProfile renderProfile_ = makeRenderProfile(RenderProfilePreset::DesktopHigh);
   bool suspended_ = false;
   std::uint64_t appliedSuspendRevision_ = 0;
+  std::uint64_t appliedResumeRevision_ = 0;
   std::uint64_t appliedPresentationResetRevision_ = 0;
   std::uint64_t gpuRecreateCount_ = 0;
   std::uint64_t presentationResets_ = 0;
+  static constexpr int kMaxTransientRenderRetries = 3;
+  int transientRetryCount_ = 0;
+  bool transientRetryPending_ = false;
   struct Surface {
     std::unique_ptr<QRhiTexture> texture;
     std::unique_ptr<QRhiShaderResourceBindings> bindings;
@@ -424,11 +430,14 @@ private:
   QSize hudSize_;
   QRhi *previousRhi_ = nullptr;
   int previousSamples_ = 0;
-  void releaseGpuResources() {
-    drainPendingPicksAsEmpty();
+  void releaseGpuResources() noexcept {
+    try {
+      drainPendingPicksAsEmpty();
+    } catch (...) {
+      std::fputs("GameViewportRenderer: suppressed exception draining picks on suspend\n", stderr);
+    }
     scene3d_.suspendGpuResources();
-    scene2d_ = std::make_unique<Scene2D>();
-    scene2d_->setEditorOverlay(editorOverlay_);
+    scene2d_.reset();
     editorOverlayPass3d_.releaseResources();
     shadowPipeline_.reset();
     shadowBindings_.reset();
@@ -587,6 +596,9 @@ private:
       report_ = RenderReport{};
       report_.backend = backendName_;
       report_.device = deviceName_;
+      error_.clear();
+      transientRetryCount_ = 0;
+      transientRetryPending_ = false;
       ++gpuRecreateCount_;
     } catch (const std::exception &error) {
       error_ = QString::fromUtf8(error.what());
@@ -645,44 +657,47 @@ private:
   void synchronize(QQuickRhiItem *base) override {
     auto *item = static_cast<GameViewport *>(base);
     pickBridge_ = item->pickBridge_;
-    std::vector<GameViewport::PickRequest> dropped;
-    if (pickBridge_) {
-      std::scoped_lock lock(pickBridge_->mutex);
-      while (!pickBridge_->pendingPicks.empty()) {
-        if (pendingPicks_.size() >= GameViewport::PickBridge::kMaxPendingPicks) {
-          dropped.push_back(pendingPicks_.front());
-          pendingPicks_.pop_front();
-        }
-        pendingPicks_.push_back(pickBridge_->pendingPicks.front());
-        pickBridge_->pendingPicks.pop_front();
-      }
-    }
-    for (const auto &req : dropped) {
-      deliverPickResult(pickBridge_, std::nullopt, req.requestId, req.tagged);
-    }
+    const auto clearRecoverableError = [&]() {
+      error_.clear();
+      transientRetryCount_ = 0;
+      transientRetryPending_ = false;
+    };
     if (renderProfile_ != item->renderProfile_) {
       renderProfile_ = item->renderProfile_;
       scene3d_.setRenderProfile(renderProfile_);
+      clearRecoverableError();
     }
     if (appliedPresentationResetRevision_ != item->presentationResetRevision_) {
       appliedPresentationResetRevision_ = item->presentationResetRevision_;
+      presentationMatchEpoch_ = item->presentationMatchEpoch_;
       clearTransientPresentationState(true);
-      error_.clear();
+      clearRecoverableError();
     }
-    if (item->graphicsSuspended_) {
-      if (!suspended_ || appliedSuspendRevision_ != item->graphicsSuspendRevision_) {
+    if (appliedSuspendRevision_ != item->graphicsSuspendRevision_) {
+      appliedSuspendRevision_ = item->graphicsSuspendRevision_;
+      releaseGpuResources();
+      suspended_ = item->graphicsSuspended_;
+      if (!suspended_) {
+        clearRecoverableError();
+      }
+    } else if (item->graphicsSuspended_) {
+      if (!suspended_) {
         suspended_ = true;
-        appliedSuspendRevision_ = item->graphicsSuspendRevision_;
         releaseGpuResources();
       }
     } else if (suspended_) {
       suspended_ = false;
-      error_.clear();
+      clearRecoverableError();
     }
+    appliedResumeRevision_ = item->graphicsResumeRevision_;
     if (documentRevision_ != item->documentRevision_ ||
         mailboxRevision_ != item->mailboxRevision_ || images_ != item->images_ ||
         models_ != item->models_ || fonts_ != item->fonts_) {
-      error_.clear();
+      clearRecoverableError();
+    }
+    if (documentContentRevision_ != item->documentContentRevision_) {
+      document_ = item->typedDocument_;
+      documentContentRevision_ = item->documentContentRevision_;
     }
     if (documentRevision_ != item->documentRevision_) {
       document_ = item->typedDocument_;
@@ -690,15 +705,21 @@ private:
       clearTransientPresentationState(false);
     }
     mailboxRevision_ = item->mailboxRevision_;
+    presentationMatchEpoch_ = item->presentationMatchEpoch_;
     models_ = item->models_;
     images_ = item->images_;
     fonts_ = item->fonts_;
     // FrameMailbox::latestTyped() is sticky (non-destructive), so assigning
     // unconditionally preserves the latest published frame across redraws on an
     // active mailbox while clearing framePtr_ whenever the mailbox is
-    // disconnected (nullptr) or replaced with an empty mailbox.
-    const auto nextFrame = item->mailbox_ ? item->mailbox_->latestTyped() : nullptr;
+    // disconnected (nullptr), replaced with an empty mailbox, or holds a frame
+    // from an older match epoch.
+    const auto nextFrame =
+        item->mailbox_ ? item->mailbox_->latestTyped(presentationMatchEpoch_) : nullptr;
     if (nextFrame) {
+      if (nextFrame != framePtr_) {
+        clearRecoverableError();
+      }
       std::int64_t nextGen = 0;
       std::string nextScene;
       if (const auto *f3 = std::get_if<schema::NativeFrame3D>(nextFrame.get())) {
@@ -725,7 +746,32 @@ private:
     if (editorOverlay_ != item->editorOverlay_) {
       editorOverlay_ = item->editorOverlay_;
       scene3d_.setEditorOverlay(editorOverlay_);
-      scene2d_->setEditorOverlay(editorOverlay_);
+      if (scene2d_) {
+        scene2d_->setEditorOverlay(editorOverlay_);
+      }
+    }
+    // Transfer new pick requests AFTER presentation, suspend, document, and
+    // generation transitions so picks queued after a reset survive into render().
+    std::vector<GameViewport::PickRequest> dropped;
+    if (pickBridge_) {
+      std::scoped_lock lock(pickBridge_->mutex);
+      while (!pickBridge_->pendingPicks.empty()) {
+        auto req = pickBridge_->pendingPicks.front();
+        pickBridge_->pendingPicks.pop_front();
+        if (suspended_ || req.presentationResetRevision < appliedPresentationResetRevision_ ||
+            req.documentRevision < documentRevision_) {
+          dropped.push_back(req);
+          continue;
+        }
+        if (pendingPicks_.size() >= GameViewport::PickBridge::kMaxPendingPicks) {
+          dropped.push_back(pendingPicks_.front());
+          pendingPicks_.pop_front();
+        }
+        pendingPicks_.push_back(req);
+      }
+    }
+    for (const auto &req : dropped) {
+      deliverPickResult(pickBridge_, std::nullopt, req.requestId, req.tagged);
     }
     item->error_ = error_;
     item->typedReport_ = report_;
@@ -737,6 +783,10 @@ private:
     if (suspended_) {
       drainPendingPicksAsEmpty();
       return;
+    }
+    if (transientRetryPending_) {
+      transientRetryPending_ = false;
+      error_.clear();
     }
     if (!meshPipeline_ || previousRhi_ != rhi() ||
         previousSamples_ != renderTarget()->sampleCount()) {
@@ -792,6 +842,10 @@ private:
           }
           f2d = &fallback2d;
         }
+        if (!scene2d_) {
+          scene2d_ = std::make_unique<Scene2D>();
+          scene2d_->setEditorOverlay(editorOverlay_);
+        }
         auto next = scene2d_->renderTyped(rhi(), cb, renderTarget(), *doc2d, *f2d, images_);
         next.backend = backendName_;
         next.dimension = "2d";
@@ -801,6 +855,9 @@ private:
         next.height = size.height();
         attachTimingExtras(next);
         report_ = std::move(next);
+        error_.clear();
+        transientRetryCount_ = 0;
+        transientRetryPending_ = false;
         return;
       }
       static const schema::NativeGame3dDocument emptyDoc3d{};
@@ -848,6 +905,9 @@ private:
         next.device = deviceName_;
         next.loading = false;
         report_ = std::move(next);
+        error_.clear();
+        transientRetryCount_ = 0;
+        transientRetryPending_ = false;
         return;
       }
       const auto draw = geometry(f3d, models_);
@@ -1049,9 +1109,22 @@ private:
       next.camera = camera;
       attachTimingExtras(next);
       report_ = std::move(next);
+      error_.clear();
+      transientRetryCount_ = 0;
+      transientRetryPending_ = false;
+    } catch (const Error &error) {
+      drainPendingPicksAsEmpty();
+      error_ = QString::fromUtf8(error.what());
+      if (error.code == "render" && transientRetryCount_ < kMaxTransientRenderRetries) {
+        ++transientRetryCount_;
+        transientRetryPending_ = true;
+      } else {
+        transientRetryPending_ = false;
+      }
     } catch (const std::exception &error) {
       drainPendingPicksAsEmpty();
       error_ = QString::fromUtf8(error.what());
+      transientRetryPending_ = false;
     }
   }
 };
@@ -1088,8 +1161,9 @@ void GameViewport::requestPick(float x, float y) {
       evicted = pickBridge_->pendingPicks.front();
       pickBridge_->pendingPicks.pop_front();
     }
-    pickBridge_->pendingPicks.push_back(
-        PickRequest{x, y, static_cast<float>(width()), static_cast<float>(height()), 0, false});
+    pickBridge_->pendingPicks.push_back(PickRequest{x, y, static_cast<float>(width()),
+                                                    static_cast<float>(height()), 0, false,
+                                                    presentationResetRevision_, documentRevision_});
   }
   if (evicted.has_value()) {
     GameViewportRenderer::deliverPickResult(pickBridge_, std::nullopt, evicted->requestId,
@@ -1113,7 +1187,8 @@ void GameViewport::requestPickTagged(float x, float y, quint64 requestId) {
       pickBridge_->pendingPicks.pop_front();
     }
     pickBridge_->pendingPicks.push_back(PickRequest{x, y, static_cast<float>(width()),
-                                                    static_cast<float>(height()), requestId, true});
+                                                    static_cast<float>(height()), requestId, true,
+                                                    presentationResetRevision_, documentRevision_});
   }
   if (evicted.has_value()) {
     GameViewportRenderer::deliverPickResult(pickBridge_, std::nullopt, evicted->requestId,
@@ -1284,7 +1359,7 @@ void GameViewport::resumeGraphics() {
 
 void GameViewport::resetPresentationState(std::uint32_t matchEpoch) {
   if (mailbox_) {
-    mailbox_->clear();
+    mailbox_->resetForMatchEpoch(matchEpoch);
   }
   if (pickBridge_) {
     std::deque<PickRequest> cancelled;
@@ -1311,7 +1386,7 @@ int GameViewport::hitTestGizmoAxis(float x, float y) const {
   if ((editorOverlay_.mask & OverlayGizmo) == 0U || editorOverlay_.selectedEntityId.empty()) {
     return 0;
   }
-  const auto framePtr = mailbox_ ? mailbox_->latestTyped() : nullptr;
+  const auto framePtr = mailbox_ ? mailbox_->latestTyped(presentationMatchEpoch_) : nullptr;
   if (!framePtr) {
     return 0;
   }
@@ -1515,15 +1590,21 @@ int GameViewport::hitTestGizmoAxis(float x, float y) const {
 }
 
 QVector3D GameViewport::cameraRightAxis() const {
-  return computeCameraBasis3D(typedDocument_, mailbox_ ? mailbox_->latestTyped() : nullptr).right;
+  return computeCameraBasis3D(typedDocument_,
+                              mailbox_ ? mailbox_->latestTyped(presentationMatchEpoch_) : nullptr)
+      .right;
 }
 
 QVector3D GameViewport::cameraUpAxis() const {
-  return computeCameraBasis3D(typedDocument_, mailbox_ ? mailbox_->latestTyped() : nullptr).up;
+  return computeCameraBasis3D(typedDocument_,
+                              mailbox_ ? mailbox_->latestTyped(presentationMatchEpoch_) : nullptr)
+      .up;
 }
 
 QVector3D GameViewport::cameraForwardAxis() const {
-  return computeCameraBasis3D(typedDocument_, mailbox_ ? mailbox_->latestTyped() : nullptr).forward;
+  return computeCameraBasis3D(typedDocument_,
+                              mailbox_ ? mailbox_->latestTyped(presentationMatchEpoch_) : nullptr)
+      .forward;
 }
 bool GameViewport::acceptsCameraLookTyped(const schema::NativeGameDocument &document) {
   const auto *doc3d = std::get_if<schema::NativeGame3dDocument>(&document);
@@ -1591,9 +1672,12 @@ bool GameViewport::eventFilter(QObject *watched, QEvent *event) {
   }
   return QQuickRhiItem::eventFilter(watched, event);
 }
-void GameViewport::setDocumentTyped(schema::NativeGameDocument document) {
+void GameViewport::setDocumentTyped(schema::NativeGameDocument document, bool resetPresentation) {
   typedDocument_ = std::move(document);
-  ++documentRevision_;
+  ++documentContentRevision_;
+  if (resetPresentation) {
+    ++documentRevision_;
+  }
   if (!cameraLookInput()) {
     releaseLook();
   }
@@ -1602,12 +1686,13 @@ void GameViewport::setDocumentTyped(schema::NativeGameDocument document) {
 void GameViewport::setMailbox(std::shared_ptr<FrameMailbox> mailbox) {
   if (mailbox_ != mailbox) {
     mailbox_ = std::move(mailbox);
+    presentationMatchEpoch_ = 0;
     ++mailboxRevision_;
   }
   update();
 }
 std::optional<schema::NativeFrame> GameViewport::frameTyped() const {
-  const auto value = mailbox_ ? mailbox_->latestTyped() : nullptr;
+  const auto value = mailbox_ ? mailbox_->latestTyped(presentationMatchEpoch_) : nullptr;
   if (!value) {
     return std::nullopt;
   }

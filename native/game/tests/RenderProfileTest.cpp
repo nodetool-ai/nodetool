@@ -597,6 +597,382 @@ private slots:
       }
     }
   }
+
+  void presentationResetAndSuspendPreserveInFlightReadbackStorage() {
+    // Regression for A4-F1: clearing transient state or suspending GPU mid-frame
+    // must cancel the logical callback immediately while keeping QRhiReadbackResult
+    // alive until physical QRhi completion.
+    const auto doc = loadPlaygroundFullDocument();
+    const auto &doc3d = std::get<schema::NativeGame3dDocument>(doc);
+    Session session(doc, 13);
+    (void)session.joinPlayer(0);
+    const auto frame = std::get<schema::NativeFrame3D>(session.stepTyped({}));
+
+    auto models = std::make_shared<SceneModels3D>();
+    auto images = std::make_shared<RenderImages>();
+    auto fonts = std::make_shared<RenderFonts>();
+
+    std::vector<QRhi::Implementation> backends = {QRhi::Null};
+#ifdef Q_OS_MACOS
+    backends.push_back(QRhi::Metal);
+#endif
+
+    for (const auto backend : backends) {
+      OffscreenRhiTarget gpu;
+      if (!gpu.init(backend, {160, 120})) {
+        if (backend == QRhi::Null) {
+          QFAIL("QRhi::Null initialization failed");
+        }
+        continue;
+      }
+
+      Scene3D scene;
+      scene.setRenderProfilePreset(RenderProfilePreset::DesktopMedium);
+
+      // 1. Mid-frame clearTransientPresentationState(): callback fires once with nullopt,
+      // physical readback stays alive until endOffscreenFrame() + finish().
+      int callbackCount = 0;
+      std::optional<std::string> lastPicked = std::string("sentinel");
+      QRhiCommandBuffer *cb = nullptr;
+      QCOMPARE(gpu.rhi->beginOffscreenFrame(&cb), QRhi::FrameOpSuccess);
+      (void)scene.renderTyped(gpu.rhi.get(), cb, gpu.target.get(), doc3d, frame, models, images,
+                              fonts);
+      scene.requestPickInFrame(gpu.rhi.get(), cb, {160, 120}, doc3d, frame, models, images, 80, 60,
+                               [&](std::optional<std::string> picked) {
+                                 ++callbackCount;
+                                 lastPicked = std::move(picked);
+                               });
+      if (backend != QRhi::Null) {
+        QCOMPARE(scene.inFlightPickReadbackCount(), std::size_t(1));
+      }
+      scene.clearTransientPresentationState();
+      QCOMPARE(callbackCount, 1);
+      if (backend != QRhi::Null) {
+        QVERIFY(!lastPicked.has_value());
+        QCOMPARE(scene.inFlightPickReadbackCount(), std::size_t(1));
+      }
+      QCOMPARE(gpu.rhi->endOffscreenFrame(), QRhi::FrameOpSuccess);
+      gpu.rhi->finish();
+      QCOMPARE(callbackCount, 1);
+      QCOMPARE(scene.inFlightPickReadbackCount(), std::size_t(0));
+
+      // 2. Mid-frame suspendGpuResources(): same lifetime safety guarantee.
+      callbackCount = 0;
+      lastPicked = std::string("sentinel");
+      cb = nullptr;
+      QCOMPARE(gpu.rhi->beginOffscreenFrame(&cb), QRhi::FrameOpSuccess);
+      (void)scene.renderTyped(gpu.rhi.get(), cb, gpu.target.get(), doc3d, frame, models, images,
+                              fonts);
+      scene.requestPickInFrame(gpu.rhi.get(), cb, {160, 120}, doc3d, frame, models, images, 80, 60,
+                               [&](std::optional<std::string> picked) {
+                                 ++callbackCount;
+                                 lastPicked = std::move(picked);
+                               });
+      if (backend != QRhi::Null) {
+        QCOMPARE(scene.inFlightPickReadbackCount(), std::size_t(1));
+      }
+      scene.suspendGpuResources();
+      QVERIFY(!scene.hasGpuResources());
+      QCOMPARE(callbackCount, 1);
+      if (backend != QRhi::Null) {
+        QVERIFY(!lastPicked.has_value());
+        QCOMPARE(scene.inFlightPickReadbackCount(), std::size_t(1));
+      }
+      QCOMPARE(gpu.rhi->endOffscreenFrame(), QRhi::FrameOpSuccess);
+      gpu.rhi->finish();
+      QCOMPARE(callbackCount, 1);
+      QCOMPARE(scene.inFlightPickReadbackCount(), std::size_t(0));
+    }
+  }
+
+  void profileEvictionInvalidatesCachedDrawsBeforeInFramePick() {
+    // Regression for A4-F2: evicting meshes via setRenderProfile() must invalidate
+    // lastRenderCache/draws so a subsequent in-frame pick on the same command buffer
+    // never dereferences dangling SceneMesh3D pointers.
+    const auto doc = loadPlaygroundFullDocument();
+    const auto &doc3d = std::get<schema::NativeGame3dDocument>(doc);
+    Session session(doc, 17);
+    (void)session.joinPlayer(0);
+    const auto frame = std::get<schema::NativeFrame3D>(session.stepTyped({}));
+
+    auto models = std::make_shared<SceneModels3D>();
+    auto images = std::make_shared<RenderImages>();
+    auto fonts = std::make_shared<RenderFonts>();
+
+    OffscreenRhiTarget gpu;
+    QVERIFY(gpu.init(QRhi::Null, {160, 120}));
+
+    Scene3D scene;
+    scene.setRenderProfilePreset(RenderProfilePreset::DesktopHigh);
+
+    QRhiCommandBuffer *cb = nullptr;
+    QCOMPARE(gpu.rhi->beginOffscreenFrame(&cb), QRhi::FrameOpSuccess);
+    const auto report =
+        scene.renderTyped(gpu.rhi.get(), cb, gpu.target.get(), doc3d, frame, models, images, fonts);
+    QVERIFY(report.meshBytes.value_or(0) > 0);
+
+    // Lower mesh byte cap below currently cached bytes to trigger mesh cache clear.
+    RenderProfile tighter = makeRenderProfile(RenderProfilePreset::MobileLow);
+    tighter.maxMeshBytes = 1024ULL;
+    scene.setRenderProfile(tighter);
+
+    // Restore a workable cap so re-collection succeeds cleanly instead of using dangling draws.
+    RenderProfile workable = makeRenderProfile(RenderProfilePreset::MobileLow);
+    scene.setRenderProfile(workable);
+
+    bool pickedCalled = false;
+    scene.requestPickInFrame(gpu.rhi.get(), cb, {160, 120}, doc3d, frame, models, images, 80, 60,
+                             [&](std::optional<std::string>) { pickedCalled = true; });
+    QCOMPARE(gpu.rhi->endOffscreenFrame(), QRhi::FrameOpSuccess);
+    gpu.rhi->finish();
+    QVERIFY(pickedCalled);
+  }
+
+  void scaledPickEdgeCoordinatesAndDynamicMeshEntryLimit() {
+    // Regression for A4-F10 (edge-pixel scaled pick) and A4-F9 (maxDynamicMeshEntries cap).
+    schema::NativeGame3dDocument doc3d;
+    doc3d.schemaVersion = 5;
+    doc3d.engine = "native-cpp-1";
+    doc3d.dimension = "3d";
+    doc3d.id = "edge-pick-test";
+    doc3d.title = "Edge Pick";
+    doc3d.initialSceneId = "main";
+
+    schema::NativeGameFixedCamera cam;
+    cam.position = {0.0, 0.0, 2.0};
+    cam.target = {0.0, 0.0, 0.0};
+    cam.fov = 60.0;
+    cam.near = 0.1;
+    cam.far = 100.0;
+    doc3d.camera = cam;
+
+    schema::NativeGameEnvironment3D env;
+    env.background = "#10141c";
+    env.ambient.color = "#ffffff";
+    env.ambient.intensity = 1.0;
+    env.sky = schema::NativeGameEnvironment3DSkyColor{.kind = "color"};
+    env.shadows.enabled = false;
+    env.postProcessing.enabled = false;
+    env.postProcessing.toneMapping = "none";
+    env.postProcessing.antialias = "off";
+
+    schema::NativeFrame3D frame;
+    frame.dimension = "3d";
+    frame.tick = 1;
+    frame.sceneId = "main";
+    frame.camera = cam;
+    frame.environment = env;
+
+    // A large wall filling the entire viewport including pixel (99, 99).
+    schema::NativeFrameEntity3D wall;
+    wall.id = "wall_entity";
+    wall.transform.position = {0.0, 0.0, 0.0};
+    wall.transform.scale = {1.0, 1.0, 1.0};
+    schema::NativeGameVisualPrimitive prim;
+    prim.kind = "primitive";
+    prim.shape = schema::NativeGameVisualPrimitiveShape::Box;
+    prim.size = {20.0, 20.0, 0.5};
+    prim.color = {0.8, 0.2, 0.2};
+    wall.visual = prim;
+    frame.entities.push_back(wall);
+
+    auto models = std::make_shared<SceneModels3D>();
+    auto images = std::make_shared<RenderImages>();
+    auto fonts = std::make_shared<RenderFonts>();
+
+#ifdef Q_OS_MACOS
+    {
+      OffscreenRhiTarget metalGpu;
+      if (metalGpu.init(QRhi::Metal, {100, 100})) {
+        Scene3D scene;
+        scene.setEntityPickingEnabled(true);
+        RenderProfile scaled = makeRenderProfile(RenderProfilePreset::MobileLow);
+        scaled.dynamicResolutionEnabled = false;
+        scaled.resolutionScale = 0.5F;
+        scaled.minResolutionScale = 0.5F;
+        scaled.maxResolutionScale = 0.5F;
+        scene.setRenderProfile(scaled);
+
+        (void)metalGpu.renderOnce(scene, doc3d, frame, models, images, fonts);
+        QCOMPARE(scene.activeRenderSize(), QSize(50, 50));
+        // Rightmost/bottommost valid output pixels must map inside [0, 49] and hit wall_entity.
+        QCOMPARE(scene.pickEntityId(99, 99), std::optional<std::string>("wall_entity"));
+        QCOMPARE(scene.pickEntityId(99, 0), std::optional<std::string>("wall_entity"));
+        QCOMPARE(scene.pickEntityId(0, 99), std::optional<std::string>("wall_entity"));
+        // Out-of-bounds output coordinates must still return nullopt.
+        QVERIFY(!scene.pickEntityId(100, 50).has_value());
+        QVERIFY(!scene.pickEntityId(50, 100).has_value());
+        QVERIFY(!scene.pickEntityId(-1, 50).has_value());
+      }
+    }
+#endif
+
+    // Regression for A4-F9: maxDynamicMeshEntries must be enforced within a single frame
+    // even when dynamic byte limits have plenty of headroom.
+    {
+      OffscreenRhiTarget nullGpu;
+      QVERIFY(nullGpu.init(QRhi::Null, {128, 128}));
+
+      // Build a minimal 129-joint CPU-skinning model so each entity allocates 1 dynamic mesh.
+      auto skinnedModel = std::make_shared<PreparedModel>();
+      constexpr std::size_t kFallbackJointCount = 129;
+      constexpr std::array<float, 16> kIdentity = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+      ModelPrimitive prim;
+      for (const auto &pos : std::array<std::array<float, 3>, 3>{
+               {{0.0f, 0.0f, 0.0f}, {1.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}}}) {
+        ModelVertex v;
+        v.position = pos;
+        v.normal = {0.0f, 0.0f, 1.0f};
+        v.joints = {0, 0, 0, 0};
+        v.weights = {1.0f, 0.0f, 0.0f, 0.0f};
+        prim.vertices.push_back(v);
+      }
+      prim.indices = {0, 1, 2};
+      skinnedModel->meshes = {{prim}};
+      ModelSkin skin;
+      for (std::size_t j = 0; j < kFallbackJointCount; ++j) {
+        ModelNode node;
+        node.local = kIdentity;
+        if (j == 0) {
+          node.mesh = 0;
+          node.skin = 0;
+        }
+        skinnedModel->nodes.push_back(node);
+        skin.joints.push_back(static_cast<int>(j));
+        skin.inverseBind.push_back(kIdentity);
+      }
+      skinnedModel->roots = {0};
+      skinnedModel->skins.push_back(std::move(skin));
+
+      auto dynModels = std::make_shared<SceneModels3D>();
+      (*dynModels)["dyn-rig"] = skinnedModel;
+
+      // 8 dynamic meshes fit within maxDynamicMeshEntries = 8; adding a 9th in the same frame
+      // must throw resource_limit even when byte budgets have ample headroom.
+      schema::NativeFrame3D dynFrame8 = frame;
+      dynFrame8.entities.clear();
+      for (int i = 0; i < 8; ++i) {
+        schema::NativeFrameEntity3D ent;
+        ent.id = "dyn_" + std::to_string(i);
+        ent.transform.position = {double(i), 0.0, 0.0};
+        ent.transform.scale = {1.0, 1.0, 1.0};
+        schema::NativeFrameEntity3DVisualModel vis;
+        vis.kind = "model";
+        vis.assetId = "dyn-rig";
+        ent.visual = vis;
+        dynFrame8.entities.push_back(std::move(ent));
+      }
+
+      Scene3D scene;
+      RenderProfile tightEntries = makeRenderProfile(RenderProfilePreset::MobileLow);
+      tightEntries.maxDynamicMeshEntries = 8;
+      tightEntries.maxDynamicMeshBytes = 64ULL * 1024ULL * 1024ULL;
+      scene.setRenderProfile(tightEntries);
+
+      const auto rep8 = nullGpu.renderOnce(scene, doc3d, dynFrame8, dynModels, images, fonts);
+      QCOMPARE(rep8.entitiesRendered, std::size_t(8));
+      QCOMPARE(rep8.dynamicMeshAllocations.value_or(0), std::size_t(8));
+
+      schema::NativeFrame3D dynFrame9 = dynFrame8;
+      schema::NativeFrameEntity3D ninthEnt;
+      ninthEnt.id = "dyn_8";
+      ninthEnt.transform.position = {8.0, 0.0, 0.0};
+      ninthEnt.transform.scale = {1.0, 1.0, 1.0};
+      schema::NativeFrameEntity3DVisualModel vis9;
+      vis9.kind = "model";
+      vis9.assetId = "dyn-rig";
+      ninthEnt.visual = vis9;
+      dynFrame9.entities.push_back(std::move(ninthEnt));
+
+      bool threwEntryLimit = false;
+      try {
+        (void)nullGpu.renderOnce(scene, doc3d, dynFrame9, dynModels, images, fonts);
+      } catch (const Error &err) {
+        threwEntryLimit = (err.code == "resource_limit");
+      }
+      QVERIFY2(threwEntryLimit, "Exceeding maxDynamicMeshEntries in one frame must throw resource_limit");
+    }
+  }
+
+  void gameViewportRecoveryEpochAndPostResetPick() {
+    // Regressions for A4-F3 (suspend+resume before sync), A4-F4 (profile downgrade clears
+    // recoverable error), A4-F6 (epoch rejection on mailbox), A4-F7 (pick after reset survives).
+    OffscreenViewportHarness harness({320, 240});
+    QVERIFY2(harness.initialize(), "Offscreen QQuickRenderControl initialization failed");
+
+    const auto doc = loadPlaygroundFullDocument();
+    Session session(doc, 21);
+    (void)session.joinPlayer(0);
+    auto frame1 = session.stepTyped({});
+
+    auto mailbox = std::make_shared<FrameMailbox>();
+    mailbox->publishTyped(frame1);
+
+    auto &vp = harness.viewport();
+    vp.setDocumentTyped(doc);
+    vp.setModels(std::make_shared<RenderModels>());
+    vp.setImages(std::make_shared<RenderImages>());
+    vp.setFonts(std::make_shared<RenderFonts>());
+    vp.setMailbox(mailbox);
+    vp.setRenderProfilePreset(RenderProfilePreset::DesktopMedium);
+
+    harness.renderFrames(2);
+    QVERIFY2(vp.renderError().isEmpty(), qPrintable(vp.renderError()));
+    const auto recreatesBeforePair = vp.gpuRecreateCount();
+
+    // A4-F3: suspendGraphics() followed immediately by resumeGraphics() BEFORE synchronize()
+    // must still release and recreate GPU resources once.
+    vp.suspendGraphics();
+    vp.resumeGraphics();
+    QVERIFY(!vp.isGraphicsSuspended());
+    harness.renderFrames(2);
+    QVERIFY2(vp.renderError().isEmpty(), qPrintable(vp.renderError()));
+    QVERIFY(vp.rendererHasGpuResources());
+    QVERIFY2(vp.gpuRecreateCount() > recreatesBeforePair,
+             "Suspend+resume before synchronize() must recreate GPU resources");
+
+    // A4-F4: a tight profile budget error must clear automatically when switching to a lower
+    // profile without replacing the mailbox or document.
+    RenderProfile tight = makeRenderProfile(RenderProfilePreset::DesktopHigh);
+    tight.maxPostFxTargetBytes = 1024ULL * 1024ULL;
+    vp.setRenderProfile(tight);
+    harness.renderFrames(2);
+    QVERIFY2(!vp.renderError().isEmpty(), "Expected PostFX budget error on tight profile");
+
+    vp.setRenderProfilePreset(RenderProfilePreset::MobileLow);
+    harness.renderFrames(2);
+    QVERIFY2(vp.renderError().isEmpty(), qPrintable(vp.renderError()));
+    QVERIFY(vp.reportTyped().entitiesRendered > 0);
+
+    // A4-F6: stale epoch frames published AFTER resetPresentationState(newEpoch) must be rejected.
+    const auto staleResetGen = mailbox->resetGeneration();
+    vp.resetPresentationState(5);
+    auto oldFrame = std::get<schema::NativeFrame3D>(frame1);
+    oldFrame.generation = 4;
+    QVERIFY2(!mailbox->publishTyped(oldFrame), "Stale epoch frame must be rejected by FrameMailbox");
+    QVERIFY2(!mailbox->publishTyped(oldFrame, 4), "Explicit stale epoch must be rejected");
+    QVERIFY2(!mailbox->publishTypedForGeneration(oldFrame, staleResetGen, 5),
+             "Stale reset generation must be rejected");
+    QVERIFY(!vp.frameTyped().has_value());
+    harness.renderFrames(2);
+    QVERIFY(!vp.frameTyped().has_value());
+
+    // A4-F7: a pick submitted AFTER resetPresentationState() and before synchronize()
+    // must survive the reset transition and complete normally (not be drained as stale).
+    auto newFrame = std::get<schema::NativeFrame3D>(frame1);
+    newFrame.generation = 5;
+    QVERIFY(mailbox->publishTyped(newFrame));
+
+    std::vector<std::pair<quint64, QString>> receivedPicks;
+    QObject::connect(&vp, &GameViewport::entityPickedTagged, &vp,
+                     [&](quint64 id, const QString &entityId) {
+                       receivedPicks.emplace_back(id, entityId);
+                     });
+    vp.requestPickTagged(160.0F, 120.0F, 505);
+    harness.renderFrames(2);
+    QVERIFY2(!receivedPicks.empty(), "Post-reset pick must complete");
+    QCOMPARE(receivedPicks.back().first, quint64(505));
+  }
 };
 
 QTEST_MAIN(RenderProfileTest)

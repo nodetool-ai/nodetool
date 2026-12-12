@@ -1,15 +1,19 @@
 #include "editor/EditorController.h"
 #include "editor/host/EditorMultiplayerHost.h"
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
 #include <QProcessEnvironment>
 #include <QSignalSpy>
+#include <QTemporaryDir>
 #include <QtTest>
 #include <algorithm>
 #include <cmath>
+#include <memory>
 #include <set>
 #include <string>
+#include <vector>
 
 using namespace nodetool::game;
 
@@ -79,6 +83,75 @@ private slots:
              ImpairmentProfile::Poor);
   }
 
+  void monotonicDelayQueuePreservesFifoWhenSwitchingToNone() {
+    // Regression for A4-F18: switching impairment from Poor (delayed) to None (0ms)
+    // must not allow packet B to bypass already-queued packet A.
+    MonotonicDelayQueue<int> queue;
+    QVERIFY(queue.canDeliverImmediately(0));
+
+    // Packet A arrives under Poor profile (100 ms one-way delay) at t=1000.
+    QVERIFY(!queue.canDeliverImmediately(100));
+    QVERIFY(queue.enqueue(1000, 100, 64, 1, 1024));
+
+    // Switch to None (0 ms delay) at t=1020 before A's release deadline (1100).
+    // Packet B must NOT deliver immediately because A is still queued.
+    QVERIFY(!queue.canDeliverImmediately(0));
+    QVERIFY(queue.enqueue(1020, 0, 64, 2, 1024));
+
+    std::vector<int> delivered;
+    queue.flushReady(1050, [&](int v) { delivered.push_back(v); });
+    QVERIFY(delivered.empty());
+
+    queue.flushReady(1100, [&](int v) { delivered.push_back(v); });
+    QCOMPARE(delivered, (std::vector<int>{1, 2}));
+    QVERIFY(queue.empty());
+    QCOMPARE(queue.queuedBytes(), std::size_t(0));
+    QVERIFY(queue.canDeliverImmediately(0));
+  }
+
+  void launchAndStopAreNonBlockingAndCancelable() {
+    // Regression for A4-F12: launch() and stop() must never block the GUI thread
+    // waiting synchronously for child process startup or exit.
+    const QByteArray fixtureBytes = loadPlaygroundFixtureBytes();
+    QVERIFY(!fixtureBytes.isEmpty());
+    QVERIFY2(QFileInfo::exists(serverExecutablePath()), "game-server executable must exist");
+
+    EditorMultiplayerHost host;
+    MultiplayerLaunchConfig config;
+    config.documentBytes = fixtureBytes;
+    config.playerCount = 2;
+    config.impairment = ImpairmentProfile::None;
+    config.serverExecutable = serverExecutablePath();
+    config.childEnvironment =
+        EditorController::externalPlayerEnvironment(QProcessEnvironment::systemEnvironment());
+
+    QElapsedTimer launchTimer;
+    launchTimer.start();
+    QVERIFY2(host.launch(config), qPrintable(host.diagnostics().lastError));
+    const qint64 launchElapsedMs = launchTimer.elapsed();
+    QVERIFY2(launchElapsedMs < 500,
+             qPrintable(QStringLiteral("launch() blocked GUI thread for %1 ms").arg(launchElapsedMs)));
+    QVERIFY(host.isRunning());
+    const QString tempDir = host.lastTempDirectoryPath();
+    QVERIFY(QDir(tempDir).exists());
+
+    // Immediately cancel startup before server ready banner arrives.
+    QElapsedTimer stopTimer;
+    stopTimer.start();
+    host.stop();
+    const qint64 stopElapsedMs = stopTimer.elapsed();
+    QVERIFY2(stopElapsedMs < 500,
+             qPrintable(QStringLiteral("stop() blocked GUI thread for %1 ms").arg(stopElapsedMs)));
+    QVERIFY(!host.isRunning());
+
+    QVERIFY2(QTest::qWaitFor(
+                 [&] {
+                   return host.activeChildProcessCount() == 0 && !QDir(tempDir).exists();
+                 },
+                 5000),
+             "Cancelled launch did not release child processes and temp directory");
+  }
+
   void launchAndStopTwoPlayersConsecutivelyTwice() {
     const QByteArray fixtureBytes = loadPlaygroundFixtureBytes();
     QVERIFY2(!fixtureBytes.isEmpty(), "Failed to load multiplayer-playground.json fixture");
@@ -97,16 +170,16 @@ private slots:
 
       QVERIFY2(host.launch(config), qPrintable(host.diagnostics().lastError));
       QVERIFY(host.isRunning());
-      QVERIFY(host.diagnostics().loopbackPort > 0u);
       const QString tempDir = host.lastTempDirectoryPath();
       QVERIFY(!tempDir.isEmpty());
       QVERIFY(QDir(tempDir).exists());
 
-      // Wait until both players complete handshake, receive ownership, and advance authoritative tick.
+      // Wait until server is ready and both players complete handshake and advance authoritative tick.
       QVERIFY2(QTest::qWaitFor(
                    [&] {
-                     const auto d = host.diagnostics();
-                     return d.connectedPlayers == 2 && d.authoritativeTick >= 6u;
+                     const auto &d = host.diagnostics();
+                     return d.loopbackPort > 0u && d.connectedPlayers == 2 &&
+                            d.authoritativeTick >= 6u;
                    },
                    10000),
                "Both players did not join and advance ticks in time");
@@ -120,7 +193,7 @@ private slots:
 
       QVERIFY2(QTest::qWaitFor(
                    [&] {
-                     const auto d = host.diagnostics();
+                     const auto &d = host.diagnostics();
                      return d.avgRttMs >= 0.0 && d.totalDownstreamKibPerSec > 0.0 &&
                             d.players.size() == 2 && d.players[0].bytesReceived > 0 &&
                             d.players[1].bytesReceived > 0;
@@ -142,10 +215,13 @@ private slots:
 
       host.stop();
       QVERIFY(!host.isRunning());
-      QCOMPARE(host.activeChildProcessCount(), std::size_t(0));
       QCOMPARE(host.activeConnectionCount(), std::size_t(0));
-      QVERIFY2(!QDir(tempDir).exists(),
-               "Temporary multiplayer directory must be deleted on stop()");
+      QVERIFY2(QTest::qWaitFor(
+                   [&] {
+                     return host.activeChildProcessCount() == 0 && !QDir(tempDir).exists();
+                   },
+                   5000),
+               "Temporary multiplayer directory and child processes must clean up on stop()");
     }
   }
 
@@ -168,7 +244,7 @@ private slots:
 
       QVERIFY2(QTest::qWaitFor(
                    [&] {
-                     const auto d = host.diagnostics();
+                     const auto &d = host.diagnostics();
                      return d.connectedPlayers == 4 && d.authoritativeTick >= 6u;
                    },
                    10000),
@@ -191,20 +267,50 @@ private slots:
 
       host.stop();
       QVERIFY(!host.isRunning());
-      QCOMPARE(host.activeChildProcessCount(), std::size_t(0));
       QCOMPARE(host.activeConnectionCount(), std::size_t(0));
-      QVERIFY(!QDir(tempDir).exists());
+      QVERIFY2(QTest::qWaitFor(
+                   [&] {
+                     return host.activeChildProcessCount() == 0 && !QDir(tempDir).exists();
+                   },
+                   5000),
+               "4P child processes and temp directory must clean up on stop()");
     }
   }
 
-  void playerCrashReleasesAllProcessesConnectionsAndTempDir() {
+  void externalPlayerModeSpawnsSingleClientSetAndRecoversFromCrashAndBadExe() {
+    // Regression for A4-F13 (mid-launch player executable failure cleans up server/temp dir),
+    // A4-F14 (external player mode creates ZERO duplicate in-process clients against --max-players),
+    // and crash recovery.
     const QByteArray fixtureBytes = loadPlaygroundFixtureBytes();
     QVERIFY(!fixtureBytes.isEmpty());
     QVERIFY2(QFileInfo::exists(sleepHelperExecutable()), "Sleep helper executable missing");
 
     EditorMultiplayerHost host;
     QSignalSpy crashSpy(&host, &EditorMultiplayerHost::playerCrashed);
+    QSignalSpy errSpy(&host, &EditorMultiplayerHost::sessionError);
 
+    // 1. A4-F13: Nonexistent playerExecutable triggers failure after server starts ->
+    // server and temp dir must be cleaned up automatically without orphans.
+    {
+      MultiplayerLaunchConfig badCfg;
+      badCfg.documentBytes = fixtureBytes;
+      badCfg.playerCount = 2;
+      badCfg.serverExecutable = serverExecutablePath();
+      badCfg.spawnPlayerProcesses = true;
+      badCfg.playerExecutable = QStringLiteral("/nonexistent/nodetool-missing-player-bin");
+      QVERIFY(host.launch(badCfg));
+      const QString badTempDir = host.lastTempDirectoryPath();
+      QVERIFY2(QTest::qWaitFor(
+                   [&] {
+                     return !host.isRunning() && errSpy.count() >= 1 &&
+                            host.activeChildProcessCount() == 0 && !QDir(badTempDir).exists();
+                   },
+                   10000),
+               "Failed external player launch must clean up server and temp directory");
+    }
+
+    // 2. A4-F14: External player mode with 2 child processes must have 0 in-process
+    // connections so the server's 2 --max-players slots remain exclusively for external players.
     MultiplayerLaunchConfig config;
     config.documentBytes = fixtureBytes;
     config.playerCount = 2;
@@ -217,20 +323,27 @@ private slots:
     QVERIFY2(host.launch(config), qPrintable(host.diagnostics().lastError));
     const QString tempDir = host.lastTempDirectoryPath();
     QVERIFY(QDir(tempDir).exists());
-    // 1 game-server + 2 spawned child player processes = 3 active child processes.
-    QCOMPARE(host.activeChildProcessCount(), std::size_t(3));
 
-    QVERIFY2(QTest::qWaitFor([&] { return host.diagnostics().connectedPlayers == 2; }, 10000),
-             "Players did not join before crash simulation");
+    QVERIFY2(QTest::qWaitFor(
+                 [&] {
+                   return host.diagnostics().loopbackPort > 0u &&
+                          host.activeChildProcessCount() == std::size_t(3);
+                 },
+                 10000),
+             "Server + 2 external player processes did not start in time");
+    // Must be 0 in-process connections (no 2x client duplication!).
+    QCOMPARE(host.activeConnectionCount(), std::size_t(0));
 
     // Kill player 0 child process with SIGKILL and verify complete teardown.
     QVERIFY(host.simulatePlayerCrash(0));
-    QVERIFY2(QTest::qWaitFor([&] { return !host.isRunning() && crashSpy.count() >= 1; }, 5000),
-             "Host did not detect player crash and stop cleanly");
-
-    QCOMPARE(host.activeChildProcessCount(), std::size_t(0));
+    QVERIFY2(QTest::qWaitFor(
+                 [&] {
+                   return !host.isRunning() && crashSpy.count() >= 1 &&
+                          host.activeChildProcessCount() == 0 && !QDir(tempDir).exists();
+                 },
+                 5000),
+             "Host did not detect player crash and clean up all resources");
     QCOMPARE(host.activeConnectionCount(), std::size_t(0));
-    QVERIFY2(!QDir(tempDir).exists(), "Temp directory must be deleted after player crash");
     QVERIFY(!host.diagnostics().lastError.isEmpty());
 
     // Verify a clean relaunch succeeds immediately after crash recovery.
@@ -242,19 +355,133 @@ private slots:
     QVERIFY(QTest::qWaitFor([&] { return host.diagnostics().connectedPlayers == 2; }, 10000));
 
     host.stop();
-    QCOMPARE(host.activeChildProcessCount(), std::size_t(0));
     QCOMPARE(host.activeConnectionCount(), std::size_t(0));
-    QVERIFY(!QDir(secondTempDir).exists());
+    QVERIFY(QTest::qWaitFor(
+        [&] { return host.activeChildProcessCount() == 0 && !QDir(secondTempDir).exists(); },
+        5000));
   }
 
-  void impairmentProfileMeasurablyAffectsRttAndControllerIntegration() {
+  void emptyChildEnvironmentDoesNotInheritParentSecretsAndDrainsNoisyOutput() {
+    // Regression for A4-F16 (empty childEnvironment must NOT inherit parent secrets)
+    // and A4-F17 (noisy child stdout/stderr is drained without stalling or unbounded memory).
+#ifdef Q_OS_WIN
+    QSKIP("POSIX /bin/sh child probe test");
+#else
+    const QByteArray fixtureBytes = loadPlaygroundFixtureBytes();
+    QVERIFY(!fixtureBytes.isEmpty());
+
+    qputenv("NODETOOL_TEST_SECRET_A4F16", "super-secret-leak-check");
+    const auto restoreEnv = qScopeGuard([] { qunsetenv("NODETOOL_TEST_SECRET_A4F16"); });
+
+    QTemporaryDir probeDir;
+    QVERIFY(probeDir.isValid());
+    const QString envDumpPath = probeDir.filePath(QStringLiteral("child_env.txt"));
+
+    EditorMultiplayerHost host;
+    MultiplayerLaunchConfig config;
+    config.documentBytes = fixtureBytes;
+    config.playerCount = 2;
+    config.serverExecutable = serverExecutablePath();
+    config.spawnPlayerProcesses = true;
+    config.playerExecutable = QStringLiteral("/bin/sh");
+    // Emit > 128 KiB to stdout & stderr and dump env to file, then sleep so host stays alive.
+    config.playerExtraArguments = {
+        QStringLiteral("-c"),
+        QStringLiteral("env > \"%1\"; "
+                       "i=0; while [ $i -lt 256 ]; do "
+                       "printf '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'; "
+                       "printf 'err_0123456789abcdef0123456789abcdef0123456789abcdef0123456789ab' >&2; "
+                       "i=$((i+1)); done; "
+                       "sleep 30")
+            .arg(envDumpPath),
+    };
+    // Explicitly empty childEnvironment and inheritParentEnvironment = false (default).
+    config.inheritParentEnvironment = false;
+    config.childEnvironment = QProcessEnvironment{};
+    QVERIFY(config.childEnvironment.isEmpty());
+
+    QVERIFY2(host.launch(config), qPrintable(host.diagnostics().lastError));
+    QVERIFY2(QTest::qWaitFor([&] { return QFileInfo::exists(envDumpPath); }, 10000),
+             "External child did not write env dump");
+    QTest::qWait(150);
+
+    QFile f(envDumpPath);
+    QVERIFY(f.open(QIODevice::ReadOnly));
+    const QByteArray envContents = f.readAll();
+    QVERIFY2(!envContents.contains("NODETOOL_TEST_SECRET_A4F16"),
+             "Empty sanitized childEnvironment must not inherit parent secret variables");
+    QVERIFY(host.serverStdoutBufferSize() <= EditorMultiplayerHost::kMaxServerStdoutBufferBytes);
+    QVERIFY(host.serverStderrTailSize() <= EditorMultiplayerHost::kMaxDiagnosticTailBytes);
+
+    host.stop();
+    QVERIFY(QTest::qWaitFor([&] { return host.activeChildProcessCount() == 0; }, 5000));
+#endif
+  }
+
+  void assetRootStagingPreservesRelativeAssetsAndPinsLifetime() {
+    // Regression for A4-F15: passing assetRootDirectory + assetPin writes the staged document
+    // beside document-relative assets, retains the pin until children exit, removes ONLY the
+    // staged document file on stop, and preserves the asset files.
+    const QByteArray fixtureBytes = loadPlaygroundFixtureBytes();
+    QVERIFY(!fixtureBytes.isEmpty());
+
+    QTemporaryDir projectDir;
+    QVERIFY(projectDir.isValid());
+    QVERIFY(QDir(projectDir.path()).mkpath(QStringLiteral("assets")));
+    const QString markerAssetPath =
+        QDir(projectDir.path()).filePath(QStringLiteral("assets/marker.txt"));
+    {
+      QFile asset(markerAssetPath);
+      QVERIFY(asset.open(QIODevice::WriteOnly));
+      asset.write("relative-asset-payload");
+    }
+
+    auto pinOwner = std::make_shared<int>(42);
+    std::weak_ptr<int> weakPin = pinOwner;
+
+    EditorMultiplayerHost host;
+    MultiplayerLaunchConfig config;
+    config.documentBytes = fixtureBytes;
+    config.assetRootDirectory = projectDir.path();
+    config.assetPin = pinOwner;
+    config.playerCount = 2;
+    config.serverExecutable = serverExecutablePath();
+    pinOwner.reset(); // Host now holds the only reference to the asset pin.
+
+    QVERIFY2(host.launch(config), qPrintable(host.diagnostics().lastError));
+    config.assetPin.reset(); // Host now holds the only reference to the asset pin.
+    const QString stagedDoc = host.lastStagedDocumentPath();
+    QVERIFY(!stagedDoc.isEmpty());
+    QCOMPARE(QFileInfo(stagedDoc).absolutePath(), QFileInfo(projectDir.path()).absoluteFilePath());
+    QVERIFY(QFileInfo::exists(stagedDoc));
+    QVERIFY(!weakPin.expired());
+
+    QVERIFY(QTest::qWaitFor([&] { return host.diagnostics().connectedPlayers == 2; }, 10000));
+    QVERIFY(!weakPin.expired());
+
+    host.stop();
+    QVERIFY2(QTest::qWaitFor(
+                 [&] {
+                   return host.activeChildProcessCount() == 0 && !QFileInfo::exists(stagedDoc) &&
+                          weakPin.expired();
+                 },
+                 5000),
+             "Staged doc and asset pin must be released after child processes exit");
+    QVERIFY2(QFileInfo::exists(markerAssetPath),
+             "Stopping multiplayer must NEVER delete user asset files in assetRootDirectory");
+  }
+
+  void controllerIntegrationOpenDocumentStopsSessionAndSignalsAreGranular() {
+    // Regression for A4-F19 (openDocumentTyped stops active multiplayer session)
+    // and A4-F20 (per-property NOTIFY signals avoid unrelated binding churn at 62.5 Hz).
     const QByteArray fixtureBytes = loadPlaygroundFixtureBytes();
     QVERIFY(!fixtureBytes.isEmpty());
 
     EditorController editor;
     editor.setMultiplayerServerExecutable(serverExecutablePath());
-    editor.openDocument(Json::parse(fixtureBytes.constData(),
-                                    fixtureBytes.constData() + fixtureBytes.size()));
+    const Json docJson =
+        Json::parse(fixtureBytes.constData(), fixtureBytes.constData() + fixtureBytes.size());
+    editor.openDocument(docJson);
 
     // Verify authored multiplayer & touch controls settings editing via EditorController.
     QVERIFY(editor.editDocumentSetting(QStringLiteral("multiplayer.enabled"), true));
@@ -318,18 +545,47 @@ private slots:
     QVERIFY(playerModel->data(p0, MultiplayerPlayerModel::DownstreamKibPerSecRole).toDouble() >=
             0.0);
 
-    // Switch live to Poor profile and confirm property reflects update.
+    // A4-F20: During steady-state polling, lifecycle/config signals MUST NOT fire spuriously.
+    QSignalSpy runningSpy(&editor, &EditorController::multiplayerRunningChanged);
+    QSignalSpy portSpy(&editor, &EditorController::multiplayerPortChanged);
+    QSignalSpy countSpy(&editor, &EditorController::multiplayerPlayerCountChanged);
+    QSignalSpy impairmentSpy(&editor, &EditorController::multiplayerImpairmentProfileChanged);
+    QSignalSpy errorSpy(&editor, &EditorController::multiplayerErrorChanged);
+    QSignalSpy tickSpy(&editor, &EditorController::multiplayerAuthoritativeTickChanged);
+
+    QVERIFY2(QTest::qWaitFor([&] { return tickSpy.count() >= 2; }, 5000),
+             "Expected live authoritative tick updates during polling");
+    QCOMPARE(runningSpy.count(), 0);
+    QCOMPARE(portSpy.count(), 0);
+    QCOMPARE(countSpy.count(), 0);
+    QCOMPARE(impairmentSpy.count(), 0);
+    QCOMPARE(errorSpy.count(), 0);
+
+    // Switch live to Poor profile and confirm ONLY impairment signal reflects the update.
     editor.setMultiplayerImpairmentProfile(QStringLiteral("poor"));
     QCOMPARE(editor.multiplayerImpairmentProfile(), QStringLiteral("poor"));
+    QCOMPARE(impairmentSpy.count(), 1);
+    QCOMPARE(runningSpy.count(), 0);
+    QCOMPARE(portSpy.count(), 0);
 
+    // A4-F19: Opening another document must stop the active multiplayer session cleanly.
     const QString tempDir = editor.multiplayerHost()->lastTempDirectoryPath();
-    editor.stopLocalMultiplayer();
+    editor.openDocument(docJson);
     QVERIFY(!editor.multiplayerRunning());
     QCOMPARE(playerModel->rowCount(), 0);
     QCOMPARE(playerModel->count(), 0);
-    QCOMPARE(editor.multiplayerHost()->activeChildProcessCount(), std::size_t(0));
     QCOMPARE(editor.multiplayerHost()->activeConnectionCount(), std::size_t(0));
-    QVERIFY(!QDir(tempDir).exists());
+    QVERIFY2(QTest::qWaitFor(
+                 [&] {
+                   return editor.multiplayerHost()->activeChildProcessCount() == 0 &&
+                          !QDir(tempDir).exists();
+                 },
+                 5000),
+             "Opening another document must stop and clean up previous multiplayer session");
+
+    // Idempotent stopLocalMultiplayer() when already idle must not fail or crash.
+    editor.stopLocalMultiplayer();
+    QVERIFY(!editor.multiplayerRunning());
   }
 };
 

@@ -30,18 +30,68 @@ namespace nodetool::game {
 // dropped by this mailbox.
 class FrameMailbox {
 public:
-  void publishTyped(schema::NativeFrame frame) {
+  static std::uint32_t inferredMatchEpoch(const schema::NativeFrame &frame) noexcept {
+    std::int64_t generation = 0;
+    if (const auto *f3 = std::get_if<schema::NativeFrame3D>(&frame)) {
+      generation = f3->generation;
+    } else if (const auto *f2 = std::get_if<schema::NativeFrame2D>(&frame)) {
+      generation = f2->generation;
+    }
+    return generation > 0 ? static_cast<std::uint32_t>(generation) : 0U;
+  }
+
+  bool publishTyped(schema::NativeFrame frame) {
+    const std::uint32_t epoch = inferredMatchEpoch(frame);
+    return publishTyped(std::move(frame), epoch);
+  }
+  bool publishTyped(schema::NativeFrame frame, std::uint32_t matchEpoch) {
     auto value = std::make_shared<const schema::NativeFrame>(std::move(frame));
     std::scoped_lock lock(mutex_);
+    if (matchEpoch < minMatchEpoch_) {
+      return false;
+    }
     latestTyped_ = std::move(value);
+    latestMatchEpoch_ = matchEpoch;
+    return true;
   }
-  std::shared_ptr<const schema::NativeFrame> latestTyped() const {
+  bool publishTypedForGeneration(schema::NativeFrame frame, std::uint64_t expectedResetGeneration,
+                                 std::uint32_t matchEpoch = 0) {
+    auto value = std::make_shared<const schema::NativeFrame>(std::move(frame));
     std::scoped_lock lock(mutex_);
+    if (expectedResetGeneration != resetGeneration_ || matchEpoch < minMatchEpoch_) {
+      return false;
+    }
+    latestTyped_ = std::move(value);
+    latestMatchEpoch_ = matchEpoch;
+    return true;
+  }
+  std::shared_ptr<const schema::NativeFrame> latestTyped(std::uint32_t minMatchEpoch = 0) const {
+    std::scoped_lock lock(mutex_);
+    if (!latestTyped_ || (minMatchEpoch > 0 && latestMatchEpoch_ < minMatchEpoch)) {
+      return nullptr;
+    }
     return latestTyped_;
   }
   void clear() {
     std::scoped_lock lock(mutex_);
     latestTyped_.reset();
+    latestMatchEpoch_ = 0;
+    ++resetGeneration_;
+  }
+  void resetForMatchEpoch(std::uint32_t matchEpoch) {
+    std::scoped_lock lock(mutex_);
+    latestTyped_.reset();
+    latestMatchEpoch_ = 0;
+    minMatchEpoch_ = matchEpoch;
+    ++resetGeneration_;
+  }
+  [[nodiscard]] std::uint32_t minimumMatchEpoch() const {
+    std::scoped_lock lock(mutex_);
+    return minMatchEpoch_;
+  }
+  [[nodiscard]] std::uint64_t resetGeneration() const {
+    std::scoped_lock lock(mutex_);
+    return resetGeneration_;
   }
 
 private:
@@ -49,6 +99,9 @@ private:
   // Shared because simulation, GUI, and Qt RHI render threads hold immutable
   // frame snapshots concurrently across independent lifetimes.
   std::shared_ptr<const schema::NativeFrame> latestTyped_;
+  std::uint32_t minMatchEpoch_ = 0;
+  std::uint32_t latestMatchEpoch_ = 0;
+  std::uint64_t resetGeneration_ = 0;
 };
 
 using RenderModels = std::map<std::string, std::shared_ptr<const PreparedModel>>;
@@ -61,7 +114,7 @@ class GameViewport : public QQuickRhiItem {
 public:
   explicit GameViewport(QQuickItem *parent = nullptr);
   ~GameViewport() override;
-  void setDocumentTyped(schema::NativeGameDocument document);
+  void setDocumentTyped(schema::NativeGameDocument document, bool resetPresentation = true);
   void setModels(std::shared_ptr<const RenderModels> models) {
     models_ = std::move(models);
     update();
@@ -173,6 +226,8 @@ private:
     float itemHeight = 0.0F;
     quint64 requestId = 0;
     bool tagged = false;
+    std::uint64_t presentationResetRevision = 0;
+    std::uint64_t documentRevision = 0;
   };
   // Thread-safe: mutex guards viewport and pendingPicks across GUI and Qt RHI
   // render threads. Shared via std::shared_ptr because Qt Quick owns
@@ -186,6 +241,7 @@ private:
   std::shared_ptr<PickBridge> pickBridge_;
   schema::NativeGameDocument typedDocument_;
   std::uint64_t documentRevision_ = 0;
+  std::uint64_t documentContentRevision_ = 0;
   std::shared_ptr<const RenderModels> models_;
   std::shared_ptr<const RenderImages> images_;
   std::shared_ptr<const RenderFonts> fonts_;

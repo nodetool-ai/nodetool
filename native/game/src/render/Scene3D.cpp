@@ -263,6 +263,7 @@ struct FramePickSignature {
   std::size_t worldTransformCount = 0;
   const SceneModels3D *modelsPtr = nullptr;
   const RenderImages *imagesPtr = nullptr;
+  std::uint64_t resourceGeneration = 0;
   std::uint64_t cameraHash = 0;
   std::uint64_t sceneHash = 0;
 
@@ -273,7 +274,8 @@ FramePickSignature computeFramePickSignature(const schema::NativeGame3dDocument 
                                              const schema::NativeFrame3D &frame,
                                              const schema::NativeGameFixedCamera &camera,
                                              const SceneModels3D *modelsPtr,
-                                             const RenderImages *imagesPtr, QSize viewportSize) {
+                                             const RenderImages *imagesPtr, QSize viewportSize,
+                                             std::uint64_t resourceGeneration) {
   FramePickSignature sig;
   sig.viewportSize = viewportSize;
   sig.documentId = document.id;
@@ -285,6 +287,7 @@ FramePickSignature computeFramePickSignature(const schema::NativeGame3dDocument 
   sig.worldTransformCount = frame.worldTransforms.size();
   sig.modelsPtr = modelsPtr;
   sig.imagesPtr = imagesPtr;
+  sig.resourceGeneration = resourceGeneration;
 
   std::uint64_t camHash = kFnvOffsetBasis;
   for (const double v : camera.position) {
@@ -536,6 +539,60 @@ void resolveWorldTransformsAndOrder(
 
 } // namespace
 
+struct Scene3D::PendingPickHolder {
+  static constexpr std::size_t kMaxPendingPickReadbacks = 16;
+  static constexpr std::size_t kMaxInFlightPickReadbacks = 64;
+
+  struct Entry {
+    QRhiReadbackResult result;
+    bool yUp = false;
+    int pixelX = 0;
+    int pixelY = 0;
+    std::vector<std::string> entityIdTable;
+    std::function<void(std::optional<std::string>)> onResult;
+    // Logical cancellation (result delivered or cancelled by reset/suspend).
+    bool cancelled = false;
+    // Physical QRhi completion (safe to destroy QRhiReadbackResult storage).
+    bool qrhiCompleted = false;
+  };
+
+  QRhi *rhi = nullptr;
+  // Shared ownership is required so QRhiReadbackResult::completed callbacks
+  // capture a weak_ptr to their entry while the holder keeps QRhiReadbackResult
+  // alive until physical GPU completion even after logical cancellation.
+  std::vector<std::shared_ptr<Entry>> inFlight;
+
+  PendingPickHolder() = default;
+  PendingPickHolder(const PendingPickHolder &) = delete;
+  PendingPickHolder &operator=(const PendingPickHolder &) = delete;
+  PendingPickHolder(PendingPickHolder &&) = delete;
+  PendingPickHolder &operator=(PendingPickHolder &&) = delete;
+
+  ~PendingPickHolder() {
+    const bool hasPhysicalInFlight = std::any_of(
+        inFlight.begin(), inFlight.end(),
+        [](const auto &entry) { return entry && !entry->qrhiCompleted; });
+    if (hasPhysicalInFlight && rhi && !rhi->isRecordingFrame()) {
+      rhi->finish();
+    }
+    for (auto &entry : inFlight) {
+      if (entry && !entry->cancelled) {
+        entry->cancelled = true;
+        if (entry->onResult) {
+          auto callback = std::move(entry->onResult);
+          try {
+            callback(std::nullopt);
+          } catch (...) {
+            std::fputs("Scene3D: suppressed exception in pick teardown "
+                       "callback\n",
+                       stderr);
+          }
+        }
+      }
+    }
+  }
+};
+
 struct Scene3D::State {
   RenderProfile profile = makeRenderProfile(RenderProfilePreset::DesktopHigh);
   QRhi *rhi = nullptr;
@@ -617,6 +674,9 @@ struct Scene3D::State {
   std::vector<SceneInstancedBatch3D> instancedBatches;
   std::vector<SceneInstanceData3D> instanceUploadScratch;
   std::vector<std::string> entityIdTable;
+  std::vector<schema::NativeFrameEntity3D> filteredShadowEntityStorageScratch;
+  std::vector<const schema::NativeFrameEntity3D *> shadowOrderedEntitiesScratch;
+  std::uint64_t resourceGeneration = 0;
 
   // Render-thread-only skeletal animation evaluation state (R13 GPU skinning).
   // animationPool is declared after workspaces and cursors so worker threads
@@ -628,57 +688,6 @@ struct Scene3D::State {
   std::vector<Affine3x4> skinPaletteScratch;
   std::vector<std::uint8_t> skinPaletteUploadScratch;
   std::unique_ptr<WorkerPool> animationPool;
-
-  struct PendingPickReadback {
-    QRhiReadbackResult result;
-    bool yUp = false;
-    int pixelX = 0;
-    int pixelY = 0;
-    std::vector<std::string> entityIdTable;
-    std::function<void(std::optional<std::string>)> onResult;
-    bool finished = false;
-  };
-  struct PendingPickHolder {
-    static constexpr std::size_t kMaxPendingPickReadbacks = 16;
-    QRhi *rhi = nullptr;
-    // Shared ownership is required so QRhiReadbackResult::completed callbacks
-    // capture a weak_ptr to their entry instead of a raw pointer.
-    std::vector<std::shared_ptr<PendingPickReadback>> pending;
-
-    PendingPickHolder() = default;
-    PendingPickHolder(const PendingPickHolder &) = delete;
-    PendingPickHolder &operator=(const PendingPickHolder &) = delete;
-    PendingPickHolder(PendingPickHolder &&) = delete;
-    PendingPickHolder &operator=(PendingPickHolder &&) = delete;
-
-    ~PendingPickHolder() {
-      const bool hasUnfinished = std::any_of(pending.begin(), pending.end(), [](const auto &entry) {
-        return entry && !entry->finished;
-      });
-      if (hasUnfinished && rhi && !rhi->isRecordingFrame()) {
-        rhi->finish();
-      }
-      for (auto &entry : pending) {
-        if (entry && !entry->finished) {
-          entry->finished = true;
-          if (entry->onResult) {
-            auto callback = std::move(entry->onResult);
-            try {
-              callback(std::nullopt);
-            } catch (...) {
-              std::fputs("Scene3D: suppressed exception in pick teardown "
-                         "callback\n",
-                         stderr);
-            }
-          }
-        }
-      }
-    }
-  };
-  // Shared ownership is required so in-flight QRhiReadbackResult objects
-  // transfer cleanly across mid-frame State replacement (e.g. sampleCount
-  // change on the same QRhi) without destroying pending readbacks.
-  std::shared_ptr<PendingPickHolder> pendingPicks = std::make_shared<PendingPickHolder>();
 
   struct LastRenderCache {
     QRhiCommandBuffer *cb = nullptr;
@@ -695,20 +704,14 @@ struct Scene3D::State {
     if (!device) {
       throw Error("render", "Scene3D requires a valid QRhi device");
     }
-    if (state->rhi == device && (!matchSampleCount || state->outputSamples == sampleCount)) {
+    if (state && state->rhi == device &&
+        (!matchSampleCount || state->outputSamples == sampleCount)) {
       state->profile = activeProfile;
       return;
     }
     auto next = std::make_unique<State>();
     next->profile = activeProfile;
     next->initialize(device, sampleCount);
-    if (state->rhi == device && state->pendingPicks) {
-      // Preserve in-flight QRhiReadbackResult objects across mid-frame State
-      // replacement (e.g. sampleCount change on the same QRhi).
-      next->pendingPicks = state->pendingPicks;
-    } else {
-      next->pendingPicks->rhi = device;
-    }
     state = std::move(next);
     ++recreateCount;
   }
@@ -869,17 +872,24 @@ struct Scene3D::State {
     texturePixels += pixels;
   }
 
-  void clearDynamicMeshes() {
+  bool clearDynamicMeshes() {
+    bool erasedAny = false;
     for (auto entry = meshes.begin(); entry != meshes.end();) {
       if (entry->second.dynamic) {
         meshBytes -= entry->second.bytes;
         dynamicMeshBytes -= entry->second.bytes;
         --dynamicMeshCount;
         entry = meshes.erase(entry);
+        erasedAny = true;
       } else {
         ++entry;
       }
     }
+    if (erasedAny) {
+      lastRenderCache = {};
+      ++resourceGeneration;
+    }
+    return erasedAny;
   }
 
   bool evictOldestUnusedDynamicMesh() {
@@ -899,16 +909,21 @@ struct Scene3D::State {
     dynamicMeshBytes -= victim->second.bytes;
     --dynamicMeshCount;
     meshes.erase(victim);
+    lastRenderCache = {};
+    ++resourceGeneration;
     return true;
   }
 
-  void trimDynamicMeshes() {
+  bool trimDynamicMeshes() {
+    bool evictedAny = false;
     while (dynamicMeshCount > profile.maxDynamicMeshEntries ||
            dynamicMeshBytes > profile.maxDynamicMeshBytes) {
       if (!evictOldestUnusedDynamicMesh()) {
         break;
       }
+      evictedAny = true;
     }
+    return evictedAny;
   }
 
   SceneMesh3D &mesh(const std::string &id, const std::vector<SceneVertex3D> &vertices,
@@ -1192,6 +1207,7 @@ struct Scene3D::State {
         }
       }
       if (meshBytes > profile.maxMeshBytes - bytes ||
+          dynamicMeshCount >= profile.maxDynamicMeshEntries ||
           dynamicMeshBytes > profile.maxDynamicMeshBytes - bytes) {
         throw Error("resource_limit", "Scene dynamic mesh budget exceeded");
       }
@@ -1304,6 +1320,9 @@ struct Scene3D::State {
       forwardPass.invalidatePipelinesAndBindings();
       shadowPass.invalidateBindings();
       prepass.invalidateBindings();
+      lastRenderCache = {};
+      ++resourceGeneration;
+      draws.clear();
       meshes.clear();
       instancedBatches.clear();
       textures.clear();
@@ -1813,8 +1832,40 @@ struct Scene3D::State {
   }
 };
 
-Scene3D::Scene3D() : state_(std::make_unique<State>()) {}
+Scene3D::Scene3D() : pendingPicks_(std::make_shared<PendingPickHolder>()) {}
 Scene3D::~Scene3D() = default;
+
+void Scene3D::cancelPendingPicks(bool flushRhiIfIdle) noexcept {
+  if (!pendingPicks_) {
+    return;
+  }
+  auto &inFlight = pendingPicks_->inFlight;
+  for (auto &entry : inFlight) {
+    if (entry && !entry->cancelled) {
+      entry->cancelled = true;
+      if (entry->onResult) {
+        auto callback = std::move(entry->onResult);
+        try {
+          callback(std::nullopt);
+        } catch (...) {
+          std::fputs("Scene3D: suppressed exception in pick reset callback\n", stderr);
+        }
+      }
+    }
+  }
+  if (flushRhiIfIdle && pendingPicks_->rhi && !pendingPicks_->rhi->isRecordingFrame()) {
+    const bool hasPhysicalInFlight = std::any_of(
+        inFlight.begin(), inFlight.end(),
+        [](const auto &entry) { return entry && !entry->qrhiCompleted; });
+    if (hasPhysicalInFlight) {
+      pendingPicks_->rhi->finish();
+    }
+  }
+  std::erase_if(inFlight, [](const auto &entry) { return !entry || entry->qrhiCompleted; });
+  if (flushRhiIfIdle && inFlight.empty()) {
+    pendingPicks_->rhi = nullptr;
+  }
+}
 
 void Scene3D::setEntityPickingEnabled(bool enabled) { entityPickingEnabled_ = enabled; }
 
@@ -1837,7 +1888,12 @@ void Scene3D::setRenderProfile(RenderProfile profile) {
   dynamicResolution_.configure(profile_);
   if (state_) {
     state_->profile = profile_;
-    state_->trimDynamicMeshes();
+    state_->lastRenderCache = {};
+    ++state_->resourceGeneration;
+    if (state_->trimDynamicMeshes()) {
+      state_->draws.clear();
+      state_->instancedBatches.clear();
+    }
     if (state_->rhi != nullptr) {
       if (state_->textureBytes > profile_.maxTextureBytes ||
           state_->texturePixels > profile_.maxTexturePixels) {
@@ -1853,8 +1909,9 @@ void Scene3D::setRenderProfile(RenderProfile profile) {
         state_->forwardPass.invalidatePipelinesAndBindings();
         state_->shadowPass.invalidateBindings();
         state_->prepass.invalidateBindings();
-        state_->meshes.clear();
+        state_->draws.clear();
         state_->instancedBatches.clear();
+        state_->meshes.clear();
         state_->meshBytes = 0;
         state_->dynamicMeshBytes = 0;
         state_->dynamicMeshCount = 0;
@@ -1895,37 +1952,24 @@ void Scene3D::recordGpuFrameTimeMs(double frameTimeMs) noexcept {
 
 void Scene3D::suspendGpuResources() {
   ++gpuSuspendCount_;
-  auto fresh = std::make_unique<State>();
-  fresh->profile = profile_;
-  state_ = std::move(fresh);
+  cancelPendingPicks(true);
+  state_.reset();
   dynamicResolution_.reset();
 }
 
 void Scene3D::clearTransientPresentationState() {
+  cancelPendingPicks(false);
   if (!state_) {
     return;
   }
   state_->lastRenderCache = {};
+  ++state_->resourceGeneration;
+  state_->draws.clear();
+  state_->instancedBatches.clear();
   state_->prepass.reset();
-  state_->clearDynamicMeshes();
+  (void)state_->clearDynamicMeshes();
   state_->animationCursors.clear();
   state_->dynamicCacheScope.reset();
-  if (state_->pendingPicks) {
-    for (auto &entry : state_->pendingPicks->pending) {
-      if (entry && !entry->finished) {
-        entry->finished = true;
-        if (entry->onResult) {
-          auto cb = std::move(entry->onResult);
-          try {
-            cb(std::nullopt);
-          } catch (...) {
-            std::fputs("Scene3D: suppressed exception in pick reset callback\n", stderr);
-          }
-        }
-      }
-    }
-    state_->pendingPicks->pending.clear();
-  }
 }
 
 bool Scene3D::hasGpuResources() const noexcept {
@@ -1936,6 +1980,15 @@ std::uint64_t Scene3D::gpuSuspendCount() const noexcept { return gpuSuspendCount
 
 std::uint64_t Scene3D::gpuRecreateCount() const noexcept { return gpuRecreateCount_; }
 
+std::size_t Scene3D::inFlightPickReadbackCount() const noexcept {
+  if (!pendingPicks_) {
+    return 0;
+  }
+  return static_cast<std::size_t>(std::count_if(
+      pendingPicks_->inFlight.begin(), pendingPicks_->inFlight.end(),
+      [](const auto &entry) { return entry && !entry->qrhiCompleted; }));
+}
+
 std::optional<std::string> Scene3D::pickEntityId(int pixelX, int pixelY) const {
   if (!state_) {
     return std::nullopt;
@@ -1944,10 +1997,23 @@ std::optional<std::string> Scene3D::pickEntityId(int pixelX, int pixelY) const {
   int mappedY = pixelY;
   if (state_->size.isValid() && state_->renderSize.isValid() && state_->size != state_->renderSize &&
       state_->size.width() > 0 && state_->size.height() > 0) {
-    mappedX = static_cast<int>(
-        std::lround(double(pixelX) * double(state_->renderSize.width()) / double(state_->size.width())));
-    mappedY = static_cast<int>(
-        std::lround(double(pixelY) * double(state_->renderSize.height()) / double(state_->size.height())));
+    if (pixelX < 0 || pixelY < 0 || pixelX >= state_->size.width() ||
+        pixelY >= state_->size.height()) {
+      return std::nullopt;
+    }
+    const int rw = state_->renderSize.width();
+    const int rh = state_->renderSize.height();
+    if (rw <= 0 || rh <= 0) {
+      return std::nullopt;
+    }
+    mappedX = std::clamp(
+        static_cast<int>(std::floor((static_cast<double>(pixelX) + 0.5) *
+                                    static_cast<double>(rw) / static_cast<double>(state_->size.width()))),
+        0, rw - 1);
+    mappedY = std::clamp(
+        static_cast<int>(std::floor((static_cast<double>(pixelY) + 0.5) *
+                                    static_cast<double>(rh) / static_cast<double>(state_->size.height()))),
+        0, rh - 1);
   }
   return state_->prepass.pickEntityId(mappedX, mappedY);
 }
@@ -2032,10 +2098,15 @@ void Scene3D::requestPickInFrame(QRhi *rhi, QRhiCommandBuffer *cb, QSize viewpor
   State::ensure(state_, rhi, 1, false, profile_, gpuRecreateCount_);
   auto &s = *state_;
 
-  // Prune completed async readbacks before queueing a new one.
-  auto &pending = s.pendingPicks->pending;
-  std::erase_if(pending, [](const auto &entry) { return !entry || entry->finished; });
-  if (pending.size() >= State::PendingPickHolder::kMaxPendingPickReadbacks) {
+  // Prune physically completed async readbacks before queueing a new one.
+  pendingPicks_->rhi = rhi;
+  auto &inFlight = pendingPicks_->inFlight;
+  std::erase_if(inFlight, [](const auto &entry) { return !entry || entry->qrhiCompleted; });
+  const std::size_t activePending = static_cast<std::size_t>(std::count_if(
+      inFlight.begin(), inFlight.end(),
+      [](const auto &entry) { return entry && !entry->cancelled; }));
+  if (activePending >= PendingPickHolder::kMaxPendingPickReadbacks ||
+      inFlight.size() >= PendingPickHolder::kMaxInFlightPickReadbacks) {
     if (onResult) {
       onResult(std::nullopt);
     }
@@ -2043,8 +2114,8 @@ void Scene3D::requestPickInFrame(QRhi *rhi, QRhiCommandBuffer *cb, QSize viewpor
   }
 
   const auto camera = resolveCamera3D(document, frame);
-  const auto signature =
-      computeFramePickSignature(document, frame, camera, models.get(), images.get(), viewportSize);
+  const auto signature = computeFramePickSignature(document, frame, camera, models.get(),
+                                                   images.get(), viewportSize, s.resourceGeneration);
   const bool canReuseRenderedDraws = s.lastRenderCache.valid && s.lastRenderCache.cb == cb &&
                                      s.lastRenderCache.signature == signature;
 
@@ -2106,23 +2177,34 @@ void Scene3D::requestPickInFrame(QRhi *rhi, QRhiCommandBuffer *cb, QSize viewpor
     return;
   }
 
-  auto entry = std::make_shared<State::PendingPickReadback>();
+  auto entry = std::make_shared<PendingPickHolder::Entry>();
   entry->yUp = rhi->isYUpInFramebuffer();
   entry->pixelX = pixelX;
   entry->pixelY = pixelY;
   entry->entityIdTable = s.entityIdTable;
   entry->onResult = std::move(onResult);
-  std::weak_ptr<State::PendingPickReadback> weakEntry = entry;
-  entry->result.completed = [weakEntry]() {
+  std::weak_ptr<PendingPickHolder> weakHolder = pendingPicks_;
+  std::weak_ptr<PendingPickHolder::Entry> weakEntry = entry;
+  entry->result.completed = [weakHolder, weakEntry]() {
     auto locked = weakEntry.lock();
-    if (!locked || locked->finished) {
+    if (!locked) {
       return;
     }
-    locked->finished = true;
-    auto picked = readEntityIdFromReadback(locked->result, locked->yUp, locked->entityIdTable,
-                                           locked->pixelX, locked->pixelY);
-    if (locked->onResult) {
-      auto callback = std::move(locked->onResult);
+    locked->qrhiCompleted = true;
+    const bool deliver = !locked->cancelled;
+    locked->cancelled = true;
+    std::optional<std::string> picked;
+    std::function<void(std::optional<std::string>)> callback;
+    if (deliver) {
+      picked = readEntityIdFromReadback(locked->result, locked->yUp, locked->entityIdTable,
+                                        locked->pixelX, locked->pixelY);
+      callback = std::move(locked->onResult);
+    }
+    if (auto holder = weakHolder.lock()) {
+      std::erase_if(holder->inFlight,
+                    [](const auto &item) { return !item || item->qrhiCompleted; });
+    }
+    if (callback) {
       callback(std::move(picked));
     }
   };
@@ -2130,7 +2212,7 @@ void Scene3D::requestPickInFrame(QRhi *rhi, QRhiCommandBuffer *cb, QSize viewpor
   if (!rb) {
     throw Error("render", "GPU resource update batch pool exhausted");
   }
-  pending.push_back(entry);
+  inFlight.push_back(entry);
   rb->readBackTexture(QRhiReadbackDescription(entityIdTexture), &entry->result);
   cb->resourceUpdate(rb.take());
 }
@@ -2334,32 +2416,47 @@ RenderReport Scene3D::renderTyped(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTa
     draw.depth = batch.depth;
     draw.additive = batch.additive;
   }
-  s.trimDynamicMeshes();
+  (void)s.trimDynamicMeshes();
   s.buildInstancedBatches(tx.batch());
 
-  std::vector<schema::NativeFrameEntity3D> filteredShadowEntityStorage;
-  std::vector<const schema::NativeFrameEntity3D *> shadowOrderedEntities = orderedEntities;
+  const std::vector<const schema::NativeFrameEntity3D *> *shadowOrderedEntities = &orderedEntities;
   if (!profile_.localPointShadowsEnabled) {
-    filteredShadowEntityStorage.reserve(orderedEntities.size());
-    for (std::size_t i = 0; i < shadowOrderedEntities.size(); ++i) {
-      const auto *entry = shadowOrderedEntities[i];
+    std::size_t shadowCastingPointLights = 0;
+    for (const auto *entry : orderedEntities) {
       if (!entry->light3d.has_value()) {
         continue;
       }
       if (const auto *pt = std::get_if<schema::NativeGameLight3DPoint>(&*entry->light3d);
           pt && pt->castShadow.value_or(false)) {
-        filteredShadowEntityStorage.push_back(*entry);
-        std::get<schema::NativeGameLight3DPoint>(*filteredShadowEntityStorage.back().light3d)
-            .castShadow = false;
-        shadowOrderedEntities[i] = &filteredShadowEntityStorage.back();
+        ++shadowCastingPointLights;
       }
+    }
+    if (shadowCastingPointLights > 0) {
+      s.filteredShadowEntityStorageScratch.clear();
+      s.filteredShadowEntityStorageScratch.reserve(shadowCastingPointLights);
+      s.shadowOrderedEntitiesScratch = orderedEntities;
+      for (std::size_t i = 0; i < s.shadowOrderedEntitiesScratch.size(); ++i) {
+        const auto *entry = s.shadowOrderedEntitiesScratch[i];
+        if (!entry->light3d.has_value()) {
+          continue;
+        }
+        if (const auto *pt = std::get_if<schema::NativeGameLight3DPoint>(&*entry->light3d);
+            pt && pt->castShadow.value_or(false)) {
+          s.filteredShadowEntityStorageScratch.push_back(*entry);
+          std::get<schema::NativeGameLight3DPoint>(
+              *s.filteredShadowEntityStorageScratch.back().light3d)
+              .castShadow = false;
+          s.shadowOrderedEntitiesScratch[i] = &s.filteredShadowEntityStorageScratch.back();
+        }
+      }
+      shadowOrderedEntities = &s.shadowOrderedEntitiesScratch;
     }
   }
 
   ShadowPassPlanInput3D shadowPlanInput;
   shadowPlanInput.rhi = rhi;
   shadowPlanInput.environment = &env;
-  shadowPlanInput.orderedEntities = &shadowOrderedEntities;
+  shadowPlanInput.orderedEntities = shadowOrderedEntities;
   shadowPlanInput.view = view;
   shadowPlanInput.projection = projection;
   shadowPlanInput.worldTransforms = &world;
@@ -2508,8 +2605,8 @@ RenderReport Scene3D::renderTyped(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTa
   }
 
   s.lastRenderCache.cb = cb;
-  s.lastRenderCache.signature =
-      computeFramePickSignature(document, frame, camera, models.get(), images.get(), s.size);
+  s.lastRenderCache.signature = computeFramePickSignature(document, frame, camera, models.get(),
+                                                          images.get(), s.size, s.resourceGeneration);
   s.lastRenderCache.viewProjection = viewProjection;
   s.lastRenderCache.prepassReady = (entityPickingEnabled_ || effectiveGtaoEnabled) &&
                                    prepassOut.entityIdTexture != nullptr &&

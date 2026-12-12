@@ -927,21 +927,34 @@ EditorController::EditorController(QObject *parent)
   connect(multiplayerHost_.get(), &EditorMultiplayerHost::stateChanged, this,
           [self = QPointer<EditorController>(this)]() {
             if (self) {
-              self->multiplayerPlayerModel_.sync(self->multiplayerHost_->diagnostics().players);
-              emit self->multiplayerChanged();
+              self->syncMultiplayerState();
             }
+          });
+  connect(multiplayerHost_.get(), &EditorMultiplayerHost::sessionStarted, this,
+          [self = QPointer<EditorController>(this)](int playerCount, int port) {
+            if (!self) {
+              return;
+            }
+            self->syncMultiplayerState();
+            appendConsoleEntry(self->consoleLogModel_, QStringLiteral("info"),
+                               QStringLiteral("runtime"),
+                               QStringLiteral("Launched local %1-player match on 127.0.0.1:%2 (%3)")
+                                   .arg(playerCount)
+                                   .arg(port)
+                                   .arg(self->multiplayerImpairmentProfile()),
+                               self->activeSceneId_, {}, {},
+                               static_cast<qint64>(self->currentTick()));
           });
   connect(multiplayerHost_.get(), &EditorMultiplayerHost::diagnosticsUpdated, this,
           [self = QPointer<EditorController>(this)]() {
             if (self) {
-              self->multiplayerPlayerModel_.sync(self->multiplayerHost_->diagnostics().players);
-              emit self->multiplayerChanged();
+              self->syncMultiplayerState();
             }
           });
   connect(multiplayerHost_.get(), &EditorMultiplayerHost::impairmentProfileChanged, this,
           [self = QPointer<EditorController>(this)]() {
             if (self) {
-              emit self->multiplayerChanged();
+              self->syncMultiplayerState();
             }
           });
   connect(multiplayerHost_.get(), &EditorMultiplayerHost::sessionError, this,
@@ -954,7 +967,7 @@ EditorController::EditorController(QObject *parent)
                                QStringLiteral("runtime"), message, self->activeSceneId_, {}, {},
                                static_cast<qint64>(self->currentTick()));
             emit self->diagnosticChanged();
-            emit self->multiplayerChanged();
+            self->syncMultiplayerState();
           });
   connectStore();
   connect(&workspace_, &GameWorkspaceModel::openGameFileRequested, this,
@@ -1952,6 +1965,7 @@ void EditorController::openDocumentTyped(schema::NativeGameDocument doc, QString
   auto candidate = std::make_unique<Document>(std::move(doc));
   compileTyped(candidate->typed());
   stop();
+  stopLocalMultiplayer();
   document_ = std::move(candidate);
   ++documentGeneration_;
   path_ = std::move(path);
@@ -5130,49 +5144,99 @@ bool EditorController::launchExternalPlayer() {
   }
 }
 
-bool EditorController::multiplayerRunning() const {
-  return multiplayerHost_ && multiplayerHost_->isRunning();
+void EditorController::syncMultiplayerState() {
+  if (!multiplayerHost_) {
+    return;
+  }
+  const MultiplayerDiagnostics &diag = multiplayerHost_->diagnostics();
+  multiplayerPlayerModel_.sync(diag.players);
+
+  const bool nextRunning = multiplayerHost_->isRunning();
+  const int nextPlayerCount = diag.requestedPlayers;
+  const int nextConnectedPlayers = diag.connectedPlayers;
+  const int nextPort = static_cast<int>(diag.loopbackPort);
+  const qulonglong nextTick = static_cast<qulonglong>(diag.authoritativeTick);
+  const double nextAvgRtt = diag.avgRttMs;
+  const double nextDownstream = diag.totalDownstreamKibPerSec;
+  const double nextCorrection = diag.lastCorrectionMeters;
+  const double nextMaxCorrection = diag.maxCorrectionMeters;
+  const QString &nextError = diag.lastError;
+  const QString nextImpairment = multiplayerHost_->impairmentProfileName();
+
+  if (mpState_.running != nextRunning) {
+    mpState_.running = nextRunning;
+    emit multiplayerRunningChanged();
+  }
+  if (mpState_.playerCount != nextPlayerCount) {
+    mpState_.playerCount = nextPlayerCount;
+    emit multiplayerPlayerCountChanged();
+  }
+  if (mpState_.connectedPlayers != nextConnectedPlayers) {
+    mpState_.connectedPlayers = nextConnectedPlayers;
+    emit multiplayerConnectedPlayersChanged();
+  }
+  if (mpState_.port != nextPort) {
+    mpState_.port = nextPort;
+    emit multiplayerPortChanged();
+  }
+  if (mpState_.authoritativeTick != nextTick) {
+    mpState_.authoritativeTick = nextTick;
+    emit multiplayerAuthoritativeTickChanged();
+  }
+  if (mpState_.avgRttMs != nextAvgRtt) {
+    mpState_.avgRttMs = nextAvgRtt;
+    emit multiplayerAvgRttMsChanged();
+  }
+  if (mpState_.downstreamKibPerSec != nextDownstream) {
+    mpState_.downstreamKibPerSec = nextDownstream;
+    emit multiplayerDownstreamKibPerSecChanged();
+  }
+  if (mpState_.correctionMeters != nextCorrection) {
+    mpState_.correctionMeters = nextCorrection;
+    emit multiplayerCorrectionMetersChanged();
+  }
+  if (mpState_.maxCorrectionMeters != nextMaxCorrection) {
+    mpState_.maxCorrectionMeters = nextMaxCorrection;
+    emit multiplayerMaxCorrectionMetersChanged();
+  }
+  if (mpState_.error != nextError) {
+    mpState_.error = nextError;
+    emit multiplayerErrorChanged();
+  }
+  if (mpState_.impairmentProfile != nextImpairment) {
+    mpState_.impairmentProfile = nextImpairment;
+    emit multiplayerImpairmentProfileChanged();
+  }
 }
 
-int EditorController::multiplayerPlayerCount() const {
-  return multiplayerHost_ ? multiplayerHost_->diagnostics().requestedPlayers : 0;
-}
+bool EditorController::multiplayerRunning() const { return mpState_.running; }
 
-int EditorController::multiplayerConnectedPlayers() const {
-  return multiplayerHost_ ? multiplayerHost_->diagnostics().connectedPlayers : 0;
-}
+int EditorController::multiplayerPlayerCount() const { return mpState_.playerCount; }
 
-int EditorController::multiplayerPort() const {
-  return multiplayerHost_ ? static_cast<int>(multiplayerHost_->diagnostics().loopbackPort) : 0;
-}
+int EditorController::multiplayerConnectedPlayers() const { return mpState_.connectedPlayers; }
+
+int EditorController::multiplayerPort() const { return mpState_.port; }
 
 qulonglong EditorController::multiplayerAuthoritativeTick() const {
-  return multiplayerHost_ ? static_cast<qulonglong>(multiplayerHost_->diagnostics().authoritativeTick)
-                          : 0;
+  return mpState_.authoritativeTick;
 }
 
-double EditorController::multiplayerAvgRttMs() const {
-  return multiplayerHost_ ? multiplayerHost_->diagnostics().avgRttMs : 0.0;
-}
+double EditorController::multiplayerAvgRttMs() const { return mpState_.avgRttMs; }
 
 double EditorController::multiplayerDownstreamKibPerSec() const {
-  return multiplayerHost_ ? multiplayerHost_->diagnostics().totalDownstreamKibPerSec : 0.0;
+  return mpState_.downstreamKibPerSec;
 }
 
-double EditorController::multiplayerCorrectionMeters() const {
-  return multiplayerHost_ ? multiplayerHost_->diagnostics().lastCorrectionMeters : 0.0;
-}
+double EditorController::multiplayerCorrectionMeters() const { return mpState_.correctionMeters; }
 
 double EditorController::multiplayerMaxCorrectionMeters() const {
-  return multiplayerHost_ ? multiplayerHost_->diagnostics().maxCorrectionMeters : 0.0;
+  return mpState_.maxCorrectionMeters;
 }
 
-QString EditorController::multiplayerError() const {
-  return multiplayerHost_ ? multiplayerHost_->diagnostics().lastError : QString{};
-}
+QString EditorController::multiplayerError() const { return mpState_.error; }
 
 QString EditorController::multiplayerImpairmentProfile() const {
-  return multiplayerHost_ ? multiplayerHost_->impairmentProfileName() : QStringLiteral("none");
+  return mpState_.impairmentProfile;
 }
 
 void EditorController::setMultiplayerImpairmentProfile(const QString &profile) {
@@ -5198,6 +5262,10 @@ bool EditorController::launchLocalMultiplayer(int playerCount) {
     }
     MultiplayerLaunchConfig config;
     config.documentBytes = QByteArray::fromStdString(document().dump(2));
+    if (stage_) {
+      config.assetRootDirectory = stage_->pinnedRoot();
+      config.assetPin = stage_->pin();
+    }
     config.playerCount = playerCount;
     config.impairment =
         multiplayerHost_ ? multiplayerHost_->impairmentProfile() : ImpairmentProfile::None;
@@ -5208,14 +5276,11 @@ bool EditorController::launchLocalMultiplayer(int playerCount) {
     if (!multiplayerHost_->launch(config)) {
       return false;
     }
-    appendConsoleEntry(consoleLogModel_, QStringLiteral("info"), QStringLiteral("runtime"),
-                       QStringLiteral("Launched local %1-player match on 127.0.0.1:%2 (%3)")
-                           .arg(playerCount)
-                           .arg(multiplayerPort())
-                           .arg(multiplayerImpairmentProfile()),
-                       activeSceneId_, {}, {}, static_cast<qint64>(currentTick()));
     return true;
   } catch (const std::exception &e) {
+    if (multiplayerHost_) {
+      multiplayerHost_->stop();
+    }
     appendConsoleEntry(consoleLogModel_, QStringLiteral("error"), QStringLiteral("runtime"),
                        QString::fromUtf8(e.what()), activeSceneId_, {}, {},
                        static_cast<qint64>(currentTick()));
@@ -5224,13 +5289,17 @@ bool EditorController::launchLocalMultiplayer(int playerCount) {
 }
 
 void EditorController::stopLocalMultiplayer() {
-  if (!multiplayerHost_ || !multiplayerHost_->isRunning()) {
+  if (!multiplayerHost_) {
     return;
   }
+  const bool wasActive = multiplayerHost_->hasActiveResources();
   multiplayerHost_->stop();
-  appendConsoleEntry(consoleLogModel_, QStringLiteral("info"), QStringLiteral("runtime"),
-                     QStringLiteral("Stopped local multiplayer session"), activeSceneId_, {}, {},
-                     static_cast<qint64>(currentTick()));
+  syncMultiplayerState();
+  if (wasActive) {
+    appendConsoleEntry(consoleLogModel_, QStringLiteral("info"), QStringLiteral("runtime"),
+                       QStringLiteral("Stopped local multiplayer session"), activeSceneId_, {}, {},
+                       static_cast<qint64>(currentTick()));
+  }
 }
 
 bool EditorController::multiplayerEnabled() const {
@@ -5768,9 +5837,20 @@ void EditorController::publish() {
         }
       }
     }
+    const PublishedViewportState nextViewportState{
+        .documentGeneration = documentGeneration_,
+        .editGeneration = editGeneration_,
+        .documentRevision = revision(),
+        .activeSceneId = activeSceneId_,
+        .session = session_.get(),
+        .viewport = viewport_.data(),
+        .valid = true,
+    };
+    const bool presentationChanged = (nextViewportState != lastPublishedViewportState_);
+    lastPublishedViewportState_ = nextViewportState;
     mailbox_->publishTyped(std::move(frame));
     if (viewport_) {
-      viewport_->setDocumentTyped(std::move(doc));
+      viewport_->setDocumentTyped(std::move(doc), presentationChanged);
       viewport_->update();
     }
   }

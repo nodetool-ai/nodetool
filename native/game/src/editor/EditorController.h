@@ -155,24 +155,26 @@ class EditorController final : public QObject {
   Q_PROPERTY(QString serverUrl READ serverUrl WRITE setServerUrl NOTIFY serverConfigChanged)
   Q_PROPERTY(QString cloudGameId READ cloudGameId WRITE setCloudGameId NOTIFY serverConfigChanged)
 
-  // Local multiplayer host & live network diagnostics
-  Q_PROPERTY(bool multiplayerRunning READ multiplayerRunning NOTIFY multiplayerChanged)
-  Q_PROPERTY(int multiplayerPlayerCount READ multiplayerPlayerCount NOTIFY multiplayerChanged)
+  // Local multiplayer host & live network diagnostics (per-property NOTIFY signals so 62.5 Hz
+  // telemetry updates do not invalidate unrelated QML bindings)
+  Q_PROPERTY(bool multiplayerRunning READ multiplayerRunning NOTIFY multiplayerRunningChanged)
+  Q_PROPERTY(int multiplayerPlayerCount READ multiplayerPlayerCount NOTIFY
+                 multiplayerPlayerCountChanged)
   Q_PROPERTY(int multiplayerConnectedPlayers READ multiplayerConnectedPlayers NOTIFY
-                 multiplayerChanged)
-  Q_PROPERTY(int multiplayerPort READ multiplayerPort NOTIFY multiplayerChanged)
+                 multiplayerConnectedPlayersChanged)
+  Q_PROPERTY(int multiplayerPort READ multiplayerPort NOTIFY multiplayerPortChanged)
   Q_PROPERTY(qulonglong multiplayerAuthoritativeTick READ multiplayerAuthoritativeTick NOTIFY
-                 multiplayerChanged)
-  Q_PROPERTY(double multiplayerAvgRttMs READ multiplayerAvgRttMs NOTIFY multiplayerChanged)
+                 multiplayerAuthoritativeTickChanged)
+  Q_PROPERTY(double multiplayerAvgRttMs READ multiplayerAvgRttMs NOTIFY multiplayerAvgRttMsChanged)
   Q_PROPERTY(double multiplayerDownstreamKibPerSec READ multiplayerDownstreamKibPerSec NOTIFY
-                 multiplayerChanged)
-  Q_PROPERTY(
-      double multiplayerCorrectionMeters READ multiplayerCorrectionMeters NOTIFY multiplayerChanged)
+                 multiplayerDownstreamKibPerSecChanged)
+  Q_PROPERTY(double multiplayerCorrectionMeters READ multiplayerCorrectionMeters NOTIFY
+                 multiplayerCorrectionMetersChanged)
   Q_PROPERTY(double multiplayerMaxCorrectionMeters READ multiplayerMaxCorrectionMeters NOTIFY
-                 multiplayerChanged)
-  Q_PROPERTY(QString multiplayerError READ multiplayerError NOTIFY multiplayerChanged)
+                 multiplayerMaxCorrectionMetersChanged)
+  Q_PROPERTY(QString multiplayerError READ multiplayerError NOTIFY multiplayerErrorChanged)
   Q_PROPERTY(QString multiplayerImpairmentProfile READ multiplayerImpairmentProfile WRITE
-                 setMultiplayerImpairmentProfile NOTIFY multiplayerChanged)
+                 setMultiplayerImpairmentProfile NOTIFY multiplayerImpairmentProfileChanged)
   Q_PROPERTY(
       QStringList multiplayerImpairmentProfiles READ multiplayerImpairmentProfiles CONSTANT)
 
@@ -575,7 +577,17 @@ signals:
   void scriptDiagnosticChanged();
   void assistantSessionChanged();
   void serverConfigChanged();
-  void multiplayerChanged();
+  void multiplayerRunningChanged();
+  void multiplayerPlayerCountChanged();
+  void multiplayerConnectedPlayersChanged();
+  void multiplayerPortChanged();
+  void multiplayerAuthoritativeTickChanged();
+  void multiplayerAvgRttMsChanged();
+  void multiplayerDownstreamKibPerSecChanged();
+  void multiplayerCorrectionMetersChanged();
+  void multiplayerMaxCorrectionMetersChanged();
+  void multiplayerErrorChanged();
+  void multiplayerImpairmentProfileChanged();
   void pickCompleted(quint64 requestId, const QString &entityId);
   void shellBridgeChanged();
 
@@ -710,6 +722,32 @@ private:
   // Owned local multiplayer launcher (all QProcess/socket/temp-file I/O stays in src/editor/host/).
   std::unique_ptr<EditorMultiplayerHost> multiplayerHost_;
   QString multiplayerServerExecutable_;
+  struct CachedMultiplayerState {
+    bool running = false;
+    int playerCount = 0;
+    int connectedPlayers = 0;
+    int port = 0;
+    qulonglong authoritativeTick = 0;
+    double avgRttMs = 0.0;
+    double downstreamKibPerSec = 0.0;
+    double correctionMeters = 0.0;
+    double maxCorrectionMeters = 0.0;
+    QString error;
+    QString impairmentProfile = QStringLiteral("none");
+  };
+  CachedMultiplayerState mpState_;
+  void syncMultiplayerState();
+  struct PublishedViewportState {
+    quint64 documentGeneration = 0;
+    quint64 editGeneration = 0;
+    std::uint64_t documentRevision = 0;
+    QString activeSceneId;
+    const Session *session = nullptr;
+    const GameViewport *viewport = nullptr;
+    bool valid = false;
+    bool operator==(const PublishedViewportState &) const = default;
+  };
+  PublishedViewportState lastPublishedViewportState_;
   // Shared with GameViewport so GUI/playback/render threads can exchange immutable frames
   // lock-minimally.
   std::shared_ptr<FrameMailbox> mailbox_ = std::make_shared<FrameMailbox>();

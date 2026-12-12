@@ -79,6 +79,7 @@ public:
   [[nodiscard]] bool hasGpuResources() const noexcept;
   [[nodiscard]] std::uint64_t gpuSuspendCount() const noexcept;
   [[nodiscard]] std::uint64_t gpuRecreateCount() const noexcept;
+  [[nodiscard]] std::size_t inFlightPickReadbackCount() const noexcept;
 
   // Reads the entity ID at top-left viewport coordinates (pixelX, pixelY) from
   // the most recently completed entity-ID prepass readback.
@@ -104,7 +105,16 @@ public:
 
 private:
   struct State;
+  struct PendingPickHolder;
+  void cancelPendingPicks(bool flushRhiIfIdle) noexcept;
+
   std::unique_ptr<State> state_;
+  // Shared ownership is required so QRhiReadbackResult::completed callbacks
+  // capture a weak_ptr to the holder (never raw `this`) and retain in-flight
+  // readback result storage across presentation resets and GPU suspension.
+  // Declared after state_ so ~Scene3D() flushes and releases pending readbacks
+  // before destroying state_'s GPU textures.
+  std::shared_ptr<PendingPickHolder> pendingPicks_;
   RenderProfile profile_ = makeRenderProfile(RenderProfilePreset::DesktopHigh);
   DynamicResolutionController dynamicResolution_{profile_};
   bool entityPickingEnabled_ = false;

@@ -488,6 +488,44 @@ private slots:
     QCOMPARE(harness.viewport().reportTyped().tick, std::uint64_t(0));
     QCOMPARE(harness.viewport().reportTyped().entitiesRendered, std::size_t(0));
   }
+
+  void cameraOnlyDocumentUpdatePreservesPresentationState() {
+    // Regression for A4-F8: updating camera-only document preview (resetPresentation = false)
+    // must NOT reset transient GPU presentation state, whereas a real document transition does.
+    OffscreenViewportHarness harness;
+    QVERIFY2(harness.initialize(), "Offscreen QQuickRenderControl initialization failed");
+
+    auto doc3d = makeDoc3D("doc-cam-cache");
+    auto mailbox = std::make_shared<FrameMailbox>();
+    mailbox->publishTyped(makeFrame3D(1, 1));
+
+    harness.viewport().setDocumentTyped(doc3d);
+    harness.viewport().setModels(std::make_shared<RenderModels>());
+    harness.viewport().setMailbox(mailbox);
+    harness.renderFrames(2);
+    QVERIFY2(harness.viewport().renderError().isEmpty(),
+             qPrintable(harness.viewport().renderError()));
+
+    const auto resetsBefore = harness.viewport().rendererPresentationResets();
+
+    // Camera pan/zoom updates pass resetPresentation = false.
+    auto movedCamDoc = doc3d;
+    auto cam = std::get<schema::NativeGameFixedCamera>(*movedCamDoc.camera);
+    cam.position = {1.5, 0.5, 5.0};
+    movedCamDoc.camera = cam;
+    auto frame2 = makeFrame3D(1, 1);
+    frame2.camera = cam;
+    mailbox->publishTyped(frame2);
+    harness.viewport().setDocumentTyped(movedCamDoc, false);
+    harness.renderFrames(2);
+
+    QCOMPARE(harness.viewport().rendererPresentationResets(), resetsBefore);
+
+    // Explicit document replacement (default resetPresentation = true) DOES reset.
+    harness.viewport().setDocumentTyped(makeDoc3D("doc-replaced"));
+    harness.renderFrames(2);
+    QVERIFY(harness.viewport().rendererPresentationResets() > resetsBefore);
+  }
 };
 
 int main(int argc, char **argv) {

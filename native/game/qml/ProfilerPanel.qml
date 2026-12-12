@@ -256,12 +256,16 @@ Item {
                 Ui.Chip {
                     objectName: "multiplayerStatusChip"
                     variant: Ui.Chip.Tone
-                    tone: root.editor.multiplayerRunning ? Ui.Text.Success : Ui.Text.Secondary
+                    tone: root.editor.multiplayerRunning
+                        ? (root.editor.multiplayerPort > 0 ? Ui.Text.Success : Ui.Text.Info)
+                        : Ui.Text.Secondary
                     text: root.editor.multiplayerRunning
-                        ? qsTr("Live %1/%2 · :%3")
-                            .arg(root.editor.multiplayerConnectedPlayers)
-                            .arg(root.editor.multiplayerPlayerCount)
-                            .arg(root.editor.multiplayerPort)
+                        ? (root.editor.multiplayerPort > 0
+                            ? qsTr("Live %1/%2 · :%3")
+                                .arg(root.editor.multiplayerConnectedPlayers)
+                                .arg(root.editor.multiplayerPlayerCount)
+                                .arg(root.editor.multiplayerPort)
+                            : qsTr("Starting %1P…").arg(root.editor.multiplayerPlayerCount))
                         : qsTr("Idle")
                 }
 
