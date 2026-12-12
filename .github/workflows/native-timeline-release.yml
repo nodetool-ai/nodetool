@@ -1,11 +1,10 @@
 name: Native timeline release
 
-# Called by release.yaml for every NodeTool release (v* tags and nightlies).
-# A separate job attaches the verified timeline-<platform> artifacts after
-# the desktop release publishes. This workflow builds the
-# commit of the calling run. A ref input would let the restored caches of
-# setup-native-timeline meet a checkout chosen by a caller (CodeQL cache
-# poisoning), so release.yaml skips it when the release builds another commit.
+# Called by release-native.yml on `native-v*` tags. Its publish job attaches
+# the verified timeline-<platform> artifacts to the native release. This
+# workflow builds the commit of the calling run. A ref input would let the
+# restored caches of setup-native-timeline meet a checkout chosen by a caller
+# (CodeQL cache poisoning), so it has none.
 # A manual run builds the commit of the chosen branch and keeps the packages
 # as workflow artifacts for 7 days. It publishes no release.
 on:

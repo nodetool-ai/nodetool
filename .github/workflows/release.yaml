@@ -1,5 +1,9 @@
 name: Release
 
+# The Electron desktop app, its updater manifests, the web archive, the MCP
+# bundle and the SDK contract bundle. The native apps, such as the native
+# timeline, ship from release-native.yml on `native-v*` tags.
+
 on:
   push:
     tags:
@@ -1178,23 +1182,6 @@ jobs:
             electron/dist/*.blockmap
             electron/dist/*.yml
 
-  # The native timeline app with the NodeTool server inside, for macOS,
-  # Windows and Linux. Its assets join the published release separately. It builds the
-  # run's own commit, so a desktop recovery from source_tag skips it.
-  native-timeline:
-    name: Native timeline
-    needs: [preflight]
-    if: ${{ !failure() && !cancelled() && needs.preflight.result == 'success' && needs.preflight.outputs.ref == github.sha }}
-    uses: ./.github/workflows/native-timeline-release.yml
-    # A called workflow's permissions are capped by the caller's; native-timeline-release.yml
-    # calls ci-image.yml (packages: write) and pulls the ci-native image (packages: read).
-    permissions:
-      contents: read
-      packages: write
-    with:
-      version: ${{ needs.preflight.outputs.version }}
-    secrets: inherit
-
   nightly-docker-tag:
     name: Retag GHCR image for nightly
     # Waits for the desktop build so :nightly only moves when it succeeded.
@@ -1329,44 +1316,3 @@ jobs:
             release-assets/*.mcpb
             release-assets/nodetool-sdk-v1-contract-*.tar
           fail_on_unmatched_files: true
-
-  publish-native-timeline:
-    name: Attach native Timeline packages
-    needs: [preflight, publish-release, native-timeline]
-    if: ${{ !cancelled() && needs.publish-release.result == 'success' && needs.native-timeline.result == 'success' }}
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - name: Download verified Timeline artifacts
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: timeline-*
-          merge-multiple: true
-          path: timeline-assets
-      - name: Attach Timeline packages
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          TAG: ${{ needs.preflight.outputs.tag }}
-          VERSION: ${{ needs.preflight.outputs.version }}
-        run: |
-          set -euo pipefail
-          assets=(
-            "nodetool-timeline-$VERSION-macos-arm64.zip"
-            "nodetool-timeline-$VERSION-windows-x64.zip"
-            "nodetool-timeline-$VERSION-linux-x64.AppImage"
-          )
-          for asset in "${assets[@]}"; do
-            test -s "timeline-assets/$asset" || { echo "::error::Missing Timeline package $asset"; exit 1; }
-          done
-          uploaded=$(gh release view "$TAG" --json assets --jq '.assets[] | select(.state == "uploaded") | .name')
-          pending=()
-          for asset in "${assets[@]}"; do
-            if ! grep -Fxq -- "$asset" <<< "$uploaded"; then
-              pending+=("timeline-assets/$asset")
-            fi
-          done
-          if (( ${#pending[@]} > 0 )); then
-            gh release upload "$TAG" "${pending[@]}"
-          fi
