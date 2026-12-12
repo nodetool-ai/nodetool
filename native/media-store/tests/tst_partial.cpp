@@ -741,6 +741,32 @@ void promoteFailure() {
         auto second = lease.whenComplete().wait();
         CHECK(!second && second.error().code == Errc::Busy);
     }
+    // Part C (F1): promote() observing a pre-existing error/stop after persist() must not
+    // self-deadlock on state.mutex when invoking failPromote().
+    {
+        Store store;
+        Gate gate;
+        auto options = store.options("pre-stopped");
+        options.size = 0;
+        options.post = gate.post();
+        auto entry = store.open(std::move(options));
+        auto lease = entry->lease();
+        auto op = lease.whenComplete();
+        // promote() is now queued on `gate`; stop() sets state.error before promote() runs.
+        entry->stop();
+        gate.release();
+        auto first = std::move(op).wait();
+        CHECK(!first && first.error().code == Errc::Cancelled);
+        // Wait for the queued promote() job to run and return (proves no self-deadlock on state.mutex).
+        const auto deadline = Clock::now() + 2s;
+        while (gate.ran.load() < 1 && Clock::now() < deadline) std::this_thread::sleep_for(1ms);
+        CHECK(gate.ran.load() >= 1);
+        entry->abort(Error{Errc::Cancelled, "drained", {}});
+        CHECK(!entry->stats().promoted && entry->stats().failed);
+        CHECK(!fs::exists(store.dir.path / "pre-stopped.media"));
+        auto second = lease.whenComplete().wait();
+        CHECK(!second && second.error().code == Errc::Cancelled);
+    }
 }
 
 // STOR-4: zero-byte partial files and fully recovered partial files must schedule promote()

@@ -763,13 +763,15 @@ void promote(const std::shared_ptr<Partial>& self, Partial::State& state) {
     };
     if (auto saved = persist(state, true); !saved) { failPromote(saved.error()); return; }
     std::uint64_t expectedSize = 0;
+    std::optional<Error> preFailure;
     {
         std::lock_guard lock(state.mutex);
-        if (state.error) { failPromote(*state.error); return; }
-        if (state.stop.stop_requested()) { failPromote(detail::cancelled()); return; }
-        if (!state.total) { failPromote(disk("cannot promote partial entry without total size")); return; }
-        expectedSize = *state.total;
+        if (state.error) preFailure = *state.error;
+        else if (state.stop.stop_requested()) preFailure = detail::cancelled();
+        else if (!state.total) preFailure = disk("cannot promote partial entry without total size");
+        else expectedSize = *state.total;
     }
+    if (preFailure) { failPromote(std::move(*preFailure)); return; }
     std::uint64_t diskSize = 0;
     if (!state.fd.fileSize(diskSize) || (diskSize != expectedSize && !state.fd.truncate(expectedSize))) {
         failPromote(disk("cannot size part file for promotion"));
