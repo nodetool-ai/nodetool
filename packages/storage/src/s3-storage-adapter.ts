@@ -290,6 +290,50 @@ export class S3StorageAdapter implements StorageAdapter {
     }
   }
 
+  async retrieveRange(
+    uri: string,
+    range: { start: number; end: number }
+  ): Promise<Uint8Array | null> {
+    const parsed = this.parseUri(uri);
+    if (!parsed || parsed.bucket !== this.bucket) return null;
+    try {
+      const { body } = await this.getClient().getObject({
+        bucket: parsed.bucket,
+        key: parsed.key,
+        range
+      });
+      return body;
+    } catch {
+      return null;
+    }
+  }
+
+  async copy(fromUri: string, toKey: string): Promise<string | null> {
+    const parsed = this.parseUri(fromUri);
+    if (!parsed || parsed.bucket !== this.bucket) return null;
+    const client = this.getClient();
+    if (!client.copyObject) return null;
+    const objectKey = joinStorageKey(this.prefix ?? undefined, toKey);
+    try {
+      await client.copyObject({
+        bucket: this.bucket,
+        key: objectKey,
+        sourceBucket: parsed.bucket,
+        sourceKey: parsed.key
+      });
+    } catch (err) {
+      // A missing source is the caller's to report. Anything else is not.
+      if (err instanceof S3Error && err.code === "NoSuchKey") return null;
+      throw new Error(
+        `S3 copy failed for s3://${this.bucket}/${parsed.key}: ${
+          err instanceof Error ? err.message : String(err)
+        }`,
+        { cause: err }
+      );
+    }
+    return `s3://${this.bucket}/${objectKey}`;
+  }
+
   async exists(uri: string): Promise<boolean> {
     const parsed = this.parseUri(uri);
     if (!parsed || parsed.bucket !== this.bucket) return false;
@@ -443,7 +487,12 @@ export class S3StorageAdapter implements StorageAdapter {
       key: objectKey,
       expiresIn
     });
-    const headers: Record<string, string> = {};
+    // The same Cache-Control a server upload stores, so a browser may keep
+    // the object for the life of its URL. Without it the object is stored
+    // with none and every mount of an `<img>` downloads it again.
+    const headers: UploadTarget["headers"] = {
+      "cache-control": objectCacheControl()
+    };
     if (opts.contentType) headers["content-type"] = opts.contentType;
     return {
       url,

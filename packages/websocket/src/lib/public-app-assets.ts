@@ -3,9 +3,8 @@
  * visitor. Public app sessions may only open `/ws`, so browser media cannot
  * use the authenticated storage route after the page has loaded.
  */
-import { loadAssetStorageConfig } from "@nodetool-ai/config";
 import { Asset } from "@nodetool-ai/models";
-import { createAssetUrlBuilder } from "@nodetool-ai/storage";
+import { sharedAssetUrlBuilder } from "./asset-url-builder.js";
 
 import { getAssetStorageKey } from "@nodetool-ai/asset-services/asset-paths";
 
@@ -59,7 +58,7 @@ export async function resolvePublicAppStaticAssetLocators(
   value: unknown,
   userId: string
 ): Promise<unknown> {
-  const buildUrl = createAssetUrlBuilder(loadAssetStorageConfig());
+  const buildUrl = sharedAssetUrlBuilder();
   const resolved = new Map<string, Promise<string>>();
 
   const resolve = async (candidate: unknown): Promise<unknown> => {

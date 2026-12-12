@@ -67,6 +67,19 @@ describe("S3Client addressing", () => {
     );
   });
 
+  it("sends an inclusive Range header, signed, for a ranged get", async () => {
+    const fetchFn = mockFetch();
+    await client(fetchFn).getObject({
+      bucket: "b",
+      key: "v.mp4",
+      range: { start: 0, end: 4095 }
+    });
+    const { init } = requestOf(fetchFn);
+    const headers = init.headers as Record<string, string>;
+    expect(headers.range).toBe("bytes=0-4095");
+    expect(headers.authorization).toMatch(/SignedHeaders=host;range;/);
+  });
+
   it("uses path-style URLs for endpoint overrides (MinIO)", async () => {
     const fetchFn = mockFetch();
     await client(fetchFn, { endpoint: "http://minio:9000" }).getObject({

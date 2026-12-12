@@ -188,23 +188,31 @@ async function deleteAssetObjects(asset: AssetModel): Promise<void> {
   const fileNames = asset.external_path
     ? derived
     : [...assetFileNameCandidates(asset.id, asset.content_type), ...derived];
-  for (const fileName of fileNames) {
-    for (const key of assetKeyCandidates(asset.user_id, fileName)) {
-      try {
-        const uri = adapter.uriForKey(key);
-        if (await adapter.exists(uri)) {
-          await adapter.delete(uri);
+  const keys = fileNames.flatMap((fileName) =>
+    assetKeyCandidates(asset.user_id, fileName)
+  );
+  // `delete` answers false for a key with nothing under it, so no `exists`
+  // first: that was a second round trip per key on an object store. The
+  // keys are independent, so they go in small groups.
+  for (let start = 0; start < keys.length; start += OBJECT_DELETE_CONCURRENCY) {
+    await Promise.all(
+      keys.slice(start, start + OBJECT_DELETE_CONCURRENCY).map(async (key) => {
+        try {
+          await adapter.delete(adapter.uriForKey(key));
+        } catch (err) {
+          log.warn("asset object delete failed", {
+            assetId: asset.id,
+            key,
+            error: String(err)
+          });
         }
-      } catch (err) {
-        log.warn("asset object delete failed", {
-          assetId: asset.id,
-          key,
-          error: String(err)
-        });
-      }
-    }
+      })
+    );
   }
 }
+
+/** Storage requests one asset delete keeps in flight, and folder children deleted at once. */
+const OBJECT_DELETE_CONCURRENCY = 8;
 
 /**
  * Delete an asset row together with the bytes it points at.
@@ -263,17 +271,21 @@ async function deleteFolderRecursive(
   visited.add(folderId);
 
   const children = await Asset.getChildren(userId, folderId, 10000);
-  const deletedIdsArrays = await Promise.all(
-    children.map(async (child) => {
-      if (child.content_type === "folder") {
-        return deleteFolderRecursive(userId, child.id, visited);
-      } else {
+  const deletedIds: string[] = [];
+  // In groups: every child at once opened a request per object of a folder
+  // with thousands of assets.
+  for (let start = 0; start < children.length; start += OBJECT_DELETE_CONCURRENCY) {
+    const group = await Promise.all(
+      children.slice(start, start + OBJECT_DELETE_CONCURRENCY).map(async (child) => {
+        if (child.content_type === "folder") {
+          return deleteFolderRecursive(userId, child.id, visited);
+        }
         await deleteAssetWithObjects(child);
         return [child.id];
-      }
-    })
-  );
-  const deletedIds = deletedIdsArrays.flat();
+      })
+    );
+    deletedIds.push(...group.flat());
+  }
   const folder = await Asset.find(userId, folderId);
   if (folder) {
     await folder.delete();
