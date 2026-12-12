@@ -18,9 +18,6 @@
       "status": "running",
       "result": null,
       "error": null,
-      "properties": {
-        "code": "return { output: inputs.text.toUpperCase() };"
-      },
       "provider_cost": null
     }
   },
@@ -34,9 +31,6 @@
       "status": "running",
       "result": null,
       "error": null,
-      "properties": {
-        "name": "result"
-      },
       "provider_cost": null
     }
   },
@@ -98,10 +92,10 @@
         "output": "HELLO RELIABILITY"
       },
       "error": null,
+      "provider_cost": null,
       "properties": {
         "code": "return { output: inputs.text.toUpperCase() };"
-      },
-      "provider_cost": null
+      }
     }
   },
   {
@@ -155,10 +149,10 @@
         "output": "HELLO RELIABILITY"
       },
       "error": null,
+      "provider_cost": null,
       "properties": {
         "name": "result"
-      },
-      "provider_cost": null
+      }
     }
   },
   {

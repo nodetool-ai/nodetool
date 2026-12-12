@@ -57,6 +57,7 @@ const SHARED = new Set([
 ]);
 
 const COPIED = new Set([
+  "_messageHead",
   "jobId",
   "workflowId",
   "threadId",

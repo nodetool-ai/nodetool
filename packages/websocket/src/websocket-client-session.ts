@@ -12,7 +12,8 @@ import {
   type ResourceChangeSubscriber
 } from "./lib/resource-change-fanout.js";
 import {
-  createSystemStatsSampler,
+  ensureSharedSystemStatsSampler,
+  getSharedSystemStats,
   systemStatsBroadcastEnabled
 } from "./system-stats.js";
 import { resolveContentUrls } from "./resolve-media-urls.js";
@@ -198,6 +199,21 @@ function assertValidOutboundMessage(message: Record<string, unknown>): void {
           .join("; ")
     );
   }
+}
+
+/**
+ * Frames the fanout shares between sessions are frozen. Encode each once and
+ * hand every recipient the same bytes.
+ */
+const encodedSharedFrames = new WeakMap<object, Uint8Array>();
+function packSharedFrame(payload: Record<string, unknown>): Uint8Array {
+  if (!Object.isFrozen(payload)) return packWebSocketMessage(payload);
+  let bytes = encodedSharedFrames.get(payload);
+  if (!bytes) {
+    bytes = packWebSocketMessage(payload);
+    encodedSharedFrames.set(payload, bytes);
+  }
+  return bytes;
 }
 
 export interface WebSocketReceiveFrame {
@@ -402,6 +418,8 @@ export class WebSocketClientSession implements ClientSession {
   mode: WebSocketMode = "binary";
   /** Set by `set_local_paths`; off until the client asks. */
   localPaths = false;
+  /** Runs whose `run_trace` frames this client asked for. Null: every run. */
+  private watchedRunIds: Set<string> | null = null;
   userId: string | null;
   authToken: string | null;
   /**
@@ -564,7 +582,8 @@ export class WebSocketClientSession implements ClientSession {
     this.nodeRegistry = options.nodeRegistry;
     this.pythonBridge = options.pythonBridge;
     this.frontendRendererRegistry = options.frontendRendererRegistry;
-    this.getSystemStats = options.getSystemStats ?? createSystemStatsSampler();
+    if (!options.getSystemStats) ensureSharedSystemStatsSampler();
+    this.getSystemStats = options.getSystemStats ?? getSharedSystemStats;
     this.systemStatsEnabled =
       options.systemStatsEnabled ?? systemStatsBroadcastEnabled();
     this.inference = new DirectInferenceHandler(this, {
@@ -636,6 +655,13 @@ export class WebSocketClientSession implements ClientSession {
         },
         setLocalPaths: (enabled) => {
           this.localPaths = enabled;
+        },
+        watchRunTrace: (runId, enabled) => {
+          // The first watch switches this connection from "every run" to
+          // "only watched runs". Older clients never send it and keep every frame.
+          this.watchedRunIds ??= new Set();
+          if (enabled) this.watchedRunIds.add(runId);
+          else this.watchedRunIds.delete(runId);
         },
         clearModels: () => this.clearModels(),
         setOpenProject: (projectId) =>
@@ -919,6 +945,7 @@ export class WebSocketClientSession implements ClientSession {
       message.thread_id === session.threadId
     ) {
       session.emit(message);
+      await session.whenDeliveryCaughtUp();
       return;
     }
     // Same for a resilient run's frames — including its terminal job_update,
@@ -929,6 +956,7 @@ export class WebSocketClientSession implements ClientSession {
     const jobSession = this.jobs.resolveJobSession(message.job_id);
     if (jobSession && jobSession.status === "running") {
       jobSession.emit(message);
+      await jobSession.whenDeliveryCaughtUp();
       return;
     }
     await this.sendToSocket(message);
@@ -995,7 +1023,7 @@ export class WebSocketClientSession implements ClientSession {
         return;
       }
       if (mode === "binary") {
-        await websocket.sendBytes(packWebSocketMessage(payload));
+        await websocket.sendBytes(packSharedFrame(payload));
       } else {
         await websocket.sendText(JSON.stringify(payload));
       }
@@ -1384,7 +1412,13 @@ export class WebSocketClientSession implements ClientSession {
       (error) => this.logError("Run trace delivery failed", error)
     );
     this.unsubscribeRunTrace = subscribeRunTraceUpdates((userId, update) => {
-      if (!this.appSession && userId === this.userId) { this.runTraceDelivery?.enqueue(update); }
+      if (
+        !this.appSession &&
+        userId === this.userId &&
+        (this.watchedRunIds === null || this.watchedRunIds.has(update.run_id))
+      ) {
+        this.runTraceDelivery?.enqueue(update);
+      }
     });
     this.unsubscribeResourceChanges = subscribeResourceChanges(
       this.resourceChangeSubscriber

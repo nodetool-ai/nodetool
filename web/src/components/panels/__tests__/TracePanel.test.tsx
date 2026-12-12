@@ -15,7 +15,7 @@ jest.mock("../../../trpc/client", () => ({ trpcClient: { runs: {
   list: { query: jest.fn() }, get: { query: jest.fn() }, trace: { query: jest.fn() }, logs: { query: jest.fn() }
 } } }));
 jest.mock("../../../lib/websocket/GlobalWebSocketManager", () => ({
-  globalWebSocketManager: { subscribeEvent: jest.fn(() => jest.fn()), ensureConnection: jest.fn().mockResolvedValue(undefined) }
+  globalWebSocketManager: { subscribeEvent: jest.fn(() => jest.fn()), isConnectionOpen: jest.fn(() => false), send: jest.fn().mockResolvedValue(undefined), ensureConnection: jest.fn().mockResolvedValue(undefined) }
 }));
 jest.mock("../../runs/AskRunAgentButton", () => ({ AskRunAgentButton: ({ runId, spanId }: { runId: string; spanId?: string }) => <button data-run={runId} data-span={spanId}>Ask the agent</button> }));
 

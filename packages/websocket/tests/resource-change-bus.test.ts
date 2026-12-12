@@ -152,3 +152,25 @@ it("still throws for a malformed single envelope so the channel resyncs", () => 
   const bus = new ResourceChangeBus("one");
   expect(() => bus.receive(JSON.stringify({ origin: "two" }))).toThrow();
 });
+
+it("does not publish models no client reads", () => {
+  class RunEvent extends DBModel {}
+  class Example extends DBModel {}
+  const seen = vi.fn();
+  startResourceChangeFeeds();
+  const off = resourceChangeBus.subscribe(seen);
+  try {
+    ModelObserver.notify(
+      new RunEvent({ id: "a".repeat(32) }),
+      ModelChangeEvent.CREATED
+    );
+    expect(seen).not.toHaveBeenCalled();
+    const example = new Example({ id: "b".repeat(32), user_id: "A" });
+    vi.spyOn(example, "getEtag").mockReturnValue("etag");
+    vi.spyOn(example, "partitionValue").mockReturnValue("b".repeat(32));
+    ModelObserver.notify(example, ModelChangeEvent.CREATED);
+    expect(seen).toHaveBeenCalledTimes(1);
+  } finally {
+    off();
+  }
+});

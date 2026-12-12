@@ -2223,14 +2223,19 @@ export class NodeActor {
       result: result ?? null,
       error: error ?? null
     };
-    const tail = {
-      properties:
-        isObjectValue(this.node.properties)
-          ? (this.node.properties as Record<string, unknown>)
-          : null,
+    // `properties` echo the node's settings, which can be large (prompts,
+    // code). The terminal update carries them, so progress updates leave them
+    // out instead of repeating them on every frame.
+    const progressOnly = status === "running" || status === "warning";
+    const tail: Record<string, unknown> = {
       // This node's own charge. The context slot is shared by every actor.
       provider_cost: this._costSlot.cost
     };
+    if (!progressOnly) {
+      tail.properties = isObjectValue(this.node.properties)
+        ? (this.node.properties as Record<string, unknown>)
+        : null;
+    }
     // Omitted (not null) when absent: every consumer treats a missing
     // detail as "no structured cause", and the reliability goldens pin
     // the node_update wire shape for ordinary runs.

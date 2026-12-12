@@ -46,6 +46,10 @@ function envInt(name: string, fallback: number): number {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
 }
 
+/** Queued deliveries past which emitters wait for the socket. */
+const DELIVERY_HIGH_WATER = 256;
+const DELIVERY_LOW_WATER = 128;
+
 const MAX_BUFFERED_EVENTS = () =>
   envInt("NODETOOL_JOB_REPLAY_BUFFER_EVENTS", 2000);
 const DETACH_GRACE_MS = () =>
@@ -108,12 +112,13 @@ export class JobRunSession {
   private target: JobRunDeliveryTarget | null = null;
   /**
    * Serializes delivery: replayed frames enqueue before any live frame that
-   * arrives after attach, so the client always sees seq order. Unbounded —
-   * a slow socket grows the chain rather than applying backpressure to the
-   * run; the buffer above is what bounds memory. Mirrored from the chat
-   * turn's chain.
+   * arrives after attach, so the client always sees seq order. Emitters
+   * wait on {@link whenDeliveryCaughtUp} so a slow socket slows the run
+   * instead of growing the chain.
    */
   private deliveryChain: Promise<void> = Promise.resolve();
+  private pendingDeliveries = 0;
+  private deliveryWaiters: Array<() => void> = [];
   private detachTimer: NodeJS.Timeout | null = null;
   private retentionTimer: NodeJS.Timeout | null = null;
 
@@ -234,11 +239,34 @@ export class JobRunSession {
   }
 
   private enqueueDelivery(fn: () => Promise<void>): void {
-    this.deliveryChain = this.deliveryChain.then(fn).catch((err) => {
-      log.warn("Job run delivery failed", {
-        jobId: this.jobId,
-        error: err instanceof Error ? err.message : String(err)
+    this.pendingDeliveries += 1;
+    this.deliveryChain = this.deliveryChain
+      .then(fn)
+      .catch((err) => {
+        log.warn("Job run delivery failed", {
+          jobId: this.jobId,
+          error: err instanceof Error ? err.message : String(err)
+        });
+      })
+      .finally(() => {
+        this.pendingDeliveries -= 1;
+        if (this.pendingDeliveries <= DELIVERY_LOW_WATER) {
+          const waiters = this.deliveryWaiters;
+          this.deliveryWaiters = [];
+          for (const resolve of waiters) resolve();
+        }
       });
+  }
+
+  /**
+   * Resolves once the socket has caught up to within the high-water mark.
+   * The relay loop awaits it after each frame, so a slow reader slows the
+   * run's producers instead of growing the delivery chain.
+   */
+  whenDeliveryCaughtUp(): Promise<void> {
+    if (this.pendingDeliveries < DELIVERY_HIGH_WATER) return Promise.resolve();
+    return new Promise<void>((resolve) => {
+      this.deliveryWaiters.push(resolve);
     });
   }
 }

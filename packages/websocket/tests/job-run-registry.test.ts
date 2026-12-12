@@ -239,3 +239,45 @@ describe("JobRunSession", () => {
     });
   });
 });
+
+describe("JobRunSession backpressure", () => {
+  it("holds the emitter once deliveries pile up and releases it as the socket catches up", async () => {
+    const registry = new JobRunRegistry();
+    const session = registry.open("u1", "j-bp", "wf1", makeHooks());
+    const releases: Array<() => void> = [];
+    session.attach(
+      {
+        deliver: () =>
+          new Promise<void>((resolve) => {
+            releases.push(resolve);
+          })
+      },
+      0
+    );
+    for (let i = 0; i < 300; i++) session.emit({ type: "chunk", job_id: "j-bp", content: "x" });
+    let caughtUp = false;
+    void session.whenDeliveryCaughtUp().then(() => {
+      caughtUp = true;
+    });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(caughtUp).toBe(false);
+    // The chain delivers one frame at a time, so release them in turn.
+    while (!caughtUp) {
+      const release = releases.shift();
+      if (!release) {
+        await new Promise((r) => setTimeout(r, 0));
+        continue;
+      }
+      release();
+      await new Promise((r) => setTimeout(r, 0));
+    }
+    expect(caughtUp).toBe(true);
+  });
+
+  it("does not hold the emitter when nothing is attached", async () => {
+    const registry = new JobRunRegistry();
+    const session = registry.open("u1", "j-nt", "wf1", makeHooks());
+    for (let i = 0; i < 1000; i++) session.emit({ type: "chunk", job_id: "j-nt", content: "x" });
+    await expect(session.whenDeliveryCaughtUp()).resolves.toBeUndefined();
+  });
+});
