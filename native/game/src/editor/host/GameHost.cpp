@@ -252,23 +252,41 @@ bool WorkspaceHostOpener::start(HostChoice choice, bool explicitDataDir, OpenRem
         std::cerr << "Workspace host local open failed: " << res.error().message << '\n';
       }
     }
-    if (!state->alive.load() || state->generation.load() != generation) {
-      if (host) {
-        (void)host->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(2));
-        host.reset();
+    std::shared_ptr<GameHost> staleHost;
+    bool keep = false;
+    {
+      std::lock_guard lock(state->pendingMutex);
+      keep = state->alive.load() && state->generation.load() == generation;
+      if (keep) {
+        staleHost = std::exchange(state->pendingHost, std::move(host));
+      } else {
+        staleHost = std::move(host);
       }
+    }
+    if (staleHost) {
+      (void)staleHost->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(2));
+      staleHost.reset();
+    }
+    if (!keep) {
       state->inFlight.store(false);
       return;
     }
-    receiver->post([state, generation, host = std::move(host), error = std::move(error),
+    // The posted lambda holds no GameHost reference, so Receiver::~Receiver()
+    // during cancel() never shuts down a GameHost synchronously on the UI thread.
+    receiver->post([state, generation, error = std::move(error),
                     onReady = std::move(onReady)]() mutable {
+      std::shared_ptr<GameHost> delivered;
+      {
+        std::lock_guard lock(state->pendingMutex);
+        delivered = std::move(state->pendingHost);
+      }
       state->inFlight.store(false);
       if (!state->alive.load() || state->generation.load() != generation) {
-        GameHost::release(std::move(host));
+        GameHost::release(std::move(delivered));
         return;
       }
       if (onReady) {
-        onReady(std::move(host), std::move(error));
+        onReady(std::move(delivered), std::move(error));
       }
     });
   });
@@ -281,6 +299,12 @@ void WorkspaceHostOpener::cancel() {
   if (worker_.joinable()) {
     worker_.join();
   }
+  std::shared_ptr<GameHost> pending;
+  {
+    std::lock_guard lock(state_->pendingMutex);
+    pending = std::move(state_->pendingHost);
+  }
+  GameHost::release(std::move(pending));
   state_->inFlight.store(false);
   receiver_.reset();
 }

@@ -35,6 +35,7 @@
 #include <iostream>
 #include <functional>
 #include <optional>
+#include <utility>
 using namespace nodetool::game;
 namespace {
 // Runs `job` on a helper thread while the UI thread waits in its event loop.
@@ -277,7 +278,7 @@ int main(int argc, char **argv) {
           workspaceChoice, explicitDataDir, openRemoteHost,
           [&controller, &sessionDirectory](std::shared_ptr<GameHost> host, const QString &error) {
             if (host) {
-              sessionDirectory.host = host;
+              GameHost::release(std::exchange(sessionDirectory.host, host));
               controller.workspace()->setHost(std::move(host));
             } else {
               controller.workspace()->projectFiles()->setFolderResolving(false);

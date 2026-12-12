@@ -644,6 +644,46 @@ private slots:
     QCOMPARE(deliveredError, QString());
     QCOMPARE(contactedUrl, QUrl(QStringLiteral("http://127.0.0.1:8899")));
   }
+
+  // Canceling WorkspaceHostOpener before Qt drains the queued delivery must
+  // release the pending GameHost off the UI thread instead of running
+  // GameHost::shutdown() synchronously inside Receiver::~Receiver().
+  void workspaceHostOpenerCancelReleasesUndrainedHostOffUiThread() {
+    QObject target;
+    WorkspaceHostOpener opener(&target);
+    HostChoice choice;
+    choice.probe = QUrl(QStringLiteral("http://127.0.0.1:1"));
+    choice.local.dataDir = toPath(QDir::tempPath());
+
+    auto posted = std::make_shared<std::promise<void>>();
+    auto postedFuture = posted->get_future();
+    std::weak_ptr<GameHost> weakHost;
+    bool callbackRan = false;
+    QVERIFY(opener.start(
+        choice, true,
+        [](const QUrl &) -> nodetool::Result<std::shared_ptr<GameHost>> {
+          return nodetool::Error{nodetool::Errc::Offline, "unused", {}};
+        },
+        [&callbackRan](std::shared_ptr<GameHost> host, const QString &) {
+          callbackRan = true;
+          GameHost::release(std::move(host));
+        },
+        [](const QUrl &, std::chrono::milliseconds) { return false; },
+        [posted, &weakHost](LocalGameOptions) -> nodetool::Result<std::shared_ptr<GameHost>> {
+          auto host = GameHost::adopt(nullptr, nullptr);
+          weakHost = host;
+          posted->set_value();
+          return host;
+        }));
+
+    // Wait for the worker to produce the host without pumping Qt's event loop so
+    // the delivery remains queued in Receiver when cancel() runs.
+    QCOMPARE(postedFuture.wait_for(std::chrono::seconds(5)), std::future_status::ready);
+    opener.cancel();
+    QCoreApplication::processEvents();
+    QVERIFY(!callbackRan);
+    QTRY_VERIFY_WITH_TIMEOUT(weakHost.expired(), 5000);
+  }
 };
 
 QTEST_MAIN(LocalGameHostTest)

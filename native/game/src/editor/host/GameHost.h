@@ -223,11 +223,14 @@ public:
 
 private:
   // Shared between UI thread, worker thread, and queued UI-thread deliveries so
-  // cancellation and destruction never race or touch raw `this`.
+  // cancellation and destruction never race, touch raw `this`, or destroy a
+  // GameHost synchronously on the UI thread.
   struct State {
     std::atomic<bool> alive{true};
     std::atomic<bool> inFlight{false};
     std::atomic<std::uint64_t> generation{0};
+    std::mutex pendingMutex;
+    std::shared_ptr<GameHost> pendingHost; // guarded by pendingMutex
   };
 
   // Owned on the UI thread so posted deliveries stay alive until Qt drains them.
