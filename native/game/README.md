@@ -12,6 +12,7 @@ implements.
 ## Documentation
 
 - [Architecture Specification](docs/ARCHITECTURE.md) — module layers, boundary-only JSON, tick pipeline, threading, and scripting contracts.
+- [Cross-Platform Multiplayer Design](docs/MULTIPLAYER.md), [Binary Match Protocol (NGMP v1)](docs/PROTOCOL.md), [Multiplayer Release Qualification](docs/MULTIPLAYER_QUALIFICATION.md), and [Implementation Plan](../../docs/plans/native-game-multiplayer.md) cover the authoritative server, replication, prediction, physics, browser, and mobile targets.
 - [Component System Specification](docs/COMPONENT_SYSTEM.md) — typed document authority, generated metadata, play-mode EnTT ECS, and editor integration.
 - [Rendering and Animation Design](docs/RENDERING_DESIGN.md) — QRhi passes, GPU skinning, cache retention, and 2D rendering.
 - [Quality, Testing, and Verification](docs/QUALITY_AND_TESTING.md) — verification pyramid, coverage guards, benchmarks, and parallel-agent build protocol.
@@ -22,14 +23,17 @@ implements.
 
 | Target | Kind | Role | Key dependencies |
 |---|---|---|---|
-| `game_types`, `game_scene`, `game_boundary_json`, `game_physics`, `game_presentation`, `game_document`, `game_scripts`, `game_assets`, `game_core`, `game_service`, `game_browser_bridge` | Static libraries | Portable headless document, ECS, physics, Luau scripting, presentation, and RPC stack (`cmake/Portable.cmake`) | EnTT `3.14.0`, Jolt `5.3.0`, Luau `0.748`, `nlohmann/json` `3.12.0` |
+| `game_types`, `game_scene`, `game_boundary_json`, `game_physics`, `game_presentation`, `game_document`, `game_scripts`, `game_assets`, `game_core`, `game_service`, `game_multiplayer_client`, `game_browser_bridge` | Static libraries | Portable headless document, ECS, physics (with `CharacterMotor` and hinges), Luau scripting, presentation, socket-free multiplayer client, binary frame codec, and RPC stack (`cmake/Portable.cmake`) | EnTT `3.14.0`, Jolt `5.3.0`, Luau `0.748`, `nlohmann/json` `3.12.0` |
+| `game_network`, `game_replication`, `game_server_lib`, `game-server` | Static libraries / executable | NGMP v1 binary protocol, WebSocket/in-memory transports, delta replication, client prediction, interpolation, and standalone Qt-free authoritative match server (`cmake/Multiplayer.cmake`) | `game_types`, `game_physics`, `game_core`, `Threads::Threads` (`ws2_32` on Windows) |
 | `game_audio`, `game_player_audio` | Libraries | Headless audio mixer and asset-backed player audio (`cmake/Audio.cmake`) | `miniaudio.h` from [`../audio-io`](../audio-io/README.md) |
 | `game_animation` | Static library | Parallel skinning and animation evaluation (`cmake/Animation.cmake`) | `game_types`, `game_assets` |
 | `game-worker` | Executable | Length-prefixed MsgPack stdio RPC worker | `game_service` |
 | `game-bench` | Executable | Headless tick benchmark runner (`cmake/Delivery.cmake`) | `game_core` |
-| `game_render`, `game-player` | Library / executable | Qt Quick / QRhi 2D and 3D renderer and desktop player (`GAME_BUILD_PLAYER=ON`) | Qt `6.12` (`Quick`, `Qml`, `ShaderTools`, `GuiPrivate`), `game_core`, `game_player_audio`, `game_animation` |
-| `game_editor_model`, `game_editor_qml`, `game-editor` | Libraries / executable | Qt Quick desktop editor (`GAME_BUILD_EDITOR=ON`, implies `GAME_BUILD_PLAYER=ON`) | Qt `6.12` (`QuickControls2`, `QuickShapes`, `Network`, `Svg`), [`../ui_primitives`](../ui_primitives/README.md), [`../dock`](../dock/README.md), [`../code-editor`](../code-editor/README.md); optional [`../media-player`](../media-player/README.md) (`GAME_EDITOR_MEDIA_PLAYER=ON` + `Qt6::Multimedia`) and [`../chat`](../chat/README.md) (`GAME_EDITOR_CHAT=ON` + `Qt6::WebSockets`) |
-| `native-game` | Emscripten ES module + WASM | Browser runtime (`browser/CMakeLists.txt`) | `game_service` (no Qt, native threads, or device audio) |
+| `game_render`, `game-player` | Library / executable | Qt Quick / QRhi 2D and 3D renderer (`RenderProfile`, `DynamicResolutionController`) and desktop player with optional `--server` multiplayer join (`GAME_BUILD_PLAYER=ON`) | Qt `6.12` (`Quick`, `Qml`, `ShaderTools`, `GuiPrivate`), `game_core`, `game_replication`, `game_player_audio`, `game_animation` |
+| `game_editor_host`, `game_editor_model`, `game_editor_qml`, `game-editor` | Libraries / executable | Qt Quick desktop editor with local 2-player/4-player multiplayer launcher (`EditorMultiplayerHost`) (`GAME_BUILD_EDITOR=ON`, implies `GAME_BUILD_PLAYER=ON`) | Qt `6.12` (`QuickControls2`, `QuickShapes`, `Network`, `Svg`), `game_replication`, [`../ui_primitives`](../ui_primitives/README.md), [`../dock`](../dock/README.md), [`../code-editor`](../code-editor/README.md); optional [`../media-player`](../media-player/README.md) (`GAME_EDITOR_MEDIA_PLAYER=ON` + `Qt6::Multimedia`) and [`../chat`](../chat/README.md) (`GAME_EDITOR_CHAT=ON` + `Qt6::WebSockets`) |
+| `nodetool_game_ios_runtime`, `NodeToolGameIOS` | Static library / iOS app | ARM64 iOS and iPadOS host with UIKit, Metal, `AVAudioSession`, and `GCController` adapters (`ios/CMakeLists.txt`) | Portable targets (`GAME_LUAU_CODEGEN=OFF`, iOS 16.4+), Apple system frameworks |
+| `game_platform_android` (`libnodetool_game_android.so`) | Static / shared library | Android ARM64 NDK host with JNI bridge, multi-touch, audio focus, and Vulkan 1.1 / GLES3 fallback policy (`src/platform/android/CMakeLists.txt`, `android/`) | Portable targets (`GAME_LUAU_CODEGEN=OFF`), Android NDK / Gradle |
+| `native-game` | Emscripten ES module + WASM | Browser runtime with `NGBF`/`NGBI` v1 binary frame transfer and portable multiplayer client (`browser/CMakeLists.txt`) | `game_browser_bridge`, `game_service`, `game_multiplayer_client` (no Qt, native threads, or device audio) |
 
 Key CMake options: `GAME_BUILD_PLAYER` (`OFF`), `GAME_BUILD_EDITOR` (`OFF`),
 `GAME_EDITOR_CHAT` (`ON`), `GAME_EDITOR_MEDIA_PLAYER` (`ON`),
@@ -340,6 +344,41 @@ See [native CLI commands](../../docs/cli.md#nodetool-game-native) for exact flag
 The benchmark's `host-roundtrip-ms` metric includes IPC and JSON transport. It
 must not be compared directly with an isolated physics or GPU measurement.
 
+## Dedicated server and multiplayer fixtures
+
+`game-server` runs one authoritative match per process over binary WebSocket frames ([NGMP v1](docs/PROTOCOL.md)) with no Qt or GPU dependency:
+
+```bash
+./native/game/build/game-server \
+  --document native/game/benchmarks/multiplayer-playground-full.json \
+  --host 127.0.0.1 --port 7777 --max-players 4 --tick-rate 60 --snapshot-rate 20
+```
+
+Options: `--document <path>` (required), `--manifest <path>`, `--host <ipv4>` (default `0.0.0.0`), `--port <u16>` (`0` selects an ephemeral port, default `7777`), `--max-players <1..16>`, `--tick-rate <1..240>`, `--snapshot-rate <1..tickRate>`, `--seed <u32>`, `--telemetry-interval-ms <ms>`, and `--max-ticks <n>`. Unspecified match limits inherit defaults from the document's `multiplayer` section.
+
+Connect a desktop player with `--server` and an optional `--render-profile` (`desktop-high`, `desktop-medium`, `mobile-baseline`, or `mobile-low`):
+
+```bash
+./native/game/build-player/game-player \
+  native/game/benchmarks/multiplayer-playground-full.json \
+  --server ws://127.0.0.1:7777 --render-profile desktop-high
+```
+
+In `game-editor`, `EditorMultiplayerHost` (`src/editor/host/EditorMultiplayerHost.h`) launches a local 2-player or 4-player loopback `game-server` session with selectable impairment profiles (`none`, `lan`, `mobile4g`, `poor`), live ownership/RTT/bandwidth/correction diagnostics, and deterministic cleanup of child processes, sockets, and temporary directories on stop or child crash.
+
+Multiplayer fixtures and tests:
+
+- `benchmarks/multiplayer-playground.json` (v4 3D) and `benchmarks/multiplayer-2d.json` (v5 2D): A1 baseline fixtures paired with `benchmarks/multiplayer-traces.json`, `benchmarks/multiplayer-baseline-report.json`, `scripts/benchmark-multiplayer-baseline.mjs`, and `tests/fixtures/multiplayer/baseline.test.mjs`.
+- `benchmarks/multiplayer-playground-full.json`: 4-player 3D physics playground with `physicsMaterials` (`ice`, `rubber`, `wood`), `CharacterMotor` spawns, moving platform, pushable crates, CCD rubber spheres, hinged door (`NativeGameJoint3D`), secondary transition scene (`playground_b`), per-player cameras/HUD, and Luau join/leave/resume hooks.
+- CTest suites `native-game-network`, `native-game-replication`, `native-game-physics-expansion`, `native-game-multiplayer-playground` (10 integration scenarios), `native-game-render-profile`, and `native-game-editor-multiplayer`.
+
+## Native mobile hosts (iOS and Android)
+
+Both mobile hosts compile the portable C++ engine (`cmake/Portable.cmake`) with `GAME_LUAU_CODEGEN=OFF` (Luau interpreter only, `LUA_USE_LONGJMP=0`) and exclude Qt desktop widgets and editor modules.
+
+- **iOS and iPadOS** ([ios/README.md](ios/README.md)): ARM64 CMake and Xcode project (`ios/CMakeLists.txt`, `src/platform/ios/*`, `ios/App/*`), targeting iOS 16.4+. Build simulator, unsigned device, and Xcode simulator targets with `node native/game/ios/build-ios.mjs --target all --deps-root <deps>`, and run host ASan/UBSan adapter tests via `ios/tests/CMakeLists.txt` (`IosAdapterTest.cpp`).
+- **Android** ([android/README.md](android/README.md)): Gradle and NDK CMake project (`android/`, `src/platform/android/*`) targeting `arm64-v8a` (with optional `x86_64` emulator ABI) and a Vulkan 1.1 with GLES3 fallback graphics policy. Check SDK/NDK readiness or build APK/AAB packages with `node native/game/android/build-android.mjs --check|--apk|--aab`, and run host ASan/UBSan adapter tests via `src/platform/android/CMakeLists.txt` (`AndroidAdapterTest.cpp`). Signing credentials stay outside the repository via environment variables.
+
 ## Browser runtime and static export
 
 Build with the Emscripten version in [browser/emsdk.version](browser/emsdk.version):
@@ -355,6 +394,43 @@ identity manifest, and notices through the package asset registry. An installati
 without that profile returns a capability error. Desktop remains the default
 export target. Browser play uses the native simulation and the same dimensional
 document routes as desktop.
+
+### Binary browser frame transfer
+
+Hot-path browser ticks exchange versioned little-endian binary buffers instead
+of per-tick JSON (`src/browser/BinaryFrame.{h,cpp}`,
+`packages/game-renderer/src/native-cpp/binary-frame.ts`):
+
+- **Frames (`NGBF` v1, magic `0x4642474E`)**: 304-byte header (64 bytes fixed
+  fields plus 15 section descriptors carrying `{offset, length, stride, count}`)
+  with an interned string table and fixed-stride typed arrays for transforms,
+  entities, particles, HUD, events, music, queries, and logs.
+- **Tick inputs (`NGBI` v1, magic `0x4942474E`)**: 72-byte header plus session
+  ID, actions, and loaded saves (64 KiB cap).
+- **Transfer pool and memory safety**: The worker validates every slice against
+  the live `module.HEAPU8` after each WASM call, copies completed frames into a
+  bounded `BinaryFrameBufferPool` of transferable `ArrayBuffer`s
+  (`postMessage(..., [buf])`), and skips visual frames if the pool is empty
+  without stalling simulation or dropping audio/save side effects. The main
+  thread returns each buffer after rendering or superseding it.
+- **Compatibility switch and multiplayer packets**: JSON `ng_dispatch` remains
+  active for document admission, diagnostics, and the `frameTransport: "binary" | "json"`
+  test switch. Online browser sessions pass NGMP v1 WebSocket frames into the
+  single-threaded WASM worker through bounded packet hooks (`_ng_push_packet`,
+  `_ng_pop_packet`).
+
+### Export targets (`nodetool game native export`)
+
+`nodetool game native export <game_file> --out <directory>` supports five
+targets while preserving the separate HTML/Expo exporter:
+
+| `--target` | Output | Key options |
+|---|---|---|
+| `desktop` (default) | Standalone native desktop player bundle | `--assets-dir`, `--build-dir`, `--force` |
+| `web` | Static offline WASM bundle (`connect-src 'self'`, no multiplayer config) by default; online bundle when `--multiplayer-endpoint <ws://\|wss://>` is passed (writes `multiplayer.config.json`, adds `<meta name="nodetool-multiplayer-endpoint">`, scopes `connect-src` to that origin) | `--assets-dir`, `--multiplayer-endpoint`, `--force` |
+| `ios` | Unsigned ARM64 CMake/Xcode project, staged assets, SHA-256 `content-manifest.json`, `bundle.json`, and `THIRD_PARTY_NOTICES.txt` (zero embedded signing credentials) | `--assets-dir`, `--name`, `--identifier`, `--app-version`, `--multiplayer-endpoint`, `--require-tools`, `--force` |
+| `android` | Gradle + NDK `arm64-v8a` project with `assembleDebug` APK and `bundleRelease` AAB scripts reading signing env vars only at release build time | `--assets-dir`, `--name`, `--identifier`, `--app-version`, `--multiplayer-endpoint`, `--require-tools`, `--force` |
+| `server` | Linux dedicated `game-server` bundle (`Dockerfile`, `server-config.json`, staged content manifest, notices) in source-build or prebuilt-binary mode | `--assets-dir`, `--build-dir`, `--server-binary`, `--require-tools`, `--force` |
 
 Serve the complete exported directory over HTTPS or localhost HTTP. Asset hash
 verification needs the browser's secure-context Web Crypto API. `file:` URLs cannot
