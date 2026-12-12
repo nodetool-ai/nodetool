@@ -4574,6 +4574,375 @@ void fs17To20ClientHardening() {
 #endif
 }
 
+void messageCreateGateHardening() {
+    const Fixture f = makeFixture("client-message-create-gate");
+    auto client = connect(f.database);
+    auto raw = makeRawAdapter(*client);
+    require(static_cast<bool>(raw.enqueueMessageCreate), "makeRawAdapter exposes enqueueMessageCreate");
+
+    // 1. B1a: MessageCreateGate must not strand queued tasks on pre-release or post-release throws.
+    {
+        std::atomic<int> ranAfterPreThrow{0};
+        raw.enqueueMessageCreate([](std::function<void()>) { throw std::runtime_error("pre-release boom"); });
+        raw.enqueueMessageCreate([&](std::function<void()> release) {
+            ranAfterPreThrow.fetch_add(1);
+            release();
+        });
+        require(ranAfterPreThrow.load() == 1, "B1a: queued task ran after pre-release throw");
+
+        // Hold gate asynchronously so two tasks queue up; then task #1 calls release() synchronously
+        // while pumpLocked is pumping and throws afterward (post-release throw).
+        std::function<void()> heldRelease;
+        std::atomic<int> order{0};
+        int seenAfterPostThrow = 0;
+        raw.enqueueMessageCreate([&](std::function<void()> release) { heldRelease = std::move(release); });
+        raw.enqueueMessageCreate([&](std::function<void()> release) {
+            order.fetch_add(1);
+            release();
+            throw std::runtime_error("post-release boom");
+        });
+        raw.enqueueMessageCreate([&](std::function<void()> release) {
+            seenAfterPostThrow = order.fetch_add(1) + 1;
+            release();
+        });
+        require(static_cast<bool>(heldRelease), "B1a: gate held before release");
+        heldRelease();
+        require(seenAfterPostThrow == 2, "B1a: queued task ran after post-release throw");
+    }
+
+    // Helper fake adapter using the real Client::State::MessageCreateGate for deterministic B1/B2 races.
+    struct FakeStoreState {
+        std::mutex mutex;
+        std::string threadId;
+        std::string latestCreatedAt;
+        int getCount = 0;
+        int listCount = 0;
+        int writeCount = 0;
+        bool throwOnNextCall = false;
+        bool holdNextList = false;
+        bool holdNextWrite = false;
+        std::optional<Completion<Reply>> heldList;
+        std::optional<Completion<Reply>> heldWrite;
+        std::string pendingWriteCreatedAt;
+        Json pendingWriteValues;
+    };
+
+    auto makeFakeAdapter = [&](const std::shared_ptr<FakeStoreState>& store) {
+        RawClientAdapter fake;
+        fake.userId = "1";
+        fake.instanceId = "fake-inst";
+        fake.supports = [](std::string_view cap) { return cap == wire::capability::kStoreGeneric; };
+        fake.enqueueMessageCreate = raw.enqueueMessageCreate;
+        fake.messageCreatedAtFloor = raw.messageCreatedAtFloor;
+        fake.call = [store](std::string method, Json, Bytes payload, CallOptions) -> Op<Reply> {
+            std::unique_lock lock(store->mutex);
+            if (store->throwOnNextCall) {
+                store->throwOnNextCall = false;
+                throw std::runtime_error("injected adapter.call failure");
+            }
+            if (method == "rows.get") {
+                ++store->getCount;
+                Completion<Reply> c;
+                auto op = c.operation();
+                Reply r;
+                r.payload = bytes(Json{{"id", store->threadId}, {"project_id", "default"}}.dump());
+                lock.unlock();
+                c.complete(std::move(r));
+                return op;
+            }
+            if (method == "rows.list") {
+                ++store->listCount;
+                Completion<Reply> c;
+                auto op = c.operation();
+                if (store->holdNextList) {
+                    store->holdNextList = false;
+                    store->heldList = c;
+                    return op;
+                }
+                Json rows = Json::array();
+                if (!store->latestCreatedAt.empty()) {
+                    rows.push_back({{"created_at", store->latestCreatedAt}});
+                }
+                Reply r;
+                r.payload = bytes(Json{{"rows", std::move(rows)}}.dump());
+                lock.unlock();
+                c.complete(std::move(r));
+                return op;
+            }
+            if (method == "rows.write") {
+                ++store->writeCount;
+                const Json body = Json::parse(text(payload));
+                const Json values = body.at("ops").back().at("values");
+                const std::string createdAt = values.at("created_at").get<std::string>();
+                Completion<Reply> c;
+                auto op = c.operation();
+                if (store->holdNextWrite) {
+                    store->holdNextWrite = false;
+                    store->heldWrite = c;
+                    store->pendingWriteCreatedAt = createdAt;
+                    store->pendingWriteValues = values;
+                    return op;
+                }
+                store->latestCreatedAt = createdAt;
+                Reply r;
+                r.payload = bytes(Json{{"results", Json::array({values})}}.dump());
+                lock.unlock();
+                c.complete(std::move(r));
+                return op;
+            }
+            Completion<Reply> c;
+            auto op = c.operation();
+            lock.unlock();
+            c.complete(Error{Errc::Unsupported, "unexpected method " + method, {}});
+            return op;
+        };
+        return fake;
+    };
+
+    // 2. B1b: Throw inside queued messages.create settles Op<Bytes> with Errc::Internal and never strands next item.
+    {
+        auto store = std::make_shared<FakeStoreState>();
+        store->threadId = hex32();
+        store->latestCreatedAt = "2026-12-12T10:00:00.000Z";
+        store->throwOnNextCall = true;
+        auto fake = makeFakeAdapter(store);
+
+        auto firstOp = need(
+            tryCallChatGeneric(fake, "messages.create",
+                               Json{{"thread_id", store->threadId}, {"role", "user"}, {"content", "will-throw"}}.dump(),
+                               Priority::Default),
+            "B1b: first messages.create handled");
+        auto secondOp = need(tryCallChatGeneric(fake, "messages.create",
+                                                Json{{"thread_id", store->threadId},
+                                                     {"role", "assistant"},
+                                                     {"content", "after-throw"}}
+                                                    .dump(),
+                                                Priority::Default),
+                             "B1b: second messages.create handled");
+
+        const auto firstRes = std::move(firstOp).wait();
+        require(!firstRes && firstRes.error().code == Errc::Internal,
+                "B1b: throwing task settles Op<Bytes> with Errc::Internal");
+        const Bytes secondBytes = okValue(std::move(secondOp).wait(), "B1b: queued messages.create runs after throw");
+        const std::string secondAt = Json::parse(text(secondBytes)).at("created_at").get<std::string>();
+        require(secondAt > "2026-12-12T10:00:00.000Z", "B1b: second message received strictly greater created_at");
+    }
+
+    // 3. B2a + B2b: Cancelling an in-flight rows.write MUST NOT release the gate until rows.write settles;
+    // cancelling a queued messages.create before dispatch MUST NOT dispatch any RPC and MUST NOT strand later calls.
+    {
+        auto store = std::make_shared<FakeStoreState>();
+        store->threadId = hex32();
+        store->latestCreatedAt = "2026-12-12T10:00:00.000Z";
+        store->holdNextWrite = true;
+        auto fake = makeFakeAdapter(store);
+
+        auto op1Opt = tryCallChatGeneric(
+            fake, "messages.create",
+            Json{{"thread_id", store->threadId}, {"role", "assistant"}, {"content", "in-flight-write"}}.dump(),
+            Priority::Default);
+        require(op1Opt.has_value(), "B2: op1 handled");
+        {
+            std::lock_guard lock(store->mutex);
+            require(store->heldWrite.has_value() && store->writeCount == 1, "B2: op1 reached in-flight rows.write");
+        }
+
+        // Queue op2 (will be cancelled before dispatch) and op3 (surviving).
+        auto op2Opt = tryCallChatGeneric(
+            fake, "messages.create",
+            Json{{"thread_id", store->threadId}, {"role", "user"}, {"content", "cancelled-while-queued"}}.dump(),
+            Priority::Default);
+        auto op3Opt = tryCallChatGeneric(
+            fake, "messages.create",
+            Json{{"thread_id", store->threadId}, {"role", "tool"}, {"content", "after-in-flight-cancel"}}.dump(),
+            Priority::Default);
+        require(op2Opt.has_value() && op3Opt.has_value(), "B2: op2 and op3 queued");
+
+        // Cancel op2 while queued (before dispatch) by dropping its Op, and cancel op1 WHILE rows.write is in-flight!
+        op2Opt.reset();
+        op1Opt.reset();
+
+        // Gate MUST still be held: op3 must NOT have started rows.get/rows.list yet!
+        {
+            std::lock_guard lock(store->mutex);
+            require(store->getCount == 1 && store->listCount == 1 && store->writeCount == 1,
+                    "B2b: cancelling op1 during in-flight rows.write must not release gate early");
+        }
+
+        // Now settle op1's rows.write (daemon committed op1!).
+        std::string committedFirstAt;
+        {
+            std::optional<Completion<Reply>> writeComp;
+            Json committedValues;
+            {
+                std::lock_guard lock(store->mutex);
+                committedFirstAt = store->pendingWriteCreatedAt;
+                store->latestCreatedAt = committedFirstAt;
+                committedValues = store->pendingWriteValues;
+                writeComp = std::move(store->heldWrite);
+                store->heldWrite.reset();
+            }
+            Reply r;
+            r.payload = bytes(Json{{"results", Json::array({committedValues})}}.dump());
+            need(std::move(writeComp), "B2: heldWrite completion").complete(std::move(r));
+        }
+
+        // Only now should op3 have dispatched (op2 was skipped without dispatching) and observed committedFirstAt.
+        const Bytes op3Bytes =
+            okValue(need(std::move(op3Opt), "B2: op3 optional").wait(), "B2: op3 completes after op1 write settles");
+        const std::string op3At = Json::parse(text(op3Bytes)).at("created_at").get<std::string>();
+        require(op3At > committedFirstAt,
+                "B2b: op3 timestamp strictly greater than cancelled-but-committed op1: " + committedFirstAt + " vs " +
+                    op3At);
+        {
+            std::lock_guard lock(store->mutex);
+            require(store->getCount == 2 && store->listCount == 2 && store->writeCount == 2,
+                    "B2a: cancelled queued op2 dispatched zero RPCs (only op1 and op3 ran)");
+        }
+    }
+
+    // 4. B2c: Cancelling during rows.list (before rows.write is dispatched) releases gate immediately
+    // without dispatching rows.write.
+    {
+        auto store = std::make_shared<FakeStoreState>();
+        store->threadId = hex32();
+        store->latestCreatedAt = "2026-12-12T10:00:00.000Z";
+        store->holdNextList = true;
+        auto fake = makeFakeAdapter(store);
+
+        auto op1Opt = tryCallChatGeneric(
+            fake, "messages.create",
+            Json{{"thread_id", store->threadId}, {"role", "user"}, {"content", "cancel-during-list"}}.dump(),
+            Priority::Default);
+        auto op2Opt = tryCallChatGeneric(
+            fake, "messages.create",
+            Json{{"thread_id", store->threadId}, {"role", "assistant"}, {"content", "after-list-cancel"}}.dump(),
+            Priority::Default);
+        require(op1Opt.has_value() && op2Opt.has_value(), "B2c: ops created");
+        {
+            std::lock_guard lock(store->mutex);
+            require(store->heldList.has_value() && store->writeCount == 0, "B2c: op1 paused in rows.list");
+        }
+
+        // Cancel op1 during rows.list -> must release gate immediately so op2 completes without waiting for heldList.
+        op1Opt.reset();
+        const Bytes op2Bytes = okValue(need(std::move(op2Opt), "B2c: op2 optional").wait(),
+                                       "B2c: op2 runs immediately after op1 list cancel");
+        const std::string op2At = Json::parse(text(op2Bytes)).at("created_at").get<std::string>();
+        require(op2At > "2026-12-12T10:00:00.000Z", "B2c: op2 timestamp advanced");
+        {
+            std::lock_guard lock(store->mutex);
+            require(store->writeCount == 1, "B2c: cancelled op1 never dispatched rows.write");
+        }
+    }
+
+    // 4b. B2d: Client-side rows.write timeout while the daemon still commits late must still keep
+    // the next queued messages.create strictly greater than the timed-out write's created_at.
+    {
+        auto store = std::make_shared<FakeStoreState>();
+        store->threadId = hex32();
+        store->latestCreatedAt = "2026-12-12T10:00:00.000Z";
+        store->holdNextWrite = true;
+        auto fake = makeFakeAdapter(store);
+
+        auto op1 = need(
+            tryCallChatGeneric(fake, "messages.create",
+                               Json{{"thread_id", store->threadId}, {"role", "assistant"}, {"content", "timed-out"}}
+                                   .dump(),
+                               Priority::Default),
+            "B2d: op1 created");
+        auto op2 = need(
+            tryCallChatGeneric(fake, "messages.create",
+                               Json{{"thread_id", store->threadId}, {"role", "tool"}, {"content", "after-timeout"}}
+                                   .dump(),
+                               Priority::Default),
+            "B2d: op2 created");
+
+        std::string timedOutCreatedAt;
+        std::optional<Completion<Reply>> writeComp;
+        {
+            std::lock_guard lock(store->mutex);
+            require(store->heldWrite.has_value(), "B2d: op1 paused in rows.write");
+            timedOutCreatedAt = store->pendingWriteCreatedAt;
+            writeComp = std::move(store->heldWrite);
+            store->heldWrite.reset();
+            // Intentionally leave store->latestCreatedAt stale to simulate op1 still committing on the daemon.
+        }
+        need(std::move(writeComp), "B2d: heldWrite completion")
+            .complete(Error{Errc::Timeout, "the daemon did not answer in time", {}});
+
+        const auto op1Res = std::move(op1).wait();
+        require(!op1Res && op1Res.error().code == Errc::Timeout, "B2d: op1 returned Timeout");
+        const Bytes op2Bytes = okValue(std::move(op2).wait(), "B2d: op2 completes after op1 timeout");
+        const std::string op2At = Json::parse(text(op2Bytes)).at("created_at").get<std::string>();
+        require(op2At > timedOutCreatedAt,
+                "B2d: op2 timestamp strictly greater than timed-out op1 despite stale rows.list: " +
+                    timedOutCreatedAt + " vs " + op2At);
+    }
+
+    // 5. End-to-end real daemon check: cancelling mixed queued/in-flight messages.create calls leaves
+    // subsequent calls unstranded with strictly increasing persisted created_at timestamps.
+    {
+        auto modCall = client->moduleCall();
+        const Bytes createdThread =
+            okValue(modCall("threads.create", R"({"title":"Cancel Gate Thread"})", Priority::Interactive).wait(),
+                    "E2E threads.create");
+        const std::string threadId = Json::parse(text(createdThread)).at("id").get<std::string>();
+
+        constexpr std::size_t kTotal = 12;
+        std::vector<std::optional<Op<Bytes>>> ops;
+        ops.reserve(kTotal);
+        for (std::size_t i = 0; i < kTotal; ++i) {
+            ops.push_back(modCall("messages.create",
+                                  Json{{"thread_id", threadId},
+                                       {"role", (i % 2 == 0) ? "assistant" : "tool"},
+                                       {"content", "msg-" + std::to_string(i)}}
+                                      .dump(),
+                                  Priority::Default));
+        }
+        // Cancel an early in-flight/queued call and several queued calls mid-burst.
+        ops[0].reset();
+        ops[3].reset();
+        ops[6].reset();
+        ops[9].reset();
+
+        std::string prevAt;
+        std::size_t survived = 0;
+        for (std::size_t i = 0; i < kTotal; ++i) {
+            if (!ops[i].has_value()) continue;
+            auto survivingOp = std::move(ops[i]);
+            const Bytes rowBytes = okValue(need(std::move(survivingOp), "E2E surviving op").wait(),
+                                           "E2E surviving messages.create #" + std::to_string(i));
+            const std::string createdAt = Json::parse(text(rowBytes)).at("created_at").get<std::string>();
+            if (!prevAt.empty()) {
+                require(createdAt > prevAt,
+                        "E2E surviving messages.create timestamps strictly advance: " + prevAt + " vs " + createdAt);
+            }
+            prevAt = createdAt;
+            ++survived;
+        }
+        require(survived == kTotal - 4, "E2E all non-cancelled messages completed");
+
+        const auto stored = okValue(
+            client
+                ->sqlQuery({"SELECT created_at FROM nodetool_messages WHERE thread_id = ? ORDER BY created_at ASC, id ASC",
+                            Json::array({threadId}),
+                            {},
+                            {}})
+                .wait(),
+            "E2E query persisted messages");
+        require(stored.rows.size() >= survived, "E2E at least all surviving messages persisted");
+        for (std::size_t i = 1; i < stored.rows.size(); ++i) {
+            const std::string prev = stored.rows[i - 1][0].get<std::string>();
+            const std::string curr = stored.rows[i][0].get<std::string>();
+            require(curr > prev, "E2E all persisted rows have strictly increasing created_at: " + prev + " vs " + curr);
+        }
+    }
+
+    close(client);
+    finish(f);
+}
+
 } // namespace
 
 int main(int argc, char** argv) try {
@@ -4595,6 +4964,7 @@ int main(int argc, char** argv) try {
                                  {"wave3-pass3-fixes", wave3Pass3Fixes},
                                  {"wave4-pass2-fixes", wave4Pass2Fixes},
                                  {"fs17-to-20-client-hardening", fs17To20ClientHardening},
+                                 {"message-create-gate-hardening", messageCreateGateHardening},
 #if !defined(_WIN32)
                                  {"runtime-folder-rules", runtimeFolderRules},
 #endif

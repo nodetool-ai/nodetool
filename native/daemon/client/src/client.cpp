@@ -12,8 +12,10 @@
 #include <atomic>
 #include <cerrno>
 #include <condition_variable>
+#include <cstdio>
 #include <cstring>
 #include <deque>
+#include <exception>
 #include <fstream>
 #include <map>
 #include <mutex>
@@ -180,11 +182,22 @@ struct Client::State : std::enable_shared_from_this<Client::State> {
     wire::Hello hello;
     transport::WakePipe wakePipe;
     std::atomic<bool> stop{false};
+    // Thread-safe: mutex guards active, pumping, and queue.
+    // Shared ownership: release callbacks may run after Client::State begins tearing down.
     struct MessageCreateGate : std::enable_shared_from_this<MessageCreateGate> {
         std::mutex mutex;
         bool active = false;
         bool pumping = false;
         std::deque<std::function<void(std::function<void()>)>> queue;
+        std::string lastCreatedAt;
+
+        std::string floor(std::string_view candidate) {
+            std::lock_guard lock(mutex);
+            if (!candidate.empty() && candidate > lastCreatedAt) {
+                lastCreatedAt.assign(candidate);
+            }
+            return lastCreatedAt;
+        }
 
         void enqueue(std::function<void(std::function<void()>)> task) {
             std::unique_lock lock(mutex);
@@ -201,27 +214,34 @@ struct Client::State : std::enable_shared_from_this<Client::State> {
         void pumpLocked(std::unique_lock<std::mutex>& lock) {
             if (pumping) return;
             pumping = true;
+            auto keepAlive = shared_from_this();
             while (!active && !queue.empty()) {
                 auto task = std::move(queue.front());
                 queue.pop_front();
+                if (!task) continue;
                 active = true;
                 lock.unlock();
-                auto released = std::make_shared<std::atomic<bool>>(false);
-                auto release = [weak = weak_from_this(), released]() {
-                    if (released->exchange(true, std::memory_order_acq_rel)) return;
-                    if (auto self = weak.lock()) self->onDone();
-                };
+                std::shared_ptr<std::atomic<bool>> released;
                 try {
+                    // Shared ownership: both the release callback and catch path guard one-shot release.
+                    released = std::make_shared<std::atomic<bool>>(false);
+                    auto release = [weak = weak_from_this(), released]() {
+                        if (released->exchange(true, std::memory_order_acq_rel)) return;
+                        if (auto self = weak.lock()) self->onDone();
+                    };
                     task(std::move(release));
-                } catch (...) {
-                    if (!released->exchange(true, std::memory_order_acq_rel)) {
-                        lock.lock();
-                        active = false;
-                        continue;
-                    }
+                } catch (const std::exception& error) {
+                    std::fprintf(stderr, "nodetool::daemon: MessageCreateGate task threw: %s\n", error.what());
+                    const bool claimed = !released || !released->exchange(true, std::memory_order_acq_rel);
                     lock.lock();
-                    pumping = false;
-                    throw;
+                    if (claimed) active = false;
+                    continue;
+                } catch (...) {
+                    std::fprintf(stderr, "nodetool::daemon: MessageCreateGate task threw an unknown exception\n");
+                    const bool claimed = !released || !released->exchange(true, std::memory_order_acq_rel);
+                    lock.lock();
+                    if (claimed) active = false;
+                    continue;
                 }
                 lock.lock();
             }
@@ -1134,6 +1154,11 @@ RawClientAdapter makeRawAdapter(const Client& client) {
             return;
         }
         state->messageCreateGate->enqueue(std::move(task));
+    };
+    adapter.messageCreatedAtFloor = [weak](std::string_view candidate) -> std::string {
+        auto state = weak.lock();
+        if (!state || !state->messageCreateGate) return {};
+        return state->messageCreateGate->floor(candidate);
     };
     adapter.userId = client.m_state->hello.userId;
     adapter.instanceId = client.m_state->hello.instance;

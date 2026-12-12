@@ -23,6 +23,9 @@ struct RawClientAdapter {
     std::function<bool(std::string_view)> supports;
     std::function<std::shared_ptr<Lane>()> workLane;
     std::function<void(std::function<void(std::function<void()>)>)> enqueueMessageCreate;
+    // Empty argument returns the client's monotonic created_at floor; a non-empty ISO-8601 UTC
+    // timestamp advances the floor if greater and returns the resulting floor.
+    std::function<std::string(std::string_view)> messageCreatedAtFloor;
     std::string userId;
     std::string instanceId;
 };
@@ -78,6 +81,12 @@ std::optional<Op<Bytes>> tryCallSettingsGeneric(const RawClientAdapter& adapter,
                                                 std::string_view inputJson, Priority priority);
 std::optional<Op<Bytes>> tryCallSettingsGeneric(const std::shared_ptr<Client>& client, std::string_view method,
                                                 std::string_view inputJson, Priority priority);
+
+// Handles `threads.create`, `threads.update`, `threads.remove`, `threads.delete`, and
+// `messages.create` over generic rows when `store.generic.v1` is advertised. Returns
+// nullopt if `method` is not handled generically.
+std::optional<Op<Bytes>> tryCallChatGeneric(const RawClientAdapter& adapter, std::string_view method,
+                                            const std::string& inputJson, Priority priority);
 
 // Dispatches a T6 method (`documents.create`/`remove`/`rename`, `projects.create`/
 // `update`/`remove`/`assignDocument`, `workflows.create`/`remove`, `assets.updateMetadata`/
