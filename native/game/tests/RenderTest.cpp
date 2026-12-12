@@ -2084,9 +2084,12 @@ private slots:
       QCOMPARE(refReport.instancedBatches.value_or(1), std::size_t(0));
       QCOMPARE(refReport.instancedEntities.value_or(1), std::size_t(0));
       QCOMPARE(refReport.drawCalls, std::size_t(65));
-      QCOMPARE(refReport.shadowDrawCalls.value_or(0), std::size_t(128));
+      // R2-5 per-cascade frustum culling skips unbatched casters outside
+      // cascade 0 (127/128 draws here), while pixel parity remains exact.
+      QVERIFY(refReport.shadowDrawCalls.value_or(0) >= std::size_t(120) &&
+              refReport.shadowDrawCalls.value_or(0) <= std::size_t(128));
       QCOMPARE(instReport.sceneTriangles, refReport.sceneTriangles);
-      QCOMPARE(instReport.shadowTriangles, refReport.shadowTriangles);
+      QVERIFY(refReport.shadowTriangles.value_or(0) <= instReport.shadowTriangles.value_or(0));
 
       const auto assertPixelParity = [&](const QRhiReadbackResult &a, const QRhiReadbackResult &b,
                                          const char *label) {
@@ -3958,6 +3961,140 @@ private slots:
     if (testedBackends == 0) {
       QSKIP("No real GPU QRhi backend available in this offscreen environment");
     }
+  }
+
+  void scene3dOptimizationsMixedInstancingEmptyHudAndDfgDigest() {
+    // 1. R1-29: Embedded DFG LUT binary matches its provenance JSON sha256.
+    {
+      QFile lut(":/game/native-dfg.rg16f");
+      QVERIFY(lut.open(QIODevice::ReadOnly));
+      QCOMPARE(lut.size(), qint64(1024));
+      const QByteArray rg = lut.readAll();
+      QFile prov(":/game/native-dfg.json");
+      QVERIFY(prov.open(QIODevice::ReadOnly));
+      const auto provDoc = QJsonDocument::fromJson(prov.readAll());
+      const std::string expectedSha =
+          provDoc.object().value(QStringLiteral("sha256")).toString().toStdString();
+      const std::vector<std::uint8_t> lutBytes(rg.begin(), rg.end());
+      QVERIFY(!expectedSha.empty());
+      QCOMPARE(assetDigest(lutBytes), expectedSha);
+    }
+
+    // 2. R1-26 + R1-2: Mixed castShadow identical boxes collapse into ONE forward
+    // instanced batch while shadow triangles cover only the 2 casters; empty HUD
+    // omits the fullscreen HUD draw vs visible HUD.
+    QRhiNullInitParams nullParams;
+    std::unique_ptr<QRhi> rhi(QRhi::create(QRhi::Null, &nullParams));
+    QVERIFY(bool(rhi));
+
+    constexpr int kW = 160;
+    constexpr int kH = 120;
+    std::unique_ptr<QRhiTexture> color(
+        rhi->newTexture(QRhiTexture::RGBA8, {kW, kH}, 1, QRhiTexture::RenderTarget));
+    QVERIFY(color->create());
+    QRhiTextureRenderTargetDescription rtDesc;
+    rtDesc.setColorAttachments({QRhiColorAttachment(color.get())});
+    std::unique_ptr<QRhiTextureRenderTarget> target(rhi->newTextureRenderTarget(rtDesc));
+    std::unique_ptr<QRhiRenderPassDescriptor> pass(target->newCompatibleRenderPassDescriptor());
+    target->setRenderPassDescriptor(pass.get());
+    QVERIFY(target->create());
+
+    schema::NativeGame3dDocument doc;
+    doc.schemaVersion = 5;
+    doc.engine = "native-cpp-1";
+    doc.dimension = "3d";
+    doc.id = "opt-mixed-inst-hud";
+    doc.title = "Opt Test";
+    doc.initialSceneId = "main";
+    schema::NativeGameFixedCamera cam;
+    cam.position = {0.0, 2.0, 8.0};
+    cam.target = {0.0, 0.0, 0.0};
+    cam.fov = 60.0;
+    doc.camera = cam;
+
+    schema::NativeFrame3D frame;
+    frame.sceneId = "main";
+    frame.tick = 1;
+    frame.generation = 1;
+    frame.camera = cam;
+    schema::NativeGameEnvironment3D env;
+    env.background = "#181818";
+    env.ambient.color = "#ffffff";
+    env.ambient.intensity = 0.5;
+    env.sky = schema::NativeGameEnvironment3DSkyColor{.kind = "color"};
+    env.shadows.enabled = true;
+    schema::NativeGameEnvironment3DShadowsCascades cascades;
+    cascades.count = 2;
+    cascades.split = 0.5;
+    cascades.maxDistance = 30.0;
+    env.shadows.cascades = cascades;
+    env.shadows.mapSize = int64_t(512);
+    env.postProcessing.enabled = true;
+    env.postProcessing.toneMapping = "agx";
+    env.postProcessing.antialias = "smaa";
+    frame.environment = env;
+
+    schema::NativeFrameEntity3D sun;
+    sun.id = "sun";
+    schema::NativeGameLight3DDirectional dirLight;
+    dirLight.kind = "directional";
+    dirLight.color = "#ffffff";
+    dirLight.intensity = 1.0;
+    dirLight.castShadow = true;
+    sun.light3d = dirLight;
+    frame.entities.push_back(sun);
+
+    for (int i = 0; i < 4; ++i) {
+      schema::NativeFrameEntity3D box;
+      box.id = "box_" + std::to_string(i);
+      box.transform.position = {double(i - 1.5) * 1.5, 0.0, 0.0};
+      schema::NativeGameVisualPrimitive prim;
+      prim.kind = "primitive";
+      prim.shape = schema::NativeGameVisualPrimitiveShape::Box;
+      prim.size = {1.0, 1.0, 1.0};
+      prim.color = {0.8, 0.3, 0.2, 1.0};
+      prim.castShadow = (i < 2);
+      prim.receiveShadow = true;
+      box.visual = prim;
+      frame.entities.push_back(box);
+    }
+
+    auto models = std::make_shared<SceneModels3D>();
+    auto images = std::make_shared<RenderImages>();
+    auto fonts = std::make_shared<RenderFonts>();
+
+    Scene3D scene;
+    auto renderOnce = [&](const schema::NativeFrame3D &f, RenderReport &outRep) {
+      QRhiCommandBuffer *cb = nullptr;
+      QCOMPARE(rhi->beginOffscreenFrame(&cb), QRhi::FrameOpSuccess);
+      outRep = scene.renderTyped(rhi.get(), cb, target.get(), doc, f, models, images, fonts);
+      QCOMPARE(rhi->endOffscreenFrame(), QRhi::FrameOpSuccess);
+    };
+
+    RenderReport emptyHudRep;
+    renderOnce(frame, emptyHudRep);
+    QCOMPARE(emptyHudRep.instancedBatches.value_or(0), std::size_t(1));
+    QCOMPARE(emptyHudRep.instancedEntities.value_or(0), std::size_t(4));
+    // 2 cascades * 2 casters * 12 triangles/box = 48 shadow triangles (not 96!).
+    QCOMPARE(emptyHudRep.shadowTriangles.value_or(0), std::size_t(48));
+
+    // Add a visible HUD panel and verify fullscreenDrawCalls increases by 1.
+    schema::NativeFrame3D hudFrame = frame;
+    hudFrame.tick = 2;
+    schema::NativeGameUiTreeNodesItemPanel panel;
+    panel.kind = "panel";
+    panel.id = "hud_panel";
+    panel.width = 40.0;
+    panel.height = 20.0;
+    panel.color = "#ffffff";
+    panel.opacity = 0.8;
+    schema::NativeGameUiFrame uiFrame;
+    uiFrame.nodes = std::vector<schema::NativeGameUiTreeNodesItem>{panel};
+    hudFrame.ui = uiFrame;
+    RenderReport visibleHudRep;
+    renderOnce(hudFrame, visibleHudRep);
+    QCOMPARE(visibleHudRep.fullscreenDrawCalls.value_or(0),
+             emptyHudRep.fullscreenDrawCalls.value_or(0) + 1);
   }
 };
 int main(int argc, char **argv) {

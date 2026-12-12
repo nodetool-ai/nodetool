@@ -109,17 +109,23 @@ private:
   void cancelPendingPicks(bool flushRhiIfIdle) noexcept;
 
   std::unique_ptr<State> state_;
+  // Lazily allocated isolated state used when an in-frame pick misses
+  // state_->lastRenderCache while the command buffer is actively recording, so
+  // primary frame GPU resources (skin palettes, dynamic buffers, caches) are
+  // never overwritten or destroyed mid-frame.
+  std::unique_ptr<State> pickState_;
   // Shared ownership is required so QRhiReadbackResult::completed callbacks
   // capture a weak_ptr to the holder (never raw `this`) and retain in-flight
   // readback result storage across presentation resets and GPU suspension.
-  // Declared after state_ so ~Scene3D() flushes and releases pending readbacks
-  // before destroying state_'s GPU textures.
+  // Declared after state_ and pickState_ so ~Scene3D() flushes and releases
+  // pending readbacks before destroying GPU textures.
   std::shared_ptr<PendingPickHolder> pendingPicks_;
   RenderProfile profile_ = makeRenderProfile(RenderProfilePreset::DesktopHigh);
   DynamicResolutionController dynamicResolution_{profile_};
   bool entityPickingEnabled_ = false;
   bool gtaoEnabled_ = false;
   EditorOverlayState overlay_;
+  int pickFingerprintWindow_ = 0;
   std::uint64_t gpuSuspendCount_ = 0;
   std::uint64_t gpuRecreateCount_ = 0;
 };

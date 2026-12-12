@@ -186,8 +186,8 @@ private slots:
       QVERIFY(image.save(directory + "/" + QString::fromLatin1(name) + "-native.png"));
       if (std::string(name) == "combined") { combinedImage = image; }
       if (std::string(name) == "softness") { QVERIFY(image != combinedImage); }
-      // 5 downsample + 4 tent upsample + 1 add + tone + 3 SMAA = 14 (+1 vignette = 15).
-      const auto report = postfxReportToJsonFull(post); QCOMPARE(post.completedPasses(), settings.contains("bloom") ? settings.contains("vignette") ? 15 : 14 : settings.contains("vignette") ? 5 : 4);
+      // 5 downsample + 4 tent upsample + 1 final color (bloom add, AgX, vignette) + 3 SMAA = 13.
+      const auto report = postfxReportToJsonFull(post); QCOMPARE(post.completedPasses(), settings.contains("bloom") ? 13 : 4);
       fixtures["cases"].push_back({{"name", name}, {"postProcessing", settings}, {"nativeReport", report}});
     }
     QFile file(directory + "/fixtures.json"); QVERIFY(file.open(QIODevice::WriteOnly)); file.write(QByteArray::fromStdString(fixtures.dump()));
@@ -284,10 +284,10 @@ private slots:
     };
     const std::array<TypedCase, 5> cases{{
         {"agx", agxEnv, {{"postProcessing", baseJson}}, 4, false, false},
-        {"bloom", bloomEnv, {{"postProcessing", bloomJson}}, 14, true, false},
-        {"vignette", vignetteEnv, {{"postProcessing", vignetteJson}}, 5, false, true},
-        {"combined", combinedEnv, {{"postProcessing", combinedJson}}, 15, true, true},
-        {"softness", softnessEnv, {{"postProcessing", softnessJson}}, 15, true, true},
+        {"bloom", bloomEnv, {{"postProcessing", bloomJson}}, 13, true, false},
+        {"vignette", vignetteEnv, {{"postProcessing", vignetteJson}}, 4, false, true},
+        {"combined", combinedEnv, {{"postProcessing", combinedJson}}, 13, true, true},
+        {"softness", softnessEnv, {{"postProcessing", softnessJson}}, 13, true, true},
     }};
 
     auto runFrame = [&](auto &&renderFn) -> QImage {
@@ -335,6 +335,9 @@ private slots:
       const Json reportJson = postfxReportToJsonFull(post);
       QCOMPARE(post.completedPasses(), entry.expectedPasses);
       QVERIFY(post.targetBytes() > 0);
+      // Cases toggle effects at one size: the allocation follows the plan.
+      QCOMPARE(std::uint64_t(post.targetBytes()),
+               PostFX3D::requiredTargetBytes({width, height}, entry.typedEnv, rhi.get()));
       QCOMPARE(PostFX3D::MaxTargetBytes, 512ULL * 1024 * 1024);
       QCOMPARE(reportJson.at("smaa").get<std::string>(), std::string("1x-medium"));
       QCOMPARE(PostFX3D::BloomMips, 5);
@@ -387,6 +390,91 @@ private slots:
     const PostFXReport3D resetReport = post.reportTyped();
     QCOMPARE(resetReport, PostFXReport3D{});
     QCOMPARE(post.completedPasses(), 0);
+  }
+
+  void targetPlanAdmission() {
+    schema::NativeGameEnvironment3D plain;
+    plain.postProcessing.enabled = true;
+    plain.postProcessing.toneMapping = "agx";
+    plain.postProcessing.antialias = "smaa";
+    schema::NativeGameEnvironment3D vignette = plain;
+    vignette.postProcessing.vignette = schema::NativeGameEnvironment3DPostProcessingVignette{};
+    schema::NativeGameEnvironment3D combined = vignette;
+    combined.postProcessing.bloom = schema::NativeGameEnvironment3DPostProcessingBloom{};
+    constexpr std::uint64_t lookups = 160ULL * 560 * 4 + 66ULL * 33 * 4;
+    // 129x97: bloom mips 65x49, 33x25, 17x13, 9x7, 5x4; four upsample targets
+    // reuse the first four sizes. Full resolution: RGBA16F final color, SMAA
+    // edges (RGBA16F without a QRhi), RGBA16F weights and RGBA8 output.
+    constexpr std::uint64_t full = 129ULL * 97;
+    constexpr std::uint64_t bloomPixels = 2 * (3185 + 825 + 221 + 63) + 20;
+    QCOMPARE(PostFX3D::requiredTargetBytes({129, 97}, plain), lookups + full * 28);
+    QCOMPARE(PostFX3D::requiredTargetBytes({129, 97}, vignette), lookups + full * 28);
+    schema::NativeGameEnvironment3D zeroBloom = plain;
+    zeroBloom.postProcessing.bloom = schema::NativeGameEnvironment3DPostProcessingBloom{.intensity = 0.0};
+    QCOMPARE(PostFX3D::requiredTargetBytes({129, 97}, zeroBloom), lookups + full * 28);
+    QCOMPARE(PostFX3D::requiredTargetBytes({129, 97}, combined), lookups + full * 28 + bloomPixels * 8);
+    // MobileBaseline at 2560x1440 output and 0.85 scale renders 2176x1224
+    // without bloom inside its 128 MiB PostFX budget.
+    QVERIFY(PostFX3D::requiredTargetBytes({2176, 1224}, vignette) <= 128ULL * 1024 * 1024);
+    QVERIFY(PostFX3D::requiredTargetBytes({2176, 1224}, combined) <= 128ULL * 1024 * 1024);
+    QVERIFY(PostFX3D::requiredTargetBytes({8192, 8192}, plain) > PostFX3D::MaxTargetBytes);
+  }
+
+  void resizeAndToggleKeepPixels() {
+    initializeShaders();
+    auto testRhi = createTestRhi();
+    auto &rhi = testRhi.rhi;
+    QVERIFY2(rhi != nullptr, "PostFX resize tests require a real GPU QRhi");
+    schema::NativeGameEnvironment3D plain;
+    plain.postProcessing.enabled = true;
+    plain.postProcessing.toneMapping = "agx";
+    plain.postProcessing.antialias = "smaa";
+    plain.postProcessing.exposure = 1.15;
+    schema::NativeGameEnvironment3D combined = plain;
+    combined.postProcessing.bloom = schema::NativeGameEnvironment3DPostProcessingBloom{
+        .threshold = 0.45, .softness = 0.1, .radius = 0.3, .intensity = 0.65};
+    combined.postProcessing.vignette = schema::NativeGameEnvironment3DPostProcessingVignette{
+        .intensity = 0.6, .radius = 0.3, .softness = 0.5};
+    PostFX3D post;
+    const auto render = [&](QSize size, const schema::NativeGameEnvironment3D &env) -> QImage {
+      std::vector<qfloat16> pixels(std::size_t(size.width()) * std::size_t(size.height()) * 4);
+      for (int y = 0; y < size.height(); ++y) {
+        for (int x = 0; x < size.width(); ++x) {
+          const bool edge = x > y * 4 / 3;
+          const std::array<float, 4> color{edge ? 6.f : .02f, float(y) / float(size.height()), .2f, 1.f};
+          for (int c = 0; c < 4; ++c) { pixels[(std::size_t(y) * std::size_t(size.width()) + std::size_t(x)) * 4 + std::size_t(c)] = qfloat16(color[std::size_t(c)]); }
+        }
+      }
+      std::unique_ptr<QRhiTexture> input(rhi->newTexture(QRhiTexture::RGBA16F, size));
+      if (!input->create()) { return {}; }
+      QRhiCommandBuffer *cb = nullptr;
+      if (rhi->beginOffscreenFrame(&cb) != QRhi::FrameOpSuccess) { return {}; }
+      auto *upload = rhi->nextResourceUpdateBatch();
+      upload->uploadTexture(input.get(), QRhiTextureUploadDescription({QRhiTextureUploadEntry(0, 0, QRhiTextureSubresourceUploadDescription(QByteArray(reinterpret_cast<const char *>(pixels.data()), qsizetype(pixels.size() * sizeof(qfloat16)))))}));
+      cb->resourceUpdate(upload);
+      auto *output = post.renderTyped(rhi.get(), cb, input.get(), size, env);
+      QRhiReadbackResult result;
+      auto *read = rhi->nextResourceUpdateBatch(); read->readBackTexture(QRhiReadbackDescription(output), &result); cb->resourceUpdate(read);
+      if (rhi->endOffscreenFrame() != QRhi::FrameOpSuccess) { return {}; }
+      rhi->finish();
+      if (post.targetBytes() != PostFX3D::requiredTargetBytes(size, env, rhi.get())) { return {}; }
+      QImage image(reinterpret_cast<const uchar *>(result.data.constData()), size.width(), size.height(), QImage::Format_RGBA8888);
+      return image.copy();
+    };
+    const QImage first = render({97, 61}, combined);
+    QVERIFY(!first.isNull());
+    QCOMPARE(post.completedPasses(), 13);
+    const auto combinedBytes = post.targetBytes();
+    const QImage plainImage = render({97, 61}, plain);
+    QVERIFY(!plainImage.isNull());
+    QCOMPARE(post.completedPasses(), 4);
+    QVERIFY(post.targetBytes() < combinedBytes);
+    QVERIFY(plainImage != first);
+    QVERIFY(!render({160, 90}, combined).isNull());
+    QCOMPARE(post.completedPasses(), 13);
+    // Back at the first size and features, recreated targets reproduce the frame.
+    QCOMPARE(render({97, 61}, combined), first);
+    QCOMPARE(post.targetBytes(), combinedBytes);
   }
 
   void sanitizeNanAndInfHdr() {
@@ -648,7 +736,7 @@ private slots:
     const auto impulseLogical = makeCanvas();
     const QImage halo = renderBuffer(impulseLogical, env);
     QVERIFY(!halo.isNull());
-    QCOMPARE(post.completedPasses(), 14);
+    QCOMPARE(post.completedPasses(), 13);
     QVERIFY(post.targetBytes() > 0);
     QVERIFY(post.targetBytes() <= PostFX3D::MaxTargetBytes);
 

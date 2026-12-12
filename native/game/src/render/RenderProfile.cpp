@@ -15,7 +15,7 @@ constexpr std::size_t kMinTextureBudgetBytes = 2ULL * kMiB;
 constexpr std::size_t kMaxTextureBudgetBytes = 1024ULL * kMiB;
 constexpr std::size_t kMinTexturePixelBudget = 256ULL * 1024ULL;
 constexpr std::size_t kMaxTexturePixelBudget = 256ULL * 1024ULL * 1024ULL;
-constexpr std::size_t kMinPostFxTargetBudgetBytes = 4ULL * kMiB;
+constexpr std::size_t kMinPostFxTargetBudgetBytes = 1ULL * kMiB;
 constexpr std::size_t kMaxPostFxTargetBudgetBytes = 512ULL * kMiB;
 
 int clampShadowMapSize(int requested) noexcept {

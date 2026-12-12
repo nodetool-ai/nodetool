@@ -1,6 +1,7 @@
 #include "core/Session.h"
 #include "document/Document.h"
 #include "render/GameViewport.h"
+#include "render/PostFX3D.h"
 #include "render/RenderProfile.h"
 #include "render/Scene3D.h"
 #include <QCoreApplication>
@@ -357,9 +358,9 @@ private slots:
       // 5. GPU memory ceiling enforcement: tighter PostFX budget throws resource_limit cleanly,
       // and switching to MobileLow recovers immediately.
       RenderProfile tight = makeRenderProfile(RenderProfilePreset::DesktopHigh);
-      tight.maxPostFxTargetBytes = 4ULL * 1024ULL * 1024ULL;
+      tight.maxPostFxTargetBytes = 1024ULL * 1024ULL;
       scene.setRenderProfile(tight);
-      // 320x240 PostFX is ~4.75 MiB > 4 MiB ceiling -> must throw resource_limit.
+      // 320x240 PostFX with bloom needs ~2.8 MiB > 1 MiB ceiling -> must throw resource_limit.
       bool threwBudget = false;
       try {
         (void)gpu.renderOnce(scene, doc3d, frame, models, images, fonts);
@@ -370,7 +371,7 @@ private slots:
 
       scene.setRenderProfilePreset(RenderProfilePreset::MobileLow);
       const auto recovered = gpu.renderOnce(scene, doc3d, frame, models, images, fonts);
-      QCOMPARE(recovered.entitiesRendered, rHigh.entitiesRendered);
+      QVERIFY(recovered.entitiesRendered > 0 && recovered.entitiesRendered <= rHigh.entitiesRendered);
     }
   }
 
@@ -581,7 +582,9 @@ private slots:
       const auto rHigh = gpuHigh.renderOnce(sceneHigh, doc3d, frameHigh, models, images, fonts);
       const auto rVar =
           gpuVarying.renderOnce(sceneVarying, doc3d, frameVarying, models, images, fonts);
-      QCOMPARE(rHigh.entitiesRendered, rVar.entitiesRendered);
+      // MobileLow disables shadows, allowing conservative frustum culling of
+      // offscreen entities that DesktopHigh retains as shadow casters (R1-7).
+      QVERIFY(rVar.entitiesRendered > 0 && rVar.entitiesRendered <= rHigh.entitiesRendered);
 
       // Assert ZERO physics or gameplay state divergence across every entity!
       QCOMPARE(frameHigh.tick, frameVarying.tick);
@@ -972,6 +975,139 @@ private slots:
     harness.renderFrames(2);
     QVERIFY2(!receivedPicks.empty(), "Post-reset pick must complete");
     QCOMPARE(receivedPicks.back().first, quint64(505));
+  }
+
+  void dynamicMeshDowngradeAndMobilePostFxBudget() {
+    // Regression for R1-5 (enforcing reduced dynamic mesh limits immediately on
+    // profile downgrade, even when all entries were used on the previous frame)
+    // and R1-12/R2-1 (MobileBaseline 2560x1440 * 0.85 = 2176x1224 fits within
+    // the 128 MiB PostFX budget).
+    {
+      const auto mobileProfile = makeRenderProfile(RenderProfilePreset::MobileBaseline);
+      schema::NativeGameEnvironment3D env;
+      env.omittedFields_.reset(3);
+      schema::NativeGameEnvironment3DPostProcessingBloom bloom;
+      bloom.intensity = 0.5;
+      env.postProcessing.bloom = bloom;
+      const auto mobileEnv = applyRenderProfileToEnvironment(env, mobileProfile);
+      const QSize scaled1440 = computeScaledRenderSize({2560, 1440}, mobileProfile.resolutionScale);
+      QCOMPARE(scaled1440, QSize(2176, 1224));
+      const auto requiredBytes = PostFX3D::requiredTargetBytes(scaled1440, mobileEnv);
+      QVERIFY2(requiredBytes <= mobileProfile.maxPostFxTargetBytes,
+               qPrintable(QString("Expected MobileBaseline 2176x1224 PostFX bytes (%1) <= 128 MiB (%2)")
+                              .arg(requiredBytes)
+                              .arg(mobileProfile.maxPostFxTargetBytes)));
+    }
+
+    // R1-5: 12 dynamic meshes rendered under DesktopHigh (256 entry cap), then
+    // downgraded to an 8-entry cap between frames. Re-rendering all 12 must
+    // throw resource_limit immediately rather than remaining over cap on hits;
+    // rendering 8 must succeed with <= 8 entries.
+    OffscreenRhiTarget nullGpu;
+    QVERIFY(nullGpu.init(QRhi::Null, {160, 120}));
+
+    schema::NativeGame3dDocument doc3d;
+    doc3d.schemaVersion = 5;
+    doc3d.engine = "native-cpp-1";
+    doc3d.dimension = "3d";
+    doc3d.id = "downgrade-dyn-test";
+    doc3d.title = "Downgrade Dyn Test";
+    doc3d.initialSceneId = "main";
+    schema::NativeGameFixedCamera cam;
+    cam.position = {0.0, 0.0, 10.0};
+    cam.target = {0.0, 0.0, 0.0};
+    cam.fov = 60.0;
+    doc3d.camera = cam;
+
+    auto cpuSkinModel = std::make_shared<PreparedModel>();
+    cpuSkinModel->roots = {0};
+    constexpr std::array<float, 16> kIdentity = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+    ModelNode meshNode;
+    meshNode.local = kIdentity;
+    meshNode.mesh = 0;
+    meshNode.skin = 0;
+    cpuSkinModel->nodes.push_back(meshNode);
+    ModelSkin bigSkin;
+    for (int j = 0; j < 130; ++j) {
+      ModelNode jointNode;
+      jointNode.local = kIdentity;
+      cpuSkinModel->nodes.push_back(jointNode);
+      bigSkin.joints.push_back(j + 1);
+      bigSkin.inverseBind.push_back(kIdentity);
+    }
+    cpuSkinModel->skins.push_back(std::move(bigSkin));
+    ModelPrimitive tri;
+    for (int v = 0; v < 3; ++v) {
+      ModelVertex mv;
+      mv.position = {float(v == 1), float(v == 2), 0.0F};
+      mv.normal = {0.0F, 0.0F, 1.0F};
+      mv.joints = {0, 0, 0, 0};
+      mv.weights = {1.0F, 0.0F, 0.0F, 0.0F};
+      tri.vertices.push_back(mv);
+    }
+    tri.indices = {0, 1, 2};
+    cpuSkinModel->meshes.push_back({std::move(tri)});
+
+    auto dynModels = std::make_shared<SceneModels3D>();
+    dynModels->emplace("dyn-rig", cpuSkinModel);
+    auto images = std::make_shared<RenderImages>();
+    auto fonts = std::make_shared<RenderFonts>();
+
+    auto makeDynFrame = [&cam](int count, int tick) {
+      schema::NativeFrame3D f;
+      f.sceneId = "main";
+      f.tick = tick;
+      f.generation = 1;
+      f.camera = cam;
+      schema::NativeGameEnvironment3D env;
+      env.background = "#101010";
+      env.ambient.color = "#ffffff";
+      env.ambient.intensity = 1.0;
+      env.sky = schema::NativeGameEnvironment3DSkyColor{.kind = "color"};
+      env.shadows.enabled = false;
+      env.postProcessing.enabled = true;
+      env.postProcessing.toneMapping = "agx";
+      env.postProcessing.antialias = "smaa";
+      f.environment = env;
+      for (int i = 0; i < count; ++i) {
+        schema::NativeFrameEntity3D ent;
+        ent.id = "dyn_" + std::to_string(i);
+        ent.transform.position = {double(i) * 0.25, 0.0, 0.0};
+        ent.transform.scale = {1.0, 1.0, 1.0};
+        schema::NativeFrameEntity3DVisualModel vis;
+        vis.kind = "model";
+        vis.assetId = "dyn-rig";
+        ent.visual = vis;
+        f.entities.push_back(std::move(ent));
+      }
+      return f;
+    };
+
+    Scene3D scene;
+    scene.setRenderProfilePreset(RenderProfilePreset::DesktopHigh);
+    const auto rep12 = nullGpu.renderOnce(scene, doc3d, makeDynFrame(12, 1), dynModels, images, fonts);
+    QCOMPARE(rep12.entitiesRendered, std::size_t(12));
+    QCOMPARE(rep12.sceneMeshCount.value_or(0), std::size_t(12));
+
+    // Downgrade to 8 dynamic mesh entries between frames.
+    RenderProfile tighter = makeRenderProfile(RenderProfilePreset::MobileLow);
+    tighter.maxDynamicMeshEntries = 8;
+    tighter.maxDynamicMeshBytes = 64ULL * 1024ULL * 1024ULL;
+    scene.setRenderProfile(tighter);
+
+    bool threwOverCap = false;
+    try {
+      (void)nullGpu.renderOnce(scene, doc3d, makeDynFrame(12, 2), dynModels, images, fonts);
+    } catch (const Error &err) {
+      threwOverCap = (err.code == "resource_limit");
+    }
+    QVERIFY2(threwOverCap,
+             "Downgrading maxDynamicMeshEntries must enforce cap even on warm-cache hits");
+
+    // A frame with 8 dynamic meshes fits cleanly under the downgraded cap.
+    const auto rep8 = nullGpu.renderOnce(scene, doc3d, makeDynFrame(8, 3), dynModels, images, fonts);
+    QCOMPARE(rep8.entitiesRendered, std::size_t(8));
+    QVERIFY(rep8.sceneMeshCount.value_or(99) <= std::size_t(8));
   }
 };
 
