@@ -1057,6 +1057,7 @@ struct RollbackFaultState {
 struct FaultFile {
     sqlite3_file base;
     RollbackFaultState* state;
+    bool isMainDb;
     bool isJournal;
     int gen;
 };
@@ -1074,23 +1075,31 @@ FaultFile* faultSelf(sqlite3_file* f) noexcept {
     return reinterpret_cast<FaultFile*>(f);
 }
 
+bool shouldFaultFile(const FaultFile* ff) noexcept {
+    return ff->state != nullptr &&
+           ff->state->failJournalRead.load(std::memory_order_acquire) &&
+           ff->gen == ff->state->failJournalGen.load(std::memory_order_acquire);
+}
+
 int ffClose(sqlite3_file* f) {
     sqlite3_file* inner = faultInner(f);
     return (inner->pMethods != nullptr) ? inner->pMethods->xClose(inner) : SQLITE_OK;
 }
 int ffRead(sqlite3_file* f, void* buf, int amt, sqlite3_int64 off) {
     FaultFile* ff = faultSelf(f);
-    if (ff->isJournal && ff->state != nullptr &&
-        ff->state->failJournalRead.load(std::memory_order_acquire) &&
-        ff->gen == ff->state->failJournalGen.load(std::memory_order_acquire)) {
-        return SQLITE_IOERR_READ;
-    }
+    if (ff->isJournal && shouldFaultFile(ff)) return SQLITE_IOERR_READ;
     return faultInner(f)->pMethods->xRead(faultInner(f), buf, amt, off);
 }
 int ffWrite(sqlite3_file* f, const void* buf, int amt, sqlite3_int64 off) {
+    FaultFile* ff = faultSelf(f);
+    if (ff->isMainDb && shouldFaultFile(ff)) return SQLITE_IOERR_WRITE;
     return faultInner(f)->pMethods->xWrite(faultInner(f), buf, amt, off);
 }
-int ffTruncate(sqlite3_file* f, sqlite3_int64 size) { return faultInner(f)->pMethods->xTruncate(faultInner(f), size); }
+int ffTruncate(sqlite3_file* f, sqlite3_int64 size) {
+    FaultFile* ff = faultSelf(f);
+    if (ff->isMainDb && shouldFaultFile(ff)) return SQLITE_IOERR_TRUNCATE;
+    return faultInner(f)->pMethods->xTruncate(faultInner(f), size);
+}
 int ffSync(sqlite3_file* f, int flags) { return faultInner(f)->pMethods->xSync(faultInner(f), flags); }
 int ffFileSize(sqlite3_file* f, sqlite3_int64* out) { return faultInner(f)->pMethods->xFileSize(faultInner(f), out); }
 int ffLock(sqlite3_file* f, int level) { return faultInner(f)->pMethods->xLock(faultInner(f), level); }
@@ -1117,9 +1126,10 @@ int fvOpen(sqlite3_vfs* vfs, const char* zName, sqlite3_file* pFile, int flags, 
     FaultFile* ff = faultSelf(pFile);
     ff->base.pMethods = nullptr;
     ff->state = ctx->state;
+    ff->isMainDb = ((flags & SQLITE_OPEN_MAIN_DB) != 0);
     ff->isJournal = ((flags & SQLITE_OPEN_MAIN_JOURNAL) != 0) ||
                     (zName != nullptr && std::string_view(zName).ends_with("-journal"));
-    if ((flags & SQLITE_OPEN_MAIN_DB) != 0) {
+    if (ff->isMainDb) {
         if (ctx->state->failMainOpen.load(std::memory_order_acquire)) {
             return SQLITE_CANTOPEN;
         }
@@ -1135,7 +1145,16 @@ int fvOpen(sqlite3_vfs* vfs, const char* zName, sqlite3_file* pFile, int flags, 
     }
     return rc;
 }
-int fvDelete(sqlite3_vfs* vfs, const char* zName, int syncDir) { return faultVfsCtx(vfs)->base->xDelete(faultVfsCtx(vfs)->base, zName, syncDir); }
+int fvDelete(sqlite3_vfs* vfs, const char* zName, int syncDir) {
+    FaultVfsCtx* ctx = faultVfsCtx(vfs);
+    if (zName != nullptr && std::string_view(zName).ends_with("-journal") &&
+        ctx->state->failJournalRead.load(std::memory_order_acquire) &&
+        ctx->state->nextMainGen.load(std::memory_order_acquire) ==
+            ctx->state->failJournalGen.load(std::memory_order_acquire)) {
+        return SQLITE_IOERR_DELETE;
+    }
+    return ctx->base->xDelete(ctx->base, zName, syncDir);
+}
 int fvAccess(sqlite3_vfs* vfs, const char* zName, int flags, int* pResOut) {
     return faultVfsCtx(vfs)->base->xAccess(faultVfsCtx(vfs)->base, zName, flags, pResOut);
 }
@@ -1314,19 +1333,21 @@ void sqlHardeningRegressions() {
                          store->execStandalone({{"sql", "CREATE TABLE sql3_t (id INTEGER PRIMARY KEY, pad BLOB)"}}, 65536, std::move(done));
                      }).error.has_value(),
                     "SQL-3: create table");
-            require(!syncSql([&](auto done) {
-                         store->execStandalone({{"sql", "INSERT INTO sql3_t VALUES (1, zeroblob(4096))"}}, 65536, std::move(done));
-                     }).error.has_value(),
-                    "SQL-3: seed row");
+            // Seed 5 MiB of existing pages before beginTx so UPDATE inside the tx MUST journal
+            // original pages (pgno <= dbOrigSize) and spill dirty pages past the default cache.
+            for (int i = 1; i <= 20; ++i) {
+                const std::string q = "INSERT INTO sql3_t VALUES (" + std::to_string(i) + ", zeroblob(262144))";
+                require(!syncSql([&](auto done) { store->execStandalone({{"sql", q}}, 65536, std::move(done)); }).error.has_value(),
+                        "SQL-3: seed existing pages");
+            }
 
             auto spillTx = [&](std::uint64_t gen) {
                 require(!syncSql([&](auto done) { store->beginTx(gen, std::move(done)); }).error.has_value(), "SQL-3: beginTx");
-                for (int i = 0; i < 6; ++i) {
-                    const std::string q = "INSERT INTO sql3_t VALUES (" + std::to_string(100 * static_cast<int>(gen) + i) +
-                                          ", zeroblob(1048576))";
-                    require(!syncSql([&](auto done) { store->execInTx(gen, {{"sql", q}}, 65536, std::move(done)); }).error.has_value(),
-                            "SQL-3: spill dirty pages to rollback journal");
-                }
+                require(!syncSql([&](auto done) {
+                             store->execInTx(gen, {{"sql", "UPDATE sql3_t SET pad = zeroblob(262144) WHERE id BETWEEN 1 AND 20"}},
+                                             65536, std::move(done));
+                         }).error.has_value(),
+                        "SQL-3: modify existing pages to populate rollback journal");
             };
 
             // (a) rollbackTx failure reports error and recovers via reopen so later writes succeed.
