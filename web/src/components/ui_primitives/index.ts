@@ -70,8 +70,6 @@ export type { RailButtonProps } from "./RailButton";
 export { CreateFab } from "./CreateFab";
 export type { CreateFabProps } from "./CreateFab";
 
-export { PlaybackButton } from "./PlaybackButton";
-export type { PlaybackButtonProps, PlaybackState, PlaybackAction } from "./PlaybackButton";
 
 export { RunWorkflowButton } from "./RunWorkflowButton";
 export type { RunWorkflowButtonProps } from "./RunWorkflowButton";
@@ -83,8 +81,6 @@ export type { ExpandCollapseButtonProps } from "./ExpandCollapseButton";
 export { RefreshButton } from "./RefreshButton";
 export type { RefreshButtonProps } from "./RefreshButton";
 
-export { SelectionControls } from "./SelectionControls";
-export type { SelectionControlsProps } from "./SelectionControls";
 
 // New action buttons
 export { CopyButton } from "./CopyButton";
@@ -111,8 +107,6 @@ export type { UploadButtonProps } from "./UploadButton";
 export { EditButton } from "./EditButton";
 export type { EditButtonProps } from "./EditButton";
 
-export { SettingsButton } from "./SettingsButton";
-export type { SettingsButtonProps } from "./SettingsButton";
 
 // Display & feedback primitives
 export { ZoomControls } from "./ZoomControls";
