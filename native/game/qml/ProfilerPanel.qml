@@ -15,6 +15,7 @@ Item {
     signal jsonExported(string jsonText)
 
     readonly property ProfilerSampleModel samples: editor.profilerSampleModel
+    readonly property MultiplayerPlayerModel multiplayerPlayers: editor.multiplayerPlayerModel
     readonly property real ceilingMs: Math.max(samples.budgetMs, samples.maxFrameMs) * 1.1
 
     function rebuildSparkline(): void {
@@ -362,23 +363,27 @@ Item {
 
             Flow {
                 Layout.fillWidth: true
-                visible: root.editor.multiplayerRunning && root.editor.multiplayerPlayers.length > 0
+                visible: root.editor.multiplayerRunning && root.multiplayerPlayers.count > 0
                 spacing: Ui.Metrics.xs
 
                 Repeater {
-                    model: root.editor.multiplayerPlayers
+                    model: root.multiplayerPlayers
 
                     delegate: Ui.Chip {
-                        required property var modelData
+                        required property int slotIndex
+                        required property bool joined
+                        required property string controlledEntityId
+                        required property real rttMs
+                        required property real downstreamKibPerSec
                         variant: Ui.Chip.Tone
-                        tone: modelData.joined ? Ui.Text.Info : Ui.Text.Secondary
+                        tone: joined ? Ui.Text.Info : Ui.Text.Secondary
                         text: qsTr("P%1 (%2) · %3 ms · %4 KiB/s")
-                            .arg(modelData.slotIndex + 1)
-                            .arg(modelData.controlledEntityId && modelData.controlledEntityId.length > 0
-                                ? modelData.controlledEntityId
+                            .arg(slotIndex + 1)
+                            .arg(controlledEntityId.length > 0
+                                ? controlledEntityId
                                 : qsTr("unassigned"))
-                            .arg(Number(modelData.rttMs || 0).toFixed(0))
-                            .arg(Number(modelData.downstreamKibPerSec || 0).toFixed(1))
+                            .arg(rttMs.toFixed(0))
+                            .arg(downstreamKibPerSec.toFixed(1))
                     }
                 }
             }

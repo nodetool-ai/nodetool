@@ -8,6 +8,7 @@
 #include "GameAssetThumbnailProvider.h"
 #include "GameCommands.h"
 #include "InspectorModel.h"
+#include "MultiplayerPlayerModel.h"
 #include "ParticleEmitterModel.h"
 #include "ProfilerSampleModel.h"
 #include "SceneListModel.h"
@@ -66,6 +67,8 @@ class EditorController final : public QObject {
   Q_PROPERTY(nodetool::logpanel::LogModel *consoleLogModel READ consoleLogModel CONSTANT)
   Q_PROPERTY(
       nodetool::game::ProfilerSampleModel *profilerSampleModel READ profilerSampleModel CONSTANT)
+  Q_PROPERTY(nodetool::game::MultiplayerPlayerModel *multiplayerPlayerModel READ
+                 multiplayerPlayerModel CONSTANT)
   Q_PROPERTY(
       nodetool::game::ParticleEmitterModel *particleEmitterModel READ particleEmitterModel CONSTANT)
   Q_PROPERTY(
@@ -167,7 +170,6 @@ class EditorController final : public QObject {
       double multiplayerCorrectionMeters READ multiplayerCorrectionMeters NOTIFY multiplayerChanged)
   Q_PROPERTY(double multiplayerMaxCorrectionMeters READ multiplayerMaxCorrectionMeters NOTIFY
                  multiplayerChanged)
-  Q_PROPERTY(QVariantList multiplayerPlayers READ multiplayerPlayers NOTIFY multiplayerChanged)
   Q_PROPERTY(QString multiplayerError READ multiplayerError NOTIFY multiplayerChanged)
   Q_PROPERTY(QString multiplayerImpairmentProfile READ multiplayerImpairmentProfile WRITE
                  setMultiplayerImpairmentProfile NOTIFY multiplayerChanged)
@@ -243,6 +245,7 @@ public:
   AssetBrowserModel *assetBrowserModel() noexcept { return &assetBrowserModel_; }
   logpanel::LogModel *consoleLogModel() noexcept { return &consoleLogModel_; }
   ProfilerSampleModel *profilerSampleModel() noexcept { return &profilerSampleModel_; }
+  MultiplayerPlayerModel *multiplayerPlayerModel() noexcept { return &multiplayerPlayerModel_; }
   ParticleEmitterModel *particleEmitterModel() noexcept { return &particleEmitterModel_; }
   AnimationGraphModel *animationGraphModel() noexcept { return &animationGraphModel_; }
   commands::CommandRegistry *commandRegistry() noexcept { return &commandRegistry_; }
@@ -365,7 +368,6 @@ public:
   double multiplayerDownstreamKibPerSec() const;
   double multiplayerCorrectionMeters() const;
   double multiplayerMaxCorrectionMeters() const;
-  QVariantList multiplayerPlayers() const;
   QString multiplayerError() const;
   QString multiplayerImpairmentProfile() const;
   void setMultiplayerImpairmentProfile(const QString &profile);
@@ -610,6 +612,7 @@ private:
   AssetBrowserModel assetBrowserModel_;
   logpanel::LogModel consoleLogModel_;
   ProfilerSampleModel profilerSampleModel_;
+  MultiplayerPlayerModel multiplayerPlayerModel_;
   ParticleEmitterModel particleEmitterModel_;
   AnimationGraphModel animationGraphModel_;
   commands::CommandRegistry commandRegistry_{QString::fromLatin1(kGameShortcutsSettingsGroup)};

@@ -9,7 +9,6 @@
 #include <QPointer>
 #include <QProcess>
 #include <QUuid>
-#include <QVariantMap>
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -721,29 +720,6 @@ void EditorMultiplayerHost::refreshDiagnostics(std::uint64_t nowMs) {
 }
 
 MultiplayerDiagnostics EditorMultiplayerHost::diagnostics() const { return cachedDiagnostics_; }
-
-QVariantList EditorMultiplayerHost::playerDiagnosticsList() const {
-  QVariantList list;
-  list.reserve(static_cast<qsizetype>(cachedDiagnostics_.players.size()));
-  for (const auto &p : cachedDiagnostics_.players) {
-    QVariantMap row;
-    row.insert(QStringLiteral("slotIndex"), p.slotIndex);
-    row.insert(QStringLiteral("playerId"), static_cast<qulonglong>(p.playerId));
-    row.insert(QStringLiteral("spawnSlot"), static_cast<int>(p.spawnSlot));
-    row.insert(QStringLiteral("controlledEntityId"), p.controlledEntityId);
-    row.insert(QStringLiteral("connected"), p.connected);
-    row.insert(QStringLiteral("joined"), p.joined);
-    row.insert(QStringLiteral("authoritativeTick"), static_cast<qulonglong>(p.authoritativeTick));
-    row.insert(QStringLiteral("rttMs"), p.rttMs);
-    row.insert(QStringLiteral("downstreamKibPerSec"), p.downstreamKibPerSec);
-    row.insert(QStringLiteral("lastCorrectionMeters"), p.lastCorrectionMeters);
-    row.insert(QStringLiteral("maxCorrectionMeters"), p.maxCorrectionMeters);
-    row.insert(QStringLiteral("bytesReceived"), static_cast<qulonglong>(p.bytesReceived));
-    row.insert(QStringLiteral("childPid"), p.childPid);
-    list.push_back(std::move(row));
-  }
-  return list;
-}
 
 bool EditorMultiplayerHost::submitPlayerInput(int slotIndex, const std::array<float, 3> &move,
                                               bool jump) {

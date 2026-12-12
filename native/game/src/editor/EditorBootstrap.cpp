@@ -6,6 +6,7 @@
 #include "GameAppMenu.h"
 #include "GameAssetThumbnailProvider.h"
 #include "InspectorModel.h"
+#include "MultiplayerPlayerModel.h"
 #include "ParticleEmitterModel.h"
 #include "ProfilerSampleModel.h"
 #include "SceneListModel.h"
@@ -72,6 +73,8 @@ void registerGameEditorTypes() {
                                                   "Provided by EditorController");
     qmlRegisterUncreatableType<ProfilerSampleModel>("NodeTool.Game", 1, 0, "ProfilerSampleModel",
                                                     "Provided by EditorController");
+    qmlRegisterUncreatableType<MultiplayerPlayerModel>(
+        "NodeTool.Game", 1, 0, "MultiplayerPlayerModel", "Provided by EditorController");
     qmlRegisterUncreatableType<ParticleEmitterModel>("NodeTool.Game", 1, 0, "ParticleEmitterModel",
                                                      "Provided by EditorController");
     qmlRegisterUncreatableType<AnimationGraphModel>("NodeTool.Game", 1, 0, "AnimationGraphModel",

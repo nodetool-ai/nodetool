@@ -10,7 +10,6 @@
 #include <QString>
 #include <QStringList>
 #include <QTimer>
-#include <QVariantList>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -126,7 +125,6 @@ public:
   void setImpairmentProfileName(const QString &name);
 
   MultiplayerDiagnostics diagnostics() const;
-  QVariantList playerDiagnosticsList() const;
 
   // Submits a local movement/jump input for one connected player slot (for tests/editor probes).
   bool submitPlayerInput(int slotIndex, const std::array<float, 3> &move, bool jump = false);

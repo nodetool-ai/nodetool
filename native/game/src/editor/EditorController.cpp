@@ -927,12 +927,14 @@ EditorController::EditorController(QObject *parent)
   connect(multiplayerHost_.get(), &EditorMultiplayerHost::stateChanged, this,
           [self = QPointer<EditorController>(this)]() {
             if (self) {
+              self->multiplayerPlayerModel_.sync(self->multiplayerHost_->diagnostics().players);
               emit self->multiplayerChanged();
             }
           });
   connect(multiplayerHost_.get(), &EditorMultiplayerHost::diagnosticsUpdated, this,
           [self = QPointer<EditorController>(this)]() {
             if (self) {
+              self->multiplayerPlayerModel_.sync(self->multiplayerHost_->diagnostics().players);
               emit self->multiplayerChanged();
             }
           });
@@ -5163,10 +5165,6 @@ double EditorController::multiplayerCorrectionMeters() const {
 
 double EditorController::multiplayerMaxCorrectionMeters() const {
   return multiplayerHost_ ? multiplayerHost_->diagnostics().maxCorrectionMeters : 0.0;
-}
-
-QVariantList EditorController::multiplayerPlayers() const {
-  return multiplayerHost_ ? multiplayerHost_->playerDiagnosticsList() : QVariantList{};
 }
 
 QString EditorController::multiplayerError() const {

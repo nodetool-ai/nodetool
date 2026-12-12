@@ -172,6 +172,8 @@ add_library(game_editor_model
   src/editor/GameCommands.h
   src/editor/InspectorModel.cpp
   src/editor/InspectorModel.h
+  src/editor/MultiplayerPlayerModel.cpp
+  src/editor/MultiplayerPlayerModel.h
   src/editor/ParticleEmitterModel.cpp
   src/editor/ParticleEmitterModel.h
   src/editor/ProfilerSampleModel.cpp

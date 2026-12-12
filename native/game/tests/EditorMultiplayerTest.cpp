@@ -298,7 +298,25 @@ private slots:
              "Mobile4G impairment profile did not produce elevated RTT");
 
     QVERIFY(editor.multiplayerPort() > 0);
-    QCOMPARE(editor.multiplayerPlayers().size(), 2);
+    auto *playerModel = editor.multiplayerPlayerModel();
+    QVERIFY(playerModel != nullptr);
+    QCOMPARE(playerModel->rowCount(), 2);
+    QCOMPARE(playerModel->count(), 2);
+    const QModelIndex p0 = playerModel->index(0, 0);
+    const QModelIndex p1 = playerModel->index(1, 0);
+    QCOMPARE(playerModel->data(p0, MultiplayerPlayerModel::SlotIndexRole).toInt(), 0);
+    QCOMPARE(playerModel->data(p1, MultiplayerPlayerModel::SlotIndexRole).toInt(), 1);
+    QVERIFY(playerModel->data(p0, MultiplayerPlayerModel::JoinedRole).toBool());
+    QVERIFY(playerModel->data(p1, MultiplayerPlayerModel::JoinedRole).toBool());
+    QVERIFY(!playerModel->data(p0, MultiplayerPlayerModel::ControlledEntityIdRole)
+                 .toString()
+                 .isEmpty());
+    QVERIFY(!playerModel->data(p1, MultiplayerPlayerModel::ControlledEntityIdRole)
+                 .toString()
+                 .isEmpty());
+    QVERIFY(playerModel->data(p0, MultiplayerPlayerModel::RttMsRole).toDouble() >= 0.0);
+    QVERIFY(playerModel->data(p0, MultiplayerPlayerModel::DownstreamKibPerSecRole).toDouble() >=
+            0.0);
 
     // Switch live to Poor profile and confirm property reflects update.
     editor.setMultiplayerImpairmentProfile(QStringLiteral("poor"));
@@ -307,6 +325,8 @@ private slots:
     const QString tempDir = editor.multiplayerHost()->lastTempDirectoryPath();
     editor.stopLocalMultiplayer();
     QVERIFY(!editor.multiplayerRunning());
+    QCOMPARE(playerModel->rowCount(), 0);
+    QCOMPARE(playerModel->count(), 0);
     QCOMPARE(editor.multiplayerHost()->activeChildProcessCount(), std::size_t(0));
     QCOMPARE(editor.multiplayerHost()->activeConnectionCount(), std::size_t(0));
     QVERIFY(!QDir(tempDir).exists());
