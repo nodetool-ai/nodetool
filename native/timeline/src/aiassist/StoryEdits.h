@@ -63,6 +63,8 @@ app::EditResult deleteTranscriptRange(const schema::Root& root, const QJsonObjec
 // exactly those ranges: the cuts that AudioRoles::removeFillers measured against the audio. The join
 // fade keys work as in deleteTranscriptRange.
 app::EditResult removeFillers(const schema::Root& root, const QJsonObject& payload);
+// The ranges removeFillers cuts without `ranges`: each filler word at its word times, in sequence time.
+std::vector<std::pair<double, double>> fillerWordRanges(const schema::Document& doc);
 // Consecutive filler words in one clip's captions, in sequence time, with the spoken words on each side.
 struct FillerRun {
     QString clipId;

@@ -1,6 +1,7 @@
 #include "audio/vst/PluginAssistant.h"
 #include "midi/PatternOps.h"
 #include "aiassist/AssistantCommands.h"
+#include "aiassist/AssistantReview.h"
 #include "midi/JuceInstrumentEdits.h"
 #include "aiassist/AssistDocument.h"
 #include "aiassist/StoryEdits.h"
@@ -786,6 +787,12 @@ QString AssistantCommands::timelineId() const {
     const auto id = m_model.timeline().document().idOr();
     return id.isEmpty() ? QStringLiteral("native-local:%1").arg(m_model.documentGeneration()) : id;
 }
+QString backgroundEditName(const QString& commandId) {
+    if (commandId == u"assist.removeFillers") { return commandId; }
+    if (commandId == u"matchLoudness") { return QStringLiteral("setClipsVolumeDb"); }
+    if (commandId == u"duckMusic") { return QStringLiteral("applyDucking"); }
+    return {};
+}
 QVariantList AssistantCommands::tools() {
     const auto tool = [](const QString& name, const QString& description, QVariantMap properties, QStringList required) {
         properties.insert("timeline_id", QVariantMap{{"type", "string"}});
@@ -806,9 +813,13 @@ QVariantList AssistantCommands::tools() {
         tool("ui_timeline_run_command",
              "Run one editor command from ui_timeline_list_commands. One call is one undo entry, and the undo command reverses it. Returns whether the "
              "document changed, the undo entry and the new state. Ids are the ones ui_timeline_get_state returns, or their first 12 characters. A command "
-             "that can't run returns an error and changes nothing.",
+             "that can't run returns an error and changes nothing. When the result says staged, the edit waits in the person's Assistant Review panel "
+             "and the document does not change until they keep it. " + AssistantReview::checkSentence(AssistantReview::storedCheckLevel()),
              {{"command", QVariantMap{{"type", "string"}, {"description", "The command's id."}}},
-              {"params", QVariantMap{{"type", "object"}, {"description", "The parameters the command lists."}}}},
+              {"params", QVariantMap{{"type", "object"}, {"description", "The parameters the command lists."}}},
+              {"needs_review", QVariantMap{{"type", "boolean"}, {"description", "Ask the person to look at this edit before keeping it."}}},
+              {"review_reason", QVariantMap{{"type", "string"}, {"description", "Why it needs their look, in one short sentence."}}},
+              {"summary", QVariantMap{{"type", "string"}, {"description", "What the edit does, in one short line for the review card."}}}},
              {"command"}),
         tool("ui_timeline_read_scopes",
              "Read scope numbers for the composited frame at a time: per-channel and luma levels in percent, plus waveform, parade, histogram and vectorscope "
@@ -1153,6 +1164,7 @@ QJsonObject AssistantCommands::runCommand(const QJsonObject& args) {
 
     auto* stack = m_model.undoStack();
     const int indexBefore = stack->index();
+    const auto stagedBefore = m_model.stagedCommits();
     bool ran = false;
     if (command->runs == Runs::Edit) {
         QString editError;
@@ -1191,7 +1203,8 @@ QJsonObject AssistantCommands::runCommand(const QJsonObject& args) {
                 {"undo", QJsonObject{{"added", false}, {"canUndo", stack->canUndo()},
                                      {"canRedo", stack->canRedo()}, {"undoCount", stack->index()}}}};
     }
-    const bool changed = m_model.documentSnapshot() != beforeRoot;
+    // A staged edit (AssistantReview) leaves the document as it was until the person keeps it.
+    const bool changed = m_model.documentSnapshot() != beforeRoot || m_model.stagedCommits() != stagedBefore;
     if (id == u"join_clips" && changed) {
         QStringList joinedSelection;
         const auto targets = prepared.payload.value("clips").toArray();

@@ -436,21 +436,22 @@ std::optional<WordCut> wordCut(const schema::Document& doc, double startMs, doub
     return cut;
 }
 
-EditResult removeFillers(const schema::Root& root, const QJsonObject& payload) {
+std::vector<std::pair<double, double>> fillerWordRanges(const schema::Document& doc) {
     std::vector<std::pair<double, double>> ranges;
-    if (payload.contains("ranges")) {
-        // Ranges measured against the audio (AudioRoles::removeFillers). Without them, the word times.
-        ranges = payloadRanges(payload.value("ranges").toArray());
-    } else {
-        for (const auto& box : root->clips) {
-            const auto& clip = box.get();
-            const auto caption = clip.caption();
-            if (!caption) { continue; }
-            for (const auto& word : caption->get().words) {
-                if (isFiller(word)) { ranges.emplace_back(clip.startMsOr() + word.startMsOr(), clip.startMsOr() + word.endMsOr()); }
-            }
+    for (const auto& box : doc.clips) {
+        const auto& clip = box.get();
+        const auto caption = clip.caption();
+        if (!caption) { continue; }
+        for (const auto& word : caption->get().words) {
+            if (isFiller(word)) { ranges.emplace_back(clip.startMsOr() + word.startMsOr(), clip.startMsOr() + word.endMsOr()); }
         }
     }
+    return ranges;
+}
+
+EditResult removeFillers(const schema::Root& root, const QJsonObject& payload) {
+    // Ranges measured against the audio (AudioRoles::removeFillers). Without them, the word times.
+    auto ranges = payload.contains("ranges") ? payloadRanges(payload.value("ranges").toArray()) : fillerWordRanges(*root);
     std::sort(ranges.begin(), ranges.end(), std::greater<>());
     const auto fade = nt::edit::joinFadeOf(payload);
     Doc doc = *root;

@@ -189,6 +189,19 @@ nt_tests(nt_scriptpanel_tests)
 nt_qml_sources(src/aiassist/AssistantCommands.h src/aiassist/AssistantCommands.cpp
     src/aiassist/AssistantCommandTable.h src/aiassist/AssistantCommandTable.cpp)
 nt_sources(app src/aiassist/AssistantCommandsCli.cpp)
+nt_qml_sources(src/aiassist/AssistantReview.h src/aiassist/AssistantReview.cpp)
+function(nt_assistantreview_tests)
+    qt_add_executable(tst_assistantreview src/aiassist/tst_assistantreview.cpp
+        src/edit/sourceEdit/SourceKeyActions.cpp src/assets/libraryscrub/LibraryScrubActions.cpp ${NT_app})
+    set_target_properties(tst_assistantreview PROPERTIES MACOSX_BUNDLE FALSE)
+    target_compile_options(tst_assistantreview PRIVATE ${NT_WARNINGS})
+    target_link_libraries(tst_assistantreview PRIVATE timeline_core timeline_decode timeline_audio timeline_server nt_juce_bridge
+        Qt6::Gui Qt6::GuiPrivate Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::Test PkgConfig::FFMPEG ${NT_APP_PLATFORM_LIBS})
+    nt_add_timeline_qml(tst_assistantreview OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/tst_assistantreview_qml/NodeTool/Timeline)
+    add_test(NAME tst_assistantreview COMMAND tst_assistantreview)
+    set_tests_properties(tst_assistantreview PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
+endfunction()
+nt_tests(nt_assistantreview_tests)
 function(nt_assistantcommands_tests)
     qt_add_executable(tst_assistantcommands src/aiassist/tst_assistantcommands.cpp
         src/aiassist/AssistantSession.h src/aiassist/AssistantSession.cpp
