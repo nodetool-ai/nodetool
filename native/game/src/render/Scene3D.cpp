@@ -6,6 +6,7 @@
 #include "GtaoPass3D.h"
 #include "PostFX3D.h"
 #include "Prepass3D.h"
+#include "ResourceUpdateBatchGuard.h"
 #include "Scene3DPassTypes.h"
 #include "SelectedModelNodes.h"
 #include "ShadowPass3D.h"
@@ -223,30 +224,6 @@ SceneVertex3D skinVertexCpuFallback(const ModelVertex &v, std::span<const Affine
   return {position.x(), position.y(), position.z(), normal.x(), normal.y(), normal.z(),
           v.uv[0],      v.uv[1],      v.color[0],   v.color[1], v.color[2], v.color[3]};
 }
-
-// Thread affinity: Qt RHI render thread only.
-// RAII guard returning an unsubmitted QRhiResourceUpdateBatch to QRhi's fixed
-// pool if an exception unwinds before beginPass() or resourceUpdate() consumes
-// it.
-class ResourceUpdateBatchGuard {
-public:
-  explicit ResourceUpdateBatchGuard(QRhiResourceUpdateBatch *batch = nullptr) : batch_(batch) {}
-  ~ResourceUpdateBatchGuard() {
-    if (batch_) {
-      batch_->release();
-    }
-  }
-  ResourceUpdateBatchGuard(const ResourceUpdateBatchGuard &) = delete;
-  ResourceUpdateBatchGuard &operator=(const ResourceUpdateBatchGuard &) = delete;
-
-  [[nodiscard]] QRhiResourceUpdateBatch *get() const noexcept { return batch_; }
-  [[nodiscard]] QRhiResourceUpdateBatch *&ref() noexcept { return batch_; }
-  [[nodiscard]] QRhiResourceUpdateBatch *take() noexcept { return std::exchange(batch_, nullptr); }
-  QRhiResourceUpdateBatch *operator->() const noexcept { return batch_; }
-
-private:
-  QRhiResourceUpdateBatch *batch_ = nullptr;
-};
 
 constexpr std::uint64_t kFnvOffsetBasis = 14695981039346656037ULL;
 constexpr std::uint64_t kFnvPrime = 1099511628211ULL;
@@ -736,8 +713,94 @@ struct Scene3D::State {
     state = std::move(next);
   }
 
-  void texture(const std::string &id, const QImage &source, bool srgb,
-               QRhiResourceUpdateBatch *update) {
+  // Thread affinity: Qt RHI render thread only.
+  // Scoped transactional owner of a QRhiResourceUpdateBatch for Scene3D.
+  // Tracks every cache entry and uploaded flag staged into the batch and rolls
+  // them back automatically if an exception or early exit occurs before a pass
+  // submits the batch to QRhiCommandBuffer.
+  class UploadTransaction {
+  public:
+    UploadTransaction(State &state, QRhiResourceUpdateBatch *batch)
+        : state_(state), guard_(batch) {
+      if (!guard_) {
+        throw Error("render", "GPU resource update batch pool exhausted");
+      }
+    }
+    ~UploadTransaction() {
+      if (!committed_ && guard_.get() != nullptr) {
+        rollback();
+      }
+    }
+    UploadTransaction(const UploadTransaction &) = delete;
+    UploadTransaction &operator=(const UploadTransaction &) = delete;
+
+    [[nodiscard]] QRhiResourceUpdateBatch *batch() const noexcept { return guard_.get(); }
+    [[nodiscard]] QRhiResourceUpdateBatch *&batchRef() noexcept { return guard_.ref(); }
+
+    void markDefaultsUploaded() noexcept { stagedDefaults_ = true; }
+    void markEffectsPrepared() noexcept { stagedEffects_ = true; }
+    void recordTexture(std::string id, std::size_t bytes, std::size_t pixels) {
+      stagedTextures_.push_back({std::move(id), bytes, pixels});
+    }
+    void recordMesh(std::string key) { stagedMeshes_.push_back(std::move(key)); }
+
+    void commitIfSubmitted() noexcept {
+      if (guard_.get() == nullptr) {
+        committed_ = true;
+      }
+    }
+
+  private:
+    struct StagedTexture {
+      std::string id;
+      std::size_t bytes = 0;
+      std::size_t pixels = 0;
+    };
+
+    void rollback() noexcept {
+      // Return the unsubmitted batch to QRhi before destroying GPU textures or
+      // buffers referenced by staged upload ops.
+      guard_.reset();
+      if (stagedDefaults_) {
+        state_.defaultsUploaded = false;
+      }
+      if (stagedEffects_) {
+        try {
+          state_.effects.prepareGeometryTyped(std::span<const schema::NativeGameParticleSample>{},
+                                              ParticleCamera3D{});
+        } catch (...) {
+          // Empty-span geometry reset does not throw under valid state.
+        }
+      }
+      for (const auto &entry : stagedTextures_) {
+        if (auto it = state_.textures.find(entry.id); it != state_.textures.end()) {
+          state_.textures.erase(it);
+          state_.textureBytes -= entry.bytes;
+          state_.texturePixels -= entry.pixels;
+        }
+      }
+      for (const auto &key : stagedMeshes_) {
+        if (auto it = state_.meshes.find(key); it != state_.meshes.end()) {
+          state_.meshBytes -= it->second.bytes;
+          if (it->second.dynamic) {
+            state_.dynamicMeshBytes -= it->second.bytes;
+            --state_.dynamicMeshCount;
+          }
+          state_.meshes.erase(it);
+        }
+      }
+    }
+
+    State &state_;
+    ResourceUpdateBatchGuard guard_;
+    bool committed_ = false;
+    bool stagedDefaults_ = false;
+    bool stagedEffects_ = false;
+    std::vector<StagedTexture> stagedTextures_;
+    std::vector<std::string> stagedMeshes_;
+  };
+
+  void texture(const std::string &id, const QImage &source, bool srgb, UploadTransaction &tx) {
     if (textures.contains(id)) {
       return;
     }
@@ -770,6 +833,8 @@ struct Scene3D::State {
     if (!target.value->create()) {
       throw Error("render", "Scene material texture allocation failed");
     }
+    tx.recordTexture(id, bytes, pixels);
+    auto *update = tx.batch();
     if (srgb) {
       QByteArray decoded(qsizetype(pixels * 8), 0);
       std::array<qfloat16, 256> lookup;
@@ -798,9 +863,9 @@ struct Scene3D::State {
     if (hasMips) {
       update->generateMips(target.value.get());
     }
+    textures.emplace(id, std::move(target));
     textureBytes += bytes;
     texturePixels += pixels;
-    textures.emplace(id, std::move(target));
   }
 
   void clearDynamicMeshes() {
@@ -845,7 +910,7 @@ struct Scene3D::State {
   }
 
   SceneMesh3D &mesh(const std::string &id, const std::vector<SceneVertex3D> &vertices,
-                    const std::vector<std::uint32_t> &indices, QRhiResourceUpdateBatch *update) {
+                    const std::vector<std::uint32_t> &indices, UploadTransaction &tx) {
     auto found = meshes.find(id);
     if (found != meshes.end()) {
       return found->second;
@@ -872,7 +937,6 @@ struct Scene3D::State {
     if (!result.vertices->create()) {
       throw Error("render", "Scene vertex buffer allocation failed");
     }
-    update->uploadStaticBuffer(result.vertices.get(), vertices.data());
     if (!indices.empty()) {
       result.indices.reset(
           rhi->newBuffer(QRhiBuffer::Immutable, QRhiBuffer::IndexBuffer,
@@ -880,6 +944,11 @@ struct Scene3D::State {
       if (!result.indices->create()) {
         throw Error("render", "Scene index buffer allocation failed");
       }
+    }
+    tx.recordMesh(id);
+    auto *update = tx.batch();
+    update->uploadStaticBuffer(result.vertices.get(), vertices.data());
+    if (result.indices) {
       update->uploadStaticBuffer(result.indices.get(), indices.data());
     }
     QVector3D minimum(vertices.front().x, vertices.front().y, vertices.front().z);
@@ -894,14 +963,14 @@ struct Scene3D::State {
     }
     result.center = (minimum + maximum) / 2;
     result.bytes = bytes;
+    auto &inserted = meshes.emplace(id, std::move(result)).first->second;
     meshBytes += bytes;
-    return meshes.emplace(id, std::move(result)).first->second;
+    return inserted;
   }
 
   SceneMesh3D &skinnedMesh(const std::string &id, const std::vector<SceneVertex3D> &vertices,
                            const std::vector<SceneSkinVertex3D> &skinWeights,
-                           const std::vector<std::uint32_t> &indices,
-                           QRhiResourceUpdateBatch *update) {
+                           const std::vector<std::uint32_t> &indices, UploadTransaction &tx) {
     auto found = meshes.find(id);
     if (found != meshes.end()) {
       return found->second;
@@ -932,8 +1001,6 @@ struct Scene3D::State {
     if (!result.vertices->create() || !result.skinWeights->create()) {
       throw Error("render", "Scene skinned vertex buffer allocation failed");
     }
-    update->uploadStaticBuffer(result.vertices.get(), vertices.data());
-    update->uploadStaticBuffer(result.skinWeights.get(), skinWeights.data());
     if (!indices.empty()) {
       result.indices.reset(
           rhi->newBuffer(QRhiBuffer::Immutable, QRhiBuffer::IndexBuffer,
@@ -941,6 +1008,12 @@ struct Scene3D::State {
       if (!result.indices->create()) {
         throw Error("render", "Scene index buffer allocation failed");
       }
+    }
+    tx.recordMesh(id);
+    auto *update = tx.batch();
+    update->uploadStaticBuffer(result.vertices.get(), vertices.data());
+    update->uploadStaticBuffer(result.skinWeights.get(), skinWeights.data());
+    if (result.indices) {
       update->uploadStaticBuffer(result.indices.get(), indices.data());
     }
     QVector3D minimum(vertices.front().x, vertices.front().y, vertices.front().z);
@@ -955,8 +1028,9 @@ struct Scene3D::State {
     }
     result.center = (minimum + maximum) / 2;
     result.bytes = bytes;
+    auto &inserted = meshes.emplace(id, std::move(result)).first->second;
     meshBytes += bytes;
-    return meshes.emplace(id, std::move(result)).first->second;
+    return inserted;
   }
 
   void ensureSkinPaletteBuffer(std::size_t requiredBytes) {
@@ -970,11 +1044,12 @@ struct Scene3D::State {
         std::max(requiredBytes, std::max(kInitialSkinPaletteBytes, skinPaletteCapacity * 2));
     const std::size_t newCapacity = std::min(kMaxSkinPaletteBufferBytes, grown);
     const bool replacing = skinPaletteBuffer != nullptr;
-    skinPaletteBuffer.reset(rhi->newBuffer(QRhiBuffer::Dynamic, QRhiBuffer::UniformBuffer,
-                                           static_cast<int>(newCapacity)));
-    if (!skinPaletteBuffer->create()) {
+    std::unique_ptr<QRhiBuffer> next(rhi->newBuffer(QRhiBuffer::Dynamic, QRhiBuffer::UniformBuffer,
+                                                    static_cast<int>(newCapacity)));
+    if (!next->create()) {
       throw Error("render", "Scene skin palette buffer allocation failed");
     }
+    skinPaletteBuffer = std::move(next);
     skinPaletteCapacity = newCapacity;
     if (replacing) {
       forwardPass.invalidatePipelinesAndBindings();
@@ -993,11 +1068,12 @@ struct Scene3D::State {
     const std::size_t grown =
         std::max(requiredBytes, std::max(kInitialInstanceBufferBytes, instanceBufferCapacity * 2));
     const std::size_t newCapacity = std::min(kMaxInstanceBufferBytes, grown);
-    instanceBuffer.reset(rhi->newBuffer(QRhiBuffer::Dynamic, QRhiBuffer::VertexBuffer,
-                                        static_cast<int>(newCapacity)));
-    if (!instanceBuffer->create()) {
+    std::unique_ptr<QRhiBuffer> next(rhi->newBuffer(QRhiBuffer::Dynamic, QRhiBuffer::VertexBuffer,
+                                                    static_cast<int>(newCapacity)));
+    if (!next->create()) {
       throw Error("render", "Scene instance buffer allocation failed");
     }
+    instanceBuffer = std::move(next);
     instanceBufferCapacity = newCapacity;
   }
 
@@ -1085,8 +1161,8 @@ struct Scene3D::State {
   }
 
   SceneMesh3D &dynamicMesh(const std::string &key, const std::vector<SceneVertex3D> &vertices,
-                           const std::vector<std::uint32_t> &indices,
-                           QRhiResourceUpdateBatch *updates) {
+                           const std::vector<std::uint32_t> &indices, UploadTransaction &tx) {
+    auto *updates = tx.batch();
     const auto bytes =
         vertices.size() * sizeof(SceneVertex3D) + indices.size() * sizeof(std::uint32_t);
     auto found = meshes.find(key);
@@ -1131,13 +1207,16 @@ struct Scene3D::State {
         if (!result.indices->create()) {
           throw Error("render", "Scene dynamic index allocation failed");
         }
+      }
+      tx.recordMesh(key);
+      if (result.indices) {
         updates->uploadStaticBuffer(result.indices.get(), indices.data());
       }
+      found = meshes.emplace(key, std::move(result)).first;
       meshBytes += bytes;
       dynamicMeshBytes += bytes;
       ++dynamicMeshCount;
       ++dynamicMeshAllocations;
-      found = meshes.emplace(key, std::move(result)).first;
     }
     found->second.lastUsedFrame = frameIndex;
     found->second.lastUsedOrder = ++dynamicAccessOrder;
@@ -1210,7 +1289,7 @@ struct Scene3D::State {
   void syncAssetCaches(const std::shared_ptr<const SceneModels3D> &newModels,
                        const std::shared_ptr<const RenderImages> &newImages,
                        const schema::NativeGame3dDocument &document,
-                       const schema::NativeFrame3D &frame, QRhiResourceUpdateBatch *update,
+                       const schema::NativeFrame3D &frame, UploadTransaction &tx,
                        bool advanceFrame = true) {
     if (models != newModels || images != newImages) {
       forwardPass.invalidatePipelinesAndBindings();
@@ -1246,13 +1325,13 @@ struct Scene3D::State {
     }
     QImage white(1, 1, QImage::Format_RGBA8888);
     white.fill(Qt::white);
-    texture("white", white, false, update);
+    texture("white", white, false, tx);
     QImage normalImg(1, 1, QImage::Format_RGBA8888);
     normalImg.fill(QColor(128, 128, 255));
-    texture("normal", normalImg, false, update);
+    texture("normal", normalImg, false, tx);
   }
 
-  void uploadDefaultDfgIfNeeded(QRhiResourceUpdateBatch *update) {
+  void uploadDefaultDfgIfNeeded(UploadTransaction &tx) {
     if (defaultsUploaded) {
       return;
     }
@@ -1277,6 +1356,7 @@ struct Scene3D::State {
       std::memcpy(rgba.data() + pixel * 8, rg.constData() + pixel * 4, 4);
       rgba[pixel * 8 + 7] = char(0x3c);
     }
+    auto *update = tx.batch();
     update->uploadTexture(dfg.get(), QRhiTextureUploadDescription({QRhiTextureUploadEntry(
                                          0, 0, QRhiTextureSubresourceUploadDescription(rgba))}));
     const QByteArray whiteAoBytes =
@@ -1285,10 +1365,11 @@ struct Scene3D::State {
                           QRhiTextureUploadDescription({QRhiTextureUploadEntry(
                               0, 0, QRhiTextureSubresourceUploadDescription(whiteAoBytes))}));
     defaultsUploaded = true;
+    tx.markDefaultsUploaded();
   }
 
   void appendDraw(SceneMesh3D &gpuMesh, MaterialUniform3D matUniform, const ModelMaterial &source,
-                  const std::string &asset, const QMatrix4x4 &view, QRhiResourceUpdateBatch *update,
+                  const std::string &asset, const QMatrix4x4 &view, UploadTransaction &tx,
                   bool cast, bool decal = false, std::string entityId = {},
                   std::uint32_t entityPickId = 0, bool skinned = false,
                   quint32 skinPaletteOffset = 0) {
@@ -1319,7 +1400,7 @@ struct Scene3D::State {
       }
       draw.base = imageKeys.at(&image) + ":srgb";
       if (!textures.contains(draw.base)) {
-        texture(draw.base, decodeImage(image), true, update);
+        texture(draw.base, decodeImage(image), true, tx);
       }
     }
     if (source.normalImage >= 0) {
@@ -1329,7 +1410,7 @@ struct Scene3D::State {
       }
       draw.normal = imageKeys.at(&image) + ":linear";
       if (!textures.contains(draw.normal)) {
-        texture(draw.normal, decodeImage(image), false, update);
+        texture(draw.normal, decodeImage(image), false, tx);
       }
     }
     if (source.metallicRoughnessImage >= 0) {
@@ -1339,7 +1420,7 @@ struct Scene3D::State {
       }
       draw.metallicRoughness = imageKeys.at(&image) + ":linear";
       if (!textures.contains(draw.metallicRoughness)) {
-        texture(draw.metallicRoughness, decodeImage(image), false, update);
+        texture(draw.metallicRoughness, decodeImage(image), false, tx);
       }
     }
     draw.depth = -view.map(draw.material.model.map(gpuMesh.center)).z();
@@ -1351,7 +1432,7 @@ struct Scene3D::State {
   collectEntityDraws(const schema::NativeFrame3D &frame,
                      const std::vector<const schema::NativeFrameEntity3D *> &orderedEntities,
                      const DecalTransforms3D &world, const QMatrix4x4 &view,
-                     QRhiResourceUpdateBatch *update) {
+                     UploadTransaction &tx) {
     draws.clear();
     entityIdTable.clear();
     entityIdTable.emplace_back(); // 0 = background / sky
@@ -1462,8 +1543,9 @@ struct Scene3D::State {
                       skinPaletteScratch.data() + slot.paletteOffset,
                       slot.jointCount * sizeof(Affine3x4));
         }
-        update->updateDynamicBuffer(skinPaletteBuffer.get(), 0, static_cast<int>(alignedSkinOffset),
-                                    skinPaletteUploadScratch.data());
+        tx.batch()->updateDynamicBuffer(skinPaletteBuffer.get(), 0,
+                                        static_cast<int>(alignedSkinOffset),
+                                        skinPaletteUploadScratch.data());
         skinPaletteUsedBytes = alignedSkinOffset;
       }
     }
@@ -1481,13 +1563,13 @@ struct Scene3D::State {
         entityIdTable.push_back(entity.id);
         const std::string shape(schema::toJsonString(prim->shape));
         const auto data = buildPrimitiveMesh(shape);
-        auto &gpu = mesh("primitive:" + shape, data, {}, update);
+        auto &gpu = mesh("primitive:" + shape, data, {}, tx);
         auto m = transform;
         m.scale(vector(prim->size));
         const auto mat = ForwardPbrPass3D::buildPrimitiveMaterial(*prim);
         appendDraw(
             gpu, ForwardPbrPass3D::buildMaterialUniform(mat, m, prim->receiveShadow.value_or(true)),
-            mat, "", view, update, prim->castShadow.value_or(true), false, entity.id, pickId);
+            mat, "", view, tx, prim->castShadow.value_or(true), false, entity.id, pickId);
         draws.back().depthWrite = true;
         ++renderedEntityCount;
       } else if (const auto *vis =
@@ -1557,7 +1639,7 @@ struct Scene3D::State {
                                       v.normal[1], v.normal[2], v.uv[0], v.uv[1], v.color[0],
                                       v.color[1], v.color[2], v.color[3]});
                 }
-                gpu = &mesh(key, vertices, source.indices, update);
+                gpu = &mesh(key, vertices, source.indices, tx);
               }
             } else {
               const auto skinIndex = static_cast<std::size_t>(node.skin);
@@ -1604,7 +1686,7 @@ struct Scene3D::State {
                     skinWeights.push_back({jIdx[0], jIdx[1], jIdx[2], jIdx[3], jWeight[0],
                                            jWeight[1], jWeight[2], jWeight[3]});
                   }
-                  gpu = &skinnedMesh(key, vertices, skinWeights, source.indices, update);
+                  gpu = &skinnedMesh(key, vertices, skinWeights, source.indices, tx);
                 }
               } else {
                 const std::span<const Affine3x4> palette(
@@ -1616,7 +1698,7 @@ struct Scene3D::State {
                 }
                 gpu = &dynamicMesh("dynamic:skin:" + entity.id + ":" + std::to_string(nodeIndex) +
                                        ":" + std::to_string(i),
-                                   vertices, source.indices, update);
+                                   vertices, source.indices, tx);
               }
             }
             if (pickId == 0) {
@@ -1630,8 +1712,8 @@ struct Scene3D::State {
             appendDraw(*gpu,
                        ForwardPbrPass3D::buildMaterialUniform(mat, drawModelMatrix,
                                                               vis->receiveShadow.value_or(true)),
-                       mat, id, view, update, vis->castShadow.value_or(true), false, entity.id,
-                       pickId, isGpuSkinned, skinPaletteOffset);
+                       mat, id, view, tx, vis->castShadow.value_or(true), false, entity.id, pickId,
+                       isGpuSkinned, skinPaletteOffset);
             draws.back().cameraRelative = vis->cameraRelative.value_or(false);
             if (isGpuSkinned) {
               ++lastSkinnedDrawCount;
@@ -1648,29 +1730,33 @@ struct Scene3D::State {
   }
 
   void copyFinalAndHud(QRhiCommandBuffer *cb, QRhiRenderTarget *output, QRhiTexture *source,
-                       QRhiResourceUpdateBatch *overlayUpdates = nullptr,
+                       ResourceUpdateBatchGuard *overlayUpdates = nullptr,
                        bool drawEditorOverlay = false) {
     // Bindings change when the post-processing target chain changes.
     if (copiedTexture != source || !copyBindings || !hudBindings) {
-      copyPipeline.reset();
-      hudPipeline.reset();
-      copyBindings.reset(rhi->newShaderResourceBindings());
-      copyBindings->setBindings(
+      std::unique_ptr<QRhiShaderResourceBindings> nextCopyBindings(
+          rhi->newShaderResourceBindings());
+      nextCopyBindings->setBindings(
           {QRhiShaderResourceBinding::uniformBuffer(
                0, QRhiShaderResourceBinding::VertexStage | QRhiShaderResourceBinding::FragmentStage,
                copyBuffer.get()),
            QRhiShaderResourceBinding::sampledTexture(1, QRhiShaderResourceBinding::FragmentStage,
                                                      source, clampSampler.get())});
-      hudBindings.reset(rhi->newShaderResourceBindings());
-      hudBindings->setBindings(
+      std::unique_ptr<QRhiShaderResourceBindings> nextHudBindings(
+          rhi->newShaderResourceBindings());
+      nextHudBindings->setBindings(
           {QRhiShaderResourceBinding::uniformBuffer(
                0, QRhiShaderResourceBinding::VertexStage | QRhiShaderResourceBinding::FragmentStage,
                copyBuffer.get()),
            QRhiShaderResourceBinding::sampledTexture(1, QRhiShaderResourceBinding::FragmentStage,
                                                      hud.get(), clampSampler.get())});
-      if (!copyBindings->create() || !hudBindings->create()) {
+      if (!nextCopyBindings->create() || !nextHudBindings->create()) {
         throw Error("render", "Scene final bindings creation failed");
       }
+      copyPipeline.reset();
+      hudPipeline.reset();
+      copyBindings = std::move(nextCopyBindings);
+      hudBindings = std::move(nextHudBindings);
       copiedTexture = source;
     }
     const auto create = [&](std::unique_ptr<QRhiGraphicsPipeline> &p,
@@ -1678,30 +1764,31 @@ struct Scene3D::State {
       if (p) {
         return;
       }
-      p.reset(rhi->newGraphicsPipeline());
-      p->setTopology(QRhiGraphicsPipeline::Triangles);
-      p->setSampleCount(output->sampleCount());
-      p->setShaderStages(
+      std::unique_ptr<QRhiGraphicsPipeline> next(rhi->newGraphicsPipeline());
+      next->setTopology(QRhiGraphicsPipeline::Triangles);
+      next->setSampleCount(output->sampleCount());
+      next->setShaderStages(
           {{QRhiShaderStage::Vertex, loadSceneShader(":/game/shaders/scene_copy.vert.qsb")},
            {QRhiShaderStage::Fragment,
             loadSceneShader(blend ? ":/game/shaders/scene_hud.frag.qsb"
                                   : ":/game/shaders/scene_copy.frag.qsb")}});
-      p->setShaderResourceBindings(bindings);
-      p->setRenderPassDescriptor(output->renderPassDescriptor());
+      next->setShaderResourceBindings(bindings);
+      next->setRenderPassDescriptor(output->renderPassDescriptor());
       QRhiGraphicsPipeline::TargetBlend b;
       b.enable = blend;
       b.srcColor = QRhiGraphicsPipeline::One;
       b.dstColor = QRhiGraphicsPipeline::OneMinusSrcAlpha;
       b.srcAlpha = QRhiGraphicsPipeline::One;
       b.dstAlpha = QRhiGraphicsPipeline::OneMinusSrcAlpha;
-      p->setTargetBlends({b});
-      if (!p->create()) {
+      next->setTargetBlends({b});
+      if (!next->create()) {
         throw Error("render", "Scene final pipeline creation failed");
       }
+      p = std::move(next);
     };
     create(copyPipeline, copyBindings.get(), false);
     create(hudPipeline, hudBindings.get(), true);
-    cb->beginPass(output, Qt::black, {1, 0}, overlayUpdates);
+    cb->beginPass(output, Qt::black, {1, 0}, overlayUpdates ? overlayUpdates->take() : nullptr);
     cb->setGraphicsPipeline(copyPipeline.get());
     cb->setViewport({0, 0, float(size.width()), float(size.height())});
     cb->setShaderResources(copyBindings.get());
@@ -1755,8 +1842,8 @@ std::optional<std::string> Scene3D::pickEntity(QRhi *rhi, QSize viewportSize,
     throw Error("render", "Prepass offscreen frame begin failed");
   }
   try {
-    ResourceUpdateBatchGuard update(rhi->nextResourceUpdateBatch());
-    s.syncAssetCaches(models, images, document, frame, update.get(), false);
+    State::UploadTransaction tx(s, rhi->nextResourceUpdateBatch());
+    s.syncAssetCaches(models, images, document, frame, tx, false);
 
     const auto camera = resolveCamera3D(document, frame);
     const auto eye = vector(camera.position);
@@ -1774,7 +1861,7 @@ std::optional<std::string> Scene3D::pickEntity(QRhi *rhi, QSize viewportSize,
     DecalTransforms3D world;
     std::vector<const schema::NativeFrameEntity3D *> orderedEntities;
     resolveWorldTransformsAndOrder(frame, world, orderedEntities);
-    (void)s.collectEntityDraws(frame, orderedEntities, world, view, update.get());
+    (void)s.collectEntityDraws(frame, orderedEntities, world, view, tx);
 
     PrepassInput3D prepassInput;
     prepassInput.rhi = rhi;
@@ -1787,7 +1874,8 @@ std::optional<std::string> Scene3D::pickEntity(QRhi *rhi, QSize viewportSize,
     prepassInput.draws = &s.draws;
     prepassInput.entityIdTable = &s.entityIdTable;
     prepassInput.requestReadback = true;
-    (void)s.prepass.execute(prepassInput, update.ref());
+    (void)s.prepass.execute(prepassInput, tx.batchRef());
+    tx.commitIfSubmitted();
   } catch (...) {
     (void)rhi->endOffscreenFrame();
     throw;
@@ -1837,14 +1925,14 @@ void Scene3D::requestPickInFrame(QRhi *rhi, QRhiCommandBuffer *cb, QSize viewpor
       s.prepass.entityIdTexture()->pixelSize() == viewportSize) {
     entityIdTexture = s.prepass.entityIdTexture();
   } else {
-    ResourceUpdateBatchGuard update(rhi->nextResourceUpdateBatch());
+    State::UploadTransaction tx(s, rhi->nextResourceUpdateBatch());
     QMatrix4x4 viewProjection;
     if (canReuseRenderedDraws) {
       viewProjection = s.lastRenderCache.viewProjection;
     } else {
       s.lastRenderCache.valid = false;
       s.lastRenderCache.prepassReady = false;
-      s.syncAssetCaches(models, images, document, frame, update.get(), false);
+      s.syncAssetCaches(models, images, document, frame, tx, false);
 
       const auto eye = vector(camera.position);
       const auto destination = vector(camera.target);
@@ -1861,7 +1949,7 @@ void Scene3D::requestPickInFrame(QRhi *rhi, QRhiCommandBuffer *cb, QSize viewpor
       DecalTransforms3D world;
       std::vector<const schema::NativeFrameEntity3D *> orderedEntities;
       resolveWorldTransformsAndOrder(frame, world, orderedEntities);
-      (void)s.collectEntityDraws(frame, orderedEntities, world, view, update.get());
+      (void)s.collectEntityDraws(frame, orderedEntities, world, view, tx);
     }
 
     PrepassInput3D prepassInput;
@@ -1875,7 +1963,8 @@ void Scene3D::requestPickInFrame(QRhi *rhi, QRhiCommandBuffer *cb, QSize viewpor
     prepassInput.draws = &s.draws;
     prepassInput.entityIdTable = &s.entityIdTable;
     prepassInput.requestReadback = false;
-    const auto prepassOut = s.prepass.execute(prepassInput, update.ref());
+    const auto prepassOut = s.prepass.execute(prepassInput, tx.batchRef());
+    tx.commitIfSubmitted();
     entityIdTexture = prepassOut.entityIdTexture;
     if (canReuseRenderedDraws && entityIdTexture != nullptr) {
       s.lastRenderCache.prepassReady = true;
@@ -1908,9 +1997,11 @@ void Scene3D::requestPickInFrame(QRhi *rhi, QRhiCommandBuffer *cb, QSize viewpor
       callback(std::move(picked));
     }
   };
-  pending.push_back(entry);
-
   ResourceUpdateBatchGuard rb(rhi->nextResourceUpdateBatch());
+  if (!rb) {
+    throw Error("render", "GPU resource update batch pool exhausted");
+  }
+  pending.push_back(entry);
   rb->readBackTexture(QRhiReadbackDescription(entityIdTexture), &entry->result);
   cb->resourceUpdate(rb.take());
 }
@@ -1933,9 +2024,9 @@ RenderReport Scene3D::renderTyped(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTa
   s.lastRenderCache.valid = false;
   s.lastRenderCache.prepassReady = false;
   s.resize(output->pixelSize());
-  ResourceUpdateBatchGuard update(rhi->nextResourceUpdateBatch());
-  s.syncAssetCaches(models, images, document, frame, update.get(), true);
-  s.uploadDefaultDfgIfNeeded(update.get());
+  State::UploadTransaction tx(s, rhi->nextResourceUpdateBatch());
+  s.syncAssetCaches(models, images, document, frame, tx, true);
+  s.uploadDefaultDfgIfNeeded(tx);
 
   if (!frame.environment.has_value()) {
     throw Error("render", "Scene3D requires frame environment");
@@ -2021,11 +2112,11 @@ RenderReport Scene3D::renderTyped(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTa
   skyCamera.cameraPosition = eye;
   skyCamera.pixelSize = s.size;
   skyCamera.far = far;
-  s.sky.prepareBackground(update.get(), s.forwardPass.hdrPassDescriptor(), skyCamera);
+  s.sky.prepareBackground(tx.batch(), s.forwardPass.hdrPassDescriptor(), skyCamera);
 
   ForwardPbrPass3D::packLights(scene, orderedEntities, world);
   const std::size_t renderedEntityCount =
-      s.collectEntityDraws(frame, orderedEntities, world, view, update.get());
+      s.collectEntityDraws(frame, orderedEntities, world, view, tx);
 
   // Projected decals share the scene's PBR material and shadow response.
   const auto &decals = s.decals.prepareTyped(frame, models, world, &document);
@@ -2042,7 +2133,7 @@ RenderReport Scene3D::renderTyped(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTa
     if (vertices.empty()) {
       continue;
     }
-    auto &gpuMesh = s.dynamicMesh(key, vertices, {}, update.get());
+    auto &gpuMesh = s.dynamicMesh(key, vertices, {}, tx);
     ModelMaterial mat;
     mat.metallic = 0;
     mat.roughness = 1;
@@ -2052,11 +2143,11 @@ RenderReport Scene3D::renderTyped(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTa
     mat.baseColorSampler.wrapS = 33071;
     mat.baseColorSampler.wrapT = 33071;
     s.appendDraw(gpuMesh, ForwardPbrPass3D::buildMaterialUniform(mat, QMatrix4x4(), true), mat, "",
-                 view, update.get(), false, true);
+                 view, tx, false, true);
     auto &draw = s.draws.back();
     draw.base = "image:" + decal.assetId + ":srgb";
     s.texture(draw.base, images->at(decal.assetId).convertToFormat(QImage::Format_RGBA8888), true,
-              update.get());
+              tx);
   }
 
   ParticleCamera3D particleCamera;
@@ -2078,8 +2169,9 @@ RenderReport Scene3D::renderTyped(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTa
       particleCamera.transparentDepths.push_back(draw.depth);
     }
   }
-  s.effects.prepareTyped(rhi, update.get(), s.forwardPass.transparentPassDescriptor(), frame,
+  s.effects.prepareTyped(rhi, tx.batch(), s.forwardPass.transparentPassDescriptor(), frame,
                          particleCamera);
+  tx.markEffectsPrepared();
   // One emitter may occupy multiple transparency runs. Keep every run
   // in a distinct buffer until all queued draws have completed.
   std::size_t particleMeshSlot = 0;
@@ -2092,8 +2184,8 @@ RenderReport Scene3D::renderTyped(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTa
     for (const auto &v : batch.vertices) {
       vertices.push_back({v.x, v.y, v.z, v.nx, v.ny, v.nz, 0, 0, v.r, v.g, v.b, v.a});
     }
-    auto &gpuMesh = s.dynamicMesh("dynamic:particle:" + std::to_string(particleMeshSlot++),
-                                  vertices, {}, update.get());
+    auto &gpuMesh =
+        s.dynamicMesh("dynamic:particle:" + std::to_string(particleMeshSlot++), vertices, {}, tx);
     ModelMaterial source;
     source.color = {1, 1, 1, 1};
     source.roughness = .8F;
@@ -2102,13 +2194,13 @@ RenderReport Scene3D::renderTyped(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTa
     source.doubleSided = false;
     auto m = ForwardPbrPass3D::buildMaterialUniform(source, QMatrix4x4(), false);
     m.flags[3] = batch.unlit ? 1.F : 0.F;
-    s.appendDraw(gpuMesh, m, source, "", view, update.get(), false, false);
+    s.appendDraw(gpuMesh, m, source, "", view, tx, false, false);
     auto &draw = s.draws.back();
     draw.depth = batch.depth;
     draw.additive = batch.additive;
   }
   s.trimDynamicMeshes();
-  s.buildInstancedBatches(update.get());
+  s.buildInstancedBatches(tx.batch());
 
   ShadowPassPlanInput3D shadowPlanInput;
   shadowPlanInput.rhi = rhi;
@@ -2117,7 +2209,7 @@ RenderReport Scene3D::renderTyped(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTa
   shadowPlanInput.view = view;
   shadowPlanInput.projection = projection;
   shadowPlanInput.worldTransforms = &world;
-  shadowPlanInput.updates = update.get();
+  shadowPlanInput.updates = tx.batch();
   if (s.shadowPass.plan(shadowPlanInput, scene)) {
     s.forwardPass.invalidatePipelinesAndBindings();
   }
@@ -2130,14 +2222,15 @@ RenderReport Scene3D::renderTyped(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTa
                 &draw.material, sizeof(MaterialUniform3D));
   }
   if (!materials.isEmpty()) {
-    update->updateDynamicBuffer(s.materialBuffer.get(), 0, materials.size(), materials.constData());
+    tx.batch()->updateDynamicBuffer(s.materialBuffer.get(), 0, materials.size(),
+                                    materials.constData());
   }
-  update->updateDynamicBuffer(s.sceneBuffer.get(), 0, sizeof(scene), &scene);
+  tx.batch()->updateDynamicBuffer(s.sceneBuffer.get(), 0, sizeof(scene), &scene);
   CopyUniform copy;
   copy.correction = rhi->clipSpaceCorrMatrix();
   copy.parameters = {rhi->isYUpInFramebuffer() ? 1.F : 0.F, 0, 0, 0};
-  update->updateDynamicBuffer(s.copyBuffer.get(), 0, sizeof(copy), &copy);
-  update->uploadTexture(s.hud.get(), paintHud3DTyped(document, frame, s.size, fonts));
+  tx.batch()->updateDynamicBuffer(s.copyBuffer.get(), 0, sizeof(copy), &copy);
+  tx.batch()->uploadTexture(s.hud.get(), paintHud3DTyped(document, frame, s.size, fonts));
 
   ShadowPassExecuteInput3D shadowExecInput;
   shadowExecInput.rhi = rhi;
@@ -2150,7 +2243,8 @@ RenderReport Scene3D::renderTyped(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTa
   shadowExecInput.samplers = &s.samplers;
   shadowExecInput.draws = &s.draws;
   shadowExecInput.instancedBatches = &s.instancedBatches;
-  const auto shadowStats = s.shadowPass.execute(shadowExecInput, update.ref());
+  const auto shadowStats = s.shadowPass.execute(shadowExecInput, tx.batchRef());
+  tx.commitIfSubmitted();
 
   PrepassOutput3D prepassOut;
   if (entityPickingEnabled_ || gtaoEnabled_) {
@@ -2165,7 +2259,8 @@ RenderReport Scene3D::renderTyped(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTa
     prepassInput.draws = &s.draws;
     prepassInput.entityIdTable = &s.entityIdTable;
     prepassInput.requestReadback = entityPickingEnabled_;
-    prepassOut = s.prepass.execute(prepassInput, update.ref());
+    prepassOut = s.prepass.execute(prepassInput, tx.batchRef());
+    tx.commitIfSubmitted();
   }
 
   GtaoPassOutput3D gtaoOut;
@@ -2180,7 +2275,8 @@ RenderReport Scene3D::renderTyped(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTa
     gtaoInput.fovDegrees = static_cast<float>(camera.fov);
     gtaoInput.nearPlane = near;
     gtaoInput.farPlane = far;
-    gtaoOut = s.gtaoPass.execute(gtaoInput, update.ref());
+    gtaoOut = s.gtaoPass.execute(gtaoInput, tx.batchRef());
+    tx.commitIfSubmitted();
     if (gtaoOut.aoTexture != nullptr) {
       activeGtaoTexture = gtaoOut.aoTexture;
     }
@@ -2215,15 +2311,18 @@ RenderReport Scene3D::renderTyped(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTa
   forwardInput.instancedBatches = &s.instancedBatches;
   forwardInput.sky = &s.sky;
   forwardInput.effects = &s.effects;
-  const auto forwardOutput = s.forwardPass.execute(forwardInput, update.ref());
+  const auto forwardOutput = s.forwardPass.execute(forwardInput, tx.batchRef());
+  tx.commitIfSubmitted();
 
   auto *finalTex = s.post.renderTyped(rhi, cb, forwardOutput.hdrTexture, s.size, env);
   if (overlay_.mask != OverlayNone) {
     ResourceUpdateBatchGuard overlayUpdate(rhi->nextResourceUpdateBatch());
+    if (!overlayUpdate) {
+      throw Error("render", "GPU resource update batch pool exhausted");
+    }
     const bool drawOverlay = s.editorOverlayPass.prepare(
         rhi, output, overlayUpdate.get(), viewProjection, eye, document, frame, overlay_, false);
-    s.copyFinalAndHud(cb, output, finalTex, drawOverlay ? overlayUpdate.take() : nullptr,
-                      drawOverlay);
+    s.copyFinalAndHud(cb, output, finalTex, drawOverlay ? &overlayUpdate : nullptr, drawOverlay);
   } else {
     s.copyFinalAndHud(cb, output, finalTex);
   }

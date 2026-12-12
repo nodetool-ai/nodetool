@@ -1,4 +1,5 @@
 #include "Scene2D.h"
+#include "ResourceUpdateBatchGuard.h"
 #include "document/Document.h"
 #include <QBuffer>
 #include <QColor>
@@ -213,6 +214,71 @@ struct Scene2D::State {
   std::map<std::string, Surface> surfaces;
   std::array<std::unique_ptr<QRhiGraphicsPipeline>, 2> pipelines;
   QSize hudSize;
+
+  // Thread affinity: Qt RHI render thread only.
+  // Scoped transactional owner of a QRhiResourceUpdateBatch for Scene2D.
+  // Returns the unsubmitted batch to QRhi and rolls back newly staged surfaces
+  // and cache markers if frame preparation throws before beginPass() consumes
+  // the batch.
+  class UploadTransaction {
+  public:
+    UploadTransaction(State &state, QRhiResourceUpdateBatch *batch)
+        : state_(state), guard_(batch) {
+      if (!guard_) {
+        throw Error("render", "GPU resource update batch pool exhausted");
+      }
+    }
+    ~UploadTransaction() {
+      if (!committed_ && guard_.get() != nullptr) {
+        rollback();
+      }
+    }
+    UploadTransaction(const UploadTransaction &) = delete;
+    UploadTransaction &operator=(const UploadTransaction &) = delete;
+
+    [[nodiscard]] QRhiResourceUpdateBatch *batch() const noexcept { return guard_.get(); }
+    [[nodiscard]] QRhiResourceUpdateBatch *takeBatch() noexcept {
+      committed_ = true;
+      return guard_.take();
+    }
+
+    void markImagesReloaded() noexcept { imagesReloaded_ = true; }
+    void markHudRecreated() noexcept { hudRecreated_ = true; }
+    void recordSurface(std::string id) { stagedSurfaces_.push_back(std::move(id)); }
+
+  private:
+    void rollback() noexcept {
+      // Return the unsubmitted batch to QRhi before destroying any textures it
+      // references.
+      guard_.reset();
+      if (imagesReloaded_) {
+        for (auto &pipeline : state_.pipelines) {
+          pipeline.reset();
+        }
+        state_.surfaces.clear();
+        state_.hudSize = {};
+        state_.images.reset();
+        return;
+      }
+      if (hudRecreated_) {
+        for (auto &pipeline : state_.pipelines) {
+          pipeline.reset();
+        }
+        state_.surfaces.erase("\1hud");
+        state_.hudSize = {};
+      }
+      for (const auto &id : stagedSurfaces_) {
+        state_.surfaces.erase(id);
+      }
+    }
+
+    State &state_;
+    ResourceUpdateBatchGuard guard_;
+    bool committed_ = false;
+    bool imagesReloaded_ = false;
+    bool hudRecreated_ = false;
+    std::vector<std::string> stagedSurfaces_;
+  };
 };
 
 Scene2D::Scene2D() : state_(std::make_unique<State>()) {}
@@ -228,27 +294,27 @@ RenderReport Scene2D::renderTyped(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTa
                                   const std::shared_ptr<const RenderImages> &images) {
   auto &s = *state_;
   if (s.rhi != rhi || s.samples != target->sampleCount()) {
-    state_ = std::make_unique<State>();
-    auto &n = *state_;
-    n.rhi = rhi;
-    n.samples = target->sampleCount();
-    n.lights.reset(
+    auto next = std::make_unique<State>();
+    next->rhi = rhi;
+    next->samples = target->sampleCount();
+    next->lights.reset(
         rhi->newBuffer(QRhiBuffer::Dynamic, QRhiBuffer::UniformBuffer, 65 * 4 * sizeof(float)));
-    if (!n.lights->create()) {
+    if (!next->lights->create()) {
       throw Error("render", "2D buffers unavailable");
     }
     for (int i = 0; i < 2; ++i) {
-      n.samplers[i].reset(rhi->newSampler(i ? QRhiSampler::Linear : QRhiSampler::Nearest,
-                                          i ? QRhiSampler::Linear : QRhiSampler::Nearest,
-                                          QRhiSampler::None, QRhiSampler::ClampToEdge,
-                                          QRhiSampler::ClampToEdge));
-      if (!n.samplers[i]->create()) {
+      next->samplers[i].reset(rhi->newSampler(i ? QRhiSampler::Linear : QRhiSampler::Nearest,
+                                              i ? QRhiSampler::Linear : QRhiSampler::Nearest,
+                                              QRhiSampler::None, QRhiSampler::ClampToEdge,
+                                              QRhiSampler::ClampToEdge));
+      if (!next->samplers[i]->create()) {
         throw Error("render", "2D sampler unavailable");
       }
     }
+    state_ = std::move(next);
   }
   auto &n = *state_;
-  auto *update = rhi->nextResourceUpdateBatch();
+  State::UploadTransaction tx(n, rhi->nextResourceUpdateBatch());
   const auto addSurface = [&](const std::string &id, const QImage &image) {
     State::Surface surface;
     surface.texture.reset(rhi->newTexture(QRhiTexture::RGBA8, image.size()));
@@ -266,10 +332,12 @@ RenderReport Scene2D::renderTyped(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTa
         throw Error("render", "2D texture binding unavailable");
       }
     }
-    update->uploadTexture(surface.texture.get(), image);
+    tx.recordSurface(id);
+    tx.batch()->uploadTexture(surface.texture.get(), image);
     n.surfaces.insert_or_assign(id, std::move(surface));
   };
   if (n.images != images) {
+    tx.markImagesReloaded();
     for (auto &pipeline : n.pipelines) {
       pipeline.reset();
     }
@@ -286,17 +354,19 @@ RenderReport Scene2D::renderTyped(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTa
   const auto &hudWidgets = !document.hud.empty() ? document.hud : frame.hud;
   const auto hud = paintHudTyped(hudWidgets, frame, size);
   if (n.hudSize != size) {
+    tx.markHudRecreated();
     for (auto &pipeline : n.pipelines) {
       pipeline.reset();
     }
     addSurface("\1hud", hud);
     n.hudSize = size;
   } else {
-    update->uploadTexture(n.surfaces.at("\1hud").texture.get(), hud);
+    tx.batch()->uploadTexture(n.surfaces.at("\1hud").texture.get(), hud);
   }
-  if (!n.pipelines[0]) {
+  if (!n.pipelines[0] || !n.pipelines[1]) {
+    std::array<std::unique_ptr<QRhiGraphicsPipeline>, 2> nextPipelines;
     for (int i = 0; i < 2; ++i) {
-      auto &pipeline = n.pipelines[i];
+      auto &pipeline = nextPipelines[i];
       pipeline.reset(rhi->newGraphicsPipeline());
       pipeline->setTopology(QRhiGraphicsPipeline::Triangles);
       pipeline->setSampleCount(target->sampleCount());
@@ -323,6 +393,7 @@ RenderReport Scene2D::renderTyped(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTa
         throw Error("render", "2D pipeline unavailable");
       }
     }
+    n.pipelines = std::move(nextPipelines);
   }
 
   double zoom = 1.0;
@@ -1106,18 +1177,21 @@ RenderReport Scene2D::renderTyped(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTa
   }
 
   const std::size_t neededQuads = n.vertexStaging.size() / 4;
+  std::unique_ptr<QRhiBuffer> pendingVertices;
+  std::unique_ptr<QRhiBuffer> pendingIndices;
+  std::size_t pendingQuadCapacity = n.quadCapacity;
   if (neededQuads > n.quadCapacity) {
     std::size_t newCapacity = std::max<std::size_t>(InitialQuadCapacity2D, n.quadCapacity);
     while (newCapacity < neededQuads) {
       newCapacity = std::min<std::size_t>(MaxQuads2D, newCapacity * 2);
     }
-    std::unique_ptr<QRhiBuffer> newVertices(
+    pendingVertices.reset(
         rhi->newBuffer(QRhiBuffer::Dynamic, QRhiBuffer::VertexBuffer,
                        static_cast<quint32>(newCapacity * 4 * sizeof(SpriteVertex))));
-    std::unique_ptr<QRhiBuffer> newIndices(
+    pendingIndices.reset(
         rhi->newBuffer(QRhiBuffer::Dynamic, QRhiBuffer::IndexBuffer,
                        static_cast<quint32>(newCapacity * 6 * sizeof(std::uint32_t))));
-    if (!newVertices->create() || !newIndices->create()) {
+    if (!pendingVertices->create() || !pendingIndices->create()) {
       throw Error("render", "2D buffers unavailable");
     }
     n.indexStaging.resize(newCapacity * 6);
@@ -1131,21 +1205,25 @@ RenderReport Scene2D::renderTyped(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTa
       n.indexStaging[o + 4] = base + 2;
       n.indexStaging[o + 5] = base + 3;
     }
-    update->updateDynamicBuffer(newIndices.get(), 0,
-                                static_cast<quint32>(n.indexStaging.size() * sizeof(std::uint32_t)),
-                                n.indexStaging.data());
-    n.vertices = std::move(newVertices);
-    n.indices = std::move(newIndices);
-    n.quadCapacity = newCapacity;
+    tx.batch()->updateDynamicBuffer(
+        pendingIndices.get(), 0,
+        static_cast<quint32>(n.indexStaging.size() * sizeof(std::uint32_t)), n.indexStaging.data());
+    pendingQuadCapacity = newCapacity;
   }
 
-  update->updateDynamicBuffer(n.lights.get(), 0, sizeof(lighting), lighting.data());
+  QRhiBuffer *activeVertices = pendingVertices ? pendingVertices.get() : n.vertices.get();
+  tx.batch()->updateDynamicBuffer(n.lights.get(), 0, sizeof(lighting), lighting.data());
   if (!n.vertexStaging.empty()) {
-    update->updateDynamicBuffer(n.vertices.get(), 0,
-                                static_cast<quint32>(n.vertexStaging.size() * sizeof(SpriteVertex)),
-                                n.vertexStaging.data());
+    tx.batch()->updateDynamicBuffer(
+        activeVertices, 0, static_cast<quint32>(n.vertexStaging.size() * sizeof(SpriteVertex)),
+        n.vertexStaging.data());
   }
-  cb->beginPass(target, QColor(18, 22, 30), {1, 0}, update);
+  cb->beginPass(target, QColor(18, 22, 30), {1, 0}, tx.takeBatch());
+  if (pendingVertices) {
+    n.vertices = std::move(pendingVertices);
+    n.indices = std::move(pendingIndices);
+    n.quadCapacity = pendingQuadCapacity;
+  }
   const QRhiCommandBuffer::VertexInput input(n.vertices.get(), 0);
   QRhiGraphicsPipeline *boundPipeline = nullptr;
   QRhiShaderResourceBindings *boundSrb = nullptr;

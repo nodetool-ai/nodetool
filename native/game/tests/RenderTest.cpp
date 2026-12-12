@@ -2,6 +2,7 @@
 #include "boundary/RuntimeJsonCodec.h"
 #include "render/EditorOverlayPass3D.h"
 #include "render/GameViewport.h"
+#include "render/ResourceUpdateBatchGuard.h"
 #include "render/Scene3D.h"
 #include "render/Scene3DPassTypes.h"
 #include "render/Sky3D.h"
@@ -3165,6 +3166,798 @@ private slots:
     QCOMPARE(viewport.hitTestGizmoAxis(450.0F, 300.0F), 1);
     QCOMPARE(viewport.hitTestGizmoAxis(400.0F, 250.0F), 2);
     QCOMPARE(viewport.hitTestGizmoAxis(10.0F, 10.0F), 0);
+  }
+
+  void scene2dFailedFrameReleasesBatchAndRecoversTextures() {
+    const auto runCheck = [&](QRhi *rhi, bool checkPixels) {
+      constexpr int kW = 64;
+      constexpr int kH = 64;
+      std::unique_ptr<QRhiTexture> colorTex(
+          rhi->newTexture(QRhiTexture::RGBA8, {kW, kH}, 1,
+                          QRhiTexture::RenderTarget | QRhiTexture::UsedAsTransferSource));
+      QVERIFY(colorTex->create());
+      QRhiTextureRenderTargetDescription rtDesc{QRhiColorAttachment(colorTex.get())};
+      std::unique_ptr<QRhiTextureRenderTarget> target(rhi->newTextureRenderTarget(rtDesc));
+      std::unique_ptr<QRhiRenderPassDescriptor> pass(target->newCompatibleRenderPassDescriptor());
+      target->setRenderPassDescriptor(pass.get());
+      QVERIFY(target->create());
+
+      const auto countAvailableBatches = [&]() -> std::size_t {
+        QTest::ignoreMessage(QtWarningMsg,
+                             QRegularExpression("Resource update batch pool exhausted.*"));
+        std::vector<ResourceUpdateBatchGuard> held;
+        while (held.size() < 256) {
+          QRhiResourceUpdateBatch *batch = rhi->nextResourceUpdateBatch();
+          if (batch == nullptr) {
+            break;
+          }
+          held.emplace_back(batch);
+        }
+        return held.size();
+      };
+      const auto sampleRgba = [&](const QRhiReadbackResult &rb,
+                                  int px, int py) -> std::array<std::uint8_t, 4> {
+        const int h = rb.pixelSize.height();
+        const int texY = rhi->isYUpInFramebuffer() ? (h - 1 - py) : py;
+        const std::size_t rowBytes =
+            static_cast<std::size_t>(rb.data.size()) / static_cast<std::size_t>(h);
+        const std::size_t off =
+            static_cast<std::size_t>(texY) * rowBytes + static_cast<std::size_t>(px) * 4U;
+        const auto *raw = reinterpret_cast<const std::uint8_t *>(rb.data.constData() + off);
+        return {raw[0], raw[1], raw[2], raw[3]};
+      };
+
+      QImage greenImg(4, 4, QImage::Format_RGBA8888_Premultiplied);
+      greenImg.fill(QColor(0, 255, 0, 255));
+      auto images = std::make_shared<RenderImages>();
+      images->emplace("atlas", greenImg);
+
+      schema::NativeGame2dDocument doc;
+      doc.schemaVersion = 5;
+      doc.engine = "native-cpp-1";
+      doc.dimension = "2d";
+      doc.id = "recovery-2d";
+      doc.title = "Recovery 2D";
+      doc.initialSceneId = "main";
+      doc.camera2d = schema::NativeGame2dEntityCamera2d{.zoom = 1.0, .width = 4.0, .height = 4.0};
+      schema::NativeGame2dAsset asset;
+      asset.id = "atlas";
+      asset.kind = schema::NativeGameAssetKind::Image;
+      doc.assets.push_back(asset);
+      schema::NativeGame2dScene sc;
+      sc.id = "main";
+      doc.scenes.push_back(sc);
+
+      schema::NativeFrame2D validFrame;
+      validFrame.tick = 1;
+      validFrame.sceneId = "main";
+      schema::NativeFrameEntity2D ent;
+      ent.id = "quad";
+      ent.transform = {.x = 0.0, .y = 0.0, .rotation = 0.0, .scaleX = 1.0, .scaleY = 1.0};
+      schema::NativeGame2dEntitySprite sp;
+      sp.assetId = "atlas";
+      sp.width = 4.0;
+      sp.height = 4.0;
+      sp.unlit = true;
+      ent.sprite = sp;
+      validFrame.entities.push_back(ent);
+
+      // 1) Failed first frame after image surface staging must release its
+      // QRhiResourceUpdateBatch back to QRhi's pool and roll back the cached
+      // image surfaces so a subsequent frame with the same RenderImages pointer
+      // re-uploads and renders valid pixels.
+      Scene2D scene2d;
+      const std::size_t initialPoolCapacity = countAvailableBatches();
+      QVERIFY(initialPoolCapacity > 0);
+
+      for (int attempt = 0; attempt < 80; ++attempt) {
+        auto badDoc = doc;
+        auto badFrame = validFrame;
+        const int mode = attempt % 4;
+        if (mode == 0) {
+          badFrame.entities[0].sprite->frame =
+              schema::NativeGame2dEntitySpriteFrame{.x = 2, .y = 0, .width = 4, .height = 2};
+        } else if (mode == 1) {
+          badFrame.entities[0].sprite->assetId = "missing";
+        } else if (mode == 2) {
+          badFrame.entities[0].parentId = "nonexistent";
+        } else {
+          schema::NativeGame2dSceneLighting lighting;
+          for (int l = 0; l < 33; ++l) {
+            lighting.points.push_back({.x = 0.0,
+                                       .y = 0.0,
+                                       .color = "#ffffff",
+                                       .intensity = 1.0,
+                                       .radius = 1.0,
+                                       .falloff = 1.0});
+          }
+          badDoc.lighting = lighting;
+        }
+        QRhiCommandBuffer *cb = nullptr;
+        QCOMPARE(rhi->beginOffscreenFrame(&cb), QRhi::FrameOpSuccess);
+        bool threw = false;
+        try {
+          (void)scene2d.renderTyped(rhi, cb, target.get(), badDoc, badFrame, images);
+        } catch (const Error &) {
+          threw = true;
+        }
+        QCOMPARE(rhi->endOffscreenFrame(), QRhi::FrameOpSuccess);
+        QVERIFY(threw);
+      }
+      QCOMPARE(countAvailableBatches(), initialPoolCapacity);
+
+      // Render valid frame reusing the exact same `images` shared_ptr.
+      const auto renderAndRead = [&](Scene2D &renderer, const schema::NativeGame2dDocument &d,
+                                     const schema::NativeFrame2D &f,
+                                     QRhiReadbackResult &rb) -> RenderReport {
+        QRhiCommandBuffer *cb = nullptr;
+        if (rhi->beginOffscreenFrame(&cb) != QRhi::FrameOpSuccess) {
+          throw Error("render", "beginOffscreenFrame failed");
+        }
+        const RenderReport r = renderer.renderTyped(rhi, cb, target.get(), d, f, images);
+        if (checkPixels) {
+          ResourceUpdateBatchGuard rbBatch(rhi->nextResourceUpdateBatch());
+          rbBatch->readBackTexture(QRhiReadbackDescription(colorTex.get()), &rb);
+          cb->resourceUpdate(rbBatch.take());
+        }
+        if (rhi->endOffscreenFrame() != QRhi::FrameOpSuccess) {
+          throw Error("render", "endOffscreenFrame failed");
+        }
+        rhi->finish();
+        return r;
+      };
+
+      QRhiReadbackResult recoveredRb;
+      const RenderReport recoveredReport = renderAndRead(scene2d, doc, validFrame, recoveredRb);
+      QCOMPARE(recoveredReport.entitiesRendered, std::size_t(1));
+      QCOMPARE(recoveredReport.drawCalls, std::size_t(2));
+
+      if (checkPixels) {
+        Scene2D cleanScene2d;
+        QRhiReadbackResult cleanRb;
+        (void)renderAndRead(cleanScene2d, doc, validFrame, cleanRb);
+        QCOMPARE(recoveredRb.data, cleanRb.data);
+        const auto center = sampleRgba(recoveredRb, kW / 2, kH / 2);
+        QVERIFY2(center[1] > 200 && center[0] < 30 && center[2] < 30,
+                 "Recovered 2D sprite texture must render bright green after prior failed frame");
+      }
+
+      // 2) Failed frame after staging the lazily-created "\1overlay" surface
+      // (OverlayGrid + >32 point lights) must roll back "\1overlay" so the next
+      // valid frame with overlays enabled re-uploads and renders cleanly.
+      EditorOverlayState gridOverlay;
+      gridOverlay.mask = OverlayGrid;
+      scene2d.setEditorOverlay(gridOverlay);
+
+      schema::NativeFrame2D emptyFrame;
+      emptyFrame.tick = 2;
+      emptyFrame.sceneId = "main";
+      auto tooManyLightsDoc = doc;
+      schema::NativeGame2dSceneLighting overflowLights;
+      for (int l = 0; l < 33; ++l) {
+        overflowLights.points.push_back({.x = 0.0,
+                                         .y = 0.0,
+                                         .color = "#ffffff",
+                                         .intensity = 1.0,
+                                         .radius = 1.0,
+                                         .falloff = 1.0});
+      }
+      tooManyLightsDoc.lighting = overflowLights;
+      {
+        QRhiCommandBuffer *cb = nullptr;
+        QCOMPARE(rhi->beginOffscreenFrame(&cb), QRhi::FrameOpSuccess);
+        bool threw = false;
+        try {
+          (void)scene2d.renderTyped(rhi, cb, target.get(), tooManyLightsDoc, emptyFrame, images);
+        } catch (const Error &e) {
+          threw = (e.code == "resource_limit");
+        }
+        QCOMPARE(rhi->endOffscreenFrame(), QRhi::FrameOpSuccess);
+        QVERIFY(threw);
+        QCOMPARE(countAvailableBatches(), initialPoolCapacity);
+      }
+
+      QRhiReadbackResult overlayRecoveredRb;
+      const RenderReport ovRep = renderAndRead(scene2d, doc, emptyFrame, overlayRecoveredRb);
+      QCOMPARE(ovRep.drawCalls, std::size_t(2)); // 1 overlay batch + 1 HUD
+      if (checkPixels) {
+        Scene2D cleanOverlay2d;
+        cleanOverlay2d.setEditorOverlay(gridOverlay);
+        QRhiReadbackResult cleanOverlayRb;
+        (void)renderAndRead(cleanOverlay2d, doc, emptyFrame, cleanOverlayRb);
+        QCOMPARE(overlayRecoveredRb.data, cleanOverlayRb.data);
+        const auto xAxisPx = sampleRgba(overlayRecoveredRb, kW * 3 / 4, kH / 2);
+        QVERIFY2(xAxisPx[0] > 120 && xAxisPx[0] > xAxisPx[1] + 40,
+                 "Recovered 2D overlay surface must render visible red X axis");
+      }
+    };
+
+    {
+      QRhiNullInitParams nullParams;
+      std::unique_ptr<QRhi> nullRhi(QRhi::create(QRhi::Null, &nullParams));
+      QVERIFY(bool(nullRhi));
+      runCheck(nullRhi.get(), false);
+      if (QTest::currentTestFailed()) {
+        return;
+      }
+    }
+
+    const int testedBackends =
+        runOnGpuBackends(QRhi::Flags{}, [&](QRhi *rhi) { runCheck(rhi, true); });
+    if (QTest::currentTestFailed()) {
+      return;
+    }
+    if (testedBackends == 0) {
+      QSKIP("No real GPU QRhi backend available in this offscreen environment");
+    }
+  }
+
+  void scene3dFailedFrameRollsBackCachesAndRecoversGpuResources() {
+    initializePbrShaders();
+    const auto encodeSolidPng = [](QColor color) -> std::vector<std::uint8_t> {
+      QImage img(4, 4, QImage::Format_RGBA8888);
+      img.fill(color);
+      QByteArray encoded;
+      QBuffer buffer(&encoded);
+      buffer.open(QIODevice::WriteOnly);
+      img.save(&buffer, "PNG");
+      return std::vector<std::uint8_t>(encoded.begin(), encoded.end());
+    };
+
+    const auto makeQuadModel = [&](const std::vector<std::uint8_t> &pngBytes) {
+      auto model = std::make_shared<PreparedModel>();
+      if (!pngBytes.empty()) {
+        ModelImage img;
+        img.bytes = pngBytes;
+        model->images.push_back(std::move(img));
+      }
+      ModelMaterial mat;
+      mat.color = {1.0F, 1.0F, 1.0F, 1.0F};
+      mat.metallic = 0.0F;
+      mat.roughness = 0.9F;
+      mat.doubleSided = true;
+      mat.image = pngBytes.empty() ? -1 : 0;
+      model->materials.push_back(mat);
+
+      ModelPrimitive prim;
+      prim.material = 0;
+      const std::array<std::array<float, 3>, 4> pos = {
+          {{-1.5F, -1.5F, 0.0F}, {1.5F, -1.5F, 0.0F}, {1.5F, 1.5F, 0.0F}, {-1.5F, 1.5F, 0.0F}}};
+      const std::array<std::array<float, 2>, 4> uv = {
+          {{0.0F, 0.0F}, {1.0F, 0.0F}, {1.0F, 1.0F}, {0.0F, 1.0F}}};
+      for (std::size_t i = 0; i < 4; ++i) {
+        ModelVertex v;
+        v.position = pos[i];
+        v.normal = {0.0F, 0.0F, 1.0F};
+        v.uv = uv[i];
+        prim.vertices.push_back(v);
+      }
+      prim.indices = {0, 1, 2, 0, 2, 3};
+      model->meshes = {{prim}};
+      ModelNode node;
+      node.local = identityMatrix();
+      node.mesh = 0;
+      model->nodes = {node};
+      model->roots = {0};
+      return model;
+    };
+
+    const auto makeSkinnedModel = [](std::size_t jointCount) {
+      auto model = std::make_shared<PreparedModel>();
+      ModelMaterial mat;
+      mat.color = {0.8F, 0.8F, 0.8F, 1.0F};
+      mat.doubleSided = true;
+      model->materials.push_back(mat);
+      ModelPrimitive prim;
+      prim.material = 0;
+      for (const auto &p : std::array<std::array<float, 3>, 3>{
+               {{-0.5F, -0.5F, 0.0F}, {0.5F, -0.5F, 0.0F}, {0.0F, 0.5F, 0.0F}}}) {
+        ModelVertex v;
+        v.position = p;
+        v.normal = {0.0F, 0.0F, 1.0F};
+        v.joints = {0, 0, 0, 0};
+        v.weights = {1.0F, 0.0F, 0.0F, 0.0F};
+        prim.vertices.push_back(v);
+      }
+      prim.indices = {0, 1, 2};
+      model->meshes = {{prim}};
+      ModelSkin skin;
+      for (std::size_t j = 0; j < jointCount; ++j) {
+        ModelNode node;
+        node.local = identityMatrix();
+        if (j == 0) {
+          node.mesh = 0;
+          node.skin = 0;
+        }
+        model->nodes.push_back(node);
+        skin.joints.push_back(static_cast<int>(j));
+        skin.inverseBind.push_back(identityMatrix());
+      }
+      model->roots = {0};
+      model->skins.push_back(std::move(skin));
+      return model;
+    };
+
+    const auto runCheck = [&](QRhi *rhi, bool checkPixels) {
+      constexpr int kW = 64;
+      constexpr int kH = 64;
+      const QSize viewportSize(kW, kH);
+
+      std::unique_ptr<QRhiTexture> colorTex(
+          rhi->newTexture(QRhiTexture::RGBA8, viewportSize, 1,
+                          QRhiTexture::RenderTarget | QRhiTexture::UsedAsTransferSource));
+      QVERIFY(colorTex->create());
+      QRhiTextureRenderTargetDescription rtDesc{QRhiColorAttachment(colorTex.get())};
+      std::unique_ptr<QRhiTextureRenderTarget> target(rhi->newTextureRenderTarget(rtDesc));
+      std::unique_ptr<QRhiRenderPassDescriptor> pass(target->newCompatibleRenderPassDescriptor());
+      target->setRenderPassDescriptor(pass.get());
+      QVERIFY(target->create());
+
+      const auto countAvailableBatches = [&]() -> std::size_t {
+        QTest::ignoreMessage(QtWarningMsg,
+                             QRegularExpression("Resource update batch pool exhausted.*"));
+        std::vector<ResourceUpdateBatchGuard> held;
+        while (held.size() < 256) {
+          QRhiResourceUpdateBatch *batch = rhi->nextResourceUpdateBatch();
+          if (batch == nullptr) {
+            break;
+          }
+          held.emplace_back(batch);
+        }
+        return held.size();
+      };
+      const auto sampleRgba = [&](const QRhiReadbackResult &rb,
+                                  int px, int py) -> std::array<std::uint8_t, 4> {
+        const int h = rb.pixelSize.height();
+        const int texY = rhi->isYUpInFramebuffer() ? (h - 1 - py) : py;
+        const std::size_t rowBytes =
+            static_cast<std::size_t>(rb.data.size()) / static_cast<std::size_t>(h);
+        const std::size_t off =
+            static_cast<std::size_t>(texY) * rowBytes + static_cast<std::size_t>(px) * 4U;
+        const auto *raw = reinterpret_cast<const std::uint8_t *>(rb.data.constData() + off);
+        return {raw[0], raw[1], raw[2], raw[3]};
+      };
+
+      auto models = std::make_shared<SceneModels3D>();
+      (*models)["red-quad"] = makeQuadModel(encodeSolidPng(QColor(240, 20, 20, 255)));
+      (*models)["gpu-rig"] = makeSkinnedModel(2);
+      (*models)["cpu-rig"] = makeSkinnedModel(130);
+
+      auto images = std::make_shared<RenderImages>();
+      QImage blueDecal(4, 4, QImage::Format_RGBA8888_Premultiplied);
+      blueDecal.fill(QColor(20, 40, 240, 255));
+      images->emplace("decal-blue", blueDecal);
+      auto fonts = std::make_shared<RenderFonts>();
+
+      schema::NativeGame3dDocument doc;
+      doc.schemaVersion = 5;
+      doc.engine = "native-cpp-1";
+      doc.dimension = "3d";
+      doc.id = "recovery-3d";
+      doc.title = "Recovery 3D";
+      doc.revision = 1;
+      doc.initialSceneId = "main";
+
+      schema::NativeGameEnvironment3D env;
+      env.background = "#10141c";
+      env.ambient.color = "#ffffff";
+      env.ambient.intensity = 1.0;
+      env.shadows.enabled = false;
+      env.postProcessing.enabled = true;
+      env.postProcessing.toneMapping = "agx";
+      env.postProcessing.antialias = "smaa";
+      env.postProcessing.exposure = 1.0;
+
+      schema::NativeGameFixedCamera cam;
+      cam.position = {0.0, 0.0, 4.0};
+      cam.target = {0.0, 0.0, 0.0};
+      cam.fov = 45.0;
+      cam.near = 0.1;
+      cam.far = 100.0;
+
+      auto makeBaseFrame = [&](std::int64_t tick) {
+        schema::NativeFrame3D f;
+        f.dimension = "3d";
+        f.tick = tick;
+        f.generation = 1;
+        f.sceneId = "main";
+        f.environment = env;
+        f.camera = cam;
+        return f;
+      };
+
+      const auto renderAndRead = [&](Scene3D &renderer, const schema::NativeFrame3D &f,
+                                     QRhiReadbackResult &rb) -> RenderReport {
+        QRhiCommandBuffer *cb = nullptr;
+        if (rhi->beginOffscreenFrame(&cb) != QRhi::FrameOpSuccess) {
+          throw Error("render", "beginOffscreenFrame failed");
+        }
+        const RenderReport r =
+            renderer.renderTyped(rhi, cb, target.get(), doc, f, models, images, fonts);
+        if (checkPixels) {
+          ResourceUpdateBatchGuard rbBatch(rhi->nextResourceUpdateBatch());
+          rbBatch->readBackTexture(QRhiReadbackDescription(colorTex.get()), &rb);
+          cb->resourceUpdate(rbBatch.take());
+        }
+        if (rhi->endOffscreenFrame() != QRhi::FrameOpSuccess) {
+          throw Error("render", "endOffscreenFrame failed");
+        }
+        rhi->finish();
+        return r;
+      };
+
+      // (A) Default textures ("white", "normal", DFG LUT, whiteAo) rollback:
+      // Frame 1 fails immediately after syncAssetCaches + uploadDefaultDfgIfNeeded
+      // because frame.environment is missing. Frame 2 must re-upload all default
+      // textures and produce bit-identical output to a clean Scene3D.
+      {
+        Scene3D scene;
+        const std::size_t initialPoolCapacity = countAvailableBatches();
+        QVERIFY(initialPoolCapacity > 0);
+
+        auto noEnvFrame = makeBaseFrame(1);
+        noEnvFrame.environment.reset();
+        {
+          QRhiCommandBuffer *cb = nullptr;
+          QCOMPARE(rhi->beginOffscreenFrame(&cb), QRhi::FrameOpSuccess);
+          bool threw = false;
+          try {
+            (void)scene.renderTyped(rhi, cb, target.get(), doc, noEnvFrame, models, images, fonts);
+          } catch (const Error &e) {
+            threw = (e.code == "render");
+          }
+          QCOMPARE(rhi->endOffscreenFrame(), QRhi::FrameOpSuccess);
+          QVERIFY(threw);
+          QCOMPARE(countAvailableBatches(), initialPoolCapacity);
+        }
+
+        auto litFrame = makeBaseFrame(2);
+        litFrame.environment->sky = schema::NativeGameEnvironment3DSkyProcedural{
+            .kind = "procedural", .turbidity = 2.0, .rayleigh = 1.0, .groundColor = "#303030"};
+        schema::NativeFrameEntity3D sun;
+        sun.id = "sun";
+        sun.transform.position = {0.0, 2.0, 4.0};
+        schema::NativeGameLight3DDirectional dirLight;
+        dirLight.kind = "directional";
+        dirLight.color = "#ffffff";
+        dirLight.intensity = 2.0;
+        dirLight.castShadow = false;
+        sun.light3d = dirLight;
+        schema::NativeFrameEntity3D metallicBox;
+        metallicBox.id = "metal-box";
+        schema::NativeGameVisualPrimitive boxVis;
+        boxVis.kind = "primitive";
+        boxVis.shape = schema::NativeGameVisualPrimitiveShape::Box;
+        boxVis.size = {2.2, 2.2, 2.2};
+        schema::NativeGameMaterial3D mat;
+        mat.color = "#e0a060";
+        mat.metalness = 0.8;
+        mat.roughness = 0.25;
+        boxVis.material = mat;
+        metallicBox.visual = boxVis;
+        litFrame.entities = {sun, metallicBox};
+
+        QRhiReadbackResult recoveredRb;
+        const RenderReport rep = renderAndRead(scene, litFrame, recoveredRb);
+        QCOMPARE(rep.entitiesRendered, std::size_t(1));
+        if (checkPixels) {
+          Scene3D cleanScene;
+          QRhiReadbackResult cleanRb;
+          (void)renderAndRead(cleanScene, litFrame, cleanRb);
+          QCOMPARE(recoveredRb.data, cleanRb.data);
+          const auto center = sampleRgba(recoveredRb, kW / 2, kH / 2);
+          QVERIFY2(int(center[0]) + int(center[1]) + int(center[2]) > 80,
+                   "Recovered Scene3D default textures/DFG must shade metallic box visibly");
+        }
+      }
+
+      // (B) Static mesh, GPU-skinned mesh, CPU-skinned dynamic mesh, primitive
+      // mesh, and embedded material texture rollback on failed frame.
+      {
+        Scene3D scene;
+        const std::size_t initialPoolCapacity = countAvailableBatches();
+        QVERIFY(initialPoolCapacity > 0);
+
+        auto failFrame = makeBaseFrame(10);
+        schema::NativeFrameEntity3D redEnt;
+        redEnt.id = "red-ent";
+        schema::NativeFrameEntity3DVisualModel redVis;
+        redVis.kind = "model";
+        redVis.assetId = "red-quad";
+        redEnt.visual = redVis;
+
+        schema::NativeFrameEntity3D gpuRigEnt;
+        gpuRigEnt.id = "gpu-rig-ent";
+        gpuRigEnt.transform.position = {3.0, 0.0, 0.0};
+        schema::NativeFrameEntity3DVisualModel gpuRigVis;
+        gpuRigVis.kind = "model";
+        gpuRigVis.assetId = "gpu-rig";
+        gpuRigEnt.visual = gpuRigVis;
+
+        schema::NativeFrameEntity3D cpuRigEnt;
+        cpuRigEnt.id = "cpu-rig-ent";
+        cpuRigEnt.transform.position = {-3.0, 0.0, 0.0};
+        schema::NativeFrameEntity3DVisualModel cpuRigVis;
+        cpuRigVis.kind = "model";
+        cpuRigVis.assetId = "cpu-rig";
+        cpuRigEnt.visual = cpuRigVis;
+
+        schema::NativeFrameEntity3D boxEnt;
+        boxEnt.id = "box-ent";
+        boxEnt.transform.position = {0.0, 0.0, -2.0};
+        schema::NativeGameVisualPrimitive boxVis;
+        boxVis.kind = "primitive";
+        boxVis.shape = schema::NativeGameVisualPrimitiveShape::Box;
+        boxVis.size = {2.0, 2.0, 0.5};
+        boxEnt.visual = boxVis;
+
+        schema::NativeFrameEntity3D badDecal;
+        badDecal.id = "bad-decal";
+        badDecal.transform.position = {0.0, 0.0, 0.0};
+        schema::NativeGameDecal3D decalComp;
+        decalComp.assetId = "missing-decal";
+        decalComp.receiverId = "red-ent";
+        decalComp.size = {.x = 2.0, .y = 2.0, .z = 2.0};
+        badDecal.decal3d = decalComp;
+
+        failFrame.entities = {redEnt, gpuRigEnt, cpuRigEnt, boxEnt, badDecal};
+        {
+          QRhiCommandBuffer *cb = nullptr;
+          QCOMPARE(rhi->beginOffscreenFrame(&cb), QRhi::FrameOpSuccess);
+          bool threw = false;
+          try {
+            (void)scene.renderTyped(rhi, cb, target.get(), doc, failFrame, models, images, fonts);
+          } catch (const Error &e) {
+            threw = (e.code == "asset");
+          }
+          QCOMPARE(rhi->endOffscreenFrame(), QRhi::FrameOpSuccess);
+          QVERIFY(threw);
+          QCOMPARE(countAvailableBatches(), initialPoolCapacity);
+        }
+
+        // Empty valid frame with the exact same `models` & `images` must show
+        // zero retained meshes and only the 2 default textures ("white", "normal").
+        QRhiReadbackResult emptyRb;
+        const RenderReport emptyRep = renderAndRead(scene, makeBaseFrame(11), emptyRb);
+        QCOMPARE(emptyRep.sceneMeshCount.value_or(99), std::size_t(0));
+        QCOMPARE(emptyRep.meshBytes.value_or(99), std::size_t(0));
+        QCOMPARE(emptyRep.sceneImageTextureCount.value_or(99), std::size_t(2));
+
+        // Now render the red textured quad cleanly: both its mesh and embedded
+        // red texture must be re-uploaded and match a clean Scene3D.
+        auto redFrame = makeBaseFrame(12);
+        redFrame.entities = {redEnt};
+        QRhiReadbackResult redRb;
+        const RenderReport redRep = renderAndRead(scene, redFrame, redRb);
+        QCOMPARE(redRep.entitiesRendered, std::size_t(1));
+        QCOMPARE(redRep.sceneMeshCount.value_or(0), std::size_t(1));
+        QCOMPARE(redRep.sceneImageTextureCount.value_or(0), std::size_t(3));
+        if (checkPixels) {
+          Scene3D cleanScene;
+          QRhiReadbackResult cleanRedRb;
+          (void)renderAndRead(cleanScene, redFrame, cleanRedRb);
+          QCOMPARE(redRb.data, cleanRedRb.data);
+          const auto center = sampleRgba(redRb, kW / 2, kH / 2);
+          QVERIFY2(center[0] > 150 && center[0] > center[1] + 60 && center[0] > center[2] + 60,
+                   "Recovered 3D textured mesh must render bright red after prior failed frame");
+        }
+      }
+
+      // (C) Decal texture, decal/particle dynamic meshes, and Effects3D
+      // particle cache rollback when ShadowPass3D::plan throws after staging.
+      {
+        Scene3D scene;
+        QRhiReadbackResult initRb;
+        (void)renderAndRead(scene, makeBaseFrame(20), initRb);
+        const std::size_t initialPoolCapacity = countAvailableBatches();
+        QVERIFY(initialPoolCapacity > 0);
+
+        auto makeParticleSample = [](const std::string &id, bool meshParticle) {
+          schema::NativeGameParticleSample p;
+          p.entityId = id;
+          p.emitterId = "em";
+          p.position = {0.0, 0.0, 0.0};
+          p.velocity = {0.0, 1.0, 0.0};
+          p.size = 3.0;
+          p.opacity = 1.0;
+          p.color = {0.1, 0.95, 0.15};
+          p.unlit = true;
+          if (meshParticle) {
+            schema::NativeGameParticleRenderMesh mr;
+            mr.kind = "mesh";
+            mr.shape = "tetrahedron";
+            mr.align = "world";
+            p.render = mr;
+          } else {
+            schema::NativeGameParticleRenderBillboard bb;
+            bb.kind = "billboard";
+            p.render = bb;
+          }
+          return p;
+        };
+
+        auto failShadowFrame = makeBaseFrame(21);
+        failShadowFrame.environment->shadows.enabled = true;
+        schema::NativeFrameEntity3D sun1;
+        sun1.id = "sun-1";
+        schema::NativeGameLight3DDirectional d1;
+        d1.kind = "directional";
+        d1.color = "#ffffff";
+        d1.intensity = 1.0;
+        d1.castShadow = true;
+        sun1.light3d = d1;
+        schema::NativeFrameEntity3D sun2 = sun1;
+        sun2.id = "sun-2";
+
+        schema::NativeFrameEntity3D receiver;
+        receiver.id = "receiver";
+        receiver.transform.position = {0.0, 0.0, 0.0};
+        schema::NativeFrameEntity3DVisualModel recVis;
+        recVis.kind = "model";
+        recVis.assetId = "red-quad";
+        receiver.visual = recVis;
+
+        schema::NativeFrameEntity3D decalEnt;
+        decalEnt.id = "ok-decal";
+        decalEnt.transform.position = {0.0, 0.0, 0.0};
+        schema::NativeGameDecal3D decalComp;
+        decalComp.assetId = "decal-blue";
+        decalComp.receiverId = "receiver";
+        decalComp.size = {.x = 2.0, .y = 2.0, .z = 2.0};
+        decalEnt.decal3d = decalComp;
+
+        failShadowFrame.entities = {sun1, sun2, receiver, decalEnt};
+        failShadowFrame.particles = {makeParticleSample("billboard-p", false),
+                                     makeParticleSample("mesh-p", true)};
+        {
+          QRhiCommandBuffer *cb = nullptr;
+          QCOMPARE(rhi->beginOffscreenFrame(&cb), QRhi::FrameOpSuccess);
+          bool threw = false;
+          try {
+            (void)scene.renderTyped(rhi, cb, target.get(), doc, failShadowFrame, models, images,
+                                    fonts);
+          } catch (const Error &e) {
+            threw = (e.code == "resource_limit");
+          }
+          QCOMPARE(rhi->endOffscreenFrame(), QRhi::FrameOpSuccess);
+          QVERIFY(threw);
+          QCOMPARE(countAvailableBatches(), initialPoolCapacity);
+        }
+
+        // Verify receiver box, decal mesh, decal texture, and particle mesh were
+        // all rolled back without disturbing already-committed default textures.
+        QRhiReadbackResult afterFailEmptyRb;
+        const RenderReport emptyAfterFail =
+            renderAndRead(scene, makeBaseFrame(22), afterFailEmptyRb);
+        QCOMPARE(emptyAfterFail.sceneMeshCount.value_or(99), std::size_t(0));
+        QCOMPARE(emptyAfterFail.meshBytes.value_or(99), std::size_t(0));
+        QCOMPARE(emptyAfterFail.sceneImageTextureCount.value_or(99), std::size_t(2));
+
+        // Now fail with ONLY a billboard particle at tick=30 (staging Effects3D's
+        // cache for tick=30), then immediately render the EXACT SAME tick=30
+        // billboard particle frame validly (shadows disabled) and verify pixels
+        // match a clean Scene3D (proving Effects3D cache was invalidated).
+        auto failParticleFrame = makeBaseFrame(30);
+        failParticleFrame.environment->shadows.enabled = true;
+        failParticleFrame.entities = {sun1, sun2};
+        failParticleFrame.particles = {makeParticleSample("billboard-p", false)};
+        {
+          QRhiCommandBuffer *cb = nullptr;
+          QCOMPARE(rhi->beginOffscreenFrame(&cb), QRhi::FrameOpSuccess);
+          bool threw = false;
+          try {
+            (void)scene.renderTyped(rhi, cb, target.get(), doc, failParticleFrame, models, images,
+                                    fonts);
+          } catch (const Error &e) {
+            threw = (e.code == "resource_limit");
+          }
+          QCOMPARE(rhi->endOffscreenFrame(), QRhi::FrameOpSuccess);
+          QVERIFY(threw);
+        }
+
+        auto validParticleFrame = makeBaseFrame(30);
+        validParticleFrame.particles = {makeParticleSample("billboard-p", false)};
+        QRhiReadbackResult particleRb;
+        const RenderReport particleRep = renderAndRead(scene, validParticleFrame, particleRb);
+        QCOMPARE(particleRep.particleBatches, std::size_t(1));
+        if (checkPixels) {
+          Scene3D cleanScene;
+          QRhiReadbackResult cleanParticleRb;
+          (void)renderAndRead(cleanScene, validParticleFrame, cleanParticleRb);
+          QCOMPARE(particleRb.data, cleanParticleRb.data);
+          const auto center = sampleRgba(particleRb, kW / 2, kH / 2);
+          QVERIFY2(center[1] > center[0] + 40 && center[1] > 100,
+                   "Recovered Effects3D particle buffers must render green billboard particle");
+        }
+      }
+
+      // (D) pickEntity and requestPickInFrame roll back staged caches and
+      // release batches on preparation errors.
+      {
+        schema::NativeFrameEntity3D boxEnt;
+        boxEnt.id = "pick-box";
+        schema::NativeGameVisualPrimitive boxVis;
+        boxVis.kind = "primitive";
+        boxVis.shape = schema::NativeGameVisualPrimitiveShape::Box;
+        boxVis.size = {2.0, 2.0, 2.0};
+        boxEnt.visual = boxVis;
+
+        schema::NativeFrameEntity3D missingEnt;
+        missingEnt.id = "missing-ent";
+        schema::NativeFrameEntity3DVisualModel missingVis;
+        missingVis.kind = "model";
+        missingVis.assetId = "does-not-exist";
+        missingEnt.visual = missingVis;
+
+        auto badPickFrame = makeBaseFrame(40);
+        badPickFrame.entities = {boxEnt, missingEnt};
+
+        Scene3D pickScene;
+        const std::size_t initialPoolCapacity = countAvailableBatches();
+        QVERIFY(initialPoolCapacity > 0);
+        bool pickThrew = false;
+        try {
+          (void)pickScene.pickEntity(rhi, viewportSize, doc, badPickFrame, models, images, kW / 2,
+                                     kH / 2);
+        } catch (const Error &e) {
+          pickThrew = (e.code == "asset");
+        }
+        QVERIFY(pickThrew);
+        QCOMPARE(countAvailableBatches(), initialPoolCapacity);
+
+        QRhiReadbackResult emptyRb;
+        const RenderReport emptyAfterPick = renderAndRead(pickScene, makeBaseFrame(41), emptyRb);
+        QCOMPARE(emptyAfterPick.sceneMeshCount.value_or(99), std::size_t(0));
+        QCOMPARE(emptyAfterPick.meshBytes.value_or(99), std::size_t(0));
+
+        Scene3D inFramePickScene;
+        QRhiCommandBuffer *cb = nullptr;
+        QCOMPARE(rhi->beginOffscreenFrame(&cb), QRhi::FrameOpSuccess);
+        bool inFrameThrew = false;
+        try {
+          inFramePickScene.requestPickInFrame(
+              rhi, cb, viewportSize, doc, badPickFrame, models, images, kW / 2, kH / 2,
+              [](std::optional<std::string>) {});
+        } catch (const Error &e) {
+          inFrameThrew = (e.code == "asset");
+        }
+        QCOMPARE(rhi->endOffscreenFrame(), QRhi::FrameOpSuccess);
+        QVERIFY(inFrameThrew);
+        QCOMPARE(countAvailableBatches(), initialPoolCapacity);
+
+        const RenderReport emptyAfterInFrame =
+            renderAndRead(inFramePickScene, makeBaseFrame(42), emptyRb);
+        QCOMPARE(emptyAfterInFrame.sceneMeshCount.value_or(99), std::size_t(0));
+        QCOMPARE(emptyAfterInFrame.meshBytes.value_or(99), std::size_t(0));
+
+        if (checkPixels) {
+          auto okPickFrame = makeBaseFrame(43);
+          okPickFrame.entities = {boxEnt};
+          const auto picked = pickScene.pickEntity(rhi, viewportSize, doc, okPickFrame, models,
+                                                   images, kW / 2, kH / 2);
+          QCOMPARE(picked, std::optional<std::string>("pick-box"));
+        }
+      }
+    };
+
+    {
+      QRhiNullInitParams nullParams;
+      std::unique_ptr<QRhi> nullRhi(QRhi::create(QRhi::Null, &nullParams));
+      QVERIFY(bool(nullRhi));
+      runCheck(nullRhi.get(), false);
+      if (QTest::currentTestFailed()) {
+        return;
+      }
+    }
+
+    const int testedBackends =
+        runOnGpuBackends(QRhi::Flags{}, [&](QRhi *rhi) { runCheck(rhi, true); });
+    if (QTest::currentTestFailed()) {
+      return;
+    }
+    if (testedBackends == 0) {
+      QSKIP("No real GPU QRhi backend available in this offscreen environment");
+    }
   }
 };
 int main(int argc, char **argv) {
