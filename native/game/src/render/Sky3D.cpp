@@ -1,11 +1,13 @@
 // Atmospheric model and CubeUV/GGX PMREM ported from three@0.185.1.
 // Copyright 2010-2026 three.js authors. MIT license: Sky3D-LICENSE.txt.
 #include "Sky3D.h"
+#include "render/Scene3DPassTypes.h"
 #include <QColor>
-#include <QFile>
+#include <QVector>
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
 #include <numbers>
 #include <optional>
 #include <qfloat16.h>
@@ -30,17 +32,6 @@ QVector3D parseColor(const std::string &value) {
   return {linear(c.red() / 255.), linear(c.green() / 255.),
           linear(c.blue() / 255.)};
 }
-QShader loadShader(const char *path) {
-  QFile file(QString::fromUtf8(path));
-  if (!file.open(QIODevice::ReadOnly)) {
-    throw Error("render", "Sky shader unavailable: " + std::string(path));
-  }
-  const auto shader = QShader::fromSerialized(file.readAll());
-  if (!shader.isValid()) {
-    throw Error("render", "Invalid sky shader");
-  }
-  return shader;
-}
 QRhiTextureUploadDescription
 uploadDescription(const std::vector<QRhiTextureUploadEntry> &entries) {
   QRhiTextureUploadDescription result;
@@ -52,29 +43,42 @@ struct Settings {
   QVector3D ground, sun;
   bool operator==(const Settings &) const = default;
 };
-QVector3D radiance(const Settings &s, QVector3D direction) {
-  direction.normalize();
-  if (direction.y() < 0) {
-    return s.ground;
-  }
-  const float pi = std::numbers::pi_v<float>,
-              sunFade =
+// The direction-independent terms of radiance(), computed once per settings
+// with the same expressions so every texel matches the per-texel evaluation.
+struct Atmosphere {
+  QVector3D betaR, betaM;
+  float sunE = 0, mix = 0;
+};
+Atmosphere atmosphere(const Settings &s) {
+  const float sunFade =
                   1 - std::clamp(1 - std::exp(s.sun.y() / 450000.F), 0.F, 1.F),
               rayleigh = s.rayleigh - (1 - sunFade);
-  const QVector3D betaR =
-      QVector3D(5.804542996261093E-6F, 1.3562911419845635E-5F,
-                3.0265902468824876E-5F) *
-      rayleigh;
-  const QVector3D betaM =
-      QVector3D(1.8399918514433978E14F, 2.7798023919660528E14F,
-                4.0790479543861094E14F) *
-      (.434F * (.2F * s.turbidity) * 10E-18F * .005F);
-  const float sunE =
+  Atmosphere result;
+  result.betaR = QVector3D(5.804542996261093E-6F, 1.3562911419845635E-5F,
+                           3.0265902468824876E-5F) *
+                 rayleigh;
+  result.betaM = QVector3D(1.8399918514433978E14F, 2.7798023919660528E14F,
+                           4.0790479543861094E14F) *
+                 (.434F * (.2F * s.turbidity) * 10E-18F * .005F);
+  result.sunE =
       1000.F *
       std::max(0.F,
                1 - std::exp(-(1.6110731556870734F -
                               std::acos(std::clamp(s.sun.y(), -1.F, 1.F))) /
                             1.5F));
+  result.mix = std::clamp(std::pow(1 - s.sun.y(), 5.F), 0.F, 1.F);
+  return result;
+}
+QVector3D radiance(const Settings &s, const Atmosphere &a,
+                   QVector3D direction) {
+  direction.normalize();
+  if (direction.y() < 0) {
+    return s.ground;
+  }
+  const float pi = std::numbers::pi_v<float>;
+  const QVector3D &betaR = a.betaR;
+  const QVector3D &betaM = a.betaM;
+  const float sunE = a.sunE;
   const float zenith = std::acos(std::max(0.F, direction.y())),
               inverse =
                   1 / (std::cos(zenith) +
@@ -85,7 +89,7 @@ QVector3D radiance(const Settings &s, QVector3D direction) {
               g = .8F,
               mPhase = .07957747154594767F * (1 - g * g) /
                        std::pow(1 - 2 * g * cosine + g * g, 1.5F),
-              mix = std::clamp(std::pow(1 - s.sun.y(), 5.F), 0.F, 1.F);
+              mix = a.mix;
   QVector3D result;
   for (int channel = 0; channel < 3; ++channel) {
     const float extinction = std::exp(
@@ -141,23 +145,55 @@ struct Target {
 struct FilterPass {
   std::unique_ptr<QRhiBuffer> uniform;
   std::unique_ptr<QRhiShaderResourceBindings> bindings;
-  void create(QRhi *rhi, QRhiTexture *source, QRhiSampler *sampler) {
+  void create(QRhi *rhi, QRhiTexture *source, QRhiSampler *sampler,
+              QRhiBuffer *ggxSamples = nullptr) {
     uniform.reset(
         rhi->newBuffer(QRhiBuffer::Dynamic, QRhiBuffer::UniformBuffer, 16));
     if (!uniform->create()) {
       throw Error("render", "Sky filter uniform unavailable");
     }
     bindings.reset(rhi->newShaderResourceBindings());
-    bindings->setBindings(
-        {QRhiShaderResourceBinding::uniformBuffer(
-             0, QRhiShaderResourceBinding::FragmentStage, uniform.get()),
-         QRhiShaderResourceBinding::sampledTexture(
-             1, QRhiShaderResourceBinding::FragmentStage, source, sampler)});
+    std::vector<QRhiShaderResourceBinding> list{
+        QRhiShaderResourceBinding::uniformBuffer(
+            0, QRhiShaderResourceBinding::FragmentStage, uniform.get()),
+        QRhiShaderResourceBinding::sampledTexture(
+            1, QRhiShaderResourceBinding::FragmentStage, source, sampler)};
+    if (ggxSamples != nullptr) {
+      list.push_back(QRhiShaderResourceBinding::uniformBuffer(
+          2, QRhiShaderResourceBinding::FragmentStage, ggxSamples));
+    }
+    bindings->setBindings(list.cbegin(), list.cend());
     if (!bindings->create()) {
       throw Error("render", "Sky filter bindings unavailable");
     }
   }
 };
+float radicalInverse(std::uint32_t bits) {
+  bits = (bits << 16u) | (bits >> 16u);
+  bits = ((bits & 0x55555555u) << 1u) | ((bits & 0xAAAAAAAAu) >> 1u);
+  bits = ((bits & 0x33333333u) << 2u) | ((bits & 0xCCCCCCCCu) >> 2u);
+  bits = ((bits & 0x0F0F0F0Fu) << 4u) | ((bits & 0xF0F0F0F0u) >> 4u);
+  bits = ((bits & 0x00FF00FFu) << 8u) | ((bits & 0xFF00FF00u) >> 8u);
+  return static_cast<float>(bits) * 2.3283064365386963e-10F;
+}
+std::array<float, Sky3D::GgxSamples * 4> buildGgxSamples() {
+  std::array<float, Sky3D::GgxSamples * 4> out{};
+  for (std::uint32_t i = 0; i < static_cast<std::uint32_t>(Sky3D::GgxSamples);
+       ++i) {
+    const float xiX = static_cast<float>(i) / 256.0F;
+    const float xiY = radicalInverse(i);
+    const float r = std::sqrt(xiX);
+    const float phi = 6.28318530718F * xiY;
+    const float t1 = r * std::cos(phi);
+    const float t2 = r * std::sin(phi);
+    const float nz = std::sqrt(std::max(0.0F, 1.0F - t1 * t1 - t2 * t2));
+    out[i * 4 + 0] = t1;
+    out[i * 4 + 1] = t2;
+    out[i * 4 + 2] = nz;
+    out[i * 4 + 3] = 0.0F;
+  }
+  return out;
+}
 struct FilterVertex {
   float x, y, u, v, face;
 };
@@ -174,8 +210,9 @@ pipeline(QRhi *rhi, QRhiShaderResourceBindings *bindings,
     result->setTargetBlends({QRhiGraphicsPipeline::TargetBlend{},
                              QRhiGraphicsPipeline::TargetBlend{}});
   }
-  result->setShaderStages({{QRhiShaderStage::Vertex, loadShader(vertex)},
-                           {QRhiShaderStage::Fragment, loadShader(fragment)}});
+  result->setShaderStages(
+      {{QRhiShaderStage::Vertex, loadSceneShader(vertex)},
+       {QRhiShaderStage::Fragment, loadSceneShader(fragment)}});
   result->setShaderResourceBindings(bindings);
   if (attachments == 1) {
     QRhiVertexInputLayout layout;
@@ -204,13 +241,14 @@ struct Sky3D::State {
   std::unique_ptr<QRhiTexture> cube;
   std::unique_ptr<QRhiSampler> sampler;
   Target atlas, ping;
-  std::array<FilterPass, 21> filters;
   std::unique_ptr<QRhiBuffer> geometry;
+  std::unique_ptr<QRhiBuffer> ggxSamples;
+  std::array<FilterPass, 21> filters;
   std::unique_ptr<QRhiGraphicsPipeline> cubePipeline, filterPipeline;
   std::unique_ptr<QRhiBuffer> backgroundUniform;
   std::unique_ptr<QRhiShaderResourceBindings> backgroundBindings;
   std::unique_ptr<QRhiGraphicsPipeline> backgroundPipeline;
-  QRhiRenderPassDescriptor *backgroundPass = nullptr;
+  QVector<quint32> backgroundPassFormat;
   QSize backgroundSize;
   std::size_t builds = 0;
 };
@@ -225,7 +263,7 @@ QVector3D proceduralSkyRadiance3DTyped(
   settings.rayleigh = static_cast<float>(sky.rayleigh);
   settings.sun = sun.normalized();
   settings.ground = parseColor(sky.groundColor);
-  return radiance(settings, direction);
+  return radiance(settings, atmosphere(settings), direction);
 }
 Sky3D::Sky3D() : state_(std::make_unique<State>()) {}
 Sky3D::~Sky3D() = default;
@@ -344,6 +382,7 @@ void Sky3D::prepareTyped(QRhi *rhi, QRhiCommandBuffer *commands,
       throw Error("render", "Procedural sky cube unavailable");
     }
   }
+  const Atmosphere coefficients = atmosphere(settings);
   std::vector<QRhiTextureUploadEntry> entries;
   for (int face = 0; face < 6; ++face) {
     QByteArray data(CubeSize * CubeSize * 8, Qt::Uninitialized);
@@ -351,8 +390,9 @@ void Sky3D::prepareTyped(QRhi *rhi, QRhiCommandBuffer *commands,
     for (int y = 0; y < CubeSize; ++y) {
       for (int x = 0; x < CubeSize; ++x) {
         const auto value =
-            radiance(settings, cubeDirection(face, 2 * (x + .5F) / CubeSize - 1,
-                                             2 * (y + .5F) / CubeSize - 1));
+            radiance(settings, coefficients,
+                     cubeDirection(face, 2 * (x + .5F) / CubeSize - 1,
+                                   2 * (y + .5F) / CubeSize - 1));
         const auto offset = (y * CubeSize + x) * 4;
         pixels[offset] = qfloat16(value.x());
         pixels[offset + 1] = qfloat16(value.y());
@@ -415,11 +455,20 @@ void Sky3D::prepareTyped(QRhi *rhi, QRhiCommandBuffer *commands,
         s.ping.texture.get(),
         QRhiTextureUploadDescription({QRhiTextureUploadEntry(
             0, 0, QRhiTextureSubresourceUploadDescription(zero))}));
+    const auto ggxData = buildGgxSamples();
+    s.ggxSamples.reset(rhi->newBuffer(QRhiBuffer::Immutable,
+                                      QRhiBuffer::UniformBuffer,
+                                      sizeof(ggxData)));
+    if (!s.ggxSamples->create()) {
+      throw Error("render", "Sky GGX sample table unavailable");
+    }
+    uploads->uploadStaticBuffer(s.ggxSamples.get(), ggxData.data());
     s.filters[0].create(rhi, s.cube.get(), s.sampler.get());
     for (int lod = 1; lod < LodCount; ++lod) {
       s.filters[2 * lod - 1].create(rhi, s.atlas.texture.get(),
-                                    s.sampler.get());
-      s.filters[2 * lod].create(rhi, s.ping.texture.get(), s.sampler.get());
+                                    s.sampler.get(), s.ggxSamples.get());
+      s.filters[2 * lod].create(rhi, s.ping.texture.get(), s.sampler.get(),
+                                s.ggxSamples.get());
     }
     s.cubePipeline =
         pipeline(rhi, s.filters[0].bindings.get(), s.atlas.descriptor.get(),
@@ -481,9 +530,11 @@ void Sky3D::prepareBackground(QRhiResourceUpdateBatch *updates,
       throw Error("render", "Sky camera buffer unavailable");
     }
   }
-  if (s.backgroundPass != pass) {
+  const auto nextPassFormat =
+      pass ? pass->serializedFormat() : QVector<quint32>{};
+  if (s.backgroundPassFormat != nextPassFormat) {
     s.backgroundPipeline.reset();
-    s.backgroundPass = pass;
+    s.backgroundPassFormat = nextPassFormat;
   }
   if (!s.backgroundBindings) {
     s.backgroundBindings.reset(s.rhi->newShaderResourceBindings());
@@ -533,6 +584,16 @@ void Sky3D::drawBackground(QRhiCommandBuffer *commands) {
   commands->setViewport({0, 0, static_cast<float>(s.backgroundSize.width()),
                          static_cast<float>(s.backgroundSize.height())});
   commands->draw(3);
+}
+bool Sky3D::backgroundDrawChangesColor(const QColor &clearColor) const {
+  const auto &s = *state_;
+  if (s.enabled || clearColor.alphaF() != 1.F) {
+    return true;
+  }
+  const auto half = [](float value) { return qfloat16(value); };
+  return half(clearColor.redF()) != half(s.background.x()) ||
+         half(clearColor.greenF()) != half(s.background.y()) ||
+         half(clearColor.blueF()) != half(s.background.z());
 }
 QRhiTexture *Sky3D::cubeTexture() const { return state_->cube.get(); }
 QRhiTexture *Sky3D::environmentTexture() const {

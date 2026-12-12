@@ -14,6 +14,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <list>
 #include <map>
 #include <memory>
 #include <rhi/qrhi.h>
@@ -74,11 +75,14 @@ struct alignas(16) SceneInstanceData3D {
 };
 static_assert(sizeof(SceneInstanceData3D) == 64);
 
+// Instances of one forward batch are packed shadow casters first, so the
+// shadow pass draws the leading `castInstanceCount` instances of the same
+// range and forward rendering draws all `instanceCount` of them.
 struct SceneInstancedBatch3D {
   std::size_t representativeDraw = 0;
   quint32 instanceOffsetBytes = 0;
   quint32 instanceCount = 0;
-  bool cast = true;
+  quint32 castInstanceCount = 0;
 };
 
 struct alignas(16) SceneUniform3D {
@@ -101,6 +105,8 @@ static_assert(sizeof(MaterialUniform3D) == 208);
 
 struct SceneTextureEntry3D {
   std::unique_ptr<QRhiTexture> value;
+  std::size_t bytes = 0;
+  std::size_t pixels = 0;
 };
 
 struct SceneMesh3D {
@@ -109,21 +115,32 @@ struct SceneMesh3D {
   std::unique_ptr<QRhiBuffer> indices;
   int vertexCount = 0;
   int indexCount = 0;
+  // Local-space axis-aligned bounds of the vertex positions.
   QVector3D center;
+  QVector3D boundsMin;
+  QVector3D boundsMax;
   std::size_t bytes = 0;
   bool dynamic = false;
   std::uint64_t lastUsedFrame = 0;
   std::uint64_t lastUsedOrder = 0;
+  // Dynamic meshes only: allocated vertex capacity (vertexCount is the active
+  // count), position in Scene3D's LRU list, and the immutable CPU source the
+  // uploaded vertices were converted from (null when not retained).
+  int vertexCapacity = 0;
+  std::list<std::string>::iterator lruPosition{};
+  std::shared_ptr<const void> contentSource;
 };
 
 struct SceneDraw3D {
   SceneMesh3D *mesh = nullptr;
   MaterialUniform3D material;
-  std::string entityId;
   std::uint32_t entityPickId = 0;
-  std::string base;
-  std::string normal;
-  std::string metallicRoughness;
+  // Material textures resolved by Scene3D (never null for prepared draws).
+  // They stay valid for the frame: Scene3D erases textures only between
+  // frames or after clearing every draw.
+  QRhiTexture *baseTexture = nullptr;
+  QRhiTexture *normalTexture = nullptr;
+  QRhiTexture *metallicRoughnessTexture = nullptr;
   ModelSampler baseSampler;
   ModelSampler normalSampler;
   ModelSampler metallicRoughnessSampler;
@@ -183,6 +200,47 @@ inline QShader loadSceneShader(const char *path) {
   return result;
 }
 
+enum class SceneVertexStreams3D { Static, Skinned, Instanced };
+
+// Vertex input layout shared by the scene passes. Binding 0 is SceneVertex3D
+// (location 0 position, 1 normal when withNormal, 2 uv, 3 color). Binding 1 is
+// SceneSkinVertex3D (locations 4-5) or per-instance SceneInstanceData3D
+// (locations 4-7, one model matrix column each).
+inline QRhiVertexInputLayout makeSceneVertexLayout(SceneVertexStreams3D streams,
+                                                   bool withNormal) {
+  QRhiVertexInputLayout layout;
+  QVarLengthArray<QRhiVertexInputAttribute, 8> attributes;
+  attributes.append({0, 0, QRhiVertexInputAttribute::Float3, 0});
+  if (withNormal) {
+    attributes.append(
+        {0, 1, QRhiVertexInputAttribute::Float3, 3 * sizeof(float)});
+  }
+  attributes.append({0, 2, QRhiVertexInputAttribute::Float2, 6 * sizeof(float)});
+  attributes.append({0, 3, QRhiVertexInputAttribute::Float4, 8 * sizeof(float)});
+  switch (streams) {
+  case SceneVertexStreams3D::Static:
+    layout.setBindings({{sizeof(SceneVertex3D)}});
+    break;
+  case SceneVertexStreams3D::Skinned:
+    layout.setBindings({{sizeof(SceneVertex3D)}, {sizeof(SceneSkinVertex3D)}});
+    attributes.append({1, 4, QRhiVertexInputAttribute::Float4, 0});
+    attributes.append(
+        {1, 5, QRhiVertexInputAttribute::Float4, 4 * sizeof(float)});
+    break;
+  case SceneVertexStreams3D::Instanced:
+    layout.setBindings(
+        {{sizeof(SceneVertex3D)},
+         {sizeof(SceneInstanceData3D), QRhiVertexInputBinding::PerInstance, 1}});
+    for (int column = 0; column < 4; ++column) {
+      attributes.append({1, 4 + column, QRhiVertexInputAttribute::Float4,
+                         static_cast<quint32>(column * 4 * sizeof(float))});
+    }
+    break;
+  }
+  layout.setAttributes(attributes.cbegin(), attributes.cend());
+  return layout;
+}
+
 // Thread affinity: Qt RHI render thread only.
 class SceneSamplerCache3D {
 public:
@@ -227,6 +285,9 @@ struct ShadowPassPlanInput3D {
   QMatrix4x4 projection;
   const DecalTransforms3D *worldTransforms = nullptr;
   QRhiResourceUpdateBatch *updates = nullptr;
+  // Profile policy: false plans no point-light shadow maps while keeping the
+  // lights themselves (and their packed indices) unchanged.
+  bool localPointShadowsEnabled = true;
 };
 
 struct ShadowPassExecuteInput3D {
@@ -237,9 +298,15 @@ struct ShadowPassExecuteInput3D {
   QRhiBuffer *skinPaletteBuffer = nullptr;
   QRhiBuffer *instanceBuffer = nullptr;
   const std::map<std::string, SceneTextureEntry3D> *textures = nullptr;
+  // Shared base map bound for every material that is not alpha-masked.
+  QRhiTexture *whiteTexture = nullptr;
   SceneSamplerCache3D *samplers = nullptr;
   const std::vector<SceneDraw3D> *draws = nullptr;
   const std::vector<SceneInstancedBatch3D> *instancedBatches = nullptr;
+  // CPU copy of the uploaded instance stream (indexed by
+  // instanceOffsetBytes / sizeof(SceneInstanceData3D)). Enables whole-batch
+  // caster culling per shadow target; null draws every batch unculled.
+  const std::vector<SceneInstanceData3D> *instanceData = nullptr;
 };
 
 struct ShadowPassStats3D {
@@ -254,10 +321,22 @@ struct PrepassInput3D {
   QMatrix4x4 viewProjection;
   QRhiBuffer *skinPaletteBuffer = nullptr;
   const std::map<std::string, SceneTextureEntry3D> *textures = nullptr;
+  // Shared base map bound for every material that is not alpha-masked.
+  QRhiTexture *whiteTexture = nullptr;
   SceneSamplerCache3D *samplers = nullptr;
   const std::vector<SceneDraw3D> *draws = nullptr;
   const std::vector<std::string> *entityIdTable = nullptr;
   bool requestReadback = false;
+  // False renders depth only (no R32UI attachment, no per-draw ID uniforms,
+  // readback ignored), for frames that need prepass depth for GTAO alone.
+  // That mode needs materialBuffer (already holding this frame's materials);
+  // without it the pass falls back to writing entity IDs.
+  bool writeEntityIds = true;
+  QRhiBuffer *materialBuffer = nullptr;
+  int materialStride = 0;
+  // Depth-only mode draws these batches instanced; members are skipped.
+  QRhiBuffer *instanceBuffer = nullptr;
+  const std::vector<SceneInstancedBatch3D> *instancedBatches = nullptr;
 };
 
 struct PrepassOutput3D {
@@ -307,6 +386,8 @@ struct ForwardPbrPassInput3D {
   QRhiSampler *clampSampler = nullptr;
   QRhiSampler *shadowSampler = nullptr;
   const std::map<std::string, SceneTextureEntry3D> *textures = nullptr;
+  // Fallback for a missing sky environment or GTAO texture.
+  QRhiTexture *whiteTexture = nullptr;
   SceneSamplerCache3D *samplers = nullptr;
   std::vector<SceneDraw3D> *draws = nullptr;
   const std::vector<SceneInstancedBatch3D> *instancedBatches = nullptr;

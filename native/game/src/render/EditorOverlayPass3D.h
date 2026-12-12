@@ -4,9 +4,11 @@
 #include <QMatrix4x4>
 #include <QSize>
 #include <QVector3D>
+#include <map>
 #include <memory>
 #include <optional>
 #include <rhi/qrhi.h>
+#include <string>
 #include <vector>
 
 namespace nodetool::game {
@@ -64,6 +66,22 @@ public:
                              const schema::NativeGame3dDocument &document,
                              const schema::NativeFrame3D &frame, const EditorOverlayState &overlay,
                              bool targetHasDepth);
+
+  // Same as prepare() with world matrices the caller already resolved from
+  // `frame` (Scene3D's DecalTransforms3D, which uses the same hierarchy rules
+  // for valid hierarchies), so the overlay does not resolve them again.
+  // Unchanged world lines (grid, colliders, lights, cameras, selection) are
+  // not staged again when only the camera or gizmo changed. That relies on
+  // the caller submitting `update`: if a batch from this call is released
+  // without submission, call invalidateUploadCache() before the next prepare.
+  [[nodiscard]] bool prepare(QRhi *rhi, QRhiRenderTarget *output, QRhiResourceUpdateBatch *update,
+                             const QMatrix4x4 &viewProjection, const QVector3D &cameraPosition,
+                             const schema::NativeFrame3D &frame, const EditorOverlayState &overlay,
+                             bool targetHasDepth,
+                             const std::map<std::string, QMatrix4x4> &worldTransforms);
+
+  // Forces the next prepare() to stage every overlay vertex again.
+  void invalidateUploadCache();
 
   // Records overlay draw calls inside an active render pass on `output`.
   void recordDraw(QRhiCommandBuffer *cb, QSize viewportSize) const;

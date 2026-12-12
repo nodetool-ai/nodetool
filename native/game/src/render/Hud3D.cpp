@@ -7,7 +7,9 @@
 #include <QRawFont>
 #include <QThread>
 #include <algorithm>
+#include <bit>
 #include <cmath>
+#include <cstdint>
 #include <functional>
 #include <set>
 #include <type_traits>
@@ -120,10 +122,8 @@ ResolvedHudUi resolveHudUi(const schema::NativeGame3dDocument &document,
   return resolved;
 }
 
-PlacedHudLayout3D
-computeHudLayout3DTyped(const schema::NativeGame3dDocument &document,
-                        const schema::NativeFrame3D &frame,
-                        const std::shared_ptr<const RenderFonts> &fonts) {
+std::pair<double, double>
+hudCanvasSize(const schema::NativeGame3dDocument &document) {
   double width = 1280.0;
   double height = 720.0;
   if (document.presentation.has_value()) {
@@ -135,9 +135,144 @@ computeHudLayout3DTyped(const schema::NativeGame3dDocument &document,
       height = presentation.hudHeight;
     }
   }
-  if (!std::isfinite(width) || !std::isfinite(height) || width <= 0.0 ||
-      height <= 0.0 || width > 8192.0 || height > 8192.0 ||
-      width * height > 16777216.0) {
+  return {width, height};
+}
+
+bool hudCanvasValid(double width, double height) {
+  return std::isfinite(width) && std::isfinite(height) && width > 0.0 &&
+         height > 0.0 && width <= 8192.0 && height <= 8192.0 &&
+         width * height <= 16777216.0;
+}
+
+// 64-bit FNV-1a over the exact bytes of every value, with presence tags and
+// lengths so adjacent fields cannot alias.
+class HudHasher {
+public:
+  void bytes(const void *data, std::size_t size) {
+    const auto *p = static_cast<const unsigned char *>(data);
+    for (std::size_t i = 0; i < size; ++i) {
+      hash_ = (hash_ ^ p[i]) * 0x100000001b3ULL;
+    }
+  }
+  void u64(std::uint64_t value) { bytes(&value, sizeof(value)); }
+  void f64(double value) { u64(std::bit_cast<std::uint64_t>(value)); }
+  void str(const std::string &value) {
+    u64(value.size());
+    bytes(value.data(), value.size());
+  }
+  void str(const QString &value) {
+    u64(static_cast<std::uint64_t>(value.size()));
+    bytes(value.constData(),
+          static_cast<std::size_t>(value.size()) * sizeof(QChar));
+  }
+  void optF64(const std::optional<double> &value) {
+    u64(value.has_value() ? 1 : 0);
+    if (value) {
+      f64(*value);
+    }
+  }
+  void optStr(const std::optional<std::string> &value) {
+    u64(value.has_value() ? 1 : 0);
+    if (value) {
+      str(*value);
+    }
+  }
+  void optBool(const std::optional<bool> &value) {
+    u64(value.has_value() ? (*value ? 2 : 1) : 0);
+  }
+  template <typename E> void optEnum(const std::optional<E> &value) {
+    u64(value.has_value() ? 1 : 0);
+    if (value) {
+      u64(static_cast<std::uint64_t>(*value));
+    }
+  }
+  template <typename P> void optPoint(const std::optional<P> &value) {
+    u64(value.has_value() ? 1 : 0);
+    if (value) {
+      f64(value->x);
+      f64(value->y);
+    }
+  }
+  [[nodiscard]] std::uint64_t value() const { return hash_; }
+
+private:
+  std::uint64_t hash_ = 0xcbf29ce484222325ULL;
+};
+
+void hashHudNode(HudHasher &hasher,
+                 const schema::NativeGameUiTreeNodesItem &item) {
+  hasher.u64(item.index());
+  std::visit(
+      [&](const auto &node) {
+        using T = std::decay_t<decltype(node)>;
+        if constexpr (!std::is_same_v<T, schema::OpaqueJson>) {
+          hasher.str(node.kind);
+          hasher.str(node.id);
+          hasher.optStr(node.parent);
+          hasher.optPoint(node.anchor);
+          hasher.optPoint(node.pivot);
+          hasher.optPoint(node.offset);
+          hasher.optF64(node.width);
+          hasher.optF64(node.height);
+          hasher.optBool(node.visible);
+          hasher.optF64(node.opacity);
+          hasher.optStr(node.color);
+        }
+        if constexpr (std::is_same_v<T,
+                                     schema::NativeGameUiTreeNodesItemPanel>) {
+          hasher.optF64(node.cornerRadius);
+        } else if constexpr (std::is_same_v<
+                                 T, schema::NativeGameUiTreeNodesItemText>) {
+          hasher.optF64(node.size);
+          hasher.optStr(node.fontId);
+          hasher.str(node.text);
+          hasher.optEnum(node.align);
+        } else if constexpr (std::is_same_v<
+                                 T, schema::NativeGameUiTreeNodesItemBar>) {
+          hasher.optF64(node.value);
+          hasher.optF64(node.max);
+          hasher.optStr(node.background);
+          hasher.optEnum(node.direction);
+        }
+      },
+      item);
+}
+
+void hashHudFonts(HudHasher &hasher,
+                  const std::shared_ptr<const RenderFonts> &fonts) {
+  hasher.u64(reinterpret_cast<std::uintptr_t>(fonts.get()));
+  if (!fonts) {
+    return;
+  }
+  // Contents too, so a new font set at a freed address still differs.
+  hasher.u64(fonts->families.size());
+  for (const auto &[id, family] : fonts->families) {
+    hasher.str(id);
+    hasher.str(family);
+  }
+  hasher.u64(fonts->styles.size());
+  for (const auto &[id, style] : fonts->styles) {
+    hasher.str(id);
+    hasher.str(style);
+  }
+  hasher.u64(fonts->weights.size());
+  for (const auto &[id, weight] : fonts->weights) {
+    hasher.str(id);
+    hasher.u64(static_cast<std::uint64_t>(static_cast<std::int64_t>(weight)));
+  }
+  hasher.u64(fonts->baselineRatios.size());
+  for (const auto &[id, ratio] : fonts->baselineRatios) {
+    hasher.str(id);
+    hasher.f64(ratio);
+  }
+}
+
+PlacedHudLayout3D
+computeHudLayout3DTyped(const schema::NativeGame3dDocument &document,
+                        const schema::NativeFrame3D &frame,
+                        const std::shared_ptr<const RenderFonts> &fonts) {
+  const auto [width, height] = hudCanvasSize(document);
+  if (!hudCanvasValid(width, height)) {
     throw Error("resource_limit", "3D HUD canvas budget exceeded");
   }
 
@@ -443,5 +578,36 @@ QImage paintHud3DTyped(const schema::NativeGame3dDocument &document,
   return image.size() == size ? image
                               : image.scaled(size, Qt::IgnoreAspectRatio,
                                              Qt::SmoothTransformation);
+}
+
+Hud3DFingerprint
+fingerprintHud3DTyped(const schema::NativeGame3dDocument &document,
+                      const schema::NativeFrame3D &frame, QSize size,
+                      const std::shared_ptr<const RenderFonts> &fonts) {
+  HudHasher hasher;
+  const auto [width, height] = hudCanvasSize(document);
+  hasher.f64(width);
+  hasher.f64(height);
+  hasher.u64(static_cast<std::uint32_t>(size.width()));
+  hasher.u64(static_cast<std::uint32_t>(size.height()));
+  const auto ui = resolveHudUi(document, frame);
+  hasher.u64(ui.safeArea ? 1 : 0);
+  hasher.f64(ui.insets.top);
+  hasher.f64(ui.insets.right);
+  hasher.f64(ui.insets.bottom);
+  hasher.f64(ui.insets.left);
+  hasher.u64(ui.nodes.size());
+  bool anyVisible = false;
+  bool failing = !hudCanvasValid(width, height) || ui.nodes.size() > 256;
+  for (const auto &node : ui.nodes) {
+    hashHudNode(hasher, node);
+    if (std::holds_alternative<schema::OpaqueJson>(node)) {
+      failing = true;
+    } else if (hudNodeCommon(node).visible.value_or(true)) {
+      anyVisible = true;
+    }
+  }
+  hashHudFonts(hasher, fonts);
+  return Hud3DFingerprint{hasher.value(), anyVisible || failing};
 }
 } // namespace nodetool::game

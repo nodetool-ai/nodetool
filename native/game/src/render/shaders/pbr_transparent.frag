@@ -1,4 +1,4 @@
 #version 440
 #extension GL_GOOGLE_include_directive : require
-#define PBR_TRANSPARENT
+// Transparent draws write colour only and do not sample GTAO.
 #include "pbr_fragment.glsl"

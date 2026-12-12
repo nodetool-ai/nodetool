@@ -1,9 +1,10 @@
-// Jimenez 13-tap downsample / 3x3 tent upsample bloom pyramid, AgX tonemap,
-// and vignette pass. See native/game/assets/SMAA.md and native/game/licenses/three-LICENSE.
+// Jimenez 13-tap downsample / 3x3 tent upsample bloom pyramid and the final
+// color pass: bloom addition, AgX tonemap and vignette. See native/game/assets/SMAA.md and native/game/licenses/three-LICENSE.
 #version 440
+#extension GL_GOOGLE_include_directive : require
 layout(location=0) in vec2 vUv;
 layout(location=0) out vec4 outColor;
-layout(std140,binding=0) uniform Params { mat4 clipCorrection;vec4 metrics;vec4 p0;vec4 p1;vec4 p2;vec4 weights[22]; };
+#include "postfx_uniforms.glsl"
 layout(binding=1) uniform sampler2D t0;
 layout(binding=2) uniform sampler2D t1;
 
@@ -112,6 +113,28 @@ vec3 srgb(vec3 value){
  return mix(pow(value,vec3(.41666))*1.055-vec3(.055),value*12.92,lessThanEqual(value,vec3(.0031308)));
 }
 
+// Matches an RGBA16F color-attachment store (truncate to FP16 precision,
+// overflow to Inf, subnormals kept) so the fused final pass stays bit-identical
+// to the former separate bloom-add and tonemap passes.
+float roundHalf(float x){
+ uint bits=floatBitsToUint(x);
+ uint sign=bits&0x80000000u;
+ uint magnitude=bits&0x7fffffffu;
+ if(magnitude>=0x7f800000u){return x;}
+ if(magnitude>=0x47800000u){return uintBitsToFloat(sign|0x7f800000u);}
+ if(magnitude<0x38800000u){
+  float quanta=floor(uintBitsToFloat(magnitude)*16777216.0);
+  return uintBitsToFloat(sign|floatBitsToUint(quanta*(1.0/16777216.0)));
+ }
+ return uintBitsToFloat(sign|(magnitude&0xffffe000u));
+}
+
+vec3 roundHalf(vec3 v){
+ return vec3(roundHalf(v.x),roundHalf(v.y),roundHalf(v.z));
+}
+
+// Operations 0-2 build the bloom pyramid. Operation 3 is the final color pass
+// with feature bits added: 1 adds bloom (t1), 2 applies the vignette.
 void main(){
  int operation=int(p0.x);
  if(operation==0){
@@ -123,18 +146,22 @@ void main(){
   vec3 upsampled=tentUpsample3x3(t0,vUv,p0.zw*filterScale);
   vec3 current=sanitizeHdr(sampleRT(t1,vUv).rgb);
   outColor=vec4(sanitizeHdr(current+upsampled*p0.y),1.0);
- }else if(operation==3){
-  vec4 base=sampleRT(t0,vUv);
-  float filterScale=mix(0.5,1.5,clamp(p1.w,0.0,1.0));
-  vec3 bloom=tentUpsample3x3(t1,vUv,p0.zw*filterScale)*p1.z;
-  outColor=vec4(sanitizeHdr(base.rgb)+bloom,base.a);
- }else if(operation==4){
-  vec4 texel=sampleRT(t0,vUv);
-  outColor=vec4(srgb(agx(sanitizeHdr(texel.rgb))),texel.a);
  }else{
-  vec4 texel=sampleRT(t0,vUv);
-  float d=length(vUv-vec2(.5))*1.41421356;
-  float shade=smoothstep(p2.y,p2.y+p2.z,d);
-  outColor=vec4(texel.rgb*(1.0-p2.x*shade),texel.a);
+  int features=operation-3;
+  vec4 base=sampleRT(t0,vUv);
+  vec3 hdr=base.rgb;
+  if((features&1)!=0){
+   float filterScale=mix(0.5,1.5,clamp(p1.w,0.0,1.0));
+   vec3 bloom=tentUpsample3x3(t1,vUv,p0.zw*filterScale)*p1.z;
+   hdr=roundHalf(sanitizeHdr(base.rgb)+bloom);
+  }
+  vec3 color=srgb(agx(sanitizeHdr(hdr)));
+  if((features&2)!=0){
+   color=roundHalf(color);
+   float d=length(vUv-vec2(.5))*1.41421356;
+   float shade=smoothstep(p2.y,p2.y+p2.z,d);
+   color=color*(1.0-p2.x*shade);
+  }
+  outColor=vec4(color,base.a);
  }
 }

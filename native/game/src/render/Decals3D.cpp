@@ -8,6 +8,7 @@
 #include <limits>
 #include <set>
 #include <span>
+#include <unordered_map>
 #include <utility>
 #include <variant>
 
@@ -131,8 +132,7 @@ Projector projector(const QMatrix4x4 &transform,
   result.bounds = transformedBounds(local, result.world);
   return result;
 }
-QVector3D normal(const QMatrix4x4 &transform, QVector3D source) {
-  const auto matrix = transform.normalMatrix();
+QVector3D normal(const QMatrix3x3 &matrix, QVector3D source) {
   return QVector3D(matrix(0, 0) * source.x() + matrix(0, 1) * source.y() +
                        matrix(0, 2) * source.z(),
                    matrix(1, 0) * source.x() + matrix(1, 1) * source.y() +
@@ -141,31 +141,38 @@ QVector3D normal(const QMatrix4x4 &transform, QVector3D source) {
                        matrix(2, 2) * source.z())
       .normalized();
 }
-std::vector<ClipVertex> clip(std::vector<ClipVertex> input, int axis,
-                             float sign, float extent) {
-  if (input.empty()) {
-    return {};
+// Fixed-capacity polygon for clipping. Pushing past the 16-vertex limit
+// throws the same render error without writing past the array.
+struct ClipPolygon {
+  std::array<ClipVertex, 16> vertices;
+  std::size_t size = 0;
+  void push(const ClipVertex &vertex) {
+    require(size < vertices.size(), "clipped polygon exceeds vertex limit");
+    vertices[size++] = vertex;
   }
-  std::vector<ClipVertex> output;
-  output.reserve(input.size() + 1);
-  auto previous = input.back();
+};
+void clip(const ClipPolygon &input, ClipPolygon &output, int axis, float sign,
+          float extent) {
+  output.size = 0;
+  if (input.size == 0) {
+    return;
+  }
+  auto previous = input.vertices[input.size - 1];
   auto previousDistance = sign * previous.point[axis] - extent;
-  for (const auto &current : input) {
+  for (std::size_t i = 0; i < input.size; ++i) {
+    const auto &current = input.vertices[i];
     const auto distance = sign * current.point[axis] - extent;
     if ((distance <= 0) != (previousDistance <= 0)) {
       const float t = previousDistance / (previousDistance - distance);
-      output.push_back(
-          {previous.point + (current.point - previous.point) * t,
-           previous.normal + (current.normal - previous.normal) * t});
+      output.push({previous.point + (current.point - previous.point) * t,
+                   previous.normal + (current.normal - previous.normal) * t});
     }
     if (distance <= 0) {
-      output.push_back(current);
+      output.push(current);
     }
     previous = current;
     previousDistance = distance;
   }
-  require(output.size() <= 16, "clipped polygon exceeds vertex limit");
-  return output;
 }
 void projectPrimitive(const ModelPrimitive &primitive, const QMatrix4x4 &world,
                       const Projector &projection, DecalWork3D &work,
@@ -179,8 +186,12 @@ void projectPrimitive(const ModelPrimitive &primitive, const QMatrix4x4 &world,
       !transformedBounds(localBounds, world).intersects(projection.bounds)) {
     return;
   }
-  require(std::abs(world.determinant()) > 1e-12F,
-          "receiver transform is singular");
+  const auto determinant = world.determinant();
+  require(std::abs(determinant) > 1e-12F, "receiver transform is singular");
+  const bool mirrored = determinant < 0;
+  const auto normalMatrix = world.normalMatrix();
+  ClipPolygon polygon;
+  ClipPolygon scratch;
   const auto count = primitive.indices.empty() ? primitive.vertices.size()
                                                : primitive.indices.size();
   for (std::size_t offset = 0; offset + 2 < count; offset += 3) {
@@ -203,28 +214,27 @@ void projectPrimitive(const ModelPrimitive &primitive, const QMatrix4x4 &world,
     }
     budget(++work.candidateTriangles, DecalLimits3D.candidateTriangles,
            "candidate triangle");
-    std::vector<ClipVertex> polygon;
-    polygon.reserve(3);
+    polygon.size = 0;
     const auto sourcePoint = [&](std::size_t index) {
       const auto &point = source[index]->position;
       return QVector3D(point[0], point[1], point[2]);
     };
-    const auto faceNormal =
-        normal(world, QVector3D::normal(sourcePoint(1) - sourcePoint(0),
+    const auto faceNormal = normal(
+        normalMatrix, QVector3D::normal(sourcePoint(1) - sourcePoint(0),
                                         sourcePoint(2) - sourcePoint(0)));
     for (std::size_t corner = 0; corner < 3; ++corner) {
       const auto &n = source[corner]->normal;
-      QVector3D transformed = normal(world, {n[0], n[1], n[2]});
+      QVector3D transformed = normal(normalMatrix, {n[0], n[1], n[2]});
       if (transformed.isNull()) {
         transformed = faceNormal;
       }
-      polygon.push_back({projection.inverse.map(points[corner]), transformed});
+      polygon.push({projection.inverse.map(points[corner]), transformed});
     }
-    for (int axis = 0; axis < 3 && !polygon.empty(); ++axis) {
-      polygon = clip(std::move(polygon), axis, 1, projection.size[axis] * .5F);
-      polygon = clip(std::move(polygon), axis, -1, projection.size[axis] * .5F);
+    for (int axis = 0; axis < 3 && polygon.size != 0; ++axis) {
+      clip(polygon, scratch, axis, 1, projection.size[axis] * .5F);
+      clip(scratch, polygon, axis, -1, projection.size[axis] * .5F);
     }
-    if (polygon.size() < 3) {
+    if (polygon.size < 3) {
       continue;
     }
     const auto append = [&](const ClipVertex &vertex) {
@@ -236,10 +246,10 @@ void projectPrimitive(const ModelPrimitive &primitive, const QMatrix4x4 &world,
                           .5F + vertex.point.x() / projection.size.x(),
                           .5F + vertex.point.y() / projection.size.y()});
     };
-    for (std::size_t corner = 1; corner + 1 < polygon.size(); ++corner) {
-      append(polygon[0]);
-      append(polygon[world.determinant() < 0 ? corner + 1 : corner]);
-      append(polygon[world.determinant() < 0 ? corner : corner + 1]);
+    for (std::size_t corner = 1; corner + 1 < polygon.size; ++corner) {
+      append(polygon.vertices[0]);
+      append(polygon.vertices[mirrored ? corner + 1 : corner]);
+      append(polygon.vertices[mirrored ? corner : corner + 1]);
     }
   }
 }
@@ -394,8 +404,47 @@ const std::vector<DecalBatch3D> &Decals3D::prepareTyped(
     const DecalTransforms3D &worldTransforms,
     const schema::NativeGame3dDocument *document) {
   auto &state = *state_;
-  std::map<std::string, const schema::NativeFrameEntity3D *> entities;
-  std::map<std::string, std::vector<std::string>> children;
+  state.work = {};
+  const auto report = [&](const std::string &message) {
+    if (state.reported.size() < 64 && state.reported.insert(message).second) {
+      state.diagnostics.push_back(message);
+    }
+  };
+  struct ProjectorRef {
+    const schema::NativeFrameEntity3D *entity = nullptr;
+    const schema::NativeGameDecal3D *decal = nullptr;
+    std::size_t authoredOrder = 0;
+  };
+  std::vector<ProjectorRef> projectors;
+  for (std::size_t i = 0; i < frame.entities.size(); ++i) {
+    const auto &entity = frame.entities[i];
+    if (entity.decal3d.has_value()) {
+      projectors.push_back(
+          {&entity, &*entity.decal3d, authoredOrderOf(frame, entity.id, i)});
+    }
+  }
+  if (projectors.empty()) {
+    // Same outcome as the full pass with no projectors: every cache entry and
+    // receiver check is dropped, and the revision moves only if batches did.
+    state.entries.clear();
+    state.eligibility.clear();
+    if (!state.batches.empty()) {
+      state.batches.clear();
+      ++state.revision;
+    }
+    return state.batches;
+  }
+  std::stable_sort(projectors.begin(), projectors.end(),
+                   [](const ProjectorRef &a, const ProjectorRef &b) {
+                     return a.authoredOrder < b.authoredOrder;
+                   });
+  if (projectors.size() > 32) {
+    report("Scene decal count limit exceeded");
+    projectors.resize(32);
+  }
+  std::unordered_map<std::string, const schema::NativeFrameEntity3D *> entities;
+  std::unordered_map<std::string, std::vector<std::string>> children;
+  entities.reserve(frame.entities.size());
   for (const auto &entity : frame.entities) {
     entities.emplace(entity.id, &entity);
     if (entity.parentId.has_value()) {
@@ -422,62 +471,29 @@ const std::vector<DecalBatch3D> &Decals3D::prepareTyped(
       break;
     }
   }
-  state.work = {};
   auto nextEntries = state.entries;
   std::set<std::string> present;
   std::set<std::string> presentReceivers;
   std::vector<DecalBatch3D> next;
-  const auto report = [&](const std::string &message) {
-    if (state.reported.size() < 64 && state.reported.insert(message).second) {
-      state.diagnostics.push_back(message);
-    }
-  };
-  struct ProjectorRef {
-    const schema::NativeFrameEntity3D *entity = nullptr;
-    const schema::NativeGameDecal3D *decal = nullptr;
-    std::size_t authoredOrder = 0;
-  };
-  std::vector<ProjectorRef> projectors;
-  for (std::size_t i = 0; i < frame.entities.size(); ++i) {
-    const auto &entity = frame.entities[i];
-    if (entity.decal3d.has_value()) {
-      projectors.push_back(
-          {&entity, &*entity.decal3d, authoredOrderOf(frame, entity.id, i)});
-    }
-  }
-  std::stable_sort(projectors.begin(), projectors.end(),
-                   [](const ProjectorRef &a, const ProjectorRef &b) {
-                     return a.authoredOrder < b.authoredOrder;
-                   });
-  if (projectors.size() > 32) {
-    report("Scene decal count limit exceeded");
-    projectors.resize(32);
-  }
-  for (const auto &projectorRef : projectors) {
-    const auto &entity = *projectorRef.entity;
-    const auto &settings = *projectorRef.decal;
-    const auto &id = entity.id;
-    present.insert(id);
-    ProjectionKey key;
-    bool keyBuilt = false;
+  // Receiver hierarchy walks depend only on the receiver and this frame, so
+  // projectors sharing a receiver reuse one description. A failed walk keeps
+  // the partial owners and sources it reached and its error, so each projector
+  // observes exactly what its own walk would have produced.
+  struct ReceiverDescription {
+    std::vector<Receiver> receivers;
     std::vector<std::shared_ptr<const PreparedModel>> owners;
-    const auto before = state.work;
+    std::vector<ReceiverSourceKey> sources;
+    std::string code, error;
+  };
+  std::unordered_map<std::string, ReceiverDescription> descriptions;
+  const auto describeReceiver =
+      [&](const std::string &receiverId) -> const ReceiverDescription & {
+    const auto [found, inserted] = descriptions.try_emplace(receiverId);
+    auto &description = found->second;
+    if (!inserted) {
+      return description;
+    }
     try {
-      const auto &receiverId = settings.receiverId;
-      presentReceivers.insert(receiverId);
-      require(entities.contains(receiverId),
-              "receiver entity is missing: " + receiverId);
-      const auto projectorTransform = worldTransforms.find(id);
-      require(projectorTransform != worldTransforms.end(),
-              "projector world transform is missing: " + id);
-      std::vector<Receiver> receivers;
-      key = {settings.size.x,
-             settings.size.y,
-             settings.size.z,
-             matrixKey(projectorTransform->second),
-             receiverId,
-             {}};
-      keyBuilt = true;
       std::vector<std::string> pending{receiverId};
       std::set<std::string> visited;
       while (!pending.empty()) {
@@ -513,13 +529,52 @@ const std::vector<DecalBatch3D> &Decals3D::prepareTyped(
         const auto receiverTransform = worldTransforms.find(current);
         require(receiverTransform != worldTransforms.end(),
                 "receiver world transform is missing: " + current);
-        receivers.push_back({model->second, receiverTransform->second});
-        owners.push_back(model->second);
-        key.sources.push_back(
+        description.receivers.push_back(
+            {model->second, receiverTransform->second});
+        description.owners.push_back(model->second);
+        description.sources.push_back(
             {modelId, reinterpret_cast<std::uintptr_t>(model->second.get()),
              matrixKey(receiverTransform->second)});
       }
-      require(!receivers.empty(), "receiver has no rigid model meshes");
+      require(!description.receivers.empty(),
+              "receiver has no rigid model meshes");
+    } catch (const Error &error) {
+      description.code = error.code;
+      description.error = error.what();
+    }
+    return description;
+  };
+  for (const auto &projectorRef : projectors) {
+    const auto &entity = *projectorRef.entity;
+    const auto &settings = *projectorRef.decal;
+    const auto &id = entity.id;
+    present.insert(id);
+    ProjectionKey key;
+    bool keyBuilt = false;
+    std::vector<std::shared_ptr<const PreparedModel>> owners;
+    const auto before = state.work;
+    try {
+      const auto &receiverId = settings.receiverId;
+      presentReceivers.insert(receiverId);
+      require(entities.contains(receiverId),
+              "receiver entity is missing: " + receiverId);
+      const auto projectorTransform = worldTransforms.find(id);
+      require(projectorTransform != worldTransforms.end(),
+              "projector world transform is missing: " + id);
+      key = {settings.size.x,
+             settings.size.y,
+             settings.size.z,
+             matrixKey(projectorTransform->second),
+             receiverId,
+             {}};
+      keyBuilt = true;
+      const auto &description = describeReceiver(receiverId);
+      owners = description.owners;
+      key.sources = description.sources;
+      if (!description.error.empty()) {
+        throw Error(description.code, description.error);
+      }
+      const auto &receivers = description.receivers;
       auto previous = nextEntries.find(id);
       if (previous != nextEntries.end() && previous->second.key == key &&
           previous->second.failed) {

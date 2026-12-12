@@ -1,7 +1,7 @@
 #include "render/EditorOverlayPass3D.h"
 #include "core/Error.h"
+#include "render/Scene3DPassTypes.h"
 #include <QColor>
-#include <QFile>
 #include <QQuaternion>
 #include <QVector>
 #include <algorithm>
@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <map>
 #include <numbers>
 #include <rhi/qshader.h>
@@ -58,19 +59,6 @@ struct alignas(16) OverlayCameraUniform {
   std::array<float, 16> viewProjection{};
 };
 static_assert(sizeof(OverlayCameraUniform) == 64);
-
-QShader loadOverlayShader(const char *path) {
-  initializeOverlay3DShaders();
-  QFile file(QString::fromUtf8(path));
-  if (!file.open(QIODevice::ReadOnly)) {
-    throw Error("render", std::string("Editor overlay shader unavailable: ") + path);
-  }
-  auto result = QShader::fromSerialized(file.readAll());
-  if (!result.isValid()) {
-    throw Error("render", std::string("Editor overlay shader invalid: ") + path);
-  }
-  return result;
-}
 
 QVector3D toVec3(const std::array<double, 3> &v) {
   return {static_cast<float>(v[0]), static_cast<float>(v[1]), static_cast<float>(v[2])};
@@ -508,6 +496,84 @@ void appendGizmo(std::vector<EditorOverlayVertex3D> &out, const EditorGizmoBasis
   }
 }
 
+EditorGizmoBasis3D gizmoBasisFromMatrix(const QMatrix4x4 &m, const EditorOverlayState &overlay,
+                                        const QVector3D &cameraPosition) {
+  EditorGizmoBasis3D basis;
+  basis.origin = m.map(QVector3D(0.0F, 0.0F, 0.0F));
+  const float distance = (basis.origin - cameraPosition).length();
+  basis.scale = std::clamp(distance * 0.16F, 0.35F, 50.0F);
+  if (overlay.coordinateSpace == "local") {
+    basis.axisX = safeNormalize(m.mapVector({1.0F, 0.0F, 0.0F}), QVector3D(1.0F, 0.0F, 0.0F));
+    basis.axisY = safeNormalize(m.mapVector({0.0F, 1.0F, 0.0F}), QVector3D(0.0F, 1.0F, 0.0F));
+    basis.axisZ = safeNormalize(m.mapVector({0.0F, 0.0F, 1.0F}), QVector3D(0.0F, 0.0F, 1.0F));
+  }
+  return basis;
+}
+
+// Builds world lines (grid, colliders, lights, cameras, selection) into
+// `worldLines` and gizmo lines into `gizmoLines`, clearing both first. Each
+// list is capped at kMaxOverlayVertices3D by pushLine. `resolved` holds world
+// matrices already resolved from `frame` with the same rules as
+// resolveWorldMatrices; when null they are resolved here once and shared by
+// the entity lines and the gizmo.
+void buildOverlayLines(const schema::NativeFrame3D &frame, const EditorOverlayState &overlay,
+                       const QVector3D &cameraPosition,
+                       const std::map<std::string, QMatrix4x4> *resolved,
+                       std::vector<EditorOverlayVertex3D> &worldLines,
+                       std::vector<EditorOverlayVertex3D> &gizmoLines) {
+  worldLines.clear();
+  gizmoLines.clear();
+  if (overlay.mask == OverlayNone) {
+    return;
+  }
+  if ((overlay.mask & OverlayGrid) != 0U) {
+    appendGrid(worldLines);
+  }
+  const bool needEntities = (overlay.mask & (OverlayColliders | OverlayLights | OverlayCameras |
+                                             OverlaySelection | OverlayGizmo)) != 0U;
+  if (!needEntities) {
+    return;
+  }
+  std::map<std::string, QMatrix4x4> local;
+  if (resolved == nullptr) {
+    resolveWorldMatrices(frame, local);
+    resolved = &local;
+  }
+  const auto &worldMatrices = *resolved;
+
+  for (const auto &entity : frame.entities) {
+    const auto found = worldMatrices.find(entity.id);
+    if (found == worldMatrices.end()) {
+      continue;
+    }
+    const QMatrix4x4 &m = found->second;
+
+    if ((overlay.mask & OverlayColliders) != 0U && entity.collider.has_value()) {
+      appendCollider(worldLines, *entity.collider, m);
+    }
+    if ((overlay.mask & OverlayLights) != 0U && entity.light3d.has_value()) {
+      appendLight(worldLines, *entity.light3d, m);
+    }
+    if ((overlay.mask & OverlayCameras) != 0U && entity.camera3d.has_value()) {
+      appendCameraFrustum(worldLines, *entity.camera3d, m);
+    }
+    if ((overlay.mask & OverlaySelection) != 0U && !overlay.selectedEntityId.empty() &&
+        entity.id == overlay.selectedEntityId) {
+      const QVector3D he = estimateEntityHalfExtents(entity);
+      pushTransformedBox(worldLines, m, QVector3D(he.x() + 0.03F, he.y() + 0.03F, he.z() + 0.03F),
+                         kSelectionBox);
+    }
+  }
+
+  if ((overlay.mask & OverlayGizmo) != 0U && !overlay.selectedEntityId.empty()) {
+    const auto selected = worldMatrices.find(overlay.selectedEntityId);
+    if (selected != worldMatrices.end()) {
+      appendGizmo(gizmoLines, gizmoBasisFromMatrix(selected->second, overlay, cameraPosition),
+                  overlay);
+    }
+  }
+}
+
 } // namespace
 
 struct EditorOverlayPass3D::State {
@@ -522,7 +588,14 @@ struct EditorOverlayPass3D::State {
   std::unique_ptr<QRhiGraphicsPipeline> depthPipeline;
   std::unique_ptr<QRhiGraphicsPipeline> overlayPipeline;
 
+  // Reusable bounded staging: world lines are built directly into
+  // uploadScratch and the gizmo lines are appended after them.
   std::vector<EditorOverlayVertex3D> uploadScratch;
+  std::vector<EditorOverlayVertex3D> gizmoScratch;
+  // The world lines last staged into vertexBuffer at offset 0, for the
+  // resolved-transform path that skips re-uploading unchanged world lines.
+  std::vector<EditorOverlayVertex3D> uploadedWorld;
+  bool uploadedWorldValid = false;
   quint32 worldVertexCount = 0;
   quint32 gizmoVertexOffset = 0;
   quint32 gizmoVertexCount = 0;
@@ -540,6 +613,7 @@ struct EditorOverlayPass3D::State {
     worldVertexCount = 0;
     gizmoVertexOffset = 0;
     gizmoVertexCount = 0;
+    uploadedWorldValid = false;
     rhi = nullptr;
   }
 
@@ -577,6 +651,7 @@ struct EditorOverlayPass3D::State {
     }
 
     const auto createLinePipeline = [&](bool depthTest) {
+      initializeOverlay3DShaders();
       std::unique_ptr<QRhiGraphicsPipeline> p(rhi->newGraphicsPipeline());
       p->setTopology(QRhiGraphicsPipeline::Lines);
       p->setDepthTest(depthTest);
@@ -584,9 +659,9 @@ struct EditorOverlayPass3D::State {
       p->setCullMode(QRhiGraphicsPipeline::None);
       p->setSampleCount(sampleCount);
       p->setShaderStages(
-          {{QRhiShaderStage::Vertex, loadOverlayShader(":/game/shaders/editor_overlay.vert.qsb")},
+          {{QRhiShaderStage::Vertex, loadSceneShader(":/game/shaders/editor_overlay.vert.qsb")},
            {QRhiShaderStage::Fragment,
-            loadOverlayShader(":/game/shaders/editor_overlay.frag.qsb")}});
+            loadSceneShader(":/game/shaders/editor_overlay.frag.qsb")}});
       QRhiVertexInputLayout layout;
       layout.setBindings({{sizeof(EditorOverlayVertex3D)}});
       layout.setAttributes({{0, 0, QRhiVertexInputAttribute::Float3, 0},
@@ -615,15 +690,17 @@ struct EditorOverlayPass3D::State {
     }
   }
 
-  void ensureVertexBuffer(std::size_t requiredVertices) {
+  // Returns true when a new buffer was created, whose contents are undefined.
+  bool ensureVertexBuffer(std::size_t requiredVertices) {
     if (vertexBuffer && vertexCapacity >= requiredVertices) {
-      return;
+      return false;
     }
     std::size_t newCap = std::max(kInitialVertexCapacity, vertexCapacity);
     while (newCap < requiredVertices && newCap < kMaxOverlayVertices3D) {
       newCap = std::min(kMaxOverlayVertices3D, newCap * 2);
     }
     newCap = std::min(kMaxOverlayVertices3D, std::max(newCap, requiredVertices));
+    uploadedWorldValid = false;
     vertexBuffer.reset(
         rhi->newBuffer(QRhiBuffer::Dynamic, QRhiBuffer::VertexBuffer,
                        static_cast<quint32>(newCap * sizeof(EditorOverlayVertex3D))));
@@ -631,6 +708,71 @@ struct EditorOverlayPass3D::State {
       throw Error("render", "Editor overlay vertex buffer creation failed");
     }
     vertexCapacity = newCap;
+    return true;
+  }
+
+  bool prepare(QRhi *device, QRhiRenderTarget *output, QRhiResourceUpdateBatch *update,
+               const QMatrix4x4 &viewProjection, const QVector3D &cameraPosition,
+               const schema::NativeFrame3D &frame, const EditorOverlayState &overlay,
+               bool hasDepthAttachment, const std::map<std::string, QMatrix4x4> *resolved) {
+    worldVertexCount = 0;
+    gizmoVertexOffset = 0;
+    gizmoVertexCount = 0;
+    if (overlay.mask == OverlayNone || !device || !output || !update) {
+      return false;
+    }
+
+    buildOverlayLines(frame, overlay, cameraPosition, resolved, uploadScratch, gizmoScratch);
+    const std::size_t worldCount = std::min(uploadScratch.size(), kMaxOverlayVertices3D);
+    const std::size_t gizmoCount = std::min(gizmoScratch.size(), kMaxOverlayVertices3D - worldCount);
+    const std::size_t totalVertices = worldCount + gizmoCount;
+    if (totalVertices == 0) {
+      return false;
+    }
+
+    ensurePipelines(device, output, hasDepthAttachment);
+    const bool freshBuffer = ensureVertexBuffer(totalVertices);
+
+    uploadScratch.resize(worldCount);
+    uploadScratch.insert(uploadScratch.end(), gizmoScratch.begin(),
+                         gizmoScratch.begin() + static_cast<std::ptrdiff_t>(gizmoCount));
+
+    worldVertexCount = static_cast<quint32>(worldCount);
+    gizmoVertexOffset = static_cast<quint32>(worldCount);
+    gizmoVertexCount = static_cast<quint32>(gizmoCount);
+
+    OverlayCameraUniform cam{};
+    std::copy_n(viewProjection.constData(), 16, cam.viewProjection.begin());
+    update->updateDynamicBuffer(uniformBuffer.get(), 0, sizeof(cam), &cam);
+
+    constexpr std::size_t kStride = sizeof(EditorOverlayVertex3D);
+    if (resolved == nullptr) {
+      // Standalone path: always stages the whole range.
+      uploadedWorldValid = false;
+      update->updateDynamicBuffer(vertexBuffer.get(), 0,
+                                  static_cast<quint32>(uploadScratch.size() * kStride),
+                                  uploadScratch.data());
+      return true;
+    }
+    const bool worldUnchanged =
+        !freshBuffer && uploadedWorldValid && uploadedWorld.size() == worldCount &&
+        (worldCount == 0 ||
+         std::memcmp(uploadedWorld.data(), uploadScratch.data(), worldCount * kStride) == 0);
+    if (!worldUnchanged && worldCount > 0) {
+      update->updateDynamicBuffer(vertexBuffer.get(), 0, static_cast<quint32>(worldCount * kStride),
+                                  uploadScratch.data());
+    }
+    if (!worldUnchanged) {
+      uploadedWorld.assign(uploadScratch.begin(),
+                           uploadScratch.begin() + static_cast<std::ptrdiff_t>(worldCount));
+      uploadedWorldValid = true;
+    }
+    if (gizmoCount > 0) {
+      update->updateDynamicBuffer(vertexBuffer.get(), static_cast<quint32>(worldCount * kStride),
+                                  static_cast<quint32>(gizmoCount * kStride),
+                                  uploadScratch.data() + worldCount);
+    }
+    return true;
   }
 };
 
@@ -640,6 +782,12 @@ EditorOverlayPass3D::~EditorOverlayPass3D() = default;
 void EditorOverlayPass3D::releaseResources() {
   if (state_) {
     state_->releaseAll();
+  }
+}
+
+void EditorOverlayPass3D::invalidateUploadCache() {
+  if (state_) {
+    state_->uploadedWorldValid = false;
   }
 }
 
@@ -656,17 +804,7 @@ EditorOverlayPass3D::computeGizmoBasis(const schema::NativeFrame3D &frame,
   if (it == worldMatrices.end()) {
     return std::nullopt;
   }
-  const QMatrix4x4 &m = it->second;
-  EditorGizmoBasis3D basis;
-  basis.origin = m.map(QVector3D(0.0F, 0.0F, 0.0F));
-  const float distance = (basis.origin - cameraPosition).length();
-  basis.scale = std::clamp(distance * 0.16F, 0.35F, 50.0F);
-  if (overlay.coordinateSpace == "local") {
-    basis.axisX = safeNormalize(m.mapVector({1.0F, 0.0F, 0.0F}), QVector3D(1.0F, 0.0F, 0.0F));
-    basis.axisY = safeNormalize(m.mapVector({0.0F, 1.0F, 0.0F}), QVector3D(0.0F, 1.0F, 0.0F));
-    basis.axisZ = safeNormalize(m.mapVector({0.0F, 0.0F, 1.0F}), QVector3D(0.0F, 0.0F, 1.0F));
-  }
-  return basis;
+  return gizmoBasisFromMatrix(it->second, overlay, cameraPosition);
 }
 
 EditorOverlayGeometry3D EditorOverlayPass3D::buildGeometry(
@@ -674,53 +812,7 @@ EditorOverlayGeometry3D EditorOverlayPass3D::buildGeometry(
     const EditorOverlayState &overlay, const QVector3D &cameraPosition) {
   (void)document;
   EditorOverlayGeometry3D geom;
-  if (overlay.mask == OverlayNone) {
-    return geom;
-  }
-
-  if ((overlay.mask & OverlayGrid) != 0U) {
-    appendGrid(geom.worldLines);
-  }
-
-  const bool needEntities = (overlay.mask & (OverlayColliders | OverlayLights | OverlayCameras |
-                                             OverlaySelection | OverlayGizmo)) != 0U;
-  if (!needEntities) {
-    return geom;
-  }
-
-  std::map<std::string, QMatrix4x4> worldMatrices;
-  resolveWorldMatrices(frame, worldMatrices);
-
-  for (const auto &entity : frame.entities) {
-    const auto found = worldMatrices.find(entity.id);
-    if (found == worldMatrices.end()) {
-      continue;
-    }
-    const QMatrix4x4 &m = found->second;
-
-    if ((overlay.mask & OverlayColliders) != 0U && entity.collider.has_value()) {
-      appendCollider(geom.worldLines, *entity.collider, m);
-    }
-    if ((overlay.mask & OverlayLights) != 0U && entity.light3d.has_value()) {
-      appendLight(geom.worldLines, *entity.light3d, m);
-    }
-    if ((overlay.mask & OverlayCameras) != 0U && entity.camera3d.has_value()) {
-      appendCameraFrustum(geom.worldLines, *entity.camera3d, m);
-    }
-    if ((overlay.mask & OverlaySelection) != 0U && !overlay.selectedEntityId.empty() &&
-        entity.id == overlay.selectedEntityId) {
-      const QVector3D he = estimateEntityHalfExtents(entity);
-      pushTransformedBox(geom.worldLines, m,
-                         QVector3D(he.x() + 0.03F, he.y() + 0.03F, he.z() + 0.03F), kSelectionBox);
-    }
-  }
-
-  if ((overlay.mask & OverlayGizmo) != 0U && !overlay.selectedEntityId.empty()) {
-    if (const auto basis = computeGizmoBasis(frame, overlay, cameraPosition)) {
-      appendGizmo(geom.gizmoLines, *basis, overlay);
-    }
-  }
-
+  buildOverlayLines(frame, overlay, cameraPosition, nullptr, geom.worldLines, geom.gizmoLines);
   return geom;
 }
 
@@ -730,50 +822,19 @@ bool EditorOverlayPass3D::prepare(QRhi *rhi, QRhiRenderTarget *output,
                                   const schema::NativeGame3dDocument &document,
                                   const schema::NativeFrame3D &frame,
                                   const EditorOverlayState &overlay, bool targetHasDepth) {
-  auto &s = *state_;
-  s.worldVertexCount = 0;
-  s.gizmoVertexOffset = 0;
-  s.gizmoVertexCount = 0;
-  if (overlay.mask == OverlayNone || !rhi || !output || !update) {
-    return false;
-  }
+  (void)document;
+  return state_->prepare(rhi, output, update, viewProjection, cameraPosition, frame, overlay,
+                         targetHasDepth, nullptr);
+}
 
-  const auto geom = buildGeometry(document, frame, overlay, cameraPosition);
-  if (geom.empty()) {
-    return false;
-  }
-
-  const std::size_t totalVertices =
-      std::min(kMaxOverlayVertices3D, geom.worldLines.size() + geom.gizmoLines.size());
-  if (totalVertices == 0) {
-    return false;
-  }
-
-  s.ensurePipelines(rhi, output, targetHasDepth);
-  s.ensureVertexBuffer(totalVertices);
-
-  s.uploadScratch.clear();
-  s.uploadScratch.reserve(totalVertices);
-  const std::size_t worldCount = std::min(geom.worldLines.size(), kMaxOverlayVertices3D);
-  s.uploadScratch.insert(s.uploadScratch.end(), geom.worldLines.begin(),
-                         geom.worldLines.begin() + static_cast<std::ptrdiff_t>(worldCount));
-  const std::size_t remaining = kMaxOverlayVertices3D - s.uploadScratch.size();
-  const std::size_t gizmoCount = std::min(geom.gizmoLines.size(), remaining);
-  s.uploadScratch.insert(s.uploadScratch.end(), geom.gizmoLines.begin(),
-                         geom.gizmoLines.begin() + static_cast<std::ptrdiff_t>(gizmoCount));
-
-  s.worldVertexCount = static_cast<quint32>(worldCount);
-  s.gizmoVertexOffset = static_cast<quint32>(worldCount);
-  s.gizmoVertexCount = static_cast<quint32>(gizmoCount);
-
-  OverlayCameraUniform cam{};
-  std::copy_n(viewProjection.constData(), 16, cam.viewProjection.begin());
-  update->updateDynamicBuffer(s.uniformBuffer.get(), 0, sizeof(cam), &cam);
-  update->updateDynamicBuffer(
-      s.vertexBuffer.get(), 0,
-      static_cast<quint32>(s.uploadScratch.size() * sizeof(EditorOverlayVertex3D)),
-      s.uploadScratch.data());
-  return true;
+bool EditorOverlayPass3D::prepare(QRhi *rhi, QRhiRenderTarget *output,
+                                  QRhiResourceUpdateBatch *update, const QMatrix4x4 &viewProjection,
+                                  const QVector3D &cameraPosition,
+                                  const schema::NativeFrame3D &frame,
+                                  const EditorOverlayState &overlay, bool targetHasDepth,
+                                  const std::map<std::string, QMatrix4x4> &worldTransforms) {
+  return state_->prepare(rhi, output, update, viewProjection, cameraPosition, frame, overlay,
+                         targetHasDepth, &worldTransforms);
 }
 
 void EditorOverlayPass3D::recordDraw(QRhiCommandBuffer *cb, QSize viewportSize) const {

@@ -1,7 +1,8 @@
 // Adapted from three@0.185.1 SMAAShader.js (SMAA 1x Medium).
 // Three MIT and upstream SMAA notices in native/game/licenses.
 #version 440
-layout(std140,binding=0) uniform Params { mat4 clipCorrection; vec4 metrics; vec4 p0; vec4 p1; vec4 p2; vec4 weights[22]; };
+#extension GL_GOOGLE_include_directive : require
+#include "postfx_uniforms.glsl"
 #define resolution metrics.xy
 layout(location=0) out vec4 outColor;
 vec4 sampleRT(sampler2D tex,vec2 coord){return texture(tex,vec2(coord.x,metrics.z>0.5?coord.y:1.0-coord.y));}

@@ -2,6 +2,7 @@
 #include "NativeGameTypes.h"
 #include "core/Error.h"
 #include "core/RuntimeTypes.h"
+#include <QColor>
 #include <QMatrix4x4>
 #include <QSize>
 #include <QVector3D>
@@ -37,6 +38,13 @@ public:
                          QRhiRenderPassDescriptor *pass,
                          const SkyCamera3D &camera);
   void drawBackground(QRhiCommandBuffer *commands);
+  // After prepareTyped. False when drawBackground() would write exactly the
+  // RGBA16F color that a pass cleared to `clearColor` already holds: a color
+  // (non-procedural) background whose half-float channels equal the clear
+  // value's, with opaque alpha. The draw also writes `far` into the linear
+  // depth attachment, which a clear does not, so a caller may skip the draw
+  // only when nothing reads linear depth at background pixels.
+  bool backgroundDrawChangesColor(const QColor &clearColor) const;
   QRhiTexture *cubeTexture() const;
   QRhiTexture *environmentTexture() const;
   QRhiSampler *sampler() const;

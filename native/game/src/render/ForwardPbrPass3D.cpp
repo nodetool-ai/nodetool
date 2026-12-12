@@ -2,50 +2,159 @@
 #include "render/Effects3D.h"
 #include "render/Sky3D.h"
 #include <algorithm>
+#include <array>
 #include <map>
-#include <string>
 #include <vector>
 
 namespace nodetool::game {
 
 struct ForwardPbrPass3D::State {
+  struct BindingKey {
+    quint64 baseId = 0;
+    quint64 normalId = 0;
+    quint64 metallicRoughnessId = 0;
+    SceneSamplerKey3D baseSampler;
+    SceneSamplerKey3D normalSampler;
+    SceneSamplerKey3D metallicRoughnessSampler;
+    bool skinned = false;
+    bool transparent = false;
+    auto operator<=>(const BindingKey &) const = default;
+  };
+
+  struct SharedResources {
+    quint64 sceneBufferId = 0;
+    quint64 materialBufferId = 0;
+    quint64 skinPaletteBufferId = 0;
+    quint64 directionalDepthId = 0;
+    quint64 pointDepthId = 0;
+    quint64 envTexId = 0;
+    quint64 skySamplerId = 0;
+    quint64 dfgTexId = 0;
+    quint64 aoTexId = 0;
+    quint64 clampSamplerId = 0;
+    quint64 shadowSamplerId = 0;
+    bool operator==(const SharedResources &) const = default;
+  };
+
+  struct TransparentItem {
+    float depth = 0;
+    SceneDraw3D *draw = nullptr;
+    std::size_t particle = 0;
+  };
+
   QRhi *rhi = nullptr;
   QSize size;
   std::unique_ptr<QRhiTexture> hdr;
   std::unique_ptr<QRhiTexture> linearDepth;
   std::unique_ptr<QRhiTexture> depth;
-  std::unique_ptr<QRhiTextureRenderTarget> hdrTarget;
-  std::unique_ptr<QRhiTextureRenderTarget> transparentTarget;
+  // Render-pass descriptors and layout-only SRBs are declared before
+  // `pipelines` so pipelines are destroyed first and survive resizes and
+  // binding invalidation without dangling pointers.
   std::unique_ptr<QRhiRenderPassDescriptor> hdrPass;
   std::unique_ptr<QRhiRenderPassDescriptor> transparentPass;
-  std::map<std::string, std::unique_ptr<QRhiShaderResourceBindings>> bindings;
+  std::unique_ptr<QRhiTextureRenderTarget> hdrTarget;
+  std::unique_ptr<QRhiTextureRenderTarget> transparentTarget;
+  // Indexed by (transparent ? 2 : 0) | (skinned ? 1 : 0).
+  std::array<std::unique_ptr<QRhiShaderResourceBindings>, 4> layoutSrbs;
+  std::map<BindingKey, std::unique_ptr<QRhiShaderResourceBindings>> bindings;
   std::map<std::uint32_t, std::unique_ptr<QRhiGraphicsPipeline>> pipelines;
+  SharedResources boundResources;
+  std::vector<TransparentItem> transparentScratch;
+
+  static quint64 resourceId(const QRhiResource *resource) {
+    return resource ? resource->globalResourceId() : 0;
+  }
+
+  static QRhiTexture *resolveWhiteTexture(const ForwardPbrPassInput3D &input) {
+    return input.whiteTexture;
+  }
+
+  void syncSharedResources(const ForwardPbrPassInput3D &input,
+                           QRhiTexture *envTex, QRhiTexture *aoTex) {
+    const SharedResources shared{
+        resourceId(input.sceneBuffer),
+        resourceId(input.materialBuffer),
+        resourceId(input.skinPaletteBuffer),
+        resourceId(input.directionalDepth),
+        resourceId(input.pointDepth),
+        resourceId(envTex),
+        resourceId(input.skySampler),
+        resourceId(input.dfgTexture),
+        resourceId(aoTex),
+        resourceId(input.clampSampler),
+        resourceId(input.shadowSampler)};
+    if (shared != boundResources) {
+      bindings.clear();
+      boundResources = shared;
+    }
+  }
+
+  QRhiShaderResourceBindings *layoutSrb(bool skinned, bool transparent) {
+    const std::size_t idx = (transparent ? 2U : 0U) | (skinned ? 1U : 0U);
+    if (layoutSrbs[idx]) {
+      return layoutSrbs[idx].get();
+    }
+    auto value = std::unique_ptr<QRhiShaderResourceBindings>(
+        rhi->newShaderResourceBindings());
+    QVarLengthArray<QRhiShaderResourceBinding, 12> entries{
+        QRhiShaderResourceBinding::uniformBuffer(
+            0,
+            QRhiShaderResourceBinding::VertexStage |
+                QRhiShaderResourceBinding::FragmentStage,
+            nullptr),
+        QRhiShaderResourceBinding::uniformBufferWithDynamicOffset(
+            1,
+            QRhiShaderResourceBinding::VertexStage |
+                QRhiShaderResourceBinding::FragmentStage,
+            nullptr, sizeof(MaterialUniform3D)),
+        QRhiShaderResourceBinding::sampledTexture(
+            2, QRhiShaderResourceBinding::FragmentStage, nullptr, nullptr),
+        QRhiShaderResourceBinding::sampledTexture(
+            3, QRhiShaderResourceBinding::FragmentStage, nullptr, nullptr),
+        QRhiShaderResourceBinding::sampledTexture(
+            4, QRhiShaderResourceBinding::FragmentStage, nullptr, nullptr),
+        QRhiShaderResourceBinding::sampledTexture(
+            5, QRhiShaderResourceBinding::FragmentStage, nullptr, nullptr),
+        QRhiShaderResourceBinding::sampledTexture(
+            6, QRhiShaderResourceBinding::FragmentStage, nullptr, nullptr),
+        QRhiShaderResourceBinding::sampledTexture(
+            7, QRhiShaderResourceBinding::FragmentStage, nullptr, nullptr),
+        QRhiShaderResourceBinding::sampledTexture(
+            8, QRhiShaderResourceBinding::FragmentStage, nullptr, nullptr),
+        QRhiShaderResourceBinding::sampledTexture(
+            9, QRhiShaderResourceBinding::FragmentStage, nullptr, nullptr)};
+    if (skinned) {
+      entries.append(QRhiShaderResourceBinding::uniformBufferWithDynamicOffset(
+          kSkinPaletteBinding, QRhiShaderResourceBinding::VertexStage, nullptr,
+          static_cast<int>(kSkinPaletteBlockBytes)));
+    }
+    if (!transparent) {
+      entries.append(QRhiShaderResourceBinding::sampledTexture(
+          kGtaoMapBinding, QRhiShaderResourceBinding::FragmentStage, nullptr,
+          nullptr));
+    }
+    value->setBindings(entries.cbegin(), entries.cend());
+    if (!value->create()) {
+      throw Error("render", "Scene material layout bindings creation failed");
+    }
+    layoutSrbs[idx] = std::move(value);
+    return layoutSrbs[idx].get();
+  }
 
   QRhiShaderResourceBindings *binding(const ForwardPbrPassInput3D &input,
-                                      const SceneDraw3D &draw,
-                                      bool transparent) {
-    const auto &b = draw.baseSampler;
-    const auto &n = draw.normalSampler;
-    const auto &mr = draw.metallicRoughnessSampler;
-    const std::string key =
-        draw.base + '|' + draw.normal + '|' + std::to_string(b.wrapS) + ':' +
-        std::to_string(b.wrapT) + ':' + std::to_string(b.magFilter) + ':' +
-        std::to_string(b.minFilter) + '|' + std::to_string(n.wrapS) + ':' +
-        std::to_string(n.wrapT) + ':' + std::to_string(n.magFilter) + ':' +
-        std::to_string(n.minFilter) + '|' + draw.metallicRoughness + '|' +
-        std::to_string(mr.wrapS) + ':' + std::to_string(mr.wrapT) + ':' +
-        std::to_string(mr.magFilter) + ':' + std::to_string(mr.minFilter) +
-        (draw.skinned ? "|skin" : "") + (transparent ? "|t" : "|o");
-    auto found = bindings.find(key);
-    if (found != bindings.end()) {
+                                      const SceneDraw3D &draw, bool transparent,
+                                      QRhiTexture *envTex, QRhiTexture *aoTex) {
+    const BindingKey key{resourceId(draw.baseTexture),
+                         resourceId(draw.normalTexture),
+                         resourceId(draw.metallicRoughnessTexture),
+                         makeSceneSamplerKey(draw.baseSampler),
+                         makeSceneSamplerKey(draw.normalSampler),
+                         makeSceneSamplerKey(draw.metallicRoughnessSampler),
+                         draw.skinned,
+                         transparent};
+    if (auto found = bindings.find(key); found != bindings.end()) {
       return found->second.get();
     }
-    QRhiTexture *envTex = input.skyEnvironment
-                              ? input.skyEnvironment
-                              : input.textures->at("white").value.get();
-    QRhiTexture *aoTex = input.gtaoTexture
-                             ? input.gtaoTexture
-                             : input.textures->at("white").value.get();
     auto value = std::unique_ptr<QRhiShaderResourceBindings>(
         rhi->newShaderResourceBindings());
     QVarLengthArray<QRhiShaderResourceBinding, 12> entries{
@@ -60,12 +169,10 @@ struct ForwardPbrPass3D::State {
                 QRhiShaderResourceBinding::FragmentStage,
             input.materialBuffer, sizeof(MaterialUniform3D)),
         QRhiShaderResourceBinding::sampledTexture(
-            2, QRhiShaderResourceBinding::FragmentStage,
-            input.textures->at(draw.base).value.get(),
+            2, QRhiShaderResourceBinding::FragmentStage, draw.baseTexture,
             input.samplers->getOrCreate(rhi, draw.baseSampler)),
         QRhiShaderResourceBinding::sampledTexture(
-            3, QRhiShaderResourceBinding::FragmentStage,
-            input.textures->at(draw.normal).value.get(),
+            3, QRhiShaderResourceBinding::FragmentStage, draw.normalTexture,
             input.samplers->getOrCreate(rhi, draw.normalSampler)),
         QRhiShaderResourceBinding::sampledTexture(
             4, QRhiShaderResourceBinding::FragmentStage, input.directionalDepth,
@@ -81,7 +188,7 @@ struct ForwardPbrPass3D::State {
             input.skySampler),
         QRhiShaderResourceBinding::sampledTexture(
             8, QRhiShaderResourceBinding::FragmentStage,
-            input.textures->at(draw.metallicRoughness).value.get(),
+            draw.metallicRoughnessTexture,
             input.samplers->getOrCreate(rhi, draw.metallicRoughnessSampler)),
         QRhiShaderResourceBinding::sampledTexture(
             9, QRhiShaderResourceBinding::FragmentStage, input.dfgTexture,
@@ -103,21 +210,20 @@ struct ForwardPbrPass3D::State {
     if (!value->create()) {
       throw Error("render", "Scene material bindings creation failed");
     }
-    auto *result = value.get();
-    bindings.emplace(key, std::move(value));
-    return result;
+    return bindings.emplace(key, std::move(value)).first->second.get();
   }
 
-  QRhiGraphicsPipeline *pipeline(const ForwardPbrPassInput3D &input,
-                                 const SceneDraw3D &draw, bool transparent,
+  // Pipelines take their layout from device-scoped layout-only SRBs and their
+  // format from the persistent render-pass descriptors, so they survive both
+  // resolution changes and binding invalidation.
+  QRhiGraphicsPipeline *pipeline(const SceneDraw3D &draw, bool transparent,
                                  bool instanced = false) {
     const std::uint32_t key =
         (transparent ? 1U : 0U) | (draw.material.flags[2] > .5F ? 2U : 0U) |
         (draw.decal ? 4U : 0U) | (draw.depthWrite ? 8U : 0U) |
         (draw.additive ? 16U : 0U) | (draw.mirrored ? 32U : 0U) |
         (draw.skinned ? 64U : 0U) | (instanced ? 128U : 0U);
-    auto found = pipelines.find(key);
-    if (found != pipelines.end()) {
+    if (auto found = pipelines.find(key); found != pipelines.end()) {
       return found->second.get();
     }
     auto value =
@@ -146,41 +252,12 @@ struct ForwardPbrPass3D::State {
           loadSceneShader(transparent
                               ? ":/game/shaders/pbr_transparent.frag.qsb"
                               : ":/game/shaders/pbr.frag.qsb")}});
-    QRhiVertexInputLayout layout;
-    if (draw.skinned) {
-      layout.setBindings(
-          {{sizeof(SceneVertex3D)}, {sizeof(SceneSkinVertex3D)}});
-      layout.setAttributes(
-          {{0, 0, QRhiVertexInputAttribute::Float3, 0},
-           {0, 1, QRhiVertexInputAttribute::Float3, 3 * sizeof(float)},
-           {0, 2, QRhiVertexInputAttribute::Float2, 6 * sizeof(float)},
-           {0, 3, QRhiVertexInputAttribute::Float4, 8 * sizeof(float)},
-           {1, 4, QRhiVertexInputAttribute::Float4, 0},
-           {1, 5, QRhiVertexInputAttribute::Float4, 4 * sizeof(float)}});
-    } else if (instanced) {
-      layout.setBindings(
-          {{sizeof(SceneVertex3D)},
-           {sizeof(SceneInstanceData3D), QRhiVertexInputBinding::PerInstance,
-            1}});
-      layout.setAttributes(
-          {{0, 0, QRhiVertexInputAttribute::Float3, 0},
-           {0, 1, QRhiVertexInputAttribute::Float3, 3 * sizeof(float)},
-           {0, 2, QRhiVertexInputAttribute::Float2, 6 * sizeof(float)},
-           {0, 3, QRhiVertexInputAttribute::Float4, 8 * sizeof(float)},
-           {1, 4, QRhiVertexInputAttribute::Float4, 0},
-           {1, 5, QRhiVertexInputAttribute::Float4, 4 * sizeof(float)},
-           {1, 6, QRhiVertexInputAttribute::Float4, 8 * sizeof(float)},
-           {1, 7, QRhiVertexInputAttribute::Float4, 12 * sizeof(float)}});
-    } else {
-      layout.setBindings({{sizeof(SceneVertex3D)}});
-      layout.setAttributes(
-          {{0, 0, QRhiVertexInputAttribute::Float3, 0},
-           {0, 1, QRhiVertexInputAttribute::Float3, 3 * sizeof(float)},
-           {0, 2, QRhiVertexInputAttribute::Float2, 6 * sizeof(float)},
-           {0, 3, QRhiVertexInputAttribute::Float4, 8 * sizeof(float)}});
-    }
-    value->setVertexInputLayout(layout);
-    value->setShaderResourceBindings(binding(input, draw, transparent));
+    value->setVertexInputLayout(makeSceneVertexLayout(
+        draw.skinned ? SceneVertexStreams3D::Skinned
+                     : (instanced ? SceneVertexStreams3D::Instanced
+                                  : SceneVertexStreams3D::Static),
+        true));
+    value->setShaderResourceBindings(layoutSrb(draw.skinned, transparent));
     value->setRenderPassDescriptor(transparent ? transparentPass.get()
                                                : hdrPass.get());
     QRhiGraphicsPipeline::TargetBlend colorBlend;
@@ -202,22 +279,20 @@ struct ForwardPbrPass3D::State {
     if (!value->create()) {
       throw Error("render", "Scene PBR pipeline creation failed");
     }
-    auto *result = value.get();
-    pipelines.emplace(key, std::move(value));
-    return result;
+    return pipelines.emplace(key, std::move(value)).first->second.get();
   }
 
   void drawItem(const ForwardPbrPassInput3D &input, SceneDraw3D &value,
-                bool transparent) {
-    input.cb->setGraphicsPipeline(pipeline(input, value, transparent));
+                bool transparent, QRhiTexture *envTex, QRhiTexture *aoTex) {
+    input.cb->setGraphicsPipeline(pipeline(value, transparent));
     input.cb->setViewport(
         {0, 0, float(size.width()), float(size.height())});
+    auto *srb = binding(input, value, transparent, envTex, aoTex);
     if (value.skinned) {
       const QRhiCommandBuffer::DynamicOffset offsets[] = {
           {1, quint32(value.uniform * input.materialStride)},
           {kSkinPaletteBinding, value.skinPaletteOffset}};
-      input.cb->setShaderResources(binding(input, value, transparent), 2,
-                                   offsets);
+      input.cb->setShaderResources(srb, 2, offsets);
       const QRhiCommandBuffer::VertexInput vertexInputs[] = {
           {value.mesh->vertices.get(), 0},
           {value.mesh->skinWeights.get(), 0}};
@@ -226,8 +301,7 @@ struct ForwardPbrPass3D::State {
     } else {
       const QRhiCommandBuffer::DynamicOffset offset{
           1, quint32(value.uniform * input.materialStride)};
-      input.cb->setShaderResources(binding(input, value, transparent), 1,
-                                   &offset);
+      input.cb->setShaderResources(srb, 1, &offset);
       const QRhiCommandBuffer::VertexInput vertexInput(
           value.mesh->vertices.get(), 0);
       input.cb->setVertexInput(0, 1, &vertexInput, value.mesh->indices.get(), 0,
@@ -241,14 +315,16 @@ struct ForwardPbrPass3D::State {
   }
 
   void drawInstancedBatch(const ForwardPbrPassInput3D &input,
-                          const SceneInstancedBatch3D &batch) {
+                          const SceneInstancedBatch3D &batch,
+                          QRhiTexture *envTex, QRhiTexture *aoTex) {
     const auto &rep = (*input.draws)[batch.representativeDraw];
-    input.cb->setGraphicsPipeline(pipeline(input, rep, false, true));
+    input.cb->setGraphicsPipeline(pipeline(rep, false, true));
     input.cb->setViewport(
         {0, 0, float(size.width()), float(size.height())});
     const QRhiCommandBuffer::DynamicOffset offset{
         1, quint32(rep.uniform * input.materialStride)};
-    input.cb->setShaderResources(binding(input, rep, false), 1, &offset);
+    input.cb->setShaderResources(binding(input, rep, false, envTex, aoTex), 1,
+                                 &offset);
     // Pass per-batch byte offset in VertexInput so firstInstance stays 0 across
     // Metal, Vulkan, OpenGL 3.3 Core, and GLES 3.0.
     const QRhiCommandBuffer::VertexInput vertexInputs[] = {
@@ -271,17 +347,18 @@ ForwardPbrPass3D::~ForwardPbrPass3D() = default;
 
 void ForwardPbrPass3D::resize(QRhi *rhi, QSize dimensions) {
   auto &s = *state_;
-  if (s.rhi == rhi && s.size == dimensions && s.hdr && s.linearDepth &&
-      s.depth) {
+  if (s.rhi != rhi) {
+    s = State{};
+    s.rhi = rhi;
+  } else if (s.size == dimensions && s.hdr && s.linearDepth && s.depth &&
+             s.hdrTarget && s.transparentTarget) {
     return;
   }
-  s.rhi = rhi;
-  s.pipelines.clear();
-  s.bindings.clear();
+  // Recreate only resolution-dependent textures and framebuffers; compatible
+  // render-pass descriptors, pipelines, and material SRBs survive dynamic
+  // resolution changes.
   s.hdrTarget.reset();
   s.transparentTarget.reset();
-  s.hdrPass.reset();
-  s.transparentPass.reset();
   s.hdr.reset(rhi->newTexture(QRhiTexture::RGBA16F, dimensions, 1,
                               QRhiTexture::RenderTarget));
   s.linearDepth.reset(rhi->newTexture(QRhiTexture::R32F, dimensions, 1,
@@ -296,7 +373,9 @@ void ForwardPbrPass3D::resize(QRhi *rhi, QSize dimensions) {
                               QRhiColorAttachment(s.linearDepth.get())});
   opaque.setDepthTexture(s.depth.get());
   s.hdrTarget.reset(rhi->newTextureRenderTarget(opaque));
-  s.hdrPass.reset(s.hdrTarget->newCompatibleRenderPassDescriptor());
+  if (!s.hdrPass) {
+    s.hdrPass.reset(s.hdrTarget->newCompatibleRenderPassDescriptor());
+  }
   s.hdrTarget->setRenderPassDescriptor(s.hdrPass.get());
 
   QRhiTextureRenderTargetDescription transparent(
@@ -306,14 +385,18 @@ void ForwardPbrPass3D::resize(QRhi *rhi, QSize dimensions) {
       transparent,
       QRhiTextureRenderTarget::PreserveColorContents |
           QRhiTextureRenderTarget::PreserveDepthStencilContents));
-  s.transparentPass.reset(
-      s.transparentTarget->newCompatibleRenderPassDescriptor());
+  if (!s.transparentPass) {
+    s.transparentPass.reset(
+        s.transparentTarget->newCompatibleRenderPassDescriptor());
+  }
   s.transparentTarget->setRenderPassDescriptor(s.transparentPass.get());
   if (!s.hdrTarget->create() || !s.transparentTarget->create()) {
     throw Error("render", "Scene HDR framebuffer allocation failed");
   }
   s.size = dimensions;
 }
+
+void ForwardPbrPass3D::invalidateBindings() { state_->bindings.clear(); }
 
 void ForwardPbrPass3D::invalidatePipelinesAndBindings() {
   state_->pipelines.clear();
@@ -447,15 +530,26 @@ ForwardPbrPassOutput3D
 ForwardPbrPass3D::execute(const ForwardPbrPassInput3D &input,
                           QRhiResourceUpdateBatch *&updates) {
   auto &s = *state_;
+  QRhiTexture *whiteTex = State::resolveWhiteTexture(input);
+  QRhiTexture *envTex =
+      input.skyEnvironment ? input.skyEnvironment : whiteTex;
+  QRhiTexture *aoTex = input.gtaoTexture ? input.gtaoTexture : whiteTex;
+  s.syncSharedResources(input, envTex, aoTex);
+
+  const bool linearDepthNeeded =
+      input.effects != nullptr && input.effects->requiresLinearDepth();
   input.cb->beginPass(s.hdrTarget.get(), input.backgroundColor, {1, 0},
                       updates);
   updates = nullptr;
-  input.sky->drawBackground(input.cb);
+  if (input.sky->backgroundDrawChangesColor(input.backgroundColor) ||
+      linearDepthNeeded) {
+    input.sky->drawBackground(input.cb);
+  }
   std::size_t drawCalls = 0;
   std::size_t triangles = 0;
   for (auto &draw : *input.draws) {
     if (draw.material.surface[3] < 1.5F && !draw.decal && !draw.instanced) {
-      s.drawItem(input, draw, false);
+      s.drawItem(input, draw, false, envTex, aoTex);
       ++drawCalls;
       triangles += (draw.mesh->indexCount ? draw.mesh->indexCount
                                           : draw.mesh->vertexCount) /
@@ -468,7 +562,7 @@ ForwardPbrPass3D::execute(const ForwardPbrPassInput3D &input,
         continue;
       }
       const auto &rep = (*input.draws)[batch.representativeDraw];
-      s.drawInstancedBatch(input, batch);
+      s.drawInstancedBatch(input, batch, envTex, aoTex);
       ++drawCalls;
       triangles +=
           static_cast<std::size_t>(batch.instanceCount) *
@@ -480,19 +574,15 @@ ForwardPbrPass3D::execute(const ForwardPbrPassInput3D &input,
   }
   for (auto &draw : *input.draws) {
     if (draw.decal) {
-      s.drawItem(input, draw, false);
+      s.drawItem(input, draw, false, envTex, aoTex);
       ++drawCalls;
       triangles += draw.mesh->vertexCount / 3;
     }
   }
   input.cb->endPass();
 
-  struct TransparentItem {
-    float depth;
-    SceneDraw3D *draw;
-    std::size_t particle;
-  };
-  std::vector<TransparentItem> transparent;
+  auto &transparent = s.transparentScratch;
+  transparent.clear();
   for (auto &draw : *input.draws) {
     if (draw.material.surface[3] > 1.5F && !draw.decal) {
       transparent.push_back({draw.depth, &draw, 0});
@@ -505,19 +595,36 @@ ForwardPbrPass3D::execute(const ForwardPbrPassInput3D &input,
       transparent.begin(), transparent.end(),
       [](const auto &a, const auto &b) { return a.depth > b.depth; });
   if (!transparent.empty()) {
+    const auto &particleBatches = input.effects->batches();
     input.cb->beginPass(s.transparentTarget.get(), Qt::black, {1, 0});
-    for (const auto &item : transparent) {
+    for (std::size_t idx = 0; idx < transparent.size(); ++idx) {
+      const auto &item = transparent[idx];
       if (item.draw) {
-        s.drawItem(input, *item.draw, true);
+        s.drawItem(input, *item.draw, true, envTex, aoTex);
         ++drawCalls;
         triangles +=
             (item.draw->mesh->indexCount ? item.draw->mesh->indexCount
                                          : item.draw->mesh->vertexCount) /
             3;
       } else {
-        input.effects->drawBatch(input.cb, item.particle);
+        const auto &firstBatch = particleBatches[item.particle];
+        const int firstVertex = firstBatch.first;
+        int vertexCount = firstBatch.count;
+        const bool additive = firstBatch.additive;
+        while (idx + 1 < transparent.size() &&
+               transparent[idx + 1].draw == nullptr) {
+          const auto &nextBatch = particleBatches[transparent[idx + 1].particle];
+          if (nextBatch.additive != additive ||
+              nextBatch.first != firstVertex + vertexCount) {
+            break;
+          }
+          vertexCount += nextBatch.count;
+          ++idx;
+        }
+        input.effects->drawBatchRange(input.cb, firstVertex, vertexCount,
+                                      additive);
         ++drawCalls;
-        triangles += input.effects->batches()[item.particle].count / 3;
+        triangles += static_cast<std::size_t>(vertexCount) / 3;
       }
     }
     input.cb->endPass();

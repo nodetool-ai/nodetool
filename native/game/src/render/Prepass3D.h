@@ -1,5 +1,6 @@
 #pragma once
 #include "render/Scene3DPassTypes.h"
+#include <QRect>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -10,7 +11,8 @@ namespace nodetool::game {
 
 // Thread affinity: Qt RHI render thread only.
 // Opt-in R32_UINT entity-ID + D32F depth prepass with GPU pixel readback for
-// exact viewport picking without CPU raycasts.
+// exact viewport picking without CPU raycasts, or a D32F-only depth prepass
+// for GTAO (PrepassInput3D::writeEntityIds = false).
 class Prepass3D {
 public:
   Prepass3D();
@@ -32,6 +34,13 @@ public:
   // Returns std::nullopt for background (0), out-of-bounds, or no readback.
   [[nodiscard]] std::optional<std::string> pickEntityId(int pixelX,
                                                         int pixelY) const;
+
+  // Readback of the single entity-ID texel at top-left viewport coordinates
+  // (pixelX, pixelY), flipped for Y-up framebuffers. The completed result
+  // holds one std::uint32_t at offset 0. Returns std::nullopt when no ID
+  // texture exists or the point lies outside it.
+  [[nodiscard]] std::optional<QRhiReadbackDescription>
+  pointReadback(int pixelX, int pixelY, bool yUpInFramebuffer) const;
 
   [[nodiscard]] QRhiTexture *entityIdTexture() const;
   [[nodiscard]] QRhiTexture *depthTexture() const;

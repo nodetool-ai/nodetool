@@ -51,22 +51,30 @@ struct GtaoPass3D::State {
   std::unique_ptr<QRhiBuffer> uniformBuffer;
   std::unique_ptr<QRhiSampler> depthSampler;
   std::unique_ptr<QRhiSampler> aoSampler;
+  // Layout-only SRBs and compatible render-pass descriptors outlive resizes
+  // and binding invalidations, and are declared before pipelines so pipelines
+  // are destroyed first.
+  std::unique_ptr<QRhiShaderResourceBindings> gtaoLayoutSrb;
+  std::unique_ptr<QRhiShaderResourceBindings> denoiseLayoutSrb;
+  std::unique_ptr<QRhiRenderPassDescriptor> rawPass;
+  std::unique_ptr<QRhiRenderPassDescriptor> denoisePass;
 
   std::unique_ptr<QRhiTexture> rawAoTexture;
   std::unique_ptr<QRhiTexture> denoisedAoTexture;
   std::unique_ptr<QRhiTextureRenderTarget> rawTarget;
   std::unique_ptr<QRhiTextureRenderTarget> denoiseTarget;
-  std::unique_ptr<QRhiRenderPassDescriptor> rawPass;
-  std::unique_ptr<QRhiRenderPassDescriptor> denoisePass;
 
-  QRhiTexture *boundDepth = nullptr;
+  quint64 boundDepthId = 0;
+  quint64 boundRawAoId = 0;
+  QSize boundDepthSize;
   std::unique_ptr<QRhiShaderResourceBindings> gtaoBindings;
   std::unique_ptr<QRhiShaderResourceBindings> denoiseBindings;
   std::unique_ptr<QRhiGraphicsPipeline> gtaoPipeline;
   std::unique_ptr<QRhiGraphicsPipeline> denoisePipeline;
 
   void ensureInitialized(QRhi *device) {
-    if (rhi == device && uniformBuffer && depthSampler && aoSampler) {
+    if (rhi == device && uniformBuffer && depthSampler && aoSampler &&
+        gtaoLayoutSrb && denoiseLayoutSrb) {
       return;
     }
     *this = State{};
@@ -89,27 +97,48 @@ struct GtaoPass3D::State {
     aoSampler.reset(rhi->newSampler(
         QRhiSampler::Linear, QRhiSampler::Linear, QRhiSampler::None,
         QRhiSampler::ClampToEdge, QRhiSampler::ClampToEdge));
+    gtaoLayoutSrb.reset(rhi->newShaderResourceBindings());
+    gtaoLayoutSrb->setBindings(
+        {QRhiShaderResourceBinding::uniformBuffer(
+             0,
+             QRhiShaderResourceBinding::VertexStage |
+                 QRhiShaderResourceBinding::FragmentStage,
+             nullptr),
+         QRhiShaderResourceBinding::sampledTexture(
+             1, QRhiShaderResourceBinding::FragmentStage, nullptr, nullptr)});
+    denoiseLayoutSrb.reset(rhi->newShaderResourceBindings());
+    denoiseLayoutSrb->setBindings(
+        {QRhiShaderResourceBinding::uniformBuffer(
+             0,
+             QRhiShaderResourceBinding::VertexStage |
+                 QRhiShaderResourceBinding::FragmentStage,
+             nullptr),
+         QRhiShaderResourceBinding::sampledTexture(
+             1, QRhiShaderResourceBinding::FragmentStage, nullptr, nullptr),
+         QRhiShaderResourceBinding::sampledTexture(
+             2, QRhiShaderResourceBinding::FragmentStage, nullptr, nullptr)});
     if (!uniformBuffer->create() || !depthSampler->create() ||
-        !aoSampler->create()) {
+        !aoSampler->create() || !gtaoLayoutSrb->create() ||
+        !denoiseLayoutSrb->create()) {
       throw Error("render", "GTAO shared GPU resource allocation failed");
     }
   }
 
+  // Size changes recreate only resolution-dependent textures, framebuffers,
+  // and SRBs; compatible render-pass descriptors and pipelines survive.
   void ensureTargets(QSize requestedSize) {
     const QSize clamped = clampGtaoTargetSize(requestedSize, bytesPerPixel);
     if (targetSize == clamped && rawAoTexture && denoisedAoTexture &&
         rawTarget && denoiseTarget && rawPass && denoisePass) {
       return;
     }
-    gtaoPipeline.reset();
-    denoisePipeline.reset();
     gtaoBindings.reset();
     denoiseBindings.reset();
-    boundDepth = nullptr;
+    boundDepthId = 0;
+    boundRawAoId = 0;
+    boundDepthSize = {};
     rawTarget.reset();
     denoiseTarget.reset();
-    rawPass.reset();
-    denoisePass.reset();
 
     rawAoTexture.reset(
         rhi->newTexture(aoFormat, clamped, 1, QRhiTexture::RenderTarget));
@@ -122,13 +151,17 @@ struct GtaoPass3D::State {
     QRhiTextureRenderTargetDescription rawDesc{
         QRhiColorAttachment(rawAoTexture.get())};
     rawTarget.reset(rhi->newTextureRenderTarget(rawDesc));
-    rawPass.reset(rawTarget->newCompatibleRenderPassDescriptor());
+    if (!rawPass) {
+      rawPass.reset(rawTarget->newCompatibleRenderPassDescriptor());
+    }
     rawTarget->setRenderPassDescriptor(rawPass.get());
 
     QRhiTextureRenderTargetDescription denoiseDesc{
         QRhiColorAttachment(denoisedAoTexture.get())};
     denoiseTarget.reset(rhi->newTextureRenderTarget(denoiseDesc));
-    denoisePass.reset(denoiseTarget->newCompatibleRenderPassDescriptor());
+    if (!denoisePass) {
+      denoisePass.reset(denoiseTarget->newCompatibleRenderPassDescriptor());
+    }
     denoiseTarget->setRenderPassDescriptor(denoisePass.get());
 
     if (!rawTarget->create() || !denoiseTarget->create()) {
@@ -142,12 +175,45 @@ struct GtaoPass3D::State {
   }
 
   void ensureBindingsAndPipelines(QRhiTexture *depthTexture) {
-    if (boundDepth == depthTexture && gtaoBindings && denoiseBindings &&
-        gtaoPipeline && denoisePipeline) {
+    if (!gtaoPipeline || !denoisePipeline) {
+      const QShader fullscreenVert =
+          loadSceneShader(":/game/shaders/scene_copy.vert.qsb");
+
+      const auto buildPipeline = [&](std::unique_ptr<QRhiGraphicsPipeline> &pipe,
+                                     const char *fragPath,
+                                     QRhiShaderResourceBindings *srb,
+                                     QRhiRenderPassDescriptor *rp) {
+        pipe.reset(rhi->newGraphicsPipeline());
+        pipe->setTopology(QRhiGraphicsPipeline::Triangles);
+        pipe->setDepthTest(false);
+        pipe->setDepthWrite(false);
+        pipe->setCullMode(QRhiGraphicsPipeline::None);
+        pipe->setShaderStages(
+            {{QRhiShaderStage::Vertex, fullscreenVert},
+             {QRhiShaderStage::Fragment, loadSceneShader(fragPath)}});
+        pipe->setShaderResourceBindings(srb);
+        pipe->setRenderPassDescriptor(rp);
+        QRhiGraphicsPipeline::TargetBlend blend;
+        blend.enable = false;
+        pipe->setTargetBlends({blend});
+        if (!pipe->create()) {
+          throw Error("render", "GTAO graphics pipeline creation failed");
+        }
+      };
+
+      buildPipeline(gtaoPipeline, ":/game/shaders/gtao.frag.qsb",
+                    gtaoLayoutSrb.get(), rawPass.get());
+      buildPipeline(denoisePipeline, ":/game/shaders/gtao_denoise.frag.qsb",
+                    denoiseLayoutSrb.get(), denoisePass.get());
+    }
+
+    const quint64 depthId = depthTexture->globalResourceId();
+    const quint64 rawAoId = rawAoTexture->globalResourceId();
+    const QSize depthSize = depthTexture->pixelSize();
+    if (boundDepthId == depthId && boundRawAoId == rawAoId &&
+        boundDepthSize == depthSize && gtaoBindings && denoiseBindings) {
       return;
     }
-    gtaoPipeline.reset();
-    denoisePipeline.reset();
     gtaoBindings.reset(rhi->newShaderResourceBindings());
     gtaoBindings->setBindings(
         {QRhiShaderResourceBinding::uniformBuffer(
@@ -175,37 +241,9 @@ struct GtaoPass3D::State {
     if (!gtaoBindings->create() || !denoiseBindings->create()) {
       throw Error("render", "GTAO shader resource bindings creation failed");
     }
-
-    const QShader fullscreenVert =
-        loadSceneShader(":/game/shaders/scene_copy.vert.qsb");
-
-    const auto buildPipeline = [&](std::unique_ptr<QRhiGraphicsPipeline> &pipe,
-                                   const char *fragPath,
-                                   QRhiShaderResourceBindings *srb,
-                                   QRhiRenderPassDescriptor *rp) {
-      pipe.reset(rhi->newGraphicsPipeline());
-      pipe->setTopology(QRhiGraphicsPipeline::Triangles);
-      pipe->setDepthTest(false);
-      pipe->setDepthWrite(false);
-      pipe->setCullMode(QRhiGraphicsPipeline::None);
-      pipe->setShaderStages(
-          {{QRhiShaderStage::Vertex, fullscreenVert},
-           {QRhiShaderStage::Fragment, loadSceneShader(fragPath)}});
-      pipe->setShaderResourceBindings(srb);
-      pipe->setRenderPassDescriptor(rp);
-      QRhiGraphicsPipeline::TargetBlend blend;
-      blend.enable = false;
-      pipe->setTargetBlends({blend});
-      if (!pipe->create()) {
-        throw Error("render", "GTAO graphics pipeline creation failed");
-      }
-    };
-
-    buildPipeline(gtaoPipeline, ":/game/shaders/gtao.frag.qsb",
-                  gtaoBindings.get(), rawPass.get());
-    buildPipeline(denoisePipeline, ":/game/shaders/gtao_denoise.frag.qsb",
-                  denoiseBindings.get(), denoisePass.get());
-    boundDepth = depthTexture;
+    boundDepthId = depthId;
+    boundRawAoId = rawAoId;
+    boundDepthSize = depthSize;
   }
 };
 
@@ -215,11 +253,11 @@ GtaoPass3D::~GtaoPass3D() = default;
 void GtaoPass3D::reset() { state_ = std::make_unique<State>(); }
 
 void GtaoPass3D::invalidateBindings() {
-  state_->gtaoPipeline.reset();
-  state_->denoisePipeline.reset();
   state_->gtaoBindings.reset();
   state_->denoiseBindings.reset();
-  state_->boundDepth = nullptr;
+  state_->boundDepthId = 0;
+  state_->boundRawAoId = 0;
+  state_->boundDepthSize = {};
 }
 
 GtaoPassOutput3D GtaoPass3D::execute(const GtaoPassInput3D &input,

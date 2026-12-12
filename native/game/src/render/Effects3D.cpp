@@ -1,5 +1,6 @@
 #include "Effects3D.h"
-#include <QFile>
+#include "render/Scene3DPassTypes.h"
+#include <QVector>
 #include <QVector2D>
 #include <algorithm>
 #include <array>
@@ -20,17 +21,6 @@ QVector3D vector(const std::array<double, 3> &value) {
   return {static_cast<float>(value[0]), static_cast<float>(value[1]),
           static_cast<float>(value[2])};
 }
-QShader shader(const char *path) {
-  QFile file(QString::fromUtf8(path));
-  if (!file.open(QIODevice::ReadOnly)) {
-    throw Error("render", "Particle shader unavailable");
-  }
-  auto result = QShader::fromSerialized(file.readAll());
-  if (!result.isValid()) {
-    throw Error("render", "Invalid particle shader");
-  }
-  return result;
-}
 struct Sample {
   const schema::NativeGameParticleSample *value;
   float depth;
@@ -48,7 +38,7 @@ struct Effects3D::State {
   QRhi *rhi = nullptr;
   QRhiTexture *depth = nullptr;
   QRhiSampler *sampler = nullptr;
-  QRhiRenderPassDescriptor *pass = nullptr;
+  QVector<quint32> passFormat;
   std::unique_ptr<QRhiBuffer> vertices, uniforms;
   std::unique_ptr<QRhiShaderResourceBindings> bindings;
   std::array<std::unique_ptr<QRhiGraphicsPipeline>, 2> pipelines;
@@ -57,6 +47,7 @@ struct Effects3D::State {
   std::vector<MeshParticleBatch3D> meshes;
   QSize size;
   bool cached = false;
+  bool softParticles = false;
   std::uint64_t tick = 0, generation = 0;
   std::string scene;
   ParticleCamera3D previousCamera;
@@ -112,17 +103,11 @@ struct Effects3D::State {
         throw Error("render", "Particle buffer allocation failed");
       }
     }
-    if (depth != camera.linearDepth || sampler != camera.depthSampler ||
-        pass != targetPass) {
-      for (auto &pipeline : pipelines) {
-        pipeline.reset();
-      }
+    if (!bindings || depth != camera.linearDepth ||
+        sampler != camera.depthSampler) {
       bindings.reset();
       depth = camera.linearDepth;
       sampler = camera.depthSampler;
-      pass = targetPass;
-    }
-    if (!bindings) {
       bindings.reset(targetRhi->newShaderResourceBindings());
       bindings->setBindings(
           {QRhiShaderResourceBinding::uniformBuffer(
@@ -135,14 +120,20 @@ struct Effects3D::State {
       if (!bindings->create()) {
         throw Error("render", "Particle bindings unavailable");
       }
+    }
+    const auto nextPassFormat =
+        targetPass ? targetPass->serializedFormat() : QVector<quint32>{};
+    if (!pipelines[0] || !pipelines[1] || passFormat != nextPassFormat) {
+      passFormat = nextPassFormat;
+      const auto vertShader =
+          loadSceneShader(":/game/shaders/particles.vert.qsb");
+      const auto fragShader =
+          loadSceneShader(":/game/shaders/particles.frag.qsb");
       for (int i = 0; i < 2; ++i) {
         auto &pipeline = pipelines[i];
         pipeline.reset(targetRhi->newGraphicsPipeline());
-        pipeline->setShaderStages(
-            {{QRhiShaderStage::Vertex,
-              shader(":/game/shaders/particles.vert.qsb")},
-             {QRhiShaderStage::Fragment,
-              shader(":/game/shaders/particles.frag.qsb")}});
+        pipeline->setShaderStages({{QRhiShaderStage::Vertex, vertShader},
+                                   {QRhiShaderStage::Fragment, fragShader}});
         QRhiVertexInputLayout layout;
         layout.setBindings({{sizeof(Vertex)}});
         layout.setAttributes(
@@ -198,6 +189,7 @@ void Effects3D::prepareGeometryTyped(
     const ParticleCamera3D &camera) {
   auto &s = *state_;
   s.cached = false;
+  s.softParticles = false;
   s.data.clear();
   s.draws.clear();
   s.meshes.clear();
@@ -235,7 +227,6 @@ void Effects3D::prepareGeometryTyped(
   for (const auto &sample : sorted) {
     const auto &p = *sample.value;
     const auto position = vector(p.position);
-    const auto velocity = vector(p.velocity);
     const auto *billboard =
         std::get_if<schema::NativeGameParticleRenderBillboard>(&p.render);
     const auto *stretchedRender =
@@ -297,39 +288,42 @@ void Effects3D::prepareGeometryTyped(
         s.draws.push_back({static_cast<int>(s.data.size()), 0, sample.depth,
                            additive, p.entityId + ":" + p.emitterId});
       }
-      const auto viewVelocity = camera.view * QVector4D(velocity, 0);
-      QVector2D along(viewVelocity.x(), viewVelocity.y());
-      if (along.length() <= 1e-5F) {
-        along = {0, 1};
-      } else {
-        along.normalize();
-      }
-      const QVector2D across(along.y(), -along.x());
-      const float length =
-          stretchedRender != nullptr
-              ? static_cast<float>(stretchedRender->length)
-              : 1.F;
-      const float speedScale =
-          stretchedRender != nullptr
-              ? static_cast<float>(stretchedRender->speedScale)
-              : .1F;
-      const float stretched =
-                      std::max(size * length + velocity.length() * speedScale,
-                               1e-4F),
-                  c = std::cos(angle), sn = std::sin(angle);
       const float softness = static_cast<float>(p.softness);
-      for (const auto &corner : corners) {
-        const auto offset =
-            stretchedRender != nullptr
-                ? across * corner.x() * size + along * corner.y() * stretched
-                : QVector2D(c * corner.x() - sn * corner.y(),
-                            sn * corner.x() + c * corner.y()) *
-                      size;
+      s.softParticles = s.softParticles || softness > 0.F;
+      const auto pushCorner = [&](const QVector2D &corner,
+                                  const QVector2D &offset) {
         const auto point =
             position + camera.right * offset.x() + camera.up * offset.y();
         s.data.push_back({point.x(), point.y(), point.z(), corner.x() + .5F,
                           corner.y() + .5F, red, green, blue, opacity,
                           softness});
+      };
+      if (stretchedRender != nullptr) {
+        const auto velocity = vector(p.velocity);
+        const auto viewVelocity = camera.view * QVector4D(velocity, 0);
+        QVector2D along(viewVelocity.x(), viewVelocity.y());
+        if (along.length() <= 1e-5F) {
+          along = {0, 1};
+        } else {
+          along.normalize();
+        }
+        const QVector2D across(along.y(), -along.x());
+        const float length = static_cast<float>(stretchedRender->length);
+        const float speedScale =
+            static_cast<float>(stretchedRender->speedScale);
+        const float stretched = std::max(
+            size * length + velocity.length() * speedScale, 1e-4F);
+        for (const auto &corner : corners) {
+          pushCorner(corner, across * corner.x() * size +
+                                 along * corner.y() * stretched);
+        }
+      } else {
+        const float c = std::cos(angle), sn = std::sin(angle);
+        for (const auto &corner : corners) {
+          pushCorner(corner, QVector2D(c * corner.x() - sn * corner.y(),
+                                       sn * corner.x() + c * corner.y()) *
+                                 size);
+        }
       }
       s.draws.back().count += 6;
     }
@@ -378,19 +372,28 @@ const std::vector<MeshParticleBatch3D> &Effects3D::meshBatches() const {
 const std::vector<ParticleVertex3D> &Effects3D::quadVertices() const {
   return state_->data;
 }
+bool Effects3D::requiresLinearDepth() const { return state_->softParticles; }
 std::size_t Effects3D::vertexBytes() const {
   return state_->vertices ? MaxVertices * sizeof(Vertex) : 0;
 }
 void Effects3D::drawBatch(QRhiCommandBuffer *commands,
                           std::size_t index) const {
+  const auto &batch = state_->draws.at(index);
+  drawBatchRange(commands, batch.first, batch.count, batch.additive);
+}
+void Effects3D::drawBatchRange(QRhiCommandBuffer *commands, int firstVertex,
+                               int vertexCount, bool additive) const {
+  if (vertexCount <= 0) {
+    return;
+  }
   const auto &s = *state_;
-  const auto &batch = s.draws.at(index);
-  commands->setGraphicsPipeline(s.pipelines[batch.additive ? 1 : 0].get());
+  commands->setGraphicsPipeline(s.pipelines[additive ? 1 : 0].get());
   commands->setViewport({0, 0, static_cast<float>(s.size.width()),
                          static_cast<float>(s.size.height())});
   commands->setShaderResources(s.bindings.get());
   const QRhiCommandBuffer::VertexInput input(s.vertices.get(), 0);
   commands->setVertexInput(0, 1, &input);
-  commands->draw(batch.count, 1, batch.first);
+  commands->draw(static_cast<quint32>(vertexCount), 1,
+                 static_cast<quint32>(firstVertex));
 }
 } // namespace nodetool::game
