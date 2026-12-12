@@ -1125,9 +1125,13 @@ EditorController::EditorController(QObject *parent)
       recordProfilerTick(snapshot.frame);
     }
     const bool isPlaying = playing();
-    if (snapshot.frame.get() != lastAnimSyncFramePtr_ || isPlaying != lastAnimSyncPlaying_ ||
+    const bool hasFrame = (snapshot.frame != nullptr);
+    if (!lastAnimSyncValid_ || snapshot.publicationSerial != lastAnimSyncSerial_ ||
+        hasFrame != lastAnimSyncHasFrame_ || isPlaying != lastAnimSyncPlaying_ ||
         selected_ != lastAnimSyncSelected_) {
-      lastAnimSyncFramePtr_ = snapshot.frame.get();
+      lastAnimSyncValid_ = true;
+      lastAnimSyncSerial_ = snapshot.publicationSerial;
+      lastAnimSyncHasFrame_ = hasFrame;
       lastAnimSyncPlaying_ = isPlaying;
       lastAnimSyncSelected_ = selected_;
       animationGraphModel_.syncLiveFrame(snapshot.frame.get(), isPlaying);
@@ -2160,7 +2164,9 @@ void EditorController::openDocumentTyped(schema::NativeGameDocument doc, QString
   sessionIrrecoverable_ = false;
   previewCache_.valid = false;
   publishedDocSnapshot_.reset();
-  lastAnimSyncFramePtr_ = nullptr;
+  lastAnimSyncValid_ = false;
+  lastAnimSyncSerial_ = 0;
+  lastAnimSyncHasFrame_ = false;
   path_ = std::move(path);
   store_->setLocation(path_);
   stage_->setLocation(path_);

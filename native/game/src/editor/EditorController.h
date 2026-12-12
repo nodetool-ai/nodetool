@@ -705,7 +705,9 @@ private:
   PlaybackFailureState workerPlaybackFailure_;
   QString lastLoggedPlaybackError_;
   std::uint64_t lastScheduledViewportSerial_ = 0;
-  const void *lastAnimSyncFramePtr_ = nullptr;
+  std::uint64_t lastAnimSyncSerial_ = 0;
+  bool lastAnimSyncHasFrame_ = false;
+  bool lastAnimSyncValid_ = false;
   bool lastAnimSyncPlaying_ = false;
   QString lastAnimSyncSelected_;
 

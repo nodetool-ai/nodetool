@@ -324,18 +324,22 @@ private:
     std::deque<PickRequest> pendingPicks;
   };
   struct CameraBasisCache {
-    const void *docPtr = nullptr;
+    std::uint64_t docRevision = 0;
     std::uint64_t docContentRevision = 0;
-    const void *framePtr = nullptr;
+    std::uint64_t mailboxRevision = 0;
+    std::uint64_t publicationSerial = 0;
+    bool hasFrame = false;
     QVector3D right{1.0F, 0.0F, 0.0F};
     QVector3D up{0.0F, 1.0F, 0.0F};
     QVector3D forward{0.0F, 0.0F, -1.0F};
     bool valid = false;
   };
   struct GizmoHitCache {
-    const void *docPtr = nullptr;
+    std::uint64_t docRevision = 0;
     std::uint64_t docContentRevision = 0;
-    const void *framePtr = nullptr;
+    std::uint64_t mailboxRevision = 0;
+    std::uint64_t publicationSerial = 0;
+    bool hasFrame = false;
     std::string selectedEntityId;
     std::string transformTool;
     std::string coordinateSpace;

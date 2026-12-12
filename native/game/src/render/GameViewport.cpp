@@ -1196,9 +1196,11 @@ private:
   std::int64_t lastFrameGeneration_ = -1;
   std::string lastFrameSceneId_;
   // Cached environment-augmented 3D frame for incomplete frames lacking
-  // frame.environment (avoids per-frame deep copy in R3-5).
-  const void *cachedEnvFrameSource_ = nullptr;
-  const void *cachedEnvDocSource_ = nullptr;
+  // frame.environment (keyed by monotonic revisions/serials to avoid pointer ABA; R3-5).
+  std::uint64_t cachedEnvMailboxRev_ = 0;
+  std::uint64_t cachedEnvFrameSerial_ = 0;
+  bool cachedEnvHasFrame_ = false;
+  std::uint64_t cachedEnvDocRev_ = 0;
   std::uint64_t cachedEnvDocContentRev_ = 0;
   std::string cachedEnvSceneId_;
   bool cachedEnvFrameValid_ = false;
@@ -1234,8 +1236,10 @@ private:
 
   void clearEnvFrameCache() noexcept {
     cachedEnvFrameValid_ = false;
-    cachedEnvFrameSource_ = nullptr;
-    cachedEnvDocSource_ = nullptr;
+    cachedEnvMailboxRev_ = 0;
+    cachedEnvFrameSerial_ = 0;
+    cachedEnvHasFrame_ = false;
+    cachedEnvDocRev_ = 0;
     cachedEnvDocContentRev_ = 0;
     cachedEnvSceneId_.clear();
   }
@@ -1669,21 +1673,23 @@ private:
       if (!f3d.environment.has_value()) {
         std::string_view resolvedSceneId;
         if (const auto *authoredEnv = findActiveSceneEnvironment(doc3d, f3d, resolvedSceneId)) {
-          const void *sourceFrameId = f3dPtr;
-          const void *sourceDocId = document_.get();
-          if (!cachedEnvFrameValid_ || cachedEnvFrameSource_ != sourceFrameId ||
-              cachedEnvDocSource_ != sourceDocId ||
+          const bool hasFrame = (f3dPtr != nullptr);
+          if (!cachedEnvFrameValid_ || cachedEnvMailboxRev_ != mailboxRevision_ ||
+              cachedEnvFrameSerial_ != framePublicationSerial_ || cachedEnvHasFrame_ != hasFrame ||
+              cachedEnvDocRev_ != documentRevision_ ||
               cachedEnvDocContentRev_ != documentContentRevision_ ||
               cachedEnvSceneId_ != resolvedSceneId) {
-            if (f3dPtr != nullptr) {
+            if (hasFrame) {
               cachedEnvFrame_ = *f3dPtr;
             } else {
               // Lightweight empty frame with scene environment (zero entity/particle copies).
               cachedEnvFrame_ = emptyFrame3d;
             }
             cachedEnvFrame_.environment = *authoredEnv;
-            cachedEnvFrameSource_ = sourceFrameId;
-            cachedEnvDocSource_ = sourceDocId;
+            cachedEnvMailboxRev_ = mailboxRevision_;
+            cachedEnvFrameSerial_ = framePublicationSerial_;
+            cachedEnvHasFrame_ = hasFrame;
+            cachedEnvDocRev_ = documentRevision_;
             cachedEnvDocContentRev_ = documentContentRevision_;
             cachedEnvSceneId_.assign(resolvedSceneId.data(), resolvedSceneId.size());
             cachedEnvFrameValid_ = true;
@@ -2013,18 +2019,23 @@ void GameViewport::resetPresentationState(std::uint32_t matchEpoch) {
 }
 
 const GameViewport::CameraBasisCache &GameViewport::cachedCameraBasis() const {
-  const auto framePtr = mailbox_ ? mailbox_->latestTyped(presentationMatchEpoch_) : nullptr;
-  const void *docPtr = typedDocument_.get();
-  if (cameraBasisCache_.valid && cameraBasisCache_.docPtr == docPtr &&
+  const auto snapshot =
+      mailbox_ ? mailbox_->latestSnapshot(presentationMatchEpoch_) : FrameMailbox::LatestSnapshot{};
+  const bool hasFrame = (snapshot.frame != nullptr);
+  if (cameraBasisCache_.valid && cameraBasisCache_.docRevision == documentRevision_ &&
       cameraBasisCache_.docContentRevision == documentContentRevision_ &&
-      cameraBasisCache_.framePtr == framePtr.get()) {
+      cameraBasisCache_.mailboxRevision == mailboxRevision_ &&
+      cameraBasisCache_.publicationSerial == snapshot.publicationSerial &&
+      cameraBasisCache_.hasFrame == hasFrame) {
     return cameraBasisCache_;
   }
-  const auto basis =
-      computeCameraBasis3D(typedDocument_ ? *typedDocument_ : *emptyDocumentSnapshot(), framePtr);
-  cameraBasisCache_.docPtr = docPtr;
+  const auto basis = computeCameraBasis3D(
+      typedDocument_ ? *typedDocument_ : *emptyDocumentSnapshot(), snapshot.frame);
+  cameraBasisCache_.docRevision = documentRevision_;
   cameraBasisCache_.docContentRevision = documentContentRevision_;
-  cameraBasisCache_.framePtr = framePtr.get();
+  cameraBasisCache_.mailboxRevision = mailboxRevision_;
+  cameraBasisCache_.publicationSerial = snapshot.publicationSerial;
+  cameraBasisCache_.hasFrame = hasFrame;
   cameraBasisCache_.right = basis.right;
   cameraBasisCache_.up = basis.up;
   cameraBasisCache_.forward = basis.forward;
@@ -2033,14 +2044,18 @@ const GameViewport::CameraBasisCache &GameViewport::cachedCameraBasis() const {
 }
 
 const GameViewport::GizmoHitCache &GameViewport::cachedGizmoHit() const {
-  const auto framePtr = mailbox_ ? mailbox_->latestTyped(presentationMatchEpoch_) : nullptr;
+  const auto snapshot =
+      mailbox_ ? mailbox_->latestSnapshot(presentationMatchEpoch_) : FrameMailbox::LatestSnapshot{};
+  const auto &framePtr = snapshot.frame;
+  const bool hasFrame = (framePtr != nullptr);
   const float w = static_cast<float>(width());
   const float h = static_cast<float>(height());
   const double dpr = window() ? std::max(1.0, window()->effectiveDevicePixelRatio()) : 1.0;
-  const void *docPtr = typedDocument_.get();
-  if (gizmoHitCache_.valid && gizmoHitCache_.docPtr == docPtr &&
+  if (gizmoHitCache_.valid && gizmoHitCache_.docRevision == documentRevision_ &&
       gizmoHitCache_.docContentRevision == documentContentRevision_ &&
-      gizmoHitCache_.framePtr == framePtr.get() &&
+      gizmoHitCache_.mailboxRevision == mailboxRevision_ &&
+      gizmoHitCache_.publicationSerial == snapshot.publicationSerial &&
+      gizmoHitCache_.hasFrame == hasFrame &&
       gizmoHitCache_.selectedEntityId == editorOverlay_.selectedEntityId &&
       gizmoHitCache_.transformTool == editorOverlay_.transformTool &&
       gizmoHitCache_.coordinateSpace == editorOverlay_.coordinateSpace &&
@@ -2049,9 +2064,11 @@ const GameViewport::GizmoHitCache &GameViewport::cachedGizmoHit() const {
   }
 
   gizmoHitCache_ = GizmoHitCache{};
-  gizmoHitCache_.docPtr = docPtr;
+  gizmoHitCache_.docRevision = documentRevision_;
   gizmoHitCache_.docContentRevision = documentContentRevision_;
-  gizmoHitCache_.framePtr = framePtr.get();
+  gizmoHitCache_.mailboxRevision = mailboxRevision_;
+  gizmoHitCache_.publicationSerial = snapshot.publicationSerial;
+  gizmoHitCache_.hasFrame = hasFrame;
   gizmoHitCache_.selectedEntityId = editorOverlay_.selectedEntityId;
   gizmoHitCache_.transformTool = editorOverlay_.transformTool;
   gizmoHitCache_.coordinateSpace = editorOverlay_.coordinateSpace;
