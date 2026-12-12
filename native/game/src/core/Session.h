@@ -185,9 +185,16 @@ private:
   materializeNativeEvents(const std::vector<RuntimeEvent> &events);
   static int compareRuntimeEvent(const RuntimeEvent &a, const RuntimeEvent &b) noexcept;
 
+  struct ViewerCameraResolution3D {
+    std::string activeCameraId;
+    schema::NativeGameFixedCamera fallbackCamera;
+    bool applyViewerYawPitchAfterResolve = false;
+    std::optional<std::pair<double, double>> explicitFirstPersonYawPitch;
+  };
+
   void adopt(Session &candidate) noexcept;
   void requireRecoverable() const;
-  void createSpatialWorld();
+  void createSpatialWorld(bool installAuthoredJoints = true);
   void openScene(const std::string &id);
   void insertEntitiesIntoRegistry(std::span<const RuntimeEntity> entities);
   RuntimeEntity3D materializeEntity3D(entt::entity entity) const;
@@ -213,6 +220,7 @@ private:
   schema::NativeGameFixedCamera resolveFixedCamera3D() const;
   schema::NativeGameFixedCamera resolveFirstPersonCameraForEntity3D(
       std::string_view targetId, const std::optional<std::pair<double, double>> &yawPitch) const;
+  ViewerCameraResolution3D resolveViewerCameraInput3D(const PlayerRosterEntry *viewer) const;
   ScriptCameraAim resolveCameraAimTyped() const;
   ScriptCameraAim resolveCameraAimForPlayerTyped(const PlayerRosterEntry &entry) const;
   ScriptResult invokeTyped(entt::entity entity, const std::string &entityId,

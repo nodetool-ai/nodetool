@@ -28,11 +28,13 @@
 #include <array>
 #include <bit>
 #include <cmath>
+#include <compare>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <set>
 #include <span>
 #include <string>
@@ -47,10 +49,37 @@ namespace {
 constexpr double kPi = 3.14159265358979323846;
 constexpr std::array<std::uint8_t, 8> kSnapshotMagic = {'N', 'T', 'P', 'H',
                                                         'Y', 'S', '0', '1'};
-constexpr std::uint32_t kSnapshotFormatVersion = 1U;
+constexpr std::uint32_t kSnapshotFormatVersionV1 = 1U;
+constexpr std::uint32_t kSnapshotFormatVersion = 2U;
 constexpr std::size_t kMaxSnapshotBytes = std::size_t{16} * 1024 * 1024;
+constexpr std::uint32_t kMaxBodies = 20000U;
 constexpr std::uint32_t kMaxJoints = 1024U;
+constexpr std::uint32_t kMaxSubShapeContacts = 100000U;
 constexpr std::size_t kMaxCompoundSubShapes = 64U;
+
+struct SubShapeContactKey {
+  JPH::uint32 body1 = 0;
+  JPH::uint32 subShape1 = 0;
+  JPH::uint32 body2 = 0;
+  JPH::uint32 subShape2 = 0;
+  auto operator<=>(const SubShapeContactKey &) const = default;
+};
+
+SubShapeContactKey makeSubShapeContactKey(JPH::uint32 bodyA,
+                                          JPH::uint32 subA,
+                                          JPH::uint32 bodyB,
+                                          JPH::uint32 subB) noexcept {
+  if (bodyA < bodyB || (bodyA == bodyB && subA <= subB)) {
+    return SubShapeContactKey{bodyA, subA, bodyB, subB};
+  }
+  return SubShapeContactKey{bodyB, subB, bodyA, subA};
+}
+
+struct BodyAllocatorState {
+  std::uint32_t nextBodySlot = 0;
+  std::vector<std::uint32_t> freeBodySlots;
+  std::map<std::uint32_t, std::uint8_t> slotSequences;
+};
 
 class Broad final : public JPH::BroadPhaseLayerInterface {
 public:
@@ -324,10 +353,14 @@ struct ByteReader {
 
 std::vector<std::uint8_t> encodeFramedWorldState(
     const std::vector<schema::NativeGameJoint3D> &joints,
+    const BodyAllocatorState &allocatorState,
+    const std::map<SubShapeContactKey, bool> &subShapeContacts,
     std::string_view rawJoltBytes) {
   std::vector<std::uint8_t> out;
-  out.reserve(kSnapshotMagic.size() + 12 + joints.size() * 140 +
-              rawJoltBytes.size());
+  out.reserve(kSnapshotMagic.size() + 32 + joints.size() * 140 +
+              allocatorState.freeBodySlots.size() * 4 +
+              allocatorState.slotSequences.size() * 5 +
+              subShapeContacts.size() * 17 + rawJoltBytes.size());
   out.insert(out.end(), kSnapshotMagic.begin(), kSnapshotMagic.end());
   writeU32(out, kSnapshotFormatVersion);
   writeU32(out, static_cast<std::uint32_t>(joints.size()));
@@ -377,6 +410,24 @@ std::vector<std::uint8_t> encodeFramedWorldState(
       writeDouble(out, *j.maxMotorTorque);
     }
   }
+  writeU32(out, allocatorState.nextBodySlot);
+  writeU32(out, static_cast<std::uint32_t>(allocatorState.freeBodySlots.size()));
+  for (const std::uint32_t slot : allocatorState.freeBodySlots) {
+    writeU32(out, slot);
+  }
+  writeU32(out, static_cast<std::uint32_t>(allocatorState.slotSequences.size()));
+  for (const auto &[slot, seq] : allocatorState.slotSequences) {
+    writeU32(out, slot);
+    writeU8(out, seq);
+  }
+  writeU32(out, static_cast<std::uint32_t>(subShapeContacts.size()));
+  for (const auto &[key, sensor] : subShapeContacts) {
+    writeU32(out, key.body1);
+    writeU32(out, key.subShape1);
+    writeU32(out, key.body2);
+    writeU32(out, key.subShape2);
+    writeU8(out, sensor ? 1U : 0U);
+  }
   writeU32(out, static_cast<std::uint32_t>(rawJoltBytes.size()));
   out.insert(out.end(),
              reinterpret_cast<const std::uint8_t *>(rawJoltBytes.data()),
@@ -385,10 +436,15 @@ std::vector<std::uint8_t> encodeFramedWorldState(
   return out;
 }
 
-bool decodeFramedWorldState(std::span<const std::uint8_t> bytes,
-                            std::vector<schema::NativeGameJoint3D> &outJoints,
-                            std::span<const std::uint8_t> &outRawJolt) {
+bool decodeFramedWorldState(
+    std::span<const std::uint8_t> bytes,
+    std::vector<schema::NativeGameJoint3D> &outJoints,
+    std::optional<BodyAllocatorState> &outAllocatorState,
+    std::optional<std::map<SubShapeContactKey, bool>> &outSubShapeContacts,
+    std::span<const std::uint8_t> &outRawJolt) {
   outJoints.clear();
+  outAllocatorState.reset();
+  outSubShapeContacts.reset();
   if (bytes.size() < kSnapshotMagic.size() ||
       std::memcmp(bytes.data(), kSnapshotMagic.data(), kSnapshotMagic.size()) !=
           0) {
@@ -398,7 +454,7 @@ bool decodeFramedWorldState(std::span<const std::uint8_t> bytes,
 
   ByteReader reader{bytes, kSnapshotMagic.size()};
   const std::uint32_t version = reader.readU32();
-  if (version != kSnapshotFormatVersion) {
+  if (version != kSnapshotFormatVersionV1 && version != kSnapshotFormatVersion) {
     throw Error("snapshot_error", "Unsupported physics snapshot format version");
   }
   const std::uint32_t jointCount = reader.readU32();
@@ -445,6 +501,56 @@ bool decodeFramedWorldState(std::span<const std::uint8_t> bytes,
       j.maxMotorTorque = reader.readDouble();
     }
     outJoints.push_back(std::move(j));
+  }
+  if (version >= kSnapshotFormatVersion) {
+    BodyAllocatorState alloc;
+    alloc.nextBodySlot = reader.readU32();
+    if (alloc.nextBodySlot > kMaxBodies) {
+      throw Error("snapshot_error", "Physics snapshot body slot cursor out of range");
+    }
+    const std::uint32_t freeCount = reader.readU32();
+    if (freeCount > kMaxBodies) {
+      throw Error("snapshot_error", "Physics snapshot free-slot count exceeds limit");
+    }
+    alloc.freeBodySlots.reserve(freeCount);
+    for (std::uint32_t i = 0; i < freeCount; ++i) {
+      const std::uint32_t slot = reader.readU32();
+      if (slot >= kMaxBodies) {
+        throw Error("snapshot_error", "Physics snapshot free slot out of range");
+      }
+      alloc.freeBodySlots.push_back(slot);
+    }
+    const std::uint32_t seqCount = reader.readU32();
+    if (seqCount > kMaxBodies) {
+      throw Error("snapshot_error", "Physics snapshot sequence table exceeds limit");
+    }
+    for (std::uint32_t i = 0; i < seqCount; ++i) {
+      const std::uint32_t slot = reader.readU32();
+      const std::uint8_t seq = reader.readU8();
+      if (slot >= kMaxBodies) {
+        throw Error("snapshot_error", "Physics snapshot sequence slot out of range");
+      }
+      alloc.slotSequences[slot] = seq;
+    }
+    outAllocatorState = std::move(alloc);
+
+    const std::uint32_t contactCount = reader.readU32();
+    if (contactCount > kMaxSubShapeContacts) {
+      throw Error("snapshot_error", "Physics snapshot contact count exceeds limit");
+    }
+    std::map<SubShapeContactKey, bool> subContacts;
+    for (std::uint32_t i = 0; i < contactCount; ++i) {
+      const std::uint32_t b1 = reader.readU32();
+      const std::uint32_t s1 = reader.readU32();
+      const std::uint32_t b2 = reader.readU32();
+      const std::uint32_t s2 = reader.readU32();
+      const std::uint8_t sensorFlag = reader.readU8();
+      if (sensorFlag > 1U) {
+        throw Error("snapshot_error", "Invalid contact sensor flag in snapshot");
+      }
+      subContacts[makeSubShapeContactKey(b1, s1, b2, s2)] = (sensorFlag == 1U);
+    }
+    outSubShapeContacts = std::move(subContacts);
   }
   const std::uint32_t payloadLen = reader.readU32();
   reader.require(payloadLen);
@@ -509,22 +615,54 @@ struct PhysicsWorld::Impl : JPH::ContactListener {
   std::vector<schema::NativeGamePhysicsMaterial> materials;
   std::map<std::string, schema::NativeGamePhysicsMaterial> materialById;
   std::map<JPH::uint32, std::string> names;
-  std::map<std::pair<JPH::uint32, JPH::uint32>, bool> activeContacts;
+  std::map<SubShapeContactKey, bool> activeSubShapeContacts;
   std::map<std::string, JPH::BodyID> bodies;
   std::map<std::string, JPH::Ref<JPH::CharacterVirtual>> characters;
   // Maintained in exact JPH::ConstraintManager::mConstraints index order via
   // swap-and-pop removal so snapshot/restore preserves constraint indices.
   std::vector<ActiveJoint> activeJoints;
+  BodyAllocatorState bodyAllocator;
   std::uint32_t nextCharacterId = 1;
 
+  JPH::BodyID allocateBodyId() {
+    std::uint32_t slot = 0;
+    if (!bodyAllocator.freeBodySlots.empty()) {
+      slot = bodyAllocator.freeBodySlots.back();
+      bodyAllocator.freeBodySlots.pop_back();
+    } else if (bodyAllocator.nextBodySlot < kMaxBodies) {
+      slot = bodyAllocator.nextBodySlot++;
+    } else {
+      throw Error("resource_limit", "Physics body capacity reached");
+    }
+    std::uint8_t &seq = bodyAllocator.slotSequences[slot];
+    seq = (seq == 255U) ? 1U : static_cast<std::uint8_t>(seq + 1U);
+    return JPH::BodyID(slot, seq);
+  }
+
+  void recordAllocatedBodyId(JPH::BodyID id) {
+    if (id.IsInvalid()) {
+      return;
+    }
+    const std::uint32_t slot = id.GetIndex();
+    const std::uint8_t seq = id.GetSequenceNumber();
+    if (slot < kMaxBodies) {
+      if (slot + 1U > bodyAllocator.nextBodySlot) {
+        bodyAllocator.nextBodySlot = slot + 1U;
+      }
+      auto &storedSeq = bodyAllocator.slotSequences[slot];
+      if (seq > storedSeq) {
+        storedSeq = seq;
+      }
+    }
+  }
+
   void OnContactAdded(const JPH::Body &a, const JPH::Body &b,
-                      const JPH::ContactManifold &,
+                      const JPH::ContactManifold &manifold,
                       JPH::ContactSettings &) override {
-    activeContacts[{std::min(a.GetID().GetIndexAndSequenceNumber(),
-                             b.GetID().GetIndexAndSequenceNumber()),
-                    std::max(a.GetID().GetIndexAndSequenceNumber(),
-                             b.GetID().GetIndexAndSequenceNumber())}] =
-        a.IsSensor() || b.IsSensor();
+    activeSubShapeContacts[makeSubShapeContactKey(
+        a.GetID().GetIndexAndSequenceNumber(), manifold.mSubShapeID1.GetValue(),
+        b.GetID().GetIndexAndSequenceNumber(),
+        manifold.mSubShapeID2.GetValue())] = a.IsSensor() || b.IsSensor();
   }
   void OnContactPersisted(const JPH::Body &a, const JPH::Body &b,
                           const JPH::ContactManifold &m,
@@ -532,9 +670,25 @@ struct PhysicsWorld::Impl : JPH::ContactListener {
     OnContactAdded(a, b, m, settings);
   }
   void OnContactRemoved(const JPH::SubShapeIDPair &pair) override {
-    const auto a = pair.GetBody1ID().GetIndexAndSequenceNumber(),
-               b = pair.GetBody2ID().GetIndexAndSequenceNumber();
-    activeContacts.erase({std::min(a, b), std::max(a, b)});
+    activeSubShapeContacts.erase(makeSubShapeContactKey(
+        pair.GetBody1ID().GetIndexAndSequenceNumber(),
+        pair.GetSubShapeID1().GetValue(),
+        pair.GetBody2ID().GetIndexAndSequenceNumber(),
+        pair.GetSubShapeID2().GetValue()));
+  }
+
+  std::map<std::pair<JPH::uint32, JPH::uint32>, bool>
+  aggregatedBodyContacts() const {
+    std::map<std::pair<JPH::uint32, JPH::uint32>, bool> out;
+    for (const auto &[key, sensor] : activeSubShapeContacts) {
+      const auto pair = std::pair<JPH::uint32, JPH::uint32>{
+          std::min(key.body1, key.body2), std::max(key.body1, key.body2)};
+      auto [it, inserted] = out.emplace(pair, sensor);
+      if (!inserted && sensor) {
+        it->second = true;
+      }
+    }
+    return out;
   }
 
   explicit Impl(
@@ -570,7 +724,7 @@ struct PhysicsWorld::Impl : JPH::ContactListener {
     }
 
     world.SetContactListener(this);
-    world.Init(20000, 0, 40000, 20000, broad, broadFilter, pairFilter);
+    world.Init(kMaxBodies, 0, 40000, 20000, broad, broadFilter, pairFilter);
     world.SetGravity(toJoltVec(gravity));
     for (const auto &e : authored) {
       add(e, restoredIds);
@@ -799,23 +953,30 @@ struct PhysicsWorld::Impl : JPH::ContactListener {
               ? *e.velocity
               : (entity.body.has_value() ? entity.body->velocity : Vec3{0.0, 0.0, 0.0});
       settings.mLinearVelocity = toJoltVec(initialVelocity);
+      JPH::BodyID assigned;
       if (restoredIds) {
         if (const auto restoredIt = restoredIds->find(id);
             restoredIt != restoredIds->end()) {
-          const JPH::BodyID assigned(restoredIt->second);
-          if (!world.GetBodyInterface().CreateBodyWithID(assigned, settings)) {
+          assigned = JPH::BodyID(restoredIt->second);
+          if (assigned.IsInvalid() || assigned.GetIndex() >= kMaxBodies ||
+              !world.GetBodyInterface().CreateBodyWithID(assigned, settings)) {
             throw Error("snapshot_error", "Invalid body identity");
           }
-          bodies[id] = assigned;
-          world.GetBodyInterface().AddBody(assigned, JPH::EActivation::Activate);
+          recordAllocatedBodyId(assigned);
         } else {
-          bodies[id] = world.GetBodyInterface().CreateAndAddBody(
-              settings, JPH::EActivation::Activate);
+          assigned = allocateBodyId();
+          if (!world.GetBodyInterface().CreateBodyWithID(assigned, settings)) {
+            throw Error("resource_limit", "Physics body capacity reached");
+          }
         }
       } else {
-        bodies[id] = world.GetBodyInterface().CreateAndAddBody(
-            settings, JPH::EActivation::Activate);
+        assigned = allocateBodyId();
+        if (!world.GetBodyInterface().CreateBodyWithID(assigned, settings)) {
+          throw Error("resource_limit", "Physics body capacity reached");
+        }
       }
+      bodies[id] = assigned;
+      world.GetBodyInterface().AddBody(assigned, JPH::EActivation::Activate);
       if (bodies[id].IsInvalid()) {
         throw Error("resource_limit", "Physics body capacity reached");
       }
@@ -915,9 +1076,10 @@ struct PhysicsWorld::Impl : JPH::ContactListener {
         if (hi - lo >= 2.0F * JPH::JPH_PI - 1e-4F) {
           settings.mLimitsMin = -JPH::JPH_PI;
           settings.mLimitsMax = JPH::JPH_PI;
-        } else if (lo <= 0.0F && hi >= 0.0F) {
-          float clampedLo = std::max(lo, -JPH::JPH_PI);
-          float clampedHi = std::min(hi, JPH::JPH_PI);
+        } else if (lo >= -JPH::JPH_PI && hi <= JPH::JPH_PI &&
+                   lo <= 0.0F && hi >= 0.0F) {
+          float clampedLo = lo;
+          float clampedHi = hi;
           if (clampedLo == clampedHi) {
             clampedLo = -1e-4F;
             clampedHi = 1e-4F;
@@ -926,7 +1088,8 @@ struct PhysicsWorld::Impl : JPH::ContactListener {
           settings.mLimitsMax = clampedHi;
         } else {
           // Shift the zero-angle reference frame to the midpoint so Jolt's
-          // mLimitsMin <= 0 <= mLimitsMax invariant holds for off-zero ranges.
+          // mLimitsMin <= 0 <= mLimitsMax and [-pi, pi] invariants hold for
+          // both off-zero and asymmetric spans shorter than one revolution.
           const float mid = 0.5F * (lo + hi);
           float halfSpan = std::min(0.5F * (hi - lo), JPH::JPH_PI);
           if (halfSpan < 1e-4F) {
@@ -1085,13 +1248,28 @@ void PhysicsWorld::reconcileTyped(std::span<const RuntimeEntity> entities) {
     nextAuthored.push_back(*e3d);
   }
   auto &bi = impl_->world.GetBodyInterface();
+  std::set<JPH::uint32> removedBodyRawIds;
   for (auto it = impl_->bodies.begin(); it != impl_->bodies.end();) {
     if (!ids.contains(it->first)) {
+      const JPH::BodyID removedId = it->second;
+      const JPH::uint32 rawId = removedId.GetIndexAndSequenceNumber();
+      removedBodyRawIds.insert(rawId);
       // Remove every constraint referencing this body BEFORE removing the body.
       impl_->removeConstraintsForEntity(it->first);
-      impl_->names.erase(it->second.GetIndexAndSequenceNumber());
-      bi.RemoveBody(it->second);
-      bi.DestroyBody(it->second);
+      impl_->names.erase(rawId);
+      for (auto cit = impl_->activeSubShapeContacts.begin();
+           cit != impl_->activeSubShapeContacts.end();) {
+        if (cit->first.body1 == rawId || cit->first.body2 == rawId) {
+          cit = impl_->activeSubShapeContacts.erase(cit);
+        } else {
+          ++cit;
+        }
+      }
+      bi.RemoveBody(removedId);
+      bi.DestroyBody(removedId);
+      if (!removedId.IsInvalid() && removedId.GetIndex() < kMaxBodies) {
+        impl_->bodyAllocator.freeBodySlots.push_back(removedId.GetIndex());
+      }
       it = impl_->bodies.erase(it);
     } else {
       ++it;
@@ -1102,6 +1280,25 @@ void PhysicsWorld::reconcileTyped(std::span<const RuntimeEntity> entities) {
       it = impl_->characters.erase(it);
     } else {
       ++it;
+    }
+  }
+  // Invalidate character support references whose supporting body disappeared
+  // BEFORE spawning any new bodies so stale ground body IDs can never linger.
+  if (!removedBodyRawIds.empty()) {
+    for (const auto &e : nextAuthored) {
+      const auto charIt = impl_->characters.find(e.authored.id);
+      if (charIt == impl_->characters.end()) {
+        continue;
+      }
+      auto &c = *charIt->second;
+      const JPH::BodyID groundId = c.GetGroundBodyID();
+      if (!groundId.IsInvalid() &&
+          removedBodyRawIds.contains(groundId.GetIndexAndSequenceNumber())) {
+        const auto objLayer = colliderLayer(e.authored.collider);
+        c.RefreshContacts(impl_->world.GetDefaultBroadPhaseLayerFilter(objLayer),
+                          impl_->world.GetDefaultLayerFilter(objLayer), {}, {},
+                          impl_->allocator);
+      }
     }
   }
   for (const auto &e : nextAuthored) {
@@ -1134,12 +1331,24 @@ void PhysicsWorld::stepTyped(const std::map<std::string, MovementIntent> &intent
       }
       jump = in.jump;
     }
-    auto move = toJoltVec(moveVec);
+    (void)toJoltVec(moveVec);
     if (!entity.character.has_value()) {
       continue;
     }
     const auto &characterCfg = *entity.character;
     const float stepHeight = static_cast<float>(characterCfg.stepHeight);
+    const auto objLayer = colliderLayer(entity.collider);
+
+    // If a character's supporting ground body no longer exists (e.g. after
+    // restore from a snapshot where ground was removed), refresh contacts so
+    // stale ground state or velocity is never reused.
+    const JPH::BodyID groundId = c.GetGroundBodyID();
+    if (!groundId.IsInvalid() &&
+        !x.names.contains(groundId.GetIndexAndSequenceNumber())) {
+      c.RefreshContacts(x.world.GetDefaultBroadPhaseLayerFilter(objLayer),
+                        x.world.GetDefaultLayerFilter(objLayer), {}, {},
+                        x.allocator);
+    }
 
     if (characterCfg.motor.has_value()) {
       // Refresh supporting ground body velocity (e.g. moving kinematic platform).
@@ -1154,31 +1363,18 @@ void PhysicsWorld::stepTyped(const std::map<std::string, MovementIntent> &intent
           characterCfg.jumpSpeed, static_cast<double>(dt), x.gravity);
       c.SetLinearVelocity(toJoltVec(motorOut.velocity));
     } else {
-      // Exact legacy character velocity behavior when character.motor is omitted.
-      if (move.LengthSq() > 1.F) {
-        move = move.Normalized();
-      }
-      const float speed = static_cast<float>(characterCfg.speed);
-      const float jumpSpeed = static_cast<float>(characterCfg.jumpSpeed);
-      auto velocity = c.GetLinearVelocity();
+      // Exact legacy character velocity behavior shared with ClientPredictor.
       const bool grounded =
           c.GetGroundState() == JPH::CharacterBase::EGroundState::OnGround;
-      velocity.SetX(move.GetX() * speed);
-      velocity.SetZ(move.GetZ() * speed);
-      if (grounded) {
-        velocity.SetY(c.GetGroundVelocity().GetY());
-        if (jump) {
-          velocity.SetY(jumpSpeed);
-        }
-      } else {
-        velocity += x.world.GetGravity() * dt;
-      }
-      c.SetLinearVelocity(velocity);
+      const auto legacyOut = CharacterMotor::stepLegacy3D(
+          fromJoltVec(c.GetLinearVelocity()), moveVec, grounded, jump,
+          fromJoltVec(c.GetGroundVelocity()), characterCfg.speed,
+          characterCfg.jumpSpeed, static_cast<double>(dt), x.gravity);
+      c.SetLinearVelocity(toJoltVec(legacyOut.velocity));
     }
 
     JPH::CharacterVirtual::ExtendedUpdateSettings settings;
     settings.mWalkStairsStepUp = JPH::Vec3(0.F, stepHeight, 0.F);
-    const auto objLayer = colliderLayer(entity.collider);
     c.ExtendedUpdate(dt, x.world.GetGravity(), settings,
                      x.world.GetDefaultBroadPhaseLayerFilter(objLayer),
                      x.world.GetDefaultLayerFilter(objLayer),
@@ -1366,7 +1562,7 @@ std::vector<ContactEvent> PhysicsWorld::contactsTyped() const {
   auto add = [&](const std::string &a, const std::string &b, bool sensor) {
     pairs[{std::min(a, b), std::max(a, b)}] = sensor;
   };
-  for (const auto &[pair, sensor] : impl_->activeContacts) {
+  for (const auto &[pair, sensor] : impl_->aggregatedBodyContacts()) {
     auto a = impl_->names.find(pair.first), b = impl_->names.find(pair.second);
     if (a != impl_->names.end() && b != impl_->names.end()) {
       add(a->second, b->second, sensor);
@@ -1458,7 +1654,8 @@ PhysicsSnapshot PhysicsWorld::snapshotTyped() const {
     jointDefs.push_back(aj.def);
   }
   snap.joltStateBytes = encodeFramedWorldState(
-      jointDefs, std::string_view(worldBytes.data(), worldBytes.size()));
+      jointDefs, impl_->bodyAllocator, impl_->activeSubShapeContacts,
+      std::string_view(worldBytes.data(), worldBytes.size()));
 
   for (const auto &[id, c] : impl_->characters) {
     JPH::StateRecorderImpl saved;
@@ -1469,8 +1666,9 @@ PhysicsSnapshot PhysicsWorld::snapshotTyped() const {
         reinterpret_cast<const std::uint8_t *>(charBytes.data()) +
             charBytes.size());
   }
-  snap.activeContacts.reserve(impl_->activeContacts.size());
-  for (const auto &[pair, sensor] : impl_->activeContacts) {
+  const auto bodyContacts = impl_->aggregatedBodyContacts();
+  snap.activeContacts.reserve(bodyContacts.size());
+  for (const auto &[pair, sensor] : bodyContacts) {
     snap.activeContacts.push_back(
         PhysicsContactPair3D{pair.first, pair.second, sensor});
   }
@@ -1492,8 +1690,11 @@ void PhysicsWorld::restoreTyped(const PhysicsSnapshot &saved) {
   }
 
   std::vector<schema::NativeGameJoint3D> restoredJoints;
+  std::optional<BodyAllocatorState> restoredAllocator;
+  std::optional<std::map<SubShapeContactKey, bool>> restoredSubShapeContacts;
   std::span<const std::uint8_t> rawJoltBytes;
   (void)decodeFramedWorldState(snap->joltStateBytes, restoredJoints,
+                               restoredAllocator, restoredSubShapeContacts,
                                rawJoltBytes);
   if (rawJoltBytes.empty() || rawJoltBytes.size() > kMaxSnapshotBytes) {
     throw Error("snapshot_error", "Invalid physics world state");
@@ -1503,10 +1704,15 @@ void PhysicsWorld::restoreTyped(const PhysicsSnapshot &saved) {
   for (const auto &[id, rawId] : snap->bodyIds) {
     bodyIds[id] = static_cast<JPH::uint32>(rawId);
   }
-  std::map<std::pair<JPH::uint32, JPH::uint32>, bool> contacts;
-  for (const auto &c : snap->activeContacts) {
-    contacts[{static_cast<JPH::uint32>(c.bodyA),
-              static_cast<JPH::uint32>(c.bodyB)}] = c.sensor;
+  std::map<SubShapeContactKey, bool> subContacts;
+  if (restoredSubShapeContacts.has_value()) {
+    subContacts = std::move(*restoredSubShapeContacts);
+  } else {
+    for (const auto &c : snap->activeContacts) {
+      subContacts[makeSubShapeContactKey(static_cast<JPH::uint32>(c.bodyA), 0U,
+                                         static_cast<JPH::uint32>(c.bodyB),
+                                         0U)] = c.sensor;
+    }
   }
 
   auto next = std::make_unique<Impl>(impl_->authored, impl_->gravity,
@@ -1521,8 +1727,16 @@ void PhysicsWorld::restoreTyped(const PhysicsSnapshot &saved) {
       throw Error("snapshot_error", "Unknown physics body identity");
     }
   }
+  if (restoredAllocator.has_value()) {
+    next->bodyAllocator = std::move(*restoredAllocator);
+    // Ensure every live body's slot/sequence is reflected in the allocator state.
+    for (const auto &[id, body] : next->bodies) {
+      (void)id;
+      next->recordAllocatedBodyId(body);
+    }
+  }
   next->nextCharacterId = snap->nextCharacterId;
-  next->activeContacts = std::move(contacts);
+  next->activeSubShapeContacts = std::move(subContacts);
 
   JPH::StateRecorderImpl stream;
   stream.WriteBytes(reinterpret_cast<const char *>(rawJoltBytes.data()),
@@ -1545,6 +1759,9 @@ void PhysicsWorld::restoreTyped(const PhysicsSnapshot &saved) {
     if (state.IsFailed()) {
       throw Error("snapshot_error", "Invalid character state");
     }
+    // Preserve sequence counter for any saved character ground body ID even on
+    // legacy v1 snapshots so future spawns cannot alias it.
+    next->recordAllocatedBodyId(c->GetGroundBodyID());
   }
   impl_.reset(next.release());
 }

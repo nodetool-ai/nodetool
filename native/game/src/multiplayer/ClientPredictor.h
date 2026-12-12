@@ -19,11 +19,15 @@ struct StaticColliderBox {
   std::array<float, 3> position{0.0f, 0.0f, 0.0f};
   std::array<float, 4> rotation{0.0f, 0.0f, 0.0f, 1.0f};
   std::array<float, 3> halfExtents{0.5f, 0.5f, 0.5f};
+  bool isKinematic = false;
+  std::array<float, 3> localOffset{0.0f, 0.0f, 0.0f};
+  std::array<float, 4> localRotation{0.0f, 0.0f, 0.0f, 1.0f};
 };
 
 struct MovingPlatformSample {
   std::string entityId;
   std::array<float, 3> position{0.0f, 0.0f, 0.0f};
+  std::array<float, 4> rotation{0.0f, 0.0f, 0.0f, 1.0f};
   std::array<float, 3> halfExtents{1.5f, 0.25f, 1.5f};
   std::array<float, 3> linearVelocity{0.0f, 0.0f, 0.0f};
 };
@@ -37,6 +41,7 @@ struct ClientPredictorConfig {
   double jumpSpeed = 6.0;
   double maxSlopeDegrees = 45.0;
   Vec3 gravity{0.0, -9.81, 0.0};
+  double gravityScale2D = 1.0;
   std::optional<schema::NativeGameCharacterMotor> motorConfig;
   float teleportSnapThresholdMeters = 1.5f;
   float teleportSnapThresholdDegrees = 45.0f;
@@ -93,16 +98,24 @@ public:
   const ClientPredictorConfig &config() const noexcept { return config_; }
 
   void setStaticColliders(std::vector<StaticColliderBox> colliders);
+  const std::vector<StaticColliderBox> &staticColliders() const noexcept {
+    return staticColliders_;
+  }
   void setMovingPlatforms(std::vector<MovingPlatformSample> platforms);
 
   // Initializes or resets local character state without recording a correction error.
   void resetToAuthoritative(std::uint32_t matchEpoch, std::uint32_t entityHandle,
                             const std::array<float, 3> &pos, const std::array<float, 4> &rot,
                             const std::array<float, 3> &vel, bool grounded,
-                            const std::array<float, 3> &platformVel = {0.0f, 0.0f, 0.0f});
+                            const std::array<float, 3> &platformVel = {0.0f, 0.0f, 0.0f},
+                            std::uint32_t entityGeneration = 0);
 
-  // Clears all pending unacknowledged inputs and resets jump edge tracking (e.g. suspend/epoch).
+  // Clears all pending unacknowledged inputs and resets jump edge tracking.
   void clearHistory() noexcept;
+
+  // Invalidates prediction completely (ownership loss, suspend, or scene/epoch transition)
+  // so no local steps run until resetToAuthoritative receives a new authoritative entity.
+  void invalidate() noexcept;
 
   // Advances predicted local character state immediately on input submission (0 ms local latency).
   void predictLocalStep(std::uint32_t matchEpoch, std::uint32_t inputSeq,
@@ -116,7 +129,8 @@ public:
                              const std::array<float, 3> &authPos,
                              const std::array<float, 4> &authRot,
                              const std::array<float, 3> &authVel, bool authGrounded,
-                             const std::array<float, 3> &authPlatformVel, bool ownershipChanged);
+                             const std::array<float, 3> &authPlatformVel, bool ownershipChanged,
+                             std::uint32_t entityGeneration = 0);
 
   // Exponentially decays visual smoothing offset independently of simulation/collision state.
   void decayVisualCorrection(float renderDt) noexcept;
@@ -124,6 +138,7 @@ public:
   bool initialized() const noexcept { return initialized_; }
   std::uint32_t currentEpoch() const noexcept { return currentEpoch_; }
   std::uint32_t trackedEntityHandle() const noexcept { return trackedHandle_; }
+  std::uint32_t trackedEntityGeneration() const noexcept { return trackedGeneration_; }
   std::size_t historySize() const noexcept { return history_.size(); }
 
   // Simulation-authoritative predicted pose (used for collision and replay).
@@ -169,6 +184,7 @@ private:
   bool initialized_ = false;
   std::uint32_t currentEpoch_ = 0;
   std::uint32_t trackedHandle_ = 0;
+  std::uint32_t trackedGeneration_ = 0;
   bool prevJump_ = false;
   bool historyDroppedEntries_ = false;
   std::uint32_t droppedUpToSeq_ = 0;

@@ -63,14 +63,32 @@ void ClientPredictor::clearHistory() noexcept {
   droppedUpToSeq_ = 0;
 }
 
+void ClientPredictor::invalidate() noexcept {
+  initialized_ = false;
+  currentEpoch_ = 0;
+  trackedHandle_ = 0;
+  trackedGeneration_ = 0;
+  simPos_ = {0.0f, 0.0f, 0.0f};
+  simRot_ = {0.0f, 0.0f, 0.0f, 1.0f};
+  simVel_ = {0.0f, 0.0f, 0.0f};
+  simGrounded_ = false;
+  simPlatformVel_ = {0.0f, 0.0f, 0.0f};
+  visualPosOffset_ = {0.0f, 0.0f, 0.0f};
+  visualRenderRot_ = {0.0f, 0.0f, 0.0f, 1.0f};
+  hasVisualRotBlend_ = false;
+  clearHistory();
+}
+
 void ClientPredictor::resetToAuthoritative(std::uint32_t matchEpoch, std::uint32_t entityHandle,
                                            const std::array<float, 3> &pos,
                                            const std::array<float, 4> &rot,
                                            const std::array<float, 3> &vel, bool grounded,
-                                           const std::array<float, 3> &platformVel) {
+                                           const std::array<float, 3> &platformVel,
+                                           std::uint32_t entityGeneration) {
   initialized_ = true;
   currentEpoch_ = matchEpoch;
   trackedHandle_ = entityHandle;
+  trackedGeneration_ = entityGeneration;
   simPos_ = pos;
   simRot_ = normalizeQuat(rot);
   simVel_ = vel;
@@ -91,36 +109,22 @@ ClientPredictor::SimState ClientPredictor::stepSimulation(const SimState &in,
   }
 
   if (config_.dimension == 2u) {
-    const double speed = std::max(0.0, config_.maxSpeed);
-    out.vel[0] = static_cast<float>(static_cast<double>(move[0]) * speed);
-    if (config_.gravity[1] == 0.0) {
-      out.vel[1] = static_cast<float>(static_cast<double>(move[1]) * speed);
-    } else {
-      if (out.grounded && jumpEdge) {
-        out.vel[1] = static_cast<float>(config_.jumpSpeed);
-        out.grounded = false;
-      } else {
-        out.vel[1] += static_cast<float>(config_.gravity[1] * static_cast<double>(dt));
-      }
-    }
-    out.pos[0] += out.vel[0] * dt;
-    out.pos[1] += out.vel[1] * dt;
+    // Share the exact authoritative 2D velocity integration with World2D.cpp.
+    const schema::NativeGame2dVector curVel{static_cast<double>(in.vel[0]),
+                                            static_cast<double>(in.vel[1])};
+    const schema::NativeGame2dVector moveIntent{static_cast<double>(move[0]),
+                                                static_cast<double>(move[1])};
+    const schema::NativeGame2dVector grav2d{config_.gravity[0], config_.gravity[1]};
+    const Velocity2DStepResult stepped = CharacterMotor::step2D(
+        curVel, moveIntent, grav2d, config_.gravityScale2D, static_cast<double>(dt));
+    out.vel[0] = static_cast<float>(stepped.velocity.x);
+    out.vel[1] = static_cast<float>(stepped.velocity.y);
+    out.pos[0] += static_cast<float>(stepped.movedDelta.x);
+    out.pos[1] += static_cast<float>(stepped.movedDelta.y);
     return out;
   }
 
-  // 3D: Share the exact CharacterMotor::step equations with server World.cpp.
-  schema::NativeGameCharacterMotor effectiveMotor;
-  if (config_.motorConfig.has_value()) {
-    effectiveMotor = *config_.motorConfig;
-  } else {
-    // Match World.cpp legacy instant horizontal acceleration when motor config is omitted.
-    effectiveMotor.acceleration = 1e6;
-    effectiveMotor.braking = 1e6;
-    effectiveMotor.airControl = 1.0;
-    effectiveMotor.maxSlopeDegrees = config_.maxSlopeDegrees;
-    effectiveMotor.inheritPlatformVelocity = false;
-  }
-
+  // 3D: Share exact CharacterMotor::step / stepLegacy3D equations with server World.cpp.
   const Vec3 curVel{static_cast<double>(in.vel[0]), static_cast<double>(in.vel[1]),
                     static_cast<double>(in.vel[2])};
   const Vec3 desiredMove{static_cast<double>(move[0]), static_cast<double>(move[1]),
@@ -128,9 +132,14 @@ ClientPredictor::SimState ClientPredictor::stepSimulation(const SimState &in,
   const Vec3 platVel{static_cast<double>(in.platformVel[0]), static_cast<double>(in.platformVel[1]),
                      static_cast<double>(in.platformVel[2])};
 
-  const CharacterMotorStepResult stepped = CharacterMotor::step(
-      curVel, desiredMove, in.grounded, jumpEdge, platVel, effectiveMotor, config_.maxSpeed,
-      config_.jumpSpeed, static_cast<double>(dt), config_.gravity);
+  const CharacterMotorStepResult stepped =
+      config_.motorConfig.has_value()
+          ? CharacterMotor::step(curVel, desiredMove, in.grounded, jumpEdge, platVel,
+                                 *config_.motorConfig, config_.maxSpeed, config_.jumpSpeed,
+                                 static_cast<double>(dt), config_.gravity)
+          : CharacterMotor::stepLegacy3D(curVel, desiredMove, in.grounded, jumpEdge, platVel,
+                                         config_.maxSpeed, config_.jumpSpeed,
+                                         static_cast<double>(dt), config_.gravity);
 
   out.vel = {static_cast<float>(stepped.velocity[0]), static_cast<float>(stepped.velocity[1]),
              static_cast<float>(stepped.velocity[2])};
@@ -149,6 +158,8 @@ void ClientPredictor::resolveCollisions(SimState &state) const noexcept {
   if (config_.dimension != 3u) {
     return;
   }
+  constexpr float kSupportTolerance = 0.02f;
+  constexpr float kSeparatingVelEps = 0.05f;
   const float halfTotalHeight = config_.capsuleHalfHeight + config_.capsuleRadius;
   const float radius = config_.capsuleRadius;
   const double maxSlopeDeg =
@@ -163,7 +174,8 @@ void ClientPredictor::resolveCollisions(SimState &state) const noexcept {
                                const std::array<float, 4> &boxRot,
                                const std::array<float, 3> &halfExtents,
                                const std::array<float, 3> &surfaceVel) {
-    const auto invRot = conjugateQuat(normalizeQuat(boxRot));
+    const auto normRot = normalizeQuat(boxRot);
+    const auto invRot = conjugateQuat(normRot);
     const std::array<float, 3> rel{state.pos[0] - boxPos[0], state.pos[1] - boxPos[1],
                                    state.pos[2] - boxPos[2]};
     const std::array<float, 3> localPos = rotateByQuat(invRot, rel);
@@ -177,7 +189,34 @@ void ClientPredictor::resolveCollisions(SimState &state) const noexcept {
     const float penX = extX - std::fabs(localPos[0]);
     const float penY = extY - std::fabs(localPos[1]);
     const float penZ = extZ - std::fabs(localPos[2]);
-    if (penX <= 0.0f || penY <= 0.0f || penZ <= 0.0f) {
+
+    const bool penetrating = (penX > 0.0f && penY > 0.0f && penZ > 0.0f);
+    if (!penetrating) {
+      // Recognize touching walkable support within a small tolerance when motion
+      // is non-separating so stationary grounded characters keep support across frames.
+      if (penX < -kSupportTolerance || penY < -kSupportTolerance || penZ < -kSupportTolerance) {
+        return;
+      }
+      std::array<float, 3> localNormal{0.0f, 0.0f, 0.0f};
+      if (penY <= 0.0f && penX > 0.0f && penZ > 0.0f) {
+        localNormal[1] = (localPos[1] >= 0.0f) ? 1.0f : -1.0f;
+      } else if (penX <= 0.0f && penY > 0.0f && penZ > 0.0f) {
+        localNormal[0] = (localPos[0] >= 0.0f) ? 1.0f : -1.0f;
+      } else if (penZ <= 0.0f && penX > 0.0f && penY > 0.0f) {
+        localNormal[2] = (localPos[2] >= 0.0f) ? 1.0f : -1.0f;
+      } else {
+        return;
+      }
+      const std::array<float, 3> worldNormal = rotateByQuat(normRot, localNormal);
+      const float relVn = (state.vel[0] - surfaceVel[0]) * worldNormal[0] +
+                          (state.vel[1] - surfaceVel[1]) * worldNormal[1] +
+                          (state.vel[2] - surfaceVel[2]) * worldNormal[2];
+      const Vec3 normalVec{static_cast<double>(worldNormal[0]), static_cast<double>(worldNormal[1]),
+                           static_cast<double>(worldNormal[2])};
+      if (CharacterMotor::isWalkableSlope(normalVec, maxSlopeDeg) && relVn <= kSeparatingVelEps) {
+        hitWalkableGround = true;
+        sampledPlatformVel = surfaceVel;
+      }
       return;
     }
 
@@ -194,34 +233,37 @@ void ClientPredictor::resolveCollisions(SimState &state) const noexcept {
       localNormal[2] = (localPos[2] >= 0.0f) ? 1.0f : -1.0f;
     }
 
-    const std::array<float, 3> worldNormal = rotateByQuat(normalizeQuat(boxRot), localNormal);
+    const std::array<float, 3> worldNormal = rotateByQuat(normRot, localNormal);
     state.pos[0] += worldNormal[0] * penetration;
     state.pos[1] += worldNormal[1] * penetration;
     state.pos[2] += worldNormal[2] * penetration;
 
-    const float vn = state.vel[0] * worldNormal[0] + state.vel[1] * worldNormal[1] +
-                     state.vel[2] * worldNormal[2];
-    if (vn < 0.0f) {
-      state.vel[0] -= vn * worldNormal[0];
-      state.vel[1] -= vn * worldNormal[1];
-      state.vel[2] -= vn * worldNormal[2];
+    const float relVn = (state.vel[0] - surfaceVel[0]) * worldNormal[0] +
+                        (state.vel[1] - surfaceVel[1]) * worldNormal[1] +
+                        (state.vel[2] - surfaceVel[2]) * worldNormal[2];
+    if (relVn < 0.0f) {
+      state.vel[0] -= relVn * worldNormal[0];
+      state.vel[1] -= relVn * worldNormal[1];
+      state.vel[2] -= relVn * worldNormal[2];
     }
 
     const Vec3 normalVec{static_cast<double>(worldNormal[0]), static_cast<double>(worldNormal[1]),
                          static_cast<double>(worldNormal[2])};
-    if (CharacterMotor::isWalkableSlope(normalVec, maxSlopeDeg)) {
+    if (CharacterMotor::isWalkableSlope(normalVec, maxSlopeDeg) && relVn <= kSeparatingVelEps) {
       hitWalkableGround = true;
       sampledPlatformVel = surfaceVel;
     }
   };
 
   for (const auto &box : staticColliders_) {
+    if (box.isKinematic) {
+      continue;
+    }
     resolveAgainstBox(box.position, box.rotation, box.halfExtents, {0.0f, 0.0f, 0.0f});
   }
 
   for (const auto &plat : movingPlatforms_) {
-    resolveAgainstBox(plat.position, {0.0f, 0.0f, 0.0f, 1.0f}, plat.halfExtents,
-                      plat.linearVelocity);
+    resolveAgainstBox(plat.position, plat.rotation, plat.halfExtents, plat.linearVelocity);
   }
 
   state.grounded = hitWalkableGround;
@@ -232,11 +274,13 @@ void ClientPredictor::predictLocalStep(std::uint32_t matchEpoch, std::uint32_t i
                                        const std::array<float, 3> &move,
                                        const std::array<float, 2> &look, bool jump, float dt) {
   if (!initialized_) {
-    initialized_ = true;
-    currentEpoch_ = matchEpoch;
-  } else if (matchEpoch != currentEpoch_) {
-    currentEpoch_ = matchEpoch;
-    clearHistory();
+    return;
+  }
+  if (matchEpoch != currentEpoch_) {
+    // Never advance currentEpoch_ onto prior-scene simulated state; require an
+    // authoritative baseline/reset for the new epoch before resuming prediction.
+    invalidate();
+    return;
   }
 
   const bool jumpEdge = jump && !prevJump_;
@@ -282,13 +326,14 @@ ReconcileOutcome ClientPredictor::reconcile(
     std::uint32_t authoritativeEpoch, std::uint32_t entityHandle,
     std::uint32_t lastProcessedInputSeq, const std::array<float, 3> &authPos,
     const std::array<float, 4> &authRot, const std::array<float, 3> &authVel, bool authGrounded,
-    const std::array<float, 3> &authPlatformVel, bool ownershipChanged) {
+    const std::array<float, 3> &authPlatformVel, bool ownershipChanged,
+    std::uint32_t entityGeneration) {
   ReconcileOutcome outcome;
   const auto normalizedAuthRot = normalizeQuat(authRot);
 
   if (!initialized_) {
     resetToAuthoritative(authoritativeEpoch, entityHandle, authPos, normalizedAuthRot, authVel,
-                         authGrounded, authPlatformVel);
+                         authGrounded, authPlatformVel, entityGeneration);
     return outcome;
   }
 
@@ -298,9 +343,12 @@ ReconcileOutcome ClientPredictor::reconcile(
   const std::array<float, 4> prevSimRot = simRot_;
 
   const bool epochChanged = (authoritativeEpoch != currentEpoch_);
-  const bool handleChanged = (trackedHandle_ != 0 && entityHandle != trackedHandle_);
+  const bool generationChanged =
+      (trackedGeneration_ != 0 && entityGeneration != 0 && entityGeneration != trackedGeneration_);
+  const bool handleChanged =
+      (trackedHandle_ != 0 && (entityHandle != trackedHandle_ || generationChanged));
 
-  // Epoch boundary or ownership change: stop replay immediately, clear history, and snap.
+  // Epoch boundary or ownership/entity change: stop replay immediately, clear history, and snap.
   if (epochChanged || ownershipChanged || handleChanged) {
     outcome.snapped = true;
     outcome.epochBoundaryStoppedReplay = epochChanged;
@@ -309,6 +357,7 @@ ReconcileOutcome ClientPredictor::reconcile(
 
     currentEpoch_ = authoritativeEpoch;
     trackedHandle_ = entityHandle;
+    trackedGeneration_ = entityGeneration;
     simPos_ = authPos;
     simRot_ = normalizedAuthRot;
     simVel_ = authVel;
@@ -324,11 +373,15 @@ ReconcileOutcome ClientPredictor::reconcile(
     return outcome;
   }
 
-  // Detect history exhaustion: server acknowledged a sequence older than our retained window
-  // (after entries were evicted from the bounded buffer) so replay cannot reconstruct the gap.
+  if (trackedGeneration_ == 0 && entityGeneration != 0) {
+    trackedGeneration_ = entityGeneration;
+  }
+
+  // Detect history exhaustion: server acknowledged a sequence (including 0) older than our
+  // retained window after entries were evicted from the bounded buffer, so replay cannot
+  // reconstruct the missing inputs.
   const bool historyExhausted =
-      historyDroppedEntries_ && lastProcessedInputSeq > 0 &&
-      (history_.empty() || lastProcessedInputSeq < droppedUpToSeq_);
+      historyDroppedEntries_ && (history_.empty() || lastProcessedInputSeq < droppedUpToSeq_);
 
   if (historyExhausted) {
     outcome.snapped = true;
@@ -357,7 +410,8 @@ ReconcileOutcome ClientPredictor::reconcile(
          history_.front().inputSeq <= lastProcessedInputSeq) {
     history_.pop_front();
   }
-  if (history_.empty()) {
+  if (history_.empty() ||
+      (historyDroppedEntries_ && lastProcessedInputSeq >= droppedUpToSeq_)) {
     historyDroppedEntries_ = false;
     droppedUpToSeq_ = 0;
   }

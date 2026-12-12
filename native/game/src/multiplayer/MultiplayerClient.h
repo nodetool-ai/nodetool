@@ -13,6 +13,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <deque>
 #include <optional>
 #include <string>
 #include <vector>
@@ -33,6 +34,8 @@ struct MultiplayerClientConfig {
   std::string assetManifestDigest;
   std::uint32_t pingIntervalMs = 500;
   std::uint32_t baselineRetryIntervalMs = 200;
+  std::size_t maxPendingEvents = 256;
+  std::size_t maxPendingEventBytes = 64 * 1024;
   ClientPredictorConfig predictor;
   RemoteInterpolatorConfig interpolator;
 };
@@ -148,6 +151,9 @@ public:
 
   // Drains newly accepted deduplicated transient events since the previous drain call.
   std::vector<net::ReplicatedEvent> drainAcceptedEvents();
+  std::size_t pendingAcceptedEventCount() const noexcept { return acceptedEvents_.size(); }
+  std::size_t pendingAcceptedEventBytes() const noexcept { return acceptedEventBytes_; }
+  std::uint64_t droppedAcceptedEvents() const noexcept { return droppedAcceptedEvents_; }
 
   std::uint64_t baselinesReceived() const noexcept { return baselinesReceived_; }
   std::uint64_t deltasReceived() const noexcept { return deltasReceived_; }
@@ -162,6 +168,8 @@ private:
   void syncAfterWorldUpdate(std::uint64_t nowMs, bool isBaseline);
   void rebuildPresentationView(std::uint64_t nowMs);
   void updateControlledEntityAndPlatforms();
+  void pushAcceptedEvent(net::ReplicatedEvent ev);
+  void clearAcceptedEvents() noexcept;
 
   MultiplayerClientConfig config_;
   net::INetworkTransport *transport_ = nullptr; // Non-owning; caller owns transport lifetime.
@@ -176,6 +184,7 @@ private:
   std::string reconnectToken_;
   std::string controlledEntityId_;
   std::uint32_t controlledHandle_ = 0;
+  std::uint32_t controlledGeneration_ = 0;
   std::optional<net::JoinRejectReason> rejectReason_;
   std::string lastErrorMessage_;
 
@@ -191,7 +200,9 @@ private:
   RemoteInterpolator interpolator_;
   replication::ClientWorldState worldState_;
   replication::EventDeduplicator eventDedup_;
-  std::vector<net::ReplicatedEvent> acceptedEvents_;
+  std::deque<net::ReplicatedEvent> acceptedEvents_;
+  std::size_t acceptedEventBytes_ = 0;
+  std::uint64_t droppedAcceptedEvents_ = 0;
   PresentationView presentation_;
 
   std::uint64_t baselinesReceived_ = 0;

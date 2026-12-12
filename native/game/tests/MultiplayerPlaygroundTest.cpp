@@ -6,6 +6,7 @@
 #include "network/Protocol.h"
 #include "network/WebSocketTransport.h"
 #include "platform/android/AndroidPlatformAdapter.h"
+#include "physics/World2D.h"
 #include "server/MatchServer.h"
 #include <algorithm>
 #include <array>
@@ -1076,6 +1077,616 @@ void testScenario10OfflineSinglePlayerModeAndBaselineIntact() {
           "Scenario 10: rolling baseline sphere must report non-zero live angular velocity");
 }
 
+// Minimal deterministic loopback transport for packet-ordering unit scenarios (A2-F10..F17).
+class DirectInjectTransport final : public INetworkTransport {
+public:
+  ConnectionId connId = 1;
+  std::vector<NetworkEvent> inbound;
+
+  void pushPacket(const Packet &pkt, PacketChannel channel = PacketChannel::ReliableOrdered) {
+    NetworkEvent ev;
+    ev.kind = NetworkEventKind::PacketReceived;
+    ev.connectionId = connId;
+    ev.channel = channel;
+    ev.payload = encodePacket(pkt);
+    inbound.push_back(std::move(ev));
+  }
+
+  void poll(std::uint64_t) override {}
+  std::vector<NetworkEvent> drainEvents() override {
+    std::vector<NetworkEvent> out;
+    out.swap(inbound);
+    return out;
+  }
+  bool send(ConnectionId, PacketChannel, std::span<const std::uint8_t>) override { return true; }
+  void disconnect(ConnectionId, DisconnectReason, std::string_view = {}) override {}
+  bool isConnected(ConnectionId id) const override { return id == connId; }
+  TransportStats stats() const override { return {}; }
+};
+
+void testAstraArea2PredictionAndEventRegressions() {
+  auto makeJoinAccept = [](std::uint32_t playerId, std::uint32_t epoch, std::uint64_t timeMs) {
+    JoinAcceptMessage ja;
+    ja.playerId = playerId;
+    ja.spawnSlot = 0;
+    ja.tickRate = 60;
+    ja.snapshotRate = 20;
+    ja.maxPlayers = 4;
+    ja.matchEpoch = epoch;
+    ja.serverTick = 1;
+    ja.serverTimeMs = timeMs;
+    ja.reconnectToken = "tok";
+    return ja;
+  };
+  auto makeRosterPlayer = [](std::uint32_t playerId, std::string controlledId,
+                             std::uint32_t lastSeq = 0) {
+    ReplicatedPlayer rp;
+    rp.playerId = playerId;
+    rp.spawnSlot = 0;
+    rp.connectionState = net::PlayerConnectionState::Connected;
+    rp.lastProcessedInputSeq = lastSeq;
+    rp.controlledEntityId = std::move(controlledId);
+    return rp;
+  };
+  auto makeSceneTransition = [](std::uint32_t newEpoch, std::uint32_t tick, std::string sceneId) {
+    SceneTransitionMessage st;
+    st.newEpoch = newEpoch;
+    st.serverTick = tick;
+    st.sceneId = std::move(sceneId);
+    return st;
+  };
+
+  // A2-F10: Newer standalone InputAck(12) must not discard unapplied inputs 11..12
+  // when reconciling an older SnapshotDelta(lastProcessedInputSeq = 10).
+  {
+    DirectInjectTransport tr;
+    MultiplayerClientConfig cfg;
+    cfg.predictor.dimension = 3;
+    cfg.predictor.maxSpeed = 5.0;
+    cfg.predictor.jumpSpeed = 6.0;
+    cfg.predictor.gravity = {0.0, 0.0, 0.0};
+    MultiplayerClient client(cfg, tr, tr.connId);
+
+    StaticColliderBox floor;
+    floor.entityId = "floor";
+    floor.position = {0.0f, -0.5f, 0.0f};
+    floor.halfExtents = {50.0f, 0.5f, 50.0f};
+    client.mutablePredictor().setStaticColliders({floor});
+
+    Packet joinPkt;
+    joinPkt.header.matchEpoch = 1;
+    joinPkt.header.sequence = 1;
+    JoinAcceptMessage ja;
+    ja.playerId = 1;
+    ja.spawnSlot = 0;
+    ja.tickRate = 60;
+    ja.snapshotRate = 20;
+    ja.matchEpoch = 1;
+    ja.serverTimeMs = 1000;
+    joinPkt.payload = ja;
+    tr.pushPacket(joinPkt);
+
+    Packet basePkt;
+    basePkt.header.matchEpoch = 1;
+    basePkt.header.sequence = 2;
+    SnapshotBaselineMessage base;
+    base.snapshotId = 1;
+    base.serverTick = 1;
+    base.serverTimeMs = 1000;
+    base.dimension = 3;
+    base.sceneId = "arena";
+    ReplicatedPlayer rp;
+    rp.playerId = 1;
+    rp.spawnSlot = 0;
+    rp.controlledEntityId = "hero";
+    rp.lastProcessedInputSeq = 0;
+    base.roster.push_back(rp);
+    ReplicatedEntity hero;
+    hero.handle = 1;
+    hero.generation = 1;
+    hero.entityId = "hero";
+    hero.ownerPlayerId = 1;
+    hero.entityFlags = kEntityFlagGrounded;
+    hero.position = {0.0f, 1.0f, 0.0f};
+    base.entities.push_back(hero);
+    basePkt.payload = base;
+    tr.pushPacket(basePkt);
+    client.poll(1000);
+    require(client.predictor().initialized(), "A2-F10: predictor initialized on baseline");
+
+    // Submit 12 forward inputs (seq 1..12).
+    for (int i = 0; i < 12; ++i) {
+      const auto seq = client.submitLocalInput({1.0f, 0.0f, 0.0f}, {0.0f, 0.0f}, false, {},
+                                               1016u + static_cast<std::uint64_t>(i * 16));
+      require(seq == static_cast<std::uint32_t>(i + 1), "A2-F10: sequential input seq");
+    }
+
+    // Deliver standalone InputAck(12) BEFORE SnapshotDelta(lastProcessedInputSeq = 10).
+    Packet ackPkt;
+    ackPkt.header.matchEpoch = 1;
+    ackPkt.header.sequence = 3;
+    ackPkt.payload = InputAckMessage{1u, 12u};
+    tr.pushPacket(ackPkt);
+    client.poll(1200);
+    require(client.lastAckedInputSeq() == 12u, "A2-F10: transport ack tracks latest InputAck");
+
+    const float authXAt10 = 10.0f * 5.0f * (1.0f / 60.0f);
+    Packet deltaPkt;
+    deltaPkt.header.matchEpoch = 1;
+    deltaPkt.header.sequence = 4;
+    SnapshotDeltaMessage delta;
+    delta.snapshotId = 2;
+    delta.baselineSnapshotId = 1;
+    delta.serverTick = 11;
+    delta.serverTimeMs = 1200;
+    delta.dimension = 3;
+    rp.lastProcessedInputSeq = 10;
+    delta.roster.push_back(rp);
+    ReplicatedEntityDelta heroDelta;
+    heroDelta.handle = 1;
+    heroDelta.generation = 1;
+    heroDelta.changedMask = kDeltaMaskTransform | kDeltaMaskFlagsAndMotor;
+    heroDelta.position = {authXAt10, 1.0f, 0.0f};
+    heroDelta.rotation = {0.0f, 0.0f, 0.0f, 1.0f};
+    heroDelta.entityFlags = kEntityFlagGrounded;
+    delta.entityDeltas.push_back(heroDelta);
+    deltaPkt.payload = delta;
+    tr.pushPacket(deltaPkt);
+    client.poll(1216);
+
+    // Inputs 11 and 12 MUST still be replayed on top of authXAt10 (expected x = 12 * 5 / 60 = 1.0).
+    const float expectedX = 12.0f * 5.0f * (1.0f / 60.0f);
+    require(client.predictor().historySize() == 2u,
+            "A2-F10: inputs 11..12 must remain in history after snapshot acknowledging 10");
+    require(std::fabs(client.predictor().simPosition()[0] - expectedX) < 1e-3f,
+            "A2-F10: reconciled position must replay inputs 11..12 instead of snapping to state 10");
+  }
+
+  // A2-F11: Prediction invalidates cleanly on ownership loss, scene transition, and generation reuse.
+  {
+    DirectInjectTransport tr;
+    MultiplayerClientConfig cfg;
+    cfg.predictor.dimension = 3;
+    cfg.predictor.maxSpeed = 5.0;
+    cfg.predictor.gravity = {0.0, 0.0, 0.0};
+    MultiplayerClient client(cfg, tr, tr.connId);
+
+    Packet joinPkt;
+    joinPkt.header.matchEpoch = 1;
+    joinPkt.header.sequence = 1;
+    joinPkt.payload = makeJoinAccept(1, 1, 1000);
+    tr.pushPacket(joinPkt);
+
+    Packet basePkt;
+    basePkt.header.matchEpoch = 1;
+    basePkt.header.sequence = 2;
+    SnapshotBaselineMessage base;
+    base.snapshotId = 1;
+    base.serverTick = 1;
+    base.serverTimeMs = 1000;
+    base.dimension = 3;
+    base.sceneId = "s1";
+    base.roster.push_back(makeRosterPlayer(1, "hero", 0));
+    ReplicatedEntity hero;
+    hero.handle = 1;
+    hero.generation = 1;
+    hero.entityId = "hero";
+    hero.ownerPlayerId = 1;
+    hero.entityFlags = kEntityFlagGrounded;
+    hero.position = {1.0f, 1.0f, 0.0f};
+    base.entities.push_back(hero);
+    basePkt.payload = base;
+    tr.pushPacket(basePkt);
+    client.poll(1000);
+    require(client.predictor().initialized(), "A2-F11: initialized with controlled entity");
+
+    (void)client.submitLocalInput({1.0f, 0.0f, 0.0f}, {0.0f, 0.0f}, false, {}, 1016);
+    require(client.predictor().historySize() == 1u, "A2-F11: predicted local step");
+
+    // Ownership loss: controlledEntityId becomes empty.
+    Packet losePkt;
+    losePkt.header.matchEpoch = 1;
+    losePkt.header.sequence = 3;
+    SnapshotDeltaMessage loseDelta;
+    loseDelta.snapshotId = 2;
+    loseDelta.baselineSnapshotId = 1;
+    loseDelta.serverTick = 2;
+    loseDelta.serverTimeMs = 1032;
+    loseDelta.dimension = 3;
+    loseDelta.roster.push_back(makeRosterPlayer(1, "", 0));
+    losePkt.payload = loseDelta;
+    tr.pushPacket(losePkt);
+    client.poll(1032);
+    require(!client.predictor().initialized() && client.predictor().historySize() == 0u,
+            "A2-F11: ownership loss must invalidate predictor completely");
+
+    // Input submitted while unowned must NOT predict or enqueue history.
+    (void)client.submitLocalInput({1.0f, 0.0f, 0.0f}, {0.0f, 0.0f}, false, {}, 1048);
+    require(!client.predictor().initialized() && client.predictor().historySize() == 0u,
+            "A2-F11: local input while unowned must not run prediction");
+
+    // Regain control of the SAME entity -> cleanly resets without replaying old history.
+    Packet regainPkt;
+    regainPkt.header.matchEpoch = 1;
+    regainPkt.header.sequence = 4;
+    SnapshotDeltaMessage regainDelta;
+    regainDelta.snapshotId = 3;
+    regainDelta.baselineSnapshotId = 2;
+    regainDelta.serverTick = 3;
+    regainDelta.serverTimeMs = 1064;
+    regainDelta.dimension = 3;
+    regainDelta.roster.push_back(makeRosterPlayer(1, "hero", 0));
+    regainPkt.payload = regainDelta;
+    tr.pushPacket(regainPkt);
+    client.poll(1064);
+    require(client.predictor().initialized() && client.predictor().historySize() == 0u &&
+                std::fabs(client.predictor().simPosition()[0] - 1.0f) < 1e-4f,
+            "A2-F11: regaining control resets cleanly to authoritative pose");
+
+    // Scene transition -> submit input BEFORE new baseline arrives -> must stay invalidated.
+    Packet transPkt;
+    transPkt.header.matchEpoch = 2;
+    transPkt.header.sequence = 5;
+    transPkt.payload = makeSceneTransition(2u, 4u, "s2");
+    tr.pushPacket(transPkt);
+    client.poll(1080);
+    require(!client.predictor().initialized(), "A2-F11: scene transition invalidates predictor");
+    (void)client.submitLocalInput({1.0f, 0.0f, 0.0f}, {0.0f, 0.0f}, false, {}, 1096);
+    require(!client.predictor().initialized() && client.predictor().historySize() == 0u,
+            "A2-F11: pre-baseline input after scene transition must not mutate predictor epoch");
+
+    // Generation bump on reused handle snaps cleanly in ClientPredictor::reconcile.
+    ClientPredictor genPred;
+    genPred.resetToAuthoritative(2, 1, {0.0f, 1.0f, 0.0f}, {0.0f, 0.0f, 0.0f, 1.0f},
+                                 {0.0f, 0.0f, 0.0f}, true, {0.0f, 0.0f, 0.0f}, /*gen=*/1);
+    genPred.predictLocalStep(2, 1, {1.0f, 0.0f, 0.0f}, {0.0f, 0.0f}, false, 1.0f / 60.0f);
+    const auto genOut =
+        genPred.reconcile(2, 1, 0, {5.0f, 1.0f, 0.0f}, {0.0f, 0.0f, 0.0f, 1.0f},
+                          {0.0f, 0.0f, 0.0f}, true, {0.0f, 0.0f, 0.0f}, false, /*gen=*/2);
+    require(genOut.snapped && genPred.historySize() == 0u &&
+                genPred.trackedEntityGeneration() == 2u,
+            "A2-F11: reused handle with incremented generation must snap and clear history");
+  }
+
+  // A2-F12: Stationary grounded capsule retains support across frames and never misses jump edge.
+  {
+    ClientPredictorConfig pcfg;
+    pcfg.dimension = 3;
+    pcfg.capsuleRadius = 0.4f;
+    pcfg.capsuleHalfHeight = 0.6f; // combined half-height + radius = 1.0
+    pcfg.maxSpeed = 5.0;
+    pcfg.jumpSpeed = 6.0;
+    schema::NativeGameCharacterMotor motor;
+    motor.acceleration = 20.0;
+    motor.braking = 25.0;
+    pcfg.motorConfig = motor;
+
+    ClientPredictor pred(pcfg);
+    StaticColliderBox floor;
+    floor.entityId = "floor";
+    floor.position = {0.0f, -0.5f, 0.0f};
+    floor.halfExtents = {25.0f, 0.5f, 25.0f}; // top at Y = 0.0
+    pred.setStaticColliders({floor});
+    pred.resetToAuthoritative(1, 1, {0.0f, 1.0f, 0.0f}, {0.0f, 0.0f, 0.0f, 1.0f},
+                              {0.0f, 0.0f, 0.0f}, true);
+
+    for (std::uint32_t seq = 1; seq <= 5; ++seq) {
+      pred.predictLocalStep(1, seq, {0.0f, 0.0f, 0.0f}, {0.0f, 0.0f}, false, 1.0f / 60.0f);
+      require(pred.simGrounded(),
+              "A2-F12: stationary character at Y=1.0 on floor top Y=0.0 must remain grounded");
+    }
+    pred.predictLocalStep(1, 6, {0.0f, 0.0f, 0.0f}, {0.0f, 0.0f}, true, 1.0f / 60.0f);
+    require(pred.simVelocity()[1] > 5.5f && pred.simPosition()[1] > 1.05f,
+            "A2-F12: jump edge after stationary frames must launch upward immediately");
+  }
+
+  // A2-F13: 2D ClientPredictor shares exact movement equations with authoritative World2D.
+  {
+    // Case 1: Zero gravity, move = (1, 0) at 60 Hz -> displacement == 1/60 (NOT 5/60).
+    RuntimeEntity2D actor;
+    actor.authored.id = "p2d";
+    actor.authored.transform.x = 0.0;
+    actor.authored.transform.y = 0.0;
+    schema::NativeGame2dEntityBody2d b2;
+    b2.type = schema::NativeGame2dEntityBody2dType::Kinematic;
+    b2.gravityScale = 0.5;
+    b2.omittedFields_.reset();
+    actor.authored.body2d = b2;
+
+    std::vector<RuntimeEntity2D> ents{actor};
+    World2D worldZeroG(ents, {0.0, 0.0}, 60.0);
+    std::map<std::string, MovementIntent> intents;
+    intents["p2d"].move = schema::NativeGame2dVector{1.0, 0.0};
+    worldZeroG.stepTyped(intents);
+    const auto authZero =
+        std::get<schema::NativeGame2dTransform>(worldZeroG.entitiesTyped()[0].transform);
+
+    ClientPredictorConfig cfgZero;
+    cfgZero.dimension = 2;
+    cfgZero.maxSpeed = 5.0; // must NOT multiply 2D move vector
+    cfgZero.gravity = {0.0, 0.0, 0.0};
+    cfgZero.gravityScale2D = 0.5;
+    ClientPredictor predZero(cfgZero);
+    predZero.resetToAuthoritative(1, 1, {0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f, 1.0f},
+                                  {0.0f, 0.0f, 0.0f}, false);
+    predZero.predictLocalStep(1, 1, {1.0f, 0.0f, 0.0f}, {0.0f, 0.0f}, false, 1.0f / 60.0f);
+    require(std::fabs(predZero.simPosition()[0] - static_cast<float>(authZero.x)) < 1e-5f,
+            "A2-F13: 2D zero-gravity predicted displacement must equal authoritative 1/60");
+
+    // Case 2: Non-zero gravity + body gravityScale + vertical move component.
+    World2D worldGrav(ents, {0.0, -9.81}, 60.0);
+    intents["p2d"].move = schema::NativeGame2dVector{2.0, 3.0};
+    worldGrav.stepTyped(intents);
+    const auto authGravState = worldGrav.entitiesTyped()[0];
+    const auto authGravTf = std::get<schema::NativeGame2dTransform>(authGravState.transform);
+    const auto authGravVel = std::get<schema::NativeGame2dVector>(*authGravState.velocity);
+
+    ClientPredictorConfig cfgGrav = cfgZero;
+    cfgGrav.gravity = {0.0, -9.81, 0.0};
+    cfgGrav.gravityScale2D = 0.5;
+    ClientPredictor predGrav(cfgGrav);
+    predGrav.resetToAuthoritative(1, 1, {0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f, 1.0f},
+                                  {0.0f, 0.0f, 0.0f}, false);
+    predGrav.predictLocalStep(1, 1, {2.0f, 3.0f, 0.0f}, {0.0f, 0.0f}, true, 1.0f / 60.0f);
+    require(std::fabs(predGrav.simPosition()[0] - static_cast<float>(authGravTf.x)) < 1e-5f &&
+                std::fabs(predGrav.simPosition()[1] - static_cast<float>(authGravTf.y)) < 1e-5f &&
+                std::fabs(predGrav.simVelocity()[1] - static_cast<float>(authGravVel.y)) < 1e-5f,
+            "A2-F13: 2D gravity-scaled prediction must match World2D exactly");
+  }
+
+  // A2-F14: Legacy 3D character (no motorConfig) stops horizontal motion immediately on airborne release.
+  {
+    ClientPredictorConfig legCfg;
+    legCfg.dimension = 3;
+    legCfg.maxSpeed = 5.0;
+    legCfg.jumpSpeed = 6.0;
+    legCfg.motorConfig.reset(); // legacy path!
+    ClientPredictor pred(legCfg);
+    StaticColliderBox floor;
+    floor.entityId = "floor";
+    floor.position = {0.0f, -0.5f, 0.0f};
+    floor.halfExtents = {25.0f, 0.5f, 25.0f};
+    pred.setStaticColliders({floor});
+    pred.resetToAuthoritative(1, 1, {0.0f, 1.0f, 0.0f}, {0.0f, 0.0f, 0.0f, 1.0f},
+                              {0.0f, 0.0f, 0.0f}, true);
+
+    // Tick 1: jump while moving +X.
+    pred.predictLocalStep(1, 1, {1.0f, 0.0f, 0.0f}, {0.0f, 0.0f}, true, 1.0f / 60.0f);
+    require(!pred.simGrounded() && pred.simVelocity()[0] > 4.5f,
+            "A2-F14: legacy character airborne with horizontal velocity");
+    // Tick 2: release movement while still airborne -> horizontal velocity must drop to 0 immediately.
+    pred.predictLocalStep(1, 2, {0.0f, 0.0f, 0.0f}, {0.0f, 0.0f}, false, 1.0f / 60.0f);
+    require(std::fabs(pred.simVelocity()[0]) < 1e-5f &&
+                std::fabs(pred.simVelocity()[2]) < 1e-5f,
+            "A2-F14: legacy 3D airborne input release must zero horizontal velocity immediately");
+  }
+
+  // A2-F15: Collider extraction includes collider-only floors, uses real kinematic metadata
+  // (e.g. "lift") with rotation/dimensions, and never turns colliderless "platform_label" solid.
+  {
+    schema::NativeGameScene scene;
+    scene.id = "geom_scene";
+
+    // 1. Collider-only static floor (NO body component!).
+    schema::NativeGameEntity floorEnt;
+    floorEnt.id = "bare_floor";
+    floorEnt.transform.position = {0.0, -0.5, 0.0};
+    schema::NativeGameColliderOption0 floorCol;
+    floorCol.shape = schema::NativeGameColliderOption0Shape::Box;
+    floorCol.halfExtents = {10.0, 0.5, 10.0};
+    floorCol.omittedFields_.reset();
+    floorEnt.collider = floorCol;
+    scene.entities.push_back(floorEnt);
+
+    // 2. Kinematic collider named "lift" (does NOT contain "platform"!) with custom dimensions.
+    schema::NativeGameEntity liftEnt;
+    liftEnt.id = "lift";
+    liftEnt.transform.position = {0.0, 0.0, 0.0};
+    schema::NativeGameBody liftBody;
+    liftBody.type = schema::NativeGameBodyType::Kinematic;
+    liftEnt.body = liftBody;
+    schema::NativeGameColliderOption0 liftCol;
+    liftCol.shape = schema::NativeGameColliderOption0Shape::Box;
+    liftCol.halfExtents = {2.5, 0.2, 2.5};
+    liftCol.omittedFields_.reset();
+    liftEnt.collider = liftCol;
+    scene.entities.push_back(liftEnt);
+
+    // 3. Visual-only entity named "platform_label" (NO collider!).
+    schema::NativeGameEntity labelEnt;
+    labelEnt.id = "platform_label";
+    labelEnt.transform.position = {0.0, 1.0, 0.0};
+    scene.entities.push_back(labelEnt);
+
+    const auto extracted = MultiplayerClient::extractStaticColliders(scene);
+    bool foundFloor = false;
+    bool foundLift = false;
+    bool foundLabel = false;
+    for (const auto &b : extracted) {
+      if (b.entityId == "bare_floor" && !b.isKinematic) {
+        foundFloor = true;
+      } else if (b.entityId == "lift" && b.isKinematic &&
+                 std::fabs(b.halfExtents[0] - 2.5f) < 1e-4f) {
+        foundLift = true;
+      } else if (b.entityId == "platform_label") {
+        foundLabel = true;
+      }
+    }
+    require(foundFloor, "A2-F15: collider-only floor without body must be extracted as static");
+    require(foundLift, "A2-F15: kinematic 'lift' collider must be extracted with real halfExtents");
+    require(!foundLabel, "A2-F15: colliderless 'platform_label' must never become a collider");
+
+    // Verify MultiplayerClient inherits moving platform velocity from 'lift' and ignores 'platform_label'.
+    DirectInjectTransport tr;
+    MultiplayerClientConfig cfg;
+    cfg.predictor.dimension = 3;
+    schema::NativeGameCharacterMotor motor;
+    motor.acceleration = 20.0;
+    motor.braking = 25.0;
+    motor.inheritPlatformVelocity = true;
+    cfg.predictor.motorConfig = motor;
+    MultiplayerClient client(cfg, tr, tr.connId);
+    client.mutablePredictor().setStaticColliders(extracted);
+
+    Packet jp;
+    jp.header.matchEpoch = 1;
+    jp.header.sequence = 1;
+    jp.payload = makeJoinAccept(1, 1, 1000);
+    tr.pushPacket(jp);
+
+    Packet bp;
+    bp.header.matchEpoch = 1;
+    bp.header.sequence = 2;
+    SnapshotBaselineMessage base;
+    base.snapshotId = 1;
+    base.serverTick = 1;
+    base.serverTimeMs = 1000;
+    base.dimension = 3;
+    base.sceneId = "geom_scene";
+    base.roster.push_back(makeRosterPlayer(1, "hero", 0));
+
+    ReplicatedEntity hero;
+    hero.handle = 1;
+    hero.generation = 1;
+    hero.entityId = "hero";
+    hero.ownerPlayerId = 1;
+    hero.entityFlags = kEntityFlagGrounded;
+    hero.position = {2.0f, 1.2f, 0.0f}; // standing on 'lift' at x=2.0 (outside hardcoded 1.5!)
+    base.entities.push_back(hero);
+
+    ReplicatedEntity lift;
+    lift.handle = 2;
+    lift.generation = 1;
+    lift.entityId = "lift";
+    lift.entityFlags = kEntityFlagHasVelocity;
+    lift.position = {0.0f, 0.0f, 0.0f};
+    lift.linearVelocity = {3.0f, 0.0f, 0.0f};
+    base.entities.push_back(lift);
+
+    ReplicatedEntity label;
+    label.handle = 3;
+    label.generation = 1;
+    label.entityId = "platform_label";
+    label.position = {2.0f, 1.2f, 0.0f};
+    label.linearVelocity = {-99.0f, 0.0f, 0.0f};
+    base.entities.push_back(label);
+
+    bp.payload = base;
+    tr.pushPacket(bp);
+    client.poll(1000);
+    (void)client.submitLocalInput({0.0f, 0.0f, 0.0f}, {0.0f, 0.0f}, false, {}, 1016);
+    require(client.predictor().simGrounded() &&
+                std::fabs(client.predictor().simPlatformVelocity()[0] - 3.0f) < 1e-4f,
+            "A2-F15: rider at x=2.0 on 2.5m-wide 'lift' must inherit lift velocity (+3.0)");
+  }
+
+  // A2-F16: History exhaustion triggers even when authority acknowledges sequence 0.
+  {
+    ClientPredictorConfig pcfg;
+    pcfg.maxHistoryEntries = 2;
+    ClientPredictor pred(pcfg);
+    pred.resetToAuthoritative(1, 1, {0.0f, 1.0f, 0.0f}, {0.0f, 0.0f, 0.0f, 1.0f},
+                              {0.0f, 0.0f, 0.0f}, true);
+    // Submit 1, 2, 3 -> evicts seq 1 (droppedUpToSeq_ = 1).
+    pred.predictLocalStep(1, 1, {1.0f, 0.0f, 0.0f}, {0.0f, 0.0f}, true, 1.0f / 60.0f);
+    pred.predictLocalStep(1, 2, {1.0f, 0.0f, 0.0f}, {0.0f, 0.0f}, false, 1.0f / 60.0f);
+    pred.predictLocalStep(1, 3, {1.0f, 0.0f, 0.0f}, {0.0f, 0.0f}, false, 1.0f / 60.0f);
+    const auto out =
+        pred.reconcile(1, 1, /*lastProcessedInputSeq=*/0u, {0.0f, 1.0f, 0.0f},
+                       {0.0f, 0.0f, 0.0f, 1.0f}, {0.0f, 0.0f, 0.0f}, true,
+                       {0.0f, 0.0f, 0.0f}, false);
+    require(out.historyExhausted && out.snapped && pred.metrics().historyExhaustionCount == 1u,
+            "A2-F16: evicted input 1 with ack=0 must trigger history exhaustion recovery");
+  }
+
+  // A2-F17: Accepted transient events stay bounded by count & bytes and clear on scene transition.
+  {
+    DirectInjectTransport tr;
+    MultiplayerClientConfig cfg;
+    cfg.maxPendingEvents = 4;
+    cfg.maxPendingEventBytes = 160;
+    MultiplayerClient client(cfg, tr, tr.connId);
+
+    Packet jp;
+    jp.header.matchEpoch = 1;
+    jp.header.sequence = 1;
+    jp.payload = makeJoinAccept(1, 1, 1000);
+    tr.pushPacket(jp);
+
+    Packet bp;
+    bp.header.matchEpoch = 1;
+    bp.header.sequence = 2;
+    SnapshotBaselineMessage base;
+    base.snapshotId = 1;
+    base.serverTick = 1;
+    base.serverTimeMs = 1000;
+    base.dimension = 3;
+    base.sceneId = "s1";
+    bp.payload = base;
+    tr.pushPacket(bp);
+    client.poll(1000);
+
+    // Deliver 10 unique transient events across deltas without draining.
+    for (std::uint32_t i = 0; i < 10; ++i) {
+      Packet dp;
+      dp.header.matchEpoch = 1;
+      dp.header.sequence = 3u + i;
+      SnapshotDeltaMessage d;
+      d.snapshotId = 2u + i;
+      d.baselineSnapshotId = 1u + i;
+      d.serverTick = 2u + i;
+      d.serverTimeMs = 1050u + i * 50u;
+      d.dimension = 3;
+      ReplicatedEvent ev;
+      ev.epoch = 1;
+      ev.tick = 2u + i;
+      ev.ordinal = 0;
+      ev.kind = "playAudio";
+      ev.entityId = "sfx";
+      ev.detail = "boom_" + std::to_string(i);
+      ev.persistent = false;
+      d.events.push_back(ev);
+      dp.payload = d;
+      tr.pushPacket(dp);
+    }
+    client.poll(1600);
+    require(client.pendingAcceptedEventCount() <= cfg.maxPendingEvents &&
+                client.pendingAcceptedEventBytes() <= cfg.maxPendingEventBytes &&
+                client.droppedAcceptedEvents() >= 6u,
+            "A2-F17: acceptedEvents_ must stay strictly bounded by count and payload bytes");
+    const auto drained = client.drainAcceptedEvents();
+    require(!drained.empty() && drained.back().detail == "boom_9" &&
+                client.pendingAcceptedEventCount() == 0u &&
+                client.pendingAcceptedEventBytes() == 0u,
+            "A2-F17: drop-oldest overflow retains newest events and drain resets queue");
+
+    // Queue an event, then transition scenes -> prior-scene events must be cleared.
+    Packet dp2;
+    dp2.header.matchEpoch = 1;
+    dp2.header.sequence = 20;
+    SnapshotDeltaMessage d2;
+    d2.snapshotId = 12;
+    d2.baselineSnapshotId = 11;
+    d2.serverTick = 20;
+    d2.serverTimeMs = 1700;
+    d2.dimension = 3;
+    d2.events.push_back(ReplicatedEvent{1, 20, 0, "playAudio", "sfx", "stale_scene1", false});
+    dp2.payload = d2;
+    tr.pushPacket(dp2);
+    client.poll(1700);
+    require(client.pendingAcceptedEventCount() == 1u, "A2-F17: event queued before transition");
+
+    Packet tp;
+    tp.header.matchEpoch = 2;
+    tp.header.sequence = 21;
+    tp.payload = makeSceneTransition(2u, 21u, "s2");
+    tr.pushPacket(tp);
+    client.poll(1720);
+    require(client.pendingAcceptedEventCount() == 0u && client.drainAcceptedEvents().empty(),
+            "A2-F17: scene transition must clear prior-scene pending transient events");
+  }
+}
+
 } // namespace
 
 int main() {
@@ -1107,6 +1718,11 @@ int main() {
     testScenario10OfflineSinglePlayerModeAndBaselineIntact();
     std::cout << "[PASS] Scenario 10: multiplayer-playground-full.json runs offline in local mode "
                  "(with checkpoint/restore & scene transition) and A1 baseline intact\n";
+
+    testAstraArea2PredictionAndEventRegressions();
+    std::cout << "[PASS] Astra Area 2 regressions (A2-F10..A2-F17): ack/snapshot decoupling, "
+                 "ownership/epoch invalidation, stationary ground/jump, 2D & legacy 3D parity, "
+                 "metadata colliders, seq-0 exhaustion, bounded event lifetime\n";
 
     std::cout << "MultiplayerPlaygroundTest: ALL 10 Integration Demonstration scenarios PASSED.\n";
     return 0;

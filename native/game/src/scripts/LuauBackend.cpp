@@ -1725,7 +1725,72 @@ void pushCollider3D(lua_State *L, const schema::NativeGameCollider &c, bool froz
     }
     return;
   }
-  pushOpaqueJsonToLua(L, std::get<schema::OpaqueJson>(c), frozen);
+  if (const auto *opt2 = std::get_if<schema::NativeGameColliderOption2>(&c)) {
+    lua_createtable(L, 0, 5);
+    const int idx = lua_gettop(L);
+    setTableKind(L, idx, kTableKindObject);
+    if (!opt2->omittedFields_.test(schema::NativeGameColliderOption2::kOmitted_shape)) {
+      setFieldString(L, idx, "shape", opt2->shape);
+    }
+    if (!opt2->omittedFields_.test(schema::NativeGameColliderOption2::kOmitted_shapes)) {
+      lua_createtable(L, static_cast<int>(opt2->shapes.size()), 0);
+      const int sArrIdx = lua_gettop(L);
+      setTableKind(L, sArrIdx, kTableKindArray);
+      for (std::size_t i = 0; i < opt2->shapes.size(); ++i) {
+        const auto &sub = opt2->shapes[i];
+        lua_createtable(L, 0, 6);
+        const int sIdx = lua_gettop(L);
+        setTableKind(L, sIdx, kTableKindObject);
+        if (!sub.omittedFields_.test(schema::NativeGameColliderSubShape::kOmitted_shape)) {
+          setFieldString(L, sIdx, "shape", schema::toJsonString(sub.shape));
+        }
+        if (!sub.omittedFields_.test(schema::NativeGameColliderSubShape::kOmitted_position)) {
+          pushVec3(L, sub.position, frozen);
+          lua_rawsetfield(L, sIdx, "position");
+        }
+        if (!sub.omittedFields_.test(schema::NativeGameColliderSubShape::kOmitted_rotation)) {
+          pushQuat(L, sub.rotation, frozen);
+          lua_rawsetfield(L, sIdx, "rotation");
+        }
+        if (!sub.omittedFields_.test(schema::NativeGameColliderSubShape::kOmitted_halfExtents)) {
+          pushVec3(L, sub.halfExtents, frozen);
+          lua_rawsetfield(L, sIdx, "halfExtents");
+        }
+        if (!sub.omittedFields_.test(schema::NativeGameColliderSubShape::kOmitted_radius)) {
+          setFieldNumber(L, sIdx, "radius", sub.radius);
+        }
+        if (!sub.omittedFields_.test(schema::NativeGameColliderSubShape::kOmitted_halfHeight)) {
+          setFieldNumber(L, sIdx, "halfHeight", sub.halfHeight);
+        }
+        if (frozen) {
+          lua_setreadonly(L, sIdx, 1);
+        }
+        lua_rawseti(L, sArrIdx, static_cast<int>(i + 1));
+      }
+      if (frozen) {
+        lua_setreadonly(L, sArrIdx, 1);
+      }
+      lua_rawsetfield(L, idx, "shapes");
+    }
+    if (!opt2->omittedFields_.test(schema::NativeGameColliderOption2::kOmitted_sensor)) {
+      setFieldBool(L, idx, "sensor", opt2->sensor);
+    }
+    if (!opt2->omittedFields_.test(schema::NativeGameColliderOption2::kOmitted_layer)) {
+      setFieldInt64(L, idx, "layer", opt2->layer);
+    }
+    if (!opt2->omittedFields_.test(schema::NativeGameColliderOption2::kOmitted_mask)) {
+      setFieldInt64(L, idx, "mask", opt2->mask);
+    }
+    if (frozen) {
+      lua_setreadonly(L, idx, 1);
+    }
+    return;
+  }
+  if (const auto *opaque = std::get_if<schema::OpaqueJson>(&c)) {
+    pushOpaqueJsonToLua(L, *opaque, frozen);
+    return;
+  }
+  lua_pushnil(L);
 }
 
 void pushCharacter3D(lua_State *L, const schema::NativeGameCharacter &ch, bool frozen) {
@@ -2819,6 +2884,9 @@ std::size_t estimateRuntimeEntityBytes(const RuntimeEntity &entity) {
     if (a.collider.has_value()) {
       if (const auto *mesh = std::get_if<schema::NativeGameColliderOption1>(&*a.collider)) {
         bytes += mesh->vertices.size() * 24 + mesh->indices.size() * 8;
+      } else if (const auto *compound =
+                     std::get_if<schema::NativeGameColliderOption2>(&*a.collider)) {
+        bytes += 64 + compound->shapes.size() * 192;
       }
     }
   } else {

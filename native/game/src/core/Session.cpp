@@ -811,7 +811,7 @@ void Session::requireRecoverable() const {
   }
 }
 
-void Session::createSpatialWorld() {
+void Session::createSpatialWorld(bool installAuthoredJoints) {
   const auto view = ensureEntityView();
   if (!is2D_) {
     const auto &doc3d = std::get<schema::NativeGame3dDocument>(typedDocument_);
@@ -822,7 +822,7 @@ void Session::createSpatialWorld() {
         if (scene.gravity.has_value()) {
           gravity3d = *scene.gravity;
         }
-        if (scene.joints.has_value()) {
+        if (installAuthoredJoints && scene.joints.has_value()) {
           sceneJoints = *scene.joints;
         }
         break;
@@ -1203,41 +1203,48 @@ void Session::rebindRosterForCurrentScene() {
       const auto slot = static_cast<std::uint32_t>(spawn->slot);
       spawnBySlot.try_emplace(slot,
                               SpawnCandidate{identity.id, spawn->team.value_or(std::string{})});
-    }
-    const auto &rep = authoredReplicationOf(ref);
-    if (rep.has_value() && rep->ownerMode.has_value() &&
-        *rep->ownerMode == schema::NativeGameReplicationOwnerMode::Player) {
-      playerModeEntities.push_back(identity.id);
+    } else if (!spawn.has_value()) {
+      const auto &rep = authoredReplicationOf(ref);
+      if (rep.has_value() && rep->ownerMode.has_value() &&
+          *rep->ownerMode == schema::NativeGameReplicationOwnerMode::Player) {
+        playerModeEntities.push_back(identity.id);
+      }
     }
   }
   std::sort(playerModeEntities.begin(), playerModeEntities.end());
   const auto fp = firstPersonCamera_.value_or(schema::NativeGameFirstPersonCamera{});
 
+  // Pass 1: Bind explicitly reserved playerSpawn slots first so fallback
+  // assignment can never steal another player's reserved entity.
   for (auto &[pid, entry] : roster_) {
     entry.previousInput = TickInput{};
     entry.missingInputTicks = 0;
     entry.privateUiOverrides.clear();
     entry.controlledEntityId.clear();
-    std::string boundId;
     if (const auto sIt = spawnBySlot.find(entry.spawnSlot);
         sIt != spawnBySlot.end() && !entityOwners_.contains(sIt->second.entityId)) {
-      boundId = sIt->second.entityId;
+      entry.controlledEntityId = sIt->second.entityId;
       entry.team = sIt->second.team;
-    } else {
+      entityOwners_.emplace(entry.controlledEntityId, pid);
+    }
+  }
+
+  // Pass 2: Assign remaining unslotted player-owned entities to unbound players
+  // and initialize per-viewer camera state.
+  for (auto &[pid, entry] : roster_) {
+    if (entry.controlledEntityId.empty()) {
       for (const auto &eid : playerModeEntities) {
         if (!entityOwners_.contains(eid)) {
-          boundId = eid;
+          entry.controlledEntityId = eid;
+          entityOwners_.emplace(eid, pid);
           break;
         }
       }
     }
-    entry.controlledEntityId = boundId;
-    if (!boundId.empty()) {
-      entityOwners_.emplace(boundId, pid);
-    }
     if (!is2D_) {
-      const entt::entity boundEnt =
-          boundId.empty() ? entt::null : registry_.findById(boundId);
+      const entt::entity boundEnt = entry.controlledEntityId.empty()
+                                        ? entt::null
+                                        : registry_.findById(entry.controlledEntityId);
       if (firstPersonCamera_.has_value() || !findEntityCamera3D(boundEnt).has_value()) {
         entry.cameraYawPitch = std::pair<double, double>{fp.yaw, fp.pitch};
       } else {
@@ -1293,11 +1300,12 @@ PlayerId Session::joinPlayer(std::optional<std::uint32_t> requestedSlot) {
                     "Duplicate playerSpawn slot in scene: " + std::to_string(slot),
                     "/playerSpawn/slot");
       }
-    }
-    const auto &rep = authoredReplicationOf(ref);
-    if (rep.has_value() && rep->ownerMode.has_value() &&
-        *rep->ownerMode == schema::NativeGameReplicationOwnerMode::Player) {
-      playerModeEntities.push_back(identity.id);
+    } else {
+      const auto &rep = authoredReplicationOf(ref);
+      if (rep.has_value() && rep->ownerMode.has_value() &&
+          *rep->ownerMode == schema::NativeGameReplicationOwnerMode::Player) {
+        playerModeEntities.push_back(identity.id);
+      }
     }
   }
 
@@ -2113,7 +2121,6 @@ schema::NativeFrame Session::stepInternal(const TickInput *singleInput,
                  .view<IdentityComponent, schema::NativeGame2dEntityBody2d>(
                      entt::exclude<PendingDestroyTag>)
                  .each()) {
-          (void)body;
           const auto owner = ownerOfEntity(identity.id);
           if (!owner.has_value()) {
             continue;
@@ -2129,9 +2136,15 @@ schema::NativeFrame Session::stepInternal(const TickInput *singleInput,
             intent.jump = rp.invocation.jumpEdge;
             intent.actions = rp.effectiveInput.actions;
             intents.emplace(identity.id, std::move(intent));
-          } else if (rp.neutralizedThisTick || rp.disconnectedGrace) {
+          } else {
+            // Absent movement on an owned 2D actor (action-only frame, empty
+            // frame, expired missing input, or disconnect grace) neutralizes
+            // player-driven velocity while preserving gravity-driven vertical
+            // velocity, matching 3D multiplayer semantics.
+            const bool hasBodyVerticalGravity =
+                hasVerticalGravity && body.gravityScale.value_or(1.0) != 0.0;
             double preservedVy = 0.0;
-            if (hasVerticalGravity) {
+            if (hasBodyVerticalGravity) {
               if (const auto *ps = rawConst.try_get<PhysicsState2D>(entity);
                   ps && ps->velocity.has_value()) {
                 preservedVy = ps->velocity->y;
@@ -2140,6 +2153,7 @@ schema::NativeFrame Session::stepInternal(const TickInput *singleInput,
             MovementIntent intent;
             intent.move = schema::NativeGame2dVector{0.0, preservedVy};
             intent.jump = false;
+            intent.actions = rp.effectiveInput.actions;
             intents.emplace(identity.id, std::move(intent));
           }
         }
@@ -3763,17 +3777,97 @@ schema::NativeGameFixedCamera Session::resolveFixedCamera3D() const {
   return empty;
 }
 
+Session::ViewerCameraResolution3D Session::resolveViewerCameraInput3D(
+    const PlayerRosterEntry *viewer) const {
+  ViewerCameraResolution3D out;
+  if (is2D_) {
+    out.fallbackCamera.omittedFields_.set();
+    return out;
+  }
+  const auto &doc3d = std::get<schema::NativeGame3dDocument>(typedDocument_);
+  for (const auto &scene : doc3d.scenes) {
+    if (scene.id == sceneId_ && scene.activeCameraId.has_value()) {
+      out.activeCameraId = *scene.activeCameraId;
+      break;
+    }
+  }
+  if (viewer && !viewer->controlledEntityId.empty()) {
+    const entt::entity controlled = registry_.findById(viewer->controlledEntityId);
+    if (registry_.isValid(controlled)) {
+      const auto fp = firstPersonCamera_.value_or(schema::NativeGameFirstPersonCamera{});
+      if (firstPersonCamera_.has_value()) {
+        out.activeCameraId.clear();
+        out.fallbackCamera =
+            resolveFirstPersonCameraForEntity3D(viewer->controlledEntityId, viewer->cameraYawPitch);
+        const double yaw = viewer->cameraYawPitch.has_value() ? viewer->cameraYawPitch->first : fp.yaw;
+        const double pitch =
+            viewer->cameraYawPitch.has_value() ? viewer->cameraYawPitch->second : fp.pitch;
+        out.explicitFirstPersonYawPitch = std::pair<double, double>{yaw, pitch};
+      } else if (const auto camEntId = findEntityCamera3D(controlled); camEntId.has_value()) {
+        out.activeCameraId = *camEntId;
+        out.fallbackCamera.omittedFields_.set();
+        out.applyViewerYawPitchAfterResolve = viewer->cameraYawPitch.has_value();
+      } else {
+        out.activeCameraId.clear();
+        out.fallbackCamera =
+            resolveFirstPersonCameraForEntity3D(viewer->controlledEntityId, viewer->cameraYawPitch);
+        const double yaw = viewer->cameraYawPitch.has_value() ? viewer->cameraYawPitch->first : fp.yaw;
+        const double pitch =
+            viewer->cameraYawPitch.has_value() ? viewer->cameraYawPitch->second : fp.pitch;
+        out.explicitFirstPersonYawPitch = std::pair<double, double>{yaw, pitch};
+      }
+      return out;
+    }
+  }
+  if (out.activeCameraId.empty()) {
+    out.fallbackCamera = resolveFixedCamera3D();
+    if (firstPersonCamera_.has_value()) {
+      const double yaw =
+          cameraYawPitch_.has_value() ? cameraYawPitch_->first : firstPersonCamera_->yaw;
+      const double pitch =
+          cameraYawPitch_.has_value() ? cameraYawPitch_->second : firstPersonCamera_->pitch;
+      out.explicitFirstPersonYawPitch = std::pair<double, double>{yaw, pitch};
+    }
+  } else {
+    out.fallbackCamera.omittedFields_.set();
+  }
+  return out;
+}
+
 ScriptCameraAim Session::resolveCameraAimForPlayerTyped(const PlayerRosterEntry &entry) const {
   if (is2D_ || entry.controlledEntityId.empty()) {
     return resolveCameraAimTyped();
   }
-  const entt::entity controlled = registry_.findById(entry.controlledEntityId);
-  if (!registry_.isValid(controlled)) {
-    return resolveCameraAimTyped();
+  const auto res = resolveViewerCameraInput3D(&entry);
+  schema::NativeGameFixedCamera cam = res.fallbackCamera;
+  std::optional<std::pair<double, double>> explicitYawPitch = res.explicitFirstPersonYawPitch;
+
+  if (!res.activeCameraId.empty()) {
+    std::vector<RuntimeEntity3D> entities3d;
+    entities3d.reserve(registry_.liveCount());
+    for (const entt::entity entity :
+         registry_.raw().view<IdentityComponent>(entt::exclude<PendingDestroyTag>)) {
+      entities3d.push_back(materializeEntity3D(entity));
+    }
+    if (registry_.poolsDirty()) {
+      std::sort(entities3d.begin(), entities3d.end(),
+                [](const RuntimeEntity3D &a, const RuntimeEntity3D &b) {
+                  return a.authored.id < b.authored.id;
+                });
+    }
+    cam = resolveVisualHierarchy3DTyped(entities3d, res.fallbackCamera, res.activeCameraId).camera;
+    if (res.applyViewerYawPitchAfterResolve && entry.cameraYawPitch.has_value()) {
+      const double yaw = entry.cameraYawPitch->first;
+      const double pitch = entry.cameraYawPitch->second;
+      const Vector3 forward{-std::sin(yaw) * std::cos(pitch), std::sin(pitch),
+                            -std::cos(yaw) * std::cos(pitch)};
+      for (std::size_t axis = 0; axis < 3; ++axis) {
+        cam.target[axis] = cam.position[axis] + forward[axis];
+      }
+      explicitYawPitch = entry.cameraYawPitch;
+    }
   }
-  const auto fp = firstPersonCamera_.value_or(schema::NativeGameFirstPersonCamera{});
-  const auto cam =
-      resolveFirstPersonCameraForEntity3D(entry.controlledEntityId, entry.cameraYawPitch);
+
   ScriptCameraAim aim;
   aim.valid = true;
   aim.position = cam.position;
@@ -3782,12 +3876,32 @@ ScriptCameraAim Session::resolveCameraAimForPlayerTyped(const PlayerRosterEntry 
   aim.fov = cam.fov;
   aim.near = cam.near.value_or(0.05);
   aim.far = cam.far.value_or(10000.0);
-  const double yaw = entry.cameraYawPitch.has_value() ? entry.cameraYawPitch->first : fp.yaw;
-  const double pitch = entry.cameraYawPitch.has_value() ? entry.cameraYawPitch->second : fp.pitch;
-  aim.yaw = yaw;
-  aim.pitch = pitch;
-  aim.forward = {-std::sin(yaw) * std::cos(pitch), std::sin(pitch),
-                 -std::cos(yaw) * std::cos(pitch)};
+  if (explicitYawPitch.has_value()) {
+    const double yaw = explicitYawPitch->first;
+    const double pitch = explicitYawPitch->second;
+    aim.yaw = yaw;
+    aim.pitch = pitch;
+    aim.forward = {-std::sin(yaw) * std::cos(pitch), std::sin(pitch),
+                   -std::cos(yaw) * std::cos(pitch)};
+  } else {
+    Vector3 forward;
+    double lengthSquared = 0.0;
+    for (std::size_t axis = 0; axis < 3; ++axis) {
+      forward[axis] = cam.target[axis] - cam.position[axis];
+      lengthSquared += forward[axis] * forward[axis];
+    }
+    if (lengthSquared > 0.0) {
+      const double invLen = 1.0 / std::sqrt(lengthSquared);
+      for (auto &axis : forward) {
+        axis *= invLen;
+      }
+    } else {
+      forward = {0.0, 0.0, -1.0};
+    }
+    aim.forward = forward;
+    aim.yaw = std::atan2(-forward[0], -forward[2]);
+    aim.pitch = std::asin(std::clamp(forward[1], -1.0, 1.0));
+  }
   return aim;
 }
 
@@ -4312,37 +4426,10 @@ schema::NativeFrame Session::baseFrameTyped(bool skipCosmetics,
       break;
     }
   }
-  std::string activeCameraId =
-      activeScene ? activeScene->activeCameraId.value_or(std::string{}) : std::string{};
-
-  schema::NativeGameFixedCamera fallbackCamera;
-  bool applyViewerYawPitchAfterResolve = false;
-  if (viewer && !viewer->controlledEntityId.empty()) {
-    const entt::entity controlled = registry_.findById(viewer->controlledEntityId);
-    if (registry_.isValid(controlled)) {
-      if (firstPersonCamera_.has_value()) {
-        activeCameraId.clear();
-        fallbackCamera =
-            resolveFirstPersonCameraForEntity3D(viewer->controlledEntityId, viewer->cameraYawPitch);
-      } else if (const auto camEntId = findEntityCamera3D(controlled); camEntId.has_value()) {
-        activeCameraId = *camEntId;
-        fallbackCamera.omittedFields_.set();
-        applyViewerYawPitchAfterResolve = viewer->cameraYawPitch.has_value();
-      } else {
-        activeCameraId.clear();
-        fallbackCamera =
-            resolveFirstPersonCameraForEntity3D(viewer->controlledEntityId, viewer->cameraYawPitch);
-      }
-    } else if (activeCameraId.empty()) {
-      fallbackCamera = resolveFixedCamera3D();
-    } else {
-      fallbackCamera.omittedFields_.set();
-    }
-  } else if (activeCameraId.empty()) {
-    fallbackCamera = resolveFixedCamera3D();
-  } else {
-    fallbackCamera.omittedFields_.set();
-  }
+  const auto viewerCam = resolveViewerCameraInput3D(viewer);
+  const std::string &activeCameraId = viewerCam.activeCameraId;
+  const schema::NativeGameFixedCamera &fallbackCamera = viewerCam.fallbackCamera;
+  const bool applyViewerYawPitchAfterResolve = viewerCam.applyViewerYawPitchAfterResolve;
 
   std::vector<RuntimeEntity3D> entities3d;
   entities3d.reserve(registry_.liveCount());
@@ -4749,7 +4836,7 @@ void Session::restoreInternalCheckpoint(InternalCheckpoint &cp) {
   }
   registry_ = std::move(*cp.registry);
   entityViewDirty_ = true;
-  createSpatialWorld();
+  createSpatialWorld(/*installAuthoredJoints=*/false);
   physics_->restoreTyped(cp.physics);
   tick_ = cp.tick;
   generation_ = cp.generation;
@@ -4815,7 +4902,7 @@ void Session::restoreTypedUnchecked(const SessionSnapshot &s) {
   matchEpoch_ = s.matchEpoch == 0 ? 1 : s.matchEpoch;
   pendingPlayerEvents_ = s.pendingPlayerEvents;
   entityViewDirty_ = true;
-  createSpatialWorld();
+  createSpatialWorld(/*installAuthoredJoints=*/false);
   physics_->restoreTyped(s.physics);
   tick_ = s.tick;
   generation_ = s.generation;
@@ -4929,7 +5016,7 @@ void Session::restoreUnchecked(const Json &s) {
     }
   }
   entityViewDirty_ = true;
-  createSpatialWorld();
+  createSpatialWorld(/*installAuthoredJoints=*/false);
   physics_->restoreTyped(boundary::physicsSnapshotFromJson(s.at("physics")));
   tick_ = s.at("tick").get<std::uint64_t>();
   generation_ = s.at("generation").get<std::uint64_t>();

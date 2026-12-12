@@ -8,29 +8,47 @@ namespace {
 
 // Function-local thread_local avoids namespace-scope thread_local construction
 // on unrelated threads (see native/game/AGENTS.md rule 5).
-struct WorkerThreadContext {
-  const WorkerPool *pool = nullptr;
-  std::size_t workerIndex = 0;
-};
-
-WorkerThreadContext &currentWorkerContext() noexcept {
-  static thread_local WorkerThreadContext ctx{};
-  return ctx;
-}
-
+// Stack-linked ActivePoolGuard nodes track the full active dispatch chain on
+// the current thread without heap allocation so nested cross-pool re-entry
+// (e.g. pool A -> pool B -> pool A) always finds and preserves ancestor pool
+// worker indices.
 class ActivePoolGuard {
 public:
   ActivePoolGuard(const WorkerPool *pool, std::size_t workerIndex) noexcept
-      : previous_(currentWorkerContext()) {
-    currentWorkerContext() = WorkerThreadContext{pool, workerIndex};
+      : pool_(pool), workerIndex_(workerIndex), parent_(head()) {
+    head() = this;
   }
-  ~ActivePoolGuard() { currentWorkerContext() = previous_; }
+  ~ActivePoolGuard() { head() = parent_; }
 
   ActivePoolGuard(const ActivePoolGuard &) = delete;
   ActivePoolGuard &operator=(const ActivePoolGuard &) = delete;
 
+  [[nodiscard]] const WorkerPool *pool() const noexcept { return pool_; }
+  [[nodiscard]] std::size_t workerIndex() const noexcept { return workerIndex_; }
+
+  [[nodiscard]] static const ActivePoolGuard *
+  findActive(const WorkerPool *pool) noexcept {
+    for (const ActivePoolGuard *cur = head(); cur != nullptr; cur = cur->parent_) {
+      if (cur->pool_ == pool) {
+        return cur;
+      }
+    }
+    return nullptr;
+  }
+
+  [[nodiscard]] static bool isInsideAnyPool() noexcept {
+    return head() != nullptr;
+  }
+
 private:
-  WorkerThreadContext previous_;
+  static ActivePoolGuard *&head() noexcept {
+    static thread_local ActivePoolGuard *top = nullptr;
+    return top;
+  }
+
+  const WorkerPool *pool_;
+  std::size_t workerIndex_;
+  ActivePoolGuard *parent_;
 };
 
 } // namespace
@@ -110,19 +128,29 @@ void WorkerPool::dispatch(std::size_t count, std::size_t batchSize,
     }
   };
 
-  // Re-entrant calls from inside an active worker of this pool (including
-  // worker 0 during an inline or parallel top-level dispatch) execute inline
-  // on that worker's index without re-acquiring callMutex_.
-  const WorkerThreadContext tls = currentWorkerContext();
-  if (tls.pool == this) {
-    runInline(tls.workerIndex);
+  // Re-entrant calls from inside any ancestor dispatch of this pool (including
+  // nested cross-pool A -> B -> A chains) execute inline on that ancestor's
+  // worker index without re-acquiring callMutex_.
+  if (const ActivePoolGuard *active = ActivePoolGuard::findActive(this);
+      active != nullptr) {
+    runInline(active->workerIndex());
     return;
   }
 
-  // Serialize all top-level external dispatches (including single-batch and
-  // single-threaded paths) and install worker 0's active guard before taking
-  // the inline path so nested re-entrant calls do not deadlock on callMutex_.
-  std::scoped_lock callLock(callMutex_);
+  // Serialize all top-level external dispatches under callMutex_. When called
+  // nested from inside another WorkerPool's callback, acquire callMutex_
+  // nonblockingly and fall back to inline execution on contention to prevent
+  // cross-pool AB/BA lock-order deadlocks.
+  std::unique_lock<std::mutex> callLock(callMutex_, std::defer_lock);
+  if (ActivePoolGuard::isInsideAnyPool()) {
+    if (!callLock.try_lock()) {
+      ActivePoolGuard guard(this, 0);
+      runInline(0);
+      return;
+    }
+  } else {
+    callLock.lock();
+  }
   ActivePoolGuard guard(this, 0);
 
   if (threads_.empty() || count <= batchSize) {

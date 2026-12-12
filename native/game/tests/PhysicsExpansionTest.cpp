@@ -1102,6 +1102,230 @@ void testValidationErrors() {
       "validation_error", "minAngle > maxAngle must throw validation_error");
 }
 
+void testA2F1RestoreNoBodyIdAliasing() {
+  schema::NativeGameCharacterMotor motor;
+  motor.acceleration = 20.0;
+  motor.braking = 25.0;
+  motor.airControl = 0.35;
+  motor.inheritPlatformVelocity = true;
+
+  const auto floor =
+      makeBoxEntity("floor", {0.0, -0.5, 0.0}, {10.0, 0.5, 10.0},
+                    schema::NativeGameBodyType::Static);
+  const auto hero =
+      makeCharacterEntity("hero", {0.0, 0.9, 0.0}, 6.0, 7.0, 45.0, motor);
+
+  std::vector<RuntimeEntity3D> initial{floor, hero};
+  PhysicsWorld uninterrupted(initial, {0.0, -9.81, 0.0});
+  for (int i = 0; i < 10; ++i) {
+    uninterrupted.stepTyped({});
+  }
+  const auto preStates = uninterrupted.entitiesTyped();
+  require(findState(preStates, "hero").grounded.value_or(false),
+          "A2-F1: character must be grounded on floor before snapshot");
+
+  const PhysicsSnapshot snap = uninterrupted.snapshotTyped();
+  const auto &snap3d = std::get<PhysicsSnapshot3D>(snap.data);
+  const std::uint32_t originalFloorBodyId = snap3d.bodyIds.at("floor");
+
+  PhysicsWorld restored(initial, {0.0, -9.81, 0.0});
+  restored.restoreTyped(snap);
+
+  // Remove the floor and spawn a distant fast-moving kinematic body on both worlds.
+  auto farMover =
+      makeBoxEntity("far_mover", {20.0, 0.0, 0.0}, {1.0, 1.0, 1.0},
+                    schema::NativeGameBodyType::Kinematic);
+  farMover.authored.body->velocity = {20.0, 0.0, 0.0};
+
+  const std::vector<RuntimeEntity> withoutFloor{RuntimeEntity{hero}};
+  uninterrupted.reconcileTyped(withoutFloor);
+  restored.reconcileTyped(withoutFloor);
+
+  const std::vector<RuntimeEntity> withFarMover{RuntimeEntity{hero},
+                                                RuntimeEntity{farMover}};
+  uninterrupted.reconcileTyped(withFarMover);
+  restored.reconcileTyped(withFarMover);
+
+  const auto postRestoredSnap =
+      std::get<PhysicsSnapshot3D>(restored.snapshotTyped().data);
+  const std::uint32_t replacementBodyId =
+      postRestoredSnap.bodyIds.at("far_mover");
+  require(replacementBodyId != originalFloorBodyId,
+          "A2-F1: restored world must not alias stale despawned floor BodyID");
+
+  uninterrupted.stepTyped({});
+  restored.stepTyped({});
+
+  const auto sUnint = findState(uninterrupted.entitiesTyped(), "hero");
+  const auto sRest = findState(restored.entitiesTyped(), "hero");
+  const auto vUnint = std::get<Vec3>(*sUnint.velocity);
+  const auto vRest = std::get<Vec3>(*sRest.velocity);
+  const auto pUnint =
+      std::get<schema::NativeGameTransform>(sUnint.transform).position;
+  const auto pRest =
+      std::get<schema::NativeGameTransform>(sRest.transform).position;
+
+  require(std::abs(vRest[0]) < 1e-6 && std::abs(pRest[0]) < 1e-6,
+          "A2-F1: restored character must not inherit horizontal velocity from distant body");
+  require(std::abs(vRest[0] - vUnint[0]) < 1e-6 &&
+              std::abs(pRest[0] - pUnint[0]) < 1e-6 &&
+              std::abs(pRest[1] - pUnint[1]) < 1e-6,
+          "A2-F1: restored simulation must match uninterrupted simulation exactly");
+}
+
+void testA2F4CompoundColliderContactsNoFalseExit() {
+  // Compound static sensor with two overlapping child boxes spanning x=[-0.9, 0.1] and [-0.1, 0.9].
+  RuntimeEntity3D sensor;
+  sensor.authored.id = "compound_sensor";
+  sensor.authored.transform.position = {0.0, 0.0, 0.0};
+  schema::NativeGameColliderOption2 comp;
+  comp.shape = "compound";
+  comp.sensor = true;
+  schema::NativeGameColliderSubShape leftSub;
+  leftSub.shape = schema::NativeGameColliderSubShapeShape::Box;
+  leftSub.position = {-0.4, 0.0, 0.0};
+  leftSub.halfExtents = {0.5, 0.5, 0.5};
+  schema::NativeGameColliderSubShape rightSub;
+  rightSub.shape = schema::NativeGameColliderSubShapeShape::Box;
+  rightSub.position = {0.4, 0.0, 0.0};
+  rightSub.halfExtents = {0.5, 0.5, 0.5};
+  comp.shapes = {leftSub, rightSub};
+  sensor.authored.collider = comp;
+  schema::NativeGameBody staticBody;
+  staticBody.type = schema::NativeGameBodyType::Static;
+  sensor.authored.body = staticBody;
+
+  auto mover = makeBoxEntity("mover", {-0.5, 0.0, 0.0}, {0.2, 0.2, 0.2},
+                             schema::NativeGameBodyType::Dynamic, 1.0);
+  mover.authored.body->velocity = {3.0, 0.0, 0.0};
+
+  std::vector<RuntimeEntity3D> initial{sensor, mover};
+  PhysicsWorld world(initial, {0.0, 0.0, 0.0});
+
+  auto hasContact = [](const PhysicsWorld &w) {
+    for (const auto &c : w.contactsTyped()) {
+      if ((c.a == "compound_sensor" && c.b == "mover") ||
+          (c.a == "mover" && c.b == "compound_sensor")) {
+        return true;
+      }
+    }
+    return false;
+  };
+
+  bool entered = false;
+  bool leftAfterEnter = false;
+  std::optional<PhysicsSnapshot> overlapSnap;
+  for (int tick = 0; tick < 20; ++tick) {
+    world.stepTyped({});
+    const double x = posOf(world.entitiesTyped(), "mover")[0];
+    const bool touching = hasContact(world);
+    if (touching) {
+      entered = true;
+    }
+    if (entered && x > -0.1 && x < 0.7) {
+      if (!touching) {
+        leftAfterEnter = true;
+      }
+      if (!overlapSnap.has_value() && x >= -0.05 && x <= 0.1) {
+        overlapSnap = world.snapshotTyped();
+      }
+    }
+  }
+  require(entered, "A2-F4: mover must enter compound sensor");
+  require(!leftAfterEnter,
+          "A2-F4: mover transitioning between compound subshapes must not produce false contact exit");
+  require(overlapSnap.has_value(),
+          "A2-F4: must capture snapshot while overlapping both compound subshapes");
+
+  // Restore snapshot mid-overlap and verify no false exit as mover exits the first subshape.
+  PhysicsWorld restored(initial, {0.0, 0.0, 0.0});
+  restored.restoreTyped(*overlapSnap);
+  for (int tick = 0; tick < 12; ++tick) {
+    restored.stepTyped({});
+    const double x = posOf(restored.entitiesTyped(), "mover")[0];
+    if (x < 0.7) {
+      require(hasContact(restored),
+              "A2-F4: restored subshape contact state must not drop contact while still overlapping second child");
+    }
+  }
+}
+
+void testA2F5AsymmetricHingeRangePreserved() {
+  // Asymmetric range [-0.5, 4.0] contains 0 and spans 4.5 rad (< 2*pi), exceeding +pi.
+  auto makeArm = [](const std::string &id) {
+    auto arm = makeBoxEntity(id, {0.5, 1.0, 0.0}, {0.5, 0.1, 0.1},
+                             schema::NativeGameBodyType::Dynamic, 1.0);
+    arm.authored.body->linearDamping = 0.0;
+    arm.authored.body->angularDamping = 0.0;
+    return arm;
+  };
+
+  schema::NativeGameJoint3D hingePos;
+  hingePos.id = "asym_pos";
+  hingePos.kind = "hinge";
+  hingePos.entityA = "arm";
+  hingePos.anchorA = {-0.5, 0.0, 0.0};
+  hingePos.anchorB = {0.0, 1.0, 0.0};
+  hingePos.axisA = {0.0, 1.0, 0.0};
+  hingePos.axisB = {0.0, 1.0, 0.0};
+  hingePos.minAngle = -0.5;
+  hingePos.maxAngle = 4.0;
+  hingePos.motorEnabled = true;
+  hingePos.motorTargetVelocity = 3.0;
+  hingePos.maxMotorTorque = 200.0;
+
+  std::vector<RuntimeEntity3D> entities{makeArm("arm")};
+  PhysicsWorld world(entities, {0.0, 0.0, 0.0}, {},
+                     std::vector<schema::NativeGameJoint3D>{hingePos});
+
+  double unwrappedYaw = 0.0;
+  double prevYaw = 0.0;
+  for (int tick = 0; tick < 180; ++tick) {
+    world.stepTyped({});
+    const double curYaw = yawFromQuat(rotOf(world.entitiesTyped(), "arm"));
+    double delta = curYaw - prevYaw;
+    while (delta > kPi) {
+      delta -= 2.0 * kPi;
+    }
+    while (delta < -kPi) {
+      delta += 2.0 * kPi;
+    }
+    unwrappedYaw += delta;
+    prevYaw = curYaw;
+  }
+  // Jolt measures hinge angle of body2 (world) relative to body1 (arm), so hingeAngle = -yaw(arm).
+  // Must travel past pi (3.14159) and stop near +4.0 rad (not silently clamped at pi).
+  const double hingeAnglePos = -unwrappedYaw;
+  require(hingeAnglePos > 3.7 && hingeAnglePos < 4.15,
+          "A2-F5: asymmetric hinge [-0.5, 4.0] must travel past pi to ~4.0 rad (got " +
+              std::to_string(hingeAnglePos) + ")");
+
+  // Drive in reverse and confirm lower limit stops near -0.5 rad.
+  schema::NativeGameJoint3D hingeNeg = hingePos;
+  hingeNeg.motorTargetVelocity = -3.0;
+  PhysicsWorld worldNeg(entities, {0.0, 0.0, 0.0}, {},
+                        std::vector<schema::NativeGameJoint3D>{hingeNeg});
+  double unwrappedNegYaw = 0.0;
+  double prevNegYaw = 0.0;
+  for (int tick = 0; tick < 90; ++tick) {
+    worldNeg.stepTyped({});
+    const double curYaw = yawFromQuat(rotOf(worldNeg.entitiesTyped(), "arm"));
+    double delta = curYaw - prevNegYaw;
+    while (delta > kPi) {
+      delta -= 2.0 * kPi;
+    }
+    while (delta < -kPi) {
+      delta += 2.0 * kPi;
+    }
+    unwrappedNegYaw += delta;
+    prevNegYaw = curYaw;
+  }
+  const double hingeAngleNeg = -unwrappedNegYaw;
+  require(hingeAngleNeg < -0.4 && hingeAngleNeg > -0.65,
+          "A2-F5: asymmetric hinge [-0.5, 4.0] lower limit must stop near -0.5 rad (got " +
+              std::to_string(hingeAngleNeg) + ")");
+}
+
 void runInteractivePlaygroundBenchmark() {
   schema::NativeGamePhysicsMaterial rubber;
   rubber.id = "rubber";
@@ -1296,6 +1520,9 @@ int main() {
     testLegacyDefaultsUnchanged();
     testWorld2DMultiCharacterOpposingMovement();
     testValidationErrors();
+    testA2F1RestoreNoBodyIdAliasing();
+    testA2F4CompoundColliderContactsNoFalseExit();
+    testA2F5AsymmetricHingeRangePreserved();
     runInteractivePlaygroundBenchmark();
     std::cout << "PhysicsExpansionTest: all checks passed.\n";
     return 0;

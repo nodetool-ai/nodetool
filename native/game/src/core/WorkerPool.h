@@ -21,10 +21,12 @@ namespace nodetool::game {
  * worker index 0 never executes concurrently). Job publication, completion,
  * shutdown, and exception capture are synchronized by stateMutex_, workCv_,
  * and doneCv_; batch claiming uses atomic nextBatch_ and hasException_.
- * Re-entrant calls from an active pool worker (including worker 0 during an
- * inline or parallel dispatch) execute inline on that worker's index without
- * deadlocking. Destruction must occur after all external callers have returned
- * from parallelFor().
+ * Re-entrant calls from an active pool worker (including ancestor pools across
+ * nested cross-pool dispatches) execute inline on that pool's worker index
+ * without deadlocking. Nested cross-pool dispatches acquire callMutex_
+ * nonblockingly and fall back to inline execution on contention so concurrent
+ * cross-pool callbacks cannot AB/BA deadlock. Destruction must occur after all
+ * external callers have returned from parallelFor().
  *
  * Ownership: WorkerPool exclusively owns its background std::jthread instances
  * and joins all of them in ~WorkerPool() (and on partial construction failure

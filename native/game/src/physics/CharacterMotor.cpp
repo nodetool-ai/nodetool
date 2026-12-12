@@ -143,4 +143,77 @@ CharacterMotorStepResult CharacterMotor::step(
   return result;
 }
 
+CharacterMotorStepResult CharacterMotor::stepLegacy3D(
+    const Vec3 &currentVelocity,
+    const Vec3 &desiredMoveDir,
+    bool grounded,
+    bool jumpEdge,
+    const Vec3 &groundVelocity,
+    double speed,
+    double jumpSpeed,
+    double dt,
+    const Vec3 &gravity) noexcept {
+  float mx = static_cast<float>(sanitizeFinite(desiredMoveDir[0]));
+  float my = static_cast<float>(sanitizeFinite(desiredMoveDir[1]));
+  float mz = static_cast<float>(sanitizeFinite(desiredMoveDir[2]));
+  const float lenSq = mx * mx + my * my + mz * mz;
+  if (lenSq > 1.0F) {
+    const float invLen = 1.0F / std::sqrt(lenSq);
+    mx *= invLen;
+    my *= invLen;
+    mz *= invLen;
+  }
+
+  const float speedF = static_cast<float>(sanitizeFinite(speed));
+  const float jumpSpeedF = static_cast<float>(sanitizeFinite(jumpSpeed));
+  const float dtF = static_cast<float>(sanitizeFinite(dt));
+
+  float vx = mx * speedF;
+  float vy = static_cast<float>(sanitizeFinite(currentVelocity[1]));
+  float vz = mz * speedF;
+
+  if (grounded) {
+    vy = static_cast<float>(sanitizeFinite(groundVelocity[1]));
+    if (jumpEdge) {
+      vy = jumpSpeedF;
+    }
+  } else if (std::isfinite(dt) && dt > 0.0) {
+    vx += static_cast<float>(sanitizeFinite(gravity[0], kDefaultGravity[0])) * dtF;
+    vy += static_cast<float>(sanitizeFinite(gravity[1], kDefaultGravity[1])) * dtF;
+    vz += static_cast<float>(sanitizeFinite(gravity[2], kDefaultGravity[2])) * dtF;
+  }
+
+  CharacterMotorStepResult result;
+  result.velocity = Vec3{static_cast<double>(vx), static_cast<double>(vy),
+                         static_cast<double>(vz)};
+  if (std::isfinite(dt) && dt > 0.0) {
+    result.movedDelta = Vec3{static_cast<double>(vx) * dt, static_cast<double>(vy) * dt,
+                             static_cast<double>(vz) * dt};
+  }
+  return result;
+}
+
+Velocity2DStepResult CharacterMotor::step2D(
+    const schema::NativeGame2dVector &currentVelocity,
+    const std::optional<schema::NativeGame2dVector> &moveIntent,
+    const schema::NativeGame2dVector &gravity,
+    double gravityScale,
+    double dt) noexcept {
+  double vx = sanitizeFinite(currentVelocity.x);
+  double vy = sanitizeFinite(currentVelocity.y);
+  if (moveIntent.has_value()) {
+    vx = sanitizeFinite(moveIntent->x);
+    vy = sanitizeFinite(moveIntent->y);
+  }
+  const double scale = sanitizeFinite(gravityScale, 1.0);
+  Velocity2DStepResult result;
+  if (std::isfinite(dt) && dt > 0.0) {
+    vx += sanitizeFinite(gravity.x) * scale * dt;
+    vy += sanitizeFinite(gravity.y) * scale * dt;
+    result.movedDelta = schema::NativeGame2dVector{vx * dt, vy * dt};
+  }
+  result.velocity = schema::NativeGame2dVector{vx, vy};
+  return result;
+}
+
 } // namespace nodetool::game

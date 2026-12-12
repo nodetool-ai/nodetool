@@ -2274,6 +2274,204 @@ int main() {
                     transSession.roster().at(pid).controlledEntityId == "p0_next",
                 "A4: scene transition increments matchEpoch and rebinds roster to new scene");
       }
+
+      // A2-F2: Despawning a hinge endpoint still allows typed/JSON snapshot restore & internal rollback
+      {
+        auto door = entity("door", {0.5, 1.0, 0.0});
+        door["body"] = {{"type", "dynamic"}, {"mass", 2.0}};
+        door["collider"] = {{"shape", "box"}, {"halfExtents", {0.5, 1.0, 0.1}}};
+        auto ctrl = entity("ctrl");
+        ctrl["behaviors"] = Json::array({{{"id", "b"}, {"scriptId", "door_ctrl"}}});
+        auto hingeDoc = document(
+            Json::array({ground(), door, ctrl}),
+            Json::array(
+                {{{"id", "door_ctrl"},
+                  {"language", "luau"},
+                  {"source",
+                   "return { onFixedUpdate = function(ctx) "
+                   "if ctx.tick == 1 then ctx.command({ kind = 'despawn', entityId = 'door' }) end "
+                   "if ctx.input.actions and ctx.input.actions.fail then error('boom') end "
+                   "end }"}}}));
+        hingeDoc["scenes"][0]["joints"] = Json::array(
+            {{{"id", "door_hinge"},
+              {"kind", "hinge"},
+              {"entityA", "door"},
+              {"anchorA", {-0.5, 0.0, 0.0}},
+              {"anchorB", {0.0, 1.0, 0.0}},
+              {"axisA", {0.0, 1.0, 0.0}},
+              {"axisB", {0.0, 1.0, 0.0}}}});
+
+        Session s(hingeDoc, 17);
+        (void)s.stepTyped({}); // tick 1 despawns door and detaches door_hinge
+        const SessionSnapshot typedSnap = s.snapshotTyped();
+        const Json jsonSnap = s.snapshot();
+
+        // Both typed and JSON restores must succeed without complaining about missing door body.
+        s.restoreTyped(typedSnap);
+        s.restore(jsonSnap);
+
+        // Trigger a script error to exercise internal rollback (restoreInternalCheckpoint).
+        TickInput failInput;
+        failInput.actions["fail"] = true;
+        bool threw = false;
+        try {
+          (void)s.stepTyped(failInput);
+        } catch (const Error &) {
+          threw = true;
+        }
+        require(threw && !s.irrecoverable(),
+                "A2-F2: internal rollback after despawning hinge endpoint must stay recoverable");
+        s.restoreTyped(typedSnap);
+        (void)s.stepTyped({});
+        require(s.inspectTyped().tick == 2,
+                "A2-F2: session continues cleanly after restoring post-despawn hinge snapshot");
+      }
+
+      // A2-F3: Luau ctx.world.get() marshals compound colliders cleanly without bad_variant_access
+      {
+        auto crate = entity("crate", {0.0, 1.0, 0.0});
+        crate["body"] = {{"type", "static"}};
+        crate["collider"] = {
+            {"shape", "compound"},
+            {"shapes",
+             Json::array({{{"shape", "box"},
+                           {"position", {-0.3, 0.0, 0.0}},
+                           {"rotation", {0.0, 0.0, 0.0, 1.0}},
+                           {"halfExtents", {0.25, 0.25, 0.25}}},
+                          {{"shape", "sphere"},
+                           {"position", {0.4, 0.2, 0.0}},
+                           {"rotation", {0.0, 0.0, 0.0, 1.0}},
+                           {"radius", 0.3}}})},
+            {"sensor", false},
+            {"layer", 0},
+            {"mask", 65535}};
+        auto inspector = entity("inspector");
+        inspector["behaviors"] = Json::array({{{"id", "chk"}, {"scriptId", "inspect_compound"}}});
+        auto compDoc = document(
+            Json::array({ground(), crate, inspector}),
+            Json::array(
+                {{{"id", "inspect_compound"},
+                  {"language", "luau"},
+                  {"source",
+                   "return { onFixedUpdate = function(ctx) "
+                   "local e = ctx.world.get('crate') "
+                   "assert(e ~= nil and e.collider ~= nil) "
+                   "assert(e.collider.shape == 'compound') "
+                   "assert(#e.collider.shapes == 2) "
+                   "assert(e.collider.shapes[1].shape == 'box') "
+                   "assert(math.abs(e.collider.shapes[1].position[1] + 0.3) < 1e-6) "
+                   "assert(e.collider.shapes[2].shape == 'sphere') "
+                   "assert(math.abs(e.collider.shapes[2].radius - 0.3) < 1e-6) "
+                   "ctx.state.ok = true "
+                   "end }"}}}));
+
+        Session compSession(compDoc, 19);
+        (void)compSession.stepTyped({});
+        const Json state = Json::parse(compSession.snapshotTyped().states.at("inspector/chk").raw);
+        require(state.value("ok", false),
+                "A2-F3: Luau world.get() must marshal compound collider shapes without faulting");
+      }
+
+      // A2-F7: Fallback ownership never steals another player's reserved playerSpawn slot
+      {
+        auto slot1Ent = makeChar("slot1_hero", 2.0, 0.0, 1, "blue");
+        slot1Ent.erase("behaviors");
+        slot1Ent["replication"] = {{"replicated", true}, {"ownerMode", "player"}};
+        auto unslottedNext = makeChar("fallback_next", -2.0, 0.0, -1, "");
+        unslottedNext.erase("behaviors");
+        unslottedNext.erase("playerSpawn");
+        unslottedNext["replication"] = {{"replicated", true}, {"ownerMode", "player"}};
+        auto slot1Next = makeChar("slot1_next", 2.0, 0.0, 1, "blue");
+        slot1Next.erase("behaviors");
+        slot1Next["replication"] = {{"replicated", true}, {"ownerMode", "player"}};
+
+        auto switcher = entity("switcher");
+        switcher["behaviors"] = Json::array({{{"id", "sw"}, {"scriptId", "sw_s"}}});
+        auto spawnDoc = document(
+            Json::array({ground(), slot1Ent, switcher}),
+            Json::array({{{"id", "sw_s"},
+                          {"language", "luau"},
+                          {"source",
+                           "return { onFixedUpdate = function(ctx) if ctx.tick == 1 then "
+                           "ctx.command({ kind = 'transition', sceneId = 'next' }) end end }"}}}));
+        spawnDoc["multiplayer"] = {{"enabled", true}, {"maxPlayers", 2}};
+        spawnDoc["scenes"].push_back(
+            {{"id", "next"}, {"entities", Json::array({ground(), unslottedNext, slot1Next})}});
+
+        Session spawnSession(spawnDoc, 21);
+        const PlayerId p1 = spawnSession.joinPlayer(0);
+        const PlayerId p2 = spawnSession.joinPlayer(1);
+        require(spawnSession.roster().at(p1).controlledEntityId.empty(),
+                "A2-F7: fallback must not claim entity reserved for playerSpawn slot 1");
+        require(spawnSession.roster().at(p2).controlledEntityId == "slot1_hero" &&
+                    spawnSession.ownerOfEntity("slot1_hero") == p2,
+                "A2-F7: player requesting slot 1 must receive its reserved spawn entity");
+
+        // Transition to 'next': slot 1 must bind slot1_next even though p1 iterates first in roster.
+        (void)spawnSession.stepMultiplayerTyped(MultiplayerTickInput{});
+        (void)spawnSession.stepMultiplayerTyped(MultiplayerTickInput{});
+        require(spawnSession.roster().at(p2).controlledEntityId == "slot1_next" &&
+                    spawnSession.roster().at(p1).controlledEntityId == "fallback_next",
+                "A2-F7: scene transition must bind reserved slots before assigning fallback entities");
+      }
+
+      // A2-F9: Per-player script ctx.camera matches rendered child camera3d transform & forward
+      {
+        auto p0 = makeChar("p0", 1.0, 1.0, 0, "red");
+        p0["behaviors"] = Json::array({{{"id", "aim"}, {"scriptId", "read_aim"}}});
+        auto childCam = entity("p0_cam", {0.0, 2.5, 1.5});
+        childCam["parentId"] = "p0";
+        // +90 deg around Y rotates local -Z forward to -X world forward.
+        childCam["transform"]["rotation"] = {0.0, 0.7071067811865475, 0.0, 0.7071067811865475};
+        childCam["camera3d"] = {{"projection", {{"kind", "perspective"}, {"fov", 75.0}}}};
+
+        auto camDoc = document(
+            Json::array({ground(), p0, childCam}),
+            Json::array(
+                {{{"id", "read_aim"},
+                  {"language", "luau"},
+                  {"source",
+                   "return { onFixedUpdate = function(ctx) "
+                   "ctx.state.px = ctx.camera.position[1] "
+                   "ctx.state.py = ctx.camera.position[2] "
+                   "ctx.state.pz = ctx.camera.position[3] "
+                   "ctx.state.fx = ctx.camera.forward[1] "
+                   "ctx.state.fy = ctx.camera.forward[2] "
+                   "ctx.state.fz = ctx.camera.forward[3] "
+                   "ctx.state.fov = ctx.camera.fov "
+                   "end }"}}}));
+        camDoc.erase("camera");
+        camDoc["multiplayer"] = {{"enabled", true}, {"maxPlayers", 2}};
+
+        Session camSession(camDoc, 23);
+        const PlayerId pid = camSession.joinPlayer(0);
+        const auto renderedBefore =
+            std::get<schema::NativeFrame3D>(camSession.frameForPlayerTyped(pid));
+        (void)camSession.stepMultiplayerTyped(MultiplayerTickInput{});
+        const Json aimState = Json::parse(camSession.snapshotTyped().states.at("p0/aim").raw);
+
+        const auto &renderedCam =
+            std::get<schema::NativeGameFixedCamera>(renderedBefore.camera);
+        Vec3 renderedFwd{renderedCam.target[0] - renderedCam.position[0],
+                         renderedCam.target[1] - renderedCam.position[1],
+                         renderedCam.target[2] - renderedCam.position[2]};
+        const double fwdLen = std::sqrt(renderedFwd[0] * renderedFwd[0] +
+                                        renderedFwd[1] * renderedFwd[1] +
+                                        renderedFwd[2] * renderedFwd[2]);
+        require(fwdLen > 1e-6, "A2-F9: rendered child camera must have non-zero forward vector");
+        renderedFwd[0] /= fwdLen;
+        renderedFwd[1] /= fwdLen;
+        renderedFwd[2] /= fwdLen;
+
+        require(std::abs(aimState.at("px").get<double>() - renderedCam.position[0]) < 1e-4 &&
+                    std::abs(aimState.at("py").get<double>() - renderedCam.position[1]) < 1e-4 &&
+                    std::abs(aimState.at("pz").get<double>() - renderedCam.position[2]) < 1e-4 &&
+                    std::abs(aimState.at("fx").get<double>() - renderedFwd[0]) < 1e-4 &&
+                    std::abs(aimState.at("fy").get<double>() - renderedFwd[1]) < 1e-4 &&
+                    std::abs(aimState.at("fz").get<double>() - renderedFwd[2]) < 1e-4 &&
+                    std::abs(aimState.at("fov").get<double>() - 75.0) < 1e-4,
+                "A2-F9: per-player script ctx.camera must agree with rendered child camera3d");
+      }
     }
     std::cout << "Native session simulation, scripting, Jolt, restoration and "
                  "failure cases passed\n";

@@ -761,6 +761,103 @@ int main() {
       require(mgrState.at("joins") == 2 && mgrState.at("resumes") == 1 &&
                   mgrState.at("leaves") == 1 && !mp2d.roster().contains(p0),
               "A4 2D: lifecycle hooks fire accurately on join, resume, and expiry");
+
+      // A2-F8: Action-only input (absent move) must not leave 2D actor moving indefinitely
+      // Case 1: zero gravity -> horizontal and vertical velocity neutralize immediately and stay 0.
+      {
+        Json e0 = {{"id", "p0"},
+                   {"transform", {{"x", 0.0}, {"y", 0.0}}},
+                   {"body2d", {{"type", "kinematic"}}},
+                   {"playerSpawn", {{"slot", 0}}}};
+        Json docZeroG = {
+            {"engine", "native-cpp-1"},
+            {"schemaVersion", 5},
+            {"dimension", "2d"},
+            {"id", "a2_f8_zero_g"},
+            {"title", "A2-F8 Zero Gravity"},
+            {"initialSceneId", "s"},
+            {"gravity", {{"x", 0.0}, {"y", 0.0}}},
+            {"multiplayer", {{"enabled", true}, {"maxPlayers", 2}}},
+            {"scenes", Json::array({{{"id", "s"}, {"entities", Json::array({e0})}}})}};
+        Session sZero(docZeroG, 41);
+        const PlayerId pid = sZero.joinPlayer(0);
+
+        MultiplayerTickInput moveTick;
+        PlayerInputFrame mf;
+        mf.playerId = pid;
+        mf.sequence = 1;
+        mf.input.move = schema::NativeGame2dVector{6.0, 0.0};
+        moveTick.players.push_back(mf);
+        const auto afterMove = std::get<schema::NativeFrame2D>(sZero.stepMultiplayerTyped(moveTick));
+        const double xAfterMove = find2D(afterMove, "p0").transform.x;
+        require(xAfterMove > 0.05, "A2-F8: 2D actor moved on move frame");
+
+        // Send action-only input with NO move field.
+        MultiplayerTickInput actionOnlyTick;
+        PlayerInputFrame af;
+        af.playerId = pid;
+        af.sequence = 2;
+        af.input.actions["fire"] = true;
+        actionOnlyTick.players.push_back(af);
+        const auto afterAction =
+            std::get<schema::NativeFrame2D>(sZero.stepMultiplayerTyped(actionOnlyTick));
+        const auto p0AfterAction = find2D(afterAction, "p0");
+        require(std::abs(p0AfterAction.transform.x - xAfterMove) < 1e-6 &&
+                    p0AfterAction.velocity.has_value() && std::abs(p0AfterAction.velocity->x) < 1e-6,
+                "A2-F8: action-only input must neutralize horizontal velocity on 2D actor");
+
+        // Follow with 5 missing ticks and confirm actor stays stopped.
+        for (int i = 0; i < 5; ++i) {
+          const auto fm =
+              std::get<schema::NativeFrame2D>(sZero.stepMultiplayerTyped(MultiplayerTickInput{}));
+          require(std::abs(find2D(fm, "p0").transform.x - xAfterMove) < 1e-6,
+                  "A2-F8: 2D actor must not drift indefinitely after action-only input");
+        }
+      }
+
+      // Case 2: vertical gravity -> action-only input neutralizes horizontal velocity while
+      // preserving gravity-driven vertical fall velocity.
+      {
+        Json e0 = {{"id", "p0"},
+                   {"transform", {{"x", 0.0}, {"y", 10.0}}},
+                   {"body2d", {{"type", "kinematic"}, {"gravityScale", 1.0}}},
+                   {"playerSpawn", {{"slot", 0}}}};
+        Json docGrav = {
+            {"engine", "native-cpp-1"},
+            {"schemaVersion", 5},
+            {"dimension", "2d"},
+            {"id", "a2_f8_grav"},
+            {"title", "A2-F8 Vertical Gravity"},
+            {"initialSceneId", "s"},
+            {"gravity", {{"x", 0.0}, {"y", -9.81}}},
+            {"multiplayer", {{"enabled", true}, {"maxPlayers", 2}}},
+            {"scenes", Json::array({{{"id", "s"}, {"entities", Json::array({e0})}}})}};
+        Session sGrav(docGrav, 43);
+        const PlayerId pid = sGrav.joinPlayer(0);
+
+        MultiplayerTickInput moveTick;
+        PlayerInputFrame mf;
+        mf.playerId = pid;
+        mf.sequence = 1;
+        mf.input.move = schema::NativeGame2dVector{6.0, -1.0};
+        moveTick.players.push_back(mf);
+        const auto f1 = std::get<schema::NativeFrame2D>(sGrav.stepMultiplayerTyped(moveTick));
+        const double x1 = find2D(f1, "p0").transform.x;
+        const double vy1 = find2D(f1, "p0").velocity->y;
+
+        MultiplayerTickInput actionOnlyTick;
+        PlayerInputFrame af;
+        af.playerId = pid;
+        af.sequence = 2;
+        af.input.actions["fire"] = true;
+        actionOnlyTick.players.push_back(af);
+        const auto f2 = std::get<schema::NativeFrame2D>(sGrav.stepMultiplayerTyped(actionOnlyTick));
+        const auto p0f2 = find2D(f2, "p0");
+        require(std::abs(p0f2.transform.x - x1) < 1e-6 && std::abs(p0f2.velocity->x) < 1e-6,
+                "A2-F8: horizontal velocity neutralized under vertical gravity");
+        require(p0f2.velocity->y < vy1 - 0.1,
+                "A2-F8: gravity-driven vertical velocity preserved when move is absent");
+      }
     }
     std::cout << "2D session passed\n";
   } catch (const Error &error) {

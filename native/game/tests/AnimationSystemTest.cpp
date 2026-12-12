@@ -861,6 +861,71 @@ void testWorkerPoolReentrantInlineAndRecovery() {
     check(sameThreadCount.load() == 32,
           "WorkerPool remained usable from same thread after inline exception");
   }
+
+  // (b5) A2-F6: Nested cross-pool A -> B -> A re-entry preserves pool A's worker index
+  // without deadlocking on single-worker and multi-worker pools.
+  for (const std::size_t workers : {std::size_t{1}, std::size_t{4}}) {
+    WorkerPool poolA(workers);
+    WorkerPool poolB(1);
+    std::atomic<bool> idxMismatch{false};
+    std::atomic<std::size_t> deepCount{0};
+
+    poolA.parallelForIndexed(
+        16, 4, [&](std::size_t idxA, std::size_t, std::size_t) {
+          poolB.parallelForIndexed(
+              4, 4, [&](std::size_t, std::size_t, std::size_t) {
+                poolA.parallelForIndexed(
+                    8, 4, [&](std::size_t reenteredIdxA, std::size_t b, std::size_t e) {
+                      if (reenteredIdxA != idxA) {
+                        idxMismatch.store(true, std::memory_order_relaxed);
+                      }
+                      deepCount.fetch_add(e - b, std::memory_order_relaxed);
+                    });
+              });
+        });
+    check(!idxMismatch.load(std::memory_order_acquire),
+          "A2-F6: A -> B -> A nested dispatch preserved pool A worker index");
+    check(deepCount.load(std::memory_order_acquire) == 4 * 8,
+          "A2-F6: A -> B -> A nested dispatch completed all inner work");
+  }
+
+  // (b6) A2-F6: Concurrent cross-pool AB / BA callbacks do not AB/BA deadlock.
+  {
+    WorkerPool poolA(2);
+    WorkerPool poolB(2);
+    std::atomic<std::size_t> completed{0};
+    for (int iter = 0; iter < 40; ++iter) {
+      std::atomic<int> arrived{0};
+      std::jthread t1([&] {
+        poolA.parallelForIndexed(
+            4, 4, [&](std::size_t, std::size_t, std::size_t) {
+              arrived.fetch_add(1, std::memory_order_acq_rel);
+              while (arrived.load(std::memory_order_acquire) < 2) {
+                std::this_thread::yield();
+              }
+              poolB.parallelForIndexed(
+                  8, 4, [&](std::size_t, std::size_t b, std::size_t e) {
+                    completed.fetch_add(e - b, std::memory_order_relaxed);
+                  });
+            });
+      });
+      std::jthread t2([&] {
+        poolB.parallelForIndexed(
+            4, 4, [&](std::size_t, std::size_t, std::size_t) {
+              arrived.fetch_add(1, std::memory_order_acq_rel);
+              while (arrived.load(std::memory_order_acquire) < 2) {
+                std::this_thread::yield();
+              }
+              poolA.parallelForIndexed(
+                  8, 4, [&](std::size_t, std::size_t b, std::size_t e) {
+                    completed.fetch_add(e - b, std::memory_order_relaxed);
+                  });
+            });
+      });
+    }
+    check(completed.load(std::memory_order_acquire) == 40 * 16,
+          "A2-F6: concurrent cross-pool AB/BA dispatches completed without deadlock");
+  }
 }
 
 void testWorkerPoolPartialConstructionFailure() {

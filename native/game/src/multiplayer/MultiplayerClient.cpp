@@ -3,6 +3,39 @@
 #include <cmath>
 
 namespace nodetool::game::multiplayer {
+namespace {
+
+std::array<float, 3> rotateVecByQuat(const std::array<float, 4> &q,
+                                     const std::array<float, 3> &v) noexcept {
+  const float qx = q[0];
+  const float qy = q[1];
+  const float qz = q[2];
+  const float qw = q[3];
+  const float tx = 2.0f * (qy * v[2] - qz * v[1]);
+  const float ty = 2.0f * (qz * v[0] - qx * v[2]);
+  const float tz = 2.0f * (qx * v[1] - qy * v[0]);
+  return {
+      v[0] + qw * tx + (qy * tz - qz * ty),
+      v[1] + qw * ty + (qz * tx - qx * tz),
+      v[2] + qw * tz + (qx * ty - qy * tx),
+  };
+}
+
+std::array<float, 4> multiplyQuat(const std::array<float, 4> &a,
+                                  const std::array<float, 4> &b) noexcept {
+  return ClientPredictor::normalizeQuat({
+      a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
+      a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
+      a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3],
+      a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2],
+  });
+}
+
+std::size_t estimateEventBytes(const net::ReplicatedEvent &ev) noexcept {
+  return 16u + ev.kind.size() + ev.entityId.size() + ev.detail.size();
+}
+
+} // namespace
 
 const PresentationEntity *PresentationView::findEntity(std::string_view entityId) const noexcept {
   for (const auto &e : entities) {
@@ -29,28 +62,99 @@ std::vector<StaticColliderBox>
 MultiplayerClient::extractStaticColliders(const schema::NativeGameScene &scene) {
   std::vector<StaticColliderBox> boxes;
   for (const auto &ent : scene.entities) {
-    if (!ent.body.has_value() || ent.body->type != schema::NativeGameBodyType::Static ||
-        !ent.collider.has_value()) {
+    if (!ent.collider.has_value() || ent.character.has_value()) {
       continue;
     }
+    // Match World.cpp default body type: collider-only entities are static bodies.
+    const auto bodyType =
+        ent.body.has_value() ? ent.body->type : schema::NativeGameBodyType::Static;
+    if (bodyType != schema::NativeGameBodyType::Static &&
+        bodyType != schema::NativeGameBodyType::Kinematic) {
+      continue;
+    }
+    const bool isKinematic = (bodyType == schema::NativeGameBodyType::Kinematic);
+    const std::array<float, 3> entPos{static_cast<float>(ent.transform.position[0]),
+                                      static_cast<float>(ent.transform.position[1]),
+                                      static_cast<float>(ent.transform.position[2])};
+    const std::array<float, 4> entRot = ClientPredictor::normalizeQuat(
+        {static_cast<float>(ent.transform.rotation[0]),
+         static_cast<float>(ent.transform.rotation[1]),
+         static_cast<float>(ent.transform.rotation[2]),
+         static_cast<float>(ent.transform.rotation[3])});
+    const std::array<float, 3> entScale{static_cast<float>(std::fabs(ent.transform.scale[0])),
+                                        static_cast<float>(std::fabs(ent.transform.scale[1])),
+                                        static_cast<float>(std::fabs(ent.transform.scale[2]))};
+
+    auto emitPrimitive = [&](const std::array<float, 3> &halfExtents,
+                             const std::array<float, 3> &localOffset,
+                             const std::array<float, 4> &localRot) {
+      StaticColliderBox box;
+      box.entityId = ent.id;
+      box.isKinematic = isKinematic;
+      box.localOffset = localOffset;
+      box.localRotation = ClientPredictor::normalizeQuat(localRot);
+      const std::array<float, 3> scaledOffset{localOffset[0] * entScale[0],
+                                              localOffset[1] * entScale[1],
+                                              localOffset[2] * entScale[2]};
+      const std::array<float, 3> rotatedOffset = rotateVecByQuat(entRot, scaledOffset);
+      box.position = {entPos[0] + rotatedOffset[0], entPos[1] + rotatedOffset[1],
+                      entPos[2] + rotatedOffset[2]};
+      box.rotation = multiplyQuat(entRot, box.localRotation);
+      box.halfExtents = isKinematic
+                            ? halfExtents
+                            : std::array<float, 3>{halfExtents[0] * entScale[0],
+                                                   halfExtents[1] * entScale[1],
+                                                   halfExtents[2] * entScale[2]};
+      boxes.push_back(std::move(box));
+    };
+
     if (const auto *simple = std::get_if<schema::NativeGameColliderOption0>(&*ent.collider)) {
       if (simple->sensor) {
         continue;
       }
-      if (simple->shape == schema::NativeGameColliderOption0Shape::Box) {
-        StaticColliderBox box;
-        box.entityId = ent.id;
-        box.position = {static_cast<float>(ent.transform.position[0]),
-                        static_cast<float>(ent.transform.position[1]),
-                        static_cast<float>(ent.transform.position[2])};
-        box.rotation = {static_cast<float>(ent.transform.rotation[0]),
-                        static_cast<float>(ent.transform.rotation[1]),
-                        static_cast<float>(ent.transform.rotation[2]),
-                        static_cast<float>(ent.transform.rotation[3])};
-        box.halfExtents = {static_cast<float>(simple->halfExtents[0]),
-                           static_cast<float>(simple->halfExtents[1]),
-                           static_cast<float>(simple->halfExtents[2])};
-        boxes.push_back(std::move(box));
+      const auto effectiveShape =
+          simple->omittedFields_.test(schema::NativeGameColliderOption0::kOmitted_shape)
+              ? schema::NativeGameColliderOption0Shape::Capsule
+              : simple->shape;
+      if (effectiveShape == schema::NativeGameColliderOption0Shape::Box) {
+        emitPrimitive({static_cast<float>(simple->halfExtents[0]),
+                       static_cast<float>(simple->halfExtents[1]),
+                       static_cast<float>(simple->halfExtents[2])},
+                      {0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f, 1.0f});
+      } else if (effectiveShape == schema::NativeGameColliderOption0Shape::Sphere) {
+        const float r = static_cast<float>(simple->radius);
+        emitPrimitive({r, r, r}, {0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f, 1.0f});
+      } else if (effectiveShape == schema::NativeGameColliderOption0Shape::Capsule) {
+        const float r = static_cast<float>(simple->radius);
+        const float hh = static_cast<float>(simple->halfHeight);
+        emitPrimitive({r, hh + r, r}, {0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f, 1.0f});
+      }
+    } else if (const auto *compound =
+                   std::get_if<schema::NativeGameColliderOption2>(&*ent.collider)) {
+      if (compound->sensor) {
+        continue;
+      }
+      for (const auto &sub : compound->shapes) {
+        const std::array<float, 3> localPos{static_cast<float>(sub.position[0]),
+                                            static_cast<float>(sub.position[1]),
+                                            static_cast<float>(sub.position[2])};
+        const std::array<float, 4> localRot{static_cast<float>(sub.rotation[0]),
+                                            static_cast<float>(sub.rotation[1]),
+                                            static_cast<float>(sub.rotation[2]),
+                                            static_cast<float>(sub.rotation[3])};
+        if (sub.shape == schema::NativeGameColliderSubShapeShape::Box) {
+          emitPrimitive({static_cast<float>(sub.halfExtents[0]),
+                         static_cast<float>(sub.halfExtents[1]),
+                         static_cast<float>(sub.halfExtents[2])},
+                        localPos, localRot);
+        } else if (sub.shape == schema::NativeGameColliderSubShapeShape::Sphere) {
+          const float r = static_cast<float>(sub.radius);
+          emitPrimitive({r, r, r}, localPos, localRot);
+        } else if (sub.shape == schema::NativeGameColliderSubShapeShape::Capsule) {
+          const float r = static_cast<float>(sub.radius);
+          const float hh = static_cast<float>(sub.halfHeight);
+          emitPrimitive({r, hh + r, r}, localPos, localRot);
+        }
       }
     }
   }
@@ -92,14 +196,18 @@ void MultiplayerClient::suspend(std::uint64_t nowMs,
                                 std::optional<net::DisconnectReason> disconnectReason) {
   (void)nowMs;
   state_ = ClientConnectionState::Suspended;
-  predictor_.clearHistory();
+  predictor_.invalidate();
+  controlledHandle_ = 0;
+  controlledGeneration_ = 0;
   if (disconnectReason.has_value() && transport_ && transport_->isConnected(connectionId_)) {
     transport_->disconnect(connectionId_, *disconnectReason, "client_suspended");
   }
 }
 
 bool MultiplayerClient::resume(std::uint64_t nowMs) {
-  predictor_.clearHistory();
+  predictor_.invalidate();
+  controlledHandle_ = 0;
+  controlledGeneration_ = 0;
   waitingForBaseline_ = true;
   if (transport_ && transport_->isConnected(connectionId_) && playerId_ != 0) {
     state_ = ClientConnectionState::Joined;
@@ -112,8 +220,11 @@ bool MultiplayerClient::resumeWithTransport(net::INetworkTransport &newTransport
                                             net::ConnectionId newConnectionId,
                                             std::uint64_t nowMs) {
   attachTransport(newTransport, newConnectionId);
-  predictor_.clearHistory();
+  predictor_.invalidate();
+  controlledHandle_ = 0;
+  controlledGeneration_ = 0;
   interpolator_.clear();
+  clearAcceptedEvents();
   worldState_.hasBaseline = false;
   waitingForBaseline_ = true;
   return beginJoin(nowMs);
@@ -148,8 +259,10 @@ std::uint32_t MultiplayerClient::submitLocalInput(const std::array<float, 3> &mo
     nextInputSeq_ = 2u;
   }
 
-  // Immediate local prediction (0 ms local latency: motion visible on the very next frame).
-  if (predictor_.initialized() && matchEpoch_ != 0) {
+  // Immediate local prediction (0 ms local latency: motion visible on the very next frame)
+  // only while actively controlling a live entity in the current epoch with an authoritative baseline.
+  if (predictor_.initialized() && !waitingForBaseline_ && !controlledEntityId_.empty() &&
+      matchEpoch_ != 0 && predictor_.currentEpoch() == matchEpoch_) {
     predictor_.predictLocalStep(matchEpoch_, seq, move, look, jump, fixedDt);
     rebuildPresentationView(nowMs);
   }
@@ -173,56 +286,85 @@ std::uint32_t MultiplayerClient::submitLocalInput(const std::array<float, 3> &mo
 
 void MultiplayerClient::updateControlledEntityAndPlatforms() {
   std::string newControlled;
-  std::uint32_t ackedSeqFromRoster = lastAckedInputSeq_;
+  std::uint32_t snapshotProcessedSeq = 0;
+  bool foundPlayerInRoster = false;
   for (const auto &rp : worldState_.roster) {
     if (rp.playerId == playerId_) {
       newControlled = rp.controlledEntityId;
-      ackedSeqFromRoster = std::max(ackedSeqFromRoster, rp.lastProcessedInputSeq);
+      snapshotProcessedSeq = rp.lastProcessedInputSeq;
+      foundPlayerInRoster = true;
       break;
     }
   }
-  lastAckedInputSeq_ = ackedSeqFromRoster;
+  if (foundPlayerInRoster) {
+    lastAckedInputSeq_ = std::max(lastAckedInputSeq_, snapshotProcessedSeq);
+  }
 
   const bool ownershipChanged = (!controlledEntityId_.empty() && newControlled != controlledEntityId_);
   controlledEntityId_ = newControlled;
 
-  // Collect sampled moving platforms (kinematic or non-player dynamic platforms with velocity)
-  // for local CharacterMotor platform velocity inheritance.
+  // Collect sampled moving platforms strictly from authored kinematic collider
+  // metadata paired with live replicated transforms and velocities.
   std::vector<MovingPlatformSample> platforms;
-  for (const auto &[handle, ent] : worldState_.entitiesByHandle) {
-    (void)handle;
-    if (ent.ownerPlayerId != 0 || ent.entityId == controlledEntityId_) {
+  for (const auto &box : predictor_.staticColliders()) {
+    if (!box.isKinematic || box.entityId == controlledEntityId_) {
       continue;
     }
-    if (ent.entityId.find("platform") != std::string::npos ||
-        (ent.entityFlags & net::kEntityFlagHasVelocity) != 0u) {
-      if (ent.entityId.find("platform") != std::string::npos) {
-        MovingPlatformSample sample;
-        sample.entityId = ent.entityId;
-        sample.position = ent.position;
-        sample.halfExtents = {1.5f * ent.scale[0], 0.25f * ent.scale[1], 1.5f * ent.scale[2]};
-        sample.linearVelocity = ent.linearVelocity;
-        platforms.push_back(std::move(sample));
-      }
+    const auto *ent = worldState_.findByEntityId(box.entityId);
+    if (!ent || ent->ownerPlayerId != 0) {
+      continue;
     }
+    const std::array<float, 4> entRot = ClientPredictor::normalizeQuat(ent->rotation);
+    const std::array<float, 3> scaledOffset{box.localOffset[0] * ent->scale[0],
+                                            box.localOffset[1] * ent->scale[1],
+                                            box.localOffset[2] * ent->scale[2]};
+    const std::array<float, 3> rotatedOffset = rotateVecByQuat(entRot, scaledOffset);
+    MovingPlatformSample sample;
+    sample.entityId = ent->entityId;
+    sample.position = {ent->position[0] + rotatedOffset[0], ent->position[1] + rotatedOffset[1],
+                       ent->position[2] + rotatedOffset[2]};
+    sample.rotation = multiplyQuat(entRot, box.localRotation);
+    sample.halfExtents = {box.halfExtents[0] * std::fabs(ent->scale[0]),
+                          box.halfExtents[1] * std::fabs(ent->scale[1]),
+                          box.halfExtents[2] * std::fabs(ent->scale[2])};
+    sample.linearVelocity = ent->linearVelocity;
+    platforms.push_back(std::move(sample));
   }
   predictor_.setMovingPlatforms(std::move(platforms));
 
-  if (!controlledEntityId_.empty()) {
-    if (const auto *ent = worldState_.findByEntityId(controlledEntityId_)) {
-      const bool handleChanged = (controlledHandle_ != 0 && ent->handle != controlledHandle_);
-      controlledHandle_ = ent->handle;
-      const bool grounded = (ent->entityFlags & net::kEntityFlagGrounded) != 0u;
-      if (!predictor_.initialized()) {
-        predictor_.resetToAuthoritative(worldState_.matchEpoch, ent->handle, ent->position,
-                                        ent->rotation, ent->linearVelocity, grounded,
-                                        ent->platformVelocity);
-      } else {
-        (void)predictor_.reconcile(worldState_.matchEpoch, ent->handle, lastAckedInputSeq_,
-                                   ent->position, ent->rotation, ent->linearVelocity, grounded,
-                                   ent->platformVelocity, ownershipChanged || handleChanged);
-      }
-    }
+  if (controlledEntityId_.empty()) {
+    predictor_.invalidate();
+    controlledHandle_ = 0;
+    controlledGeneration_ = 0;
+    return;
+  }
+
+  const auto *ent = worldState_.findByEntityId(controlledEntityId_);
+  if (!ent) {
+    predictor_.invalidate();
+    controlledHandle_ = 0;
+    controlledGeneration_ = 0;
+    return;
+  }
+
+  const bool handleOrGenChanged =
+      (controlledHandle_ != 0 &&
+       (ent->handle != controlledHandle_ ||
+        (controlledGeneration_ != 0 && ent->generation != controlledGeneration_)));
+  controlledHandle_ = ent->handle;
+  controlledGeneration_ = ent->generation;
+  const bool grounded = (ent->entityFlags & net::kEntityFlagGrounded) != 0u;
+  if (!predictor_.initialized()) {
+    predictor_.resetToAuthoritative(worldState_.matchEpoch, ent->handle, ent->position,
+                                    ent->rotation, ent->linearVelocity, grounded,
+                                    ent->platformVelocity, ent->generation);
+  } else {
+    // Reconcile strictly against the applied snapshot's lastProcessedInputSeq
+    // (never a newer standalone InputAck whose effects are absent from this snapshot).
+    (void)predictor_.reconcile(worldState_.matchEpoch, ent->handle, snapshotProcessedSeq,
+                               ent->position, ent->rotation, ent->linearVelocity, grounded,
+                               ent->platformVelocity, ownershipChanged || handleOrGenChanged,
+                               ent->generation);
   }
 }
 
@@ -273,6 +415,11 @@ void MultiplayerClient::handlePacket(const net::Packet &packet, std::uint64_t no
           clockSync_.bootstrapFromServerTime(msg.serverTimeMs, nowMs);
           if (worldState_.matchEpoch != msg.matchEpoch) {
             worldState_.clearForEpoch(msg.matchEpoch);
+            clearAcceptedEvents();
+            predictor_.invalidate();
+            controlledEntityId_.clear();
+            controlledHandle_ = 0;
+            controlledGeneration_ = 0;
           }
           // Kick off immediate clock sync Ping.
           net::PingMessage ping{nowMs};
@@ -297,7 +444,11 @@ void MultiplayerClient::handlePacket(const net::Packet &packet, std::uint64_t no
           }
           if (packet.header.matchEpoch > matchEpoch_) {
             matchEpoch_ = packet.header.matchEpoch;
-            predictor_.clearHistory();
+            predictor_.invalidate();
+            controlledEntityId_.clear();
+            controlledHandle_ = 0;
+            controlledGeneration_ = 0;
+            clearAcceptedEvents();
           }
           auto res = replication::applyBaselineSnapshot(worldState_, packet.header.matchEpoch, msg,
                                                         eventDedup_);
@@ -305,7 +456,7 @@ void MultiplayerClient::handlePacket(const net::Packet &packet, std::uint64_t no
           if (res.status == replication::SnapshotApplyStatus::Applied) {
             baselinesReceived_ += 1;
             for (auto &ev : res.acceptedEvents) {
-              acceptedEvents_.push_back(std::move(ev));
+              pushAcceptedEvent(std::move(ev));
             }
             syncAfterWorldUpdate(nowMs, /*isBaseline=*/true);
           } else {
@@ -327,7 +478,7 @@ void MultiplayerClient::handlePacket(const net::Packet &packet, std::uint64_t no
               (void)interpolator_.removeEntity(rem.handle, rem.generation);
             }
             for (auto &ev : res.acceptedEvents) {
-              acceptedEvents_.push_back(std::move(ev));
+              pushAcceptedEvent(std::move(ev));
             }
             syncAfterWorldUpdate(nowMs, /*isBaseline=*/false);
           } else if (res.status == replication::SnapshotApplyStatus::MissingBaseline) {
@@ -342,9 +493,12 @@ void MultiplayerClient::handlePacket(const net::Packet &packet, std::uint64_t no
           }
           sceneTransitionsReceived_ += 1;
           matchEpoch_ = msg.newEpoch;
-          // Stop prediction replay at epoch boundary and clear all prior-scene presentation/history.
-          predictor_.clearHistory();
+          // Invalidate prediction completely at epoch boundary and clear all prior-scene state.
+          predictor_.invalidate();
+          controlledEntityId_.clear();
           controlledHandle_ = 0;
+          controlledGeneration_ = 0;
+          clearAcceptedEvents();
           interpolator_.setEpoch(msg.newEpoch);
           eventDedup_.resetForEpoch(msg.newEpoch);
           worldState_.clearForEpoch(msg.newEpoch);
@@ -437,7 +591,8 @@ void MultiplayerClient::rebuildPresentationView(std::uint64_t nowMs) {
     pe.props = ent.props;
 
     if (pe.isLocalPlayer && predictor_.initialized() &&
-        predictor_.currentEpoch() == worldState_.matchEpoch) {
+        predictor_.currentEpoch() == worldState_.matchEpoch &&
+        pe.handle == controlledHandle_ && pe.generation == controlledGeneration_) {
       pe.position = predictor_.renderPosition();
       pe.rotation = predictor_.renderRotation();
       pe.linearVelocity = predictor_.simVelocity();
@@ -522,9 +677,38 @@ schema::NativeFrame MultiplayerClient::buildNativeFrame() const {
   return frame;
 }
 
+void MultiplayerClient::pushAcceptedEvent(net::ReplicatedEvent ev) {
+  const std::size_t maxCount = config_.maxPendingEvents;
+  const std::size_t maxBytes = config_.maxPendingEventBytes;
+  const std::size_t evBytes = estimateEventBytes(ev);
+  if (maxCount == 0u || maxBytes == 0u || evBytes > maxBytes) {
+    droppedAcceptedEvents_ += 1;
+    return;
+  }
+  while (!acceptedEvents_.empty() &&
+         (acceptedEvents_.size() >= maxCount || acceptedEventBytes_ + evBytes > maxBytes)) {
+    const std::size_t frontBytes = estimateEventBytes(acceptedEvents_.front());
+    acceptedEvents_.pop_front();
+    acceptedEventBytes_ = (frontBytes <= acceptedEventBytes_) ? (acceptedEventBytes_ - frontBytes) : 0u;
+    droppedAcceptedEvents_ += 1;
+  }
+  acceptedEvents_.push_back(std::move(ev));
+  acceptedEventBytes_ += evBytes;
+}
+
+void MultiplayerClient::clearAcceptedEvents() noexcept {
+  acceptedEvents_.clear();
+  acceptedEventBytes_ = 0;
+}
+
 std::vector<net::ReplicatedEvent> MultiplayerClient::drainAcceptedEvents() {
   std::vector<net::ReplicatedEvent> out;
-  out.swap(acceptedEvents_);
+  out.reserve(acceptedEvents_.size());
+  while (!acceptedEvents_.empty()) {
+    out.push_back(std::move(acceptedEvents_.front()));
+    acceptedEvents_.pop_front();
+  }
+  acceptedEventBytes_ = 0;
   return out;
 }
 
