@@ -1,5 +1,7 @@
 #pragma once
+#include <atomic>
 #include <chrono>
+#include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <QUrl>
@@ -11,11 +13,15 @@
 #include <nodetool/core/result.h>
 #include <nodetool/documents/documents.h>
 #include <nodetool/media/media.h>
+#include <nodetool/qt/receiver.h>
 #include <nodetool/rows/rows.h>
 #include <nodetool/secrets/secrets.h>
 #include <nodetool/session/session.h>
 #include <stop_token>
+#include <thread>
 #include <vector>
+
+class QObject;
 
 namespace nodetool::game {
 
@@ -183,6 +189,52 @@ HostChoiceResult openGameHost(
     HostChoice choice,
     const std::function<nodetool::Result<std::shared_ptr<GameHost>>(const QUrl &)> &openRemote,
     const std::function<bool(const QUrl &, std::chrono::milliseconds)> &probe);
+
+// Opens a workspace host (remote server or local nodetool-daemon) off the UI
+// thread and delivers the result back on `target`'s thread without blocking
+// editor startup.
+//
+// Thread affinity: UI thread only. Blocking probe/open work runs on `worker_`
+// and posts completion through `receiver_`. Because `receiver_` is owned by
+// this object on the UI thread (not only by the worker lambda), queued
+// deliveries survive after `worker_` exits and are drained on the UI thread.
+// Ownership: caller owns by value or std::unique_ptr on the UI thread, declared
+// after `target` so the destructor joins `worker_` and clears `receiver_`
+// before `target` is destroyed.
+class WorkspaceHostOpener final {
+public:
+  using OpenRemoteFn = std::function<nodetool::Result<std::shared_ptr<GameHost>>(const QUrl &)>;
+  using OpenLocalFn = std::function<nodetool::Result<std::shared_ptr<GameHost>>(LocalGameOptions)>;
+  using ProbeFn = std::function<bool(const QUrl &, std::chrono::milliseconds)>;
+  using ReadyFn = std::function<void(std::shared_ptr<GameHost>, QString errorMessage)>;
+
+  explicit WorkspaceHostOpener(QObject *target);
+  ~WorkspaceHostOpener();
+  WorkspaceHostOpener(const WorkspaceHostOpener &) = delete;
+  WorkspaceHostOpener &operator=(const WorkspaceHostOpener &) = delete;
+
+  // Starts an off-UI-thread attempt to open a remote or local workspace host.
+  // Returns false when an open attempt is already in flight.
+  bool start(HostChoice choice, bool explicitDataDir, OpenRemoteFn openRemote, ReadyFn onReady,
+             ProbeFn probe = {}, OpenLocalFn openLocal = {});
+
+  // Discards pending callbacks, joins the worker thread, and drops `receiver_`.
+  void cancel();
+
+private:
+  // Shared between UI thread, worker thread, and queued UI-thread deliveries so
+  // cancellation and destruction never race or touch raw `this`.
+  struct State {
+    std::atomic<bool> alive{true};
+    std::atomic<bool> inFlight{false};
+    std::atomic<std::uint64_t> generation{0};
+  };
+
+  // Owned on the UI thread so posted deliveries stay alive until Qt drains them.
+  std::shared_ptr<nodetool::qt::Receiver> receiver_;
+  std::shared_ptr<State> state_ = std::make_shared<State>();
+  std::jthread worker_;
+};
 
 // Thread roles on the editor's private lanes (the store lanes and the asset
 // stage lane). A lane worker keeps the HostLane role the Lane gives it. These

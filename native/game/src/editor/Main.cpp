@@ -8,17 +8,15 @@
 #include "editor/host/HostGameStore.h"
 #include <QCoreApplication>
 #include <QStandardPaths>
-#include <atomic>
+#include <QUrl>
+#include <memory>
 #include <nodetool/qt/receiver.h>
-#include <system_error>
 #include <thread>
 #if GAME_EDITOR_HAS_CHAT
 #include "GameChatHost.h"
 #include "editor/GameChatConnection.h"
 #include "runtime/ChatSession.h"
 #include <QSettings>
-#include <QUrl>
-#include <memory>
 #endif
 #include <QCommandLineParser>
 #include <QEventLoop>
@@ -247,82 +245,56 @@ int main(int argc, char **argv) {
   }
   // Background workspace host for interactive launches without --game-id, so
   // ProjectSelector, Files, and Library connect to a running server or local
-  // NodeTool database immediately without blocking window startup.
-  struct WorkspaceHostOpener {
-    std::shared_ptr<std::atomic<bool>> alive = std::make_shared<std::atomic<bool>>(true);
-    std::jthread worker;
-    ~WorkspaceHostOpener() {
-      alive->store(false);
-      if (worker.joinable()) {
-        worker.join();
-      }
+  // NodeTool daemon immediately without blocking window startup. Declared after
+  // `controller` so its destructor joins the worker and drops `Receiver` before
+  // `controller` is destroyed.
+  WorkspaceHostOpener workspaceHostOpener(&controller);
+  if (mode.kind != EditorMode::Kind::Host) {
+    const QStringList projectFolders = parser.values("project-folder");
+    if (!projectFolders.isEmpty()) {
+      const QString firstFolder = QFileInfo(projectFolders.first()).absoluteFilePath();
+      controller.workspace()->openLocalFolder(QUrl::fromLocalFile(firstFolder));
     }
-  } workspaceHostOpener;
-  if (mode.kind != EditorMode::Kind::Host &&
-      (interactiveSession || parser.isSet("server") || parser.isSet("data-dir"))) {
-    HostChoice choice;
+    HostChoice workspaceChoice;
     if (parser.isSet("server")) {
       const QUrl explicitServer(parser.value("server").trimmed(), QUrl::StrictMode);
       if (explicitServer.isValid() && !explicitServer.host().isEmpty()) {
-        choice.server = explicitServer;
+        workspaceChoice.server = explicitServer;
       }
     }
-    choice.probe = sessionOptions.server;
-    choice.firstProbe = std::chrono::milliseconds(250);
-    choice.local.dataDir = localDataDir(optional("data-dir"));
-    choice.local.readOnlyFallback = true;
-    for (const auto &folder : parser.values("project-folder")) {
-      choice.local.projectFolders.emplace_back(QFileInfo(folder).absoluteFilePath().toStdU16String());
+    workspaceChoice.probe = sessionOptions.server;
+    workspaceChoice.firstProbe = std::chrono::milliseconds(250);
+    workspaceChoice.local.dataDir = localDataDir(optional("data-dir"));
+    workspaceChoice.local.readOnlyFallback = true;
+    for (const auto &folder : projectFolders) {
+      workspaceChoice.local.projectFolders.emplace_back(QFileInfo(folder).absoluteFilePath().toStdU16String());
     }
     const bool explicitDataDir = parser.isSet("data-dir");
-    const auto receiver = nodetool::qt::Receiver::create(&controller);
-    const auto alive = workspaceHostOpener.alive;
-    controller.workspace()->projectFiles()->setFolderResolving(true);
-    workspaceHostOpener.worker = std::jthread([choice = std::move(choice), openRemoteHost, explicitDataDir,
-                                               receiver, alive, &controller, &sessionDirectory]() mutable {
-      std::shared_ptr<GameHost> host;
-      std::error_code ec;
-      const bool hasLocalDb =
-          explicitDataDir || std::filesystem::is_regular_file(choice.local.dataDir / "nodetool.sqlite3", ec);
-      if (!choice.server.isEmpty()) {
-        if (auto res = openRemoteHost(choice.server)) {
-          host = std::move(res).value();
-        } else {
-          std::cerr << "Workspace host remote open failed: " << res.error().message << '\n';
-        }
-      } else if (probeSupported(choice.probe) && probeServer(choice.probe, choice.firstProbe)) {
-        if (auto res = openRemoteHost(choice.probe)) {
-          host = std::move(res).value();
-        } else {
-          std::cerr << "Workspace host remote open failed: " << res.error().message << '\n';
-        }
-      } else if (hasLocalDb) {
-        if (auto res = GameHost::openLocal(std::move(choice.local))) {
-          host = std::move(res).value();
-        } else {
-          std::cerr << "Workspace host local open failed: " << res.error().message << '\n';
-        }
+    const auto connectWorkspace = [workspaceChoice = std::move(workspaceChoice), explicitDataDir,
+                                   openRemoteHost, &workspaceHostOpener, &controller,
+                                   &sessionDirectory]() {
+      const bool started = workspaceHostOpener.start(
+          workspaceChoice, explicitDataDir, openRemoteHost,
+          [&controller, &sessionDirectory](std::shared_ptr<GameHost> host, const QString &error) {
+            if (host) {
+              sessionDirectory.host = host;
+              controller.workspace()->setHost(std::move(host));
+            } else {
+              controller.workspace()->projectFiles()->setFolderResolving(false);
+              if (!error.isEmpty()) {
+                controller.workspace()->reportError(QString(), error);
+              }
+            }
+          });
+      if (started && !controller.workspace()->projectFiles()->hasFolder()) {
+        controller.workspace()->projectFiles()->setFolderResolving(true);
       }
-      if (!alive->load()) {
-        if (host) {
-          (void)host->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(2));
-          host.reset();
-        }
-        return;
-      }
-      receiver->post([alive, host = std::move(host), &controller, &sessionDirectory]() mutable {
-        if (!alive->load()) {
-          GameHost::release(std::move(host));
-          return;
-        }
-        if (host) {
-          sessionDirectory.host = host;
-          controller.workspace()->setHost(std::move(host));
-        } else {
-          controller.workspace()->projectFiles()->setFolderResolving(false);
-        }
-      });
-    });
+    };
+    QObject::connect(controller.workspace(), &GameWorkspaceModel::connectRequested, &controller,
+                     connectWorkspace);
+    if (interactiveSession || parser.isSet("server") || parser.isSet("data-dir")) {
+      connectWorkspace();
+    }
   }
   if (mode.kind != EditorMode::Kind::Empty) {
     // The document loads on the store's lane. Wait for it before the window exists.

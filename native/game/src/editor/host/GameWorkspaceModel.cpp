@@ -806,6 +806,7 @@ void GameWorkspaceModel::resolveMissingFolders(
 }
 
 void GameWorkspaceModel::populateLocalOnlyProjects() {
+  projectFiles_.setFolderResolving(false);
   std::vector<ProjectEntry> entries;
   auto addFolder = [&](const QString &rawPath, bool isDefault) {
     const QString cleaned = QDir::cleanPath(rawPath);

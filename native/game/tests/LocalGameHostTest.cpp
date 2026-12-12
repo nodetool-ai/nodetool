@@ -516,6 +516,134 @@ private slots:
     }
     closeOffThread(std::move(opened).value());
   }
+
+  // Regression: background WorkspaceHostOpener must keep its Receiver alive on
+  // the UI thread past worker exit so the daemon host reaches GameWorkspaceModel
+  // and populates both Files and Library instead of immediately dropping the
+  // session on the worker thread.
+  void workspaceHostOpenerDeliversDaemonHostAndPopulatesFilesAndLibrary() {
+    LocalFixture fixture;
+    QVERIFY(fixture.make());
+    const QString personalPath = fixture.dir.filePath(QStringLiteral("Personal"));
+    QVERIFY(QDir().mkpath(personalPath));
+    {
+      QFile file(QDir(personalPath).filePath(QStringLiteral("scene.json")));
+      QVERIFY(file.open(QIODevice::WriteOnly));
+      file.write("{}");
+    }
+
+    const QString dbFile = fixture.dir.filePath(QStringLiteral("data/nodetool.sqlite3"));
+    sqlite3 *raw = nullptr;
+    QCOMPARE(sqlite3_open(dbFile.toUtf8().constData(), &raw), SQLITE_OK);
+    const std::string sql =
+        "INSERT OR REPLACE INTO nodetool_workspaces (id, user_id, name, path, created_at, updated_at) "
+        "VALUES ('ws_personal_bg', '1', 'Personal', '" +
+        personalPath.toStdString() +
+        "', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z');"
+        "INSERT OR REPLACE INTO projects (id, user_id, name, kind, workspace_id, created_at, updated_at) "
+        "VALUES ('personal:1', '1', 'Personal', 'personal', 'ws_personal_bg', "
+        "'2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z');"
+        "INSERT OR REPLACE INTO nodetool_assets (id, user_id, parent_id, project_id, name, content_type, created_at) "
+        "VALUES ('0123456789abcdef0123456789abcdef', '1', '1', 'personal:1', 'hero.png', 'image/png', "
+        "'2026-01-01T00:00:00Z');";
+    char *errMsg = nullptr;
+    const int rc = sqlite3_exec(raw, sql.c_str(), nullptr, nullptr, &errMsg);
+    const QString errStr = errMsg ? QString::fromUtf8(errMsg) : QString();
+    sqlite3_free(errMsg);
+    sqlite3_close(raw);
+    QVERIFY2(rc == SQLITE_OK, qPrintable(errStr));
+
+    std::shared_ptr<GameHost> deliveredHost;
+    {
+      EditorController editor;
+      WorkspaceHostOpener opener(&editor);
+      HostChoice choice;
+      choice.probe = QUrl(QStringLiteral("http://127.0.0.1:1"));
+      choice.firstProbe = std::chrono::milliseconds(25);
+      choice.local = fixture.options();
+      choice.local.readOnlyFallback = true;
+
+      editor.workspace()->projectFiles()->setFolderResolving(true);
+      QVERIFY(opener.start(
+          choice, false,
+          [](const QUrl &) -> nodetool::Result<std::shared_ptr<GameHost>> {
+            return nodetool::Error{nodetool::Errc::Offline, "unexpected remote open", {}};
+          },
+          [&editor, &deliveredHost](std::shared_ptr<GameHost> host, const QString &error) {
+            QVERIFY2(error.isEmpty(), qPrintable(error));
+            deliveredHost = host;
+            editor.workspace()->setHost(std::move(host));
+          },
+          [](const QUrl &, std::chrono::milliseconds) { return false; }));
+
+      QTRY_VERIFY_WITH_TIMEOUT(editor.workspace()->hasHost(), 20000);
+      QVERIFY(deliveredHost != nullptr);
+#if defined(NODETOOL_APP_HOST_DAEMON)
+      QVERIFY(deliveredHost->usesDaemon());
+#endif
+      QTRY_COMPARE_WITH_TIMEOUT(editor.workspace()->folderState(), QStringLiteral("ok"), 10000);
+      QCOMPARE(editor.workspace()->projectFiles()->folderResolving(), false);
+      QTRY_VERIFY_WITH_TIMEOUT(editor.workspace()->projectFiles()->rowCount() >= 1, 5000);
+
+      QVERIFY(editor.workspace()->assetLibrary()->configured());
+      editor.workspace()->assetLibrary()->refresh();
+      QTRY_VERIFY_WITH_TIMEOUT(
+          editor.workspace()->assetLibrary()->assetModel()->rowCount() >= 1 &&
+              editor.workspace()
+                      ->assetLibrary()
+                      ->assetModel()
+                      ->get(QStringLiteral("0123456789abcdef0123456789abcdef"))
+                      .value(QStringLiteral("name"))
+                      .toString() == QStringLiteral("hero.png"),
+          10000);
+
+      // The daemon session stays alive after the background worker exits: a subsequent
+      // project refresh succeeds without error.
+      editor.workspace()->refreshProjects();
+      QTRY_COMPARE_WITH_TIMEOUT(editor.workspace()->projectsLoading(), false, 10000);
+      QCOMPARE(editor.workspace()->statusError(), QString());
+
+      editor.workspace()->setHost(nullptr);
+    }
+    if (deliveredHost) {
+      closeOffThread(std::move(deliveredHost));
+    }
+  }
+
+  // When nodetool-daemon reports ServerOwnsFolder with the running server URL,
+  // WorkspaceHostOpener connects remotely to that URL instead of failing empty.
+  void workspaceHostOpenerFollowsServerOwnsFolder() {
+    QObject target;
+    WorkspaceHostOpener opener(&target);
+    HostChoice choice;
+    choice.probe = QUrl(QStringLiteral("http://127.0.0.1:7777"));
+    choice.local.dataDir = toPath(QDir::tempPath());
+
+    QUrl contactedUrl;
+    bool finished = false;
+    QString deliveredError;
+    QVERIFY(opener.start(
+        choice, true,
+        [&contactedUrl](const QUrl &url) -> nodetool::Result<std::shared_ptr<GameHost>> {
+          contactedUrl = url;
+          return GameHost::adopt(nullptr, nullptr);
+        },
+        [&finished, &deliveredError](std::shared_ptr<GameHost> host, const QString &error) {
+          finished = host != nullptr;
+          deliveredError = error;
+          GameHost::release(std::move(host));
+        },
+        [](const QUrl &, std::chrono::milliseconds) { return false; },
+        [](LocalGameOptions) -> nodetool::Result<std::shared_ptr<GameHost>> {
+          return nodetool::Error{nodetool::Errc::ServerOwnsFolder,
+                                 "A NodeTool server owns this folder: http://127.0.0.1:8899",
+                                 "http://127.0.0.1:8899"};
+        }));
+
+    QTRY_VERIFY_WITH_TIMEOUT(finished, 5000);
+    QCOMPARE(deliveredError, QString());
+    QCOMPARE(contactedUrl, QUrl(QStringLiteral("http://127.0.0.1:8899")));
+  }
 };
 
 QTEST_MAIN(LocalGameHostTest)

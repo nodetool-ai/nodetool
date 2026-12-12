@@ -1,7 +1,9 @@
 #include "editor/host/GameHost.h"
 
 #include "editor/host/DatabaseSnapshot.h"
+#include "editor/host/EditorMode.h"
 #include <QCoreApplication>
+#include <iostream>
 #include <system_error>
 
 namespace nodetool::game {
@@ -172,6 +174,115 @@ HostChoiceResult openGameHost(
   }
   choice.local.snapshotDir = std::move(snapshotDir);
   return {GameHost::openLocal(std::move(choice.local)), target};
+}
+
+WorkspaceHostOpener::WorkspaceHostOpener(QObject *target)
+    : receiver_(nodetool::qt::Receiver::create(target)) {}
+
+WorkspaceHostOpener::~WorkspaceHostOpener() { cancel(); }
+
+bool WorkspaceHostOpener::start(HostChoice choice, bool explicitDataDir, OpenRemoteFn openRemote,
+                                ReadyFn onReady, ProbeFn probe, OpenLocalFn openLocal) {
+  if (!receiver_ || !state_->alive.load()) {
+    return false;
+  }
+  if (state_->inFlight.exchange(true)) {
+    return false;
+  }
+  if (worker_.joinable()) {
+    worker_.join();
+  }
+  if (!probe) {
+    probe = probeServer;
+  }
+  if (!openLocal) {
+    openLocal = GameHost::openLocal;
+  }
+  const std::uint64_t generation = state_->generation.fetch_add(1) + 1;
+  const auto receiver = receiver_;
+  const auto state = state_;
+  worker_ = std::jthread([choice = std::move(choice), explicitDataDir,
+                          openRemote = std::move(openRemote), onReady = std::move(onReady),
+                          probe = std::move(probe), openLocal = std::move(openLocal), receiver,
+                          state, generation]() mutable {
+    std::shared_ptr<GameHost> host;
+    QString error;
+    std::error_code ec;
+    const bool hasLocalDb =
+        explicitDataDir ||
+        std::filesystem::is_regular_file(choice.local.dataDir / "nodetool.sqlite3", ec);
+    if (!choice.server.isEmpty()) {
+      if (openRemote) {
+        if (auto res = openRemote(choice.server)) {
+          host = std::move(res).value();
+        } else {
+          error = QString::fromStdString(res.error().message);
+          std::cerr << "Workspace host remote open failed: " << res.error().message << '\n';
+        }
+      }
+    } else if (probeSupported(choice.probe) && probe && probe(choice.probe, choice.firstProbe)) {
+      if (openRemote) {
+        if (auto res = openRemote(choice.probe)) {
+          host = std::move(res).value();
+        } else {
+          error = QString::fromStdString(res.error().message);
+          std::cerr << "Workspace host remote open failed: " << res.error().message << '\n';
+        }
+      }
+    } else if (hasLocalDb && openLocal) {
+      if (auto res = openLocal(std::move(choice.local))) {
+        host = std::move(res).value();
+      } else if (res.error().code == nodetool::Errc::ServerOwnsFolder &&
+                 !res.error().subject.empty() && openRemote) {
+        const QUrl serverUrl(QString::fromStdString(res.error().subject), QUrl::StrictMode);
+        if (serverUrl.isValid() && !serverUrl.host().isEmpty()) {
+          if (auto remote = openRemote(serverUrl)) {
+            host = std::move(remote).value();
+          } else {
+            error = QString::fromStdString(remote.error().message);
+            std::cerr << "Workspace host owning-server open failed: " << remote.error().message
+                      << '\n';
+          }
+        } else {
+          error = QString::fromStdString(res.error().message);
+          std::cerr << "Workspace host local open failed: " << res.error().message << '\n';
+        }
+      } else {
+        error = QString::fromStdString(res.error().message);
+        std::cerr << "Workspace host local open failed: " << res.error().message << '\n';
+      }
+    }
+    if (!state->alive.load() || state->generation.load() != generation) {
+      if (host) {
+        (void)host->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(2));
+        host.reset();
+      }
+      state->inFlight.store(false);
+      return;
+    }
+    receiver->post([state, generation, host = std::move(host), error = std::move(error),
+                    onReady = std::move(onReady)]() mutable {
+      state->inFlight.store(false);
+      if (!state->alive.load() || state->generation.load() != generation) {
+        GameHost::release(std::move(host));
+        return;
+      }
+      if (onReady) {
+        onReady(std::move(host), std::move(error));
+      }
+    });
+  });
+  return true;
+}
+
+void WorkspaceHostOpener::cancel() {
+  state_->alive.store(false);
+  state_->generation.fetch_add(1);
+  if (worker_.joinable()) {
+    worker_.join();
+  }
+  state_->inFlight.store(false);
+  receiver_.reset();
 }
 
 GameHost::~GameHost() { (void)shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(2)); }
