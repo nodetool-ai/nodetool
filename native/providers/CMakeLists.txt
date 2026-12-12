@@ -75,7 +75,7 @@ if(BUILD_TESTING OR NODETOOL_PROVIDERS_TESTS)
             agent_approval_cancel responses web_fetch_no_key then_destroy concurrent_hosts check_key no_sidecar
             sidecar_exits redirect_key key_redacted cancel_order stalled_child control_no_start
             control_write_fails list_models_throw malformed_lines invalid_utf8 then_destroy_host web_fetch_limit
-            concurrent_usage stdout_closed inherit_fds)
+            concurrent_usage stdout_closed inherit_fds secret_source_throw throwing_receiver_post)
         add_test(NAME providers_${case} COMMAND tst_providers ${case})
         set_tests_properties(providers_${case} PROPERTIES TIMEOUT 60)
     endforeach()

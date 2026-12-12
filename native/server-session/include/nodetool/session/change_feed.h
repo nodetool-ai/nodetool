@@ -3,6 +3,7 @@
 #include <nodetool/core/lane.h>
 #include <nodetool/core/result.h>
 #include <nodetool/net/client.h>
+#include <nodetool/net/websocket.h>
 #include <nodetool/session/transport.h>
 
 #include <atomic>
@@ -55,6 +56,23 @@ struct ChangeFeedOptions {
     std::shared_ptr<const nodetool::net::EgressPolicy> egress;
 };
 
+class ResourceChangeFeed;
+
+namespace detail {
+// Test-only per-instance hooks for deterministic fault injection (no global mutable state).
+struct ChangeFeedTestHooks {
+    // Optional override for WebSocket connection creation.
+    std::function<nodetool::net::WebSocket(nodetool::net::WsRequest, nodetool::net::WsHandlers, std::stop_token)>
+        connectWebSocket;
+    // Optional callback invoked inside onAttemptOpen right before enqueueing the initial open-project frame.
+    std::function<void()> onBeforeSendOpenProject;
+};
+
+std::unique_ptr<ResourceChangeFeed> createChangeFeedWithTestHooksForTest(
+    ChangeFeedOptions options,
+    ChangeFeedTestHooks hooks);
+} // namespace detail
+
 // Thread-safe lazy WebSocket client for NodeTool's /ws resource_change feed.
 // Connects lazily on the first subscribe() call; never opens a socket when unused or pinned.
 // Callbacks are always delivered via each subscriber's Receiver::post() through a bounded
@@ -63,6 +81,16 @@ struct ChangeFeedOptions {
 class ResourceChangeFeed {
 public:
     explicit ResourceChangeFeed(ChangeFeedOptions options);
+    // Passkey for test-hook construction via std::make_unique.
+    struct TestHookKey {
+    private:
+        friend class ResourceChangeFeed;
+        friend std::unique_ptr<ResourceChangeFeed> detail::createChangeFeedWithTestHooksForTest(
+            ChangeFeedOptions options,
+            detail::ChangeFeedTestHooks hooks);
+        TestHookKey() = default;
+    };
+    ResourceChangeFeed(TestHookKey, ChangeFeedOptions options, detail::ChangeFeedTestHooks hooks);
     ResourceChangeFeed(const ResourceChangeFeed&) = delete;
     ResourceChangeFeed& operator=(const ResourceChangeFeed&) = delete;
     ~ResourceChangeFeed();

@@ -49,6 +49,10 @@ std::vector<Header> buildCredentialFreeProbeHeaders(
     const EgressPolicy* policy,
     const EgressRoute& route,
     const std::vector<Header>& requestHeaders);
+void stripCrossOriginCredentialHeaders(
+    const EgressPolicy* policy,
+    const std::optional<std::size_t>& initialRuleIndex,
+    std::vector<Header>& headers);
 }  // namespace detail
 namespace {
 
@@ -984,7 +988,7 @@ bool startHop(detail::ClientState& state,
             t.initialOrigin = origin;
         }
         hopOrigin = origin;
-        const bool sameOrigin = !isRedirectHop || (origin == t.initialOrigin);
+        const bool sameOrigin = !isRedirectHop || (!t.initialOrigin.empty() && origin == t.initialOrigin);
         if (t.request.credentialFreeProbe) {
             outgoingHeaders = detail::buildCredentialFreeProbeHeaders(nullptr, {}, t.currentHeaders);
         } else {
@@ -1813,6 +1817,13 @@ void runWorkerLoop(std::shared_ptr<detail::ClientState> state) {
                 const std::string currentOrigin = originOf(t.currentUrl);
                 const std::string nextOrigin = originOf(nextUrl);
                 const bool crossOrigin = currentOrigin.empty() || nextOrigin.empty() || nextOrigin != currentOrigin;
+                if (crossOrigin) {
+                    // NET-1: Permanently revoke initial-origin credential/secret affinity on the first
+                    // cross-origin hop so an A -> B -> A redirect bounce never re-attaches them.
+                    detail::stripCrossOriginCredentialHeaders(t.egress.get(), t.initialRuleIndex, t.currentHeaders);
+                    t.initialOrigin.clear();
+                    t.initialRuleIndex.reset();
+                }
                 if ((t.status == 303 && t.currentMethod != "GET" && t.currentMethod != "HEAD") ||
                     ((t.status == 301 || t.status == 302) && t.currentMethod == "POST")) {
                     t.currentMethod = "GET";

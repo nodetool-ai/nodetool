@@ -4648,6 +4648,126 @@ void testFeedExternalSource() {
     }
 }
 
+// NET-5: An exception thrown by WebSocket::connect must not terminate the supervisor thread;
+// it must enter reconnect backoff and succeed on the next attempt.
+void testFeedWsConnectExceptionRecovery() {
+    LoopbackServer srv(
+        {},
+        [&](SocketHandle fd, std::string& buf, const std::map<std::string, std::string>&,
+            const std::atomic<bool>& stop) {
+            (void)readClientWsFrame(fd, buf, stop); // set_mode
+            (void)sendAll(fd, encodeServerWsFrame(0x1U, R"({"message":"Mode set to text"})"));
+            (void)sendAll(
+                fd,
+                encodeServerWsFrame(
+                    0x1U,
+                    R"({"type":"resource_change","resource_type":"workflow","event":"updated","resource":{"id":"wf-recovered"}})"));
+            while (!stop.load(std::memory_order_acquire)) {
+                if (pollReadable(fd, 20) > 0) {
+                    char tmp[64];
+                    if (::recv(fd, tmp, sizeof(tmp), 0) <= 0) break;
+                }
+            }
+        });
+
+    std::atomic<int> connectCalls{0};
+    nodetool::session::detail::ChangeFeedTestHooks hooks;
+    hooks.connectWebSocket = [&](net::WsRequest req, net::WsHandlers handlers, std::stop_token stop) -> net::WebSocket {
+        const int n = ++connectCalls;
+        if (n == 1) {
+            throw std::runtime_error("simulated transient WebSocket::connect failure");
+        }
+        return net::WebSocket::connect(std::move(req), std::move(handlers), std::move(stop));
+    };
+
+    ChangeFeedOptions opts;
+    opts.baseUrl = srv.baseUrl();
+    opts.initialBackoff = 20ms;
+    opts.maxBackoff = 80ms;
+    opts.pingInterval = 0ms;
+
+    auto feed = nodetool::session::detail::createChangeFeedWithTestHooksForTest(std::move(opts), std::move(hooks));
+    auto rx = std::make_shared<TestReceiver>();
+
+    std::mutex m;
+    std::condition_variable cv;
+    std::vector<ResourceChangeEvent> events;
+    auto sub = feed->subscribe({"workflow"}, rx, [&](const ResourceChangeEvent& ev) {
+        std::lock_guard lock(m);
+        events.push_back(ev);
+        cv.notify_all();
+    });
+
+    {
+        std::unique_lock lock(m);
+        CHECK(cv.wait_for(lock, 5s, [&] { return events.size() >= 2; }));
+        CHECK(events[0].event == EventKind::Resync);
+        CHECK(events[1].event == EventKind::Updated && events[1].id == "wf-recovered");
+    }
+    CHECK(connectCalls.load() >= 2);
+    CHECK(feed->shutdown(std::chrono::steady_clock::now() + 2s) == ShutdownStatus::Complete);
+}
+
+// NET-6: A concurrent setOpenProject("proj-B") racing with onAttemptOpen("proj-A")
+// must never be overwritten by the stale "proj-A" frame.
+void testFeedOpenProjectReconnectRace() {
+    std::mutex seenMutex;
+    std::condition_variable seenCv;
+    std::vector<std::string> seenProjects;
+
+    LoopbackServer srv(
+        {},
+        [&](SocketHandle fd, std::string& buf, const std::map<std::string, std::string>&,
+            const std::atomic<bool>& stop) {
+            (void)readClientWsFrame(fd, buf, stop); // set_mode
+            (void)sendAll(fd, encodeServerWsFrame(0x1U, R"({"message":"Mode set to text"})"));
+            while (!stop.load(std::memory_order_acquire)) {
+                auto frame = readClientWsFrame(fd, buf, stop);
+                if (!frame) break;
+                const Json cmd = Json::parse(frame->payload, nullptr, false);
+                if (cmd.is_object() && cmd.value("command", "") == "set_open_project") {
+                    std::lock_guard lock(seenMutex);
+                    seenProjects.push_back(cmd["data"].value("project_id", ""));
+                    seenCv.notify_all();
+                }
+            }
+        });
+
+    std::unique_ptr<ResourceChangeFeed> feed;
+    std::atomic<bool> injectedRace{false};
+    nodetool::session::detail::ChangeFeedTestHooks hooks;
+    hooks.onBeforeSendOpenProject = [&] {
+        if (!injectedRace.exchange(true)) {
+            // Simulate concurrent setOpenProject("proj-B") landing after onAttemptOpen snapshotted "proj-A".
+            feed->setOpenProject("proj-B");
+        }
+    };
+
+    ChangeFeedOptions opts;
+    opts.baseUrl = srv.baseUrl();
+    opts.initialBackoff = 20ms;
+    opts.pingInterval = 0ms;
+
+    feed = nodetool::session::detail::createChangeFeedWithTestHooksForTest(std::move(opts), std::move(hooks));
+    feed->setOpenProject("proj-A");
+    auto rx = std::make_shared<TestReceiver>();
+    auto sub = feed->subscribe(rx, [](const ResourceChangeEvent&) {});
+
+    {
+        std::unique_lock lock(seenMutex);
+        CHECK(seenCv.wait_for(lock, 5s, [&] { return !seenProjects.empty(); }));
+    }
+    // Give any buggy stale frame time to arrive if onAttemptOpen did not suppress it.
+    std::this_thread::sleep_for(80ms);
+    {
+        std::lock_guard lock(seenMutex);
+        CHECK(seenProjects.size() == 1);
+        CHECK(seenProjects[0] == "proj-B");
+    }
+    CHECK(injectedRace.load());
+    CHECK(feed->shutdown(std::chrono::steady_clock::now() + 2s) == ShutdownStatus::Complete);
+}
+
 void runCase(std::string_view name) {
     if (name == "session_extra_headers") testSessionExtraHeaders();
     else if (name == "transport_buffered_stream") testTransportBufferedStream();
@@ -4672,6 +4792,8 @@ void runCase(std::string_view name) {
     else if (name == "session_a4r3_egress_and_probe") testSessionA4R3EgressAndProbe();
     else if (name == "session_a4r3_concurrency_and_lifetime") testSessionA4R3ConcurrencyAndLifetime();
     else if (name == "transport_and_feed_a4r3_hardening") testTransportAndFeedA4R3Hardening();
+    else if (name == "feed_ws_connect_exception_recovery") testFeedWsConnectExceptionRecovery();
+    else if (name == "feed_open_project_reconnect_race") testFeedOpenProjectReconnectRace();
     else throw std::runtime_error("unknown test case: " + std::string(name));
 }
 

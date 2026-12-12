@@ -99,7 +99,9 @@ if(BUILD_TESTING)
             redirect_body_max_response_bytes
             queued_deadline_expiry
             queued_long_deadline_no_busyloop
-            a5r3_closure)
+            a5r3_closure
+            redirect_bounce_credentials
+            ws_heartbeat_pong_timeout)
         add_test(NAME net_${case} COMMAND tst_net ${case})
         set_tests_properties(net_${case} PROPERTIES TIMEOUT 30)
     endforeach()

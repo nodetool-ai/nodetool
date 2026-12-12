@@ -739,6 +739,10 @@ private:
                 return sendFixed(fd, 308, "Permanent Redirect", "text/plain", "", false,
                                  "Location: " + config.redirectOrigin + "/echo\r\n");
             }
+            if (req.path.starts_with("/redirect-to?url=")) {
+                const std::string target = req.path.substr(std::string_view("/redirect-to?url=").size());
+                return sendFixed(fd, 302, "Found", "text/plain", "", false, "Location: " + target + "\r\n");
+            }
             if (req.path == "/redirect-loop") {
                 return sendFixed(fd, 307, "Temporary Redirect", "text/plain", "", false,
                                  "Location: /redirect-loop\r\n");
@@ -6543,6 +6547,202 @@ void testWsDestructorAfterTimedOutShutdown() {
     ws.reset();
     require(Clock::now() - begin < 500ms, "destructor waited for a stalled worker after a timed-out shutdown");
 }
+
+// NET-1: Cross-origin redirect bounce (A -> B -> A) must never re-attach credentials,
+// placeholder secrets, or rule-injected headers on the return hop to A.
+void testRedirectBounceCredentials() {
+    // 1) With EgressPolicy (placeholder auth, rule-declared credential header, and injected secret header).
+    {
+        LoopbackServer serverA;
+        LoopbackServer serverB;
+
+        OriginRule ruleA;
+        ruleA.id = "origin-a";
+        ruleA.origins = {serverA.origin()};
+        ruleA.secretName = "ORIGIN_A_SECRET";
+        ruleA.authHeaders = {"authorization", "x-vendor-cred"};
+        ruleA.keyPlaceholder = std::string(kKeyPlaceholder);
+        ruleA.injectedHeaders = {
+            InjectedHeader{.name = "X-Injected-Secret", .secretName = "ORIGIN_A_INJECTED", .valuePrefix = "tok="},
+        };
+
+        OriginRule ruleB;
+        ruleB.id = "origin-b";
+        ruleB.origins = {serverB.origin()};
+
+        auto policy = EgressPolicy::allowlist({ruleA, ruleB});
+        policy->setSecret("ORIGIN_A_SECRET", "sk-origin-a-placeholder-secret");
+        policy->setSecret("ORIGIN_A_INJECTED", "sk-origin-a-injected-secret");
+
+        Client client(ClientOptions{.egress = policy});
+        Request req;
+        req.url = serverA.origin() + "/redirect-to?url=" + serverB.origin() + "/redirect-to?url=" + serverA.origin() +
+                  "/echo";
+        req.headers = {
+            {"Authorization", "Bearer " + std::string(kKeyPlaceholder)},
+            {"X-Vendor-Cred", "caller-custom-secret"},
+            {"X-Safe-Header", "keep-me"},
+        };
+        auto res = client.send(std::move(req)).wait();
+        require(res.has_value() && res.value().head.status == 200,
+                "NET-1 egress bounce failed: " + (res ? "" : res.error().message));
+
+        const auto aReqs = serverA.requests();
+        require(aReqs.size() == 2, "NET-1 expected 2 requests to serverA (initial + bounce)");
+        require(aReqs[0].header("authorization") == std::optional<std::string>("Bearer sk-origin-a-placeholder-secret"),
+                "NET-1 initial hop to A did not receive substituted secret");
+        require(aReqs[0].header("x-vendor-cred") == std::optional<std::string>("caller-custom-secret"),
+                "NET-1 initial hop to A did not receive caller credential header");
+        require(aReqs[0].header("x-injected-secret") == std::optional<std::string>("tok=sk-origin-a-injected-secret"),
+                "NET-1 initial hop to A did not receive injected secret");
+
+        const auto bReqs = serverB.requests();
+        require(bReqs.size() == 1, "NET-1 expected 1 request to serverB");
+        require(!bReqs[0].header("authorization").has_value(), "NET-1 leaked Authorization to B");
+        require(!bReqs[0].header("x-vendor-cred").has_value(), "NET-1 leaked X-Vendor-Cred to B");
+        require(!bReqs[0].header("x-injected-secret").has_value(), "NET-1 leaked injected secret to B");
+        require(bReqs[0].header("x-safe-header") == std::optional<std::string>("keep-me"),
+                "NET-1 dropped safe header on B");
+
+        // Bounce back to A must remain credential-free.
+        require(!aReqs[1].header("authorization").has_value(),
+                "NET-1 bounce A->B->A re-attached Authorization header");
+        require(!aReqs[1].header("x-vendor-cred").has_value(),
+                "NET-1 bounce A->B->A re-attached rule credential header");
+        require(!aReqs[1].header("x-injected-secret").has_value(),
+                "NET-1 bounce A->B->A re-injected rule secret header");
+        require(aReqs[1].header("x-safe-header") == std::optional<std::string>("keep-me"),
+                "NET-1 dropped safe header on bounce back to A");
+    }
+
+    // 2) Without EgressPolicy (default Client path).
+    {
+        LoopbackServer serverA;
+        LoopbackServer serverB;
+        Client client;
+        Request req;
+        req.url = serverA.origin() + "/redirect-to?url=" + serverB.origin() + "/redirect-to?url=" + serverA.origin() +
+                  "/echo";
+        req.headers = {
+            {"Authorization", "Bearer raw-caller-token"},
+            {"Cookie", "session=secret-cookie"},
+            {"X-Safe-Header", "keep-me"},
+        };
+        auto res = client.send(std::move(req)).wait();
+        require(res.has_value() && res.value().head.status == 200,
+                "NET-1 default client bounce failed: " + (res ? "" : res.error().message));
+
+        const auto aReqs = serverA.requests();
+        require(aReqs.size() == 2, "NET-1 default expected 2 requests to serverA");
+        require(aReqs[0].header("authorization") == std::optional<std::string>("Bearer raw-caller-token"),
+                "NET-1 default initial hop missing Authorization");
+        require(aReqs[0].header("cookie") == std::optional<std::string>("session=secret-cookie"),
+                "NET-1 default initial hop missing Cookie");
+        require(!aReqs[1].header("authorization").has_value(),
+                "NET-1 default bounce A->B->A re-attached Authorization");
+        require(!aReqs[1].header("cookie").has_value(),
+                "NET-1 default bounce A->B->A re-attached Cookie");
+        require(aReqs[1].header("x-safe-header") == std::optional<std::string>("keep-me"),
+                "NET-1 default dropped safe header on bounce");
+    }
+    std::cout << "redirect_bounce_credentials ok\n";
+}
+
+// NET-7: WebSocket heartbeat must time out stalled peers that never answer Ping,
+// while staying healthy when peers reply with Pong.
+void testWsHeartbeatPongTimeout() {
+    LoopbackWsServer server;
+
+    // 1) Silent peer ignores Ping -> fails promptly with retryable Errc::Timeout.
+    {
+        std::mutex mu;
+        std::condition_variable cv;
+        bool opened = false;
+        std::optional<Error> err;
+
+        WsRequest req;
+        req.url = server.wsOrigin() + "/ws/close-silent";
+        req.pingInterval = 40ms;
+        req.pongTimeout = 60ms;
+
+        WsHandlers handlers;
+        handlers.onOpen = [&](const ResponseHead&) {
+            std::lock_guard lock(mu);
+            opened = true;
+            cv.notify_all();
+        };
+        handlers.onError = [&](Error e) {
+            std::lock_guard lock(mu);
+            err = std::move(e);
+            cv.notify_all();
+        };
+
+        const auto start = Clock::now();
+        auto ws = WebSocket::connect(std::move(req), std::move(handlers));
+        {
+            std::unique_lock lock(mu);
+            require(cv.wait_for(lock, 3s, [&] { return opened; }), "NET-7 silent ws did not open");
+            require(cv.wait_for(lock, 2s, [&] { return err.has_value(); }),
+                    "NET-7 stalled WebSocket never timed out on missing Pong");
+        }
+        const double tookMs = elapsedMs(Clock::now() - start);
+        require(err->code == Errc::Timeout && err->retryable,
+                "NET-7 expected retryable Errc::Timeout, got: " + err->message);
+        require(tookMs < 1500.0, "NET-7 pong timeout took too long: " + std::to_string(tookMs) + " ms");
+        require(ws.shutdown(Clock::now() + 2s) == ShutdownStatus::Complete, "NET-7 silent ws shutdown failed");
+    }
+
+    // 2) Live peer replies with Pong -> stays connected across multiple ping intervals.
+    {
+        std::mutex mu;
+        std::condition_variable cv;
+        bool opened = false;
+        std::optional<Error> err;
+        std::string echoed;
+
+        WsRequest req;
+        req.url = server.wsOrigin() + "/ws/echo";
+        req.pingInterval = 35ms;
+        req.pongTimeout = 70ms;
+
+        WsHandlers handlers;
+        handlers.onOpen = [&](const ResponseHead&) {
+            std::lock_guard lock(mu);
+            opened = true;
+            cv.notify_all();
+        };
+        handlers.onMessage = [&](WsMessage msg) {
+            std::lock_guard lock(mu);
+            echoed.assign(reinterpret_cast<const char*>(msg.payload.view().data()), msg.payload.size());
+            cv.notify_all();
+        };
+        handlers.onError = [&](Error e) {
+            std::lock_guard lock(mu);
+            err = std::move(e);
+            cv.notify_all();
+        };
+
+        auto ws = WebSocket::connect(std::move(req), std::move(handlers));
+        {
+            std::unique_lock lock(mu);
+            require(cv.wait_for(lock, 3s, [&] { return opened; }), "NET-7 live ws did not open");
+        }
+        // Let multiple ping/pong cycles complete.
+        std::this_thread::sleep_for(180ms);
+        require(ws.sendText("alive").has_value(), "NET-7 live ws send failed after heartbeats");
+        {
+            std::unique_lock lock(mu);
+            require(cv.wait_for(lock, 2s, [&] { return !echoed.empty() || err.has_value(); }),
+                    "NET-7 live ws did not echo after heartbeats");
+        }
+        require(!err.has_value(), "NET-7 live ws errored despite Pongs: " + (err ? err->message : ""));
+        require(echoed == "alive", "NET-7 live ws echo mismatch");
+        require(ws.shutdown(Clock::now() + 2s) == ShutdownStatus::Complete, "NET-7 live ws shutdown failed");
+    }
+
+    std::cout << "ws_heartbeat_pong_timeout ok\n";
+}
+
 int main(int argc, char** argv) {
     try {
         [[maybe_unused]] WinsockGuard winsock;
@@ -6598,6 +6798,8 @@ int main(int argc, char** argv) {
         run("queued_deadline_expiry", testQueuedDeadlineExpiry);
         run("queued_long_deadline_no_busyloop", testQueuedLongDeadlineNoBusyLoop);
         run("a5r3_closure", testA5R3Closure);
+        run("redirect_bounce_credentials", testRedirectBounceCredentials);
+        run("ws_heartbeat_pong_timeout", testWsHeartbeatPongTimeout);
         return 0;
     } catch (const std::exception& e) {
         std::cerr << "FAIL: " << e.what() << "\n";
