@@ -105,7 +105,7 @@ Historical pre-multiplayer A1 baseline metrics and pinned SHA-256 fixture digest
 
 - Changes under `native/game/src/{network,replication,multiplayer,server,platform/android}` map directly to `native-game-network`, `native-game-replication`, `native-game-bridge`, `native-game-multiplayer-playground`, `native-game-render-profile`, and `native-game-editor-multiplayer`.
 - Changes under `native/game/src/platform/ios/` (compiled by the standalone `native/game/ios/CMakeLists.txt` project) fall back to running all `native/game` tests rather than skipping.
-- `NATIVE_GAME_BUILD_DIR=native/game/build node --test native/game/tests/fixtures/multiplayer/baseline.test.mjs` passes `6/6` with exact A1 `finalFrameDigest` parity (`52fd309c...`) in both 3D and 2D.
+- `NATIVE_GAME_BUILD_DIR=native/game/build node --test native/game/tests/fixtures/multiplayer/baseline.test.mjs` passes `6/6` with exact A1 `finalFrameDigest` parity in both 3D (`52fd309c...`) and 2D (`1dfb8f9c...`).
 
 ## Remaining Limitations and Unverified Targets
 

@@ -898,7 +898,7 @@ private slots:
     QCOMPARE(colliderCard.value("reflectionKind").toString(), QString("variant"));
     QCOMPARE(colliderCard.value("activeVariant").toString(), QString("box"));
     QCOMPARE(colliderCard.value("variantOptions").toStringList(),
-             QStringList({"box", "sphere", "capsule", "mesh"}));
+             QStringList({"box", "sphere", "capsule", "mesh", "compound"}));
     bool foundHalfExtents = false;
     for (const auto &f : colliderCard.value("fields").toList()) {
       const auto fm = f.toMap();
@@ -973,7 +973,7 @@ private slots:
       const auto colliderMeta = findEntry(addable, "collider");
       QCOMPARE(colliderMeta.value("defaultVariant").toString(), QString("box"));
       QCOMPARE(colliderMeta.value("variantOptions").toStringList(),
-               QStringList({"box", "sphere", "capsule", "mesh"}));
+               QStringList({"box", "sphere", "capsule", "mesh", "compound"}));
     }
 
     // 3D with scene.environment + body vs character mutual exclusion.
