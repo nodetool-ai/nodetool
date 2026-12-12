@@ -41,15 +41,30 @@ std::size_t WorkerPool::defaultWorkerCount() noexcept {
 }
 
 WorkerPool::WorkerPool(std::size_t workerCount)
+    : WorkerPool(workerCount, nullptr, nullptr) {}
+
+WorkerPool::WorkerPool(std::size_t workerCount, SpawnHook beforeSpawn,
+                       void *hookContext)
     : workerCount_(std::clamp<std::size_t>(workerCount, 1, kMaxWorkers)) {
   const std::size_t backgroundCount = workerCount_ - 1;
-  threads_.reserve(backgroundCount);
-  for (std::size_t i = 0; i < backgroundCount; ++i) {
-    threads_.emplace_back(&WorkerPool::workerLoop, this, i + 1);
+  try {
+    threads_.reserve(backgroundCount);
+    for (std::size_t i = 0; i < backgroundCount; ++i) {
+      const std::size_t workerIndex = i + 1;
+      if (beforeSpawn != nullptr) {
+        beforeSpawn(hookContext, workerIndex);
+      }
+      threads_.emplace_back(&WorkerPool::workerLoop, this, workerIndex);
+    }
+  } catch (...) {
+    shutdownWorkers();
+    throw;
   }
 }
 
-WorkerPool::~WorkerPool() {
+WorkerPool::~WorkerPool() { shutdownWorkers(); }
+
+void WorkerPool::shutdownWorkers() noexcept {
   {
     std::scoped_lock lock(stateMutex_);
     shutdown_ = true;
@@ -84,25 +99,36 @@ void WorkerPool::dispatch(std::size_t count, std::size_t batchSize,
     batchSize = 1;
   }
 
-  // Run inline when single-threaded, when work fits in one batch, or when
-  // called re-entrantly from inside one of this pool's worker threads.
-  const auto &tls = currentWorkerContext();
-  if (threads_.empty() || count <= batchSize || tls.pool == this) {
-    const std::size_t inlineWorkerIndex =
-        (tls.pool == this) ? tls.workerIndex : 0;
+  auto runInline = [&](std::size_t workerIndex) {
     const std::size_t numBatches = (count - 1) / batchSize + 1;
     for (std::size_t batch = 0; batch < numBatches; ++batch) {
       const std::size_t begin = batch * batchSize;
       const std::size_t remaining = count - begin;
       const std::size_t end =
           remaining < batchSize ? count : begin + batchSize;
-      invoke(context, inlineWorkerIndex, begin, end);
+      invoke(context, workerIndex, begin, end);
     }
+  };
+
+  // Re-entrant calls from inside an active worker of this pool (including
+  // worker 0 during an inline or parallel top-level dispatch) execute inline
+  // on that worker's index without re-acquiring callMutex_.
+  const WorkerThreadContext tls = currentWorkerContext();
+  if (tls.pool == this) {
+    runInline(tls.workerIndex);
     return;
   }
 
+  // Serialize all top-level external dispatches (including single-batch and
+  // single-threaded paths) and install worker 0's active guard before taking
+  // the inline path so nested re-entrant calls do not deadlock on callMutex_.
   std::scoped_lock callLock(callMutex_);
   ActivePoolGuard guard(this, 0);
+
+  if (threads_.empty() || count <= batchSize) {
+    runInline(0);
+    return;
+  }
 
   const std::size_t numBatches = (count - 1) / batchSize + 1;
   const Job job{context, invoke, count, batchSize, numBatches};
