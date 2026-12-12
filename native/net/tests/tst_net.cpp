@@ -6679,15 +6679,20 @@ void testWsHeartbeatPongTimeout() {
 
         const auto start = Clock::now();
         auto ws = WebSocket::connect(std::move(req), std::move(handlers));
+        std::optional<Error> receivedErr;
         {
             std::unique_lock lock(mu);
             require(cv.wait_for(lock, 3s, [&] { return opened; }), "NET-7 silent ws did not open");
             require(cv.wait_for(lock, 2s, [&] { return err.has_value(); }),
                     "NET-7 stalled WebSocket never timed out on missing Pong");
+            receivedErr = err;
         }
         const double tookMs = elapsedMs(Clock::now() - start);
-        require(err->code == Errc::Timeout && err->retryable,
-                "NET-7 expected retryable Errc::Timeout, got: " + err->message);
+        if (!receivedErr.has_value()) {
+            throw std::runtime_error("NET-7 stalled WebSocket never timed out on missing Pong");
+        }
+        require(receivedErr->code == Errc::Timeout && receivedErr->retryable,
+                "NET-7 expected retryable Errc::Timeout, got: " + receivedErr->message);
         require(tookMs < 1500.0, "NET-7 pong timeout took too long: " + std::to_string(tookMs) + " ms");
         require(ws.shutdown(Clock::now() + 2s) == ShutdownStatus::Complete, "NET-7 silent ws shutdown failed");
     }

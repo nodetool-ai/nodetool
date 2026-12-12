@@ -1640,7 +1640,8 @@ void runRangeLoopback(const std::string& test) {
             RevisionChangeTransport(std::string newBody, std::atomic<int>& getCalls, std::atomic<int>& v2Fetches)
                 : m_newBody(std::move(newBody)), m_getCalls(getCalls), m_v2Fetches(v2Fetches), m_net(2) {}
             void send(remote::Request request, remote::Sink sink, remote::Reply reply, std::stop_token) override {
-                (void)m_net.post(request.priority, [this, request = std::move(request), sink = std::move(sink), reply = std::move(reply)](std::stop_token) mutable {
+                const auto priority = request.priority;
+                (void)m_net.post(priority, [this, request = std::move(request), sink = std::move(sink), reply = std::move(reply)](std::stop_token) mutable {
                     const std::string path = urlPath(request.url);
                     if (path == "/trpc/assets.get") {
                         const int call = m_getCalls.fetch_add(1) + 1;

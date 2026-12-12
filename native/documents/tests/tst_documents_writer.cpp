@@ -328,16 +328,22 @@ void sketchZipCrcCase() {
         {"data/layer.png", storedPayload, true},
         {"nodetool/sketch.json", deflatedPayload, false},
     });
-    require(zip.has_value(), "sketchzip::write must succeed");
+    if (!zip.has_value()) {
+        throw std::runtime_error("sketchzip::write must succeed");
+    }
 
     // 1. Untampered archive reads cleanly.
     {
         std::string err;
         const auto archive = sketchzip::read(*zip, {}, err);
-        require(archive.has_value(), "untampered zip must read: " + err);
-        require(archive->find("data/layer.png") != nullptr && *archive->find("data/layer.png") == storedPayload,
+        if (!archive.has_value()) {
+            throw std::runtime_error("untampered zip must read: " + err);
+        }
+        const auto* stored = archive->find("data/layer.png");
+        const auto* deflated = archive->find("nodetool/sketch.json");
+        require(stored != nullptr && *stored == storedPayload,
                 "stored entry content matches");
-        require(archive->find("nodetool/sketch.json") != nullptr && *archive->find("nodetool/sketch.json") == deflatedPayload,
+        require(deflated != nullptr && *deflated == deflatedPayload,
                 "deflated entry content matches");
     }
 
@@ -346,7 +352,7 @@ void sketchZipCrcCase() {
         std::string corrupted = *zip;
         const std::size_t pos = corrupted.find(storedPayload);
         require(pos != std::string::npos, "locate stored payload in zip");
-        corrupted[pos + 5] ^= 0x01;
+        corrupted[pos + 5] = static_cast<char>(static_cast<unsigned char>(corrupted[pos + 5]) ^ 0x01U);
         std::string err;
         const auto archive = sketchzip::read(corrupted, {}, err);
         require(!archive.has_value(), "corrupted stored entry must be rejected");
@@ -362,7 +368,8 @@ void sketchZipCrcCase() {
         require(firstCd != std::string::npos, "locate first central directory header");
         const std::size_t secondCd = corrupted.find(cdSig, firstCd + 4);
         require(secondCd != std::string::npos, "locate second central directory header");
-        corrupted[secondCd + 16] ^= 0x01;  // flip bit in CRC32 field
+        corrupted[secondCd + 16] =
+            static_cast<char>(static_cast<unsigned char>(corrupted[secondCd + 16]) ^ 0x01U);  // flip bit in CRC32 field
         std::string err;
         const auto archive = sketchzip::read(corrupted, {}, err);
         require(!archive.has_value(), "deflated entry with mismatched CRC must be rejected");
@@ -406,7 +413,8 @@ void sketchZipCrcCase() {
         const std::size_t namePos = corrupted.find(entryName);
         require(namePos != std::string::npos && namePos + entryName.size() + 4 < corrupted.size(),
                 "locate stored layer entry in .ora");
-        corrupted[namePos + entryName.size() + 4] ^= 0xFF;
+        corrupted[namePos + entryName.size() + 4] =
+            static_cast<char>(static_cast<unsigned char>(corrupted[namePos + entryName.size() + 4]) ^ 0xFFU);
         const auto decoded = decodeSketchProjectFile(corrupted);
         require(!decoded.has_value() && decoded.error().code == Errc::Conflict,
                 "decodeSketchProjectFile must reject corrupted stored PNG entry");
