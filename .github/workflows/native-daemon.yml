@@ -6,9 +6,9 @@
 # named pipe suite of step S2 (docs/plans/native-apps/daemon.md, section 12).
 #
 # The daemon links no JavaScript engine and no graph runner. Its configure
-# step reaches native/graph-runner only for cmake/base-libs.cmake: SQLite, the
-# libvips image adapter of the sketch file, and QuickJS for nodetool-migrate,
-# the child process that runs the migrations. No leg needs FFmpeg, ICU,
+# step reaches native/graph-runner only for cmake/base-libs.cmake: SQLite and
+# QuickJS for nodetool-migrate, the child process that runs the migrations.
+# It configures without libvips (GR_BASE_LIBS_NO_IMAGE). No leg needs FFmpeg, ICU,
 # Tesseract, Wasmtime or wgpu-native.
 #
 # The tests need migrate.bin, which the datastore project builds from the dist
@@ -268,14 +268,11 @@ jobs:
           clang++ --version
           xcrun --show-sdk-version
 
+      # No libvips: the daemon links none, and this leg proves that its
+      # configure needs none, as the macOS Intel release job relies on.
       - name: Install dependencies (macOS)
         if: runner.os == 'macOS'
-        run: | # zizmor: ignore[github-env]
-          # libvips and libwebp for the image adapter of the sketch file.
-          brew install ninja pkgconf vips webp
-          # vips-cpp.pc requires libarchive, which is keg-only. Without its .pc file
-          # pkg-config returns no cflags for vips-cpp, and <vips/vips8> is not found.
-          echo "PKG_CONFIG_PATH=$(brew --prefix libarchive)/lib/pkgconfig" >> "$GITHUB_ENV"
+        run: brew install ninja
 
       # The daemon only needs libvips, libwebp, curl, ninja, pkg-config, and MSVC on
       # Windows — no Qt, FFmpeg, Wasmtime, HarfBuzz, FreeType, Tesseract or ICU.

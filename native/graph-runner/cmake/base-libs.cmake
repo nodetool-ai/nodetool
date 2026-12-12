@@ -111,7 +111,14 @@ if(NOT TARGET gr_js)
 endif()
 
 # The image host capability (src/host/image.cpp) on stb, and the libvips
-# adapter (cmake/host-image-vips.cmake).
+# adapter (cmake/host-image-vips.cmake). An includer that links no image
+# library, such as native/datastore for the daemon and nodetool-migrate, sets
+# GR_BASE_LIBS_NO_IMAGE so its configure needs no libvips or libwebp. The
+# target is then not defined, and the next include that wants it defines it
+# with the libvips adapter.
+if(GR_BASE_LIBS_NO_IMAGE)
+  return()
+endif()
 find_package(ZLIB QUIET)
 if(NOT TARGET gr_host_image)
   add_library(gr_host_image STATIC ${_gr_base_root}/src/host/image.cpp)

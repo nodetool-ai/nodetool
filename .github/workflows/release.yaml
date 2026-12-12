@@ -174,10 +174,11 @@ jobs:
           node scripts/release-notes.mjs "$VERSION" "$RUNNER_TEMP/CHANGELOG.md" --require > /dev/null
 
   # Native x86_64 nodetool-daemon bundle for the macOS Intel (x64) Electron app.
-  # Built on macos-15-intel so Homebrew installs native x86_64 libvips/webp
-  # bottles, every non-system dylib is relocated into electron/daemon/lib/ via
-  # @loader_path, and clean-env smoke boot runs natively on x86_64 before
-  # release-build packages the x64 macOS app.
+  # Built on macos-15-intel so the clean-env smoke boot runs natively on x86_64
+  # before release-build packages the x64 macOS app. The daemon links no
+  # libvips, and Homebrew builds no x86_64 bottles since September 2026, so
+  # this job installs no Homebrew formula: `brew install vips` there compiles
+  # about 70 formulae from source for hours.
   build-daemon-macos-x64:
     needs: [preflight]
     if: ${{ !failure() && !cancelled() && needs.preflight.result == 'success' }}
@@ -230,11 +231,9 @@ jobs:
           sudo xcode-select -s "$xcode/Contents/Developer"
           clang++ --version
 
-      - name: Install nodetool-daemon dependencies (macOS x64)
+      - name: Check nodetool-daemon build tools (macOS x64)
         shell: bash
-        run: |
-          brew install ninja pkgconf vips webp
-          echo "PKG_CONFIG_PATH=$(brew --prefix libarchive)/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}" >> "$GITHUB_ENV"
+        run: ninja --version
 
       - name: Build, bundle, and verify nodetool-daemon (macOS x64)
         shell: bash
