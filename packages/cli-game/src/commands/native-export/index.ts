@@ -2,9 +2,9 @@ import { rm } from "node:fs/promises";
 import type { NativeGameDocument } from "@nodetool-ai/protocol/native-game";
 import { exportNativeCppGame } from "@nodetool-ai/game-runtime/native";
 import { assertNoOutputCollision, pathExists, type NativeExportTarget } from "./common.js";
-import { exportNativeAndroidBundle } from "./android.js";
-import { exportNativeIosBundle } from "./ios.js";
-import { exportNativeServerBundle } from "./server.js";
+import { exportNativeAndroidBundle, type ExportAndroidReport } from "./android.js";
+import { exportNativeIosBundle, type ExportIosReport } from "./ios.js";
+import { exportNativeServerBundle, type ExportServerReport } from "./server.js";
 import { exportNativeWebBundle, type BaseWebExporter } from "./web.js";
 import type { ToolchainProbe } from "./toolchain.js";
 
@@ -59,10 +59,17 @@ export function parseNativeExportTarget(raw?: string): NativeExportTarget {
   throw new Error(`Native export target must be one of: ${VALID_TARGETS.join(", ")} (got "${value}")`);
 }
 
+export type NativeExportReport =
+  | Awaited<ReturnType<typeof exportNativeCppGame>>
+  | Awaited<ReturnType<typeof exportNativeWebBundle>>
+  | ExportIosReport
+  | ExportAndroidReport
+  | ExportServerReport;
+
 export async function runNativeExport(
   document: NativeGameDocument,
   options: DispatchNativeExportOptions
-): Promise<Readonly<Record<string, unknown>>> {
+): Promise<NativeExportReport> {
   const target = parseNativeExportTarget(options.target);
 
   if (target === "desktop") {
@@ -93,7 +100,7 @@ export async function runNativeExport(
   }
 
   if (target === "ios") {
-    return await exportNativeIosBundle(document, {
+    return exportNativeIosBundle(document, {
       assetsDir: options.assetsDir,
       out: options.out,
       force: options.force,
@@ -105,11 +112,11 @@ export async function runNativeExport(
       noticesPath: options.noticesPath,
       env: options.env,
       toolchainProbe: options.toolchainProbe
-    }) as unknown as Readonly<Record<string, unknown>>;
+    });
   }
 
   if (target === "android") {
-    return await exportNativeAndroidBundle(document, {
+    return exportNativeAndroidBundle(document, {
       assetsDir: options.assetsDir,
       out: options.out,
       force: options.force,
@@ -121,10 +128,10 @@ export async function runNativeExport(
       noticesPath: options.noticesPath,
       env: options.env,
       toolchainProbe: options.toolchainProbe
-    }) as unknown as Readonly<Record<string, unknown>>;
+    });
   }
 
-  return await exportNativeServerBundle(document, {
+  return exportNativeServerBundle(document, {
     assetsDir: options.assetsDir,
     out: options.out,
     force: options.force,
@@ -134,5 +141,5 @@ export async function runNativeExport(
     noticesPath: options.noticesPath,
     env: options.env,
     toolchainProbe: options.toolchainProbe
-  }) as unknown as Readonly<Record<string, unknown>>;
+  });
 }

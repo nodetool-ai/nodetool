@@ -466,12 +466,11 @@ export async function createNativeBrowserSession(options: NativeBrowserSessionOp
       return Promise.reject(new NativeBrowserSessionError("protocol", "Native request ID is already pending"));
     }
     return new Promise<T>((resolve, reject) => {
-      let item!: Pending;
       const abort = (): void => {
         if (active === item) { fail(new NativeBrowserSessionError("session_lost", "In-flight request cancelled. The live session was lost.")); }
         else { const index = queue.indexOf(item); if (index >= 0) { queue.splice(index, 1); dispose(item); reject(new NativeBrowserSessionError("cancelled", "Queued native request cancelled")); } }
       };
-      item = build(resolve, reject, abort);
+      const item: Pending = build(resolve, reject, abort);
       queuedBytes += bytes; queue.push(item); signal?.addEventListener("abort", abort, { once: true });
       if (signal?.aborted) { abort(); } else { pump(); }
     });
@@ -533,18 +532,15 @@ export async function createNativeBrowserSession(options: NativeBrowserSessionOp
     async connectMultiplayer(connectOptions, signal) {
       const endpoint = validateMultiplayerEndpoint(connectOptions.endpoint).toString();
       const nowMs = connectOptions.nowMs ?? performance.now();
-      const payload: Record<string, unknown> = {
-        endpoint,
-        nowMs,
-        ...(connectOptions.sessionId !== undefined ? { sessionId: connectOptions.sessionId } : {}),
-        ...(connectOptions.buildIdentity !== undefined ? { buildIdentity: connectOptions.buildIdentity } : {}),
-        ...(connectOptions.documentDigest !== undefined ? { documentDigest: connectOptions.documentDigest } : {}),
-        ...(connectOptions.assetManifestDigest !== undefined ? { assetManifestDigest: connectOptions.assetManifestDigest } : {}),
-        ...(connectOptions.pingIntervalMs !== undefined ? { pingIntervalMs: connectOptions.pingIntervalMs } : {}),
-        ...(connectOptions.baselineRetryIntervalMs !== undefined ? { baselineRetryIntervalMs: connectOptions.baselineRetryIntervalMs } : {}),
-        ...(connectOptions.reconnectGraceMs !== undefined ? { reconnectGraceMs: connectOptions.reconnectGraceMs } : {}),
-        ...(connectOptions.autoReconnect !== undefined ? { autoReconnect: connectOptions.autoReconnect } : {})
-      };
+      const payload: Record<string, unknown> = { endpoint, nowMs };
+      if (connectOptions.sessionId !== undefined) { payload.sessionId = connectOptions.sessionId; }
+      if (connectOptions.buildIdentity !== undefined) { payload.buildIdentity = connectOptions.buildIdentity; }
+      if (connectOptions.documentDigest !== undefined) { payload.documentDigest = connectOptions.documentDigest; }
+      if (connectOptions.assetManifestDigest !== undefined) { payload.assetManifestDigest = connectOptions.assetManifestDigest; }
+      if (connectOptions.pingIntervalMs !== undefined) { payload.pingIntervalMs = connectOptions.pingIntervalMs; }
+      if (connectOptions.baselineRetryIntervalMs !== undefined) { payload.baselineRetryIntervalMs = connectOptions.baselineRetryIntervalMs; }
+      if (connectOptions.reconnectGraceMs !== undefined) { payload.reconnectGraceMs = connectOptions.reconnectGraceMs; }
+      if (connectOptions.autoReconnect !== undefined) { payload.autoReconnect = connectOptions.autoReconnect; }
       const bytes = new TextEncoder().encode(JSON.stringify(payload)).byteLength;
       const requestId = `mp-connect-${binarySeq++}`;
       return admit<NativeMultiplayerDiagnostics>(requestId, bytes, signal, (resolve, reject, abort) => ({

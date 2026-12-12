@@ -79,8 +79,7 @@ export function sha256Hex(bytes: Uint8Array | string): string {
 }
 
 export function isSafeRelativeAssetPath(assetPath: string): boolean {
-  return typeof assetPath === "string"
-    && assetPath.length > 0
+  return assetPath.length > 0
     && assetPath.length <= 4096
     && !isAbsolute(assetPath)
     && !/[\\:%?#\u0000-\u001f]/u.test(assetPath)
@@ -109,7 +108,7 @@ export async function pathExists(targetPath: string): Promise<boolean> {
 }
 
 export async function assertNoOutputCollision(outputDir: string, force = false): Promise<string> {
-  if (typeof outputDir !== "string" || outputDir.trim().length === 0) {
+  if (outputDir.trim().length === 0) {
     throw new Error("Export destination path is required");
   }
   if (outputDir.split(/[\\/]/).includes("..")) {
@@ -214,8 +213,7 @@ export async function validateAndStageContent(
 
   for (const asset of rawAssets) {
     if (
-      typeof asset.id !== "string"
-      || seenIds.has(asset.id)
+      seenIds.has(asset.id)
       || seenPaths.has(asset.path)
       || !isSafeRelativeAssetPath(asset.path)
       || !/^[a-f0-9]{64}$/.test(asset.digest)
@@ -314,7 +312,7 @@ export function assertNoEmbeddedSigningCredentials(files: ReadonlyMap<string, st
     if (/\.(?:p12|mobileprovision|jks|keystore|pem|key)$/i.test(filePath)) {
       throw new Error(`Export safety violation: signing credential file must never be bundled (${filePath})`);
     }
-    if (typeof content !== "string") {
+    if (content instanceof Uint8Array) {
       continue;
     }
     for (const rule of FORBIDDEN_CREDENTIAL_PATTERNS) {
@@ -388,7 +386,7 @@ export async function writeStagedFiles(
   for (const [relPath, content] of files) {
     const targetPath = join(stageDir, relPath);
     await mkdir(dirname(targetPath), { recursive: true });
-    const bytes = typeof content === "string" ? Buffer.from(content, "utf8") : Buffer.from(content);
+    const bytes = content instanceof Uint8Array ? Buffer.from(content) : Buffer.from(content, "utf8");
     await writeFile(targetPath, bytes);
     const written = await readFile(targetPath);
     if (sha256Hex(written) !== sha256Hex(bytes)) {

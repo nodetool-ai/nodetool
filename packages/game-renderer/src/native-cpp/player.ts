@@ -187,9 +187,16 @@ export async function startNativeBrowserPlayer(options: {
   cleanup.push(() => assets.dispose());
   const staged = [];
   for (const entry of assets.entries) { staged.push({ path: entry.path, bytes: await assets.get(entry.id) }); }
-  const session = await createNativeBrowserSession({ workerUrl: new URL("native-game-worker.js", base),
-    moduleUrl: new URL("native-game.mjs", base), wasmUrl: new URL("native-game.wasm", base), assets: staged,
-    ...(options.binaryPoolSize !== undefined ? { binaryPoolSize: options.binaryPoolSize } : {}) });
+  const sessionOptions: Parameters<typeof createNativeBrowserSession>[0] & { binaryPoolSize?: number } = {
+    workerUrl: new URL("native-game-worker.js", base),
+    moduleUrl: new URL("native-game.mjs", base),
+    wasmUrl: new URL("native-game.wasm", base),
+    assets: staged
+  };
+  if (options.binaryPoolSize !== undefined) {
+    sessionOptions.binaryPoolSize = options.binaryPoolSize;
+  }
+  const session = await createNativeBrowserSession(sessionOptions);
   cleanup.push(() => session.close());
   staged.length = 0;
   const activeTransport = resolveFrameTransport(options.frameTransport, Boolean(session.supportsBinary?.()));
@@ -451,12 +458,20 @@ export async function startNativeBrowserPlayer(options: {
       throw new Error("Native browser runtime does not support multiplayer");
     }
     const connectNow = performance.now();
-    const initialDiag = await session.connectMultiplayer({
+    const connectOptions: {
+      endpoint: string;
+      sessionId: string;
+      nowMs: number;
+      reconnectGraceMs?: number;
+    } = {
       endpoint: multiplayerEndpoint,
       sessionId: "browser",
-      nowMs: connectNow,
-      ...(options.multiplayerReconnectGraceMs !== undefined ? { reconnectGraceMs: options.multiplayerReconnectGraceMs } : {})
-    }, controller.signal);
+      nowMs: connectNow
+    };
+    if (options.multiplayerReconnectGraceMs !== undefined) {
+      connectOptions.reconnectGraceMs = options.multiplayerReconnectGraceMs;
+    }
+    const initialDiag = await session.connectMultiplayer(connectOptions, controller.signal);
     updateMultiplayerDiagnostics(initialDiag);
     const initialPoll = await session.pollMultiplayer(connectNow, 0, controller.signal);
     updateMultiplayerDiagnostics(initialPoll.diagnostics);

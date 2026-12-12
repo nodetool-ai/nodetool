@@ -356,11 +356,15 @@ export type NativeGame2dOperation = z.infer<typeof nativeGame2dOperation>;
 export function nativeGameTransactionForDimension(dimension: "2d" | "3d"): typeof nativeGame2dTransaction | typeof nativeGameTransaction {
   return dimension === "2d" ? nativeGame2dTransaction : nativeGameTransaction;
 }
-export function nativeGame2dTransactionJsonSchema(): z.core.JSONSchema.JSONSchema { return exportNativeSchema(nativeGame2dTransaction); }
-export function nativeGame2dScriptCommandJsonSchema(): z.core.JSONSchema.JSONSchema { return exportNativeSchema(nativeGame2dScriptCommand); }
-export function exportNativeSchema(schema: z.ZodType): z.core.JSONSchema.JSONSchema {
+export interface NativeSchemaExportOptions {
+  readonly reused?: "inline" | "ref";
+}
+export function nativeGame2dTransactionJsonSchema(options?: NativeSchemaExportOptions): z.core.JSONSchema.JSONSchema { return exportNativeSchema(nativeGame2dTransaction, options); }
+export function nativeGame2dScriptCommandJsonSchema(options?: NativeSchemaExportOptions): z.core.JSONSchema.JSONSchema { return exportNativeSchema(nativeGame2dScriptCommand, options); }
+export function exportNativeSchema(schema: z.ZodType, options?: NativeSchemaExportOptions): z.core.JSONSchema.JSONSchema {
   return z.toJSONSchema(schema, {
     target: "draft-2020-12",
+    reused: options?.reused ?? "inline",
     override: ({ zodSchema, jsonSchema }) => {
       // Zod emits prefixItems without the fixed tuple bounds. All native tuples are fixed-size.
       if (zodSchema instanceof z.ZodTuple && Array.isArray(jsonSchema.prefixItems)) {
@@ -371,15 +375,15 @@ export function exportNativeSchema(schema: z.ZodType): z.core.JSONSchema.JSONSch
     }
   });
 }
-export function nativeGameDocumentJsonSchema(): z.core.JSONSchema.JSONSchema {
-  return exportNativeSchema(nativeGameDocument);
+export function nativeGameDocumentJsonSchema(options?: NativeSchemaExportOptions): z.core.JSONSchema.JSONSchema {
+  return exportNativeSchema(nativeGameDocument, options);
 }
-export function nativeGameTransactionJsonSchema(): z.core.JSONSchema.JSONSchema {
-  return exportNativeSchema(nativeGameTransaction);
+export function nativeGameTransactionJsonSchema(options?: NativeSchemaExportOptions): z.core.JSONSchema.JSONSchema {
+  return exportNativeSchema(nativeGameTransaction, options);
 }
 
-export function nativeGameScriptCommandJsonSchema(): z.core.JSONSchema.JSONSchema {
-  return exportNativeSchema(nativeGameScriptCommand);
+export function nativeGameScriptCommandJsonSchema(options?: NativeSchemaExportOptions): z.core.JSONSchema.JSONSchema {
+  return exportNativeSchema(nativeGameScriptCommand, options);
 }
 
 const runtimeTick = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);

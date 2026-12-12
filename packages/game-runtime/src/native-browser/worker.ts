@@ -3,6 +3,7 @@ import { nativeRuntimeRequest } from "@nodetool-ai/protocol/native-game";
 import { nativeAssetPath } from "./assets.js";
 import {
   BrowserMultiplayerTransport,
+  type BrowserMultiplayerTransportOptions,
   type BrowserWebSocketLike
 } from "./multiplayer-transport.js";
 import {
@@ -324,25 +325,23 @@ export function installNativeBrowserWorker(scope: WorkerScope, options: InstallN
           }
           mpTransport?.close(1000, "reconnect_override");
           mpTransport = undefined;
-          const connectConfig: NativeMultiplayerConnectConfig = {
-            nowMs: cmd.nowMs,
-            ...(cmd.sessionId !== undefined ? { sessionId: cmd.sessionId } : {}),
-            ...(cmd.buildIdentity !== undefined ? { buildIdentity: cmd.buildIdentity } : {}),
-            ...(cmd.documentDigest !== undefined ? { documentDigest: cmd.documentDigest } : {}),
-            ...(cmd.assetManifestDigest !== undefined ? { assetManifestDigest: cmd.assetManifestDigest } : {}),
-            ...(cmd.pingIntervalMs !== undefined ? { pingIntervalMs: cmd.pingIntervalMs } : {}),
-            ...(cmd.baselineRetryIntervalMs !== undefined ? { baselineRetryIntervalMs: cmd.baselineRetryIntervalMs } : {})
+          const connectConfigBase: { -readonly [K in keyof NativeMultiplayerConnectConfig]: NativeMultiplayerConnectConfig[K] } = {
+            nowMs: cmd.nowMs
           };
+          if (cmd.sessionId !== undefined) { connectConfigBase.sessionId = cmd.sessionId; }
+          if (cmd.buildIdentity !== undefined) { connectConfigBase.buildIdentity = cmd.buildIdentity; }
+          if (cmd.documentDigest !== undefined) { connectConfigBase.documentDigest = cmd.documentDigest; }
+          if (cmd.assetManifestDigest !== undefined) { connectConfigBase.assetManifestDigest = cmd.assetManifestDigest; }
+          if (cmd.pingIntervalMs !== undefined) { connectConfigBase.pingIntervalMs = cmd.pingIntervalMs; }
+          if (cmd.baselineRetryIntervalMs !== undefined) { connectConfigBase.baselineRetryIntervalMs = cmd.baselineRetryIntervalMs; }
+          const connectConfig: NativeMultiplayerConnectConfig = connectConfigBase;
           const started = performance.now();
           let initialSettled = false;
           const activeDispatcher = dispatcher;
           let transport!: BrowserMultiplayerTransport;
           try {
-            transport = new BrowserMultiplayerTransport({
+            const transportOptions: { -readonly [K in keyof BrowserMultiplayerTransportOptions]: BrowserMultiplayerTransportOptions[K] } = {
               endpoint: cmd.endpoint,
-              ...(cmd.autoReconnect !== undefined ? { autoReconnect: cmd.autoReconnect } : {}),
-              ...(cmd.reconnectGraceMs !== undefined ? { reconnectGraceMs: cmd.reconnectGraceMs } : {}),
-              ...(options.createWebSocket ? { createWebSocket: options.createWebSocket } : {}),
               onOpen: (isReconnect) => {
                 if (failed || mpTransport !== transport) { return; }
                 try {
@@ -407,7 +406,11 @@ export function installNativeBrowserWorker(scope: WorkerScope, options: InstallN
                   });
                 }
               }
-            });
+            };
+            if (cmd.autoReconnect !== undefined) { transportOptions.autoReconnect = cmd.autoReconnect; }
+            if (cmd.reconnectGraceMs !== undefined) { transportOptions.reconnectGraceMs = cmd.reconnectGraceMs; }
+            if (options.createWebSocket) { transportOptions.createWebSocket = options.createWebSocket; }
+            transport = new BrowserMultiplayerTransport(transportOptions);
             mpTransport = transport;
             transport.connect();
           } catch (error) {

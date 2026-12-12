@@ -289,7 +289,7 @@ export async function exportNativeServerBundle(
     }
 
     const inventory = await collectDirectoryInventory(stageDir);
-    const report: ExportServerReport = {
+    const reportBase: { -readonly [K in keyof ExportServerReport]: ExportServerReport[K] } = {
       engine: content.document.engine,
       schemaVersion: content.document.schemaVersion,
       dimension: content.document.dimension,
@@ -297,7 +297,6 @@ export async function exportNativeServerBundle(
       output: options.out,
       entry: "Dockerfile",
       mode: hasPrebuilt ? "prebuilt-binary" : "container-source",
-      ...(serverBinaryDigest ? { serverBinaryDigest } : {}),
       documentDigest: content.documentDigest,
       assetManifestDigest: content.assetManifestDigest,
       assetBytes: content.assetBytes,
@@ -305,6 +304,10 @@ export async function exportNativeServerBundle(
       toolchain,
       files: inventory
     };
+    if (serverBinaryDigest) {
+      reportBase.serverBinaryDigest = serverBinaryDigest;
+    }
+    const report: ExportServerReport = reportBase;
 
     await writeStagedFiles(
       stageDir,

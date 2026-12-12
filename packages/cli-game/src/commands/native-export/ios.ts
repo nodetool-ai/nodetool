@@ -381,10 +381,11 @@ export async function exportNativeIosBundle(
     for (const [assetRelPath, bytes] of content.stagedAssetFiles) {
       files.set(`content/assets/${assetRelPath}`, bytes);
     }
-    const contentManifest = buildContentManifest(content, "ios", {
-      app,
-      ...(endpointInfo ? { multiplayerEndpoint: endpointInfo.url } : {})
-    });
+    const manifestExtra: { app: typeof app; multiplayerEndpoint?: string } = { app };
+    if (endpointInfo) {
+      manifestExtra.multiplayerEndpoint = endpointInfo.url;
+    }
+    const contentManifest = buildContentManifest(content, "ios", manifestExtra);
     files.set("content/content-manifest.json", `${JSON.stringify(contentManifest, null, 2)}\n`);
     files.set("THIRD_PARTY_NOTICES.txt", licenses.noticesText);
     files.set("scripts/build-ios.sh", buildIosHelperScript());
@@ -394,7 +395,7 @@ export async function exportNativeIosBundle(
     await chmod(join(stageDir, "scripts", "build-ios.sh"), 0o755);
 
     const inventory = await collectDirectoryInventory(stageDir);
-    const report: ExportIosReport = {
+    const reportBase: { -readonly [K in keyof ExportIosReport]: ExportIosReport[K] } = {
       engine: content.document.engine,
       schemaVersion: content.document.schemaVersion,
       dimension: content.document.dimension,
@@ -405,12 +406,15 @@ export async function exportNativeIosBundle(
       assetManifestDigest: content.assetManifestDigest,
       assetBytes: content.assetBytes,
       app,
-      ...(endpointInfo ? { multiplayerEndpoint: endpointInfo.url } : {}),
       signingCredentialsEmbedded: false,
       licenses: licenses.verifiedLicenses,
       toolchain,
       files: inventory
     };
+    if (endpointInfo) {
+      reportBase.multiplayerEndpoint = endpointInfo.url;
+    }
+    const report: ExportIosReport = reportBase;
 
     const bundleMap = new Map<string, string | Uint8Array>([
       ["bundle.json", `${JSON.stringify(report, null, 2)}\n`]

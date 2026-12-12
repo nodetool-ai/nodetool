@@ -1,12 +1,13 @@
-import type {
-  NativeFrame,
-  NativeFrame2D,
-  NativeFrame3D,
-  NativeFrameEntity2D,
-  NativeFrameEntity3D,
-  NativeGameEvent,
-  NativePresentationEvent,
-  NativeSaveRequest
+import {
+  nativeGameJson,
+  type NativeFrame,
+  type NativeFrame2D,
+  type NativeFrame3D,
+  type NativeFrameEntity2D,
+  type NativeFrameEntity3D,
+  type NativeGameEvent,
+  type NativePresentationEvent,
+  type NativeSaveRequest
 } from "@nodetool-ai/protocol/native-game";
 import {
   BinaryFrameBufferPool,
@@ -254,18 +255,54 @@ class StringTable {
   }
 }
 
+type NativeJsonMap = NativeFrameEntity3D["props"];
+type NativeJsonValue = NativeJsonMap[string];
+type NativeBehavior = NativeFrameEntity3D["behaviors"][number];
+type NativeGameplay = NonNullable<NativeFrameEntity3D["gameplay"]>;
+type NativeParticlesComponent = NonNullable<NativeFrameEntity3D["particles"]>;
+type NativeParticleEmitter = NativeParticlesComponent["emitters"][number];
+type NativeParticleRender = NonNullable<NativeParticleEmitter["render"]>;
+type NativeParticleShape = NativeParticleEmitter["shape"];
+type NativeParticleBurst = NativeParticleEmitter["bursts"][number];
+type NativeUiFrame = NonNullable<NativeFrame3D["ui"]>;
+type NativeUiNode = NativeUiFrame["nodes"][number];
+type NativeUiPanelNode = Extract<NativeUiNode, { kind: "panel" }>;
+type NativeUiTextNode = Extract<NativeUiNode, { kind: "text" }>;
+type NativeUiBarNode = Extract<NativeUiNode, { kind: "bar" }>;
+type NativeUiCommonFields = Omit<NativeUiPanelNode, "kind" | "color" | "cornerRadius">;
+type NativeEnvironment3D = NonNullable<NativeFrame3D["environment"]>;
+type NativePresentation3D = NonNullable<NativeFrame3D["presentation"]>;
+type NativeVisual3D = NonNullable<NativeFrameEntity3D["visual"]>;
+type NativePrimitiveVisual3D = Extract<NativeVisual3D, { kind: "primitive" }>;
+type NativeModelVisual3D = Extract<NativeVisual3D, { kind: "model" }>;
+type NativeMaterial3D = NonNullable<NativePrimitiveVisual3D["material"]>;
+type NativeLight3D = NonNullable<NativeFrameEntity3D["light3d"]>;
+type NativePrefabOverride3D = NativeFrameEntity3D["prefabOverrides"][number];
+type NativeBackground2D = NativeFrame2D["backgrounds"][number];
+type NativeVisualOverride2D = NonNullable<NativeFrameEntity2D["visualOverride"]>;
+type NativeBody2D = NonNullable<NativeFrameEntity2D["body2d"]>;
+type NativeCollider2D = NonNullable<NativeFrameEntity2D["collider2d"]>;
+type NativeSprite2D = NonNullable<NativeFrameEntity2D["sprite"]>;
+type NativeAnimator2D = NonNullable<NativeFrameEntity2D["animator"]>;
+type NativeAnimator2DClips = NonNullable<NativeAnimator2D["clips"]>;
+type NativeTilemap2D = NonNullable<NativeFrameEntity2D["tilemap"]>;
+type NativeTile2D = NativeTilemap2D["tiles"][number];
+type NativeLight2D = NonNullable<NativeFrameEntity2D["light2d"]>;
+type NativePrefabOverride2D = NativeFrameEntity2D["prefabOverrides"][number];
+type NativeTickInputRecord = Readonly<Record<string, NativeJsonValue | undefined>>;
+
 function readSpriteFrame(r: BinaryReader): { x: number; y: number; width: number; height: number } {
   return { x: r.i64("sf.x"), y: r.i64("sf.y"), width: r.i64("sf.w"), height: r.i64("sf.h") };
 }
 
-function readOpaqueMap(r: BinaryReader, strings: StringTable): Record<string, unknown> {
+function readOpaqueMap(r: BinaryReader, strings: StringTable): NativeJsonMap {
   const count = r.u32("opaqueMap.count");
   if (count > MAX_SUB_ITEMS) { throw new Error("Binary opaque map exceeds limit"); }
-  const out: Record<string, unknown> = {};
+  const out: NativeJsonMap = {};
   for (let i = 0; i < count; i += 1) {
     const key = strings.at(r.u32("opaqueMap.k"), "opaqueMap.k");
     const raw = strings.at(r.u32("opaqueMap.v"), "opaqueMap.v");
-    out[key] = JSON.parse(raw);
+    out[key] = nativeGameJson.parse(JSON.parse(raw));
   }
   return out;
 }
@@ -280,10 +317,10 @@ function readStringVec(r: BinaryReader, strings: StringTable): string[] {
   return out;
 }
 
-function readBehaviors(r: BinaryReader, strings: StringTable): Array<Record<string, unknown>> {
+function readBehaviors(r: BinaryReader, strings: StringTable): NativeBehavior[] {
   const count = r.u32("behaviors.count");
   if (count > MAX_SUB_ITEMS) { throw new Error("Binary behaviors exceeds limit"); }
-  const out: Array<Record<string, unknown>> = [];
+  const out: NativeBehavior[] = [];
   for (let i = 0; i < count; i += 1) {
     const id = strings.at(r.u32("beh.id"), "beh.id");
     const scriptId = strings.at(r.u32("beh.scriptId"), "beh.scriptId");
@@ -298,12 +335,12 @@ function readBehaviors(r: BinaryReader, strings: StringTable): Array<Record<stri
   return out;
 }
 
-function readGameplay(r: BinaryReader): Record<string, unknown> {
+function readGameplay(r: BinaryReader): NativeGameplay {
   const flags = r.u8("gp.flags");
   r.u8("gp.omitted");
   const health = r.f64("gp.health");
   const scoreValue = r.f64("gp.scoreValue");
-  const out: Record<string, unknown> = { health, scoreValue, collectible: (flags & 1) !== 0 };
+  const out: NativeGameplay = { health, scoreValue, collectible: (flags & 1) !== 0 };
   if ((flags & 2) !== 0) { out.lifetimeTicks = r.i64("gp.lifetimeTicks"); }
   return out;
 }
@@ -315,25 +352,26 @@ function readScalarOrRange(r: BinaryReader, label: string): number | { min: numb
   throw new Error(`Invalid particle range kind: ${label}`);
 }
 
-function readParticleRender(r: BinaryReader, strings: StringTable): Record<string, unknown> {
+function readParticleRender(r: BinaryReader, strings: StringTable): NativeParticleRender {
   const kind = r.u8("pr.kind");
   if (kind === 0) { return { kind: "billboard" }; }
   if (kind === 1) { return { kind: "stretched", length: r.f64("pr.len"), speedScale: r.f64("pr.speed") }; }
   if (kind === 2) {
-    return {
-      kind: "mesh",
-      shape: strings.at(r.u32("pr.shape"), "pr.shape"),
-      align: strings.at(r.u32("pr.align"), "pr.align")
-    };
+    const shape = strings.at(r.u32("pr.shape"), "pr.shape");
+    const align = strings.at(r.u32("pr.align"), "pr.align");
+    if (shape !== "tetrahedron" || align !== "world") {
+      throw new Error("Unsupported binary particle mesh render shape or align");
+    }
+    return { kind: "mesh", shape, align };
   }
   throw new Error("Invalid binary particle render kind");
 }
 
-function readParticlesComponent(r: BinaryReader, strings: StringTable): Record<string, unknown> {
+function readParticlesComponent(r: BinaryReader, strings: StringTable): NativeParticlesComponent {
   r.u8("particles.omitted");
   const count = r.u32("particles.count");
   if (count > MAX_SUB_ITEMS) { throw new Error("Binary particle emitters exceeds limit"); }
-  const emitters: Array<Record<string, unknown>> = [];
+  const emitters: NativeParticleEmitter[] = [];
   for (let i = 0; i < count; i += 1) {
     const id = strings.at(r.u32("em.id"), "em.id");
     const flags = r.u16("em.flags");
@@ -346,7 +384,7 @@ function readParticlesComponent(r: BinaryReader, strings: StringTable): Record<s
     const gravity = { x: r.f64("em.gx"), y: r.f64("em.gy"), z: r.f64("em.gz") };
     const drag = r.f64("em.drag");
     const shapeKind = r.u8("em.shapeKind");
-    let shape: Record<string, unknown>;
+    let shape: NativeParticleShape;
     if (shapeKind === 0) { shape = { kind: "point" }; }
     else if (shapeKind === 1) { shape = { kind: "sphere", radius: r.f64("em.sr"), fromSurface: r.u8("em.sfs") !== 0 }; }
     else if (shapeKind === 2) { shape = { kind: "cone", angle: r.f64("em.ca"), radius: r.f64("em.cr") }; }
@@ -359,11 +397,11 @@ function readParticlesComponent(r: BinaryReader, strings: StringTable): Record<s
     const angularVelocity = readScalarOrRange(r, "em.angularVelocity");
     const burstCount = r.u32("em.burstCount");
     if (burstCount > MAX_SUB_ITEMS) { throw new Error("Binary particle bursts exceeds limit"); }
-    const bursts: Array<Record<string, unknown>> = [];
+    const bursts: NativeParticleBurst[] = [];
     for (let b = 0; b < burstCount; b += 1) {
       bursts.push({ time: r.f64("b.time"), count: r.i64("b.count"), cycles: r.i64("b.cycles"), interval: r.f64("b.interval") });
     }
-    const em: Record<string, unknown> = {
+    const em: NativeParticleEmitter = {
       id,
       playOnStart: (flags & (1 << 0)) !== 0,
       duration,
@@ -386,21 +424,21 @@ function readParticlesComponent(r: BinaryReader, strings: StringTable): Record<s
     if ((flags & (1 << 3)) !== 0) {
       const n = r.u32("sol.n");
       if (n > MAX_SUB_ITEMS) { throw new Error("Binary sizeOverLifetime exceeds limit"); }
-      const list = [];
+      const list: NonNullable<NativeParticleEmitter["sizeOverLifetime"]> = [];
       for (let j = 0; j < n; j += 1) { list.push({ t: r.f64("sol.t"), value: r.f64("sol.v") }); }
       em.sizeOverLifetime = list;
     }
     if ((flags & (1 << 4)) !== 0) {
       const n = r.u32("ool.n");
       if (n > MAX_SUB_ITEMS) { throw new Error("Binary opacityOverLifetime exceeds limit"); }
-      const list = [];
+      const list: NonNullable<NativeParticleEmitter["opacityOverLifetime"]> = [];
       for (let j = 0; j < n; j += 1) { list.push({ t: r.f64("ool.t"), value: r.f64("ool.v") }); }
       em.opacityOverLifetime = list;
     }
     if ((flags & (1 << 5)) !== 0) {
       const n = r.u32("col.n");
       if (n > MAX_SUB_ITEMS) { throw new Error("Binary colorOverLifetime exceeds limit"); }
-      const list = [];
+      const list: NonNullable<NativeParticleEmitter["colorOverLifetime"]> = [];
       for (let j = 0; j < n; j += 1) { list.push({ t: r.f64("col.t"), color: strings.at(r.u32("col.c"), "col.c") }); }
       em.colorOverLifetime = list;
     }
@@ -413,8 +451,10 @@ function readParticlesComponent(r: BinaryReader, strings: StringTable): Record<s
   return { emitters };
 }
 
-function readUiNodeCommon(r: BinaryReader, strings: StringTable, out: Record<string, unknown>): void {
-  out.id = strings.at(r.u32("ui.id"), "ui.id");
+function readUiNodeCommon(r: BinaryReader, strings: StringTable): NativeUiCommonFields {
+  const out: NativeUiCommonFields = {
+    id: strings.at(r.u32("ui.id"), "ui.id")
+  };
   const parent = strings.opt(r.u32("ui.parent"), "ui.parent");
   if (parent !== undefined) { out.parent = parent; }
   const flags = r.u16("ui.commonFlags");
@@ -425,6 +465,7 @@ function readUiNodeCommon(r: BinaryReader, strings: StringTable, out: Record<str
   if ((flags & (1 << 4)) !== 0) { out.height = r.f64("ui.h"); }
   if ((flags & (1 << 5)) !== 0) { out.visible = (flags & (1 << 6)) !== 0; }
   if ((flags & (1 << 7)) !== 0) { out.opacity = r.f64("ui.opacity"); }
+  return out;
 }
 
 function decodeCommonSections(
@@ -468,7 +509,7 @@ function decodeCommonSections(
       const phaseCode = (flags >>> 4) & 3;
       const phase = phaseCode === 0 ? "enter" : phaseCode === 1 ? "stay" : phaseCode === 2 ? "exit" : null;
       if (!phase) { throw new Error("Invalid binary contact phase"); }
-      const item: Record<string, unknown> = {
+      const item: Extract<NativeGameEvent, { a: string }> = {
         a: strings.at(s0, "ev.a"),
         b: strings.at(s1, "ev.b"),
         sensor: (flags & 1) !== 0,
@@ -476,12 +517,12 @@ function decodeCommonSections(
       };
       if ((flags & 2) !== 0) { item.normalX = nx; }
       if ((flags & 4) !== 0) { item.normalY = ny; }
-      events.push(item as NativeGameEvent);
+      events.push(item);
     } else if (kind === 1) {
-      const item: Record<string, unknown> = { kind: "emit", name: strings.at(s0, "ev.name") };
+      const item: Extract<NativeGameEvent, { kind: "emit" }> = { kind: "emit", name: strings.at(s0, "ev.name") };
       if ((flags & 2) !== 0) { item.entityId = strings.at(s1, "ev.entityId"); }
-      if ((flags & 1) !== 0) { item.data = JSON.parse(strings.at(s2, "ev.data")); }
-      events.push(item as NativeGameEvent);
+      if ((flags & 1) !== 0) { item.data = nativeGameJson.parse(JSON.parse(strings.at(s2, "ev.data"))); }
+      events.push(item);
     } else if (kind === 2) {
       events.push({ kind: "collected", entityId: strings.at(s0, "ev.entityId") });
     } else if (kind === 3) {
@@ -505,38 +546,47 @@ function decodeCommonSections(
       const countOrStart = r.i64("pres.countOrStart");
       const volume = r.f64("pres.vol");
       const pos = r.vec3("pres.pos");
-      const base: Record<string, unknown> = { generation, tick, id };
-      if ((flags & (1 << 0)) !== 0) { base.entityId = strings.at(entIdx, "pres.entityId"); }
+      const entityId = (flags & (1 << 0)) !== 0 ? strings.at(entIdx, "pres.entityId") : undefined;
       if (kind === 0) {
-        base.presentationType = "emitter";
-        base.kind = "particles";
-        if ((flags & (1 << 1)) !== 0) { base.emitter = strings.at(strA, "pres.emitter"); }
-        if ((flags & (1 << 2)) !== 0) { base.count = countOrStart; }
+        const event: Extract<NativePresentationEvent, { presentationType: "emitter" }> = {
+          generation, tick, id, presentationType: "emitter", kind: "particles"
+        };
+        if (entityId !== undefined) { event.entityId = entityId; }
+        if ((flags & (1 << 1)) !== 0) { event.emitter = strings.at(strA, "pres.emitter"); }
+        if ((flags & (1 << 2)) !== 0) { event.count = countOrStart; }
+        out.push(event);
       } else if (kind === 1) {
-        base.presentationType = "audio";
-        base.kind = "play";
-        base.assetId = strings.at(strA, "pres.assetId");
-        base.bus = strings.at(strB, "pres.bus");
-        base.volume = volume;
-        base.loop = (flags & (1 << 3)) !== 0;
-        base.music = (flags & (1 << 4)) !== 0;
-        if ((flags & (1 << 5)) !== 0) { base.position = pos; }
-        else if ((flags & (1 << 6)) !== 0) { base.position = { x: pos[0], y: pos[1] }; }
-        if ((flags & (1 << 7)) !== 0) { base.startTick = countOrStart; }
+        const event: Extract<NativePresentationEvent, { presentationType: "audio"; kind: "play" }> = {
+          generation, tick, id, presentationType: "audio", kind: "play",
+          assetId: strings.at(strA, "pres.assetId"),
+          bus: strings.at(strB, "pres.bus"),
+          volume,
+          loop: (flags & (1 << 3)) !== 0,
+          music: (flags & (1 << 4)) !== 0
+        };
+        if (entityId !== undefined) { event.entityId = entityId; }
+        if ((flags & (1 << 5)) !== 0) { event.position = pos; }
+        else if ((flags & (1 << 6)) !== 0) { event.position = { x: pos[0], y: pos[1] }; }
+        if ((flags & (1 << 7)) !== 0) { event.startTick = countOrStart; }
+        out.push(event);
       } else if (kind === 2) {
-        base.presentationType = "audio";
-        base.kind = "stop";
-        base.voiceId = strings.at(strA, "pres.voiceId");
+        const event: Extract<NativePresentationEvent, { presentationType: "audio"; kind: "stop" }> = {
+          generation, tick, id, presentationType: "audio", kind: "stop",
+          voiceId: strings.at(strA, "pres.voiceId")
+        };
+        if (entityId !== undefined) { event.entityId = entityId; }
+        out.push(event);
       } else if (kind === 3) {
-        base.presentationType = "particles";
-        base.kind = "emit";
-        base.count = countOrStart;
-        if ((flags & (1 << 5)) !== 0) { base.position = pos; }
-        else if ((flags & (1 << 6)) !== 0) { base.position = { x: pos[0], y: pos[1] }; }
+        const event: Extract<NativePresentationEvent, { presentationType: "particles" }> = {
+          generation, tick, id, presentationType: "particles", kind: "emit", count: countOrStart
+        };
+        if (entityId !== undefined) { event.entityId = entityId; }
+        if ((flags & (1 << 5)) !== 0) { event.position = pos; }
+        else if ((flags & (1 << 6)) !== 0) { event.position = { x: pos[0], y: pos[1] }; }
+        out.push(event);
       } else {
         throw new Error("Invalid binary presentation event kind");
       }
-      out.push(base as NativePresentationEvent);
     }
     return out;
   };
@@ -556,7 +606,7 @@ function decodeCommonSections(
     const sequence = hostReqR.i64("hr.seq");
     if (kind === 0) {
       const data = readOpaqueMap(hostReqR, strings);
-      hostRequests.push({ kind: "save", scope, slot, data, generation, tick, sequence } as NativeSaveRequest);
+      hostRequests.push({ kind: "save", scope, slot, data, generation, tick, sequence });
     } else if (kind === 1) {
       hostRequests.push({ kind: "load", scope, slot, generation, tick, sequence });
     } else {
@@ -576,13 +626,13 @@ function decodeCommonSections(
     const fraction = queryR.f64("qr.fraction");
     const pos = queryR.vec3("qr.pos");
     const normal = queryR.vec3("qr.normal");
-    const item: Record<string, unknown> = { queryId, ownerId, hit: (flags & 1) !== 0 };
+    const item: NativeFrame["queryResults"][number] = { queryId, ownerId, hit: (flags & 1) !== 0 };
     if (entityId !== undefined) { item.entityId = entityId; }
     if ((flags & (1 << 1)) !== 0) { item.fraction = fraction; }
     if ((flags & (1 << 2)) !== 0) { item.position = pos; }
     else if ((flags & (1 << 3)) !== 0) { item.position = { x: pos[0], y: pos[1] }; }
     if ((flags & (1 << 4)) !== 0) { item.normal = normal; }
-    queryResults.push(item as NativeFrame["queryResults"][number]);
+    queryResults.push(item);
   }
 
   const logs: NativeFrame["logs"] = [];
@@ -689,35 +739,44 @@ export function decodeBinaryFrame(buffer: ArrayBuffer | Uint8Array, byteLength?:
   );
 
   if (header.dimension === 3) {
-    let camera: Record<string, unknown> = {};
+    let camera: NativeFrame3D["camera"] = {};
     if ((header.flags & FRAME_FLAG_HAS_CAMERA) !== 0) {
       const position = sceneR.vec3("cam.pos");
       const target = sceneR.vec3("cam.target");
       const fov = sceneR.f64("cam.fov");
       const opt = sceneR.u8("cam.opt");
       sceneR.u8("cam.omitted");
-      camera = { position, target, fov };
-      if ((opt & 1) !== 0) { camera.up = sceneR.vec3("cam.up"); }
-      if ((opt & 2) !== 0) { camera.near = sceneR.f64("cam.near"); }
-      if ((opt & 4) !== 0) { camera.far = sceneR.f64("cam.far"); }
+      const fixedCamera: Extract<NativeFrame3D["camera"], { position: [number, number, number] }> = { position, target, fov };
+      if ((opt & 1) !== 0) { fixedCamera.up = sceneR.vec3("cam.up"); }
+      if ((opt & 2) !== 0) { fixedCamera.near = sceneR.f64("cam.near"); }
+      if ((opt & 4) !== 0) { fixedCamera.far = sceneR.f64("cam.far"); }
+      camera = fixedCamera;
     }
-    let environment: Record<string, unknown> | undefined;
+    let environment: NativeEnvironment3D | undefined;
     if ((header.flags & FRAME_FLAG_HAS_ENVIRONMENT) !== 0) {
       const background = strings.at(sceneR.u32("env.bg"), "env.bg");
       const ambColor = strings.at(sceneR.u32("env.ac"), "env.ac");
       const ambIntensity = sceneR.f64("env.ai");
       const ef = sceneR.u8("env.flags");
       sceneR.u8("env.omitted");
-      const mapSize = sceneR.i64("env.mapSize");
+      const rawMapSize = sceneR.i64("env.mapSize");
+      if (rawMapSize !== 512 && rawMapSize !== 1024 && rawMapSize !== 2048) {
+        throw new Error("Invalid binary environment shadow mapSize");
+      }
+      const mapSize: 512 | 1024 | 2048 = rawMapSize;
       const extent = sceneR.f64("env.extent");
-      const shadows: Record<string, unknown> = { enabled: (ef & (1 << 1)) !== 0, mapSize, extent };
+      const shadows: NativeEnvironment3D["shadows"] = { enabled: (ef & (1 << 1)) !== 0, mapSize, extent };
       if ((ef & (1 << 2)) !== 0) {
         shadows.cascades = { count: sceneR.i64("env.cc"), split: sceneR.f64("env.cs"), maxDistance: sceneR.f64("env.cm") };
       }
-      environment = { background, ambient: { color: ambColor, intensity: ambIntensity }, shadows };
+      let fog: NativeEnvironment3D["fog"] | undefined;
       if ((ef & (1 << 0)) !== 0) {
-        environment.fog = {
-          kind: strings.at(sceneR.u32("env.fk"), "env.fk"),
+        const fogKind = strings.at(sceneR.u32("env.fk"), "env.fk");
+        if (fogKind !== "height") {
+          throw new Error("Invalid binary environment fog kind");
+        }
+        fog = {
+          kind: fogKind,
           color: strings.at(sceneR.u32("env.fc"), "env.fc"),
           density: sceneR.f64("env.fd"),
           baseHeight: sceneR.f64("env.fbh"),
@@ -725,29 +784,37 @@ export function decodeBinaryFrame(buffer: ArrayBuffer | Uint8Array, byteLength?:
           maxOpacity: sceneR.f64("env.fmo")
         };
       }
+      let sky: NativeEnvironment3D["sky"] | undefined;
       if ((ef & (1 << 3)) !== 0) {
         const sk = sceneR.u8("env.sk");
-        if (sk === 0) { environment.sky = { kind: "color" }; }
+        if (sk === 0) { sky = { kind: "color" }; }
         else if (sk === 1) {
           const sunEntityId = strings.opt(sceneR.u32("env.sun"), "env.sun");
-          const sky: Record<string, unknown> = {
+          const proceduralSky: Extract<NonNullable<NativeEnvironment3D["sky"]>, { kind: "procedural" }> = {
             kind: "procedural",
             turbidity: sceneR.f64("env.turb"),
             rayleigh: sceneR.f64("env.ray"),
             groundColor: strings.at(sceneR.u32("env.gc"), "env.gc"),
             intensity: sceneR.f64("env.si")
           };
-          if (sunEntityId !== undefined) { sky.sunEntityId = sunEntityId; }
-          environment.sky = sky;
+          if (sunEntityId !== undefined) { proceduralSky.sunEntityId = sunEntityId; }
+          sky = proceduralSky;
         } else {
           throw new Error("Invalid binary environment sky kind");
         }
       }
-      const postProcessing: Record<string, unknown> = {
-        enabled: (ef & (1 << 4)) !== 0,
-        exposure: sceneR.f64("env.exp"),
-        toneMapping: strings.at(sceneR.u32("env.tm"), "env.tm"),
-        antialias: strings.at(sceneR.u32("env.aa"), "env.aa")
+      const postEnabled = (ef & (1 << 4)) !== 0;
+      const exposure = sceneR.f64("env.exp");
+      const toneMapping = strings.at(sceneR.u32("env.tm"), "env.tm");
+      const antialias = strings.at(sceneR.u32("env.aa"), "env.aa");
+      if (!postEnabled || toneMapping !== "agx" || antialias !== "smaa") {
+        throw new Error("Unsupported binary environment postProcessing configuration");
+      }
+      const postProcessing: NativeEnvironment3D["postProcessing"] = {
+        enabled: true,
+        exposure,
+        toneMapping,
+        antialias
       };
       if ((ef & (1 << 5)) !== 0) {
         postProcessing.bloom = {
@@ -764,9 +831,16 @@ export function decodeBinaryFrame(buffer: ArrayBuffer | Uint8Array, byteLength?:
           softness: sceneR.f64("env.vs")
         };
       }
-      environment.postProcessing = postProcessing;
+      environment = {
+        background,
+        ambient: { color: ambColor, intensity: ambIntensity },
+        shadows,
+        postProcessing
+      };
+      if (fog !== undefined) { environment.fog = fog; }
+      if (sky !== undefined) { environment.sky = sky; }
     }
-    let presentation: Record<string, unknown> | undefined;
+    let presentation: NativePresentation3D | undefined;
     if ((header.flags & FRAME_FLAG_HAS_PRESENTATION) !== 0) {
       presentation = {
         aspectRatio: sceneR.f64("pres.ar"),
@@ -774,10 +848,13 @@ export function decodeBinaryFrame(buffer: ArrayBuffer | Uint8Array, byteLength?:
         hudHeight: sceneR.f64("pres.hh")
       };
     }
-    let ui: Record<string, unknown> | undefined;
+    let ui: NativeUiFrame | undefined;
     if ((header.flags & FRAME_FLAG_HAS_UI) !== 0) {
       const uf = sceneR.u8("ui.flags");
-      ui = { safeArea: (uf & 1) !== 0, focusNavigation: (uf & 2) !== 0, nodes: [] };
+      if ((uf & 2) !== 0) {
+        throw new Error("Unsupported binary UI focusNavigation");
+      }
+      ui = { safeArea: (uf & 1) !== 0, focusNavigation: false, nodes: [] };
       if ((uf & 4) !== 0) { ui.focusId = strings.at(sceneR.u32("ui.focusId"), "ui.focusId"); }
       if ((uf & 8) !== 0) {
         ui.insets = {
@@ -789,21 +866,23 @@ export function decodeBinaryFrame(buffer: ArrayBuffer | Uint8Array, byteLength?:
       }
       const nodeCount = sceneR.u32("ui.nodeCount");
       if (nodeCount > MAX_UI_NODES) { throw new Error("Binary UI node count exceeds cap"); }
-      const nodes: Array<Record<string, unknown>> = [];
+      const nodes: NativeUiNode[] = [];
       for (let i = 0; i < nodeCount; i += 1) {
         const nk = sceneR.u8("ui.nk");
         if (nk === 0) {
-          const pn: Record<string, unknown> = { kind: "panel" };
-          readUiNodeCommon(sceneR, strings, pn);
+          const pn: NativeUiPanelNode = { kind: "panel", ...readUiNodeCommon(sceneR, strings) };
           const pf = sceneR.u8("ui.pf");
           if ((pf & 1) !== 0) { pn.color = strings.at(sceneR.u32("ui.pc"), "ui.pc"); }
           if ((pf & 2) !== 0) { pn.cornerRadius = sceneR.f64("ui.pcr"); }
           nodes.push(pn);
         } else if (nk === 1) {
-          const tx: Record<string, unknown> = { kind: "text" };
-          readUiNodeCommon(sceneR, strings, tx);
+          const commonNode = readUiNodeCommon(sceneR, strings);
           const tf = sceneR.u8("ui.tf");
-          tx.text = strings.at(sceneR.u32("ui.txt"), "ui.txt");
+          const tx: NativeUiTextNode = {
+            kind: "text",
+            ...commonNode,
+            text: strings.at(sceneR.u32("ui.txt"), "ui.txt")
+          };
           if ((tf & 1) !== 0) { tx.size = sceneR.f64("ui.ts"); }
           if ((tf & 2) !== 0) { tx.color = strings.at(sceneR.u32("ui.tc"), "ui.tc"); }
           if ((tf & 4) !== 0) { tx.fontId = strings.at(sceneR.u32("ui.tfid"), "ui.tfid"); }
@@ -813,8 +892,7 @@ export function decodeBinaryFrame(buffer: ArrayBuffer | Uint8Array, byteLength?:
           }
           nodes.push(tx);
         } else if (nk === 2) {
-          const br: Record<string, unknown> = { kind: "bar" };
-          readUiNodeCommon(sceneR, strings, br);
+          const br: NativeUiBarNode = { kind: "bar", ...readUiNodeCommon(sceneR, strings) };
           const bf = sceneR.u8("ui.bf");
           if ((bf & 1) !== 0) { br.value = sceneR.f64("ui.bv"); }
           if ((bf & 2) !== 0) { br.max = sceneR.f64("ui.bm"); }
@@ -858,7 +936,7 @@ export function decodeBinaryFrame(buffer: ArrayBuffer | Uint8Array, byteLength?:
       const auxOff = entR.u32("e3.auxOff");
       const auxLen = entR.u32("e3.auxLen");
 
-      const entity: Record<string, unknown> = {
+      const entity: NativeFrameEntity3D = {
         id, name, transform, prefabOverrides: [], props: {}, assetIds: [], behaviors: []
       };
       if (parentId !== undefined) { entity.parentId = parentId; }
@@ -879,7 +957,7 @@ export function decodeBinaryFrame(buffer: ArrayBuffer | Uint8Array, byteLength?:
           ar.u8("v3.omitted");
           const color = ar.vec4("v3.col");
           const size = ar.vec3("v3.sz");
-          const prim: Record<string, unknown> = { kind: "primitive", shape, color, size };
+          const prim: NativePrimitiveVisual3D = { kind: "primitive", shape, color, size };
           if ((opt & (1 << 1)) !== 0) { prim.castShadow = (opt & (1 << 2)) !== 0; }
           if ((opt & (1 << 3)) !== 0) { prim.receiveShadow = (opt & (1 << 4)) !== 0; }
           if ((opt & (1 << 0)) !== 0) {
@@ -892,7 +970,7 @@ export function decodeBinaryFrame(buffer: ArrayBuffer | Uint8Array, byteLength?:
             const alphaMode = am === 0 ? "opaque" : am === 1 ? "mask" : am === 2 ? "blend" : (() => { throw new Error("Invalid alphaMode"); })();
             ar.u8("m.omitted");
             const alphaCutoff = ar.f64("m.ac");
-            const mat: Record<string, unknown> = { color: matColor, metalness, roughness, opacity, alphaMode, alphaCutoff };
+            const mat: NativeMaterial3D = { color: matColor, metalness, roughness, opacity, alphaMode, alphaCutoff };
             if (emissive !== undefined) { mat.emissive = emissive; }
             prim.material = mat;
           }
@@ -901,7 +979,7 @@ export function decodeBinaryFrame(buffer: ArrayBuffer | Uint8Array, byteLength?:
           const assetId = strings.at(ar.u32("vm.id"), "vm.id");
           const opt = ar.u16("vm.opt");
           ar.u8("vm.omitted");
-          const mod: Record<string, unknown> = { kind: "model", assetId };
+          const mod: NativeModelVisual3D = { kind: "model", assetId };
           if ((opt & (1 << 0)) !== 0) { mod.cameraRelative = (opt & (1 << 1)) !== 0; }
           if ((opt & (1 << 2)) !== 0) { mod.castShadow = (opt & (1 << 3)) !== 0; }
           if ((opt & (1 << 4)) !== 0) { mod.receiveShadow = (opt & (1 << 5)) !== 0; }
@@ -942,11 +1020,11 @@ export function decodeBinaryFrame(buffer: ArrayBuffer | Uint8Array, byteLength?:
           const mask = ar.i64("c3.mask");
           const vc = ar.u32("c3.vc");
           if (vc > 100000) { throw new Error("Collider vertices exceed cap"); }
-          const vertices = [];
+          const vertices: [number, number, number][] = [];
           for (let j = 0; j < vc; j += 1) { vertices.push(ar.vec3("c3.v")); }
           const ic = ar.u32("c3.ic");
           if (ic > 300000) { throw new Error("Collider indices exceed cap"); }
-          const indices = [];
+          const indices: number[] = [];
           for (let j = 0; j < ic; j += 1) { indices.push(ar.i64("c3.i")); }
           entity.collider = { shape: "mesh", vertices, indices, sensor, layer, mask };
         } else {
@@ -967,6 +1045,9 @@ export function decodeBinaryFrame(buffer: ArrayBuffer | Uint8Array, byteLength?:
         const pKind = strings.at(ar.u32("c3d.pk"), "c3d.pk");
         const bKind = strings.at(ar.u32("c3d.bk"), "c3d.bk");
         ar.u8("c3d.po"); ar.u8("c3d.bo"); ar.u8("c3d.o");
+        if (pKind !== "perspective" || bKind !== "fixed") {
+          throw new Error("Unsupported binary 3D camera projection or behavior");
+        }
         entity.camera3d = {
           projection: { kind: pKind, fov: ar.f64("c3d.fov"), near: ar.f64("c3d.near"), far: ar.f64("c3d.far") },
           behavior: { kind: bKind }
@@ -992,12 +1073,12 @@ export function decodeBinaryFrame(buffer: ArrayBuffer | Uint8Array, byteLength?:
         const lf = ar.u8("l3.f");
         ar.u8("l3.o");
         if (lk === 0) {
-          const light: Record<string, unknown> = { kind: "directional", color, intensity, castShadow: (lf & 2) !== 0 };
+          const light: Extract<NativeLight3D, { kind: "directional" }> = { kind: "directional", color, intensity, castShadow: (lf & 2) !== 0 };
           if ((lf & 4) !== 0) { light.shadowBias = ar.f64("l3.b"); }
           if ((lf & 8) !== 0) { light.shadowNormalBias = ar.f64("l3.nb"); }
           entity.light3d = light;
         } else if (lk === 1) {
-          const light: Record<string, unknown> = {
+          const light: Extract<NativeLight3D, { kind: "point" }> = {
             kind: "point", color, intensity, range: ar.f64("l3.r"), decay: ar.f64("l3.d")
           };
           if ((lf & 1) !== 0) { light.castShadow = (lf & 2) !== 0; }
@@ -1024,9 +1105,9 @@ export function decodeBinaryFrame(buffer: ArrayBuffer | Uint8Array, byteLength?:
       if ((flags & ENT3D_HAS_PREFAB_OVERRIDES) !== 0) {
         const oc = ar.u32("ov3.c");
         if (oc > MAX_SUB_ITEMS) { throw new Error("Prefab overrides exceed cap"); }
-        const list = [];
+        const list: NativePrefabOverride3D[] = [];
         for (let j = 0; j < oc; j += 1) {
-          const ov: Record<string, unknown> = { entityId: strings.at(ar.u32("ov3.id"), "ov3.id") };
+          const ov: NativePrefabOverride3D = { entityId: strings.at(ar.u32("ov3.id"), "ov3.id") };
           const of = ar.u8("ov3.f");
           if ((of & (1 << 0)) !== 0) { ov.name = strings.at(ar.u32("ov3.n"), "ov3.n"); }
           if ((of & (1 << 1)) !== 0) {
@@ -1041,7 +1122,7 @@ export function decodeBinaryFrame(buffer: ArrayBuffer | Uint8Array, byteLength?:
         entity.prefabOverrides = list;
       }
       if (ar.remaining !== 0) { throw new Error("Trailing bytes in binary 3D entity aux slice"); }
-      entities.push(entity as unknown as NativeFrameEntity3D);
+      entities.push(entity);
     }
 
     const particles: NativeFrame3D["particles"] = [];
@@ -1089,7 +1170,7 @@ export function decodeBinaryFrame(buffer: ArrayBuffer | Uint8Array, byteLength?:
       });
     }
 
-    const frame3d: Record<string, unknown> = {
+    const frame3d: NativeFrame3D = {
       dimension: "3d",
       tick: header.tick,
       generation: header.generation,
@@ -1108,7 +1189,7 @@ export function decodeBinaryFrame(buffer: ArrayBuffer | Uint8Array, byteLength?:
     if (environment !== undefined) { frame3d.environment = environment; }
     if (presentation !== undefined) { frame3d.presentation = presentation; }
     if (ui !== undefined) { frame3d.ui = ui; }
-    return { frame: frame3d as unknown as NativeFrame3D, frameSeq: header.frameSeq };
+    return { frame: frame3d, frameSeq: header.frameSeq };
   }
 
   // 2D frame
@@ -1119,13 +1200,13 @@ export function decodeBinaryFrame(buffer: ArrayBuffer | Uint8Array, byteLength?:
     x: sceneR.f64("c2.x"),
     y: sceneR.f64("c2.y")
   };
-  let lighting: Record<string, unknown> = {};
+  let lighting: NativeFrame2D["lighting"] = {};
   if ((header.flags & FRAME_FLAG_HAS_LIGHTING_2D) !== 0) {
     const lf = sceneR.u8("l2.f");
     const ambient = { color: strings.at(sceneR.u32("l2.ac"), "l2.ac"), intensity: sceneR.f64("l2.ai") };
     const ptCount = sceneR.u32("l2.pc");
     if (ptCount > MAX_SUB_ITEMS) { throw new Error("Binary 2D lighting points exceed cap"); }
-    const points = [];
+    const points: Extract<NativeFrame2D["lighting"], { ambient: unknown }>["points"] = [];
     for (let i = 0; i < ptCount; i += 1) {
       points.push({
         x: sceneR.f64("l2.px"),
@@ -1136,12 +1217,13 @@ export function decodeBinaryFrame(buffer: ArrayBuffer | Uint8Array, byteLength?:
         falloff: sceneR.f64("l2.pf")
       });
     }
-    lighting = { ambient, points };
-    if ((lf & 1) !== 0) { lighting.required = (lf & 2) !== 0; }
+    const lighting2d: Extract<NativeFrame2D["lighting"], { ambient: unknown }> = { ambient, points };
+    if ((lf & 1) !== 0) { lighting2d.required = (lf & 2) !== 0; }
+    lighting = lighting2d;
   }
   const bgCount = sceneR.u32("bg.c");
   if (bgCount > MAX_BACKGROUNDS) { throw new Error("Binary 2D backgrounds exceed cap"); }
-  const backgrounds: Array<Record<string, unknown>> = [];
+  const backgrounds: NativeBackground2D[] = [];
   for (let i = 0; i < bgCount; i += 1) {
     const id = strings.at(sceneR.u32("bg.id"), "bg.id");
     const assetId = strings.at(sceneR.u32("bg.aid"), "bg.aid");
@@ -1152,9 +1234,9 @@ export function decodeBinaryFrame(buffer: ArrayBuffer | Uint8Array, byteLength?:
     const parallax = { x: sceneR.f64("bg.px"), y: sceneR.f64("bg.py") };
     const scrollRate = { x: sceneR.f64("bg.sx"), y: sceneR.f64("bg.sy") };
     const modeCode = sceneR.u8("bg.m");
-    const mode = modeCode === 0 ? "none" : modeCode === 1 ? "repeat" : modeCode === 2 ? "repeat-x" : modeCode === 3 ? "mirror" : (() => { throw new Error("Invalid 2D bg mode"); })();
+    const mode = modeCode === 0 ? "none" : modeCode === 1 ? "repeat" : modeCode === 2 ? "repeatX" : modeCode === 3 ? "mirror" : (() => { throw new Error("Invalid 2D bg mode"); })();
     const opt = sceneR.u8("bg.opt");
-    const bg: Record<string, unknown> = { id, assetId, width, height, layer, origin, parallax, scrollRate, mode };
+    const bg: NativeBackground2D = { id, assetId, width, height, layer, origin, parallax, scrollRate, mode };
     if ((opt & 1) !== 0) { bg.frame = readSpriteFrame(sceneR); }
     if ((opt & 2) !== 0) { bg.sampling = (opt & 4) !== 0 ? "linear" : "nearest"; }
     backgrounds.push(bg);
@@ -1193,7 +1275,7 @@ export function decodeBinaryFrame(buffer: ArrayBuffer | Uint8Array, byteLength?:
     const auxLen = entR.u32("e2.auxLen");
     entR.u32("e2.pad");
 
-    const entity: Record<string, unknown> = {
+    const entity: NativeFrameEntity2D = {
       id, name, transform, prefabOverrides: [], props: {}, assetIds: [], behaviors: []
     };
     if (parentId !== undefined) { entity.parentId = parentId; }
@@ -1216,7 +1298,7 @@ export function decodeBinaryFrame(buffer: ArrayBuffer | Uint8Array, byteLength?:
     const ar = auxRoot.subSlice(auxOff, auxLen, "e2.aux");
     if ((flags & ENT2D_HAS_VISUAL_OVERRIDE) !== 0) {
       const vf = ar.u8("vo2.f");
-      const vo: Record<string, unknown> = {};
+      const vo: NativeVisualOverride2D = {};
       if ((vf & (1 << 0)) !== 0) { vo.frame = readSpriteFrame(ar); }
       if ((vf & (1 << 1)) !== 0) { vo.tint = strings.at(ar.u32("vo2.t"), "vo2.t"); }
       if ((vf & (1 << 2)) !== 0) { vo.opacity = ar.f64("vo2.op"); }
@@ -1231,7 +1313,7 @@ export function decodeBinaryFrame(buffer: ArrayBuffer | Uint8Array, byteLength?:
       if (bt > 1) { throw new Error("Invalid 2D body type"); }
       const bf = ar.u8("b2.f");
       ar.u8("b2.o");
-      const body: Record<string, unknown> = { type: bt === 1 ? "kinematic" : "static", velocity: { x: ar.f64("b2.vx"), y: ar.f64("b2.vy") } };
+      const body: NativeBody2D = { type: bt === 1 ? "kinematic" : "static", velocity: { x: ar.f64("b2.vx"), y: ar.f64("b2.vy") } };
       if ((bf & 1) !== 0) { body.gravityScale = ar.f64("b2.gs"); }
       entity.body2d = body;
     }
@@ -1242,7 +1324,7 @@ export function decodeBinaryFrame(buffer: ArrayBuffer | Uint8Array, byteLength?:
       ar.u8("c2.o");
       const category = ar.i64("c2.cat");
       const mask = ar.i64("c2.mask");
-      const col: Record<string, unknown> = { width, height, sensor: (cf & 1) !== 0, category, mask };
+      const col: NativeCollider2D = { width, height, sensor: (cf & 1) !== 0, category, mask };
       if ((cf & 2) !== 0) { col.oneWay = (cf & 4) !== 0; }
       entity.collider2d = col;
     }
@@ -1253,7 +1335,7 @@ export function decodeBinaryFrame(buffer: ArrayBuffer | Uint8Array, byteLength?:
       const layer = ar.i64("sp.l");
       const sf = ar.u16("sp.f");
       ar.u8("sp.o");
-      const sprite: Record<string, unknown> = { assetId, width, height, layer };
+      const sprite: NativeSprite2D = { assetId, width, height, layer };
       if ((sf & (1 << 0)) !== 0) { sprite.frame = readSpriteFrame(ar); }
       if ((sf & (1 << 1)) !== 0) { sprite.tint = strings.at(ar.u32("sp.t"), "sp.t"); }
       if ((sf & (1 << 2)) !== 0) { sprite.opacity = ar.f64("sp.op"); }
@@ -1269,20 +1351,20 @@ export function decodeBinaryFrame(buffer: ArrayBuffer | Uint8Array, byteLength?:
       ar.u8("an2.o");
       const fc = ar.u32("an2.fc");
       if (fc > MAX_SUB_ITEMS) { throw new Error("2D animator frames exceed cap"); }
-      const frames = [];
+      const frames: NativeAnimator2D["frames"] = [];
       for (let j = 0; j < fc; j += 1) { frames.push(readSpriteFrame(ar)); }
-      const animator: Record<string, unknown> = { frames, ticksPerFrame, loop: (af & 1) !== 0 };
+      const animator: NativeAnimator2D = { frames, ticksPerFrame, loop: (af & 1) !== 0 };
       if ((af & 2) !== 0) {
         const cc = ar.u32("an2.cc");
         if (cc > MAX_SUB_ITEMS) { throw new Error("2D animator clips exceed cap"); }
-        const clips: Record<string, unknown> = {};
+        const clips: NativeAnimator2DClips = {};
         for (let j = 0; j < cc; j += 1) {
           const cn = strings.at(ar.u32("an2.cn"), "an2.cn");
           const ctpf = ar.i64("an2.ctpf");
           const cloop = ar.u8("an2.clp") !== 0;
           const cfc = ar.u32("an2.cfc");
           if (cfc > MAX_SUB_ITEMS) { throw new Error("2D clip frames exceed cap"); }
-          const cframes = [];
+          const cframes: NativeAnimator2D["frames"] = [];
           for (let k = 0; k < cfc; k += 1) { cframes.push(readSpriteFrame(ar)); }
           clips[cn] = { frames: cframes, ticksPerFrame: ctpf, loop: cloop };
         }
@@ -1295,15 +1377,15 @@ export function decodeBinaryFrame(buffer: ArrayBuffer | Uint8Array, byteLength?:
       const layer = ar.i64("tm.l");
       const tf = ar.u8("tm.f");
       ar.u8("tm.o");
-      const tilemap: Record<string, unknown> = { assetId, layer, tiles: [] };
+      const tilemap: NativeTilemap2D = { assetId, layer, tiles: [] };
       if ((tf & 1) !== 0) { tilemap.solid = (tf & 2) !== 0; }
       if ((tf & 4) !== 0) { tilemap.category = ar.i64("tm.cat"); }
       if ((tf & 8) !== 0) { tilemap.mask = ar.i64("tm.mask"); }
       const tc = ar.u32("tm.tc");
       if (tc > MAX_SUB_ITEMS) { throw new Error("Tilemap tiles exceed cap"); }
-      const tiles = [];
+      const tiles: NativeTile2D[] = [];
       for (let j = 0; j < tc; j += 1) {
-        const tile: Record<string, unknown> = { x: ar.f64("t.x"), y: ar.f64("t.y"), width: ar.f64("t.w"), height: ar.f64("t.h") };
+        const tile: NativeTile2D = { x: ar.f64("t.x"), y: ar.f64("t.y"), width: ar.f64("t.w"), height: ar.f64("t.h") };
         const itf = ar.u8("t.f");
         if ((itf & 1) !== 0) { tile.frame = readSpriteFrame(ar); }
         if ((itf & 2) !== 0) { tile.solid = (itf & 4) !== 0; }
@@ -1327,7 +1409,7 @@ export function decodeBinaryFrame(buffer: ArrayBuffer | Uint8Array, byteLength?:
       const falloff = ar.f64("lt2.f");
       const lf = ar.u8("lt2.lf");
       ar.u8("lt2.o");
-      const light: Record<string, unknown> = { color, intensity, radius, falloff };
+      const light: NativeLight2D = { color, intensity, radius, falloff };
       if ((lf & 1) !== 0) { light.offset = { x: ar.f64("lt2.ox"), y: ar.f64("lt2.oy") }; }
       entity.light2d = light;
     }
@@ -1338,9 +1420,9 @@ export function decodeBinaryFrame(buffer: ArrayBuffer | Uint8Array, byteLength?:
     if ((flags & ENT2D_HAS_PREFAB_OVERRIDES) !== 0) {
       const oc = ar.u32("ov2.c");
       if (oc > MAX_SUB_ITEMS) { throw new Error("2D prefab overrides exceed cap"); }
-      const list = [];
+      const list: NativePrefabOverride2D[] = [];
       for (let j = 0; j < oc; j += 1) {
-        const ov: Record<string, unknown> = { entityId: strings.at(ar.u32("ov2.id"), "ov2.id") };
+        const ov: NativePrefabOverride2D = { entityId: strings.at(ar.u32("ov2.id"), "ov2.id") };
         const of = ar.u8("ov2.f");
         if ((of & (1 << 0)) !== 0) { ov.name = strings.at(ar.u32("ov2.n"), "ov2.n"); }
         if ((of & (1 << 1)) !== 0) {
@@ -1355,10 +1437,10 @@ export function decodeBinaryFrame(buffer: ArrayBuffer | Uint8Array, byteLength?:
       entity.prefabOverrides = list;
     }
     if (ar.remaining !== 0) { throw new Error("Trailing bytes in binary 2D entity aux slice"); }
-    entities.push(entity as unknown as NativeFrameEntity2D);
+    entities.push(entity);
   }
 
-  const frame2d: Record<string, unknown> = {
+  const frame2d: NativeFrame2D = {
     dimension: "2d",
     tick: header.tick,
     generation: header.generation,
@@ -1373,13 +1455,13 @@ export function decodeBinaryFrame(buffer: ArrayBuffer | Uint8Array, byteLength?:
     lighting,
     backgrounds
   };
-  return { frame: frame2d as unknown as NativeFrame2D, frameSeq: header.frameSeq };
+  return { frame: frame2d, frameSeq: header.frameSeq };
 }
 
 /** Encodes a sessionId + runtime input object into a little-endian NGBI v1 transferable ArrayBuffer. */
 export function encodeBinaryTickInput(
   sessionId: string,
-  input: Record<string, unknown>,
+  input: NativeTickInputRecord,
   dimension: "2d" | "3d"
 ): { readonly buffer: ArrayBuffer; readonly byteLength: number } {
   const sidBytes = textEncoder.encode(sessionId);
@@ -1402,11 +1484,12 @@ export function encodeBinaryTickInput(
         if (typeof value !== "object" || value === null || Array.isArray(value)) {
           throw new Error("2D move must be an {x,y} object");
         }
-        const m = value as { x?: unknown; y?: unknown };
-        if (typeof m.x !== "number" || typeof m.y !== "number" || !Number.isFinite(m.x) || !Number.isFinite(m.y)) {
+        const mxVal = value.x;
+        const myVal = value.y;
+        if (typeof mxVal !== "number" || typeof myVal !== "number" || !Number.isFinite(mxVal) || !Number.isFinite(myVal)) {
           throw new Error("2D move coordinates must be finite numbers");
         }
-        mx = m.x; my = m.y; mz = 0;
+        mx = mxVal; my = myVal; mz = 0;
       } else {
         if (!Array.isArray(value) || value.length !== 3 || value.some((n) => typeof n !== "number" || !Number.isFinite(n))) {
           throw new Error("3D move must be a 3-number tuple of finite numbers");
@@ -1420,16 +1503,17 @@ export function encodeBinaryTickInput(
       if (typeof value !== "object" || value === null || Array.isArray(value)) {
         throw new Error("input.look must be an {x,y} object");
       }
-      const l = value as { x?: unknown; y?: unknown };
-      if (typeof l.x !== "number" || typeof l.y !== "number" || !Number.isFinite(l.x) || !Number.isFinite(l.y)) {
+      const lxVal = value.x;
+      const lyVal = value.y;
+      if (typeof lxVal !== "number" || typeof lyVal !== "number" || !Number.isFinite(lxVal) || !Number.isFinite(lyVal)) {
         throw new Error("input.look must contain finite numbers");
       }
       flags |= INPUT_FLAG_HAS_LOOK;
-      lx = l.x; ly = l.y;
+      lx = lxVal; ly = lyVal;
     } else if (key === "actions") {
       if (typeof value === "object" && value !== null && !Array.isArray(value)) {
         let allBooleans = true;
-        for (const [ak, av] of Object.entries(value as Record<string, unknown>)) {
+        for (const [ak, av] of Object.entries(value)) {
           if (typeof av === "boolean") {
             actions.push({ key: textEncoder.encode(ak), pressed: av });
           } else {
@@ -1443,12 +1527,11 @@ export function encodeBinaryTickInput(
     } else if (key === "loaded") {
       if (!Array.isArray(value)) { throw new Error("input.loaded must be an array"); }
       for (const item of value) {
-        if (typeof item !== "object" || item === null) { continue; }
-        const rec = item as { scope?: unknown; slot?: unknown; data?: unknown };
+        if (typeof item !== "object" || item === null || Array.isArray(item)) { continue; }
         loaded.push({
-          scope: textEncoder.encode(typeof rec.scope === "string" ? rec.scope : ""),
-          slot: textEncoder.encode(typeof rec.slot === "string" ? rec.slot : ""),
-          data: textEncoder.encode(JSON.stringify(rec.data ?? null))
+          scope: textEncoder.encode(typeof item.scope === "string" ? item.scope : ""),
+          slot: textEncoder.encode(typeof item.slot === "string" ? item.slot : ""),
+          data: textEncoder.encode(JSON.stringify(item.data ?? null))
         });
       }
     } else {

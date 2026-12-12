@@ -364,11 +364,14 @@ export async function exportNativeAndroidBundle(
     for (const [assetRelPath, bytes] of content.stagedAssetFiles) {
       files.set(`app/src/main/assets/assets/${assetRelPath}`, bytes);
     }
-    const contentManifest = buildContentManifest(content, "android", {
+    const manifestExtra: { app: typeof app; abiFilters: string[]; multiplayerEndpoint?: string } = {
       app,
-      abiFilters: ["arm64-v8a"],
-      ...(endpointInfo ? { multiplayerEndpoint: endpointInfo.url } : {})
-    });
+      abiFilters: ["arm64-v8a"]
+    };
+    if (endpointInfo) {
+      manifestExtra.multiplayerEndpoint = endpointInfo.url;
+    }
+    const contentManifest = buildContentManifest(content, "android", manifestExtra);
     files.set("app/src/main/assets/content-manifest.json", `${JSON.stringify(contentManifest, null, 2)}\n`);
     files.set("THIRD_PARTY_NOTICES.txt", licenses.noticesText);
     files.set("scripts/build-android.sh", buildAndroidHelperScript());
@@ -378,7 +381,7 @@ export async function exportNativeAndroidBundle(
     await chmod(join(stageDir, "scripts", "build-android.sh"), 0o755);
 
     const inventory = await collectDirectoryInventory(stageDir);
-    const report: ExportAndroidReport = {
+    const reportBase: { -readonly [K in keyof ExportAndroidReport]: ExportAndroidReport[K] } = {
       engine: content.document.engine,
       schemaVersion: content.document.schemaVersion,
       dimension: content.document.dimension,
@@ -390,12 +393,15 @@ export async function exportNativeAndroidBundle(
       assetManifestDigest: content.assetManifestDigest,
       assetBytes: content.assetBytes,
       app,
-      ...(endpointInfo ? { multiplayerEndpoint: endpointInfo.url } : {}),
       signingCredentialsEmbedded: false,
       licenses: licenses.verifiedLicenses,
       toolchain,
       files: inventory
     };
+    if (endpointInfo) {
+      reportBase.multiplayerEndpoint = endpointInfo.url;
+    }
+    const report: ExportAndroidReport = reportBase;
 
     await writeStagedFiles(
       stageDir,
