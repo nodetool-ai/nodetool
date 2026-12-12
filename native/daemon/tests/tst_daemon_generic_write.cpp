@@ -2910,11 +2910,14 @@ void wave3Pass4FileBatchHardening() {
 
             auto hooks = std::make_shared<server::filebatch::Hooks>();
             hooks->setFailOp("capture_sync_dir");
-            hooks->setOnApplyStep([hooks](std::string_view event, const fs::path&) {
-                if (event == "before_remove_rollback_restore") {
-                    hooks->setFailOp("rollback_restore_fail");
-                }
-            });
+            hooks->setOnApplyStep(
+                [weakHooks = std::weak_ptr<server::filebatch::Hooks>(hooks)](std::string_view event, const fs::path&) {
+                    if (event == "before_remove_rollback_restore") {
+                        if (auto locked = weakHooks.lock()) {
+                            locked->setFailOp("rollback_restore_fail");
+                        }
+                    }
+                });
 
             auto prepared = server::filebatch::PreparedBatch::prepare(
                 nullptr, f.database, "__rows_write__", "doc1", "mut-sf-2", {op}, roots, "1", {}, hooks);

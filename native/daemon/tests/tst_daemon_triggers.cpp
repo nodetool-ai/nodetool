@@ -15,6 +15,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <memory>
 #include <mutex>
 #include <sstream>
 #include <string>
@@ -43,21 +44,24 @@ std::int64_t mustIso(std::string_view iso) {
 }
 
 sched::TriggerRpcOutcome syncRpc(std::function<void(std::function<void(sched::TriggerRpcOutcome)>)> fn) {
-    std::mutex m;
-    std::condition_variable cv;
-    bool ready = false;
-    sched::TriggerRpcOutcome out;
-    fn([&](sched::TriggerRpcOutcome res) {
-        {
-            const std::lock_guard lock(m);
-            out = std::move(res);
-            ready = true;
-        }
-        cv.notify_one();
+    // Shared between syncRpc and the async completion callback so the mutex and
+    // condition variable stay alive until notify_one() completes (native rules #1, #12).
+    struct State {
+        std::mutex m;
+        std::condition_variable cv;
+        bool ready = false;
+        sched::TriggerRpcOutcome out;
+    };
+    auto state = std::make_shared<State>();
+    fn([state](sched::TriggerRpcOutcome res) {
+        const std::lock_guard lock(state->m);
+        state->out = std::move(res);
+        state->ready = true;
+        state->cv.notify_one();
     });
-    std::unique_lock lock(m);
-    cv.wait(lock, [&] { return ready; });
-    return out;
+    std::unique_lock lock(state->m);
+    state->cv.wait(lock, [&] { return state->ready; });
+    return std::move(state->out);
 }
 
 std::size_t countLines(const fs::path& file) {

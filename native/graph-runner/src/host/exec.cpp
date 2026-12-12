@@ -15,6 +15,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <cwchar>
 #include <filesystem>
 #include <memory>
 #include <stdexcept>
@@ -27,6 +28,12 @@
 #include <vector>
 
 #ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
 #include <windows.h>
 #else
 #include <fcntl.h>
@@ -558,6 +565,7 @@ std::vector<wchar_t> buildWindowsEnvBlock(const std::vector<std::pair<std::strin
   if (LPWCH raw = ::GetEnvironmentStringsW()) {
     struct EnvGuard {
       LPWCH ptr = nullptr;
+      explicit EnvGuard(LPWCH p) noexcept : ptr(p) {}
       EnvGuard(const EnvGuard&) = delete;
       EnvGuard& operator=(const EnvGuard&) = delete;
       ~EnvGuard() {
