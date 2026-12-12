@@ -24,6 +24,7 @@ You can open the same local database from NodeTool Studio, the CLI and native ap
 - A review queue for Assistant edits on the native timeline, and transcript word cuts on measured quiet with fades at the joins.
 - OpenRouter video resolution cap setting.
 - Swipe navigation between assets on mobile.
+- Concurrent multi-tab generation across Chrome-extension browser providers (Google Flow, Gemini Web, ChatGPT and Dreamina).
 
 ### Changed
 
@@ -36,7 +37,7 @@ You can open the same local database from NodeTool Studio, the CLI and native ap
 
 - Hardened `nodetool-daemon`, core, networking, media-store and document foundations for crash recovery, concurrency, memory safety and DSP stability across native apps.
 - MCP tools route assets and media to the requested `project_id`, and `execute_code` sandbox workers start and cancel cleanly.
-- Storyboards: fixed Google Flow Nano Banana aspect ratios, reference image transfer for Gemini and Google Flow, and daemon asset resolution.
+- Storyboards and App Builder: fixed Google Flow Nano Banana aspect ratios, reference image transfer for Gemini and Google Flow, daemon asset resolution, and strict-schema save rejections for shot model references and imported app roots.
 - OpenRouter video generation sends supported durations and stops polling expired jobs.
 - Meshy uses the latest 3D generation model.
 - Web and mobile UI fixes: non-hex timeline clip label colors, phone asset gallery layout, mobile bottom sheet clipping, clipped toggles on the phone Create bar, and tab overflow.
