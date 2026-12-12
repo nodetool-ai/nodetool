@@ -113,16 +113,18 @@ struct ProjectFolder {
 std::optional<ProjectFolder> folderOf(sqlite3* db, const std::string& userId, const std::string& projectId);
 // The folders of the owner's workspace rows that are on a disk (workspaces.folders, D13).
 std::vector<std::string> workspaceFolders(sqlite3* db, const std::string& userId);
-// Whether `path` is inside `folder` after links are resolved. `path` may not exist yet: its parent decides.
+// Whether `path` is inside `folder` after symlinks and `..` segments are resolved.
+// Rejects `..` final segments, symlink escapes (including dangling symlinks), and symlink loops.
 bool insideFolder(const std::filesystem::path& folder, const std::filesystem::path& path);
 
 // One thread with one SQLite connection and a queue of jobs. Thread-safe:
-// `post` and `shutdown` hand work to the thread through a mutex-guarded queue.
+// `post`, `postWithDb` and `shutdown` hand work to the thread through a mutex-guarded queue.
 // The thread, a std::jthread this object owns, is the only one that touches
 // the connection, and it closes the connection before it ends.
 class Worker {
 public:
     using Job = std::function<void(sqlite3*)>;
+    using DbJob = std::function<void(Db&)>;
     explicit Worker(Db db);
     ~Worker();
     Worker(const Worker&) = delete;
@@ -130,6 +132,8 @@ public:
 
     // Runs `job` on the thread. After shutdown() began the job is dropped.
     void post(Job job);
+    // Runs `job` on the thread with mutable access to the owned Db handle (e.g. for connection recovery).
+    void postWithDb(DbJob job);
     // Ends the thread after the queued jobs. Complete: the thread is joined and the connection is closed.
     ShutdownStatus shutdown(std::chrono::steady_clock::time_point deadline);
 

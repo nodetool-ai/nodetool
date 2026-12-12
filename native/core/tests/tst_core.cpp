@@ -322,6 +322,117 @@ void stopLinkThreads() {
         require(stops.load() == 1 && link.source.stop_requested(), "two tokens firing at once stop the source once");
     }
 }
+
+// NET-2: A throwing Lane::post callable must not terminate the worker thread.
+void postThrows() {
+    Lane lane(1);
+    require(bool(lane.post(Priority::Default, [](std::stop_token) {
+        throw std::runtime_error("boom");
+    })), "post std::exception job");
+    require(bool(lane.post(Priority::Default, [](std::stop_token) {
+        throw 42;
+    })), "post unknown exception job");
+    auto followUp = lane.submit<int>(Priority::Default, [](std::stop_token) -> Result<int> { return 99; });
+    auto result = std::move(followUp).wait();
+    require(result && result.value() == 99, "worker survived throwing posted jobs");
+    require(lane.shutdown(std::chrono::steady_clock::now() + 1s) == ShutdownStatus::Complete, "postThrows shutdown");
+}
+
+// NET-8 (core): A throwing Receiver::post must not escape complete()/then() or leave pending stuck true.
+void throwingReceiverPost() {
+    // Thread-safe: throws from post() to verify OpState::postReady() recovery.
+    class ThrowingReceiver final : public Receiver {
+    public:
+        void post(std::function<void()>) override {
+            ++calls;
+            throw std::runtime_error("receiver post failed");
+        }
+        std::atomic<int> calls{0};
+    };
+
+    auto receiver = std::make_shared<ThrowingReceiver>();
+    auto captured = std::make_shared<int>(7);
+    std::weak_ptr<int> weakCaptured = captured;
+    Completion<int> producer;
+    auto task = producer.operation().then(receiver, [held = std::move(captured)](Result<int>) {
+        (void)held;
+    });
+    producer.complete(123);
+    require(receiver->calls.load() == 1, "throwing receiver post called once");
+    require(!task.pending(), "task must not remain pending after Receiver::post throws");
+    require(weakCaptured.expired(), "callback captures must be released after Receiver::post throws");
+
+    // Also verify when complete() precedes then().
+    auto receiver2 = std::make_shared<ThrowingReceiver>();
+    Completion<int> producer2;
+    producer2.complete(456);
+    auto task2 = producer2.operation().then(receiver2, [](Result<int>) {});
+    require(receiver2->calls.load() == 1, "throwing receiver post called on pre-completed op");
+    require(!task2.pending(), "pre-completed task must not remain pending after Receiver::post throws");
+}
+
+// NET-9: A blocking std::stop_callback must not push Lane::shutdown past its deadline.
+void shutdownDeadlineWithBlockingCancel() {
+    Lane lane(1);
+    std::promise<void> callbackRegistered;
+    std::promise<void> callbackEntered;
+    std::promise<void> releaseCallback;
+    auto releaseFuture = releaseCallback.get_future().share();
+    std::promise<void> releaseJob;
+    auto jobFuture = releaseJob.get_future().share();
+
+    require(bool(lane.post(Priority::Default, [&](std::stop_token stop) {
+        std::stop_callback cb(stop, [&] {
+            callbackEntered.set_value();
+            releaseFuture.wait();
+        });
+        callbackRegistered.set_value();
+        jobFuture.wait();
+    })), "post job with blocking stop_callback");
+
+    callbackRegistered.get_future().wait();
+    const auto start = std::chrono::steady_clock::now();
+    const auto status = lane.shutdown(start + 30ms);
+    const auto elapsed = std::chrono::steady_clock::now() - start;
+    require(status == ShutdownStatus::TimedOut, "shutdown must time out when stop_callback blocks");
+    require(elapsed < 250ms, "shutdown exceeded deadline while waiting on synchronous cancel");
+
+    // Wait for the async cancel thread to actually enter the callback, then release everything cleanly.
+    require(callbackEntered.get_future().wait_for(1s) == std::future_status::ready, "async cancel did not invoke stop_callback");
+    releaseCallback.set_value();
+    releaseJob.set_value();
+    require(lane.shutdown(std::chrono::steady_clock::now() + 2s) == ShutdownStatus::Complete,
+            "retry shutdown must complete after callback unblocks");
+}
+
+// NET-10: Partial Lane construction failure must stop and join already-spawned workers before rethrowing.
+void partialConstructionCleanup() {
+    auto exited = std::make_shared<std::atomic<int>>(0);
+    auto started = std::make_shared<std::promise<void>>();
+    auto startedFuture = started->get_future();
+    unsigned spawned = 0;
+    bool threw = false;
+    try {
+        (void)detail::makeLaneWithSpawner(3, [&](std::function<void()> body) -> std::jthread {
+            if (spawned == 0) {
+                ++spawned;
+                return std::jthread([body = std::move(body), started, exited] {
+                    thread_local ExitProbe probe;
+                    probe.exited = exited;
+                    started->set_value();
+                    body();
+                });
+            }
+            // Ensure worker 0 is live and waiting before simulating spawn failure on worker 1.
+            startedFuture.wait();
+            throw std::runtime_error("simulated thread spawn failure");
+        });
+    } catch (const std::runtime_error&) {
+        threw = true;
+    }
+    require(threw, "Lane constructor must rethrow spawn failure");
+    require(exited->load() == 1, "already-spawned worker must be stopped and joined before rethrowing");
+}
 } // namespace
 
 int main(int argc, char** argv) {
@@ -329,7 +440,10 @@ int main(int argc, char** argv) {
         const std::string test = argc == 2 ? argv[1] : "all";
         const std::vector<std::pair<std::string, std::function<void()>>> tests = {
             {"callbacks", callbacks}, {"silence", silence}, {"cancel", cancel}, {"receiver", receiverGone},
-            {"wait-stop", waitStop}, {"priority", priority}, {"reserved", reserved}, {"busy", busy}, {"ui", uiSubmit}, {"bytes", bytes}, {"lane-drop", laneDrop}, {"stop-link", stopLinkDestroyedMidStop}, {"stop-link-threads", stopLinkThreads}};
+            {"wait-stop", waitStop}, {"priority", priority}, {"reserved", reserved}, {"busy", busy}, {"ui", uiSubmit}, {"bytes", bytes}, {"lane-drop", laneDrop}, {"stop-link", stopLinkDestroyedMidStop}, {"stop-link-threads", stopLinkThreads},
+            {"post-throws", postThrows}, {"throwing-receiver", throwingReceiverPost},
+            {"shutdown-cancel-deadline", shutdownDeadlineWithBlockingCancel},
+            {"partial-construct", partialConstructionCleanup}};
         for (const auto& [name, run] : tests) if (test == "all" || test == name) { run(); std::cout << "PASS " << name << '\n'; }
         if (test == "task-thread") {
 #ifndef NDEBUG

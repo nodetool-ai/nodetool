@@ -995,6 +995,10 @@ RowWriteOutcome write(sqlite3* db, const std::string& userId, std::string_view m
         outcome.error = std::move(refusal.error);
     } catch (const nlohmann::json::exception& error) {
         outcome.error = wire::WireError::make(ErrorCode::Internal, std::string("the write failed: ") + error.what());
+    } catch (const std::exception& error) {
+        outcome.error = wire::WireError::make(ErrorCode::Internal, std::string("the write failed: ") + error.what());
+    } catch (...) {
+        outcome.error = wire::WireError::make(ErrorCode::Internal, "the write failed with an unknown exception");
     }
     return outcome;
 }

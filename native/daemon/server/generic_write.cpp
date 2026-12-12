@@ -786,6 +786,18 @@ Json runReplaceRefs(const ExecCtx& ctx, const Ordered& op, std::string_view wher
     if (!append && contentHash.empty()) throw invalid(std::string(where) + ".contentHash must be a non-empty string");
     if (!append && writtenAt.empty()) throw invalid(std::string(where) + ".writtenAt must be a non-empty string");
 
+    const std::string_view docTable = store::documentTable(docType);
+    if (docTable.empty()) {
+        throw invalid(std::string(where) + ".replaceRefs names an unknown document type: " + docType);
+    }
+    const TableDescriptor* docDesc = ctx.registry.findByTable(docTable);
+    if (docDesc == nullptr) {
+        throw invalid(std::string(where) + ".replaceRefs targets a document table not enabled in descriptors.json: " + docType);
+    }
+    if (!loadOwned(ctx, *docDesc, docId)) {
+        throw store::refuse(ErrorCode::NotFound, docType + " " + docId + " not found");
+    }
+
     const auto refsIt = op.find("refs");
     if (refsIt == op.end() || !refsIt->is_array()) {
         throw invalid(std::string(where) + ".refs must be an array of asset ids");
@@ -889,6 +901,15 @@ RowWriteOutcome run(sqlite3* db, const std::filesystem::path& database, const De
                     std::shared_ptr<filebatch::Hooks> hooks) {
     RowWriteOutcome outcome;
     std::optional<filebatch::PreparedBatch> preparedFiles;
+    bool committed = false;
+    auto rollbackFilesSafely = [&]() noexcept {
+        if (committed || !preparedFiles) return;
+        try {
+            preparedFiles->rollbackApplied();
+        } catch (...) { // NOLINT(bugprone-empty-catch): best-effort cleanup inside error path
+        }
+        preparedFiles.reset();
+    };
     try {
         const Ordered body = request.input.empty() ? Ordered::object() : Ordered::parse(request.input, nullptr, false);
         if (!body.is_object()) throw invalid("rows.write input must be a JSON object");
@@ -1020,62 +1041,78 @@ RowWriteOutcome run(sqlite3* db, const std::filesystem::path& database, const De
                      .text(!mutationId.empty() ? payload : std::string("{}"))
                      .text(now)
                      .done()) {
-                if (preparedFiles) preparedFiles->rollbackApplied();
+                rollbackFilesSafely();
                 throw store::refuse(ErrorCode::Internal, std::string("failed to record mutation: ") + sqlite3_errmsg(db));
             }
         }
 
         // 6. Durable SQLite COMMIT (WAL + synchronous=FULL + fullfsync=ON on macOS).
         if (sqlite3_get_autocommit(db) != 0) {
-            if (preparedFiles) preparedFiles->rollbackApplied();
+            rollbackFilesSafely();
             throw store::refuse(ErrorCode::Internal, "rows.write transaction closed unexpectedly before commit");
         }
         if (preparedFiles) preparedFiles->beforeCommit();
         if (!tx.commit()) {
-            if (preparedFiles) preparedFiles->rollbackApplied();
+            rollbackFilesSafely();
             throw store::refuse(ErrorCode::Internal, "rows.write commit failed: " + tx.commitError().message);
         }
+        committed = true;
 
         // 7. Clean up durable journal & backups AFTER SQLite commit is durable.
-        const bool cleanupDurable = !preparedFiles || preparedFiles->afterDurableCommit(db, mutationId.empty());
+        try {
+            const bool cleanupDurable = !preparedFiles || preparedFiles->afterDurableCommit(db, mutationId.empty());
 
-        // Best-effort prune of old replay rows, NEVER deleting any mutation with a pending journal
-        // or unconfirmed cleanup sync (N12).
-        if (!mutationId.empty() && cleanupDurable) {
-            if (const auto pending = filebatch::pendingJournalMutations(database)) {
-                std::vector<std::string> pinnedIds;
-                for (const auto& [pKind, pDoc, pMut] : *pending) {
-                    if (pKind == filebatch::kRowsWriteMutationKind && pDoc == request.userId) {
-                        pinnedIds.push_back(pMut);
+            // Best-effort prune of old replay rows, NEVER deleting any mutation with a pending journal
+            // or unconfirmed cleanup sync (N12).
+            if (!mutationId.empty() && cleanupDurable) {
+                if (const auto pending = filebatch::pendingJournalMutations(database)) {
+                    std::vector<std::string> pinnedIds;
+                    for (const auto& [pKind, pDoc, pMut] : *pending) {
+                        if (pKind == filebatch::kRowsWriteMutationKind && pDoc == request.userId) {
+                            pinnedIds.push_back(pMut);
+                        }
                     }
-                }
-                std::string sql =
-                    "DELETE FROM document_mutations WHERE kind = ? AND document_id = ? AND id NOT IN ("
-                    "SELECT id FROM document_mutations WHERE kind = ? AND document_id = ? ORDER BY created_at DESC, id DESC LIMIT ?)";
-                if (!pinnedIds.empty()) {
-                    sql += " AND mutation_id NOT IN (";
-                    for (std::size_t i = 0; i < pinnedIds.size(); ++i) {
-                        sql += (i == 0 ? "?" : ", ?");
+                    std::string sql =
+                        "DELETE FROM document_mutations WHERE kind = ? AND document_id = ? AND id NOT IN ("
+                        "SELECT id FROM document_mutations WHERE kind = ? AND document_id = ? ORDER BY created_at DESC, id DESC LIMIT ?)";
+                    if (!pinnedIds.empty()) {
+                        sql += " AND mutation_id NOT IN (";
+                        for (std::size_t i = 0; i < pinnedIds.size(); ++i) {
+                            sql += (i == 0 ? "?" : ", ?");
+                        }
+                        sql += ")";
                     }
-                    sql += ")";
+                    Statement prune(db, sql);
+                    prune.text(std::string(filebatch::kRowsWriteMutationKind))
+                        .text(request.userId)
+                        .text(std::string(filebatch::kRowsWriteMutationKind))
+                        .text(request.userId)
+                        .integer(kMutationsKeptPerUser);
+                    for (const std::string& pinned : pinnedIds) prune.text(pinned);
+                    (void)prune.done();
                 }
-                Statement prune(db, sql);
-                prune.text(std::string(filebatch::kRowsWriteMutationKind))
-                    .text(request.userId)
-                    .text(std::string(filebatch::kRowsWriteMutationKind))
-                    .text(request.userId)
-                    .integer(kMutationsKeptPerUser);
-                for (const std::string& pinned : pinnedIds) prune.text(pinned);
-                (void)prune.done();
             }
+        } catch (...) { // NOLINT(bugprone-empty-catch): commit is already durable; journal cleanup & prune are best-effort
         }
 
         outcome.result = Json{{"replayed", false}}.dump();
         outcome.payload = std::move(payload);
     } catch (Refusal& refusal) {
+        rollbackFilesSafely();
+        if (!committed && sqlite3_get_autocommit(db) == 0) (void)savesql::exec(db, "ROLLBACK");
         outcome.error = std::move(refusal.error);
     } catch (const nlohmann::json::exception& error) {
+        rollbackFilesSafely();
+        if (!committed && sqlite3_get_autocommit(db) == 0) (void)savesql::exec(db, "ROLLBACK");
         outcome.error = wire::WireError::make(ErrorCode::Internal, std::string("rows.write failed: ") + error.what());
+    } catch (const std::exception& error) {
+        rollbackFilesSafely();
+        if (!committed && sqlite3_get_autocommit(db) == 0) (void)savesql::exec(db, "ROLLBACK");
+        outcome.error = wire::WireError::make(ErrorCode::Internal, std::string("rows.write failed: ") + error.what());
+    } catch (...) {
+        rollbackFilesSafely();
+        if (!committed && sqlite3_get_autocommit(db) == 0) (void)savesql::exec(db, "ROLLBACK");
+        outcome.error = wire::WireError::make(ErrorCode::Internal, "rows.write failed with an unknown exception");
     }
     return outcome;
 }

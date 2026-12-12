@@ -10,6 +10,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
@@ -59,11 +60,17 @@ public:
         std::function<std::int64_t()> nowMs;
         JobRunnerFn jobRunner;
         std::function<void(bool active)> onActiveChanged;
+        // Maximum directory entries per file-watch scan before marking the scan truncated.
+        std::size_t fileWatchSnapshotCap = 10000;
         // Test-only hooks invoked around the W2-2 launch fence:
         // - onBeforeCommitLaunchForTest: after spawning the fenced runner and before markJobRunning.
-        // - onBeforeReleaseFenceForTest: after markJobRunning persists the PID and before releasing the fence.
+        // - onBeforeReleaseFenceForTest: after markJobRunning persists the PID and before claiming/releasing the fence.
+        // - onAfterReleaseFenceForTest: after releasing the fence and before finalizing the launch claim.
+        // - forceReleaseFenceFailureForTest: simulates a failed releaseLaunchFence() signal.
         std::function<void(std::int64_t runnerPid)> onBeforeCommitLaunchForTest;
         std::function<void(std::int64_t runnerPid)> onBeforeReleaseFenceForTest;
+        std::function<void(std::int64_t runnerPid)> onAfterReleaseFenceForTest;
+        bool forceReleaseFenceFailureForTest = false;
     };
 
     struct Impl;

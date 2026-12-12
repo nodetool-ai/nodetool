@@ -916,7 +916,9 @@ struct State : std::enable_shared_from_this<State> {
         // Chains range URL refresh asynchronously from metadata resolution so a 1-worker Lane never deadlocks.
         auto refPtr = std::make_shared<const MediaRef>(ref);
         auto originPtr = std::make_shared<const std::string>(origin);
-        AsyncRefresh refresh = [weak, refPtr, variant](std::stop_token stop, std::function<void(Result<std::string>)> done) {
+        const auto expectedRevision = representation.key.revision;
+        const auto expectedSize = representation.key.size;
+        AsyncRefresh refresh = [weak, refPtr, variant, expectedRevision, expectedSize](std::stop_token stop, std::function<void(Result<std::string>)> done) {
             auto self = weak.lock();
             if (!self || stop.stop_requested()) { done(detail::cancelled()); return; }
             { std::lock_guard lock(self->mutex); self->resolved.erase(refKey(*refPtr)); }
@@ -937,13 +939,17 @@ struct State : std::enable_shared_from_this<State> {
             *stopHolder = std::make_unique<StopCb>(stop, std::function<void()>([once] {
                 once->fire(detail::cancelled());
             }));
-            self->ensure(*refPtr, Priority::Interactive, [refPtr, variant, once, stopHolder](Result<Resolved> value) mutable {
+            self->ensure(*refPtr, Priority::Interactive, [refPtr, variant, expectedRevision, expectedSize, once, stopHolder](Result<Resolved> value) mutable {
                 stopHolder->reset();
                 if (!value) { once->fire(value.error()); return; }
                 const auto& resolved = value.value();
                 const auto* chosen = variant == MediaVariant::Proxy ? (resolved.proxy ? &*resolved.proxy : nullptr) :
                     variant == MediaVariant::Thumbnail ? (resolved.thumbnail ? &*resolved.thumbnail : nullptr) : &resolved.original;
                 if (!chosen) { once->fire(Error{Errc::NotFound, "media variant is gone", refPtr->id}); return; }
+                if (chosen->key.revision != expectedRevision || (expectedSize && chosen->key.size != expectedSize)) {
+                    once->fire(Error{Errc::Conflict, "media revision changed during URL refresh", refPtr->id});
+                    return;
+                }
                 once->fire(chosen->url);
             });
         };

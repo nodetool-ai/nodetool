@@ -7,8 +7,10 @@
 // durability sync-order verification, and sql.batch / sql.tx.commit file parity.
 #include "daemon_test.h"
 
+#include "descriptor_registry.h"
 #include "file_batch.h"
 #include "gap_files.h"
+#include "generic_write.h"
 #include "folder_lock.h"
 #include "store_common.h"
 
@@ -18,6 +20,7 @@
 #include <atomic>
 #include <chrono>
 #include <fstream>
+#include <stdexcept>
 #include <string>
 #include <thread>
 #include <vector>
@@ -1313,7 +1316,9 @@ void pass2HardeningAndReplaceRefs() {
         const Fixture f = makeFixture("gw-n23-replace-refs", 1);
         const std::string docId = hex32();
         const std::string now = "2026-12-10T15:00:00.000Z";
-        // Seed an old current ref and a saved-version ref that MUST survive.
+        // Seed the owned script document row plus an old current ref and a saved-version ref that MUST survive.
+        sql(f.database, "INSERT INTO scripts (id, user_id, project_id, name, document, created_at, updated_at) VALUES "
+                        "('" + docId + "', '1', 'personal:1', 'N23 Script', '{\"version\":1,\"scenes\":[]}', '" + now + "', '" + now + "')");
         sql(f.database, "INSERT INTO nodetool_document_refs "
                         "(id, document_type, document_id, scope, version_id, file) "
                         "VALUES ('old_cur', 'script', '" + docId + "', 'viewer', 'current:old', 'old_asset')");
@@ -1546,6 +1551,8 @@ void pass3HardeningAndCapabilities() {
 
         const std::string docId = hex32();
         const std::string now = "2026-12-10T16:30:00.000Z";
+        sql(f.database, "INSERT INTO scripts (id, user_id, project_id, name, document, created_at, updated_at) VALUES "
+                        "('" + docId + "', '1', 'personal:1', 'N23 Large Script', '{\"version\":1,\"scenes\":[]}', '" + now + "', '" + now + "')");
         Raw raw = Raw::open(f.database);
 
         // Single replaceRefs op with 10,500 distinct asset refs (> old 10,000 cap).
@@ -1636,6 +1643,8 @@ void pass4SurgicalEdgeCases() {
         const Fixture f = makeFixture("gw-p4-overlap-refs", 1);
         const std::string docId = hex32();
         const std::string now = "2026-12-10T17:00:00.000Z";
+        sql(f.database, "INSERT INTO scripts (id, user_id, project_id, name, document, created_at, updated_at) VALUES "
+                        "('" + docId + "', '1', 'personal:1', 'P3 Overlap Script', '{\"version\":1,\"scenes\":[]}', '" + now + "', '" + now + "')");
         auto client = connect(f.database);
         Raw raw = Raw::open(f.database);
         const auto res = askBody(raw, "rows.write",
@@ -4062,6 +4071,263 @@ void wave3Pass7FinalHardening() {
     }
 }
 
+// 18. SQL-6 (non-JSON std::exception handling + rollback) and SQL-7 (replaceRefs ownership & docType checks).
+void sqlHardeningGenericWriteRegressions() {
+    // SQL-7: replaceRefs validates docType and verifies ctx.userId ownership before modifying refs.
+    {
+        const Fixture f = makeFixture("gw-sql7-replace-refs", 2);
+        auto keeper = connect(f.database);
+        Raw user1 = Raw::open(f.database, "1");
+
+        const std::string otherDocId = hex32();
+        const std::string ownedSketchId = hex32();
+        const std::string now = "2026-12-12T00:00:00.000Z";
+        sql(f.database, "INSERT INTO scripts (id, user_id, project_id, name, document, created_at, updated_at) VALUES "
+                        "('" + otherDocId + "', '2', 'personal:2', 'Other User Script', '{\"version\":1,\"scenes\":[]}', '" + now + "', '" + now + "')");
+        sql(f.database, "INSERT INTO nodetool_document_refs (id, document_type, document_id, scope, version_id, file) VALUES "
+                        "('u2_ref', 'script', '" + otherDocId + "', 'viewer', 'current:orig', 'u2_asset')");
+        sql(f.database, "INSERT INTO nodetool_document_ref_sets (id, document_type, document_id, version_id, content_hash, written_at) VALUES "
+                        "('u2_set', 'script', '" + otherDocId + "', 'current:orig', 'orig_hash', '" + now + "')");
+        sql(f.database, "INSERT INTO image_documents (id, user_id, project_id, name, width, height, background_color, document, revision, created_at, updated_at) VALUES "
+                        "('" + ownedSketchId + "', '1', 'personal:1', 'Owned Sketch', 512, 512, '#ffffff', '{\"layers\":[]}', 0, '" + now + "', '" + now + "')");
+
+        const auto badType = askBody(user1, "rows.write",
+                                     {{"ops",
+                                       {{{"replaceRefs", "not_a_document"},
+                                         {"documentId", otherDocId},
+                                         {"versionId", "current:bad"},
+                                         {"contentHash", "h"},
+                                         {"writtenAt", now},
+                                         {"refs", {"a1"}}}}}});
+        require(refusedWith(badType, ErrorCode::Validation),
+                "SQL-7: unknown replaceRefs docType rejected with Validation: " + why(badType));
+
+        const auto missingDoc = askBody(user1, "rows.write",
+                                        {{"ops",
+                                          {{{"replaceRefs", "script"},
+                                            {"documentId", hex32()},
+                                            {"versionId", "current:miss"},
+                                            {"contentHash", "h"},
+                                            {"writtenAt", now},
+                                            {"refs", {"a1"}}}}}});
+        require(refusedWith(missingDoc, ErrorCode::NotFound),
+                "SQL-7: non-existent documentId rejected with NotFound: " + why(missingDoc));
+
+        const auto foreignDoc = askBody(user1, "rows.write",
+                                        {{"ops",
+                                          {{{"replaceRefs", "script"},
+                                            {"documentId", otherDocId},
+                                            {"versionId", "current:hijack"},
+                                            {"contentHash", "hijack_hash"},
+                                            {"writtenAt", now},
+                                            {"refs", {"evil_asset"}}}}}});
+        require(refusedWith(foreignDoc, ErrorCode::NotFound),
+                "SQL-7: document owned by another user rejected with NotFound: " + why(foreignDoc));
+        require(sqlText(f.database, "SELECT file FROM nodetool_document_refs WHERE id = 'u2_ref'") == "u2_asset",
+                "SQL-7: foreign user's document_refs row untouched");
+        require(sqlText(f.database, "SELECT content_hash FROM nodetool_document_ref_sets WHERE id = 'u2_set'") == "orig_hash",
+                "SQL-7: foreign user's document_ref_sets row untouched");
+
+        const auto ownedSketch = askBody(user1, "rows.write",
+                                         {{"ops",
+                                           {{{"replaceRefs", "sketch"},
+                                             {"documentId", ownedSketchId},
+                                             {"versionId", "current:sk1"},
+                                             {"contentHash", "sk_hash"},
+                                             {"writtenAt", now},
+                                             {"refs", {"sk_asset"}}}}}});
+        require(ownedSketch.ok(), "SQL-7: owned sketch alias succeeds: " + why(ownedSketch));
+        require(sqlText(f.database, "SELECT COUNT(*) FROM nodetool_document_refs WHERE document_type = 'sketch' AND document_id = '" +
+                                        ownedSketchId + "'") == "2",
+                "SQL-7: owned sketch refs written");
+
+        close(keeper);
+        finish(f);
+    }
+
+    // SQL-6: non-JSON std::exception inside genericwrite::run is caught, rolls back SQLite tx, and returns Internal.
+    {
+        const Fixture f = makeFixture("gw-sql6-exception", 1);
+        auto registry = okValue(server::DescriptorRegistry::loadFromFile(NODETOOL_DAEMON_DESCRIPTORS_JSON),
+                                "SQL-6: load descriptors.json");
+        std::string openErr;
+        auto db = server::store::openDb(f.database, false, &openErr);
+        require(db != nullptr, "SQL-6: open db: " + openErr);
+
+        const fs::path folder = f.folder("1");
+        FolderRoots roots;
+        (void)roots.replace({folder});
+
+        server::filebatch::StagedRegistry throwingRegistry;
+        throwingRegistry.lookup = [](std::string_view) -> std::optional<server::filebatch::StagedRef> {
+            throw std::runtime_error("injected non-json std::exception");
+        };
+
+        const std::string scriptId = hex32();
+        const std::string now = "2026-12-12T00:00:00.000Z";
+        const Json body = {
+            {"ops",
+             {{{"put", "script"},
+               {"values",
+                {{"id", scriptId},
+                 {"project_id", "personal:1"},
+                 {"name", "MustRollbackOnStdException"},
+                 {"document", Json{{"version", 1}, {"scenes", Json::array()}}.dump()},
+                 {"created_at", now},
+                 {"updated_at", now}}}}}},
+            {"files",
+             {{{"publish", (folder / "boom.txt").string()},
+               {"staged", hex32()}}}},
+        };
+
+        server::genericwrite::Request req;
+        req.userId = "1";
+        req.defaultWriterId = hex32();
+        req.input = body.dump();
+
+        const server::RowWriteOutcome outcome =
+            server::genericwrite::run(db.get(), f.database, registry, roots, req, std::move(throwingRegistry));
+        require(outcome.error.has_value() && outcome.error->code == ErrorCode::Internal &&
+                    outcome.error->message.find("injected non-json std::exception") != std::string::npos,
+                "SQL-6: non-JSON std::exception converted to Internal error instead of escaping");
+        require(sqlite3_get_autocommit(db.get()) != 0, "SQL-6: SQLite autocommit restored after std::exception");
+        db.reset();
+        require(sqlText(f.database, "SELECT COUNT(*) FROM scripts WHERE id = '" + scriptId + "'") == "0",
+                "SQL-6: uncommitted SQL put rolled back when non-JSON std::exception fired");
+        finish(f);
+    }
+}
+
+// FS-13: Publish atomically captures/verifies expected target during apply and
+// verifies placed (device, inode) + hash during rollback without clobbering concurrent edits.
+void fs13PublishAtomicityAndRollback() {
+    // 1. Concurrent edit between prepare() and apply() on Publish with expectHash returns
+    //    FileChanged and preserves the concurrent edit without overwriting it.
+    {
+        const Fixture f = makeFixture("gw-fs13-pub-apply-race", 1);
+        const fs::path folder = f.folder("1");
+        nodetool::FolderRoots roots({folder});
+        const fs::path target = folder / "fs13_target.txt";
+        const fs::path staged = folder / "fs13_staged.txt";
+        writeFile(target, "v1-original");
+        writeFile(staged, "v2-staged");
+
+        server::filebatch::FileOp op;
+        op.kind = server::filebatch::FileOp::Kind::Publish;
+        op.path = target;
+        op.staged = wire::pathUtf8(staged);
+        op.checkExpectHash = true;
+        op.expectHash = sha256Text("v1-original");
+
+        auto hooks = std::make_shared<server::filebatch::Hooks>();
+        hooks->setOnApplyStep([&](std::string_view event, const fs::path& p) {
+            if (event == "before_publish_capture" && p == target) {
+                writeFile(target, "concurrent-external-edit");
+            }
+        });
+
+        auto prepared = server::filebatch::PreparedBatch::prepare(
+            nullptr, f.database, "__rows_write__", "doc1", "mut-fs13-1", {op}, roots, "1", {}, hooks);
+        require(std::holds_alternative<server::filebatch::PreparedBatch>(prepared), "FS-13(1): prepare succeeds");
+        auto& batch = std::get<server::filebatch::PreparedBatch>(prepared);
+        const auto err = batch.apply();
+        require(err.has_value() && err->code == ErrorCode::FileChanged,
+                "FS-13(1): concurrent edit before publish capture returns FileChanged");
+        require(readFile(target) == "concurrent-external-edit",
+                "FS-13(1): concurrent edit preserved instead of overwritten");
+        require(journalDirClean(f), "FS-13(1): journal cleaned after clean conflict restore");
+        finish(f);
+    }
+
+    // 2. Concurrent arrival before placement on Publish with expectHash=null returns
+    //    FileChanged and preserves the newly arrived file.
+    {
+        const Fixture f = makeFixture("gw-fs13-pub-absent-race", 1);
+        const fs::path folder = f.folder("1");
+        nodetool::FolderRoots roots({folder});
+        const fs::path target = folder / "fs13_new.txt";
+        const fs::path staged = folder / "fs13_new_staged.txt";
+        writeFile(staged, "v2-new");
+
+        server::filebatch::FileOp op;
+        op.kind = server::filebatch::FileOp::Kind::Publish;
+        op.path = target;
+        op.staged = wire::pathUtf8(staged);
+        op.checkExpectHash = true;
+        op.expectHash = std::nullopt;
+
+        auto hooks = std::make_shared<server::filebatch::Hooks>();
+        hooks->setOnApplyStep([&](std::string_view event, const fs::path& p) {
+            if (event == "before_publish_place" && p == target) {
+                writeFile(target, "concurrent-arrival");
+            }
+        });
+
+        auto prepared = server::filebatch::PreparedBatch::prepare(
+            nullptr, f.database, "__rows_write__", "doc1", "mut-fs13-2", {op}, roots, "1", {}, hooks);
+        require(std::holds_alternative<server::filebatch::PreparedBatch>(prepared), "FS-13(2): prepare succeeds");
+        auto& batch = std::get<server::filebatch::PreparedBatch>(prepared);
+        const auto err = batch.apply();
+        require(err.has_value() && err->code == ErrorCode::FileChanged,
+                "FS-13(2): concurrent arrival on expectHash=null returns FileChanged");
+        require(readFile(target) == "concurrent-arrival",
+                "FS-13(2): concurrent arrival preserved instead of clobbered");
+        require(journalDirClean(f), "FS-13(2): journal cleaned after exclusive placement refusal");
+        finish(f);
+    }
+
+    // 3. Rollback (undoRange) preserves external edits made after apply() for both
+    //    pre-existing and newly created Publish targets, and retains the journal.
+    {
+        const Fixture f = makeFixture("gw-fs13-pub-rollback-preserve", 1);
+        const fs::path folder = f.folder("1");
+        nodetool::FolderRoots roots({folder});
+        const fs::path existingTarget = folder / "fs13_existing.txt";
+        const fs::path newTarget = folder / "fs13_created.txt";
+        const fs::path stagedA = folder / "fs13_staged_a.txt";
+        const fs::path stagedB = folder / "fs13_staged_b.txt";
+        writeFile(existingTarget, "orig-existing");
+        writeFile(stagedA, "pub-existing");
+        writeFile(stagedB, "pub-new");
+
+        server::filebatch::FileOp opA;
+        opA.kind = server::filebatch::FileOp::Kind::Publish;
+        opA.path = existingTarget;
+        opA.staged = wire::pathUtf8(stagedA);
+        opA.checkExpectHash = true;
+        opA.expectHash = sha256Text("orig-existing");
+
+        server::filebatch::FileOp opB;
+        opB.kind = server::filebatch::FileOp::Kind::Publish;
+        opB.path = newTarget;
+        opB.staged = wire::pathUtf8(stagedB);
+        opB.checkExpectHash = true;
+        opB.expectHash = std::nullopt;
+
+        auto hooks = std::make_shared<server::filebatch::Hooks>();
+        auto prepared = server::filebatch::PreparedBatch::prepare(
+            nullptr, f.database, "__rows_write__", "doc1", "mut-fs13-3", {opA, opB}, roots, "1", {}, hooks);
+        require(std::holds_alternative<server::filebatch::PreparedBatch>(prepared), "FS-13(3): prepare succeeds");
+        auto& batch = std::get<server::filebatch::PreparedBatch>(prepared);
+        require(!batch.apply().has_value(), "FS-13(3): apply succeeds");
+        require(readFile(existingTarget) == "pub-existing" && readFile(newTarget) == "pub-new",
+                "FS-13(3): both targets published");
+
+        // External writer modifies both published targets before rollbackApplied() runs.
+        writeFile(existingTarget, "user-edit-on-existing");
+        writeFile(newTarget, "user-edit-on-new");
+
+        batch.rollbackApplied();
+        require(readFile(existingTarget) == "user-edit-on-existing",
+                "FS-13(3): rollback preserved external edit on pre-existing target");
+        require(fs::exists(newTarget) && readFile(newTarget) == "user-edit-on-new",
+                "FS-13(3): rollback preserved external edit on newly created target instead of unlinking");
+        require(!hooks->conflictsCopy().empty(), "FS-13(3): rollback recorded external-edit conflicts");
+        require(!journalDirClean(f), "FS-13(3): journal retained when rollback encountered external edits");
+        finish(f);
+    }
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -4083,5 +4349,7 @@ int main(int argc, char** argv) {
         {"wave3Pass5ZeroToctouHardening", wave3Pass5ZeroToctouHardening},
         {"wave3Pass6OwnershipAndVerification", wave3Pass6OwnershipAndVerification},
         {"wave3Pass7FinalHardening", wave3Pass7FinalHardening},
+        {"sqlHardeningGenericWriteRegressions", sqlHardeningGenericWriteRegressions},
+        {"fs13PublishAtomicityAndRollback", fs13PublishAtomicityAndRollback},
     });
 }

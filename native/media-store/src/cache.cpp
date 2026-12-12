@@ -594,6 +594,52 @@ Result<MediaLease> Cache::acquireRanged(Key key, RangeSource source) {
     options.onSequentialOrigin = std::move(source.onSequentialOrigin);
     options.post = state->options.post;
     options.hold = std::move(owner);
+    options.publish = [weakState = std::weak_ptr<State>(state), identity](
+                          const fs::path& partFile, const fs::path& finalPath, std::uint64_t expectedSize) -> Result<std::shared_ptr<const void>> {
+        auto cacheState = weakState.lock();
+        if (!cacheState) return detail::cancelled();
+        if (cacheState->options.afterSync) cacheState->options.afterSync();
+        // Shared ownership is not shared externally; shared_ptr carries the type-erased FileLock deleter.
+        std::shared_ptr<FileLock> pin;
+        {
+            std::lock_guard stateLock(cacheState->mutex);
+            if (cacheState->signedOut) return Error{Errc::SignedOut, "account signed out", identity};
+            if (cacheState->stop.stop_requested()) return detail::cancelled();
+            std::error_code dirError;
+            fs::create_directories(finalPath.parent_path(), dirError);
+            if (dirError) return diskError("cannot create cache folder: " + dirError.message());
+            FileLock folder(finalPath.parent_path() / ".lock", true);
+            if (!folder) return Error{Errc::Busy, "cache publication locked", identity, true};
+            pin = std::make_shared<FileLock>(finalPath.string() + ".pin", false);
+            if (!*pin) return Error{Errc::Busy, "cache entry being evicted", identity, true};
+            auto existing = detail::openFile(finalPath);
+            if (existing && existing.value().source->size() == expectedSize) {
+                std::error_code removed;
+                fs::remove(partFile, removed);
+            } else {
+                pin.reset();
+                {
+                    FileLock replacement(finalPath.string() + ".pin", true);
+                    if (!replacement) return Error{Errc::Corrupt, "cannot replace a pinned invalid entry", identity};
+                    std::error_code renameError;
+                    fs::rename(partFile, finalPath, renameError);
+                    if (renameError) return diskError(renameError.message());
+                }
+                pin = std::make_shared<FileLock>(finalPath.string() + ".pin", false);
+                if (!*pin) return Error{Errc::Internal, "cannot pin published file", identity};
+            }
+            touch(finalPath);
+            std::error_code scanError;
+            for (fs::directory_iterator it(finalPath.parent_path(), scanError), end; !scanError && it != end; it.increment(scanError)) {
+                if (!payload(*it) || it->path() == finalPath) continue;
+                FileLock oldPin(it->path().string() + ".pin", true);
+                std::error_code removed;
+                if (oldPin) fs::remove(it->path(), removed);
+            }
+        }
+        cacheState->evict();
+        return std::shared_ptr<const void>(std::move(pin));
+    };
     auto opened = Partial::open(std::move(options));
     if (!opened) return opened.error();
     state->partials[identity] = opened.value();
@@ -628,22 +674,27 @@ void Cache::evict() { m_state->evict(); }
 void Cache::State::evict() {
     std::lock_guard lock(mutex);
     if (!options.budget) return;
-    std::vector<std::pair<fs::path, std::uint64_t>> files;
+    struct EvictionCandidate {
+        fs::path path;
+        std::uint64_t size = 0;
+        std::int64_t accessedAt = 0;
+    };
+    std::vector<EvictionCandidate> files;
     std::uint64_t total = 0;
     walk(options.root, [&](const fs::directory_entry& entry) {
         std::error_code error;
         if (!payload(entry)) return;
         const auto size = entry.file_size(error);
-        if (!error) { files.emplace_back(entry.path(), size); total += size; }
+        if (!error) { files.push_back({entry.path(), size, accessed(entry.path())}); total += size; }
     });
-    std::ranges::sort(files, {}, [](const auto& file) { return accessed(file.first); });
-    for (const auto& [path, size] : files) {
+    std::ranges::sort(files, {}, &EvictionCandidate::accessedAt);
+    for (const auto& file : files) {
         if (total <= options.budget) break;
-        FileLock folder(path.parent_path() / ".lock", true);
+        FileLock folder(file.path.parent_path() / ".lock", true);
         if (!folder) continue;
-        FileLock pin(path.string() + ".pin", true);
+        FileLock pin(file.path.string() + ".pin", true);
         std::error_code error;
-        if (pin && fs::remove(path, error)) total -= size;
+        if (pin && fs::remove(file.path, error)) total -= file.size;
     }
 }
 

@@ -349,19 +349,79 @@ std::vector<std::string> workspaceFolders(sqlite3* db, const std::string& userId
 }
 
 bool insideFolder(const fs::path& folder, const fs::path& path) {
+    if (folder.empty() || path.empty()) return false;
     std::error_code ec;
     const fs::path root = fs::canonical(folder, ec);
-    if (ec) return false;
-    const fs::path parent = fs::canonical(path.parent_path(), ec);
-    if (ec) return false;
-    const fs::path relative = parent.lexically_relative(root);
-    return !relative.empty() && *relative.begin() != "..";
+    if (ec || !fs::is_directory(root, ec) || ec) return false;
+
+    // Strip trailing slashes (empty filename components) while keeping root_path intact.
+    fs::path target = path;
+    while (!target.has_filename() && target != target.root_path()) {
+        const fs::path parent = target.parent_path();
+        if (parent == target) break;
+        target = parent;
+    }
+    if (target.empty() || target.filename() == "..") return false;
+
+    // Resolve symlinks component-by-component (including dangling leaf and intermediate links)
+    // with a bounded hop count to reject symlink loops, then normalize any remaining segments.
+    constexpr int kMaxSymlinkHops = 40;
+    int hops = 0;
+    fs::path current;
+    if (target.is_absolute()) {
+        current = std::move(target);
+    } else {
+        const fs::path cwd = fs::current_path(ec);
+        if (ec) return false;
+        current = cwd / target;
+    }
+
+    fs::path resolved;
+    while (true) {
+        fs::path built;
+        bool expanded = false;
+        const auto end = current.end();
+        for (auto it = current.begin(); it != end; ++it) {
+            const fs::path& part = *it;
+            if (part.empty() || part == ".") continue;
+            if (part == "..") {
+                if (built.has_relative_path()) built = built.parent_path();
+                continue;
+            }
+            built /= part;
+            std::error_code stEc;
+            const fs::file_status st = fs::symlink_status(built, stEc);
+            if (!stEc && fs::is_symlink(st)) {
+                if (++hops > kMaxSymlinkHops) return false;
+                fs::path linkTarget = fs::read_symlink(built, stEc);
+                if (stEc || linkTarget.empty()) return false;
+                fs::path next = linkTarget.is_absolute() ? std::move(linkTarget) : (built.parent_path() / linkTarget);
+                auto rem = it;
+                for (++rem; rem != end; ++rem) next /= *rem;
+                current = std::move(next);
+                expanded = true;
+                break;
+            }
+        }
+        if (!expanded) {
+            resolved = fs::weakly_canonical(built, ec);
+            if (ec || resolved.empty()) return false;
+            break;
+        }
+    }
+
+    const fs::path relative = resolved.lexically_relative(root);
+    if (relative.empty()) return false;
+    for (const fs::path& part : relative) {
+        if (part == "..") return false;
+    }
+    return true;
 }
 
 struct Worker::State {
     std::mutex mutex;
     std::condition_variable wake;
-    std::deque<Job> jobs;   // guarded by mutex
+    std::deque<DbJob> jobs; // guarded by mutex
     bool stopping = false;  // guarded by mutex
     bool ended = false;     // guarded by mutex: the thread has returned
     std::condition_variable endedSignal;
@@ -374,7 +434,7 @@ Worker::Worker(Db db) : m_state(std::make_shared<State>()) {
     // The closure holds the shared state, never this object (rule 12).
     m_thread = std::jthread([state = m_state] {
         while (true) {
-            Job job;
+            DbJob job;
             {
                 std::unique_lock lock(state->mutex);
                 state->wake.wait(lock, [&] { return state->stopping || !state->jobs.empty(); });
@@ -384,7 +444,7 @@ Worker::Worker(Db db) : m_state(std::make_shared<State>()) {
             }
             // A job answers its caller itself. An exception that leaves one must not end the process.
             try {
-                job(state->db.get());
+                job(state->db);
             } catch (...) {  // NOLINT(bugprone-empty-catch): the job has no reply channel here, and the next job must run
             }
         }
@@ -401,6 +461,10 @@ Worker::Worker(Db db) : m_state(std::make_shared<State>()) {
 Worker::~Worker() { (void)shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(10)); }
 
 void Worker::post(Job job) {
+    postWithDb([job = std::move(job)](Db& db) mutable { job(db.get()); });
+}
+
+void Worker::postWithDb(DbJob job) {
     {
         std::lock_guard lock(m_state->mutex);
         if (m_state->stopping) return;

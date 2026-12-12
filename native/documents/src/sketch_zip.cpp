@@ -214,6 +214,7 @@ std::optional<Archive> read(std::string_view bytes, const Limits& limits, std::s
     struct Member {
         std::string name;
         std::uint16_t method = 0;
+        std::uint32_t crc = 0;
         std::size_t packed = 0;
         std::size_t size = 0;
         std::size_t local = 0;
@@ -226,6 +227,7 @@ std::optional<Archive> read(std::string_view bytes, const Limits& limits, std::s
         const std::uint16_t flags = get16(bytes, at + 8);
         Member member;
         member.method = get16(bytes, at + 10);
+        member.crc = get32(bytes, at + 16);
         member.packed = get32(bytes, at + 20);
         member.size = get32(bytes, at + 24);
         const std::size_t nameSize = get16(bytes, at + 28);
@@ -252,10 +254,12 @@ std::optional<Archive> read(std::string_view bytes, const Limits& limits, std::s
         const std::string_view packed = bytes.substr(data, member.packed);
         if (member.method == kStored) {
             if (member.packed != member.size) return refuse("invalid zip data");
+            if (checksum(packed) != member.crc) return refuse("zip entry CRC mismatch: " + member.name);
             archive.entries.emplace_back(std::move(member.name), std::string(packed));
         } else if (member.method == kDeflated) {
             auto plain = inflated(packed, member.size);
             if (!plain) return refuse("invalid zip data");
+            if (checksum(*plain) != member.crc) return refuse("zip entry CRC mismatch: " + member.name);
             archive.entries.emplace_back(std::move(member.name), std::move(*plain));
         } else {
             return refuse("unknown compression type " + std::to_string(member.method));

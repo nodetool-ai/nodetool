@@ -266,6 +266,9 @@ bool GrantSet::writesSetting(std::string_view key) const noexcept { return m_tru
 bool GrantSet::readsSecret(std::string_view name) const noexcept { return m_trusted || has(m_secretsRead, name); }
 bool GrantSet::writesSecret(std::string_view name) const noexcept { return m_trusted || has(m_secretsWrite, name); }
 bool GrantSet::allowsSessionProject(std::string_view projectId) const noexcept {
+    // Per docs/plans/native-apps/daemon.md (5.1, 5.3, 5.5), the local mini-app host owns the
+    // daemon socket and sends session.setProject when the user switches projects under
+    // "projects": "session"; only an explicit project allowlist restricts projectId here.
     return m_projectsMode != Projects::List || projectId.empty() || has(m_projects, projectId);
 }
 

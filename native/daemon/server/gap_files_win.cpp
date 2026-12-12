@@ -64,11 +64,20 @@ bool copyInto(const fs::path& from, HANDLE to) {
 
 } // namespace
 
-std::optional<FileFacts> factsOf(const fs::path& path) {
+FileFactsResult factsOfChecked(const fs::path& path) {
     // FILE_FLAG_OPEN_REPARSE_POINT: a link is not followed. FILE_FLAG_BACKUP_SEMANTICS: a directory opens.
     const Win file = openFile(path, FILE_READ_ATTRIBUTES, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS);
+    if (!file.valid()) {
+        const DWORD err = GetLastError();
+        if (err == ERROR_FILE_NOT_FOUND || err == ERROR_PATH_NOT_FOUND) {
+            return {FileFactsStatus::NotFound, {}};
+        }
+        return {FileFactsStatus::Error, {}};
+    }
     BY_HANDLE_FILE_INFORMATION info{};
-    if (!file.valid() || GetFileInformationByHandle(file.get(), &info) == 0) return std::nullopt;
+    if (GetFileInformationByHandle(file.get(), &info) == 0) {
+        return {FileFactsStatus::Error, {}};
+    }
     FileFacts facts;
     facts.device = info.dwVolumeSerialNumber;
     facts.inode = (static_cast<std::uint64_t>(info.nFileIndexHigh) << 32U) | info.nFileIndexLow;
@@ -77,7 +86,13 @@ std::optional<FileFacts> factsOf(const fs::path& path) {
     const std::uint64_t ticks = (static_cast<std::uint64_t>(info.ftLastWriteTime.dwHighDateTime) << 32U) | info.ftLastWriteTime.dwLowDateTime;
     facts.mtimeMs = static_cast<double>(ticks) / 1e4 - 11644473600000.0;
     facts.regular = (info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) == 0;
-    return facts;
+    return {FileFactsStatus::Ok, facts};
+}
+
+std::optional<FileFacts> factsOf(const fs::path& path) {
+    const FileFactsResult res = factsOfChecked(path);
+    if (res.status != FileFactsStatus::Ok) return std::nullopt;
+    return res.facts;
 }
 
 bool readChunks(const fs::path& path, const std::function<void(const char*, std::size_t)>& chunk) {
@@ -735,6 +750,210 @@ bool removeChildDirNoFollow(const fs::path& folder, std::string_view childName) 
     std::error_code ec;
     fs::remove_all(target, ec);
     return !ec;
+}
+
+namespace {
+
+bool isPlainChildNameWin(std::string_view name) noexcept {
+    return !name.empty() && name != "." && name != ".." &&
+           name.find('/') == std::string_view::npos &&
+           name.find('\\') == std::string_view::npos &&
+           name.find('\0') == std::string_view::npos;
+}
+
+std::optional<std::vector<std::string>> splitSafeRelativeWin(const fs::path& relative) {
+    if (relative.empty() || relative.is_absolute()) return std::nullopt;
+    std::vector<std::string> parts;
+    for (const auto& part : relative) {
+        const std::string name = wire::pathUtf8(part);
+        if (!isPlainChildNameWin(name)) return std::nullopt;
+        parts.push_back(name);
+    }
+    if (parts.empty()) return std::nullopt;
+    return parts;
+}
+
+// RAII owner for FindFirstFileW handles (rule 6).
+class FindHandle {
+public:
+    explicit FindHandle(HANDLE h) noexcept : m_handle(h) {}
+    FindHandle(const FindHandle&) = delete;
+    FindHandle& operator=(const FindHandle&) = delete;
+    ~FindHandle() {
+        if (m_handle != INVALID_HANDLE_VALUE) (void)FindClose(m_handle);
+    }
+    [[nodiscard]] bool valid() const noexcept { return m_handle != INVALID_HANDLE_VALUE; }
+    [[nodiscard]] HANDLE get() const noexcept { return m_handle; }
+
+private:
+    HANDLE m_handle = INVALID_HANDLE_VALUE;
+};
+
+} // namespace
+
+PinnedDir::PinnedDir(std::intptr_t handle, fs::path path) noexcept
+    : m_handle(handle), m_path(std::move(path)) {}
+
+PinnedDir::PinnedDir(PinnedDir&& other) noexcept
+    : m_handle(std::exchange(other.m_handle, -1)), m_path(std::move(other.m_path)) {}
+
+PinnedDir& PinnedDir::operator=(PinnedDir&& other) noexcept {
+    if (this != &other) {
+        reset();
+        m_handle = std::exchange(other.m_handle, -1);
+        m_path = std::move(other.m_path);
+    }
+    return *this;
+}
+
+PinnedDir::~PinnedDir() { reset(); }
+
+bool PinnedDir::valid() const noexcept { return m_handle != -1 && m_handle != 0; }
+
+void PinnedDir::reset() noexcept {
+    if (valid()) {
+        (void)CloseHandle(reinterpret_cast<HANDLE>(m_handle));
+        m_handle = -1;
+    }
+}
+
+std::optional<PinnedDir> PinnedDir::openNoFollow(const fs::path& dir) {
+    if (!hasNoSymlinkAncestor(dir)) return std::nullopt;
+    HANDLE raw = CreateFileW(dir.c_str(), FILE_READ_ATTRIBUTES,
+                             FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
+                             FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+    Win h(raw);
+    BY_HANDLE_FILE_INFORMATION info{};
+    if (!h.valid() || GetFileInformationByHandle(h.get(), &info) == 0) return std::nullopt;
+    if ((info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0 ||
+        (info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
+        return std::nullopt;
+    }
+    const auto finalPath = finalPathOfHandle(h.get());
+    if (!finalPath) return std::nullopt;
+    return PinnedDir(reinterpret_cast<std::intptr_t>(h.release()), fs::path(*finalPath));
+}
+
+std::optional<PinnedDir> PinnedDir::openChildDir(std::string_view name) const {
+    if (!valid() || !isPlainChildNameWin(name)) return std::nullopt;
+    const auto parentFinal = finalPathOfHandle(reinterpret_cast<HANDLE>(m_handle));
+    if (!parentFinal) return std::nullopt;
+    const fs::path childPath = fs::path(*parentFinal) / wire::pathFromUtf8(name);
+    HANDLE raw = CreateFileW(childPath.c_str(), FILE_READ_ATTRIBUTES,
+                             FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
+                             FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+    Win h(raw);
+    BY_HANDLE_FILE_INFORMATION info{};
+    if (!h.valid() || GetFileInformationByHandle(h.get(), &info) == 0) return std::nullopt;
+    if ((info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0 ||
+        (info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
+        return std::nullopt;
+    }
+    const auto childFinal = finalPathOfHandle(h.get());
+    if (!childFinal) return std::nullopt;
+    const std::wstring expected = foldWinPath(*parentFinal + L"\\" + wire::pathFromUtf8(name).native());
+    if (foldWinPath(*childFinal) != expected) return std::nullopt;
+    return PinnedDir(reinterpret_cast<std::intptr_t>(h.release()), fs::path(*childFinal));
+}
+
+std::optional<std::vector<std::string>> PinnedDir::listEntryNames() const {
+    if (!valid()) return std::nullopt;
+    const auto dirFinal = finalPathOfHandle(reinterpret_cast<HANDLE>(m_handle));
+    if (!dirFinal) return std::nullopt;
+    const fs::path pattern = fs::path(*dirFinal) / L"*";
+    WIN32_FIND_DATAW data{};
+    const FindHandle fh(FindFirstFileW(pattern.c_str(), &data));
+    if (!fh.valid()) {
+        const DWORD err = GetLastError();
+        if (err == ERROR_FILE_NOT_FOUND) return std::vector<std::string>{};
+        return std::nullopt;
+    }
+    std::vector<std::string> names;
+    do {
+        const std::wstring entryName(data.cFileName);
+        if (entryName == L"." || entryName == L"..") continue;
+        names.push_back(wire::pathUtf8(fs::path(entryName)));
+    } while (FindNextFileW(fh.get(), &data) != 0);
+    if (GetLastError() != ERROR_NO_MORE_FILES) return std::nullopt;
+    return names;
+}
+
+std::optional<std::string> PinnedDir::readRegularFile(std::string_view name) const {
+    if (!valid() || !isPlainChildNameWin(name)) return std::nullopt;
+    const auto dirFinal = finalPathOfHandle(reinterpret_cast<HANDLE>(m_handle));
+    if (!dirFinal) return std::nullopt;
+    const fs::path filePath = fs::path(*dirFinal) / wire::pathFromUtf8(name);
+    const Win in = openFile(filePath, GENERIC_READ, OPEN_EXISTING,
+                            FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_SEQUENTIAL_SCAN);
+    BY_HANDLE_FILE_INFORMATION info{};
+    if (!in.valid() || GetFileInformationByHandle(in.get(), &info) == 0) return std::nullopt;
+    if ((info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) != 0) {
+        return std::nullopt;
+    }
+    std::string content;
+    const std::uint64_t size = (static_cast<std::uint64_t>(info.nFileSizeHigh) << 32U) | info.nFileSizeLow;
+    if (size < (64ULL << 20U)) content.reserve(static_cast<std::size_t>(size));
+    std::vector<char> buffer(1U << 16U);
+    while (true) {
+        DWORD n = 0;
+        if (ReadFile(in.get(), buffer.data(), static_cast<DWORD>(buffer.size()), &n, nullptr) == 0) {
+            return std::nullopt;
+        }
+        if (n == 0) break;
+        content.append(buffer.data(), n);
+    }
+    return content;
+}
+
+bool PinnedDir::unlinkEntry(std::string_view name) const noexcept {
+    if (!valid() || !isPlainChildNameWin(name)) return false;
+    try {
+        const auto dirFinal = finalPathOfHandle(reinterpret_cast<HANDLE>(m_handle));
+        if (!dirFinal) return false;
+        const fs::path target = fs::path(*dirFinal) / wire::pathFromUtf8(name);
+        const DWORD attrs = GetFileAttributesW(target.c_str());
+        if (attrs == INVALID_FILE_ATTRIBUTES) {
+            const DWORD err = GetLastError();
+            return err == ERROR_FILE_NOT_FOUND || err == ERROR_PATH_NOT_FOUND;
+        }
+        if ((attrs & FILE_ATTRIBUTE_DIRECTORY) != 0) return false;
+        return unlinkFile(target);
+    } catch (...) {
+        return false;
+    }
+}
+
+bool PinnedDir::unlinkRelativeNoFollow(const fs::path& relative) const {
+    if (!valid()) return false;
+    const auto parts = splitSafeRelativeWin(relative);
+    if (!parts) return false;
+    const PinnedDir* cur = this;
+    std::optional<PinnedDir> owned;
+    for (std::size_t i = 0; i + 1 < parts->size(); ++i) {
+        auto next = cur->openChildDir((*parts)[i]);
+        if (!next) return false;
+        owned = std::move(next);
+        cur = &(*owned);
+    }
+    return cur->unlinkEntry(parts->back());
+}
+
+bool PinnedDir::writeRelativeDurable(const fs::path& relative, std::string_view data) const {
+    if (!valid()) return false;
+    const auto parts = splitSafeRelativeWin(relative);
+    if (!parts) return false;
+    const PinnedDir* cur = this;
+    std::optional<PinnedDir> owned;
+    for (std::size_t i = 0; i + 1 < parts->size(); ++i) {
+        auto next = cur->openChildDir((*parts)[i]);
+        if (!next) return false;
+        owned = std::move(next);
+        cur = &(*owned);
+    }
+    const auto dirFinal = finalPathOfHandle(reinterpret_cast<HANDLE>(cur->m_handle));
+    if (!dirFinal) return false;
+    const fs::path target = fs::path(*dirFinal) / wire::pathFromUtf8(parts->back());
+    return writeFileDurable(target, data);
 }
 
 bool writableDirectory(const fs::path& path) {

@@ -52,12 +52,12 @@ std::string isoOfMs(std::int64_t ms) {
     return text.data();
 }
 
-std::string nowIso() {
-    const auto ms =
-        std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch())
-            .count();
-    return isoOfMs(ms);
+std::int64_t nowMs() {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch())
+        .count();
 }
+
+std::string nowIso() { return isoOfMs(nowMs()); }
 
 std::int64_t msOfIso(const std::string& text) {
     using namespace std::chrono;
@@ -77,9 +77,7 @@ std::int64_t msOfIso(const std::string& text) {
 }
 
 std::string nextIsoAfter(const std::string& previous) {
-    const std::int64_t now =
-        std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch())
-            .count();
+    const std::int64_t now = nowMs();
     const std::int64_t prev = msOfIso(previous);
     return isoOfMs(prev >= now ? prev + 1 : now);
 }
@@ -2609,48 +2607,29 @@ std::optional<Op<Bytes>> tryCallChatGeneric(const RawClientAdapter& adapter, std
 
     Completion<Bytes> done;
     auto op = done.operation();
-    if (rawThreadId.empty()) {
-        const std::string newThreadId = transport::randomHex32();
-        const std::string now = nowIso();
-        Json threadOp = {{"put", "thread"},
-                         {"values",
-                          {{"id", newThreadId},
-                           {"user_id", adapter.userId},
-                           {"project_id", "default"},
-                           {"workflow_id", workflowId},
-                           {"title", "New Thread"},
-                           {"kind", "chat"},
-                           {"created_at", now},
-                           {"updated_at", now}}}};
-        finishCreate(newThreadId, "default", std::move(threadOp), done);
-        return op;
-    }
-
-    CallOptions getOpts;
-    getOpts.priority = priority;
-    getOpts.requireCapabilities = {std::string(wire::capability::kStoreGeneric)};
-    documents::detail::link(
-        getRowGeneric(adapter, "thread", rawThreadId, Json::array({"id", "project_id"}), std::move(getOpts)), done,
-        [adapter, rawThreadId, ensureThread, workflowId, finishCreate = std::move(finishCreate)](
-            Result<Reply> got, const Completion<Bytes>& out) {
-            if (!got) {
-                out.complete(got.error());
-                return;
-            }
-            const Json row = Json::parse(detail::textOf(got.value().payload), nullptr, false);
-            if (!row.is_discarded() && row.is_object()) {
-                finishCreate(jsonString(row, "id", rawThreadId), jsonString(row, "project_id", "default"),
-                             std::nullopt, out);
-                return;
-            }
-            if (!ensureThread) {
-                out.complete(Error{Errc::NotFound, "Thread not found: " + rawThreadId, "thread_id"});
-                return;
-            }
+    // Serialize `messages.create` per client so back-to-back calls (e.g., assistant tool_calls
+    // followed immediately by tool result) cannot overlap `rows.list` on the server read pool
+    // and collide or invert their `created_at` timestamps.
+    auto startCreate = [adapter, rawThreadId, ensureThread, workflowId, priority, finishCreate = std::move(finishCreate),
+                        done](std::function<void()> release) mutable {
+        if (done.stopToken().stop_requested()) {
+            done.complete(Error{Errc::Cancelled, "operation cancelled", {}});
+            release();
+            return;
+        }
+        Completion<Bytes> innerDone;
+        auto innerOp = innerDone.operation();
+        documents::detail::link(std::move(innerOp), done,
+                                [release = std::move(release)](Result<Bytes> r, const Completion<Bytes>& out) mutable {
+                                    out.complete(std::move(r));
+                                    release();
+                                });
+        if (rawThreadId.empty()) {
+            const std::string newThreadId = transport::randomHex32();
             const std::string now = nowIso();
             Json threadOp = {{"put", "thread"},
                              {"values",
-                              {{"id", rawThreadId},
+                              {{"id", newThreadId},
                                {"user_id", adapter.userId},
                                {"project_id", "default"},
                                {"workflow_id", workflowId},
@@ -2658,8 +2637,51 @@ std::optional<Op<Bytes>> tryCallChatGeneric(const RawClientAdapter& adapter, std
                                {"kind", "chat"},
                                {"created_at", now},
                                {"updated_at", now}}}};
-            finishCreate(rawThreadId, "default", std::move(threadOp), out);
-        });
+            finishCreate(newThreadId, "default", std::move(threadOp), innerDone);
+            return;
+        }
+
+        CallOptions getOpts;
+        getOpts.priority = priority;
+        getOpts.requireCapabilities = {std::string(wire::capability::kStoreGeneric)};
+        documents::detail::link(
+            getRowGeneric(adapter, "thread", rawThreadId, Json::array({"id", "project_id"}), std::move(getOpts)),
+            innerDone,
+            [adapter, rawThreadId, ensureThread, workflowId, finishCreate = std::move(finishCreate)](
+                Result<Reply> got, const Completion<Bytes>& out) {
+                if (!got) {
+                    out.complete(got.error());
+                    return;
+                }
+                const Json row = Json::parse(detail::textOf(got.value().payload), nullptr, false);
+                if (!row.is_discarded() && row.is_object()) {
+                    finishCreate(jsonString(row, "id", rawThreadId), jsonString(row, "project_id", "default"),
+                                 std::nullopt, out);
+                    return;
+                }
+                if (!ensureThread) {
+                    out.complete(Error{Errc::NotFound, "Thread not found: " + rawThreadId, "thread_id"});
+                    return;
+                }
+                const std::string now = nowIso();
+                Json threadOp = {{"put", "thread"},
+                                 {"values",
+                                  {{"id", rawThreadId},
+                                   {"user_id", adapter.userId},
+                                   {"project_id", "default"},
+                                   {"workflow_id", workflowId},
+                                   {"title", "New Thread"},
+                                   {"kind", "chat"},
+                                   {"created_at", now},
+                                   {"updated_at", now}}}};
+                finishCreate(rawThreadId, "default", std::move(threadOp), out);
+            });
+    };
+    if (adapter.enqueueMessageCreate) {
+        adapter.enqueueMessageCreate(std::move(startCreate));
+    } else {
+        startCreate([] {});
+    }
     return op;
 }
 

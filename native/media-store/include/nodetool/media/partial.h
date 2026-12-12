@@ -105,6 +105,10 @@ struct PartialOptions {
     std::function<bool()> beforePersist;
     // Released with the entry, such as the lock that keeps other processes off the part file.
     std::shared_ptr<const void> hold;
+    // Optional publication hook run on the file-work thread after part sync to publish `part`
+    // to `final` under cache locks, clean old revisions, evict to budget, and return a pin
+    // handle retained by the Partial until destruction. Empty renames `part` to `final` directly.
+    std::function<Result<std::shared_ptr<const void>>(const std::filesystem::path& part, const std::filesystem::path& finalPath, std::uint64_t size)> publish;
 };
 
 // Immutable counters snapshot.

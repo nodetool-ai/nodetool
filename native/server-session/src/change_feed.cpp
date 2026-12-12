@@ -424,6 +424,7 @@ struct WsSlot {
     std::shared_ptr<net::WebSocket> ws; // guarded by mutex
     bool ready = false;                 // guarded by mutex
     bool closed = false;                // guarded by mutex
+    std::uint64_t sentProjectGen = 0;   // guarded by mutex; highest openProjectGen applied on this socket
 
     void sendTextWhenReady(std::string_view text) {
         std::unique_lock lock(mutex);
@@ -433,12 +434,27 @@ struct WsSlot {
         }
     }
 
-    // Sends only when the socket is already open; never waits.
-    void sendTextIfReady(std::string_view text) {
+    // NET-6: Enqueues a set_open_project frame only if no newer generation was already applied.
+    void sendOpenProjectWhenReady(std::uint64_t gen, std::string_view text) {
+        std::unique_lock lock(mutex);
+        cv.wait(lock, [&] { return ready || closed; });
+        if (closed || !ws || !*ws || gen <= sentProjectGen) return;
+        sentProjectGen = gen;
+        (void)ws->sendText(text);
+    }
+
+    // Sends only when the socket is already open and no newer generation was already applied; never waits.
+    void sendOpenProjectIfReady(std::uint64_t gen, std::string_view text) {
         std::lock_guard lock(mutex);
-        if (ready && !closed && ws && *ws) {
-            (void)ws->sendText(text);
-        }
+        if (!ready || closed || !ws || !*ws || gen <= sentProjectGen) return;
+        sentProjectGen = gen;
+        (void)ws->sendText(text);
+    }
+
+    // Records a newer empty-project generation so an older in-flight open-project snapshot is dropped.
+    void advanceProjectGen(std::uint64_t gen) {
+        std::lock_guard lock(mutex);
+        if (gen > sentProjectGen) sentProjectGen = gen;
     }
 };
 
@@ -647,12 +663,14 @@ struct SubscriberRecord : std::enable_shared_from_this<SubscriberRecord> {
 // mutex guards stopping, subscribers, supervisor lifecycle, activeCallbackThreads, modeReady,
 // reconnectResyncPending, and active attempt flags.
 struct ResourceChangeFeed::State : std::enable_shared_from_this<State> {
-    explicit State(ChangeFeedOptions opts)
+    explicit State(ChangeFeedOptions opts, detail::ChangeFeedTestHooks hooks = {})
         : options(std::move(opts)),
+          testHooks(std::move(hooks)),
           endpoint(buildWsEndpoint(options.baseUrl)),
           revoked(options.revoked ? options.revoked : std::make_shared<std::atomic<bool>>(false)) {}
 
     const ChangeFeedOptions options;
+    const detail::ChangeFeedTestHooks testHooks;
     const std::optional<WsEndpoint> endpoint;
     // Shared with ServerSession (when provided) and every SubscriberRecord.
     std::shared_ptr<std::atomic<bool>> revoked;
@@ -705,6 +723,7 @@ struct ResourceChangeFeed::State : std::enable_shared_from_this<State> {
     bool modeReady = false;                                     // guarded by mutex
     bool reconnectResyncPending = false;                        // guarded by mutex
     std::string openProject;                                    // guarded by mutex
+    std::uint64_t openProjectGen = 0;                           // guarded by mutex; bumped on every openProject change
     std::shared_ptr<WsSlot> openSlot;                           // guarded by mutex; slot of the opened attempt
     bool externalSource = false;                                // guarded by mutex; set once by useExternalSource
 
@@ -877,20 +896,28 @@ struct ResourceChangeFeed::State : std::enable_shared_from_this<State> {
         {
             std::lock_guard lock(mutex);
             if (isTerminatedLocked() || attemptId != currentAttemptId) return;
-            attemptOpened = true;
-            openSlot = slot;
         }
-        // Switch NodeTool server WebSocket session to JSON text mode.
+        // Switch NodeTool server WebSocket session to JSON text mode first so set_open_project
+        // can never precede set_mode on the wire.
         // Initial / reconnect Resync is emitted only once the server acknowledges set_mode.
         slot->sendTextWhenReady(R"({"command":"set_mode","data":{"mode":"text"}})");
-        // Read the scope after set_mode, so a concurrent setOpenProject is sent by one side or both.
+        // Publish openSlot and snapshot (openProject, openProjectGen) atomically so any concurrent
+        // setOpenProject() carries a strictly higher generation and supersedes this snapshot (NET-6).
         std::string project;
+        std::uint64_t gen = 0;
         {
             std::lock_guard lock(mutex);
+            if (isTerminatedLocked() || attemptId != currentAttemptId) return;
+            attemptOpened = true;
+            openSlot = slot;
             project = openProject;
+            gen = openProjectGen;
+        }
+        if (testHooks.onBeforeSendOpenProject) {
+            testHooks.onBeforeSendOpenProject();
         }
         if (!project.empty()) {
-            slot->sendTextWhenReady(openProjectFrame(project));
+            slot->sendOpenProjectWhenReady(gen, openProjectFrame(project));
         }
     }
 
@@ -1162,41 +1189,66 @@ struct ResourceChangeFeed::State : std::enable_shared_from_this<State> {
                 }
             };
 
-            auto ws = std::make_shared<net::WebSocket>(
-                options.client
-                    ? options.client->connectWebSocket(std::move(req), std::move(handlers), stopSource.get_token())
-                    : net::WebSocket::connect(std::move(req), std::move(handlers), stopSource.get_token()));
-            {
-                std::lock_guard lock(slot->mutex);
-                slot->ws = std::move(ws);
-                slot->ready = true;
+            std::shared_ptr<net::WebSocket> ws;
+            try {
+                ws = std::make_shared<net::WebSocket>(
+                    testHooks.connectWebSocket
+                        ? testHooks.connectWebSocket(std::move(req), std::move(handlers), stopSource.get_token())
+                        : (options.client
+                               ? options.client->connectWebSocket(std::move(req), std::move(handlers), stopSource.get_token())
+                               : net::WebSocket::connect(std::move(req), std::move(handlers), stopSource.get_token())));
+            } catch (const std::exception& error) {
+                std::fprintf(stderr, "nodetool::session: WebSocket::connect threw: %s\n", error.what());
+            } catch (...) {
+                std::fprintf(stderr, "nodetool::session: WebSocket::connect threw an unknown exception\n");
             }
-            slot->cv.notify_all();
 
-            // Wait until shutdown, disconnect/error, sign-out, or all subscribers drop.
-            for (;;) {
-                if (signedOutCheck) {
-                    bool isOut = false;
-                    try {
-                        isOut = signedOutCheck();
-                    } catch (...) {
-                        // Fail closed: exception in signedOut() revokes the session.
-                        isOut = true;
-                    }
-                    if (isOut) {
-                        triggerRevoked();
-                        break;
+            if (!ws || !*ws) {
+                {
+                    std::lock_guard lock(slot->mutex);
+                    slot->closed = true;
+                }
+                slot->cv.notify_all();
+                {
+                    std::lock_guard lock(mutex);
+                    if (attemptId == currentAttemptId) {
+                        attemptClosed = true;
+                        openSlot.reset();
                     }
                 }
-                std::unique_lock lock(mutex);
-                auto donePred = [&] {
-                    return isTerminatedLocked() || attemptClosed || !hasLiveSubscribersLocked();
-                };
-                if (signedOutCheck) {
-                    if (cv.wait_for(lock, std::chrono::milliseconds(50), donePred)) break;
-                } else {
-                    cv.wait(lock, donePred);
-                    break;
+            } else {
+                {
+                    std::lock_guard lock(slot->mutex);
+                    slot->ws = std::move(ws);
+                    slot->ready = true;
+                }
+                slot->cv.notify_all();
+
+                // Wait until shutdown, disconnect/error, sign-out, or all subscribers drop.
+                for (;;) {
+                    if (signedOutCheck) {
+                        bool isOut = false;
+                        try {
+                            isOut = signedOutCheck();
+                        } catch (...) {
+                            // Fail closed: exception in signedOut() revokes the session.
+                            isOut = true;
+                        }
+                        if (isOut) {
+                            triggerRevoked();
+                            break;
+                        }
+                    }
+                    std::unique_lock lock(mutex);
+                    auto donePred = [&] {
+                        return isTerminatedLocked() || attemptClosed || !hasLiveSubscribersLocked();
+                    };
+                    if (signedOutCheck) {
+                        if (cv.wait_for(lock, std::chrono::milliseconds(50), donePred)) break;
+                    } else {
+                        cv.wait(lock, donePred);
+                        break;
+                    }
                 }
             }
 
@@ -1295,8 +1347,18 @@ struct ResourceChangeFeed::State : std::enable_shared_from_this<State> {
 };
 
 ResourceChangeFeed::ResourceChangeFeed(ChangeFeedOptions options)
-    : m_state(std::make_shared<State>(std::move(options))) {
+    : ResourceChangeFeed(TestHookKey{}, std::move(options), {}) {}
+
+ResourceChangeFeed::ResourceChangeFeed(TestHookKey, ChangeFeedOptions options, detail::ChangeFeedTestHooks hooks)
+    : m_state(std::make_shared<State>(std::move(options), std::move(hooks))) {
     m_state->attachRevocationStop();
+}
+
+std::unique_ptr<ResourceChangeFeed> detail::createChangeFeedWithTestHooksForTest(
+    ChangeFeedOptions options,
+    detail::ChangeFeedTestHooks hooks) {
+    return std::make_unique<ResourceChangeFeed>(
+        ResourceChangeFeed::TestHookKey{}, std::move(options), std::move(hooks));
 }
 
 ResourceChangeFeed::~ResourceChangeFeed() {
@@ -1350,14 +1412,19 @@ void ResourceChangeFeed::deliverResync() { m_state->deliverExternalResync(); }
 
 void ResourceChangeFeed::setOpenProject(std::string projectId) {
     std::shared_ptr<WsSlot> slot;
+    std::uint64_t gen = 0;
     {
         std::lock_guard lock(m_state->mutex);
         if (m_state->openProject == projectId) return;
         m_state->openProject = projectId;
+        gen = ++m_state->openProjectGen;
         if (m_state->attemptOpened && !m_state->attemptClosed) slot = m_state->openSlot;
     }
-    if (slot && !projectId.empty()) {
-        slot->sendTextIfReady(openProjectFrame(projectId));
+    if (!slot) return;
+    if (projectId.empty()) {
+        slot->advanceProjectGen(gen);
+    } else {
+        slot->sendOpenProjectIfReady(gen, openProjectFrame(projectId));
     }
 }
 

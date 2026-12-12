@@ -96,9 +96,12 @@ bool copyInto(const fs::path& from, int to) {
 
 } // namespace
 
-std::optional<FileFacts> factsOf(const fs::path& path) {
+FileFactsResult factsOfChecked(const fs::path& path) {
     struct stat info {};
-    if (::lstat(path.c_str(), &info) != 0) return std::nullopt;
+    if (::lstat(path.c_str(), &info) != 0) {
+        if (errno == ENOENT || errno == ENOTDIR) return {FileFactsStatus::NotFound, {}};
+        return {FileFactsStatus::Error, {}};
+    }
     FileFacts facts;
     facts.device = static_cast<std::uint64_t>(info.st_dev);
     facts.inode = static_cast<std::uint64_t>(info.st_ino);
@@ -110,7 +113,13 @@ std::optional<FileFacts> factsOf(const fs::path& path) {
 #endif
     facts.mtimeMs = static_cast<double>(mtime.tv_sec) * 1e3 + static_cast<double>(mtime.tv_nsec) / 1e6;
     facts.regular = S_ISREG(info.st_mode);
-    return facts;
+    return {FileFactsStatus::Ok, facts};
+}
+
+std::optional<FileFacts> factsOf(const fs::path& path) {
+    const FileFactsResult res = factsOfChecked(path);
+    if (res.status != FileFactsStatus::Ok) return std::nullopt;
+    return res.facts;
 }
 
 bool readChunks(const fs::path& path, const std::function<void(const char*, std::size_t)>& chunk) {
@@ -789,7 +798,175 @@ bool removeOpenedSubtree(int dirFd) {
     }
 }
 
+bool isPlainChildName(std::string_view name) noexcept {
+    return !name.empty() && name != "." && name != ".." &&
+           name.find('/') == std::string_view::npos &&
+           name.find('\0') == std::string_view::npos;
+}
+
+std::optional<std::vector<std::string>> splitSafeRelative(const fs::path& relative) {
+    if (relative.empty() || relative.is_absolute()) return std::nullopt;
+    std::vector<std::string> parts;
+    for (const auto& part : relative) {
+        const std::string name = wire::pathUtf8(part);
+        if (!isPlainChildName(name)) return std::nullopt;
+        parts.push_back(name);
+    }
+    if (parts.empty()) return std::nullopt;
+    return parts;
+}
+
 } // namespace
+
+PinnedDir::PinnedDir(std::intptr_t handle, fs::path path) noexcept
+    : m_handle(handle), m_path(std::move(path)) {}
+
+PinnedDir::PinnedDir(PinnedDir&& other) noexcept
+    : m_handle(std::exchange(other.m_handle, -1)), m_path(std::move(other.m_path)) {}
+
+PinnedDir& PinnedDir::operator=(PinnedDir&& other) noexcept {
+    if (this != &other) {
+        reset();
+        m_handle = std::exchange(other.m_handle, -1);
+        m_path = std::move(other.m_path);
+    }
+    return *this;
+}
+
+PinnedDir::~PinnedDir() { reset(); }
+
+bool PinnedDir::valid() const noexcept { return m_handle >= 0; }
+
+void PinnedDir::reset() noexcept {
+    if (m_handle >= 0) {
+        (void)::close(static_cast<int>(m_handle));
+        m_handle = -1;
+    }
+}
+
+std::optional<PinnedDir> PinnedDir::openNoFollow(const fs::path& dir) {
+    File fd = openDirNoFollow(dir);
+    if (!fd.valid()) return std::nullopt;
+    return PinnedDir(static_cast<std::intptr_t>(fd.release()), dir);
+}
+
+std::optional<PinnedDir> PinnedDir::openChildDir(std::string_view name) const {
+    if (!valid() || !isPlainChildName(name)) return std::nullopt;
+    const std::string childName(name);
+    File child(::openat(static_cast<int>(m_handle), childName.c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC));
+    if (!child.valid()) return std::nullopt;
+    return PinnedDir(static_cast<std::intptr_t>(child.release()), m_path / wire::pathFromUtf8(childName));
+}
+
+std::optional<std::vector<std::string>> PinnedDir::listEntryNames() const {
+    if (!valid()) return std::nullopt;
+    const int dupFd = ::dup(static_cast<int>(m_handle));
+    if (dupFd < 0) return std::nullopt;
+    DIR* rawDir = ::fdopendir(dupFd);
+    if (rawDir == nullptr) {
+        (void)::close(dupFd);
+        return std::nullopt;
+    }
+    const std::unique_ptr<DIR, int (*)(DIR*)> dir(rawDir, &::closedir);
+    ::rewinddir(dir.get());
+    std::vector<std::string> names;
+    while (true) {
+        errno = 0;
+        const dirent* entry = ::readdir(dir.get());
+        if (entry == nullptr) {
+            if (errno != 0) return std::nullopt;
+            break;
+        }
+        const std::string_view name(entry->d_name);
+        if (name == "." || name == "..") continue;
+        names.emplace_back(name);
+    }
+    return names;
+}
+
+std::optional<std::string> PinnedDir::readRegularFile(std::string_view name) const {
+    if (!valid() || !isPlainChildName(name)) return std::nullopt;
+    const std::string fileName(name);
+    const File in(::openat(static_cast<int>(m_handle), fileName.c_str(), O_RDONLY | O_NOFOLLOW | O_CLOEXEC));
+    if (!in.valid()) return std::nullopt;
+    struct stat info {};
+    if (::fstat(in.get(), &info) != 0 || !S_ISREG(info.st_mode)) return std::nullopt;
+    std::string content;
+    if (info.st_size > 0 && static_cast<std::uint64_t>(info.st_size) < (64ULL << 20U)) {
+        content.reserve(static_cast<std::size_t>(info.st_size));
+    }
+    std::vector<char> buffer(1U << 16U);
+    while (true) {
+        const ssize_t n = ::read(in.get(), buffer.data(), buffer.size());
+        if (n < 0) {
+            if (errno == EINTR) continue;
+            return std::nullopt;
+        }
+        if (n == 0) break;
+        content.append(buffer.data(), static_cast<std::size_t>(n));
+    }
+    return content;
+}
+
+bool PinnedDir::unlinkEntry(std::string_view name) const noexcept {
+    if (!valid() || !isPlainChildName(name)) return false;
+    try {
+        const std::string entryName(name);
+        struct stat st {};
+        if (::fstatat(static_cast<int>(m_handle), entryName.c_str(), &st, AT_SYMLINK_NOFOLLOW) != 0) {
+            return errno == ENOENT;
+        }
+        if (S_ISDIR(st.st_mode)) return false;
+        return ::unlinkat(static_cast<int>(m_handle), entryName.c_str(), 0) == 0 || errno == ENOENT;
+    } catch (...) {
+        return false;
+    }
+}
+
+bool PinnedDir::unlinkRelativeNoFollow(const fs::path& relative) const {
+    if (!valid()) return false;
+    const auto parts = splitSafeRelative(relative);
+    if (!parts) return false;
+    const PinnedDir* cur = this;
+    std::optional<PinnedDir> owned;
+    for (std::size_t i = 0; i + 1 < parts->size(); ++i) {
+        auto next = cur->openChildDir((*parts)[i]);
+        if (!next) return false;
+        owned = std::move(next);
+        cur = &(*owned);
+    }
+    return cur->unlinkEntry(parts->back());
+}
+
+bool PinnedDir::writeRelativeDurable(const fs::path& relative, std::string_view data) const {
+    if (!valid()) return false;
+    const auto parts = splitSafeRelative(relative);
+    if (!parts) return false;
+    const PinnedDir* cur = this;
+    std::optional<PinnedDir> owned;
+    for (std::size_t i = 0; i + 1 < parts->size(); ++i) {
+        auto next = cur->openChildDir((*parts)[i]);
+        if (!next) return false;
+        owned = std::move(next);
+        cur = &(*owned);
+    }
+    const int dirFd = static_cast<int>(cur->m_handle);
+    const std::string& leaf = parts->back();
+    const std::string tempName = "." + leaf + "." + transport::randomHex32() + ".tmp";
+    {
+        const File out(::openat(dirFd, tempName.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0644));
+        if (!out.valid()) return false;
+        if (!writeAll(out.get(), data.data(), data.size()) || !fullSyncFd(out.get())) {
+            (void)::unlinkat(dirFd, tempName.c_str(), 0);
+            return false;
+        }
+    }
+    if (::renameat(dirFd, tempName.c_str(), dirFd, leaf.c_str()) != 0) {
+        (void)::unlinkat(dirFd, tempName.c_str(), 0);
+        return false;
+    }
+    return fullSyncFd(dirFd);
+}
 
 bool hasNoSymlinkAncestor(const fs::path& folder) {
     return openDirNoFollow(folder).valid();

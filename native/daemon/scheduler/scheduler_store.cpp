@@ -745,14 +745,25 @@ std::vector<std::string> SchedulerStore::listActiveTriggerOwners() {
     return out;
 }
 
-std::vector<InterruptedJobRow> SchedulerStore::listInterruptedSchedulerJobs() {
-    std::vector<InterruptedJobRow> out;
+Result<std::vector<InterruptedJobRow>> SchedulerStore::listInterruptedSchedulerJobs() {
     try {
-        const auto rows = sqlQueryRows(
-            "SELECT id, user_id, worker_id, status FROM nodetool_jobs "
-            "WHERE status IN ('scheduled', 'running') AND worker_id LIKE 'scheduler:%'");
-        if (!rows) return out;
-        for (const auto& row : *rows) {
+        Json req{
+            {"sql", "SELECT id, user_id, worker_id, status FROM nodetool_jobs "
+                    "WHERE status IN ('scheduled', 'running') AND worker_id LIKE 'scheduler:%'"},
+            {"params", Json::array()},
+        };
+        auto reply = m_client.call("sql.query", std::move(req)).wait();
+        if (!reply) {
+            return reply.error();
+        }
+        const std::string body = payloadText(reply.value());
+        std::vector<InterruptedJobRow> out;
+        if (body.empty()) return out;
+        const Json parsed = Json::parse(body, nullptr, false);
+        if (parsed.is_discarded() || !parsed.is_array()) {
+            return Error{Errc::Internal, "malformed sql.query response while listing interrupted scheduler jobs", {}};
+        }
+        for (const auto& row : parsed) {
             if (!row.is_array() || row.size() < 4) continue;
             if (!row[0].is_string() || !row[1].is_string() || !row[2].is_string() || !row[3].is_string()) continue;
             out.push_back(InterruptedJobRow{
@@ -762,14 +773,16 @@ std::vector<InterruptedJobRow> SchedulerStore::listInterruptedSchedulerJobs() {
                 row[3].get<std::string>(),
             });
         }
+        return out;
+    } catch (const std::exception& ex) {
+        return Error{Errc::Internal, std::string("failed to list interrupted scheduler jobs: ") + ex.what(), {}};
     } catch (...) {
-        return {};
+        return Error{Errc::Internal, "failed to list interrupted scheduler jobs", {}};
     }
-    return out;
 }
 
-bool SchedulerStore::deliverTriggerInput(const std::string& workflowId, const std::string& nodeId, const std::string& inputId,
-                                         const Json& payload, std::int64_t nowMs) {
+DeliverInputResult SchedulerStore::deliverTriggerInput(const std::string& workflowId, const std::string& nodeId,
+                                                       const std::string& inputId, const Json& payload, std::int64_t nowMs) {
     try {
         const auto existing = rowsListAll(
             "trigger_input",
@@ -777,7 +790,7 @@ bool SchedulerStore::deliverTriggerInput(const std::string& workflowId, const st
             Json::array(),
             Json::array({"id"}),
             1);
-        if (!existing.empty()) return false;
+        if (!existing.empty()) return DeliverInputResult{DeliverInputStatus::Duplicate, std::nullopt};
 
         const std::string stamp = triggers::isoFromMs(nowMs);
         Json values{
@@ -792,9 +805,22 @@ bool SchedulerStore::deliverTriggerInput(const std::string& workflowId, const st
             {"created_at", stamp},
             {"updated_at", stamp},
         };
-        return rowsWrite(Json{{"ops", Json::array({{{"put", "trigger_input"}, {"values", std::move(values)}}})}}).has_value();
+        const auto res = rowsWrite(Json{{"ops", Json::array({{{"put", "trigger_input"}, {"values", std::move(values)}}})}});
+        if (res) return DeliverInputResult{DeliverInputStatus::Inserted, std::nullopt};
+
+        // Re-check for a concurrent race on unique input_id.
+        const auto raced = rowsListAll(
+            "trigger_input",
+            Json::array({{{"column", "input_id"}, {"op", "="}, {"value", inputId}}}),
+            Json::array(),
+            Json::array({"id"}),
+            1);
+        if (!raced.empty()) return DeliverInputResult{DeliverInputStatus::Duplicate, std::nullopt};
+        return DeliverInputResult{DeliverInputStatus::Failed, res.error().message};
+    } catch (const std::exception& ex) {
+        return DeliverInputResult{DeliverInputStatus::Failed, std::string(ex.what())};
     } catch (...) {
-        return false;
+        return DeliverInputResult{DeliverInputStatus::Failed, std::string("failed to persist trigger input")};
     }
 }
 
@@ -843,7 +869,7 @@ bool SchedulerStore::markInputProcessed(const std::string& id, const std::string
                     {"patch", "trigger_input"},
                     {"id", id},
                     {"expect", {{"updated_at", strField(row, "updated_at")}}},
-                    {"set", {{"processed", 1}, {"processed_at", nowIso}}},
+                    {"set", {{"processed", 1}, {"processed_at", nowIso}, {"cursor", nullptr}}},
                 }})},
             });
             if (res) return true;
@@ -853,6 +879,94 @@ bool SchedulerStore::markInputProcessed(const std::string& id, const std::string
         }
     }
     return false;
+}
+
+bool SchedulerStore::claimInputForLaunch(const std::string& id, const std::string& jobId, const std::string& nowIso) {
+    const std::string claimCursor = "launch_claim:" + jobId;
+    for (int attempt = 0; attempt < 3; ++attempt) {
+        try {
+            const Json row = rowsGet("trigger_input", id, Json::array({"id", "processed", "updated_at"}));
+            if (!row.is_object()) return false;
+            if (intField(row, "processed") != 0) return false;
+            const auto res = rowsWrite(Json{
+                {"ops", Json::array({{
+                    {"patch", "trigger_input"},
+                    {"id", id},
+                    {"expect", {{"updated_at", strField(row, "updated_at")}}},
+                    {"set", {{"processed", 1}, {"processed_at", nowIso}, {"cursor", claimCursor}}},
+                }})},
+            });
+            if (res) return true;
+            if (res.error().code != Errc::Conflict) return false;
+        } catch (...) {
+            return false;
+        }
+    }
+    return false;
+}
+
+bool SchedulerStore::releaseInputClaim(const std::string& id, const std::string& jobId) {
+    const std::string claimCursor = "launch_claim:" + jobId;
+    for (int attempt = 0; attempt < 3; ++attempt) {
+        try {
+            const Json row = rowsGet("trigger_input", id, Json::array({"id", "cursor", "updated_at"}));
+            if (!row.is_object()) return false;
+            if (optStrField(row, "cursor") != std::optional<std::string>(claimCursor)) return true;
+            const auto res = rowsWrite(Json{
+                {"ops", Json::array({{
+                    {"patch", "trigger_input"},
+                    {"id", id},
+                    {"expect", {{"updated_at", strField(row, "updated_at")}}},
+                    {"set", {{"processed", 0}, {"processed_at", nullptr}, {"cursor", nullptr}}},
+                }})},
+            });
+            if (res) return true;
+            if (res.error().code != Errc::Conflict) return false;
+        } catch (...) {
+            return false;
+        }
+    }
+    return false;
+}
+
+bool SchedulerStore::finalizeInputClaim(const std::string& id, const std::string& jobId) {
+    const std::string claimCursor = "launch_claim:" + jobId;
+    for (int attempt = 0; attempt < 3; ++attempt) {
+        try {
+            const Json row = rowsGet("trigger_input", id, Json::array({"id", "cursor", "updated_at"}));
+            if (!row.is_object()) return false;
+            if (optStrField(row, "cursor") != std::optional<std::string>(claimCursor)) return true;
+            const auto res = rowsWrite(Json{
+                {"ops", Json::array({{
+                    {"patch", "trigger_input"},
+                    {"id", id},
+                    {"expect", {{"updated_at", strField(row, "updated_at")}}},
+                    {"set", {{"cursor", nullptr}}},
+                }})},
+            });
+            if (res) return true;
+            if (res.error().code != Errc::Conflict) return false;
+        } catch (...) {
+            return false;
+        }
+    }
+    return false;
+}
+
+bool SchedulerStore::finalizeInputClaimByJobId(const std::string& jobId) {
+    try {
+        const std::string claimCursor = "launch_claim:" + jobId;
+        const auto rows = rowsListAll(
+            "trigger_input",
+            Json::array({{{"column", "cursor"}, {"op", "="}, {"value", claimCursor}}}),
+            Json::array(),
+            Json::array({"id"}),
+            1);
+        if (rows.empty()) return true;
+        return finalizeInputClaim(strField(rows.front(), "id"), jobId);
+    } catch (...) {
+        return false;
+    }
 }
 
 bool SchedulerStore::updateRegistrationColumns(const std::string& id, const Json& patch, const Json& events) {
