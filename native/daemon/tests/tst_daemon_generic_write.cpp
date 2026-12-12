@@ -4206,8 +4206,7 @@ void fs13PublishAtomicityAndRollback() {
     {
         const Fixture f = makeFixture("gw-fs13-pub-apply-race", 1);
         const fs::path folder = f.folder("1");
-        FolderRoots roots;
-        roots.set({folder});
+        nodetool::FolderRoots roots({folder});
         const fs::path target = folder / "fs13_target.txt";
         const fs::path staged = folder / "fs13_staged.txt";
         writeFile(target, "v1-original");
@@ -4245,8 +4244,7 @@ void fs13PublishAtomicityAndRollback() {
     {
         const Fixture f = makeFixture("gw-fs13-pub-absent-race", 1);
         const fs::path folder = f.folder("1");
-        FolderRoots roots;
-        roots.set({folder});
+        nodetool::FolderRoots roots({folder});
         const fs::path target = folder / "fs13_new.txt";
         const fs::path staged = folder / "fs13_new_staged.txt";
         writeFile(staged, "v2-new");
@@ -4283,8 +4281,7 @@ void fs13PublishAtomicityAndRollback() {
     {
         const Fixture f = makeFixture("gw-fs13-pub-rollback-preserve", 1);
         const fs::path folder = f.folder("1");
-        FolderRoots roots;
-        roots.set({folder});
+        nodetool::FolderRoots roots({folder});
         const fs::path existingTarget = folder / "fs13_existing.txt";
         const fs::path newTarget = folder / "fs13_created.txt";
         const fs::path stagedA = folder / "fs13_staged_a.txt";
