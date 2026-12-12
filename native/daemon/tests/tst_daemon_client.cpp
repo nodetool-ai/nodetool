@@ -4107,6 +4107,50 @@ void wave4Pass2Fixes() {
             "T13-2 messages.create ensure_thread via moduleCall");
         require(Json::parse(text(ensuredMsg)).at("thread_id") == ensuredThreadId, "T13-2 ensure_thread created thread");
 
+        // Concurrent back-to-back `messages.create` calls on the same thread must still receive
+        // strictly increasing `created_at` timestamps even when their `rows.list` lookups overlap.
+        constexpr std::size_t kBurstCount = 20;
+        std::vector<Op<Bytes>> burstOps;
+        burstOps.reserve(kBurstCount);
+        for (std::size_t i = 0; i < kBurstCount; ++i) {
+            burstOps.push_back(modCall("messages.create",
+                                       Json{{"thread_id", ensuredThreadId},
+                                            {"role", (i % 2 == 0) ? "assistant" : "tool"},
+                                            {"content", "burst-" + std::to_string(i)}}
+                                           .dump(),
+                                       Priority::Default));
+        }
+        std::string prevCreatedAt = Json::parse(text(ensuredMsg)).at("created_at").get<std::string>();
+        for (std::size_t i = 0; i < kBurstCount; ++i) {
+            const Bytes rowBytes = okValue(std::move(burstOps[i]).wait(),
+                                           "T13-2 concurrent messages.create #" + std::to_string(i));
+            const std::string createdAt = Json::parse(text(rowBytes)).at("created_at").get<std::string>();
+            require(createdAt > prevCreatedAt,
+                    "T13-2 concurrent messages.create timestamps must strictly advance: " + prevCreatedAt + " vs " +
+                        createdAt);
+            prevCreatedAt = createdAt;
+        }
+        const auto orderedMsgs = okValue(
+            upgraded
+                ->sqlQuery(
+                    {"SELECT role, content FROM nodetool_messages WHERE thread_id = ? ORDER BY created_at ASC, id ASC",
+                     Json::array({ensuredThreadId}),
+                     {},
+                     {}})
+                .wait(),
+            "T13-2 query ordered burst messages");
+        require(orderedMsgs.rows.size() == kBurstCount + 1,
+                "T13-2 expected all burst messages stored");
+        require(orderedMsgs.rows[0][0].get<std::string>() == "user" &&
+                    Json::parse(orderedMsgs.rows[0][1].get<std::string>()) == "First message",
+                "T13-2 first message ordered first");
+        for (std::size_t i = 0; i < kBurstCount; ++i) {
+            const auto& row = orderedMsgs.rows[i + 1];
+            require(row[0].get<std::string>() == ((i % 2 == 0) ? "assistant" : "tool") &&
+                        Json::parse(row[1].get<std::string>()) == ("burst-" + std::to_string(i)),
+                    "T13-2 concurrent burst message out of order at index " + std::to_string(i));
+        }
+
         okValue(modCall("threads.remove", Json{{"id", threadId}}.dump(), Priority::Interactive).wait(),
                 "T13-2 threads.remove via moduleCall");
         const auto leftThreads = okValue(

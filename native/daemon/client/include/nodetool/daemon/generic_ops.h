@@ -7,6 +7,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -21,6 +22,7 @@ struct RawClientAdapter {
     std::function<Op<Reply>(std::string, nlohmann::json, Bytes, CallOptions)> call;
     std::function<bool(std::string_view)> supports;
     std::function<std::shared_ptr<Lane>()> workLane;
+    std::function<void(std::function<void(std::function<void()>)>)> enqueueMessageCreate;
     std::string userId;
     std::string instanceId;
 };

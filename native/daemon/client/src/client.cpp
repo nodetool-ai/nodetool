@@ -180,7 +180,57 @@ struct Client::State : std::enable_shared_from_this<Client::State> {
     wire::Hello hello;
     transport::WakePipe wakePipe;
     std::atomic<bool> stop{false};
+    struct MessageCreateGate : std::enable_shared_from_this<MessageCreateGate> {
+        std::mutex mutex;
+        bool active = false;
+        bool pumping = false;
+        std::deque<std::function<void(std::function<void()>)>> queue;
+
+        void enqueue(std::function<void(std::function<void()>)> task) {
+            std::unique_lock lock(mutex);
+            queue.push_back(std::move(task));
+            pumpLocked(lock);
+        }
+
+        void onDone() {
+            std::unique_lock lock(mutex);
+            active = false;
+            pumpLocked(lock);
+        }
+
+        void pumpLocked(std::unique_lock<std::mutex>& lock) {
+            if (pumping) return;
+            pumping = true;
+            while (!active && !queue.empty()) {
+                auto task = std::move(queue.front());
+                queue.pop_front();
+                active = true;
+                lock.unlock();
+                auto released = std::make_shared<std::atomic<bool>>(false);
+                auto release = [weak = weak_from_this(), released]() {
+                    if (released->exchange(true, std::memory_order_acq_rel)) return;
+                    if (auto self = weak.lock()) self->onDone();
+                };
+                try {
+                    task(std::move(release));
+                } catch (...) {
+                    if (!released->exchange(true, std::memory_order_acq_rel)) {
+                        lock.lock();
+                        active = false;
+                        continue;
+                    }
+                    lock.lock();
+                    pumping = false;
+                    throw;
+                }
+                lock.lock();
+            }
+            pumping = false;
+        }
+    };
+
     std::atomic<std::uint64_t> launches{0};
+    std::shared_ptr<MessageCreateGate> messageCreateGate = std::make_shared<MessageCreateGate>();
     std::atomic<std::thread::id> ioThreadId{};
 
     mutable std::mutex mutex;
@@ -1076,6 +1126,14 @@ RawClientAdapter makeRawAdapter(const Client& client) {
     adapter.workLane = [weak]() -> std::shared_ptr<Lane> {
         auto state = weak.lock();
         return state ? state->ensureWorkLane() : nullptr;
+    };
+    adapter.enqueueMessageCreate = [weak](std::function<void(std::function<void()>)> task) {
+        auto state = weak.lock();
+        if (!state || !state->messageCreateGate) {
+            task([] {});
+            return;
+        }
+        state->messageCreateGate->enqueue(std::move(task));
     };
     adapter.userId = client.m_state->hello.userId;
     adapter.instanceId = client.m_state->hello.instance;
