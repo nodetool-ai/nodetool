@@ -59,6 +59,7 @@ const ADD_INGREDIENTS_BUTTON = `${PROMPT_BOX} button[aria-label="Add ingredients
 const AGENT_SWITCH = 'button[aria-label="Flow Agent"]';
 const AGENT_PANEL_CLOSE = 'flow-agent-panel button[aria-label="Close"]';
 const MODEL_DROPDOWN = '.cdk-overlay-container button[aria-label="Select model family"]';
+const ASPECT_DROPDOWN = '.cdk-overlay-container button[aria-label^="Aspect ratio"]';
 const OVERLAY = ".cdk-overlay-container";
 const IMAGE_FULL_SIZE_SUFFIX = "=s0";
 const VIDEO_MP4_SUFFIX = "=mm,22,15";
@@ -155,6 +156,15 @@ export function flowVideoDownloadUrl(url: string): string {
   return `${stripFlowMediaSuffix(url)}${VIDEO_MP4_SUFFIX}`;
 }
 
+/** Normalize an aspect ratio string (`"16 / 9"` -> `"16:9"`); `"auto"` or blank returns null. */
+function normalizeAspectRatio(aspectRatio?: string | null): string | null {
+  if (!aspectRatio) return null;
+  const trimmed = aspectRatio.trim();
+  if (!trimmed || trimmed.toLowerCase() === "auto") return null;
+  const spaced = /^(\d+)\s*[:/]\s*(\d+)$/.exec(trimmed);
+  return spaced ? `${spaced[1]}:${spaced[2]}` : trimmed;
+}
+
 /** Resolve an image aspect ratio from explicit ratio or pixel dimensions. */
 export function resolveAspectRatio(
   allowed: readonly string[],
@@ -163,10 +173,11 @@ export function resolveAspectRatio(
   height?: number | null,
   fallback = "16:9"
 ): string {
-  if (aspectRatio) {
-    if (allowed.includes(aspectRatio)) return aspectRatio;
+  const normalized = normalizeAspectRatio(aspectRatio);
+  if (normalized) {
+    if (allowed.includes(normalized)) return normalized;
     throw new Error(
-      `Google Flow does not support aspect ratio ${aspectRatio}. Use one of ${allowed.join(", ")}`
+      `Google Flow does not support aspect ratio ${normalized}. Use one of ${allowed.join(", ")}`
     );
   }
   if (width && height && width > 0 && height > 0) {
@@ -506,8 +517,83 @@ async function setLengthSlider(seconds: number): Promise<void> {
   await sleep(300, activeSignal);
 }
 
+/**
+ * Select `aspectRatio` inside the open settings overlay.
+ *
+ * Flow renders image aspect ratios as a dropdown menu (`button[aria-label^="Aspect ratio"]`
+ * opening `[role="menuitemradio"]` items like `"16:9 Widescreen"`, `"21:9 Cinematic"`)
+ * and video aspect ratios as `button[role="radio"]` controls (`crop_16_9` / `crop_9_16`).
+ * Support both shapes and match exact `\d+:\d+` tokens so `"1:9"` never collides with `"21:9"`.
+ */
+async function selectAspectInOverlay(aspectRatio: string): Promise<void> {
+  const dropdown = await evaluate<{ present: boolean; current: string | null }>(
+    `/*nt:flow:aspect-current*/ (() => {
+      const btn = document.querySelector(${JSON.stringify(ASPECT_DROPDOWN)});
+      if (!btn) return { present: false, current: null };
+      const raw = (btn.getAttribute("aria-label") || "") + " " + (btn.innerText || "");
+      const m = /\\b(\\d+:\\d+)\\b/.exec(raw);
+      return { present: true, current: m ? m[1] : null };
+    })()`
+  );
+
+  if (dropdown.present) {
+    if (dropdown.current === aspectRatio) return;
+
+    await evaluate(`/*nt:flow:aspect-open*/ (() => {
+      const btn = document.querySelector(${JSON.stringify(ASPECT_DROPDOWN)});
+      if (btn) btn.click();
+      return Boolean(btn);
+    })()`);
+
+    const menuItems = await poll<string[]>(
+      `/*nt:flow:aspect-items*/ (() => {
+        const items = [...document.querySelectorAll(${JSON.stringify(`${OVERLAY} [role="menuitemradio"], ${OVERLAY} [role="menuitem"]`)})]
+          .filter((i) => /\\b\\d+:\\d+\\b/.test(i.innerText || ""));
+        return items.length > 0 ? items.map((i) => (i.innerText || "").trim().replace(/\\s+/g, " ")) : null;
+      })()`,
+      OVERLAY_TIMEOUT_MS
+    );
+    if (!menuItems) {
+      throw new Error("Google Flow aspect ratio menu did not open");
+    }
+
+    const picked = await evaluate<boolean>(`/*nt:flow:aspect-pick*/ (() => {
+      const wanted = ${JSON.stringify(aspectRatio)};
+      const items = [...document.querySelectorAll(${JSON.stringify(`${OVERLAY} [role="menuitemradio"], ${OVERLAY} [role="menuitem"]`)})];
+      const target = items.find((i) => {
+        const m = /\\b(\\d+:\\d+)\\b/.exec(i.innerText || "");
+        return m && m[1] === wanted;
+      });
+      if (!target) return false;
+      target.click();
+      return true;
+    })()`);
+    if (!picked) {
+      throw new Error(
+        `Google Flow settings does not offer aspect ratio "${aspectRatio}". Available: ${menuItems.join(", ")}`
+      );
+    }
+    await sleep(250, activeSignal);
+    return;
+  }
+
+  const ratioIcon = ASPECT_ICONS[aspectRatio];
+  const iconCheck = ratioIcon
+    ? `b.querySelector("mat-icon")?.textContent?.trim() === ${JSON.stringify(ratioIcon)} || `
+    : "";
+  await clickOverlayRadio(
+    "aspect",
+    `${iconCheck}((/\\b(\\d+:\\d+)\\b/.exec(b.innerText || "")?.[1]) === ${JSON.stringify(aspectRatio)})`,
+    aspectRatio
+  );
+}
+
 /** Configure Flow's settings popover for image generation (`x1`). */
-async function configureImageSettings(spec: FlowImageModelSpec, aspectRatio: string): Promise<void> {
+async function configureImageSettings(
+  spec: FlowImageModelSpec,
+  aspectRatio: string,
+  resolution?: string | null
+): Promise<void> {
   await evaluate(`/*nt:flow:settings-open*/ (() => {
     document.querySelector(${JSON.stringify(SETTINGS_TRIGGER)})?.click();
     return true;
@@ -517,15 +603,23 @@ async function configureImageSettings(spec: FlowImageModelSpec, aspectRatio: str
 
   await clickOverlayRadio("mode-image", 'b.querySelector("mat-icon")?.textContent?.trim() === "image"', "Image");
   await selectModelInOverlay(spec.menuLabel);
+  await selectAspectInOverlay(aspectRatio);
 
-  const ratioIcon = ASPECT_ICONS[aspectRatio];
-  if (ratioIcon) {
+  if (resolution && spec.resolutions) {
+    const normalized = spec.resolutions.find((r) => r.toLowerCase() === resolution.toLowerCase());
+    if (!normalized) {
+      await closeOverlays();
+      throw new Error(
+        `Google Flow model ${spec.name} does not offer resolution ${resolution}. Use one of ${spec.resolutions.join(", ")}`
+      );
+    }
     await clickOverlayRadio(
-      "aspect",
-      `b.querySelector("mat-icon")?.textContent?.trim() === ${JSON.stringify(ratioIcon)} || (b.innerText || "").includes(${JSON.stringify(aspectRatio)})`,
-      aspectRatio
+      "resolution",
+      `(b.innerText || "").trim().toLowerCase() === ${JSON.stringify(normalized.toLowerCase())}`,
+      normalized
     );
   }
+
   await clickOverlayRadio("count-1", '(b.innerText || "").trim() === "x1"', "x1");
   await closeOverlays();
 }
@@ -553,15 +647,7 @@ async function configureVideoSettings(
     subMode === "frames" ? "Frames" : "Ingredients"
   );
   await selectModelInOverlay(spec.menuLabel);
-
-  const ratioIcon = ASPECT_ICONS[aspectRatio];
-  if (ratioIcon) {
-    await clickOverlayRadio(
-      "aspect",
-      `b.querySelector("mat-icon")?.textContent?.trim() === ${JSON.stringify(ratioIcon)} || (b.innerText || "").includes(${JSON.stringify(aspectRatio)})`,
-      aspectRatio
-    );
-  }
+  await selectAspectInOverlay(aspectRatio);
 
   if (resolution && spec.resolutions) {
     const normalized = spec.resolutions.find((r) => r.toLowerCase() === resolution.toLowerCase());
@@ -675,7 +761,8 @@ async function uploadImageInOpenPicker(
   // (b) Flow auto-attaching the image directly to the prompt box, or
   // (c) the uploaded asset appearing in the picker so we can click it to attach.
   const deadline = Date.now() + UPLOAD_TIMEOUT_MS;
-  let pickedFromOverlay = false;
+  let selectedFromOverlay = false;
+  let clickedAddButton = false;
   while (Date.now() < deadline) {
     await sleep(400, activeSignal);
     await assertNoBlockingChallenge();
@@ -688,20 +775,39 @@ async function uploadImageInOpenPicker(
       return;
     }
 
-    if (!pickedFromOverlay) {
-      const clickedNew = await evaluate<boolean>(`/*nt:flow:pick-uploaded*/ (() => {
+    if (!selectedFromOverlay) {
+      const result = await evaluate<{ selected: boolean; added: boolean } | boolean>(`/*nt:flow:pick-uploaded*/ (() => {
         const before = new Set(${JSON.stringify(beforeOverlayImgs)});
         const ov = document.querySelector(${JSON.stringify(OVERLAY)});
-        if (!ov) return false;
+        if (!ov) return { selected: false, added: false };
         const fresh = [...ov.querySelectorAll("img")].find((i) => i.src && !before.has(i.src));
-        if (!fresh) return false;
+        if (!fresh) return { selected: false, added: false };
         const clickable = fresh.closest('button, [role="option"], [role="button"]') || fresh;
         clickable.click();
         const addBtn = [...ov.querySelectorAll("button")].find((b) => /add to prompt/i.test(b.innerText || ""));
-        if (addBtn) addBtn.click();
+        const canAdd = Boolean(addBtn && !addBtn.disabled && addBtn.getAttribute("aria-disabled") !== "true");
+        if (canAdd) addBtn.click();
+        return { selected: true, added: canAdd };
+      })()`);
+      if (typeof result === "boolean") {
+        if (result) {
+          selectedFromOverlay = true;
+          clickedAddButton = true;
+        }
+      } else if (result?.selected) {
+        selectedFromOverlay = true;
+        clickedAddButton = result.added;
+      }
+    } else if (!clickedAddButton) {
+      const added = await evaluate<boolean>(`/*nt:flow:add-to-prompt*/ (() => {
+        const ov = document.querySelector(${JSON.stringify(OVERLAY)});
+        if (!ov) return false;
+        const addBtn = [...ov.querySelectorAll("button")].find((b) => /add to prompt/i.test(b.innerText || ""));
+        if (!addBtn || addBtn.disabled || addBtn.getAttribute("aria-disabled") === "true") return false;
+        addBtn.click();
         return true;
       })()`);
-      if (clickedNew) pickedFromOverlay = true;
+      if (added) clickedAddButton = true;
     }
   }
   await closeOverlays();
@@ -1070,6 +1176,7 @@ export class GoogleFlowProvider extends BaseProvider {
   override async textToImage(params: TextToImageParams): Promise<Uint8Array> {
     return this.runImageGeneration(params.model.id, params.prompt, [], {
       aspectRatio: params.aspectRatio,
+      resolution: params.resolution,
       width: params.width,
       height: params.height,
       negativePrompt: params.negativePrompt,
@@ -1086,6 +1193,7 @@ export class GoogleFlowProvider extends BaseProvider {
     }
     return this.runImageGeneration(params.model.id, params.prompt, images, {
       aspectRatio: params.aspectRatio,
+      resolution: params.resolution,
       width: params.targetWidth,
       height: params.targetHeight,
       negativePrompt: params.negativePrompt,
@@ -1158,6 +1266,7 @@ export class GoogleFlowProvider extends BaseProvider {
     images: readonly Uint8Array[],
     options: {
       aspectRatio?: string | null;
+      resolution?: string | null;
       width?: number | null;
       height?: number | null;
       negativePrompt?: string | null;
@@ -1178,7 +1287,7 @@ export class GoogleFlowProvider extends BaseProvider {
     return serialized(async () => {
       activeSignal = options.signal;
       await ensureProjectComposerReady();
-      await configureImageSettings(spec, ratio);
+      await configureImageSettings(spec, ratio, options.resolution);
       await clearComposerAttachments();
       await attachIngredientImages(images);
 

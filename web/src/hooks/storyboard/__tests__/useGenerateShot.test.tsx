@@ -456,6 +456,58 @@ describe("keyframe prompt composition", () => {
     });
     expect(String(data.prompt)).not.toContain("entity://");
   });
+
+  it("preserves entity tokens when the selected still model is not yet in the catalog", async () => {
+    const store = useStoryboardStore.getState();
+    store.setImageModel(BOARD, stillModel);
+    store.setEntityIds(BOARD, ["ent-1"]);
+    const shotToRender: Shot = { ...shot, id: "shot-unloaded-model", entity_ids: ["ent-1"] };
+    store.upsertShot(BOARD, shotToRender);
+    mockEntities.push(location);
+
+    const { result } = renderHook(() => useGenerateShot());
+    await act(async () => {
+      await result.current.generateKeyframe(BOARD, shotToRender);
+    });
+
+    const data = sentData();
+    expect(data.prompt).toBe("a lighthouse\nentity://ent-1");
+    expect(String(data.prompt)).not.toContain("Consistency references");
+  });
+
+  it("resolves entities attached only on shot.entity_ids when absent from board.entityIds", async () => {
+    mockImageModels.push({
+      id: "model-1",
+      provider: "prov",
+      supported_tasks: ["image_to_image"]
+    });
+    const character: Entity = {
+      type: "entity",
+      id: "ent-shot-only",
+      name: "Mara",
+      kind: "character",
+      descriptor: "yellow raincoat",
+      reference_images: [{ type: "image", asset_id: "ref-mara" }]
+    };
+    const store = useStoryboardStore.getState();
+    store.setImageModel(BOARD, stillModel);
+    store.setEntityIds(BOARD, []);
+    const shotToRender: Shot = {
+      ...shot,
+      id: "shot-only-entity",
+      entity_ids: ["ent-shot-only"]
+    };
+    store.upsertShot(BOARD, shotToRender);
+    mockEntities.push(character);
+
+    const { result } = renderHook(() => useGenerateShot());
+    await act(async () => {
+      await result.current.generateKeyframe(BOARD, shotToRender);
+    });
+
+    const data = sentData();
+    expect(data.prompt).toBe("a lighthouse\nentity://ent-shot-only");
+  });
 });
 
 describe("clip generation on a script-linked board", () => {

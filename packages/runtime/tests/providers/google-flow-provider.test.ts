@@ -12,6 +12,14 @@ import type { ImageModel, VideoModel } from "../../src/providers/types.js";
 
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
 const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 0x4a, 0x46]);
+const AVIF = new Uint8Array([
+  0, 0, 0, 0x1c, 0x66, 0x74, 0x79, 0x70, // size=28, "ftyp"
+  0x61, 0x76, 0x69, 0x66, // major brand "avif"
+  0, 0, 0, 0, // minor version
+  0x6d, 0x69, 0x66, 0x31, // compatible "mif1"
+  0x61, 0x76, 0x69, 0x66, // compatible "avif"
+  0, 0, 0, 0
+]);
 const MP4 = new Uint8Array([0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70, 0x6d, 0x70, 0x34, 0x32]);
 const IMAGE_BASE = "https://flow.google.com/asb/img-token-new";
 const VIDEO_BASE = "https://flow.google.com/asb/vid-token-new";
@@ -47,16 +55,29 @@ interface FakeFlowState {
   preSubmitGrids?: FakeTile[][];
   /** What the earlier tiles look like once this request has submitted. Defaults to `existingTiles`. */
   earlierTilesAfterSubmit?: FakeTile[];
+  /** Use Flow's new image aspect ratio dropdown menu instead of legacy radios. */
+  aspectDropdown?: {
+    current: string;
+    items: string[];
+  };
+  /** Simulate Angular enabling "Add to prompt" one poll after selecting the uploaded tile. */
+  delayedAddToPrompt?: boolean;
+  /** Resolution radio labels exposed in the open settings overlay (defaults to all). */
+  availableResolutions?: string[];
 }
 
 interface FakeFlowRecorder {
   navigations: string[];
   radios: string[];
   pickedModels: string[];
+  pickedAspects: string[];
   typedPrompts: string[];
   clicks: Array<{ x: number; y: number }>;
   downloads: string[];
   uploadedFiles: number;
+  uploadedMimes: string[];
+  uploadedNames: string[];
+  addToPromptClicks: number;
   releases: number;
   scripts: string[];
   sliderClickXs: number[];
@@ -67,10 +88,14 @@ function installFakeFlowTab(options: FakeFlowState = {}): FakeFlowRecorder {
     navigations: [],
     radios: [],
     pickedModels: [],
+    pickedAspects: [],
     typedPrompts: [],
     clicks: [],
     downloads: [],
     uploadedFiles: 0,
+    uploadedMimes: [],
+    uploadedNames: [],
+    addToPromptClicks: 0,
     releases: 0,
     scripts: [],
     sliderClickXs: []
@@ -78,11 +103,13 @@ function installFakeFlowTab(options: FakeFlowState = {}): FakeFlowRecorder {
 
   let pathname = options.pathname ?? "/project/proj-123";
   let currentModel = options.currentModelLabel ?? "🍌 Nano Banana 2.1";
+  let currentAspect = options.aspectDropdown?.current ?? null;
   let agentOn = options.agentOn ?? false;
   let boxImages = 0;
   let submitted = false;
   let gridReadsAfterSubmit = 0;
   let uploadTriggered = false;
+  let tileSelected = false;
   let pendingPollsRemaining = options.pendingPolls ?? 1;
   const resultKind = options.resultKind ?? "image";
   const resultUrl = options.resultUrl ?? (resultKind === "video" ? VIDEO_BASE : IMAGE_BASE);
@@ -92,6 +119,7 @@ function installFakeFlowTab(options: FakeFlowState = {}): FakeFlowRecorder {
   const preSubmitGrids = [...(options.preSubmitGrids ?? [beforeTiles])];
   const existingTiles = options.earlierTilesAfterSubmit ?? beforeTiles;
   const models = options.availableModels ?? [
+    "🍌 Nano Banana 3",
     "🍌 Nano Banana Pro",
     "🍌 Nano Banana 2 Lite",
     "🍌 Nano Banana 2.1",
@@ -192,18 +220,56 @@ function installFakeFlowTab(options: FakeFlowState = {}): FakeFlowRecorder {
           rec.pickedModels.push(label);
           return true;
         }
+        case "aspect-current":
+          return options.aspectDropdown
+            ? { present: true, current: currentAspect }
+            : { present: false, current: null };
+        case "aspect-open":
+          return Boolean(options.aspectDropdown);
+        case "aspect-items":
+          return options.aspectDropdown?.items ?? null;
+        case "aspect-pick": {
+          const wanted = /const wanted = ("[^"]+");/.exec(expression)?.[1];
+          const ratio = wanted ? (JSON.parse(wanted) as string) : "";
+          const match = options.aspectDropdown?.items.find((item) => {
+            const m = /\b(\d+:\d+)\b/.exec(item);
+            return m && m[1] === ratio;
+          });
+          if (!match) return false;
+          currentAspect = ratio;
+          rec.pickedAspects.push(ratio);
+          return true;
+        }
         case "slider-info":
           return { min: 0, max: 12, current: 5, x: 400, y: 520, width: 200 };
         case "box-imgs":
           return boxImages;
         case "picker-before":
           return [];
-        case "upload-trigger":
+        case "upload-trigger": {
           uploadTriggered = true;
+          tileSelected = false;
           rec.uploadedFiles += 1;
-          if (!options.dialogOnUpload) boxImages += 1;
+          const fileMatch = /new File\(\[data\], ("[^"]+"), \{ type: ("[^"]+") \}\)/.exec(expression);
+          if (fileMatch) {
+            rec.uploadedNames.push(JSON.parse(fileMatch[1]) as string);
+            rec.uploadedMimes.push(JSON.parse(fileMatch[2]) as string);
+          }
+          if (!options.dialogOnUpload && !options.delayedAddToPrompt) boxImages += 1;
           return { ok: true };
+        }
         case "pick-uploaded":
+          if (options.delayedAddToPrompt) {
+            tileSelected = true;
+            return { selected: true, added: false };
+          }
+          return { selected: false, added: false };
+        case "add-to-prompt":
+          if (options.delayedAddToPrompt && tileSelected) {
+            rec.addToPromptClicks += 1;
+            boxImages += 1;
+            return true;
+          }
           return false;
         case "type": {
           const inserted = /insertText", false, ("(?:[^"\\]|\\.)*")/.exec(expression)?.[1];
@@ -258,7 +324,17 @@ function installFakeFlowTab(options: FakeFlowState = {}): FakeFlowRecorder {
         }
         default:
           if (tag.startsWith("radio:")) {
-            rec.radios.push(tag.slice("radio:".length));
+            const radioName = tag.slice("radio:".length);
+            if (radioName === "resolution" && options.availableResolutions) {
+              const wanted = /===\s*("[^"]+")|startsWith\(("[^"]+")\)/.exec(expression);
+              const rawWanted = wanted?.[1] ?? wanted?.[2];
+              const target = rawWanted ? (JSON.parse(rawWanted) as string).toLowerCase() : "";
+              const found = options.availableResolutions.some(
+                (label) => label.toLowerCase() === target || label.toLowerCase().startsWith(target)
+              );
+              if (!found) return false;
+            }
+            rec.radios.push(radioName);
             return true;
           }
           throw new Error(`Unhandled fake Flow script: ${tag}`);
@@ -289,9 +365,13 @@ describe("GoogleFlowProvider URL and aspect helpers", () => {
     );
   });
 
-  it("resolves explicit ratios, nearest dimensions, and rejects unsupported ratios", () => {
-    const ratios = ["16:9", "4:3", "1:1", "3:4", "9:16"];
+  it("resolves explicit ratios, normalized ratios, auto, nearest dimensions, and rejects unsupported ratios", () => {
+    const ratios = ["16:9", "21:9", "4:3", "1:1", "3:4", "9:16"];
     expect(resolveAspectRatio(ratios, "1:1")).toBe("1:1");
+    expect(resolveAspectRatio(ratios, "21:9")).toBe("21:9");
+    expect(resolveAspectRatio(ratios, "16 / 9")).toBe("16:9");
+    expect(resolveAspectRatio(ratios, "auto", 1080, 1920)).toBe("9:16");
+    expect(resolveAspectRatio(ratios, "auto")).toBe("16:9");
     expect(resolveAspectRatio(ratios, null, 1080, 1920)).toBe("9:16");
     expect(resolveAspectRatio(ratios, null, 1024, 1024)).toBe("1:1");
     expect(() => resolveAspectRatio(["16:9", "9:16"], "1:1")).toThrow(/aspect ratio 1:1/i);
@@ -307,6 +387,7 @@ describe("GoogleFlowProvider catalog and chat rejection", () => {
     const videos = await provider.getAvailableVideoModels();
 
     expect(images.map((m) => m.id)).toEqual([
+      "nano-banana-3",
       "nano-banana-2.1",
       "nano-banana-pro",
       "nano-banana-2-lite"
@@ -387,6 +468,123 @@ describe("GoogleFlowProvider image and video generation", () => {
     expect(rec.pickedModels).toEqual(["Nano Banana Pro"]);
     expect(rec.typedPrompts).toEqual(["Place the bottle on marble\n\nAvoid: text watermark"]);
     expect(rec.downloads).toEqual([`${IMAGE_BASE}=s0`]);
+  });
+
+  it("selects 21:9 through Flow's aspect ratio dropdown menu and supports Nano Banana 3", async () => {
+    const rec = installFakeFlowTab({
+      currentModelLabel: "🍌 Nano Banana 2.1",
+      aspectDropdown: {
+        current: "16:9",
+        items: ["8:1 Wide banner", "4:1 Panoramic", "21:9 Cinematic", "16:9 Widescreen", "1:1 Profile"]
+      },
+      resultKind: "image",
+      downloadBytes: JPEG
+    });
+    const provider = new GoogleFlowProvider();
+
+    const promise = provider.textToImage({
+      model: imageModel("nano-banana-3"),
+      prompt: "Wide desert horizon",
+      aspectRatio: "21:9",
+      resolution: "1K"
+    });
+    await vi.runAllTimersAsync();
+    const bytes = await promise;
+
+    expect(bytes).toEqual(JPEG);
+    expect(rec.pickedModels).toEqual(["Nano Banana 3"]);
+    expect(rec.pickedAspects).toEqual(["21:9"]);
+    expect(rec.radios).toEqual(["mode-image", "resolution", "count-1"]);
+    expect(rec.downloads).toEqual([`${IMAGE_BASE}=s0`]);
+  });
+
+  it("skips opening the aspect ratio dropdown when Flow is already set to the requested ratio", async () => {
+    const rec = installFakeFlowTab({
+      currentModelLabel: "🍌 Nano Banana 3",
+      aspectDropdown: {
+        current: "16:9",
+        items: ["21:9 Cinematic", "16:9 Widescreen", "9:16 Stories"]
+      },
+      resultKind: "image",
+      downloadBytes: JPEG
+    });
+    const provider = new GoogleFlowProvider();
+
+    const promise = provider.textToImage({
+      model: imageModel("nano-banana-3"),
+      prompt: "Sunset pier",
+      aspectRatio: "16:9"
+    });
+    await vi.runAllTimersAsync();
+    await expect(promise).resolves.toEqual(JPEG);
+    expect(rec.pickedAspects).toEqual([]);
+    expect(rec.scripts).not.toContain("aspect-open");
+  });
+
+  it("retries clicking Add to prompt on a subsequent poll when Angular enables it after tile selection", async () => {
+    const rec = installFakeFlowTab({
+      delayedAddToPrompt: true,
+      resultKind: "image",
+      downloadBytes: JPEG
+    });
+    const provider = new GoogleFlowProvider();
+
+    const promise = provider.imageToImage([PNG], {
+      model: imageModel("nano-banana-3"),
+      prompt: "Keep the character consistent",
+      aspectRatio: "16:9"
+    });
+    await vi.runAllTimersAsync();
+    await expect(promise).resolves.toEqual(JPEG);
+    expect(rec.uploadedFiles).toBe(1);
+    expect(rec.addToPromptClicks).toBe(1);
+  });
+
+  it("uploads AVIF reference images with image/avif MIME type and .avif extension", async () => {
+    const rec = installFakeFlowTab({ resultKind: "image", downloadBytes: JPEG });
+    const provider = new GoogleFlowProvider();
+
+    const promise = provider.imageToImage([AVIF], {
+      model: imageModel("nano-banana-3"),
+      prompt: "Preserve the jacket",
+      aspectRatio: "16:9"
+    });
+    await vi.runAllTimersAsync();
+    await expect(promise).resolves.toEqual(JPEG);
+    expect(rec.uploadedNames).toEqual(["reference-1.avif"]);
+    expect(rec.uploadedMimes).toEqual(["image/avif"]);
+  });
+
+  it("rejects unsupported resolutions and missing resolution controls on Nano Banana 3", async () => {
+    installFakeFlowTab({
+      currentModelLabel: "🍌 Nano Banana 3",
+      availableResolutions: ["1k"],
+      resultKind: "image",
+      downloadBytes: JPEG
+    });
+    const provider = new GoogleFlowProvider();
+
+    const unsupported = provider.textToImage({
+      model: imageModel("nano-banana-3"),
+      prompt: "Mountain lake",
+      aspectRatio: "16:9",
+      resolution: "4K"
+    });
+    const unsupportedAssertion = expect(unsupported).rejects.toThrow(
+      /does not offer resolution 4K/i
+    );
+    await vi.runAllTimersAsync();
+    await unsupportedAssertion;
+
+    const missingControl = provider.textToImage({
+      model: imageModel("nano-banana-3"),
+      prompt: "Mountain lake",
+      aspectRatio: "16:9",
+      resolution: "2K"
+    });
+    const missingAssertion = expect(missingControl).rejects.toThrow(/no "2K" option/i);
+    await vi.runAllTimersAsync();
+    await missingAssertion;
   });
 
   it("runs textToVideo with Veo 3.1 Lite and downloads =mm,22,15 MP4", async () => {

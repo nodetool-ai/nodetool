@@ -43,7 +43,7 @@ import {
   type AceStepResolution
 } from "@nodetool-ai/runtime";
 import type { DirectInferenceHandler } from "./inference.js";
-import { serverModelInterfaces } from "./model-interfaces.js";
+import { resolveSessionModelInterfaces } from "./model-interfaces.js";
 import type { RunJobRequest } from "./job-execution.js";
 
 const log = createLogger("nodetool.websocket.runner");
@@ -812,7 +812,7 @@ export class CommandRouter {
       const userId = this.deps.session.requireUserId();
       const ids = requestIdsOf(data);
       return this.runRpc(command, requestId, () =>
-        lookupGenerations(serverModelInterfaces(), userId, ids)
+        lookupGenerations(resolveSessionModelInterfaces(userId), userId, ids)
       );
     },
 
@@ -824,7 +824,7 @@ export class CommandRouter {
     attach_generation: async ({ command, data, requestId }) => {
       const userId = this.deps.session.requireUserId();
       return this.runRpc(command, requestId, () =>
-        attachGeneration(serverModelInterfaces(), userId, parseAttachGenerationData(data))
+        attachGeneration(resolveSessionModelInterfaces(userId), userId, parseAttachGenerationData(data))
       );
     },
 
@@ -888,7 +888,7 @@ export class CommandRouter {
           }
         }
         const generations = await cancelGenerationsByRequestIds(
-          serverModelInterfaces(),
+          resolveSessionModelInterfaces(userId),
           userId,
           ids
         );
