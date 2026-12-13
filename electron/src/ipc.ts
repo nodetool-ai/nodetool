@@ -45,6 +45,7 @@ import { setMenuCloudTransfer, setMenuSnapToGrid } from "./menu";
 import { installMcpBundle } from "./mcpBundle";
 import { getVstHost, setVstEventWindowFilter } from "./vstHost";
 import { getCloudAccount, getCloudSockets } from "./cloudAccount";
+import { isCloudWindowId } from "./cloudWindow";
 import { cloudWindowLocalCall, getCloudWindow } from "./cloudWindowHost";
 import { showSystemNotification } from "./systemNotifications";
 import { IpcRequest } from "./types.d";
@@ -688,10 +689,70 @@ export function initializeIpcHandlers(): void {
     await setupWorkflowShortcuts();
   });
 
-  createIpcMainHandler(IpcChannels.INSTALL_UPDATE, async () => {
-    const { quitAndInstallUpdate } = await import("./updater");
-    logMessage("User requested to install update and restart");
-    quitAndInstallUpdate();
+  const validateTrustedLocalUpdateSender = (
+    event: Electron.IpcMainInvokeEvent,
+  ): string | null => {
+    const sender = event?.sender;
+    if (!sender || !Number.isInteger(sender.id)) {
+      return "Application updates are only available to trusted local windows";
+    }
+    if (isCloudWindowId(sender.id) || getCloudWindow().isCloudWindow(sender.id)) {
+      return "Application updates are not available in the cloud window";
+    }
+    const frameUrl = event.senderFrame?.url;
+    const url = isNonEmptyString(frameUrl) ? frameUrl : (sender.getURL?.() ?? "");
+    if (url && !isTrustedAppOrigin(url)) {
+      return "Application updates are only available to trusted local windows";
+    }
+    return null;
+  };
+
+  createIpcMainHandler(IpcChannels.UPDATE_GET_STATE, async (event) => {
+    try {
+      const denied = validateTrustedLocalUpdateSender(event);
+      if (denied) {
+        return { ok: false, error: denied, code: "ipc" };
+      }
+      const { getUpdateState } = await import("./updater");
+      return { ok: true, data: getUpdateState() };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      logMessage(`Failed to get update state via IPC: ${message}`, "error");
+      return { ok: false, error: message, code: "ipc" };
+    }
+  });
+
+  createIpcMainHandler(IpcChannels.UPDATE_CHECK, async (event) => {
+    try {
+      const denied = validateTrustedLocalUpdateSender(event);
+      if (denied) {
+        return { ok: false, error: denied, code: "ipc" };
+      }
+      const { checkForUpdatesManually } = await import("./updater");
+      return { ok: true, data: await checkForUpdatesManually() };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      logMessage(`Failed to check for updates via IPC: ${message}`, "error");
+      return { ok: false, error: message, code: "ipc" };
+    }
+  });
+
+  createIpcMainHandler(IpcChannels.INSTALL_UPDATE, async (event) => {
+    let senderChecked = false;
+    try {
+      const denied = validateTrustedLocalUpdateSender(event);
+      if (denied) {
+        return { ok: false, error: denied, code: "ipc" };
+      }
+      senderChecked = true;
+      const { quitAndInstallUpdate } = await import("./updater");
+      logMessage("User requested to install update and restart");
+      return await quitAndInstallUpdate();
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      logMessage(`Failed to install update via IPC: ${message}`, "error");
+      return { ok: false, error: message, code: senderChecked ? "install" : "ipc" };
+    }
   });
 
   // Window control handlers. Act on the window that sent the request: the
@@ -1223,8 +1284,18 @@ export function initializeIpcHandlers(): void {
     },
   );
 
-  // Auto-updates settings handlers (opt-in)
-  createIpcMainHandler(IpcChannels.SETTINGS_GET_AUTO_UPDATES, async () => {
+  const assertTrustedLocalUpdateSettingsSender = (
+    event: Electron.IpcMainInvokeEvent,
+  ): void => {
+    const denied = validateTrustedLocalUpdateSender(event);
+    if (denied) {
+      throw new Error(denied);
+    }
+  };
+
+  // Auto-updates settings handlers (opt-in; local windows only)
+  createIpcMainHandler(IpcChannels.SETTINGS_GET_AUTO_UPDATES, async (event) => {
+    assertTrustedLocalUpdateSettingsSender(event);
     const settings = await readSettingsAsync();
     // Auto-updates are opt-in, default to false
     return settings.autoUpdatesEnabled === true;
@@ -1232,7 +1303,8 @@ export function initializeIpcHandlers(): void {
 
   createIpcMainHandler(
     IpcChannels.SETTINGS_SET_AUTO_UPDATES,
-    async (_event, enabled) => {
+    async (event, enabled) => {
+      assertTrustedLocalUpdateSettingsSender(event);
       if (!isBoolean(enabled)) {
         throw new Error(`Invalid auto-updates value: ${String(enabled)}`);
       }
@@ -1242,14 +1314,16 @@ export function initializeIpcHandlers(): void {
     },
   );
 
-  createIpcMainHandler(IpcChannels.SETTINGS_GET_UPDATE_CHANNEL, async () => {
+  createIpcMainHandler(IpcChannels.SETTINGS_GET_UPDATE_CHANNEL, async (event) => {
+    assertTrustedLocalUpdateSettingsSender(event);
     const settings = await readSettingsAsync();
     return getUpdateChannel(settings, app.getVersion());
   });
 
   createIpcMainHandler(
     IpcChannels.SETTINGS_SET_UPDATE_CHANNEL,
-    async (_event, channel) => {
+    async (event, channel) => {
+      assertTrustedLocalUpdateSettingsSender(event);
       const nextChannel = normalizeUpdateChannel(channel);
       if (!nextChannel) {
         throw new Error(`Invalid update channel: ${String(channel)}`);

@@ -14,6 +14,8 @@
 import { contextBridge, ipcRenderer, webUtils } from "electron";
 
 import {
+  AppUpdateIpcResult,
+  AppUpdateState,
   IpcChannels,
   IpcEvents,
   MenuEventData,
@@ -477,6 +479,29 @@ const vstApi = {
   onEvent: createEventSubscription(IpcChannels.VST_EVENT),
 };
 
+// ============================================================================
+// updates: Application update events (local windows only; hidden in cloud window)
+// ============================================================================
+const updatesApi = {
+  /** Get the current desktop update state */
+  getState: (): Promise<AppUpdateIpcResult<AppUpdateState>> =>
+    ipcRenderer.invoke(IpcChannels.UPDATE_GET_STATE),
+
+  /** Check GitHub Releases for a newer desktop build */
+  checkForUpdates: (): Promise<AppUpdateIpcResult<AppUpdateState>> =>
+    ipcRenderer.invoke(IpcChannels.UPDATE_CHECK),
+
+  /** Subscribe to desktop update state transitions */
+  onStateChange: createEventSubscription(IpcChannels.UPDATE_STATE_CHANGED),
+
+  /** Subscribe to update available event */
+  onAvailable: createEventSubscription(IpcChannels.UPDATE_AVAILABLE),
+
+  /** Restart and install the downloaded update */
+  restartAndInstall: (): Promise<AppUpdateIpcResult<void>> =>
+    ipcRenderer.invoke(IpcChannels.INSTALL_UPDATE),
+};
+
 const api = {
   // Platform information (exposed as static value)
   platform: process.platform,
@@ -887,16 +912,9 @@ const api = {
   },
 
   // ============================================================================
-  // updates: Application update events
+  // updates: Application update events (local windows only; hidden in cloud window)
   // ============================================================================
-  updates: {
-    /** Subscribe to update available event */
-    onAvailable: createEventSubscription(IpcChannels.UPDATE_AVAILABLE),
-
-    /** Restart and install the downloaded update */
-    restartAndInstall: () =>
-      ipcRenderer.invoke(IpcChannels.INSTALL_UPDATE),
-  },
+  updates: cloudWindowOrigin ? undefined : updatesApi,
 
   // ============================================================================
   // menu: Menu event handling
@@ -1046,21 +1064,25 @@ const api = {
     /** Get system information for about dialog */
     getSystemInfo: () => ipcRenderer.invoke(IpcChannels.GET_SYSTEM_INFO),
 
-    /** Get auto-updates setting (opt-in, default is false) */
-    getAutoUpdates: () =>
-      ipcRenderer.invoke(IpcChannels.SETTINGS_GET_AUTO_UPDATES),
+    ...(cloudWindowOrigin
+      ? {}
+      : {
+          /** Get auto-updates setting (opt-in, default is false) */
+          getAutoUpdates: () =>
+            ipcRenderer.invoke(IpcChannels.SETTINGS_GET_AUTO_UPDATES),
 
-    /** Set auto-updates setting (opt-in) */
-    setAutoUpdates: (enabled: boolean) =>
-      ipcRenderer.invoke(IpcChannels.SETTINGS_SET_AUTO_UPDATES, enabled),
+          /** Set auto-updates setting (opt-in) */
+          setAutoUpdates: (enabled: boolean) =>
+            ipcRenderer.invoke(IpcChannels.SETTINGS_SET_AUTO_UPDATES, enabled),
 
-    /** Get the selected desktop update channel */
-    getUpdateChannel: () =>
-      ipcRenderer.invoke(IpcChannels.SETTINGS_GET_UPDATE_CHANNEL),
+          /** Get the selected desktop update channel */
+          getUpdateChannel: () =>
+            ipcRenderer.invoke(IpcChannels.SETTINGS_GET_UPDATE_CHANNEL),
 
-    /** Set the selected desktop update channel */
-    setUpdateChannel: (channel: "latest" | "nightly") =>
-      ipcRenderer.invoke(IpcChannels.SETTINGS_SET_UPDATE_CHANNEL, channel),
+          /** Set the selected desktop update channel */
+          setUpdateChannel: (channel: "latest" | "nightly") =>
+            ipcRenderer.invoke(IpcChannels.SETTINGS_SET_UPDATE_CHANNEL, channel),
+        }),
 
     /** Open the settings window */
     openSettings: () => ipcRenderer.invoke(IpcChannels.SHOW_SETTINGS),

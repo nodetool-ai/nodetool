@@ -96,7 +96,6 @@ jobs:
           INPUT_CHANNEL: ${{ github.event.inputs.channel }}
           INPUT_VERSION: ${{ github.event.inputs.version }}
           INPUT_SOURCE_TAG: ${{ github.event.inputs.source_tag }}
-          RUN_STARTED_AT: ${{ github.run_started_at }}
         run: |
           set -euo pipefail
           # A dispatched run signs and publishes, so it must build main or a tag.
@@ -110,7 +109,11 @@ jobs:
             exit 1
           fi
           if [[ "${GITHUB_EVENT_NAME}" == "schedule" || ( "${GITHUB_EVENT_NAME}" == "workflow_dispatch" && "${INPUT_CHANNEL}" == "nightly" ) ]]; then
-            nightly_date="$(date -u -d "$RUN_STARTED_AT" +%Y%m%d)"
+            if [[ -n "${RUN_STARTED_AT:-}" ]]; then
+              nightly_date="$(node -e 'const d = new Date(process.env.RUN_STARTED_AT); if (Number.isNaN(d.getTime())) process.exit(1); process.stdout.write(d.toISOString().slice(0, 10).replace(/-/g, ""));')"
+            else
+              nightly_date="$(date -u +%Y%m%d)"
+            fi
             node scripts/resolve-nightly-release.mjs \
               --date "$nightly_date" \
               --run-number "${{ github.run_number }}" \
@@ -295,7 +298,7 @@ jobs:
         with:
           ref: ${{ needs.preflight.outputs.ref }}
 
-      # Keep smoke fixes available when recovering an immutable source tag.
+      # Keep smoke and signing tooling fixes available when recovering an immutable source tag.
       - name: Checkout release smoke tooling
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -304,6 +307,7 @@ jobs:
           sparse-checkout: |
             scripts/smoke-backend-bundle.mjs
             scripts/check-linux-isa-baseline.mjs
+            scripts/update-windows-app-update-publisher.mjs
             .github/scripts/with-window-manager.sh
           sparse-checkout-cone-mode: false
 
@@ -776,6 +780,15 @@ jobs:
           fi
           mv -f "${SIGNED_EXE}" "${APP_EXE}"
           echo "Moved signed exe to ${APP_EXE}"
+
+      # Windows signing happens via SSL.com eSigner outside electron-builder,
+      # so electron-builder never populates publisherName in app-update.yml.
+      # Record the verified Authenticode subject from the signed app exe before
+      # packing the NSIS installer so electron-updater enforces signature checks.
+      - name: Record Windows signer publisherName in app-update.yml
+        if: matrix.os == 'windows-2022' && env.SHOULD_SIGN == 'true' && (startsWith(github.ref, 'refs/tags/') || env.RELEASE_CHANNEL == 'nightly' || github.event.inputs.version != '')
+        shell: bash -l {0}
+        run: node .release-tools/scripts/update-windows-app-update-publisher.mjs "${WIN_UNPACKED_DIR}/resources/app-update.yml" --exe "${APP_EXE}"
 
       - name: Build NSIS installer from prepackaged app (Windows)
         if: matrix.os == 'windows-2022'

@@ -19,6 +19,9 @@ import {
   Tooltip,
   EditorButton,
   FlexColumn,
+  FlexRow,
+  GAP,
+  ProgressBar,
   Box,
   TabGroup,
   SPACING,
@@ -28,6 +31,7 @@ import {
 import type { DocsTopic } from "../../config/docsLinks";
 import ContentCopyIcon from "@mui/icons-material/ContentCopy";
 import { isLocalhost, isElectron } from "../../lib/env";
+import { isCloudWindow } from "../../lib/cloud/cloudWindow";
 import WorkersPanel from "../workers/WorkersPanel";
 import { isCloudProfile } from "../../lib/runtimeConfig";
 import RemoteSettingsMenuComponent from "./RemoteSettingsMenu";
@@ -78,6 +82,17 @@ import ToolPermissionsSettings, {
 } from "../settings/ToolPermissionsSettings";
 import { useToolPermissions } from "../../serverState/useToolPermissions";
 import {
+  buildUpdateBugReportContext,
+  DESKTOP_RELEASES_URL,
+  getUpdateErrorMessageKey,
+  openExternalReleaseUrl,
+  useDesktopUpdateState
+} from "../../hooks/useDesktopUpdateState";
+import ErrorBanner from "../support/ErrorBanner";
+import {
+  DESKTOP_AUTO_UPDATES_KEYWORDS,
+  DESKTOP_UPDATE_CHANNEL_KEYWORDS,
+  DESKTOP_UPDATE_CHECK_KEYWORDS,
   SETTINGS_TAB_ITEMS,
   matchesSearch,
   otherMatchingTabs,
@@ -288,8 +303,8 @@ function SettingsPage() {
   const [autoUpdatesEnabled, setAutoUpdatesEnabled] = useState(false);
   const [updateChannel, setUpdateChannel] = useState<"latest" | "nightly">("latest");
   const desktopUpdateSettingsApi = useMemo(() => {
-    // `isElectron` and `window.api` are static for the lifetime of the renderer session.
-    if (!isElectron) {
+    // `isElectron`, `isCloudWindow()`, and `window.api` are static for the lifetime of the renderer session.
+    if (!isElectron || isCloudWindow()) {
       return null;
     }
 
@@ -318,6 +333,85 @@ function SettingsPage() {
     };
   }, []);
   const supportsDesktopUpdateSettings = desktopUpdateSettingsApi !== null;
+  const desktopUpdates = useDesktopUpdateState();
+  const [restartingForUpdate, setRestartingForUpdate] = useState(false);
+
+  const handleCheckForUpdates = useCallback(() => {
+    void desktopUpdates.checkForUpdates();
+  }, [desktopUpdates]);
+
+  const handleRestartToUpdate = useCallback(() => {
+    if (
+      restartingForUpdate ||
+      desktopUpdates.state?.status === "installing"
+    ) {
+      return;
+    }
+    setRestartingForUpdate(true);
+    void desktopUpdates.restartAndInstall().finally(() => {
+      setRestartingForUpdate(false);
+    });
+  }, [desktopUpdates, restartingForUpdate]);
+
+  const handleOpenUpdateReleaseUrl = useCallback(() => {
+    openExternalReleaseUrl(
+      desktopUpdates.state?.releaseUrl ?? DESKTOP_RELEASES_URL
+    );
+  }, [desktopUpdates.state?.releaseUrl]);
+
+  const desktopUpdateBugReport = useMemo(
+    () =>
+      desktopUpdates.state?.status === "error"
+        ? buildUpdateBugReportContext(desktopUpdates.state)
+        : null,
+    [desktopUpdates.state]
+  );
+
+  const desktopUpdateStatusText = useMemo(() => {
+    const updateState = desktopUpdates.state;
+    if (!updateState) {
+      return t("screens4_6.settings.updates.check.description");
+    }
+    switch (updateState.status) {
+      case "checking":
+        return t("screens4_6.settings.updates.check.checking");
+      case "available":
+        return updateState.downloading
+          ? t("screens4_6.settings.updates.check.available", {
+              version: updateState.version ?? ""
+            })
+          : t("screens4_6.settings.updates.check.availableNoDownload", {
+              version: updateState.version ?? ""
+            });
+      case "downloading":
+        return t("screens4_6.settings.updates.check.downloading", {
+          version: updateState.version ?? ""
+        });
+      case "downloaded":
+        return t("screens4_6.settings.updates.check.downloaded", {
+          version: updateState.version ?? ""
+        });
+      case "installing":
+        return updateState.version
+          ? t("screens4_6.settings.updates.check.installing", {
+              version: updateState.version
+            })
+          : t("screens4_6.settings.updates.check.installingGeneric");
+      case "up-to-date":
+        return t("screens4_6.settings.updates.check.upToDate", {
+          version: updateState.currentVersion
+        });
+      case "unsupported":
+        return t("screens4_6.settings.updates.check.unsupported");
+      case "error":
+      default:
+        return updateState.currentVersion
+          ? t("screens4_6.settings.updates.check.currentVersion", {
+              version: updateState.currentVersion
+            })
+          : t("screens4_6.settings.updates.check.description");
+    }
+  }, [desktopUpdates.state, t]);
 
   // Load close behavior setting on mount (Electron only)
   useEffect(() => {
@@ -743,8 +837,23 @@ function SettingsPage() {
       })),
     [t]
   );
-  const matchingOtherTabs = otherMatchingTabs(section, searchTerm);
-  const currentTabHasMatches = tabHasMatches(section, searchTerm);
+  const settingsSearchOptions = useMemo(
+    () => ({
+      includeDesktopUpdateSettings: supportsDesktopUpdateSettings,
+      includeDesktopUpdateCheck: desktopUpdates.supported
+    }),
+    [desktopUpdates.supported, supportsDesktopUpdateSettings]
+  );
+  const matchingOtherTabs = otherMatchingTabs(
+    section,
+    searchTerm,
+    settingsSearchOptions
+  );
+  const currentTabHasMatches = tabHasMatches(
+    section,
+    searchTerm,
+    settingsSearchOptions
+  );
 
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
@@ -953,7 +1062,7 @@ function SettingsPage() {
                         {supportsDesktopUpdateSettings && (
                           <SearchItem
                             search={search}
-                            keywords="editor workspace updates automatic desktop"
+                            keywords={DESKTOP_AUTO_UPDATES_KEYWORDS}
                           >
                             <LabeledSwitch
                               label={t("screens4_6.settings.updates.automatic.label")}
@@ -966,7 +1075,7 @@ function SettingsPage() {
                         {supportsDesktopUpdateSettings && (
                           <SearchItem
                             search={search}
-                            keywords="editor workspace update channel stable nightly"
+                            keywords={DESKTOP_UPDATE_CHANNEL_KEYWORDS}
                           >
                             <SelectField
                               label={t("screens4_6.settings.updates.channel.label")}
@@ -975,6 +1084,90 @@ function SettingsPage() {
                               options={updateChannelOptions}
                               description={t("screens4_6.settings.updates.channel.description")}
                             />
+                          </SearchItem>
+                        )}
+                        {desktopUpdates.supported && (
+                          <SearchItem
+                            search={search}
+                            keywords={DESKTOP_UPDATE_CHECK_KEYWORDS}
+                          >
+                            <FlexColumn gap={GAP.tight}>
+                              <FlexRow
+                                justify="space-between"
+                                align="center"
+                                gap={GAP.normal}
+                              >
+                                <FlexColumn gap={GAP.tight}>
+                                  <Text size="normal" weight={500}>
+                                    {t("screens4_6.settings.updates.check.label")}
+                                  </Text>
+                                  <Caption>{desktopUpdateStatusText}</Caption>
+                                </FlexColumn>
+                                {desktopUpdates.state?.status === "downloaded" ||
+                                desktopUpdates.state?.status === "installing" ? (
+                                  <EditorButton
+                                    size="small"
+                                    variant="contained"
+                                    loading={
+                                      restartingForUpdate ||
+                                      desktopUpdates.state.status === "installing"
+                                    }
+                                    onClick={handleRestartToUpdate}
+                                  >
+                                    {desktopUpdates.state.status === "installing"
+                                      ? t("screens4_6.settings.updates.actions.installing")
+                                      : t("screens4_6.settings.updates.actions.restartToUpdate")}
+                                  </EditorButton>
+                                ) : (
+                                  <EditorButton
+                                    size="small"
+                                    variant="outlined"
+                                    loading={desktopUpdates.state?.status === "checking"}
+                                    disabled={
+                                      desktopUpdates.state?.status === "downloading" ||
+                                      desktopUpdates.state?.status === "unsupported"
+                                    }
+                                    onClick={handleCheckForUpdates}
+                                  >
+                                    {t("screens4_6.settings.updates.actions.checkNow")}
+                                  </EditorButton>
+                                )}
+                              </FlexRow>
+                              {desktopUpdates.state?.status === "downloading" && (
+                                <ProgressBar
+                                  size="small"
+                                  value={desktopUpdates.state.percent ?? 0}
+                                  showValue
+                                />
+                              )}
+                              {desktopUpdates.state?.status === "error" &&
+                                desktopUpdateBugReport && (
+                                  <ErrorBanner
+                                    report={desktopUpdateBugReport}
+                                    onRetry={handleCheckForUpdates}
+                                    retryLabel={t(
+                                      "screens4_6.settings.updates.actions.checkAgain"
+                                    )}
+                                    actions={
+                                      <EditorButton
+                                        size="small"
+                                        variant="text"
+                                        onClick={handleOpenUpdateReleaseUrl}
+                                      >
+                                        {t(
+                                          "screens4_6.settings.updates.actions.downloadFromGitHub"
+                                        )}
+                                      </EditorButton>
+                                    }
+                                  >
+                                    {t(
+                                      getUpdateErrorMessageKey(
+                                        desktopUpdates.state.errorCode
+                                      )
+                                    )}
+                                  </ErrorBanner>
+                                )}
+                            </FlexColumn>
                           </SearchItem>
                         )}
                         <SearchItem

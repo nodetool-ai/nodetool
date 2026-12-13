@@ -119,7 +119,7 @@ describe("createTray platform branching", () => {
     const ctorArg = jest.mocked(electronMock.Tray).mock.calls[0][0];
     expect(ctorArg).toMatch(/tray-icon\.ico$/);
     expect(electronMock.app.setAppUserModelId).toHaveBeenCalledWith(
-      "com.nodetool.desktop",
+      "ai.nodetool.NodeTool",
     );
     // The user's notification-area preferences belong to Windows, not to us.
     expect(jest.mocked(execSync)).not.toHaveBeenCalled();

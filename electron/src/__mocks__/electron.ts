@@ -23,6 +23,7 @@ export const app = {
     }
   }),
   getName: jest.fn().mockReturnValue('nodetool-test'),
+  getAppPath: jest.fn().mockReturnValue('/mock/app'),
   getVersion: jest.fn().mockReturnValue('0.0.0-test'),
   on: jest.fn(),
   once: jest.fn(),

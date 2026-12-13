@@ -57,13 +57,37 @@ export const matchesAnyKeywords = (
   return !query || keywords.some((words) => words.toLowerCase().includes(query));
 };
 
+/** Finds the manual desktop update check row on the General tab. */
+export const DESKTOP_UPDATE_CHECK_KEYWORDS =
+  "editor workspace check for updates software update version download install";
+
+/** Finds the automatic desktop updates toggle on the General tab. */
+export const DESKTOP_AUTO_UPDATES_KEYWORDS =
+  "editor workspace automatic updates desktop";
+
+/** Finds the desktop update channel selector on the General tab. */
+export const DESKTOP_UPDATE_CHANNEL_KEYWORDS =
+  "editor workspace update channel stable nightly";
+
+const DESKTOP_UPDATE_SETTINGS_KEYWORDS = [
+  DESKTOP_AUTO_UPDATES_KEYWORDS,
+  DESKTOP_UPDATE_CHANNEL_KEYWORDS
+];
+
+export interface SettingsSearchOptions {
+  /** Include desktop automatic-updates and update-channel keywords. */
+  includeDesktopUpdateSettings?: boolean;
+  /** Include desktop manual update-check keywords. */
+  includeDesktopUpdateCheck?: boolean;
+  /** Shorthand to enable/disable all desktop update keywords. */
+  includeDesktopUpdates?: boolean;
+}
+
 const GENERAL_KEYWORDS = [
   "language english chinese 简体中文 语言 appearance",
   "select nodes on drag selection editor workspace",
   "sound notifications beep",
   "desktop system notifications alerts",
-  "automatic updates desktop",
-  "update channel stable nightly",
   "on close behavior quit background tray",
   "vaults isolated database",
   "warn before large runs confirmation execution",
@@ -119,14 +143,34 @@ const ABOUT_KEYWORDS = [
   "links github docs"
 ];
 
-export function tabHasMatches(tab: SettingsSection, search: string): boolean {
+export function tabHasMatches(
+  tab: SettingsSection,
+  search: string,
+  options?: SettingsSearchOptions
+): boolean {
   const query = search.trim().toLowerCase();
   if (!query) {
     return true;
   }
   switch (tab) {
-    case "general":
-      return GENERAL_KEYWORDS.some((keywords) => keywords.includes(query));
+    case "general": {
+      const includeUpdateSettings =
+        options?.includeDesktopUpdateSettings ??
+        options?.includeDesktopUpdates ??
+        false;
+      const includeUpdateCheck =
+        options?.includeDesktopUpdateCheck ??
+        options?.includeDesktopUpdates ??
+        false;
+      return (
+        GENERAL_KEYWORDS.some((keywords) => keywords.includes(query)) ||
+        (includeUpdateSettings &&
+          DESKTOP_UPDATE_SETTINGS_KEYWORDS.some((keywords) =>
+            keywords.includes(query)
+          )) ||
+        (includeUpdateCheck && DESKTOP_UPDATE_CHECK_KEYWORDS.includes(query))
+      );
+    }
     case "providers":
       return (
         matchesAnyKeywords([DEFAULT_MODELS_KEYWORDS, LOCAL_MODELS_KEYWORDS], query) ||
@@ -150,12 +194,13 @@ export function tabHasMatches(tab: SettingsSection, search: string): boolean {
 
 export function otherMatchingTabs(
   current: SettingsSection,
-  search: string
+  search: string,
+  options?: SettingsSearchOptions
 ): SettingsSection[] {
   if (!search.trim()) {
     return [];
   }
   return SETTINGS_TAB_ITEMS.map((tab) => tab.value).filter(
-    (tab) => tab !== current && tabHasMatches(tab, search)
+    (tab) => tab !== current && tabHasMatches(tab, search, options)
   );
 }

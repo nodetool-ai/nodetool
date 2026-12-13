@@ -1,14 +1,28 @@
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ThemeProvider } from "@mui/material/styles";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import mockTheme from "../../../__mocks__/themeMock";
 import { useSettingsPageStore } from "../../../stores/SettingsPageStore";
 import { useSettingsStore } from "../../../stores/SettingsStore";
+import { useBugReportStore } from "../../../stores/BugReportStore";
+import { tabHasMatches } from "../settingsSearch";
+import type { AppUpdateIpcResult, AppUpdateState } from "../../../window";
+
+let mockIsElectron = false;
 
 jest.mock("../../../lib/env", () => ({
   isLocalhost: true,
-  isElectron: false
+  get isElectron() {
+    return mockIsElectron;
+  }
+}));
+
+jest.mock("../../../lib/cloud/cloudWindow", () => ({
+  isCloudWindow: () => {
+    const cloudWindow = window.api?.cloud?.window;
+    return Boolean(cloudWindow && cloudWindow.server && cloudWindow.account);
+  }
 }));
 
 jest.mock("../RemoteSettingsMenu", () => ({
@@ -106,7 +120,9 @@ const renderSettings = () =>
 
 describe("SettingsPage", () => {
   beforeEach(() => {
+    mockIsElectron = false;
     useSettingsPageStore.setState({ section: "general" });
+    useBugReportStore.getState().close();
     class FakeIntersectionObserver {
       observe() {}
       unobserve() {}
@@ -232,5 +248,340 @@ describe("SettingsPage", () => {
     } finally {
       HTMLElement.prototype.checkVisibility = original;
     }
+  });
+
+  it("checks for desktop updates and installs ready updates from Settings", async () => {
+    const user = userEvent.setup();
+    mockIsElectron = true;
+    const originalApi = window.api;
+    const checkForUpdates = jest.fn<
+      Promise<AppUpdateIpcResult<AppUpdateState>>,
+      []
+    >().mockResolvedValue({
+      ok: true,
+      data: {
+        status: "up-to-date",
+        revision: 2,
+        requestId: 1,
+        currentVersion: "0.8.21",
+        channel: "latest",
+        manualCheck: true
+      }
+    });
+    const restartAndInstall = jest
+      .fn<Promise<AppUpdateIpcResult<void>>, []>()
+      .mockResolvedValue({ ok: true, data: undefined });
+    let listener: ((state: AppUpdateState) => void) | null = null;
+
+    window.api = {
+      ...originalApi,
+      settings: {
+        getCloseBehavior: jest.fn().mockResolvedValue("ask"),
+        setCloseBehavior: jest.fn().mockResolvedValue(undefined),
+        getSystemInfo: jest.fn(),
+        getAutoUpdates: jest.fn().mockResolvedValue(false),
+        setAutoUpdates: jest.fn().mockResolvedValue(undefined),
+        getUpdateChannel: jest.fn().mockResolvedValue("latest"),
+        setUpdateChannel: jest.fn().mockResolvedValue("latest")
+      },
+      updates: {
+        getState: jest.fn().mockResolvedValue({
+          ok: true,
+          data: {
+            status: "idle",
+            revision: 1,
+            currentVersion: "0.8.21",
+            channel: "latest"
+          }
+        }),
+        checkForUpdates,
+        onStateChange: jest.fn((cb: (state: AppUpdateState) => void) => {
+          listener = cb;
+          return () => {};
+        }),
+        onAvailable: jest.fn(() => () => {}),
+        restartAndInstall
+      }
+    } as unknown as Window["api"];
+
+    try {
+      renderSettings();
+      const checkBtn = await screen.findByRole("button", {
+        name: "Check for updates"
+      });
+      await user.click(checkBtn);
+      expect(checkForUpdates).toHaveBeenCalledTimes(1);
+      expect(
+        await screen.findByText("NodeTool 0.8.21 is up to date.")
+      ).toBeInTheDocument();
+
+      act(() => {
+        listener?.({
+          status: "downloaded",
+          revision: 3,
+          currentVersion: "0.8.21",
+          channel: "latest",
+          version: "0.8.24",
+          percent: 100
+        });
+      });
+      const restartBtn = await screen.findByRole("button", {
+        name: "Restart to update"
+      });
+      await user.click(restartBtn);
+      expect(restartAndInstall).toHaveBeenCalledTimes(1);
+
+      act(() => {
+        listener?.({
+          status: "installing",
+          revision: 4,
+          currentVersion: "0.8.21",
+          channel: "latest",
+          version: "0.8.24"
+        });
+      });
+      expect(
+        screen.getByRole("button", { name: "Installing…" })
+      ).toBeDisabled();
+    } finally {
+      window.api = originalApi;
+    }
+  });
+
+  it("matches check for updates and software update in Settings search on General and from other tabs (R18)", async () => {
+    const user = userEvent.setup();
+    mockIsElectron = true;
+    const originalApi = window.api;
+    window.api = {
+      ...originalApi,
+      settings: {
+        getCloseBehavior: jest.fn().mockResolvedValue("ask"),
+        setCloseBehavior: jest.fn().mockResolvedValue(undefined),
+        getSystemInfo: jest.fn(),
+        getAutoUpdates: jest.fn().mockResolvedValue(false),
+        setAutoUpdates: jest.fn().mockResolvedValue(undefined),
+        getUpdateChannel: jest.fn().mockResolvedValue("latest"),
+        setUpdateChannel: jest.fn().mockResolvedValue("latest")
+      },
+      updates: {
+        getState: jest.fn().mockResolvedValue({
+          ok: true,
+          data: {
+            status: "idle",
+            revision: 1,
+            currentVersion: "0.8.21",
+            channel: "latest"
+          }
+        }),
+        checkForUpdates: jest.fn(),
+        onStateChange: jest.fn(() => () => {}),
+        onAvailable: jest.fn(() => () => {}),
+        restartAndInstall: jest.fn()
+      }
+    } as unknown as Window["api"];
+
+    expect(
+      tabHasMatches("general", "check for updates", {
+        includeDesktopUpdates: true
+      })
+    ).toBe(true);
+    expect(
+      tabHasMatches("general", "software update", {
+        includeDesktopUpdates: true
+      })
+    ).toBe(true);
+
+    try {
+      renderSettings();
+      const search = screen.getByRole("textbox", { name: "Search settings" });
+
+      await user.type(search, "check for updates");
+      expect(
+        screen.queryByText("No matches in General.")
+      ).not.toBeInTheDocument();
+      expect(
+        await screen.findByRole("button", { name: "Check for updates" })
+      ).toBeVisible();
+
+      await user.clear(search);
+      await user.type(search, "software update");
+      expect(
+        screen.queryByText("No matches in General.")
+      ).not.toBeInTheDocument();
+      expect(screen.getByText("Software update")).toBeVisible();
+
+      // From another tab, General is offered as a matching destination.
+      await user.click(screen.getByRole("tab", { name: "About" }));
+      expect(
+        screen.getByRole("button", { name: "General" })
+      ).toBeInTheDocument();
+
+      await user.clear(search);
+      await user.type(search, "check for updates");
+      expect(
+        screen.getByRole("button", { name: "General" })
+      ).toBeInTheDocument();
+    } finally {
+      window.api = originalApi;
+    }
+  });
+
+  it("shows localized categorized errors with Retry, Download, and Report in Settings without raw state.error (R20)", async () => {
+    const user = userEvent.setup();
+    mockIsElectron = true;
+    const originalApi = window.api;
+    const consoleErrorSpy = jest
+      .spyOn(console, "error")
+      .mockImplementation(() => {});
+    const checkForUpdates = jest.fn().mockResolvedValue({
+      ok: false,
+      error: "ERR_IPC_CHANNEL_BROKEN: internal raw detail",
+      code: "ipc"
+    });
+    const openExternal = jest.fn().mockResolvedValue(undefined);
+
+    window.api = {
+      ...originalApi,
+      settings: {
+        getCloseBehavior: jest.fn().mockResolvedValue("ask"),
+        setCloseBehavior: jest.fn().mockResolvedValue(undefined),
+        getSystemInfo: jest.fn(),
+        getAutoUpdates: jest.fn().mockResolvedValue(false),
+        setAutoUpdates: jest.fn().mockResolvedValue(undefined),
+        getUpdateChannel: jest.fn().mockResolvedValue("latest"),
+        setUpdateChannel: jest.fn().mockResolvedValue("latest")
+      },
+      updates: {
+        getState: jest.fn().mockResolvedValue({
+          ok: true,
+          data: {
+            status: "idle",
+            revision: 1,
+            currentVersion: "0.8.21",
+            channel: "latest"
+          }
+        }),
+        checkForUpdates,
+        onStateChange: jest.fn(() => () => {}),
+        onAvailable: jest.fn(() => () => {}),
+        restartAndInstall: jest.fn()
+      },
+      shell: {
+        showItemInFolder: jest.fn(),
+        openPath: jest.fn(),
+        openExternal,
+        beep: jest.fn()
+      }
+    } as unknown as Window["api"];
+
+    try {
+      renderSettings();
+      await user.click(
+        await screen.findByRole("button", { name: "Check for updates" })
+      );
+
+      expect(
+        await screen.findByText(
+          "Could not communicate with the desktop updater. Restart NodeTool and try again, or download the latest release from GitHub."
+        )
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByText(/ERR_IPC_CHANNEL_BROKEN/)
+      ).not.toBeInTheDocument();
+
+      await user.click(screen.getByRole("button", { name: "Report" }));
+      expect(useBugReportStore.getState().context?.errorText).toContain(
+        "ERR_IPC_CHANNEL_BROKEN"
+      );
+
+      await user.click(
+        screen.getByRole("button", { name: "Download from GitHub" })
+      );
+      expect(openExternal).toHaveBeenCalledWith(
+        "https://github.com/nodetool-ai/nodetool/releases"
+      );
+
+      await user.click(screen.getByRole("button", { name: "Check again" }));
+      expect(checkForUpdates).toHaveBeenCalledTimes(2);
+    } finally {
+      window.api = originalApi;
+      consoleErrorSpy.mockRestore();
+      useBugReportStore.getState().close();
+    }
+  });
+
+  it("hides desktop update settings and controls in cloud windows even if preload exposes methods (R16, N6)", async () => {
+    const user = userEvent.setup();
+    mockIsElectron = true;
+    const originalApi = window.api;
+    const getAutoUpdates = jest.fn().mockResolvedValue(true);
+    const getUpdateChannel = jest.fn().mockResolvedValue("latest");
+    const getState = jest.fn();
+
+    window.api = {
+      ...originalApi,
+      cloud: {
+        window: { server: "https://cloud.nodetool.ai", account: "acct-1" }
+      },
+      settings: {
+        getCloseBehavior: jest.fn().mockResolvedValue("ask"),
+        setCloseBehavior: jest.fn().mockResolvedValue(undefined),
+        getSystemInfo: jest.fn(),
+        getAutoUpdates,
+        setAutoUpdates: jest.fn().mockResolvedValue(undefined),
+        getUpdateChannel,
+        setUpdateChannel: jest.fn().mockResolvedValue("latest")
+      },
+      updates: {
+        getState,
+        checkForUpdates: jest.fn(),
+        onStateChange: jest.fn(() => () => {}),
+        onAvailable: jest.fn(() => () => {}),
+        restartAndInstall: jest.fn()
+      }
+    } as unknown as Window["api"];
+
+    try {
+      renderSettings();
+      expect(screen.queryByText("Automatic updates")).not.toBeInTheDocument();
+      expect(screen.queryByText("Update channel")).not.toBeInTheDocument();
+      expect(screen.queryByText("Software update")).not.toBeInTheDocument();
+      expect(getAutoUpdates).not.toHaveBeenCalled();
+      expect(getUpdateChannel).not.toHaveBeenCalled();
+      expect(getState).not.toHaveBeenCalled();
+
+      // Search in cloud windows must not advertise General for unavailable update rows.
+      const search = screen.getByRole("textbox", { name: "Search settings" });
+      await user.type(search, "software update");
+      expect(screen.getByText("No matches in General.")).toBeInTheDocument();
+
+      await user.click(screen.getByRole("tab", { name: "About" }));
+      expect(
+        screen.queryByRole("button", { name: "General" })
+      ).not.toBeInTheDocument();
+    } finally {
+      window.api = originalApi;
+    }
+  });
+
+  it("does not advertise General for desktop update searches in browser sessions (N6)", async () => {
+    const user = userEvent.setup();
+    mockIsElectron = false;
+
+    renderSettings();
+    const search = screen.getByRole("textbox", { name: "Search settings" });
+    await user.type(search, "software update");
+    expect(screen.getByText("No matches in General.")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("tab", { name: "About" }));
+    expect(
+      screen.queryByRole("button", { name: "General" })
+    ).not.toBeInTheDocument();
+
+    await user.clear(search);
+    await user.type(search, "check for updates");
+    expect(
+      screen.queryByRole("button", { name: "General" })
+    ).not.toBeInTheDocument();
   });
 });

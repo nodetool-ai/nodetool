@@ -51,6 +51,34 @@ describe("tabHasMatches", () => {
   it("finds the ComfyUI address on Models & providers, where its field is", () => {
     expect(tabHasMatches("providers", "ComfyUI")).toBe(true);
   });
+
+  it("gates desktop update keywords behind update availability (N6)", () => {
+    expect(tabHasMatches("general", "check for updates")).toBe(false);
+    expect(tabHasMatches("general", "software update")).toBe(false);
+    expect(tabHasMatches("general", "automatic updates")).toBe(false);
+    expect(otherMatchingTabs("about", "software update")).toEqual([]);
+
+    expect(
+      tabHasMatches("general", "check for updates", {
+        includeDesktopUpdates: true
+      })
+    ).toBe(true);
+    expect(
+      tabHasMatches("general", "software update", {
+        includeDesktopUpdates: true
+      })
+    ).toBe(true);
+    expect(
+      tabHasMatches("general", "automatic updates", {
+        includeDesktopUpdates: true
+      })
+    ).toBe(true);
+    expect(
+      otherMatchingTabs("about", "software update", {
+        includeDesktopUpdates: true
+      })
+    ).toEqual(["general"]);
+  });
 });
 
 describe("otherMatchingTabs", () => {

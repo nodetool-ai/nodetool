@@ -231,6 +231,8 @@ export interface VstHostOptions {
 /** One helper process, started on first use and restarted after it exits. */
 export class VstHost {
   private child: ChildProcessWithoutNullStreams | null = null;
+  private disposed = false;
+  private disposePromise: Promise<void> | null = null;
   private nextId = 1;
   private readonly pending = new Map<number, Pending>();
   private scanned: VstPluginInfo[] | null = null;
@@ -250,6 +252,12 @@ export class VstHost {
   }
 
   status(): VstHostStatus {
+    if (this.disposed) {
+      return {
+        available: false,
+        reason: "The VST host is shutting down",
+      };
+    }
     const found = this.locate();
     if (!found) {
       return {
@@ -455,14 +463,91 @@ export class VstHost {
   }
 
   dispose(): void {
+    this.disposed = true;
+    for (const [id, pending] of this.pending) {
+      clearTimeout(pending.timer);
+      pending.reject(new Error("The VST host is shutting down"));
+      this.pending.delete(id);
+    }
     const child = this.child;
     this.child = null;
     if (child) {
-      child.stdin.end(`${JSON.stringify({ cmd: "quit" })}\n`);
+      try {
+        child.stdin.end(`${JSON.stringify({ cmd: "quit" })}\n`);
+      } catch {
+        // Stdin may already be closed.
+      }
       setTimeout(() => {
-        if (child.exitCode === null) child.kill();
+        if (child.exitCode === null && child.signalCode === null) {
+          try {
+            child.kill();
+          } catch {
+            // Process may have already exited.
+          }
+        }
       }, 2000).unref();
     }
+  }
+
+  disposeAsync(timeoutMs = 2000): Promise<void> {
+    this.disposed = true;
+    for (const [id, pending] of this.pending) {
+      clearTimeout(pending.timer);
+      pending.reject(new Error("The VST host is shutting down"));
+      this.pending.delete(id);
+    }
+    if (this.disposePromise) {
+      return this.disposePromise;
+    }
+    const child = this.child;
+    this.child = null;
+    if (!child || child.exitCode !== null || child.signalCode !== null) {
+      return Promise.resolve();
+    }
+    const promise = new Promise<void>((resolve) => {
+      let settled = false;
+      let killTimer: NodeJS.Timeout | undefined;
+      let hardTimer: NodeJS.Timeout | undefined;
+      const finish = () => {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        clearTimeout(killTimer);
+        clearTimeout(hardTimer);
+        child.removeListener("exit", finish);
+        child.removeListener("error", finish);
+        resolve();
+      };
+      child.once("exit", finish);
+      child.once("error", finish);
+      try {
+        child.stdin.end(`${JSON.stringify({ cmd: "quit" })}\n`);
+      } catch {
+        // Stdin may already be closed; fall through to kill timer.
+      }
+      killTimer = setTimeout(() => {
+        if (child.exitCode === null && child.signalCode === null) {
+          try {
+            child.kill();
+          } catch {
+            finish();
+            return;
+          }
+          hardTimer = setTimeout(finish, 500);
+          hardTimer.unref?.();
+        } else {
+          finish();
+        }
+      }, timeoutMs);
+      killTimer.unref?.();
+    }).finally(() => {
+      if (this.disposePromise === promise) {
+        this.disposePromise = null;
+      }
+    });
+    this.disposePromise = promise;
+    return promise;
   }
 
   /** The scanned plug-in a request names. Scans first when nothing is cached. */
@@ -477,6 +562,9 @@ export class VstHost {
   }
 
   private ensureChild(): ChildProcessWithoutNullStreams {
+    if (this.disposed) {
+      throw new Error("The VST host is shutting down");
+    }
     if (this.child) return this.child;
     const command = this.locate();
     if (!command) {
@@ -549,7 +637,14 @@ export class VstHost {
 }
 
 let shared: VstHost | null = null;
+let shuttingDown = false;
+let shutdownDisposePromise: Promise<void> | null = null;
 let excludedVstEventWindow: ((webContentsId: number) => boolean) | null = null;
+
+export interface DisposeVstHostOptions {
+  readonly timeoutMs?: number;
+  readonly shutdown?: boolean;
+}
 
 /** Registers an additional exclusion predicate (e.g. cloud window) for VST_EVENT broadcasts. */
 export function setVstEventWindowFilter(filter: ((webContentsId: number) => boolean) | null): void {
@@ -558,6 +653,11 @@ export function setVstEventWindowFilter(filter: ((webContentsId: number) => bool
 
 /** The app's one VST host. Its events go only to trusted local windows. */
 export function getVstHost(): VstHost {
+  if (shuttingDown) {
+    const stopped = new VstHost({ locate: () => null });
+    stopped.dispose();
+    return stopped;
+  }
   shared ??= new VstHost({
     onEvent: (event) => {
       for (const w of BrowserWindow.getAllWindows()) {
@@ -572,7 +672,41 @@ export function getVstHost(): VstHost {
   return shared;
 }
 
-export function disposeVstHost(): void {
+export function disposeVstHost(options?: { readonly shutdown?: boolean }): void {
+  if (options?.shutdown) {
+    shuttingDown = true;
+  }
   shared?.dispose();
   shared = null;
+}
+
+export async function disposeVstHostAsync(
+  optionsOrTimeout: number | DisposeVstHostOptions = 2000,
+): Promise<void> {
+  const timeoutMs =
+    typeof optionsOrTimeout === "number"
+      ? optionsOrTimeout
+      : (optionsOrTimeout.timeoutMs ?? 2000);
+  if (typeof optionsOrTimeout === "object" && optionsOrTimeout.shutdown) {
+    shuttingDown = true;
+  }
+  if (shutdownDisposePromise) {
+    return shutdownDisposePromise;
+  }
+  const host = shared;
+  shared = null;
+  if (!host) {
+    return;
+  }
+  const promise = host.disposeAsync(timeoutMs).finally(() => {
+    if (shutdownDisposePromise === promise) {
+      shutdownDisposePromise = null;
+    }
+  });
+  shutdownDisposePromise = promise;
+  await promise;
+}
+
+export function resetVstHostShutdown(): void {
+  shuttingDown = false;
 }

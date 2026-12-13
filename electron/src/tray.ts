@@ -93,7 +93,9 @@ async function createTray(): Promise<Electron.Tray> {
 
   if (isWindows) {
     logMessage("Setting Windows-specific app ID", "info");
-    app.setAppUserModelId("com.nodetool.desktop");
+    // Must match appId in electron-builder.json so NSIS shortcuts and Windows
+    // Toast notifications share the same AppUserModelID.
+    app.setAppUserModelId("ai.nodetool.NodeTool");
   }
 
   try {

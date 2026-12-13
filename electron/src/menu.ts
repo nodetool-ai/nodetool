@@ -97,12 +97,28 @@ const sendMenuEvent = (event: { type: string }) => {
   mainWindow.webContents.send(IpcChannels.MENU_EVENT, event);
 };
 
+const triggerCheckForUpdates = (): Promise<void> =>
+  import("./updater")
+    .then(({ checkForUpdatesManually }) => checkForUpdatesManually())
+    .then(() => undefined)
+    .catch((error) => {
+      logMessage(`Failed to check for updates from menu: ${String(error)}`, "warn");
+    });
+
 const buildMenu = () => {
   const menu = Menu.buildFromTemplate([
     {
       label: process.platform === "darwin" ? "NodeTool" : "",
       submenu: [
         { role: "about" },
+        ...(process.platform === "darwin"
+          ? [
+              {
+                label: "Check for Updates…",
+                click: triggerCheckForUpdates,
+              },
+            ]
+          : []),
         { type: "separator" },
         { role: "services" },
         { type: "separator" },
@@ -354,6 +370,14 @@ const buildMenu = () => {
           },
         },
         { type: "separator" },
+        ...(process.platform !== "darwin"
+          ? [
+              {
+                label: "Check for Updates…",
+                click: triggerCheckForUpdates,
+              },
+            ]
+          : []),
         {
           label: "System Information",
           click: async () => {

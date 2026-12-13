@@ -983,10 +983,15 @@ function restartServer(): Promise<void> {
   });
 }
 
+function resetServerShutdownForRecovery(): void {
+  shutdownRequested = false;
+}
+
 export {
   serverState,
   initializeBackendServer,
   restartServer,
   stopServer,
   isServerRunning,
+  resetServerShutdownForRecovery,
 };
