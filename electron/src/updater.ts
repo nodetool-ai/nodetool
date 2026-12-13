@@ -19,6 +19,7 @@ import {
   getUpdateChannel,
   readSettingsAsync,
 } from "./settings";
+import { isNumber, isObjectLike, isString } from "./typePredicates";
 import { errorMessage } from "./utils";
 import { isTrustedAppOrigin } from "./windowSecurity";
 
@@ -67,7 +68,7 @@ let stateRevision = 1;
 let manualRequestCounter = 0;
 
 function safeAppVersion(): string {
-  return typeof app?.getVersion === "function" ? app.getVersion() : "";
+  return app?.getVersion?.() ?? "";
 }
 
 function createInitialUpdateState(): AppUpdateState {
@@ -95,7 +96,7 @@ function isEligibleUpdateWindow(w: BrowserWindow): boolean {
     return false;
   }
   const id = w.webContents?.id;
-  if (typeof id === "number" && isCloudWindowId(id)) {
+  if (isNumber(id) && isCloudWindowId(id)) {
     return false;
   }
   const url = w.webContents?.getURL?.() ?? "";
@@ -106,7 +107,7 @@ function isEligibleUpdateWindow(w: BrowserWindow): boolean {
 }
 
 function broadcastUpdateState(): void {
-  if (typeof BrowserWindow?.getAllWindows !== "function") {
+  if (!BrowserWindow?.getAllWindows) {
     return;
   }
   for (const w of BrowserWindow.getAllWindows()) {
@@ -189,17 +190,17 @@ function isCancellationError(err: unknown): boolean {
 }
 
 function extractErrorCode(err: unknown): string | undefined {
-  if (typeof err === "object" && err !== null && "code" in err) {
-    const code = (err as { code?: unknown }).code;
-    return typeof code === "string" ? code : undefined;
+  if (isObjectLike(err) && "code" in err) {
+    const code = err.code;
+    return isString(code) ? code : undefined;
   }
   return undefined;
 }
 
 function extractStatusCode(err: unknown): number | undefined {
-  if (typeof err === "object" && err !== null && "statusCode" in err) {
-    const status = (err as { statusCode?: unknown }).statusCode;
-    return typeof status === "number" ? status : undefined;
+  if (isObjectLike(err) && "statusCode" in err) {
+    const status = err.statusCode;
+    return isNumber(status) ? status : undefined;
   }
   return undefined;
 }
@@ -403,9 +404,7 @@ function runUpdateCheck(options: {
         ...currentState,
         channel: checkChannel,
         manualCheck: true,
-        ...(options.requestId !== undefined
-          ? { requestId: options.requestId }
-          : {}),
+        requestId: options.requestId ?? currentState.requestId,
       });
     }
     return checkInFlight;
@@ -423,7 +422,7 @@ function runUpdateCheck(options: {
     currentVersion: safeAppVersion(),
     channel: checkChannel,
     manualCheck: options.manual,
-    ...(options.requestId !== undefined ? { requestId: options.requestId } : {}),
+    requestId: options.requestId,
   });
 
   let checkPromise: ReturnType<typeof autoUpdater.checkForUpdates>;
@@ -472,9 +471,7 @@ function runUpdateCheck(options: {
             currentVersion: safeAppVersion(),
             channel: checkChannel,
             manualCheck: activeCheckManual,
-            ...(activeCheckRequestId !== undefined
-              ? { requestId: activeCheckRequestId }
-              : {}),
+            requestId: activeCheckRequestId,
           });
         }
         return;
@@ -547,9 +544,7 @@ function runUpdateCheck(options: {
             status: "error",
             channel: checkChannel,
             manualCheck: true,
-            ...(activeCheckRequestId !== undefined
-              ? { requestId: activeCheckRequestId }
-              : {}),
+            requestId: activeCheckRequestId ?? currentState.requestId,
             downloadFailed: false,
             releaseUrl: RELEASES_URL,
             errorCode: "missing-config",
@@ -576,9 +571,7 @@ function runUpdateCheck(options: {
           error: errorObj.message,
           releaseUrl: currentState.releaseUrl ?? RELEASES_URL,
           manualCheck: currentState.manualCheck || options.manual || activeCheckManual,
-          ...(activeCheckRequestId !== undefined
-            ? { requestId: activeCheckRequestId }
-            : {}),
+          requestId: activeCheckRequestId ?? currentState.requestId,
           downloadFailed: false,
         });
       }
@@ -873,7 +866,7 @@ function showUpdateNotification(
   body: string,
   onClick: () => void,
 ): void {
-  if (typeof Notification?.isSupported !== "function" || !Notification.isSupported()) {
+  if (!Notification?.isSupported?.()) {
     return;
   }
   activeNotification?.close?.();
@@ -951,9 +944,7 @@ function setupAutoUpdaterEvents(): void {
         currentVersion: safeAppVersion(),
         channel: activeCheckChannel ?? currentState.channel,
         manualCheck: currentState.manualCheck,
-        ...(currentState.requestId !== undefined
-          ? { requestId: currentState.requestId }
-          : {}),
+        requestId: currentState.requestId,
       });
     }
   });
@@ -978,9 +969,7 @@ function setupAutoUpdaterEvents(): void {
         releaseUrl,
         downloading: willAutoDownload,
         manualCheck: currentState.manualCheck,
-        ...(currentState.requestId !== undefined
-          ? { requestId: currentState.requestId }
-          : {}),
+        requestId: currentState.requestId,
       });
 
       const mainWindow = getMainWindow();
@@ -1024,9 +1013,7 @@ function setupAutoUpdaterEvents(): void {
       currentVersion: safeAppVersion(),
       channel: activeCheckChannel ?? currentState.channel,
       manualCheck: currentState.manualCheck,
-      ...(currentState.requestId !== undefined
-        ? { requestId: currentState.requestId }
-        : {}),
+      requestId: currentState.requestId,
     });
   });
 
@@ -1089,9 +1076,7 @@ function setupAutoUpdaterEvents(): void {
         downloading: false,
         percent: 100,
         manualCheck: currentState.manualCheck,
-        ...(currentState.requestId !== undefined
-          ? { requestId: currentState.requestId }
-          : {}),
+        requestId: currentState.requestId,
       });
 
       const mainWindow = getMainWindow();
@@ -1243,7 +1228,7 @@ function parseWindowsCleanupOutput(stdout: string): {
   for (const candidate of candidates) {
     try {
       const parsed: unknown = JSON.parse(candidate);
-      if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+      if (!isObjectLike(parsed) || Array.isArray(parsed)) {
         continue;
       }
       const record = parsed as Record<string, unknown>;
@@ -1252,10 +1237,10 @@ function parseWindowsCleanupOutput(stdout: string): {
       }
       const validPidsField =
         Array.isArray(record.remainingPids) ||
-        (typeof record.remainingPids === "number" &&
+        (isNumber(record.remainingPids) &&
           Number.isInteger(record.remainingPids));
       const validErrorsField =
-        Array.isArray(record.errors) || typeof record.errors === "string";
+        Array.isArray(record.errors) || isString(record.errors);
       if (!validPidsField || !validErrorsField) {
         continue;
       }
@@ -1269,12 +1254,12 @@ function parseWindowsCleanupOutput(stdout: string): {
         new Set(
           rawPids.filter(
             (pid): pid is number =>
-              typeof pid === "number" && Number.isInteger(pid) && pid > 0,
+              isNumber(pid) && Number.isInteger(pid) && pid > 0,
           ),
         ),
       );
       const errors = rawErrors.filter(
-        (msg): msg is string => typeof msg === "string" && msg.trim().length > 0,
+        (msg): msg is string => isString(msg) && msg.trim().length > 0,
       );
       return { remainingPids, errors };
     } catch {
@@ -1407,7 +1392,7 @@ async function stopBundledInstallProcessesForUpdate(
         }
       }
 
-      const pid = typeof target.pid === "number" && target.pid > 0 ? target.pid : null;
+      const pid = isNumber(target.pid) && target.pid > 0 ? target.pid : null;
       if (!killed && pid !== null && platform === "win32") {
         const taskkillPath = path.win32.join(systemRoot, "System32", "taskkill.exe");
         try {
@@ -1424,7 +1409,7 @@ async function stopBundledInstallProcessesForUpdate(
         }
       }
 
-      if (typeof target.once !== "function") {
+      if (!target.once) {
         finish(
           timeoutResult(
             killed
@@ -1493,8 +1478,8 @@ async function stopBundledInstallProcessesForUpdate(
           if (timedOut) {
             return;
           }
-          const stdoutStr = typeof stdout === "string" ? stdout : String(stdout ?? "");
-          const stderrStr = typeof stderr === "string" ? stderr.trim() : String(stderr ?? "").trim();
+          const stdoutStr = isString(stdout) ? stdout : String(stdout ?? "");
+          const stderrStr = isString(stderr) ? stderr.trim() : String(stderr ?? "").trim();
           const parsed = parseWindowsCleanupOutput(stdoutStr);
 
           if (err) {

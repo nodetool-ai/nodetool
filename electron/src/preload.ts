@@ -73,6 +73,27 @@ function readCloudWindowOrigin(): CloudWindowOrigin | null {
 
 const cloudWindowOrigin = readCloudWindowOrigin();
 
+/** Update settings, hidden in the isolated cloud window. */
+const updateSettingsApi = cloudWindowOrigin
+  ? undefined
+  : {
+      /** Get auto-updates setting (opt-in, default is false) */
+      getAutoUpdates: () =>
+        ipcRenderer.invoke(IpcChannels.SETTINGS_GET_AUTO_UPDATES),
+
+      /** Set auto-updates setting (opt-in) */
+      setAutoUpdates: (enabled: boolean) =>
+        ipcRenderer.invoke(IpcChannels.SETTINGS_SET_AUTO_UPDATES, enabled),
+
+      /** Get the selected desktop update channel */
+      getUpdateChannel: () =>
+        ipcRenderer.invoke(IpcChannels.SETTINGS_GET_UPDATE_CHANNEL),
+
+      /** Set the selected desktop update channel */
+      setUpdateChannel: (channel: "latest" | "nightly") =>
+        ipcRenderer.invoke(IpcChannels.SETTINGS_SET_UPDATE_CHANNEL, channel),
+    };
+
 // ============================================================================
 // Event Handler Factory
 // ============================================================================
@@ -1064,25 +1085,10 @@ const api = {
     /** Get system information for about dialog */
     getSystemInfo: () => ipcRenderer.invoke(IpcChannels.GET_SYSTEM_INFO),
 
-    ...(cloudWindowOrigin
-      ? {}
-      : {
-          /** Get auto-updates setting (opt-in, default is false) */
-          getAutoUpdates: () =>
-            ipcRenderer.invoke(IpcChannels.SETTINGS_GET_AUTO_UPDATES),
-
-          /** Set auto-updates setting (opt-in) */
-          setAutoUpdates: (enabled: boolean) =>
-            ipcRenderer.invoke(IpcChannels.SETTINGS_SET_AUTO_UPDATES, enabled),
-
-          /** Get the selected desktop update channel */
-          getUpdateChannel: () =>
-            ipcRenderer.invoke(IpcChannels.SETTINGS_GET_UPDATE_CHANNEL),
-
-          /** Set the selected desktop update channel */
-          setUpdateChannel: (channel: "latest" | "nightly") =>
-            ipcRenderer.invoke(IpcChannels.SETTINGS_SET_UPDATE_CHANNEL, channel),
-        }),
+    getAutoUpdates: updateSettingsApi?.getAutoUpdates,
+    setAutoUpdates: updateSettingsApi?.setAutoUpdates,
+    getUpdateChannel: updateSettingsApi?.getUpdateChannel,
+    setUpdateChannel: updateSettingsApi?.setUpdateChannel,
 
     /** Open the settings window */
     openSettings: () => ipcRenderer.invoke(IpcChannels.SHOW_SETTINGS),

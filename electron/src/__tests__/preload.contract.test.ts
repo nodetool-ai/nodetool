@@ -277,8 +277,8 @@ describe("preload contract", () => {
       IpcChannels.UPDATE_STATE_CHANGED,
       IpcChannels.UPDATE_AVAILABLE,
     ]);
-    expect(typeof unsubState).toBe("function");
-    expect(typeof unsubAvailable).toBe("function");
+    expect(unsubState).toEqual(expect.any(Function));
+    expect(unsubAvailable).toEqual(expect.any(Function));
     unsubState();
     unsubAvailable();
   });

@@ -204,7 +204,10 @@ const mockUpdater = {
 };
 jest.mock("../updater", () => mockUpdater);
 
-type RegisteredIpcHandler = (event: unknown, data?: unknown) => Promise<unknown>;
+type RegisteredIpcHandler = (
+  event: unknown,
+  data?: unknown,
+) => Promise<AppUpdateIpcResult<AppUpdateState | void>>;
 const registeredHandlers = new Map<string, RegisteredIpcHandler>();
 
 jest.mock("electron", () => ({
@@ -243,6 +246,7 @@ jest.mock("electron", () => ({
 }));
 
 import { initializeIpcHandlers } from "../ipc";
+import type { AppUpdateIpcResult, AppUpdateState } from "../types.d";
 
 describe("Update IPC isolation and result contract (R16, R17)", () => {
   const localEvent = {

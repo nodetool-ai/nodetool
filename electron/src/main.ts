@@ -587,7 +587,7 @@ let quitTriggered = false;
 
 function hasAnyOpenWindows(): boolean {
   const openLocal =
-    typeof BrowserWindow?.getAllWindows === "function"
+    BrowserWindow?.getAllWindows
       ? BrowserWindow.getAllWindows().some((w) => !w.isDestroyed())
       : false;
   return openLocal || hasOpenCloudWindow();
@@ -642,7 +642,7 @@ function closeWindowRespectingBeforeUnload(
         // Window may already be closing.
       }
       let choice = 1;
-      if (typeof dialog.showMessageBoxSync === "function") {
+      if (dialog.showMessageBoxSync) {
         choice = dialog.showMessageBoxSync(win, {
           type: "question",
           title: "Unsaved Changes",
@@ -694,7 +694,7 @@ async function closeOpenWindowsForShutdown(
   isClosingWindowsForShutdown = true;
   try {
     const getOpenWindows =
-      typeof BrowserWindow?.getAllWindows === "function"
+      BrowserWindow?.getAllWindows
         ? () => BrowserWindow.getAllWindows().filter((w) => !w.isDestroyed())
         : () => [];
 
