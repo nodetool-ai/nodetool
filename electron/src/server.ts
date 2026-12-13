@@ -49,12 +49,20 @@ import { Watchdog } from "./watchdog";
 import { runExclusive } from "./exclusive";
 import { probeHttpOk, waitForHttpOk } from "./httpProbe";
 import { describeWriterLockBusy, showWriterLockBusyDialog } from "./writerLockBusy";
+import { getDefaultDbPath } from "@nodetool-ai/config/paths";
+import { readDaemonStatus, stopIdleDaemon, type DaemonTarget } from "./daemonControl";
 import { applyElectronDaemonEnv } from "./daemon";
 import {
   ensureActiveVaultDirs,
   getActiveVault,
   getActiveVaultEnv,
 } from "./vaults";
+
+let daemonTarget: DaemonTarget | null = null;
+
+export function getDaemonTarget(): DaemonTarget | null {
+  return daemonTarget;
+}
 
 let backendWatchdog: Watchdog | null = null;
 let shutdownRequested = false;
@@ -495,7 +503,12 @@ async function startServer(): Promise<void> {
     electronDir: path.join(__dirname, ".."),
     repoRoot: rootDir,
   });
+  daemonTarget = null;
   if (daemonResult.mode === "daemon" && daemonResult.daemonPath) {
+    daemonTarget = {
+      binary: daemonResult.daemonPath,
+      database: path.resolve(getDefaultDbPath(backendEnv))
+    };
     logMessage(`Local daemon binary configured: ${daemonResult.daemonPath}`);
   } else if (daemonResult.mode === "disabled") {
     logMessage(
@@ -874,6 +887,7 @@ async function waitForServer(timeout: number = 60000): Promise<void> {
   if (shutdownRequested) {
     return;
   }
+  const deadline = Date.now() + timeout;
   const readyUrl = getServerUrl("/ready");
   await waitForHttpOk(readyUrl, {
     timeoutMs: timeout,
@@ -886,13 +900,34 @@ async function waitForServer(timeout: number = 60000): Promise<void> {
   }
   logMessage(`Server endpoint is available at ${readyUrl}`);
   const port = serverState.serverPort ?? 7777;
-  if (!(await serverProvesItself(port))) {
-    throw new Error(
-      `The server on port ${port} did not prove it was started by this app`
-    );
+  let waitingForHealth = false;
+  while (!shutdownRequested && Date.now() < deadline) {
+    const probe = await probeServerProof(port, Math.min(3000, Math.max(1, deadline - Date.now())));
+    if (shutdownRequested) {
+      return;
+    }
+    if (probe.verified) {
+      setTrustedServerPort(port);
+      emitServerStarted();
+      return;
+    }
+    if (!probe.initializing) {
+      throw new Error(
+        `The server on port ${port} did not prove it was started by this app`
+      );
+    }
+    if (!waitingForHealth) {
+      logMessage("Backend returned HTTP 503. Waiting for the database to become ready...");
+      waitingForHealth = true;
+    }
+    const remaining = deadline - Date.now();
+    if (remaining > 0) {
+      await new Promise((resolve) => setTimeout(resolve, Math.min(250, remaining)));
+    }
   }
-  setTrustedServerPort(port);
-  emitServerStarted();
+  if (!shutdownRequested) {
+    throw new Error(`Backend on port ${port} did not become healthy before the startup timeout`);
+  }
 }
 
 async function serverProvesItself(port: number): Promise<boolean> {
@@ -969,6 +1004,37 @@ function stopServer(options: { shutdown?: boolean } = {}): Promise<void> {
     return stopServerNow();
   }
   return runExclusive(BACKEND_LIFECYCLE_KEY, stopServerNow);
+}
+
+/** Restart through normal discovery so the backend supplies the vault and vector DB. */
+export function restartDaemon(target: DaemonTarget): Promise<void> {
+  return runExclusive(BACKEND_LIFECYCLE_KEY, async () => {
+    if (shutdownRequested || target !== daemonTarget) {
+      return;
+    }
+    const before = await readDaemonStatus(target);
+    if (before && (before.draining || before.clients.length > 1 ||
+        before.clients.some(name => name !== "nodetool-server"))) {
+      throw new Error("The daemon is busy. Close other NodeTool clients and retry.");
+    }
+    if (shutdownRequested) { return; }
+    await stopServerNow();
+    try {
+      if (before) {
+        await stopIdleDaemon(target, before.instanceId);
+      }
+    } finally {
+      if (!shutdownRequested) {
+        await initializeBackendServerNow();
+      }
+    }
+    if (shutdownRequested) { return; }
+    const after = await readDaemonStatus(target);
+    if (!after || after.draining || after.instanceId === before?.instanceId) {
+      throw new Error("Could not verify the replacement daemon. Check the daemon log.");
+    }
+    logMessage(`Restarted daemon v${after.version} (PID ${after.pid})`);
+  });
 }
 
 /** Stop the backend, give the OS a moment to release the port and database, then start it. */
