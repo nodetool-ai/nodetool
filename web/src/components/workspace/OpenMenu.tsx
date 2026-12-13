@@ -24,11 +24,11 @@ import { useGuidedFlowStarters } from "./useGuidedFlowStarters";
 import { openPageTab } from "./openPageTab";
 import { useEffectsGalleryStore } from "../../stores/EffectsGalleryStore";
 import useOnboardingStore from "../../stores/OnboardingStore";
-import { PROTO } from "../../proto/simpleEntry";
+import { useSimpleMode } from "../../hooks/useSimpleMode";
 import DescriptionOutlinedIcon from "@mui/icons-material/DescriptionOutlined";
 
 /** The prototype root's four starters, as `simple_entry.newMenu.*` keys. */
-const PROTO_PICKS: Record<string, string> = {
+const SIMPLE_PICKS: Record<string, string> = {
   image: "image",
   entity: "reference",
   storyboard: "scene",
@@ -41,7 +41,7 @@ interface OpenMenuProps {
   onClose: () => void;
 }
 
-type MenuView = "root" | "blank" | NewDocumentSubmenu;
+type MenuView = "root" | "blank" | "guided" | NewDocumentSubmenu;
 
 /** The menu's width, and its room at most, in px. */
 const MENU_WIDTH = 320;
@@ -106,6 +106,7 @@ export const menuMaxHeight = (anchorEl: HTMLElement | null): string => {
  */
 const OpenMenu = ({ anchorEl, open, onClose }: OpenMenuProps) => {
   const { t } = useTranslation();
+  const simple = useSimpleMode();
   const [view, setView] = useState<MenuView>("root");
 
   const close = useCallback(() => {
@@ -156,6 +157,50 @@ const OpenMenu = ({ anchorEl, open, onClose }: OpenMenuProps) => {
     />
   );
 
+  // Every guided flow, the lipsync page and the effects gallery. Full mode
+  // lists them at the top of the menu, simple mode under "More starters".
+  const guidedRows = [
+    // The item being started says so, as the New Project cards do, so
+    // the disabled menu does not read as a dead click.
+    ...starters.map((starter) => (
+      <MenuItemPrimitive
+        // Starter ids and blank-document keys overlap ("workflow",
+        // "image", …); duplicate keys left guided rows behind in the
+        // submenus.
+        key={`guided-${starter.id}`}
+        label={starter.title}
+        icon={
+          starting === starter.id ? (
+            <LoadingSpinner size="small" />
+          ) : (
+            starter.icon
+          )
+        }
+          secondary={
+          starting === starter.id ? t("batch2_0.creating") : starter.description
+        }
+        onClick={() => void starter.start()}
+        disabled={busy}
+      />
+    )),
+    <MenuItemPrimitive key="lipsync" label={t("lipsync.title")} secondary={t("lipsync.subtitle")}
+      icon={<AutoAwesomeOutlinedIcon fontSize="small" />} disabled={busy}
+      onClick={() => { openPageTab("lipsync"); close(); }} />,
+    // The gallery is a page, not a guided flow, so it has no starter.
+    <MenuItemPrimitive
+      key="guided-effects"
+      label={t("pass3_32.projects.home.createCards.effects.title")}
+      icon={<AutoAwesomeOutlinedIcon fontSize="small" />}
+      secondary={t("pass3_32.projects.home.createCards.effects.description")}
+      onClick={() => {
+        useEffectsGalleryStore.getState().showAllEffects();
+        openPageTab("effects");
+        close();
+      }}
+      disabled={busy}
+    />
+  ];
+
   return (
     <ContextMenu
       open={open}
@@ -165,79 +210,44 @@ const OpenMenu = ({ anchorEl, open, onClose }: OpenMenuProps) => {
       transformOrigin={{ vertical: "top", horizontal: "left" }}
       maxHeight={menuMaxHeight(anchorEl)}
       paperSx={
-        view === "root" && !PROTO
+        view === "root" && !simple
           ? { width: ROOT_WIDTH, maxWidth: ROOT_MAX_WIDTH }
           : { width: SUBMENU_WIDTH, maxWidth: SUBMENU_MAX_WIDTH }
       }
       slotProps={{
         list: {
           ref: listRef,
-          sx: view === "root" && !PROTO ? ROOT_LIST_SX : undefined
+          sx: view === "root" && !simple ? ROOT_LIST_SX : undefined
         }
       }}
     >
-      {PROTO && view === "root" && [
+      {simple && view === "root" && [
         ...["image", "entity", "storyboard", "app"].flatMap((id) => {
           const starter = starters.find((entry) => entry.id === id);
           if (!starter) return [];
           return [
-            <MenuItemPrimitive key={`proto-${id}`} label={t(`simple_entry.newMenu.${PROTO_PICKS[id]}Label`)} icon={starter.icon}
-              secondary={t(`simple_entry.newMenu.${PROTO_PICKS[id]}Secondary`)} onClick={() => void starter.start()} disabled={busy} />
+            <MenuItemPrimitive key={`simple-${id}`} label={t(`simple_entry.newMenu.${SIMPLE_PICKS[id]}Label`)} icon={starter.icon}
+              secondary={t(`simple_entry.newMenu.${SIMPLE_PICKS[id]}Secondary`)} onClick={() => void starter.start()} disabled={busy} />
           ];
         }),
-        <Divider key="proto-divider" />,
-        <MenuItemPrimitive key="proto-blank" label={t("simple_entry.newMenu.blankLabel")} icon={<DescriptionOutlinedIcon fontSize="small" />}
+        <Divider key="simple-divider" />,
+        <MenuItemPrimitive key="simple-guided" label={t("simple_entry.newMenu.moreLabel")} icon={<AutoAwesomeOutlinedIcon fontSize="small" />}
+          secondary={t("simple_entry.newMenu.moreSecondary")} hasSubmenu onClick={() => setView("guided")} />,
+        <MenuItemPrimitive key="simple-blank" label={t("simple_entry.newMenu.blankLabel")} icon={<DescriptionOutlinedIcon fontSize="small" />}
           secondary={t("simple_entry.newMenu.blankSecondary")} hasSubmenu onClick={() => setView("blank")} />
       ]}
-      {PROTO && view === "blank" && [
+      {simple && view === "guided" && [backRow, ...guidedRows]}
+      {simple && view === "blank" && [
         backRow,
         ...entries.map((entry) => (
-          <MenuItemPrimitive key={`pblank-${entry.key}`} label={entry.menuLabel} icon={entry.icon}
+          <MenuItemPrimitive key={`simple-blank-${entry.key}`} label={entry.menuLabel} icon={entry.icon}
             hasSubmenu={entry.submenu !== undefined}
             onClick={() => entry.submenu ? setView(entry.submenu) : void entry.create?.()} disabled={busy} />
         ))
       ]}
-      {!PROTO && view === "root" && [
+      {!simple && view === "root" && [
         <ListSubheader key="guided-label">{t("batch2_0.guidedFlows")}</ListSubheader>,
-        // The item being started says so, as the New Project cards do, so
-        // the disabled menu does not read as a dead click.
-        ...starters.map((starter) => (
-          <MenuItemPrimitive
-            // Starter ids and blank-document keys overlap ("workflow",
-            // "image", …); duplicate keys left guided rows behind in the
-            // submenus.
-            key={`guided-${starter.id}`}
-            label={starter.title}
-            icon={
-              starting === starter.id ? (
-                <LoadingSpinner size="small" />
-              ) : (
-                starter.icon
-              )
-            }
-              secondary={
-              starting === starter.id ? t("batch2_0.creating") : starter.description
-            }
-            onClick={() => void starter.start()}
-            disabled={busy}
-          />
-        )),
-        <MenuItemPrimitive key="lipsync" label={t("lipsync.title")} secondary={t("lipsync.subtitle")}
-          icon={<AutoAwesomeOutlinedIcon fontSize="small" />} disabled={busy}
-          onClick={() => { openPageTab("lipsync"); close(); }} />,
-        // The gallery is a page, not a guided flow, so it has no starter.
-        <MenuItemPrimitive
-          key="guided-effects"
-          label={t("pass3_32.projects.home.createCards.effects.title")}
-          icon={<AutoAwesomeOutlinedIcon fontSize="small" />}
-          secondary={t("pass3_32.projects.home.createCards.effects.description")}
-          onClick={() => {
-            useEffectsGalleryStore.getState().showAllEffects();
-            openPageTab("effects");
-            close();
-          }}
-          disabled={busy}
-        />,
+        ...guidedRows,
         <Divider key="blank-divider" className="open-menu-section-divider" />,
         <ListSubheader key="blank-label" className="open-menu-blank-section">
           {t("batch2_0.blankDocuments")}

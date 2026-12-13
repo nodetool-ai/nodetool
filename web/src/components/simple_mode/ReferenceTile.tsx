@@ -1,5 +1,5 @@
 /**
- * Prototype (`proto-simple`): one reference on the References page, picture
+ * Simple mode: one reference on the References page, picture
  * first as on Flow's Characters page. The portrait fills the tile; its name
  * and kind sit below. Clicking the picture edits the reference, and Edit and
  * Remove are also on the picture, revealed on hover or focus.
@@ -21,7 +21,7 @@ import {
   SPACING,
   Text,
   ToolbarIconButton
-} from "../components/ui_primitives";
+} from "../ui_primitives";
 
 interface ReferenceTileProps {
   entity: Entity;

@@ -13,7 +13,7 @@ import {
   SPACING
 } from "../ui_primitives";
 import WorkspaceDocumentBar from "./WorkspaceDocumentBar";
-import { PROTO } from "../../proto/simpleEntry";
+import { useSimpleMode } from "../../hooks/useSimpleMode";
 
 const ExampleAppUseView = React.lazy(
   () => import("../portal/ExampleAppUseView")
@@ -45,13 +45,14 @@ const ExampleAppSurface = ({ slug, title, tab }: ExampleAppSurfaceProps) => {
   const install = useInstallExampleApp();
   const installing = install.isPending;
   const { t } = useTranslation();
+  const simple = useSimpleMode();
   const [runActionsHost, setRunActionsHost] = useState<HTMLElement | null>(null);
   return (
     <>
       <WorkspaceDocumentBar
         tab={tab}
-        status={PROTO ? undefined : <SaveStatus state="readOnly" />}
-        mode={PROTO ? (
+        status={simple ? undefined : <SaveStatus state="readOnly" />}
+        mode={simple ? (
           <ModeSwitch<"use" | "edit">
             ariaLabel={t("simple_entry.modes.toolMode")}
             value="use"
@@ -65,7 +66,7 @@ const ExampleAppSurface = ({ slug, title, tab }: ExampleAppSurfaceProps) => {
         actions={
           <>
             <Box ref={setRunActionsHost} sx={{ display: "contents" }} />
-            {!PROTO && <EditorButton
+            {!simple && <EditorButton
               variant="contained"
               density="normal"
               loading={installing}

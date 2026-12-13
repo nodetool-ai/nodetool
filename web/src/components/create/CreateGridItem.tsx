@@ -91,7 +91,7 @@ interface CreateGridItemProps {
   item: CreateFeedItem;
   actions: CreateGridItemActions;
   /**
-   * Prototype (`proto-simple`) Home: the picture is the tile. No caption or
+   * Simple mode Home: the picture is the tile. No caption or
    * button row; Edit and More sit on the picture, revealed on hover or focus
    * (always shown on touch screens), and More carries every other action.
    */

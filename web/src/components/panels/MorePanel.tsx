@@ -2,10 +2,11 @@ import { useCallback } from "react";
 import { useTranslation } from "react-i18next";
 
 import {
-  LEFT_PANEL_MORE_GROUPS,
+  leftPanelMoreGroups,
   type LeftPanelTopLevelCategory
 } from "../../config/quickAccessCategories";
 import type { LeftPanelView } from "../../stores/PanelStore";
+import { useSimpleMode } from "../../hooks/useSimpleMode";
 import {
   FlexColumn,
   ListGroup,
@@ -58,7 +59,8 @@ const MorePanel: React.FC<MorePanelProps> = ({
   isMobile = false
 }) => {
   const { t } = useTranslation();
-  const filteredGroups = LEFT_PANEL_MORE_GROUPS.map((group) => {
+  const simple = useSimpleMode();
+  const filteredGroups = leftPanelMoreGroups(simple).map((group) => {
     const translatedGroup = t(`i18n-next31.more.group.${group.id}`);
     const categories = group.categories
       .map((category) => ({

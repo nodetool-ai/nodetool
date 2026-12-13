@@ -35,19 +35,20 @@ import {
   useWorkspaceTabsStore
 } from "../../stores/WorkspaceTabsStore";
 import { useEntityLibraryStore } from "../../stores/EntityLibraryStore";
-import { PROTO } from "../../proto/simpleEntry";
-import ReferenceTile from "../../proto/ReferenceTile";
+import { useSimpleMode } from "../../hooks/useSimpleMode";
+import ReferenceTile from "../simple_mode/ReferenceTile";
 import { ENTITY_KIND_COLOR } from "./entityKind";
 
 /** The kinds, in the order the prototype's filter lists them. */
 const ENTITY_KINDS = Object.keys(ENTITY_KIND_COLOR) as EntityKind[];
-/** Prototype page: widest the column grows, in px, as on Home and Scenes. */
-const PROTO_PAGE_WIDTH = 1200;
-/** Prototype page: narrowest portrait before the grid drops a column, in px. */
-const PROTO_TILE_MIN_WIDTH = 180;
+/** Simple mode page: widest the column grows, in px, as on Home and Scenes. */
+const SIMPLE_PAGE_WIDTH = 1200;
+/** Simple mode page: narrowest portrait before the grid drops a column, in px. */
+const SIMPLE_TILE_MIN_WIDTH = 180;
 
 const EntityLibraryInternal: React.FC = () => {
   const { t } = useTranslation();
+  const simple = useSimpleMode();
   const projectId =
     useWorkspaceTabsStore((state) => state.activeProjectId) ?? LOOSE_PROJECT_ID;
   const { data: entities, isLoading } = useEntities();
@@ -89,7 +90,7 @@ const EntityLibraryInternal: React.FC = () => {
   );
 
   const handleAdd = useCallback(() => setCreating(true), []);
-  // Prototype only: show one kind of reference, or all of them.
+  // Simple mode only: show one kind of reference, or all of them.
   const [kindFilter, setKindFilter] = useState<EntityKind | "all">("all");
   const handleKindFilter = useCallback(
     (_event: React.MouseEvent<HTMLElement>, next: EntityKind | "all" | null) => {
@@ -146,9 +147,9 @@ const EntityLibraryInternal: React.FC = () => {
         />
       );
     }
-    if (PROTO) {
+    if (simple) {
       return (
-        <AutoGrid minItemWidth={PROTO_TILE_MIN_WIDTH} gap={SPACING.lg} sx={{ width: "100%" }}>
+        <AutoGrid minItemWidth={SIMPLE_TILE_MIN_WIDTH} gap={SPACING.lg} sx={{ width: "100%" }}>
           {(shown ?? []).map((entity) => (
             <ReferenceTile
               key={entity.id}
@@ -172,7 +173,7 @@ const EntityLibraryInternal: React.FC = () => {
         ))}
       </AutoGrid>
     );
-  }, [isLoading, entities, shown, handleAdd, handleEdit, handleRemove, t]);
+  }, [isLoading, entities, shown, handleAdd, handleEdit, handleRemove, t, simple]);
 
   if (creating) {
     return (
@@ -204,8 +205,8 @@ const EntityLibraryInternal: React.FC = () => {
     <FlexColumn
       gap={SPACING.md}
       sx={
-        PROTO
-          ? { px: SPACING.xl, py: SPACING.xl, width: "100%", maxWidth: PROTO_PAGE_WIDTH, mx: "auto" }
+        simple
+          ? { px: SPACING.xl, py: SPACING.xl, width: "100%", maxWidth: SIMPLE_PAGE_WIDTH, mx: "auto" }
           : { p: SPACING.md, width: "100%" }
       }
     >
@@ -223,7 +224,7 @@ const EntityLibraryInternal: React.FC = () => {
         </EditorButton>
       </FlexRow>
 
-      {PROTO && entities && entities.length > 0 && (
+      {simple && entities && entities.length > 0 && (
         <FlexRow>
           <ToggleGroup
             segmented

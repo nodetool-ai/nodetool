@@ -8,7 +8,6 @@ import { colorForType } from "../../config/data_types";
 import { PROJECT_COLOR, PROJECT_GLYPH } from "../projects/projectIdentity";
 import type { WorkspaceTabType } from "../../stores/WorkspaceTabsStore";
 import { isPageTabKey, PAGE_TAB_TITLES } from "./pageTabs";
-import { PROTO } from "../../proto/simpleEntry";
 
 /** The title a chat thread gets before its first message names it. */
 const NEW_CONVERSATION_TITLE = "New conversation";
@@ -30,7 +29,8 @@ type Translate = (key: string) => string;
  */
 export const tabDisplayTitle = (
   tab: { type: WorkspaceTabType; title: string; ref?: string },
-  translate?: Translate
+  translate?: Translate,
+  simple = false
 ): string => {
   if (tab.type === "project-new") {
     return translate
@@ -44,9 +44,11 @@ export const tabDisplayTitle = (
     tab.type === "page" &&
     tab.ref !== undefined &&
     isPageTabKey(tab.ref) &&
-    tab.title === PAGE_TAB_TITLES[tab.ref]
+    // The simple mode prototype stored "Tools" as the Examples tab title.
+    (tab.title === PAGE_TAB_TITLES[tab.ref] ||
+      (tab.ref === "examples" && tab.title === "Tools"))
   ) {
-    if (tab.ref === "examples" && PROTO) {
+    if (tab.ref === "examples" && simple) {
       return translate("simple_entry.rail.tools");
     }
     return translate(`i18n-next51.page.titles.${tab.ref}`);

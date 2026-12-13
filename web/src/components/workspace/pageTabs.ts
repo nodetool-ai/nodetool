@@ -1,4 +1,3 @@
-import { PROTO } from "../../proto/simpleEntry";
 // App "pages" that open as workspace tabs (type: "page") instead of their own
 // route. The title is looked up here so the tab bar and the More panel stay in
 // sync.
@@ -21,7 +20,7 @@ export type PageTabKey =
 export const PAGE_TAB_TITLES = {
   assets: "Assets",
   tutorials: "Tutorials",
-  examples: PROTO ? "Tools" : "Examples",
+  examples: "Examples",
   costs: "Costs",
   models: "Model manager",
   packages: "Package manager",

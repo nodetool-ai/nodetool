@@ -1,5 +1,4 @@
 /** @jsxImportSource @emotion/react */
-import { PROTO, PROTO_VIEW_LABEL_KEYS } from "../../proto/simpleEntry";
 import { PROJECT_NEW_REF } from "../../stores/WorkspaceTabsStore";
 import { PROJECT_HOME_TAB_TITLE } from "../workspace/tabTypeIdentity";
 import { css } from "@emotion/react";
@@ -86,8 +85,10 @@ import {
 } from "../../stores/WorkspaceTabsStore";
 import { PAGE_TAB_TITLES } from "../workspace/pageTabs";
 import { openPageTab } from "../workspace/openPageTab";
+import { isSimpleMode, useSimpleMode } from "../../hooks/useSimpleMode";
+import { SIMPLE_VIEW_LABEL_KEYS } from "../simple_mode/simpleViewLabels";
 import {
-  LEFT_PANEL_TOP_LEVEL,
+  leftPanelTopLevel,
   getTopLevelCategory,
   isDocumentPanelView,
   isMorePanelView
@@ -812,10 +813,15 @@ const CATEGORY_LABEL_KEYS: Partial<Record<LeftPanelView, string>> = {
   files: "projectFiles"
 };
 
-const categoryLabel = (id: LeftPanelView, fallback: string, t: ReturnType<typeof useTranslation>["t"]): string => {
-  const protoKey = PROTO ? PROTO_VIEW_LABEL_KEYS[id] : undefined;
-  if (protoKey) {
-    return t(`simple_entry.rail.${protoKey}`);
+const categoryLabel = (
+  id: LeftPanelView,
+  fallback: string,
+  t: ReturnType<typeof useTranslation>["t"],
+  simple: boolean
+): string => {
+  const simpleKey = simple ? SIMPLE_VIEW_LABEL_KEYS[id] : undefined;
+  if (simpleKey) {
+    return t(`simple_entry.rail.${simpleKey}`);
   }
   const key = CATEGORY_LABEL_KEYS[id] ?? CATEGORY_TRANSLATION_KEYS[id];
   return key ? t(`i18n-cont-panels-12.left.categories.${key}`, { defaultValue: fallback }) : fallback;
@@ -838,7 +844,8 @@ const MobilePanelCategoryButton = ({
   onSelect
 }: MobilePanelCategoryButtonProps) => {
   const { t } = useTranslation();
-  const label = categoryLabel(category.id, category.label, t);
+  const simple = useSimpleMode();
+  const label = categoryLabel(category.id, category.label, t, simple);
   const handleClick = useCallback(
     () => onSelect(category.id),
     [category.id, onSelect]
@@ -901,8 +908,10 @@ const MobilePanelLeft: React.FC<{
     [onViewChange]
   );
 
+  const simple = useSimpleMode();
+  const moreActive = isMorePanelView(activeView, simple);
   const CreateAction = MOBILE_CREATE_ACTIONS[activeView];
-  const launcherTitle = categoryLabel(activeView, getTopLevelCategory(activeView).label, t);
+  const launcherTitle = categoryLabel(activeView, getTopLevelCategory(activeView).label, t, simple);
 
   return (
     <>
@@ -931,7 +940,7 @@ const MobilePanelLeft: React.FC<{
               {showProjects && (
                 <ProjectsRailButton onSelect={onClose} labelled />
               )}
-              {LEFT_PANEL_TOP_LEVEL.filter(
+              {leftPanelTopLevel(simple).filter(
                 (category) => !hiddenViews.includes(category.id)
               ).map((category) => (
                 <MobilePanelCategoryButton
@@ -941,8 +950,8 @@ const MobilePanelLeft: React.FC<{
                     category.id === "documents"
                       ? isDocumentPanelView(activeView)
                       : category.id === "more"
-                      ? isMorePanelView(activeView)
-                      : activeView === category.id
+                      ? moreActive
+                      : activeView === category.id && !moreActive
                   }
                   onSelect={handleSheetViewChange}
                 />
@@ -1071,11 +1080,11 @@ const PanelLeft: React.FC = () => {
       }
       // The rail's Examples icon opens the Examples tab, the one example
       // browser. The mobile sheet closes so the tab is not hidden behind it.
-      if (PROTO && (view === "entities" || view === "storyboards")) {
+      if (isSimpleMode() && (view === "entities" || view === "storyboards")) {
         openPageTab(view === "entities" ? "entities" : "scenes");
         return;
       }
-      if (PROTO && view === "library") {
+      if (isSimpleMode() && view === "library") {
         useWorkspaceTabsStore.getState().openTab({ type: "project-new", ref: PROJECT_NEW_REF, mode: "view", title: PROJECT_HOME_TAB_TITLE });
         return;
       }

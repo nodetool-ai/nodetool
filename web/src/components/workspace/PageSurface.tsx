@@ -22,7 +22,7 @@ const LipsyncStudio = React.lazy(() => import("../lipsync/LipsyncStudio"));
 const EffectsGallery = React.lazy(() => import("../effects/EffectsGallery"));
 const MemoryPage = React.lazy(() => import("../memory/MemoryPage"));
 const AdminPage = React.lazy(() => import("../admin/AdminPage"));
-const ScenesPage = React.lazy(() => import("../../proto/ScenesPage"));
+const ScenesPage = React.lazy(() => import("../simple_mode/ScenesPage"));
 
 const PAGE_COMPONENTS = {
   assets: AssetExplorer,

@@ -5,7 +5,10 @@ import {
   NODE_SUBCATEGORIES,
   filterNodesForCategory,
   getNodeSubcategory,
-  getTopLevelCategory
+  getTopLevelCategory,
+  isMorePanelView,
+  leftPanelMoreGroups,
+  leftPanelTopLevel
 } from "../quickAccessCategories";
 import { stub } from "../../test-utils/doubles";
 import type { NodeMetadata, OutputSlot } from "../../stores/ApiTypes";
@@ -70,6 +73,36 @@ describe("quickAccessCategories", () => {
         views: ["skills"]
       }
     ]);
+  });
+
+  it("keeps More on the simple rail, so every panel stays one click away", () => {
+    expect(leftPanelTopLevel(true).map((c) => c.id)).toEqual([
+      "library",
+      "entities",
+      "storyboards",
+      "examples",
+      "files",
+      "more",
+      "nodes"
+    ]);
+    expect(leftPanelTopLevel(false)).toBe(LEFT_PANEL_TOP_LEVEL);
+  });
+
+  it("lists every view simple mode takes off the rail under More", () => {
+    const fullRail = new Set(LEFT_PANEL_DIRECT.map((c) => c.id));
+    const simpleRail = new Set(leftPanelTopLevel(true).map((c) => c.id));
+    const moreViews = new Set(
+      leftPanelMoreGroups(true).flatMap((group) =>
+        group.categories.map((category) => category.id)
+      )
+    );
+    const missing = [...fullRail].filter(
+      (id) => !simpleRail.has(id) && !moreViews.has(id)
+    );
+    expect(fullRail.size).toBeGreaterThan(0);
+    expect(missing).toEqual([]);
+    expect(isMorePanelView("chats", true)).toBe(true);
+    expect(isMorePanelView("chats", false)).toBe(false);
   });
 
   it("ships node sub-categories in order, leading with All", () => {

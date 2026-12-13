@@ -206,6 +206,32 @@ describe("SettingsStore", () => {
     });
   });
 
+  describe("Simple mode", () => {
+    it("is off by default", () => {
+      expect(defaultSettings.simpleMode).toBe(false);
+    });
+
+    it("turns on for whoever had the prototype flag", async () => {
+      localStorage.setItem("proto-simple", "1");
+      localStorage.setItem(
+        "settings-storage",
+        JSON.stringify({ state: { settings: { textSize: "standard" } }, version: 0 })
+      );
+      await useSettingsStore.persist.rehydrate();
+      expect(useSettingsStore.getState().settings.simpleMode).toBe(true);
+    });
+
+    it("keeps a stored choice over the prototype flag", async () => {
+      localStorage.setItem("proto-simple", "1");
+      localStorage.setItem(
+        "settings-storage",
+        JSON.stringify({ state: { settings: { simpleMode: false } }, version: 0 })
+      );
+      await useSettingsStore.persist.rehydrate();
+      expect(useSettingsStore.getState().settings.simpleMode).toBe(false);
+    });
+  });
+
   describe("resetSettings", () => {
     test("resetSettings restores all defaults", () => {
       useSettingsStore.getState().setGridSnap(3);

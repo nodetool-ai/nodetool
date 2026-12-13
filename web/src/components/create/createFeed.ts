@@ -170,7 +170,7 @@ const fromAsset = (asset: Asset, includeUploads = false): CreateFeedItem | null 
 export interface CreateFeedOptions {
   /**
    * List images, clips and sounds that no generation made too, such as
-   * uploads. The prototype Home (`proto-simple`) shows all media this way.
+   * uploads. Simple mode Home shows all media this way.
    */
   includeUploads?: boolean;
 }
