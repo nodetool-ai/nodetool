@@ -691,7 +691,7 @@ export function initializeIpcHandlers(): void {
   createIpcMainHandler(IpcChannels.INSTALL_UPDATE, async () => {
     const { quitAndInstallUpdate } = await import("./updater");
     logMessage("User requested to install update and restart");
-    quitAndInstallUpdate();
+    await quitAndInstallUpdate();
   });
 
   // Window control handlers. Act on the window that sent the request: the

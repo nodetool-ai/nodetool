@@ -10,7 +10,19 @@ import {
   getServerState,
 } from "./server";
 import { readSettingsAsync, updateSetting } from "./settings";
+import {
+  getDownloadedUpdateVersion,
+  quitAndInstallUpdate,
+  updaterEvents,
+} from "./updater";
 import { EventEmitter } from "events";
+
+/**
+ * Windows shows a toast only when the process's AppUserModelID matches a
+ * Start menu shortcut. The NSIS installer stamps its shortcuts with `appId`
+ * from electron-builder.json, so this must equal it.
+ */
+export const WINDOWS_APP_USER_MODEL_ID = "ai.nodetool.NodeTool";
 
 let trayInstance: Electron.Tray | null = null;
 
@@ -31,6 +43,10 @@ export const TrayEventTypes = {
   SERVER_STATE_CHANGED: "server-state-changed",
 } as const;
 
+function refreshTrayMenu(): void {
+  void updateTrayMenu();
+}
+
 /**
  * Subscribe to server state changes and update the tray menu.
  * This is the event-driven alternative to polling.
@@ -41,6 +57,9 @@ function subscribeToServerEvents(): void {
     void updateTrayMenu();
   });
   
+  updaterEvents.removeListener("downloaded", refreshTrayMenu);
+  updaterEvents.on("downloaded", refreshTrayMenu);
+
   logMessage("Tray: subscribed to server events", "info");
 }
 
@@ -57,6 +76,7 @@ export function emitServerStateChanged(): void {
  */
 export function cleanupTrayEvents(): void {
   trayEvents.removeAllListeners();
+  updaterEvents.removeListener("downloaded", refreshTrayMenu);
   logMessage("Tray: cleaned up event listeners", "info");
 }
 
@@ -93,7 +113,7 @@ async function createTray(): Promise<Electron.Tray> {
 
   if (isWindows) {
     logMessage("Setting Windows-specific app ID", "info");
-    app.setAppUserModelId("com.nodetool.desktop");
+    app.setAppUserModelId(WINDOWS_APP_USER_MODEL_ID);
   }
 
   try {
@@ -227,8 +247,21 @@ async function updateTrayMenu(): Promise<void> {
   const connected = await isServerRunning();
   const state = getServerState();
   const nodeToolLabel = formatNodeToolStatus(connected, state.serverPort);
+  const updateVersion = getDownloadedUpdateVersion();
+  const updateItems: Electron.MenuItemConstructorOptions[] = updateVersion
+    ? [
+        {
+          label: `Restart to Install Update (${updateVersion})`,
+          click: () => {
+            void quitAndInstallUpdate();
+          },
+        },
+        { type: "separator" },
+      ]
+    : [];
 
   const contextMenu = Menu.buildFromTemplate([
+    ...updateItems,
     {
       label: nodeToolLabel,
       enabled: false,

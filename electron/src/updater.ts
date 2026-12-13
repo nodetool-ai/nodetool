@@ -1,3 +1,4 @@
+import { EventEmitter } from "events";
 import { app, Notification } from "electron";
 import { autoUpdater, ProgressInfo, UpdateInfo } from "electron-updater";
 import log from "electron-log";
@@ -18,8 +19,17 @@ const UPDATE_CHECK_INTERVAL_MS = 4 * 60 * 60 * 1000;
 
 let eventsRegistered = false;
 let checkTimer: NodeJS.Timeout | null = null;
-let updateDownloaded = false;
+let downloadedVersion: string | null = null;
 let quittingForUpdate = false;
+// Electron drops a notification's click handler once the object is garbage
+// collected, so keep the update-ready one referenced.
+let readyNotification: Notification | null = null;
+
+/** Upper bound on how long installing waits for the backend to exit. */
+const INSTALL_SERVER_STOP_TIMEOUT_MS = 10000;
+
+/** Emits "downloaded" when an update is ready to install. */
+const updaterEvents = new EventEmitter();
 
 /**
  * Auto-updater Module
@@ -131,7 +141,7 @@ function checkForUpdates(): void {
  * Stops once an update has been downloaded: it installs on the next quit.
  */
 function startPeriodicChecks(): void {
-  if (checkTimer || updateDownloaded) {
+  if (checkTimer || downloadedVersion) {
     return;
   }
   checkTimer = setInterval(checkForUpdates, UPDATE_CHECK_INTERVAL_MS);
@@ -292,8 +302,9 @@ function setupAutoUpdaterEvents(): void {
   autoUpdater.on("update-downloaded", async (info: UpdateInfo) => {
     try {
       logMessage(`Update downloaded: ${info.version}`);
-      updateDownloaded = true;
+      downloadedVersion = info.version;
       stopPeriodicChecks();
+      updaterEvents.emit("downloaded", info.version);
 
       const mainWindow = getMainWindow();
       if (mainWindow) {
@@ -313,9 +324,10 @@ function setupAutoUpdaterEvents(): void {
         });
         notification.on("click", () => {
           logMessage("User clicked update notification — restarting to install");
-          quitAndInstallUpdate();
+          void quitAndInstallUpdate();
         });
         notification.show();
+        readyNotification = notification;
       }
     } catch (err) {
       logMessage(
@@ -345,14 +357,42 @@ function setupAutoUpdaterEvents(): void {
 /**
  * Restarts into the downloaded update. Does nothing until one is downloaded,
  * so a stray request cannot quit the app.
+ *
+ * On Windows the NSIS installer starts at once and force-closes every process
+ * under the install folder about a second later. Stop the backend first, so
+ * the installer cannot cut its shutdown off mid-write.
  */
-function quitAndInstallUpdate(): void {
-  if (!updateDownloaded) {
+async function quitAndInstallUpdate(): Promise<void> {
+  if (!downloadedVersion) {
     logMessage("Install requested but no update has been downloaded", "warn");
     return;
   }
+  if (quittingForUpdate) {
+    return;
+  }
   quittingForUpdate = true;
+  readyNotification = null;
+  let timer: NodeJS.Timeout | undefined;
+  const timeout = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, INSTALL_SERVER_STOP_TIMEOUT_MS);
+  });
+  try {
+    const { stopServer } = await import("./server");
+    await Promise.race([stopServer({ shutdown: true }), timeout]);
+  } catch (err) {
+    logMessage(
+      `Stopping the backend before installing failed: ${errorMessage(err)}`,
+      "warn"
+    );
+  } finally {
+    clearTimeout(timer);
+  }
   autoUpdater.quitAndInstall();
+}
+
+/** The version of the update waiting to install, or null. */
+function getDownloadedUpdateVersion(): string | null {
+  return downloadedVersion;
 }
 
 /**
@@ -363,4 +403,10 @@ function isQuittingForUpdate(): boolean {
   return quittingForUpdate;
 }
 
-export { setupAutoUpdater, quitAndInstallUpdate, isQuittingForUpdate };
+export {
+  setupAutoUpdater,
+  quitAndInstallUpdate,
+  isQuittingForUpdate,
+  getDownloadedUpdateVersion,
+  updaterEvents,
+};

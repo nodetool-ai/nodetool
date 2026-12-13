@@ -53,6 +53,12 @@ jest.mock("../logger", () => ({
   logMessage: mockLogMessage,
 }));
 
+// Mock server module: installing stops the backend first
+const mockStopServer = jest.fn().mockResolvedValue(undefined);
+jest.mock("../server", () => ({
+  stopServer: mockStopServer,
+}));
+
 // Mock state module
 jest.mock("../state", () => ({
   getMainWindow: jest.fn().mockReturnValue(null),
@@ -477,6 +483,7 @@ describe("Auto-updater Module", () => {
       expect(clickHandler).toBeDefined();
 
       clickHandler();
+      await new Promise((resolve) => setImmediate(resolve));
 
       expect(mockAutoUpdater.quitAndInstall).toHaveBeenCalled();
     });
@@ -567,8 +574,10 @@ describe("Auto-updater Module", () => {
   describe("channel switches and runtime settings", () => {
     type UpdaterModule = {
       setupAutoUpdater: () => Promise<void>;
-      quitAndInstallUpdate: () => void;
+      quitAndInstallUpdate: () => Promise<void>;
       isQuittingForUpdate: () => boolean;
+      getDownloadedUpdateVersion: () => string | null;
+      updaterEvents: import("events").EventEmitter;
     };
 
     const loadUpdater = (version = "1.0.0"): UpdaterModule => {
@@ -649,14 +658,63 @@ describe("Auto-updater Module", () => {
       const updater = loadUpdater();
       await updater.setupAutoUpdater();
 
-      updater.quitAndInstallUpdate();
+      await updater.quitAndInstallUpdate();
       expect(mockAutoUpdater.quitAndInstall).not.toHaveBeenCalled();
       expect(updater.isQuittingForUpdate()).toBe(false);
 
       await handlerFor("update-downloaded")({ version: "1.2.3" });
-      updater.quitAndInstallUpdate();
+      await updater.quitAndInstallUpdate();
       expect(mockAutoUpdater.quitAndInstall).toHaveBeenCalledTimes(1);
       expect(updater.isQuittingForUpdate()).toBe(true);
+
+      // A second request while the first is quitting does nothing.
+      await updater.quitAndInstallUpdate();
+      expect(mockAutoUpdater.quitAndInstall).toHaveBeenCalledTimes(1);
+    });
+
+    it("stops the backend before starting the installer", async () => {
+      const order: string[] = [];
+      mockStopServer.mockImplementationOnce(async () => {
+        order.push("stopServer");
+      });
+      mockAutoUpdater.quitAndInstall.mockImplementationOnce(() => {
+        order.push("quitAndInstall");
+      });
+      const updater = loadUpdater();
+      await updater.setupAutoUpdater();
+      await handlerFor("update-downloaded")({ version: "1.2.3" });
+
+      await updater.quitAndInstallUpdate();
+
+      expect(mockStopServer).toHaveBeenCalledWith({ shutdown: true });
+      expect(order).toEqual(["stopServer", "quitAndInstall"]);
+    });
+
+    it("installs anyway when stopping the backend hangs", async () => {
+      jest.useFakeTimers();
+      mockStopServer.mockImplementationOnce(() => new Promise<void>(() => {}));
+      const updater = loadUpdater();
+      await updater.setupAutoUpdater();
+      await handlerFor("update-downloaded")({ version: "1.2.3" });
+
+      const pending = updater.quitAndInstallUpdate();
+      await jest.advanceTimersByTimeAsync(10000);
+      await pending;
+
+      expect(mockAutoUpdater.quitAndInstall).toHaveBeenCalledTimes(1);
+    });
+
+    it("reports the downloaded version and announces it", async () => {
+      const updater = loadUpdater();
+      await updater.setupAutoUpdater();
+      const listener = jest.fn();
+      updater.updaterEvents.on("downloaded", listener);
+      expect(updater.getDownloadedUpdateVersion()).toBeNull();
+
+      await handlerFor("update-downloaded")({ version: "1.2.3" });
+
+      expect(updater.getDownloadedUpdateVersion()).toBe("1.2.3");
+      expect(listener).toHaveBeenCalledWith("1.2.3");
     });
   });
 });
