@@ -1018,6 +1018,7 @@ jobs:
 
       - name: Smoke-launch macOS .app
         if: matrix.os == 'macos-latest'
+        timeout-minutes: 10
         shell: bash
         run: |
           set -euo pipefail
@@ -1060,6 +1061,20 @@ jobs:
             else
               echo "  OK: process survived 15s, terminating"
               kill -TERM $pid 2>/dev/null || true
+              # The app holds before-quit until its windows close and its
+              # services stop. Give that 60s, then kill it, so a quit that
+              # never finishes cannot hold the job until the 6-hour limit.
+              for _ in $(seq 1 60); do
+                kill -0 $pid 2>/dev/null || break
+                sleep 1
+              done
+              if kill -0 $pid 2>/dev/null; then
+                echo "::warning file=$app::App did not exit within 60s of SIGTERM; killing it"
+                echo "--- launch log ---"
+                tail -200 "$log" || true
+                pkill -KILL -P $pid 2>/dev/null || true
+                kill -KILL $pid 2>/dev/null || true
+              fi
               wait $pid 2>/dev/null || true
             fi
             rm -f "$log"
