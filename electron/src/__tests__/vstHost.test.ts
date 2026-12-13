@@ -11,8 +11,16 @@ import * as path from "path";
 jest.mock("../types.d", () => ({ IpcChannels: { VST_EVENT: "vst-event" } }));
 jest.mock("../logger", () => ({ logMessage: jest.fn() }));
 
-import { VstHost } from "../vstHost";
+import {
+  VstHost,
+  disposeVstHostAsync,
+  getVstHost,
+  resetVstHostShutdown,
+} from "../vstHost";
 import type { VstHostEvent } from "../types.d";
+import { EventEmitter } from "events";
+import { PassThrough } from "stream";
+import type { ChildProcessWithoutNullStreams } from "child_process";
 
 const FAKE_HELPER = String.raw`
 const fs = require("fs");
@@ -143,5 +151,127 @@ describe("VstHost", () => {
     const result = await render();
     expect(result.frames).toBe(4);
     expect(spawned).toBe(2);
+  });
+});
+
+class FakeVstChild extends EventEmitter {
+  readonly stdin = new PassThrough();
+  readonly stdout = new PassThrough();
+  readonly stderr = new PassThrough();
+  exitCode: number | null = null;
+  signalCode: NodeJS.Signals | null = null;
+  readonly received: string[] = [];
+  readonly kill = jest.fn(() => true);
+
+  constructor() {
+    super();
+    this.stdin.on("data", (chunk: Buffer) => {
+      this.received.push(chunk.toString("utf8"));
+    });
+  }
+
+  finishExit(code = 0): void {
+    this.exitCode = code;
+    this.emit("exit", code, null);
+  }
+}
+
+describe("VstHost.disposeAsync and shutdown guard (R6, R22)", () => {
+  afterEach(() => {
+    jest.useRealTimers();
+    resetVstHostShutdown();
+  });
+
+  it("sends quit and resolves once the helper exits cleanly, rejecting further work", async () => {
+    const child = new FakeVstChild();
+    let spawnedCount = 0;
+    const host = new VstHost({
+      locate: () => "NodeToolVstHost",
+      spawnHelper: () => {
+        spawnedCount += 1;
+        return child as unknown as ChildProcessWithoutNullStreams;
+      },
+    });
+
+    const scanPromise = host.scan();
+    expect(spawnedCount).toBe(1);
+
+    let disposed = false;
+    const dispose1 = host.disposeAsync(500).then(() => {
+      disposed = true;
+    });
+    const dispose2 = host.disposeAsync(500);
+
+    await expect(scanPromise).rejects.toThrow(/shutting down/i);
+    expect(disposed).toBe(false);
+    expect(child.received.join("")).toContain('"cmd":"quit"');
+
+    child.finishExit(0);
+    await Promise.all([dispose1, dispose2]);
+    expect(disposed).toBe(true);
+    expect(child.kill).not.toHaveBeenCalled();
+
+    expect(host.status()).toMatchObject({ available: false });
+    await expect(host.scan()).rejects.toThrow(/shutting down/i);
+    expect(spawnedCount).toBe(1);
+  });
+
+  it("force-kills a helper that ignores quit after timeoutMs", async () => {
+    jest.useFakeTimers();
+    const child = new FakeVstChild();
+    child.kill.mockImplementation(() => {
+      child.signalCode = "SIGTERM";
+      child.emit("exit", null, "SIGTERM");
+      return true;
+    });
+    const host = new VstHost({
+      locate: () => "NodeToolVstHost",
+      spawnHelper: () => child as unknown as ChildProcessWithoutNullStreams,
+    });
+
+    const scanPromise = host.scan();
+    const disposePromise = host.disposeAsync(250);
+    await expect(scanPromise).rejects.toThrow(/shutting down/i);
+
+    jest.advanceTimersByTime(249);
+    expect(child.kill).not.toHaveBeenCalled();
+
+    jest.advanceTimersByTime(1);
+    await disposePromise;
+    expect(child.kill).toHaveBeenCalledTimes(1);
+  });
+
+  it("resolves via hard timer if child ignores even kill()", async () => {
+    jest.useFakeTimers();
+    const child = new FakeVstChild();
+    const host = new VstHost({
+      locate: () => "NodeToolVstHost",
+      spawnHelper: () => child as unknown as ChildProcessWithoutNullStreams,
+    });
+
+    const scanPromise = host.scan();
+    const disposePromise = host.disposeAsync(200);
+    await expect(scanPromise).rejects.toThrow(/shutting down/i);
+
+    jest.advanceTimersByTime(200);
+    expect(child.kill).toHaveBeenCalledTimes(1);
+
+    jest.advanceTimersByTime(500);
+    await disposePromise;
+  });
+
+  it("prevents getVstHost from spawning a replacement helper once shutdown begins", async () => {
+    await disposeVstHostAsync({ shutdown: true });
+    const host = getVstHost();
+    expect(host.status()).toMatchObject({
+      available: false,
+      reason: expect.stringMatching(/shutting down/i),
+    });
+    await expect(host.scan()).rejects.toThrow(/shutting down/i);
+
+    resetVstHostShutdown();
+    const restored = getVstHost();
+    expect(restored.status().reason ?? "").not.toMatch(/shutting down/i);
+    await disposeVstHostAsync();
   });
 });

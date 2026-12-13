@@ -447,12 +447,13 @@ jobs:
           path: artifacts
           merge-multiple: true
 
-      # Never mark this release Latest: the desktop app's stable updater reads
-      # latest.yml from the Latest release, which must stay the desktop one.
+      # Never mark Instruments as Latest: the desktop app's auto-updater reads
+      # latest.yml from the repository's Latest release, which must stay the
+      # Electron desktop release.
       - name: Create GitHub release
         uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
         with:
-          make_latest: "false"
+          make_latest: false
           files: artifacts/*.zip
           fail_on_unmatched_files: true
           generate_release_notes: true

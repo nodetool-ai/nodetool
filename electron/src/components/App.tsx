@@ -186,7 +186,9 @@ const App: React.FC = () => {
     unsubs.push(window.api.server.onBootMessage(handleBootMessage));
     unsubs.push(window.api.server.onLog(handleServerLog));
     unsubs.push(window.api.server.onError(handleServerError));
-    unsubs.push(window.api.updates.onAvailable(handleUpdateAvailable));
+    if (window.api.updates) {
+      unsubs.push(window.api.updates.onAvailable(handleUpdateAvailable));
+    }
     unsubs.push(window.api.packages.onUpdatesAvailable(handlePackageUpdatesAvailable));
     unsubs.push(window.api.menu.onEvent(handleMenuEvent));
 

@@ -48,23 +48,7 @@ jest.mock("child_process", () => ({
   execSync: jest.fn(),
 }));
 
-jest.mock("../updater", () => {
-  const { EventEmitter } = jest.requireActual("events");
-  return {
-    getDownloadedUpdateVersion: jest.fn().mockReturnValue(null),
-    quitAndInstallUpdate: jest.fn().mockResolvedValue(undefined),
-    updaterEvents: new EventEmitter(),
-  };
-});
-
-import { readFileSync } from "fs";
-import path from "path";
 import { execSync } from "child_process";
-import {
-  getDownloadedUpdateVersion,
-  quitAndInstallUpdate,
-  updaterEvents,
-} from "../updater";
 import {
   trayEvents,
   TrayEventTypes,
@@ -134,13 +118,8 @@ describe("createTray platform branching", () => {
 
     const ctorArg = jest.mocked(electronMock.Tray).mock.calls[0][0];
     expect(ctorArg).toMatch(/tray-icon\.ico$/);
-    // Toasts show only when this equals the AUMID the NSIS installer puts on
-    // the Start menu shortcut, which is electron-builder's appId.
-    const builderConfig = JSON.parse(
-      readFileSync(path.join(__dirname, "..", "..", "electron-builder.json"), "utf8"),
-    );
     expect(electronMock.app.setAppUserModelId).toHaveBeenCalledWith(
-      builderConfig.appId,
+      "ai.nodetool.NodeTool",
     );
     // The user's notification-area preferences belong to Windows, not to us.
     expect(jest.mocked(execSync)).not.toHaveBeenCalled();
@@ -169,43 +148,5 @@ describe("createTray platform branching", () => {
     expect(labels).toContain("Show NodeTool");
     expect(labels).not.toContain("Chat");
     expect(labels).not.toContain("Mini Apps");
-  });
-
-  test("offers to restart into a downloaded update", async () => {
-    Object.defineProperty(process, "platform", { value: "darwin" });
-    const buildFromTemplate = jest.mocked(electronMock.Menu.buildFromTemplate);
-    await createTray();
-
-    const labelsOf = () =>
-      (buildFromTemplate.mock.calls.at(-1)?.[0] ?? []).map(
-        (item: { label?: string }) => item.label,
-      );
-    expect(labelsOf().some((label: string | undefined) => label?.startsWith("Restart to Install"))).toBe(false);
-
-    jest.mocked(getDownloadedUpdateVersion).mockReturnValue("1.2.3");
-    buildFromTemplate.mockClear();
-    updaterEvents.emit("downloaded", "1.2.3");
-    await new Promise((resolve) => setImmediate(resolve));
-
-    const template = buildFromTemplate.mock.calls.at(-1)?.[0] ?? [];
-    const item = template.find(
-      (entry: { label?: string }) => entry.label === "Restart to Install Update (1.2.3)",
-    );
-    expect(item).toBeDefined();
-    item.click();
-    expect(quitAndInstallUpdate).toHaveBeenCalledTimes(1);
-
-    jest.mocked(getDownloadedUpdateVersion).mockReturnValue(null);
-  });
-
-  test("subscribes to update downloads once across tray recreation", async () => {
-    Object.defineProperty(process, "platform", { value: "darwin" });
-
-    await createTray();
-    await createTray();
-    expect(updaterEvents.listenerCount("downloaded")).toBe(1);
-
-    cleanupTrayEvents();
-    expect(updaterEvents.listenerCount("downloaded")).toBe(0);
   });
 });

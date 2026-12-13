@@ -14,9 +14,12 @@ jest.mock("../logger", () => ({ logMessage: jest.fn() }));
 import {
   CloudAccount,
   canonicalHttpsOrigin,
+  disposeCloudAccountAsync,
   forwardRequest,
+  getCloudAccount,
   isAuthorizeUrl,
   mayForward,
+  resetCloudAccountShutdown,
   stateFromHelper,
   type CloudAccountDeps,
   type FetchLike,
@@ -142,6 +145,9 @@ class FakeHelper extends EventEmitter {
   readonly stdout = new PassThrough();
   readonly stderr = new PassThrough();
   readonly received: Record<string, unknown>[] = [];
+  exitCode: number | null = null;
+  signalCode: NodeJS.Signals | null = null;
+  readonly kill = jest.fn(() => true);
 
   constructor() {
     super();
@@ -291,5 +297,85 @@ describe("CloudAccount", () => {
       expect(ended).toHaveBeenCalled();
       resolve();
     }));
+  });
+});
+
+describe("CloudAccount.disposeAsync and shutdown guard (R6, R22)", () => {
+  afterEach(() => {
+    jest.useRealTimers();
+    resetCloudAccountShutdown();
+  });
+
+  test("disposeAsync waits for clean exit, shares concurrent calls, and blocks restarts", async () => {
+    const { account, helpers, timers } = setup();
+    account.start();
+    const helper = helpers[0];
+    const stdinFinished = jest.fn();
+    helper.stdin.on("finish", stdinFinished);
+
+    let done = false;
+    const p1 = account.disposeAsync(500).then(() => {
+      done = true;
+    });
+    const p2 = account.disposeAsync(500);
+    await Promise.resolve();
+    expect(done).toBe(false);
+
+    helper.exitCode = 0;
+    helper.emit("exit", 0, null);
+    await Promise.all([p1, p2]);
+
+    expect(done).toBe(true);
+    expect(helper.kill).not.toHaveBeenCalled();
+    expect(timers).toHaveLength(0);
+    // Subsequent start() is ignored once disposed.
+    account.start();
+    expect(helpers).toHaveLength(1);
+    await expect(
+      account.request({ method: "GET", path: "/api/test", headers: {} }),
+    ).resolves.toEqual({ ok: false, error: "SIGNED_OUT" });
+  });
+
+  test("disposeAsync kills a helper that does not exit within timeoutMs", async () => {
+    jest.useFakeTimers();
+    const { account, helpers } = setup();
+    account.start();
+    const helper = helpers[0];
+    helper.kill.mockImplementation(() => {
+      helper.signalCode = "SIGTERM";
+      helper.emit("exit", null, "SIGTERM");
+      return true;
+    });
+
+    const pending = account.disposeAsync(300);
+    jest.advanceTimersByTime(299);
+    expect(helper.kill).not.toHaveBeenCalled();
+
+    jest.advanceTimersByTime(1);
+    await pending;
+    expect(helper.kill).toHaveBeenCalledTimes(1);
+  });
+
+  test("disposeAsync resolves via hard timer even if child ignores kill()", async () => {
+    jest.useFakeTimers();
+    const { account, helpers } = setup();
+    account.start();
+    const helper = helpers[0];
+
+    const pending = account.disposeAsync(200);
+    jest.advanceTimersByTime(200);
+    expect(helper.kill).toHaveBeenCalledTimes(1);
+
+    jest.advanceTimersByTime(500);
+    await pending;
+  });
+
+  test("disposeCloudAccountAsync({ shutdown: true }) prevents getCloudAccount() from spawning a replacement", async () => {
+    await disposeCloudAccountAsync({ shutdown: true });
+    const stopped = getCloudAccount();
+    expect(stopped.state()).toMatchObject({ available: false, state: "signedOut" });
+    await expect(
+      stopped.request({ method: "GET", path: "/api/test", headers: {} }),
+    ).resolves.toEqual({ ok: false, error: "SIGNED_OUT" });
   });
 });
