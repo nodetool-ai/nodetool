@@ -9760,6 +9760,55 @@
         "closeBehavior": {
           "label": "Sobre comportamiento cercano",
           "description": "¿Qué sucede cuando cierras la ventana principal? Preguntar cada vez muestra un cuadro de diálogo con opciones, Salir de la aplicación cierra la aplicación por completo y Seguir ejecutándose en segundo plano la mantiene ejecutándose en la bandeja del sistema."
+        },
+        "check": {
+          "label": "Software update",
+          "description": "Check GitHub Releases for a newer desktop version.",
+          "currentVersion": "Current version {{version}}.",
+          "checking": "Checking for updates",
+          "available": "Version {{version}} is available. Starting download.",
+          "availableNoDownload": "Version {{version}} is available. Download it from GitHub or turn on automatic updates.",
+          "downloading": "Downloading version {{version}}",
+          "downloaded": "Version {{version}} is ready to install.",
+          "installing": "Installing version {{version}}…",
+          "installingGeneric": "Installing update…",
+          "upToDate": "NodeTool {{version}} is up to date.",
+          "unsupported": "In-app updates are unavailable for this build. Update through your package manager or GitHub Releases.",
+          "errorFallback": "Could not complete the update. Try checking again, or download the latest release from GitHub."
+        },
+        "errors": {
+          "missingConfig": "This build is not configured for automatic updates. Download the latest release from GitHub instead.",
+          "network": "Could not reach GitHub to check for updates. Check your internet connection and try again, or download the release from GitHub.",
+          "signature": "The update package could not be verified. Check again later, or download the latest release directly from GitHub.",
+          "download": "The update download could not finish. Check your connection and try again, or download it from GitHub.",
+          "install": "Could not start the update installer. Close any other NodeTool windows and try again, or download the latest release from GitHub.",
+          "ipc": "Could not communicate with the desktop updater. Restart NodeTool and try again, or download the latest release from GitHub.",
+          "unknown": "Could not complete the update. Try checking again, or download the latest release from GitHub."
+        },
+        "actions": {
+          "checkNow": "Check for updates",
+          "checkAgain": "Check again",
+          "restartToUpdate": "Restart to update",
+          "installing": "Installing…",
+          "later": "Later",
+          "dismiss": "Dismiss",
+          "releaseNotes": "Release notes",
+          "downloadFromGitHub": "Download from GitHub"
+        },
+        "banner": {
+          "regionLabel": "Application update",
+          "availableTitle": "NodeTool {{version}} available",
+          "availableTitleGeneric": "Update available",
+          "availableBody": "Downloading in the background.",
+          "availableNoDownloadBody": "Automatic downloads are off. You can download this release from GitHub.",
+          "downloadingTitle": "Downloading NodeTool {{version}}",
+          "downloadingTitleGeneric": "Downloading update",
+          "downloadedTitle": "Update ready to install",
+          "downloadedBody": "NodeTool {{version}} is ready. Restart to finish installing.",
+          "installingTitle": "Installing update",
+          "installingBody": "NodeTool is closing to install version {{version}}.",
+          "installingBodyGeneric": "NodeTool is closing to finish installing the update.",
+          "errorTitle": "Update could not be completed"
         }
       },
       "appearance": {
