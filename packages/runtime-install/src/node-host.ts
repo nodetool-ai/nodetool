@@ -8,7 +8,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "
 import * as path from "node:path";
 
 import yaml from "js-yaml";
-import { applyRuntimeEnv, nodetoolSettingsFile, runtimeLocations } from "@nodetool-ai/config";
+import { applyRuntimeEnv, nodetoolSettingsFile, runtimeChildEnv, runtimeLocations } from "@nodetool-ai/config";
 import { findNpmCli } from "@nodetool-ai/pack-manager/npm-runner";
 
 import type { NpmInvocation, RuntimeInstallHost, RuntimeLogLevel, RuntimeSettingsStore } from "./host.js";
@@ -26,23 +26,6 @@ export interface NodeRuntimeHostOptions {
   /** Override the settings file, for tests. */
   readonly settingsFile?: string;
 }
-
-/** Markers of an activated conda or virtual environment that would redirect uv and Python. */
-const INHERITED_ENV_MARKERS = [
-  "CONDA_PREFIX",
-  "CONDA_DEFAULT_ENV",
-  "CONDA_PROMPT_MODIFIER",
-  "CONDA_SHLVL",
-  "CONDA_EXE",
-  "CONDA_PYTHON_EXE",
-  "_CE_CONDA",
-  "_CE_M",
-  "VIRTUAL_ENV",
-  "PYTHONHOME",
-  "PYTHONPATH",
-  "UV_PYTHON",
-  "UV_PROJECT_ENVIRONMENT",
-] as const;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -125,15 +108,7 @@ export function createNodeRuntimeHost(options: NodeRuntimeHostOptions = {}): Run
       }
     },
     processEnv() {
-      const child: Record<string, string> = {};
-      for (const [key, value] of Object.entries(env)) {
-        if (typeof value === "string") {
-          child[key] = value;
-        }
-      }
-      for (const key of INHERITED_ENV_MARKERS) {
-        delete child[key];
-      }
+      const child = runtimeChildEnv(env, platform);
       child["PYTHONUNBUFFERED"] = "1";
       child["PYTHONNOUSERSITE"] = "1";
       child["NODETOOL_CONDA_ENV"] ??= condaEnv;

@@ -76,6 +76,7 @@ export {
   runtimeLocations,
   runtimeBinPath,
   applyRuntimeEnv,
+  runtimeChildEnv,
   isNodetoolHost,
   nodetoolSettingsFile,
   type NodetoolHost,
