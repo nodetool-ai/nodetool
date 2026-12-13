@@ -212,6 +212,7 @@ describe("ShotEditViewer versions (criterion 15)", () => {
       }
     }
     const original = window.PointerEvent;
+    // SAFETY: FakePointerEvent implements the pointer fields the viewer reads.
     window.PointerEvent = FakePointerEvent as unknown as typeof PointerEvent;
     renderViewer(
       seedShot({

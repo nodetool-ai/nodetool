@@ -80,6 +80,7 @@ import { useStoryboardViewStore } from "../../../stores/storyboard/StoryboardVie
 // The manual mock the card sees: reaching it by its own path would hand this
 // suite a second copy, whose state the card never reads.
 const { mockAssetWithoutThumbnail, resetMockAssetContentTypes } =
+  // SAFETY: the manual mock replaces the module, and its declared shape is the mock file's own exports.
   jest.requireMock(
     "../../../hooks/useResolvedMediaUri"
   ) as typeof import("../../../hooks/__mocks__/useResolvedMediaUri");
@@ -484,11 +485,13 @@ describe("ShotCard still", () => {
     ["fake", "16/9"]
   ])("sizes the media box from the board ratio %s as %s", (ratio, css) => {
     renderCard(makeShot(), {
+      // SAFETY: the invalid ratio "fake" is deliberate: it proves the card falls back to 16/9 for an unknown ratio.
       renderContext: { aspect_ratio: ratio } as React.ComponentProps<
         typeof ShotCard
       >["renderContext"]
     });
 
+    // SAFETY: getByText found the label, whose parent is always an element.
     const box = screen.getByText("No still yet").parentElement as HTMLElement;
     expect(
       getComputedStyle(box).getPropertyValue("aspect-ratio").replace(/ /g, "")
@@ -540,6 +543,7 @@ describe("ShotCard media viewer", () => {
 
     const play = screen.getByRole("button", { name: "Play clip" });
     expect(play).not.toBeVisible();
+    // SAFETY: the matched .video-player element exists in the rendered card.
     fireEvent.mouseEnter(play.closest(".video-player") as HTMLElement);
     expect(play).toBeVisible();
   });
@@ -653,6 +657,7 @@ describe("ShotCard render state", () => {
     ];
     for (const status of statuses) {
       const { container, unmount } = renderCard(makeShot({ status }));
+      // SAFETY: render() always mounts one root element.
       const card = container.firstElementChild as HTMLElement;
       expect(card?.getAttribute("data-generating")).toBe(
         status === "keyframe_generating" || status === "clip_generating"

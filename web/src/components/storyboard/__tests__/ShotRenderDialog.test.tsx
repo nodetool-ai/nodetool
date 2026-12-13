@@ -376,6 +376,7 @@ describe("ShotRenderDialog with a linked blockout", () => {
           blockout={{
             cameraMove: "The camera pushes in.",
             durationMs,
+            // SAFETY: the dialog reads only kind and cameraMove from the prepared blockout.
             prepare: async () => ({ kind: "prompt", cameraMove: "The camera pushes in." }) as never
           }}
         />

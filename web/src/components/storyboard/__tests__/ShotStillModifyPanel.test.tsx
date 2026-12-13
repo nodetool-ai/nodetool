@@ -213,7 +213,9 @@ describe("ShotStillModifyPanel", () => {
       blob: async () => new Blob(["jpg"], { type: "image/jpeg" })
     });
     const originalFetch = global.fetch;
+    // SAFETY: the fetch double resolves only ok and blob, the two members the importer reads.
     global.fetch = fetchMock as unknown as typeof fetch;
+    // SAFETY: the importer reads only the created asset id.
     const createAsset = jest
       .spyOn(useAssetStore.getState(), "createAsset")
       .mockResolvedValue({ id: "imported-1" } as never);

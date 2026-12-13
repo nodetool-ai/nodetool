@@ -380,6 +380,7 @@ const ShotAdvancedFieldsInner: React.FC<{
         disabled={readOnly}
         value={draft.renderMode}
         onChange={(value) =>
+          // SAFETY: the options list is built from RENDER_MODE_OPTIONS, so value is one of the render modes.
           onChange({ ...draft, renderMode: value as ShotDraft["renderMode"] })
         }
         options={RENDER_MODE_OPTIONS.map((option) => ({

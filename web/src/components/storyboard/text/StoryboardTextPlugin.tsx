@@ -73,6 +73,7 @@ function stableStringify(value: unknown): string {
     return `[${value.map(stableStringify).join(",")}]`;
   }
   if (value && typeof value === "object") {
+    // SAFETY: the truthy typeof "object" check above leaves a non-array object, which indexes by string key.
     const record = value as Record<string, unknown>;
     return `{${Object.keys(record)
       .filter((key) => record[key] !== undefined)
@@ -93,6 +94,7 @@ const editOf = (doc: StoryboardDocumentSchema): StoryboardTextEdit => ({
   // SAFETY: the storyboard schema mirrors the `Screenplay` and `Shot`
   // interfaces in creative.ts; the server sync hook reads them the same way.
   screenplay: doc.screenplay as Screenplay | null,
+  // SAFETY: same schema-to-interface mirror as the screenplay above.
   shots: doc.shots as Shot[],
   brief: doc.brief,
   style: doc.style,
