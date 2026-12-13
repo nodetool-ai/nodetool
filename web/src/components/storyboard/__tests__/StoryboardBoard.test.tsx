@@ -741,6 +741,7 @@ describe("StoryboardBoard toolbar", () => {
         ...makeShot("s2"),
         status: "keyframe_ready",
         keyframe: { type: "image", asset_id: "still-2" },
+        // SAFETY: a partial coverage record: the board reads only shot_id and start_seconds.
         covered_by: { shot_id: "s1", start_seconds: 2 } as Shot["covered_by"]
       }
     ];
@@ -830,6 +831,7 @@ describe("StoryboardBoard toolbar", () => {
       "board-1",
       mockShots[0],
       expect.objectContaining(
+        // SAFETY: the model object is passed to objectContaining as a plain record.
         boardModels.imageModel as Record<string, unknown>
       ),
       expect.any(String)
@@ -947,6 +949,7 @@ describe("StoryboardBoard toolbar", () => {
     };
     mockPrice.mockImplementation((model: unknown) => ({
       unit_price:
+        // SAFETY: the price lookup receives a model object that carries an id.
         (model as { id?: string }).id === "fal-ai/flux/premium" ? 1 : 0.01,
       billing_unit: "images",
       currency: "USD",

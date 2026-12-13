@@ -45,6 +45,7 @@ const shotRenderedOn = (
 ) => {
   const shot = makeShot(overrides);
   const keyframe = {
+    // SAFETY: makeShot gives the shot an image keyframe.
     ...(shot.keyframe as { type: "image"; uri: string }),
     render_inputs: stampRenderInputs(currentRenderInputs(shot, on, "keyframe"))
   };

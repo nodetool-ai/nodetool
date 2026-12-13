@@ -482,6 +482,7 @@ const ShotStillModifyPanelInner: React.FC<ShotStillModifyPanelProps> = ({
           }
         ]}
         value={tab}
+        // SAFETY: the tab values are the ModifyTab literals listed in this TabGroup.
         onChange={(value) => setTab(value as ModifyTab)}
         size="small"
         fullWidth

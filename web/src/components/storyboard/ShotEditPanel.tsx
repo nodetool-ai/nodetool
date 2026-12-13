@@ -975,6 +975,7 @@ const ShotEditPanelInner: React.FC<ShotEditPanelProps> = ({
                 <TabGroup
                   tabs={sideTabs}
                   value={sideTab}
+                  // SAFETY: the tab values come from sideTabs, so value is a SideTab.
                   onChange={(value) => setSideTab(value as SideTab)}
                   size="small"
                   aria-label={t("screens4_16.shotEditPanel.tabs.ariaLabel")}

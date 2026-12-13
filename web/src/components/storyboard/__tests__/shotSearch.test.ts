@@ -44,6 +44,7 @@ describe("matchesShotQuery", () => {
 
 describe("searchSceneGroups", () => {
   const scene = (id: string, slugline: string): Scene =>
+    // SAFETY: the search reads only id and slugline of a scene.
     ({ id, slugline }) as unknown as Scene;
   const groups: SceneGroup[] = [
     {

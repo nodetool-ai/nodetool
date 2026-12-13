@@ -201,11 +201,12 @@ const ShotTakesGalleryInner: React.FC<ShotTakesGalleryProps> = ({
   // the `asset://` locator itself.
   const stillThumbSrcs = useResolvedMediaUris(stills);
 
-  const selectedStill = shot.keyframe
-    ? stills.findIndex((v) => sameMediaRef(v, shot.keyframe as ImageRef))
+  const { keyframe, clip: currentClip } = shot;
+  const selectedStill = keyframe
+    ? stills.findIndex((v) => sameMediaRef(v, keyframe))
     : -1;
-  const selectedClip = shot.clip
-    ? clips.findIndex((v) => sameMediaRef(v, shot.clip as VideoRef))
+  const selectedClip = currentClip
+    ? clips.findIndex((v) => sameMediaRef(v, currentClip))
     : -1;
 
   const handleAcceptStill = useCallback(

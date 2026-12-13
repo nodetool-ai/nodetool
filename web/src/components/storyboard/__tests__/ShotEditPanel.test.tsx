@@ -495,6 +495,7 @@ describe("ShotEditPanel save semantics", () => {
     expect(onClose).not.toHaveBeenCalled();
     const confirm = await screen.findByText("Discard your changes?");
     await userEvent.click(
+      // SAFETY: the confirm button sits inside the rendered dialog.
       within(confirm.closest("[role='dialog']") as HTMLElement).getByRole(
         "button",
         { name: "Discard changes" }
@@ -513,6 +514,7 @@ describe("ShotEditPanel save semantics", () => {
     await userEvent.click(screen.getByRole("button", { name: "Back to storyboard" }));
     const confirm = await screen.findByText("Discard your changes?");
     await userEvent.click(
+      // SAFETY: the confirm button sits inside the rendered dialog.
       within(confirm.closest("[role='dialog']") as HTMLElement).getByRole(
         "button",
         { name: "Save" }
@@ -576,6 +578,7 @@ describe("ShotEditPanel keyboard", () => {
     expect(screen.getByLabelText("Description")).toHaveValue(
       "A lighthouse at dusk"
     );
+    // SAFETY: a focused element is an HTMLElement.
     (document.activeElement as HTMLElement | null)?.blur();
     await userEvent.keyboard("{ArrowRight}");
     expect(screen.getByLabelText("Description")).toHaveValue(
@@ -736,6 +739,7 @@ describe("ShotEditPanel placement (it is a row of the board, not a dialog)", () 
     expect(onShotChange).not.toHaveBeenCalled();
     const confirm = await screen.findByText("Discard your changes?");
     await userEvent.click(
+      // SAFETY: the confirm button sits inside the rendered dialog.
       within(confirm.closest("[role='dialog']") as HTMLElement).getByRole(
         "button",
         { name: "Discard changes" }

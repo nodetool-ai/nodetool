@@ -203,6 +203,7 @@ describe("ShotCard hover toolbar (criterion 11)", () => {
     // The blob path needs a real network; the raw-URL fallback is what a
     // refused fetch takes, and it carries the same resolved URL.
     const realFetch = globalThis.fetch;
+    // SAFETY: the fetch double only rejects, which is all the download fallback sees.
     globalThis.fetch = jest
       .fn()
       .mockRejectedValue(new Error("offline")) as unknown as typeof fetch;
@@ -324,6 +325,7 @@ describe("ShotCard upload (criterion 15)", () => {
     });
     renderCard(shot);
 
+    // SAFETY: the card renders a hidden file input.
     const input = document.querySelector(
       'input[type="file"]'
     ) as HTMLInputElement;
@@ -352,6 +354,7 @@ describe("ShotCard upload (criterion 15)", () => {
       const shot = seedShot({ status });
       renderCard(shot);
 
+      // SAFETY: the card renders a hidden file input.
       const input = document.querySelector(
         'input[type="file"]'
       ) as HTMLInputElement;

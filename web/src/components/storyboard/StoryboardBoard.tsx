@@ -722,6 +722,7 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
   // and none typed into a field.
   const handleGridKeyDown = useCallback(
     (event: React.KeyboardEvent<HTMLDivElement>) => {
+      // SAFETY: keydown on the grid fires for DOM elements, never a bare EventTarget.
       const target = event.target as HTMLElement;
       if (
         !gridRef.current?.contains(target) ||
@@ -1118,6 +1119,7 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
     if (clipModelTasks.some((task) => !clipSelections[task])) {
       return;
     }
+    // SAFETY: clipModelTasks is a non-empty constant list, so at(-1) is defined.
     const lastModel = clipSelections[clipModelTasks.at(-1) as VideoModelTask];
     if (lastModel) {
       setVideoModel(boardId, lastModel);

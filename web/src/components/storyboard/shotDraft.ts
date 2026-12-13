@@ -310,6 +310,7 @@ export const withCurrentDraftFields = (
   const next = { ...draft };
   for (const key of keys) {
     // Each key indexes the same ShotDraft shape on both sides.
+    // SAFETY: key is one ShotDraftKey, so draft[key] and current[key] have the same type, which a union-keyed write cannot express.
     next[key] = current[key] as never;
   }
   return next;
