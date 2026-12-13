@@ -697,7 +697,7 @@ QHash<QString, QString> buildDenied() {
     const QString gesture = "it belongs to a mouse gesture";
     const QString internal = "it is a step inside another command or a server sync, not a command of its own";
     const QString window = "it covers or rearranges the window in a way the person has to undo by hand";
-    deny({"exportVideo", "quickExport", "exportFrame", "exportPremiere", "importPremiere", "exportMarkersCsv"}, files);
+    deny({"exportVideo", "quickExport", "exportFrame", "exportPremiere", "exportFcpxml", "importPremiere", "exportMarkersCsv"}, files);
     deny({"accountSignIn"}, "it signs in, cancels sign-in or signs out, which a person controls");
     deny({"accountOtherServer", "accountSwitchServer"}, "it changes the account server through controls a person drives");
     deny({"shareTimeline"}, "it opens sharing controls, where a person decides who can access the timeline");
