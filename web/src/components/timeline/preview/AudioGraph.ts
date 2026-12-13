@@ -526,6 +526,27 @@ function clampPan(pan: number | undefined): number {
     : 0;
 }
 
+/** `master.limiter`: on unless the document sets it to false, as native reads it. */
+export function masterLimiterOn(master: TimelineMasterChannel | undefined): boolean {
+  return master?.limiter !== false;
+}
+
+/**
+ * The master limiter: a hard-knee compressor at native's ceiling, attack and
+ * release (`MasterLimiter.h`: -1 dB, 1.5 ms, 60 ms) with the steepest ratio
+ * Web Audio offers. Native's limiter is a look-ahead true-peak limiter, so
+ * this one lets short overs through that native holds to the ceiling.
+ */
+function createMasterLimiter(ctx: BaseAudioContext): DynamicsCompressorNode {
+  const limiter = ctx.createDynamicsCompressor();
+  limiter.threshold.value = -1;
+  limiter.knee.value = 0;
+  limiter.ratio.value = 20;
+  limiter.attack.value = 0.0015;
+  limiter.release.value = 0.06;
+  return limiter;
+}
+
 export class AudioGraph {
   private ctx: BaseAudioContext | null = null;
   private masterGain: GainNode | null = null;
@@ -539,6 +560,14 @@ export class AudioGraph {
   private masterFader: GainNode | null = null;
   private masterPanner: StereoPannerNode | null = null;
   private masterChain: EffectChainState = { effects: [], units: [] };
+  /**
+   * The master limiter (`master.limiter`, on unless the document turns it
+   * off) between the panner and the listener volume, where native's master
+   * bus has it. The meters tap the panner, so they still show the overs the
+   * limiter catches.
+   */
+  private masterLimiter: DynamicsCompressorNode | null = null;
+  private limiterOn = false;
   /** Tempo the `fable` inserts sync their echo and LAB stages to. */
   private fxBpm = 120;
   /** Context time of the timeline's zero for the current play gesture. */
@@ -615,8 +644,11 @@ export class AudioGraph {
       this.masterChain = { effects: [], units: [] };
       this.mixBus.connect(this.masterFader);
       this.masterFader.connect(this.masterPanner);
-      this.masterPanner.connect(this.masterGain);
       this.masterPanner.connect(this.mixAnalyser);
+      this.masterLimiter = createMasterLimiter(this.ctx);
+      this.masterLimiter.connect(this.masterGain);
+      this.limiterOn = masterLimiterOn(this.master);
+      this.masterPanner.connect(this.limiterOn ? this.masterLimiter : this.masterGain);
       this.applyEffectChain(
         this.masterChain,
         this.mixBus,
@@ -653,6 +685,13 @@ export class AudioGraph {
       this.masterFader,
       master?.effects ?? []
     );
+    const limiterOn = masterLimiterOn(master);
+    if (limiterOn !== this.limiterOn && this.masterLimiter && this.masterGain) {
+      // Only the panner's limiter or listener edge changes: its meter taps stay.
+      this.masterPanner.disconnect(this.limiterOn ? this.masterLimiter : this.masterGain);
+      this.masterPanner.connect(limiterOn ? this.masterLimiter : this.masterGain);
+      this.limiterOn = limiterOn;
+    }
   }
 
   /**
@@ -2139,6 +2178,8 @@ export class AudioGraph {
     this.mixBus = null;
     this.masterFader = null;
     this.masterPanner = null;
+    this.masterLimiter = null;
+    this.limiterOn = false;
     this.mixAnalyser = null;
     this.masterMeter = null;
   }

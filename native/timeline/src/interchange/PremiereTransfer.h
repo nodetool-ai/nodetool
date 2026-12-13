@@ -40,6 +40,8 @@ class PremiereTransfer : public QObject {
     Q_PROPERTY(bool running READ running NOTIFY changed)
     // "export" or "import" while running and after, until `dismiss`.
     Q_PROPERTY(QString mode READ mode NOTIFY changed)
+    // "premiere" or "fcpxml": the format of the running or last export.
+    Q_PROPERTY(QString exportFormat READ exportFormat NOTIFY changed)
     // "packing", "transferring" or "finishing".
     Q_PROPERTY(QString phase READ phase NOTIFY changed)
     // 0..1, or -1 when the size is not known.
@@ -68,6 +70,7 @@ public:
     QString unavailableReason() const;
     bool running() const { return m_running; }
     QString mode() const { return m_mode; }
+    QString exportFormat() const { return m_exportFormat; }
     QString phase() const { return m_phase; }
     double ratio() const { return m_ratio; }
     qint64 transferredBytes() const { return m_transferred; }
@@ -84,10 +87,15 @@ public:
     int missingClips() const { return m_missingClips; }
 
     // A file name to offer in the save dialog, in the Documents folder.
-    Q_INVOKABLE QString suggestedExportPath() const;
-    Q_INVOKABLE QUrl suggestedExportUrl() const { return QUrl::fromLocalFile(suggestedExportPath()); }
-    // `location` is a path or a file URL, as a QML FileDialog returns it.
-    Q_INVOKABLE void exportTo(const QString& location);
+    // `format` is "premiere" (Premiere Pro XML) or "fcpxml" (Final Cut Pro and Resolve).
+    Q_INVOKABLE QString suggestedExportPath(const QString& format = QStringLiteral("premiere")) const;
+    Q_INVOKABLE QUrl suggestedExportUrl(const QString& format = QStringLiteral("premiere")) const {
+        return QUrl::fromLocalFile(suggestedExportPath(format));
+    }
+    // `location` is a path or a file URL, as a QML FileDialog returns it. The
+    // server writes the same zip of XML and media for both formats, as the
+    // web document bar's exports do.
+    Q_INVOKABLE void exportTo(const QString& location, const QString& format = QStringLiteral("premiere"));
     Q_INVOKABLE void importFrom(const QString& location);
     Q_INVOKABLE void cancel();
     // Clears the last result and error.
@@ -128,6 +136,7 @@ private:
     bool m_explicitTarget = false;
     QPointer<QThread> m_worker;
     quint64 m_epoch = 0;
+    QString m_exportFormat = QStringLiteral("premiere");
     QString m_mode, m_phase, m_error, m_outputPath, m_importedId, m_importedName;
     QStringList m_notes;
     double m_ratio = -1;

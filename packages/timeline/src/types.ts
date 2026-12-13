@@ -771,6 +771,8 @@ export interface TimelineMasterChannel {
   pan?: number;
   /** Audio effects on the summed mix, applied in order before the fader. */
   effects?: TrackEffect[];
+  /** The -1 dB peak limiter at the end of the master bus. Absent means on. */
+  limiter?: boolean;
 }
 
 export interface TimelineTrackFolder {

@@ -22,7 +22,10 @@ import {
   type BrowserExportFormat,
   type RenderProgress
 } from "../../components/timeline/render/TimelineRenderer";
-import { renderTimelineAudioFile } from "../../components/timeline/render/encodeAudio";
+import {
+  renderTimelineAudioFile,
+  type WavBitDepth
+} from "../../components/timeline/render/encodeAudio";
 
 /** What the export can write: a video container, PNG stills, or audio only. */
 export type TimelineExportFormat = BrowserExportFormat | "wav" | "mp3";
@@ -36,6 +39,10 @@ export interface TimelineExportOptions {
    * error surfaces the same way any other render failure does.
    */
   alpha?: boolean;
+  /** WAV sample format. Default 16-bit. */
+  audioBitDepth?: WavBitDepth;
+  /** Sample rate of a WAV or MP3, in Hz. Default 48 kHz. */
+  audioSampleRate?: number;
 }
 
 interface UseTimelineExportResult {
@@ -224,6 +231,8 @@ export function useTimelineExport(): UseTimelineExportResult {
         if (options?.format === "wav" || options?.format === "mp3") {
           const audio = await renderTimelineAudioFile({
             format: options.format,
+            bitDepth: options.audioBitDepth,
+            sampleRate: options.audioSampleRate,
             tracks: state.tracks,
             clips: state.clips,
             durationMs: exportDurationMs,

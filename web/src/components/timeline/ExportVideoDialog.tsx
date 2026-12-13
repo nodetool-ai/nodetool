@@ -26,6 +26,7 @@ import {
 import { useTimelineStore } from "../../stores/timeline/TimelineStore";
 import type { TimelineExportFormat } from "../../hooks/timeline/useTimelineExport";
 import { canEncodeMp4 } from "./render/canEncodeMp4";
+import { AUDIO_SAMPLE_RATES, type WavBitDepth } from "./render/audioExportSettings";
 
 
 /** What the dialog hands back when the user starts the render. */
@@ -33,6 +34,10 @@ export interface ExportVideoChoice {
   format: TimelineExportFormat;
   /** Keep the alpha channel. Never true for `mp4` or an audio format, which cannot carry one. */
   alpha: boolean;
+  /** WAV sample format. Set only for `wav`. */
+  audioBitDepth?: WavBitDepth;
+  /** Sample rate in Hz. Set only for `wav` and `mp3`. */
+  audioSampleRate?: number;
 }
 
 export interface ExportVideoDialogProps {
@@ -57,6 +62,15 @@ function isOpaqueFormat(format: TimelineExportFormat): boolean {
   return format === "mp4" || format === "wav" || format === "mp3";
 }
 
+function isWavBitDepth(value: number): value is WavBitDepth {
+  return value === 16 || value === 24 || value === 32;
+}
+
+/** "44.1 kHz" for 44100. */
+function sampleRateLabel(hz: number): string {
+  return `${hz / 1000} kHz`;
+}
+
 export const ExportVideoDialog: React.FC<ExportVideoDialogProps> = ({
   open,
   onClose,
@@ -67,6 +81,8 @@ export const ExportVideoDialog: React.FC<ExportVideoDialogProps> = ({
   const height = useTimelineStore((state) => state.height);
   const [format, setFormat] = useState<TimelineExportFormat>("mp4");
   const [alpha, setAlpha] = useState(false);
+  const [bitDepth, setBitDepth] = useState<WavBitDepth>(16);
+  const [sampleRate, setSampleRate] = useState(48_000);
   const [mp4Supported, setMp4Supported] = useState(true);
 
   // Ask the encoder before the render does: a browser without H.264 would
@@ -92,12 +108,20 @@ export const ExportVideoDialog: React.FC<ExportVideoDialogProps> = ({
     // MP4 refuses alpha in the renderer and audio has no picture, so the switch
     // cannot stay on behind a disabled control.
     if (isOpaqueFormat(value)) setAlpha(false);
+    // MP3 offers fewer rates than WAV: fall back to 48 kHz, as native does.
+    if (value === "wav" || value === "mp3") {
+      const rates = AUDIO_SAMPLE_RATES[value];
+      setSampleRate((rate) => (rates.includes(rate) ? rate : 48_000));
+    }
   }, []);
 
   const handleExport = useCallback(() => {
-    onExport({ format, alpha });
+    const choice: ExportVideoChoice = { format, alpha };
+    if (format === "wav") choice.audioBitDepth = bitDepth;
+    if (format === "wav" || format === "mp3") choice.audioSampleRate = sampleRate;
+    onExport(choice);
     onClose();
-  }, [format, alpha, onExport, onClose]);
+  }, [format, alpha, bitDepth, sampleRate, onExport, onClose]);
 
   const formatOptions: readonly SelectOption[] = [
     { value: "mp4", label: "MP4 (H.264)", disabled: !mp4Supported },
@@ -106,6 +130,15 @@ export const ExportVideoDialog: React.FC<ExportVideoDialogProps> = ({
     { value: "wav", label: t("timeline.export.wav") },
     { value: "mp3", label: t("timeline.export.mp3") }
   ];
+  const bitDepthOptions: readonly SelectOption[] = [
+    { value: "16", label: t("timeline.export.bitDepth16") },
+    { value: "24", label: t("timeline.export.bitDepth24") },
+    { value: "32", label: t("timeline.export.bitDepth32") }
+  ];
+  const sampleRateOptions: readonly SelectOption[] =
+    format === "wav" || format === "mp3"
+      ? AUDIO_SAMPLE_RATES[format].map((hz) => ({ value: String(hz), label: sampleRateLabel(hz) }))
+      : [];
   const formatNote = {
     mp4: t("timeline.export.mp4Note"),
     webm: t("timeline.export.webmNote"),
@@ -134,6 +167,25 @@ export const ExportVideoDialog: React.FC<ExportVideoDialogProps> = ({
               : `${formatNote} ${t("timeline.export.mp4Unsupported")}`
           }
         />
+        {format === "wav" && (
+          <SelectField
+            label={t("timeline.export.bitDepth")}
+            value={String(bitDepth)}
+            onChange={(value: string) => {
+              const depth = Number(value);
+              if (isWavBitDepth(depth)) setBitDepth(depth);
+            }}
+            options={bitDepthOptions}
+          />
+        )}
+        {sampleRateOptions.length > 0 && (
+          <SelectField
+            label={t("timeline.export.sampleRate")}
+            value={String(sampleRate)}
+            onChange={(value: string) => setSampleRate(Number(value))}
+            options={sampleRateOptions}
+          />
+        )}
         <LabeledSwitch
           id="timeline-export-alpha"
           size="small"

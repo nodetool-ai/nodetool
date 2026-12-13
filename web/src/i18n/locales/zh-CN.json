@@ -15355,8 +15355,8 @@
       "mp4Note": "可在任何地方播放。不支持透明度。",
       "webmNote": "VP9 视频，带 Opus 音频。",
       "pngSequenceNote": "压缩包中每帧一个 PNG，并通过 manifest.json 标注帧率和尺寸。不含音频。",
-      "wav": "WAV 音频（16 位）",
-      "wavNote": "整个时间线的立体声音频混音，48 kHz 无压缩。不含视频。",
+      "wav": "WAV 音频",
+      "wavNote": "整个时间线的立体声音频混音，无压缩。不含视频。",
       "mp3": "MP3 音频（320 kbps）",
       "mp3Note": "整个时间线的立体声音频混音。不含视频。",
       "mp4Unsupported": "此浏览器无法写入 MP4，因此已关闭。",
@@ -15370,7 +15370,12 @@
         "png_sequence": "每个 PNG 都会保留 Alpha 通道。",
         "mp3": "MP3 没有画面，因此无需透明处理。",
         "wav": "WAV 没有画面，因此无需透明处理。"
-      }
+      },
+      "bitDepth": "位深度",
+      "sampleRate": "采样率",
+      "bitDepth16": "16 位 PCM",
+      "bitDepth24": "24 位 PCM",
+      "bitDepth32": "32 位浮点"
     },
     "source": {
       "selectAsset": "在素材浏览器中选择素材，以便在此预览并标记要使用的部分。",
@@ -17167,7 +17172,8 @@
       "auditionDescription": "此轨道上的每个片段都会播放此音色。更改将在{{target}}上试听。",
       "selectedPad": "选中的打击垫",
       "mappedSampleKey": "映射的采样键",
-      "middleC": "中央 C"
+      "middleC": "中央 C",
+      "desktopOnly": "仅在桌面版时间线中播放。此处保留原样且不发声。"
     },
     "shortcuts": {
       "title": "键盘快捷键",

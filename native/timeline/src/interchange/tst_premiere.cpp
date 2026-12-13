@@ -373,6 +373,37 @@ private slots:
         QVERIFY(transfer.mode().isEmpty());
     }
 
+    // G1: the Final Cut Pro / Resolve export is the web document bar's, on the same server route.
+    void fcpxmlExportUsesItsOwnRouteAndName() {
+        QTemporaryDir dir;
+        const QByteArray zip = "PK\3\4fcpxml";
+        Server server;
+        server.setHandler([&](const Request& request) -> Reply {
+            if (request.target == "/api/timelines/abc123/export-fcpxml") {
+                return {200, zip, {{"content-type", "application/zip"}, {"x-nodetool-export-report", reportHeader(3, {}, 0)}}, 0, 0};
+            }
+            return {404, R"({"detail":"Not found"})", {}, 0, 0};
+        });
+        PremiereTransfer transfer;
+        transfer.setTarget(targetFor(server));
+        QVERIFY(transfer.suggestedExportPath(QStringLiteral("fcpxml")).endsWith(QStringLiteral("-fcpxml.zip")));
+        QVERIFY(transfer.suggestedExportPath().endsWith(QStringLiteral("-premiere.zip")));
+        transfer.exportTo(dir.filePath("cut"), QStringLiteral("fcpxml"));
+        QCOMPARE(transfer.exportFormat(), QStringLiteral("fcpxml"));
+        QTRY_VERIFY_WITH_TIMEOUT(!transfer.running(), 20000);
+        QVERIFY2(transfer.error().isEmpty(), qPrintable(transfer.error()));
+        QCOMPARE(transfer.clipsExported(), 3);
+        QFile saved(dir.filePath("cut.zip"));
+        QVERIFY(saved.open(QIODevice::ReadOnly));
+        QCOMPARE(saved.readAll(), zip);
+        QCOMPARE(server.requests().size(), 1);
+        // A later Premiere export goes back to its own route.
+        transfer.exportTo(dir.filePath("again.zip"));
+        QCOMPARE(transfer.exportFormat(), QStringLiteral("premiere"));
+        QTRY_VERIFY_WITH_TIMEOUT(!transfer.running(), 20000);
+        QCOMPARE(transfer.error(), QStringLiteral("Not found"));
+    }
+
     // The server's report cannot see param curves, so the note comes from the open document.
     void exportNamesTheKeysTheXmlLeavesOut() {
         QTemporaryDir dir;

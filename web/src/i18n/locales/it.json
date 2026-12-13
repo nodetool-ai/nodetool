@@ -15621,8 +15621,8 @@
       "mp4Note": "Gioca ovunque. Nessuna trasparenza.",
       "webmNote": "Video VP9 con audio Opus.",
       "pngSequenceNote": "Un PNG per fotogramma in un file zip, con un file manifest.json che indica velocità e dimensione. Nessun audio.",
-      "wav": "Audio WAV (16 bit)",
-      "wavNote": "Il mixdown audio dell'intera timeline in stereo, non compresso a 48 kHz. Nessun video.",
+      "wav": "Audio WAV",
+      "wavNote": "Il mixdown audio dell'intera timeline in stereo, non compresso. Nessun video.",
       "mp3": "Audio MP3 (320 kbps)",
       "mp3Note": "Il mixdown audio dell'intera timeline in stereo. Nessun video.",
       "mp4Unsupported": "Questo browser non può scrivere MP4, quindi è disattivato.",
@@ -15636,7 +15636,12 @@
         "png_sequence": "Ogni PNG mantiene il suo canale alfa.",
         "mp3": "Un MP3 non ha immagini, quindi non c'è nulla da rendere trasparente.",
         "wav": "Un WAV non ha immagine, quindi non c'è nulla da rendere trasparente."
-      }
+      },
+      "bitDepth": "Profondità di bit",
+      "sampleRate": "Frequenza di campionamento",
+      "bitDepth16": "PCM a 16 bit",
+      "bitDepth24": "PCM a 24 bit",
+      "bitDepth32": "Virgola mobile a 32 bit"
     },
     "source": {
       "selectAsset": "Seleziona una risorsa nell'esploratore per visualizzarne l'anteprima qui e contrassegnare la parte da utilizzare.",
@@ -17459,7 +17464,8 @@
       "auditionDescription": "Ogni clip di questa traccia riproduce questa voce. L'audizione delle modifiche viene eseguita su {{target}}.",
       "selectedPad": "il pad selezionato",
       "mappedSampleKey": "la chiave del campione mappata",
-      "middleC": "medio C"
+      "middleC": "medio C",
+      "desktopOnly": "Suona solo nella timeline desktop. Qui viene conservato così com'è e resta muto."
     },
     "shortcuts": {
       "title": "Scorciatoie da tastiera",

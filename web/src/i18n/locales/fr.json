@@ -15621,8 +15621,8 @@
       "mp4Note": "Joue partout. Aucune transparence.",
       "webmNote": "Vidéo VP9 avec audio Opus.",
       "pngSequenceNote": "Un PNG par image dans un zip, avec un manifest.json nommant le taux et la taille. Pas de son.",
-      "wav": "Audio WAV (16 bits)",
-      "wavNote": "Le mixage audio de l'ensemble de la timeline en stéréo, non compressé à 48 kHz. Aucune vidéo.",
+      "wav": "Audio WAV",
+      "wavNote": "Le mixage audio de l'ensemble de la timeline en stéréo, non compressé. Aucune vidéo.",
       "mp3": "Audio MP3 (320 kbit/s)",
       "mp3Note": "Le mixage audio de toute la timeline en stéréo. Aucune vidéo.",
       "mp4Unsupported": "Ce navigateur ne peut pas écrire de MP4, il est donc désactivé.",
@@ -15636,7 +15636,12 @@
         "png_sequence": "Chaque PNG conserve son canal alpha.",
         "mp3": "Un MP3 n'a pas d'image, il n'y a donc rien à rendre transparent.",
         "wav": "Un WAV n'a pas d'image, il n'y a donc rien à rendre transparent."
-      }
+      },
+      "bitDepth": "Profondeur de bits",
+      "sampleRate": "Fréquence d'échantillonnage",
+      "bitDepth16": "PCM 16 bits",
+      "bitDepth24": "PCM 24 bits",
+      "bitDepth32": "Virgule flottante 32 bits"
     },
     "source": {
       "selectAsset": "Sélectionnez un actif dans l'explorateur pour le prévisualiser ici et marquez la pièce à utiliser.",
@@ -17459,7 +17464,8 @@
       "auditionDescription": "Chaque clip de cette piste joue cette voix. Les modifications sont auditionnées sur {{target}}.",
       "selectedPad": "le pad sélectionné",
       "mappedSampleKey": "l'exemple de clé mappé",
-      "middleC": "milieu C"
+      "middleC": "milieu C",
+      "desktopOnly": "Ne joue que dans la timeline de bureau. Ici, il est conservé tel quel et reste muet."
     },
     "shortcuts": {
       "title": "Raccourcis clavier",

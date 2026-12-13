@@ -1,6 +1,7 @@
 # The piano roll (web PianoRoll.tsx): the notes of one midi clip, written as one edit.
 nt_sources(core src/midi/MidiNotes.h src/midi/MidiNotes.cpp
     src/midi/PatternExpand.h src/midi/PatternExpand.cpp
+    src/midi/HarmonyTables.h src/midi/ClipHarmony.h src/midi/ClipHarmony.cpp
     src/midi/PatternOps.h src/midi/PatternOps.cpp
     src/midi/StepPatternTyped.h src/midi/StepPatternTyped.cpp)
 nt_sources(audio src/midi/PatternAudioStage.h src/midi/PatternAudioStage.cpp
@@ -131,6 +132,9 @@ function(nt_midi_tests)
         LIBS nodetool_audio_io_test_support nodetool_timeline_playback_registrar timeline_core timeline_audio Qt6::Test
         DEFINES NT_PATTERN_ORACLE_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/src/midi/fixtures/step-pattern-oracle.json")
     set_tests_properties(tst_patternexpand PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    nt_qt_test(tst_clipharmony SOURCES src/midi/tst_clipharmony.cpp
+        LIBS nodetool_audio_io_test_support nodetool_timeline_playback_registrar timeline_core timeline_audio Qt6::Test
+        DEFINES NT_CLIP_HARMONY_ORACLE="${CMAKE_CURRENT_SOURCE_DIR}/src/midi/fixtures/clip-harmony-oracle.json")
     qt_add_executable(tst_pianorollui src/midi/tst_pianorollui.cpp ${NT_app})
     set_target_properties(tst_pianorollui PROPERTIES MACOSX_BUNDLE FALSE)
     target_link_libraries(tst_pianorollui PRIVATE timeline_core timeline_decode timeline_audio timeline_server

@@ -1,7 +1,7 @@
 /**
  * The mixer in the graph: each channel runs mute/solo gain → inserts → fader
  * (volumeDb) → panner into the mix bus, and the mix bus runs the master
- * inserts → master fader into the listener volume. Meters tap the panner and
+ * inserts → master fader → panner → limiter into the listener volume. Meters tap the panner and
  * the master fader.
  */
 import type { TimelineTrack, TrackEffect } from "@nodetool-ai/timeline";
@@ -99,7 +99,9 @@ function setup() {
   // Listener volume, mix bus, master fader and master panner: made with the context.
   const [listener, mixBus, masterFader] = ctx.of("gain");
   const [masterPanner] = ctx.of("panner");
-  return { ctx, graph, listener, mixBus, masterFader, masterPanner };
+  // The master limiter, also made with the context.
+  const [limiter] = ctx.of("compressor");
+  return { ctx, graph, listener, mixBus, masterFader, masterPanner, limiter };
 }
 
 /** The four nodes of one track channel, in creation order. */
@@ -205,11 +207,13 @@ describe("AudioGraph mixer", () => {
     expect(graph.getTrackMeter("a")).toBeNull();
   });
 
-  it("runs the mix bus through the master fader and panner into the listener volume", () => {
-    const { ctx, graph, listener, mixBus, masterFader, masterPanner } = setup();
+  it("runs the mix bus through the master fader, panner and limiter into the listener volume", () => {
+    const { ctx, graph, listener, mixBus, masterFader, masterPanner, limiter } = setup();
     expect(feeds(mixBus, masterFader)).toBe(true);
     expect(feeds(masterFader, masterPanner)).toBe(true);
-    expect(feeds(masterPanner, listener)).toBe(true);
+    expect(feeds(masterPanner, limiter)).toBe(true);
+    expect(feeds(limiter, listener)).toBe(true);
+    expect(feeds(masterPanner, listener)).toBe(false);
     expect(feeds(listener, ctx.destination)).toBe(true);
     // The master meter is post-fader and post-panner.
     const [masterAnalyser] = ctx.of("analyser");
@@ -249,7 +253,7 @@ describe("AudioGraph mixer", () => {
     };
     const gain: TrackEffect = { id: "trim", type: "gain", enabled: true, gainDb: -3 };
     graph.setMaster({ volumeDb: 0, effects: [compressor, gain] });
-    const [comp] = ctx.of("compressor");
+    const [, comp] = ctx.of("compressor");
     const trim = ctx.of("gain")[3];
     expect(mixBus.disconnect).toHaveBeenCalled();
     expect(feeds(mixBus, comp)).toBe(true);
@@ -287,11 +291,11 @@ describe("AudioGraph mixer", () => {
     expect(preMasterPanner.channelCountMode).toBe("explicit");
     expect((preMasterPanner.pan as Param).value).toBe(-0.5);
 
-    const { ctx, graph, listener, masterFader, masterPanner } = setup();
+    const { ctx, graph, masterFader, masterPanner, limiter } = setup();
     const [masterAnalyser] = ctx.of("analyser");
     expect(masterPanner).toBeDefined();
     expect(feeds(masterFader, masterPanner)).toBe(true);
-    expect(feeds(masterPanner, listener)).toBe(true);
+    expect(feeds(masterPanner, limiter)).toBe(true);
     expect(feeds(masterPanner, masterAnalyser)).toBe(true);
     expect(feeds(masterPanner, graph.getMasterMeter()!.splitter)).toBe(true);
 
@@ -303,5 +307,30 @@ describe("AudioGraph mixer", () => {
 
     graph.setMaster(undefined);
     expect(lastTarget(masterPanner.pan as Param)).toBe(0);
+  });
+
+  it("takes the limiter out when master.limiter is false and puts it back", () => {
+    const { graph, listener, masterPanner, limiter } = setup();
+    expect((limiter.threshold as Param).value).toBe(-1);
+    graph.setMaster({ volumeDb: 0, limiter: false });
+    expect(masterPanner.disconnect).toHaveBeenCalledWith(limiter);
+    expect(feeds(masterPanner, listener)).toBe(true);
+    // The meter taps on the panner stay connected.
+    expect(masterPanner.disconnect).not.toHaveBeenCalledWith();
+    graph.setMaster({ volumeDb: 0 });
+    expect(masterPanner.disconnect).toHaveBeenCalledWith(listener);
+    expect(masterPanner.connect.mock.calls.filter(([to]) => to === limiter)).toHaveLength(2);
+  });
+
+  it("starts without the limiter when the document turns it off", () => {
+    const ctx = new FakeContext();
+    const graph = new AudioGraph(ctx as unknown as BaseAudioContext);
+    graph.setMaster({ volumeDb: 0, limiter: false });
+    graph.getContext();
+    const [listener] = ctx.of("gain");
+    const [masterPanner] = ctx.of("panner");
+    const [limiter] = ctx.of("compressor");
+    expect(feeds(masterPanner, listener)).toBe(true);
+    expect(feeds(masterPanner, limiter)).toBe(false);
   });
 });

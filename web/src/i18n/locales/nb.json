@@ -15355,8 +15355,8 @@
       "mp4Note": "Spiller overalt. Ingen åpenhet.",
       "webmNote": "VP9-video med Opus-lyd.",
       "pngSequenceNote": "Én PNG per ramme i en zip, med en manifest.json som navngir hastigheten og størrelsen. Ingen lyd.",
-      "wav": "WAV-lyd (16-bit)",
-      "wavNote": "Hele tidslinjens lydmiksing i stereo, ukomprimert ved 48 kHz. Ingen video.",
+      "wav": "WAV-lyd",
+      "wavNote": "Hele tidslinjens lydmiksing i stereo, ukomprimert. Ingen video.",
       "mp3": "MP3-lyd (320 kbps)",
       "mp3Note": "Hele tidslinjens lydmiksing i stereo. Ingen video.",
       "mp4Unsupported": "Denne nettleseren kan ikke skrive MP4, så den er slått av.",
@@ -15370,7 +15370,12 @@
         "png_sequence": "Hver PNG beholder sin alfakanal.",
         "mp3": "En MP3 har ikke noe bilde, så det er ingenting å gjøre gjennomsiktig.",
         "wav": "En WAV har ikke noe bilde, så det er ingenting å gjøre gjennomsiktig."
-      }
+      },
+      "bitDepth": "Bitdybde",
+      "sampleRate": "Samplingsfrekvens",
+      "bitDepth16": "16-bit PCM",
+      "bitDepth24": "24-bit PCM",
+      "bitDepth32": "32-bit flyttall"
     },
     "source": {
       "selectAsset": "Velg en ressurs i utforskeren for å forhåndsvise den her og merk delen som skal brukes.",
@@ -17167,7 +17172,8 @@
       "auditionDescription": "Hvert klipp på dette sporet spiller denne stemmen. Endringer prøves på {{target}}.",
       "selectedPad": "den valgte puten",
       "mappedSampleKey": "den tilordnede prøvenøkkelen",
-      "middleC": "midt C"
+      "middleC": "midt C",
+      "desktopOnly": "Spilles bare i skrivebordstidslinjen. Her beholdes det som det er og er stille."
     },
     "shortcuts": {
       "title": "Tastatursnarveier",

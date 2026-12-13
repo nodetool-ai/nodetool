@@ -11,6 +11,8 @@
 #include <QJsonObject>
 #include <QString>
 
+#include <algorithm>
+#include <cmath>
 #include <optional>
 #include <variant>
 
@@ -269,6 +271,19 @@ inline bool masterLimiter(const Timeline& timeline) {
     if (master.limiter) { return *master.limiter; }
     const auto limiter = master.extras.value(u"limiter");
     return limiter.isBool() ? limiter.toBool() : true;
+}
+
+// The master channel `pan`, clamped to [-1, 1]; 0 when absent or not finite.
+inline double masterPan(const Timeline& timeline) {
+    const auto& document = timeline.document();
+    double pan = 0.0;
+    if (!document.master) {
+        const auto master = document.extras.value(u"master");
+        if (master.isObject()) { pan = master.toObject().value(u"pan").toDouble(0.0); }
+    } else {
+        pan = document.master->get().panOr(0.0);
+    }
+    return std::isfinite(pan) ? std::clamp(pan, -1.0, 1.0) : 0.0;
 }
 
 }  // namespace nt::audio::nodejson

@@ -677,6 +677,7 @@ MixPlan buildMixPlan(const Timeline& document, RenderMode mode, double sampleRat
     plan.renderMode = mode;
     plan.masterGain = dbToGain(tl.masterVolumeDb);
     plan.masterLimiterEnabled = masterLimiterEnabled(tl);
+    plan.masterPan = nodejson::masterPan(tl);
     const double rawBpm = nt::doc::tempoBpm(tl.document());
     plan.tempoBpm = (std::isfinite(rawBpm) && rawBpm > 0.0) ? rawBpm : 120.0;
 
@@ -1169,6 +1170,20 @@ void panAndAdd(std::span<const float> in, std::span<float> out, double gain, dou
         out[i + 1] += static_cast<float>(right * safeGain);
     }
 }
+
+// The master panner: web's StereoPannerNode on the summed mix, in place.
+void panInPlace(std::span<float> stereo, double pan) {
+    const float p = std::isfinite(pan) ? static_cast<float>(std::clamp(pan, -1.0, 1.0)) : 0.f;
+    if (p == 0.f) { return; }
+    const float x = std::clamp(p <= 0 ? p + 1.f : p, 0.f, 1.f);
+    const auto index = std::min<std::size_t>(static_cast<std::size_t>(x * 2048.f), panSines.size() - 1);
+    const float sine = panSines[index], cosine = panSines[2048 - index];
+    for (std::size_t i = 0; i + 1 < stereo.size(); i += 2) {
+        const float inL = stereo[i], inR = stereo[i + 1];
+        stereo[i] = p <= 0 ? inL + inR * cosine : inL * cosine;
+        stereo[i + 1] = p <= 0 ? inR * sine : inR + inL * sine;
+    }
+}
 } // namespace
 
 MixRenderLease::MixRenderLease(const MixPlan& plan) noexcept
@@ -1202,6 +1217,7 @@ void MixRenderLease::mix(std::span<VoicePcm> pcm, double sampleRate, double time
             mixVoice(plan.voices[i], pcm[i], plan.masterGain, false, sampleRate, timelineMs0,
                      msPerFrame, frames, output, stats);
         }
+        panInPlace(output, plan.masterPan);
         return;
     }
     if (plan.state->sampleRate != sampleRate) {
@@ -1427,6 +1443,7 @@ void MixRenderLease::mix(std::span<VoicePcm> pcm, double sampleRate, double time
             dest[2 * f] *= gain;
             dest[2 * f + 1] *= gain;
         }
+        panInPlace(dest, plan.masterPan);
         state.quantumCursor = (state.quantumCursor + n) % kMixBlockFrames;
         offset += n;
     }

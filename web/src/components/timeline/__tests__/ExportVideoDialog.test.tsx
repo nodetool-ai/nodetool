@@ -100,16 +100,55 @@ describe("ExportVideoDialog", () => {
     expect(alphaSwitch()).toBeDisabled();
     expect(screen.getByText(/audio mixdown in stereo/i)).toBeInTheDocument();
     clickExport();
-    expect(onExport).toHaveBeenCalledWith({ format: "mp3", alpha: false });
+    expect(onExport).toHaveBeenCalledWith({ format: "mp3", alpha: false, audioSampleRate: 48_000 });
   });
 
-  it("exports WAV with the transparency switch off", () => {
+  it("exports a 16-bit 48 kHz WAV with the transparency switch off by default", () => {
     const { onExport } = renderDialog();
-    chooseFormat("WAV audio (16-bit)");
+    chooseFormat("WAV audio");
     expect(alphaSwitch()).toBeDisabled();
-    expect(screen.getByText(/uncompressed at 48 kHz/i)).toBeInTheDocument();
+    expect(screen.getByText(/uncompressed/i)).toBeInTheDocument();
     clickExport();
-    expect(onExport).toHaveBeenCalledWith({ format: "wav", alpha: false });
+    expect(onExport).toHaveBeenCalledWith({
+      format: "wav",
+      alpha: false,
+      audioBitDepth: 16,
+      audioSampleRate: 48_000
+    });
+  });
+
+  it("passes the WAV bit depth and sample rate native's export offers", () => {
+    const { onExport } = renderDialog();
+    chooseFormat("WAV audio");
+    fireEvent.mouseDown(screen.getByRole("combobox", { name: /bit depth/i }));
+    fireEvent.click(screen.getByRole("option", { name: "32-bit float" }));
+    fireEvent.mouseDown(screen.getByRole("combobox", { name: /sample rate/i }));
+    expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual([
+      "44.1 kHz",
+      "48 kHz",
+      "88.2 kHz",
+      "96 kHz",
+      "192 kHz"
+    ]);
+    fireEvent.click(screen.getByRole("option", { name: "96 kHz" }));
+    clickExport();
+    expect(onExport).toHaveBeenCalledWith({
+      format: "wav",
+      alpha: false,
+      audioBitDepth: 32,
+      audioSampleRate: 96_000
+    });
+  });
+
+  it("falls back to 48 kHz when MP3 does not offer the WAV rate", () => {
+    const { onExport } = renderDialog();
+    chooseFormat("WAV audio");
+    fireEvent.mouseDown(screen.getByRole("combobox", { name: /sample rate/i }));
+    fireEvent.click(screen.getByRole("option", { name: "192 kHz" }));
+    chooseFormat("MP3 audio (320 kbps)");
+    expect(screen.queryByRole("combobox", { name: /bit depth/i })).toBeNull();
+    clickExport();
+    expect(onExport).toHaveBeenCalledWith({ format: "mp3", alpha: false, audioSampleRate: 48_000 });
   });
 
   // UX study 3: all three participants' default MP4 export failed in a
