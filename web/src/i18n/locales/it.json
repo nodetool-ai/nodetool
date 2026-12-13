@@ -9757,6 +9757,55 @@
           "label": "Aggiorna canale",
           "description": "Stable segue le versioni complete. Nightly segue le build notturne prerelease. Le build Nightly sono predefinite per il canale Nightly."
         },
+        "check": {
+          "label": "Aggiornamento software",
+          "description": "Controlla su GitHub Releases la presenza di una versione desktop più recente.",
+          "currentVersion": "Versione attuale {{version}}.",
+          "checking": "Verifica degli aggiornamenti in corso",
+          "available": "La versione {{version}} è disponibile. Avvio del download.",
+          "availableNoDownload": "La versione {{version}} è disponibile. Scaricala da GitHub o attiva gli aggiornamenti automatici.",
+          "downloading": "Download della versione {{version}}",
+          "downloaded": "La versione {{version}} è pronta per l'installazione.",
+          "installing": "Installazione della versione {{version}}…",
+          "installingGeneric": "Installazione dell'aggiornamento…",
+          "upToDate": "NodeTool {{version}} è aggiornato.",
+          "unsupported": "Gli aggiornamenti in-app non sono disponibili per questa build. Aggiorna tramite il gestore pacchetti o GitHub Releases.",
+          "errorFallback": "Impossibile completare l'aggiornamento. Riprova a verificare o scarica l'ultima versione da GitHub."
+        },
+        "errors": {
+          "missingConfig": "Questa build non è configurata per gli aggiornamenti automatici. Scarica invece l'ultima versione da GitHub.",
+          "network": "Impossibile raggiungere GitHub per verificare gli aggiornamenti. Controlla la connessione Internet e riprova, oppure scarica la versione da GitHub.",
+          "signature": "Impossibile verificare il pacchetto di aggiornamento. Riprova più tardi o scarica l'ultima versione direttamente da GitHub.",
+          "download": "Impossibile completare il download dell'aggiornamento. Controlla la connessione e riprova, oppure scaricalo da GitHub.",
+          "install": "Impossibile avviare il programma di installazione dell'aggiornamento. Chiudi tutte le altre finestre di NodeTool e riprova, oppure scarica l'ultima versione da GitHub.",
+          "ipc": "Impossibile comunicare con l'updater desktop. Riavvia NodeTool e riprova, oppure scarica l'ultima versione da GitHub.",
+          "unknown": "Impossibile completare l'aggiornamento. Riprova a verificare o scarica l'ultima versione da GitHub."
+        },
+        "actions": {
+          "checkNow": "Verifica aggiornamenti",
+          "checkAgain": "Verifica di nuovo",
+          "restartToUpdate": "Riavvia per aggiornare",
+          "installing": "Installazione…",
+          "later": "Più tardi",
+          "dismiss": "Ignora",
+          "releaseNotes": "Note di rilascio",
+          "downloadFromGitHub": "Scarica da GitHub"
+        },
+        "banner": {
+          "regionLabel": "Aggiornamento applicazione",
+          "availableTitle": "NodeTool {{version}} disponibile",
+          "availableTitleGeneric": "Aggiornamento disponibile",
+          "availableBody": "Download in background.",
+          "availableNoDownloadBody": "I download automatici sono disattivati. Puoi scaricare questa versione da GitHub.",
+          "downloadingTitle": "Download di NodeTool {{version}}",
+          "downloadingTitleGeneric": "Download dell'aggiornamento",
+          "downloadedTitle": "Aggiornamento pronto per l'installazione",
+          "downloadedBody": "NodeTool {{version}} è pronto. Riavvia per completare l'installazione.",
+          "installingTitle": "Installazione dell'aggiornamento",
+          "installingBody": "NodeTool si sta chiudendo per installare la versione {{version}}.",
+          "installingBodyGeneric": "NodeTool si sta chiudendo per completare l'installazione dell'aggiornamento.",
+          "errorTitle": "Impossibile completare l'aggiornamento"
+        },
         "closeBehavior": {
           "label": "Sul comportamento ravvicinato",
           "description": "Cosa succede quando chiudi la finestra principale. Chiedi ogni volta che mostra una finestra di dialogo con le opzioni, Esci dall'applicazione chiude completamente l'app e Continua a eseguire in background la mantiene in esecuzione nella barra delle applicazioni."

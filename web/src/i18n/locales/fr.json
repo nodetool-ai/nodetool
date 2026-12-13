@@ -9757,6 +9757,55 @@
           "label": "Mettre à jour la chaîne",
           "description": "Stable suit les versions complètes. Nightly suit les versions nocturnes des avant-premières. Nightly construit par défaut sur le canal Nightly."
         },
+        "check": {
+          "label": "Mise à jour logicielle",
+          "description": "Vérifier sur GitHub Releases si une version bureau plus récente est disponible.",
+          "currentVersion": "Version actuelle {{version}}.",
+          "checking": "Recherche de mises à jour",
+          "available": "La version {{version}} est disponible. Démarrage du téléchargement.",
+          "availableNoDownload": "La version {{version}} est disponible. Téléchargez-la depuis GitHub ou activez les mises à jour automatiques.",
+          "downloading": "Téléchargement de la version {{version}}",
+          "downloaded": "La version {{version}} est prête à être installée.",
+          "installing": "Installation de la version {{version}}…",
+          "installingGeneric": "Installation de la mise à jour…",
+          "upToDate": "NodeTool {{version}} est à jour.",
+          "unsupported": "Les mises à jour intégrées ne sont pas disponibles pour cette version. Mettez à jour via votre gestionnaire de paquets ou GitHub Releases.",
+          "errorFallback": "Impossible de terminer la mise à jour. Essayez de vérifier à nouveau ou téléchargez la dernière version depuis GitHub."
+        },
+        "errors": {
+          "missingConfig": "Cette version n'est pas configurée pour les mises à jour automatiques. Téléchargez plutôt la dernière version depuis GitHub.",
+          "network": "Impossible de joindre GitHub pour rechercher les mises à jour. Vérifiez votre connexion Internet et réessayez, ou téléchargez la version depuis GitHub.",
+          "signature": "Impossible de vérifier le paquet de mise à jour. Réessayez plus tard ou téléchargez la dernière version directement depuis GitHub.",
+          "download": "Le téléchargement de la mise à jour n'a pas pu se terminer. Vérifiez votre connexion et réessayez, ou téléchargez-la depuis GitHub.",
+          "install": "Impossible de lancer le programme d'installation de la mise à jour. Fermez les autres fenêtres NodeTool et réessayez, ou téléchargez la dernière version depuis GitHub.",
+          "ipc": "Impossible de communiquer avec le programme de mise à jour bureau. Redémarrez NodeTool et réessayez, ou téléchargez la dernière version depuis GitHub.",
+          "unknown": "Impossible de terminer la mise à jour. Essayez de vérifier à nouveau ou téléchargez la dernière version depuis GitHub."
+        },
+        "actions": {
+          "checkNow": "Rechercher des mises à jour",
+          "checkAgain": "Vérifier à nouveau",
+          "restartToUpdate": "Redémarrer pour mettre à jour",
+          "installing": "Installation…",
+          "later": "Plus tard",
+          "dismiss": "Ignorer",
+          "releaseNotes": "Notes de version",
+          "downloadFromGitHub": "Télécharger depuis GitHub"
+        },
+        "banner": {
+          "regionLabel": "Mise à jour de l'application",
+          "availableTitle": "NodeTool {{version}} disponible",
+          "availableTitleGeneric": "Mise à jour disponible",
+          "availableBody": "Téléchargement en arrière-plan.",
+          "availableNoDownloadBody": "Les téléchargements automatiques sont désactivés. Vous pouvez télécharger cette version depuis GitHub.",
+          "downloadingTitle": "Téléchargement de NodeTool {{version}}",
+          "downloadingTitleGeneric": "Téléchargement de la mise à jour",
+          "downloadedTitle": "Mise à jour prête à être installée",
+          "downloadedBody": "NodeTool {{version}} est prêt. Redémarrez pour terminer l'installation.",
+          "installingTitle": "Installation de la mise à jour",
+          "installingBody": "NodeTool se ferme pour installer la version {{version}}.",
+          "installingBodyGeneric": "NodeTool se ferme pour terminer l'installation de la mise à jour.",
+          "errorTitle": "La mise à jour n'a pas pu être terminée"
+        },
         "closeBehavior": {
           "label": "Sur le comportement proche",
           "description": "Que se passe-t-il lorsque vous fermez la fenêtre principale. Demander à chaque fois affiche une boîte de dialogue avec des options, Quitter l'application ferme complètement l'application et Continuer à s'exécuter en arrière-plan la maintient dans la barre d'état système."

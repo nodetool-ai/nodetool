@@ -1,4 +1,5 @@
 import { dialog, shell, app } from "electron";
+import { redactTraceText } from "@nodetool-ai/config/trace-redaction";
 import { DEFAULT_THREADPOOL_SIZE } from "@nodetool-ai/config/threadpool";
 import {
   findWriterLockBusySignal,
@@ -82,6 +83,21 @@ const BACKEND_STOP_TIMEOUT_MS = 8000;
  * keychain access.
  */
 let backendKeychainErrorSeen = false;
+let backendStartupError: string | undefined;
+
+/** A single output chunk can contain several log records followed by a stack trace. */
+function startupDiagnostic(output: string): string | undefined {
+  for (const line of output.split(/\r?\n/).reverse()) {
+    const text = line.trim();
+    const message = text.match(/^Server startup failed:\s*(.+)$/i)?.[1]
+      ?? text.match(/^\S+\s*\|\s*(?:ERROR|FATAL)\s*\|[^|]*\|\s*(.+)$/)?.[1]
+      ?? text.match(/^(?:[\w.]*Error|FATAL)(?: \[[^\]]+\])?: .+$/)?.[0];
+    if (message && message !== "Server startup failed") {
+      return redactTraceText(message).slice(0, 600);
+    }
+  }
+  return undefined;
+}
 
 export function backendFailedDueToKeychain(): boolean {
   return backendKeychainErrorSeen;
@@ -540,7 +556,7 @@ async function startServer(): Promise<void> {
         pidFilePath: PID_FILE_PATH,
         healthUrl: `http://127.0.0.1:${selectedPort}/health`,
         gracefulStopTimeoutMs: BACKEND_STOP_TIMEOUT_MS,
-        onOutput: (line) => handleServerOutput(Buffer.from(line)),
+        onOutput: handleServerOutput,
         logOutput: false,
       }
     : {
@@ -561,7 +577,7 @@ async function startServer(): Promise<void> {
         pidFilePath: PID_FILE_PATH,
         healthUrl: `http://127.0.0.1:${selectedPort}/health`,
         gracefulStopTimeoutMs: BACKEND_STOP_TIMEOUT_MS,
-        onOutput: (line) => handleServerOutput(Buffer.from(line)),
+        onOutput: handleServerOutput,
         logOutput: false,
       };
 
@@ -593,10 +609,11 @@ async function startServer(): Promise<void> {
 /**
  * Handles server process output streams (stdout/stderr)
  * Processes server messages, handles error conditions, and emits relevant events
- * @param data - Buffer containing server output
  */
-function handleServerOutput(data: Buffer): void {
-  const output = data.toString().trim();
+function handleServerOutput(output: string): void {
+  if (serverState.status === "starting") {
+    backendStartupError = startupDiagnostic(output) ?? backendStartupError;
+  }
 
   if (output.includes("KeychainAccessError")) {
     backendKeychainErrorSeen = true;
@@ -626,10 +643,8 @@ function handleServerOutput(data: Buffer): void {
   }
 
   if (output.includes("Application startup complete.")) {
-    logMessage("Server startup complete");
+    // A log line can precede database readiness. Only the verified probe may open the app.
     emitBootMessage("Loading application...");
-    emitServerStarted();
-    emitServerStateChanged();
   }
   emitServerLog(output);
 }
@@ -659,6 +674,7 @@ async function initializeBackendServerNow(): Promise<void> {
   }
   logMessage("Initializing backend server");
   backendKeychainErrorSeen = false;
+  backendStartupError = undefined;
   backendWriterLockBusy = undefined;
   try {
     serverState.status = "starting";
@@ -870,9 +886,14 @@ async function initializeBackendServerNow(): Promise<void> {
       // A caller that shows the error, such as the splash's Retry, names the holder too.
       throw new Error(summary, { cause: error });
     }
-    const errMsg = errorMessage(error) || "Unknown server error";
+    const errMsg = backendStartupError ?? (errorMessage(error) || "Unknown server error");
     serverState.status = "error";
+    serverState.isStarted = false;
     serverState.error = errMsg;
+    if (backendStartupError) {
+      emitServerError(errMsg);
+      throw new Error(errMsg, { cause: error });
+    }
     emitServerError(`Critical error starting server: ${errMsg}`);
     throw error;
   }
@@ -909,6 +930,7 @@ async function waitForServer(timeout: number = 60000): Promise<void> {
     if (probe.verified) {
       setTrustedServerPort(port);
       emitServerStarted();
+      emitServerStateChanged();
       return;
     }
     if (!probe.initializing) {

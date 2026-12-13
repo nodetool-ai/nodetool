@@ -1186,6 +1186,10 @@ describe("Auto-updater Module", () => {
           windowsHide: true,
         });
 
+        const closed = Promise.all([bundledProc, externalProc].map(
+          child => new Promise<void>(resolve => child.once("close", () => resolve()))
+        ));
+
         try {
           expect(bundledProc.pid).toBeDefined();
           expect(externalProc.pid).toBeDefined();
@@ -1211,7 +1215,9 @@ describe("Auto-updater Module", () => {
           } catch {
             // Already stopped.
           }
-          realFs.rmSync(root, { recursive: true, force: true });
+          // Windows keeps the executable locked until the process has exited.
+          await closed;
+          realFs.rmSync(root, { recursive: true, force: true, maxRetries: 3 });
         }
       }
     );

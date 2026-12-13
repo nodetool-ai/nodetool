@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- When the backend fails to start, the desktop app shows its error above the retry and log controls.
 - The desktop app and native clients request a graceful handoff from older daemons to the bundled daemon 0.2.1.
 - The desktop app now waits for the database to finish starting when the local backend confirms its identity but reports that it is still unavailable.
 - Windows desktop and runtime installers preserve the system search path and clear inherited Python environment settings regardless of capitalization. The database lock helper uses the system copy of Windows PowerShell.

@@ -9614,6 +9614,55 @@
           "label": "Oppdater kanalen",
           "description": "Stable følger fullstendige utgivelser. Nightly følger prerelease nattlige bygg. Nightly builds er standard til Nightly-kanalen."
         },
+        "check": {
+          "label": "Programvareoppdatering",
+          "description": "Se etter en nyere skrivebordsversjon på GitHub Releases.",
+          "currentVersion": "Gjeldende versjon {{version}}.",
+          "checking": "Ser etter oppdateringer",
+          "available": "Versjon {{version}} er tilgjengelig. Starter nedlasting.",
+          "availableNoDownload": "Versjon {{version}} er tilgjengelig. Last den ned fra GitHub eller slå på automatiske oppdateringer.",
+          "downloading": "Laster ned versjon {{version}}",
+          "downloaded": "Versjon {{version}} er klar til å installeres.",
+          "installing": "Installerer versjon {{version}}…",
+          "installingGeneric": "Installerer oppdatering…",
+          "upToDate": "NodeTool {{version}} er oppdatert.",
+          "unsupported": "Oppdateringer i appen er ikke tilgjengelige for dette bygget. Oppdater via pakkebehandleren din eller GitHub Releases.",
+          "errorFallback": "Kunne ikke fullføre oppdateringen. Prøv å sjekke igjen, eller last ned siste utgivelse fra GitHub."
+        },
+        "errors": {
+          "missingConfig": "Dette bygget er ikke konfigurert for automatiske oppdateringer. Last ned siste utgivelse fra GitHub i stedet.",
+          "network": "Kunne ikke nå GitHub for å se etter oppdateringer. Sjekk internettforbindelsen din og prøv igjen, eller last ned utgivelsen fra GitHub.",
+          "signature": "Oppdateringspakken kunne ikke verifiseres. Sjekk igjen senere, eller last ned siste utgivelse direkte fra GitHub.",
+          "download": "Nedlastingen av oppdateringen kunne ikke fullføres. Sjekk tilkoblingen og prøv igjen, eller last den ned fra GitHub.",
+          "install": "Kunne ikke starte oppdateringsinstallasjonen. Lukk alle andre NodeTool-vinduer og prøv igjen, eller last ned siste utgivelse fra GitHub.",
+          "ipc": "Kunne ikke kommunisere med skrivebordsoppdatereren. Start NodeTool på nytt og prøv igjen, eller last ned siste utgivelse fra GitHub.",
+          "unknown": "Kunne ikke fullføre oppdateringen. Prøv å sjekke igjen, eller last ned siste utgivelse fra GitHub."
+        },
+        "actions": {
+          "checkNow": "Se etter oppdateringer",
+          "checkAgain": "Sjekk igjen",
+          "restartToUpdate": "Start på nytt for å oppdatere",
+          "installing": "Installerer…",
+          "later": "Senere",
+          "dismiss": "Avvis",
+          "releaseNotes": "Utgivelsesnotater",
+          "downloadFromGitHub": "Last ned fra GitHub"
+        },
+        "banner": {
+          "regionLabel": "Programoppdatering",
+          "availableTitle": "NodeTool {{version}} tilgjengelig",
+          "availableTitleGeneric": "Oppdatering tilgjengelig",
+          "availableBody": "Laster ned i bakgrunnen.",
+          "availableNoDownloadBody": "Automatiske nedlastinger er av. Du kan laste ned denne utgivelsen fra GitHub.",
+          "downloadingTitle": "Laster ned NodeTool {{version}}",
+          "downloadingTitleGeneric": "Laster ned oppdatering",
+          "downloadedTitle": "Oppdatering klar til installering",
+          "downloadedBody": "NodeTool {{version}} er klar. Start på nytt for å fullføre installeringen.",
+          "installingTitle": "Installerer oppdatering",
+          "installingBody": "NodeTool lukkes for å installere versjon {{version}}.",
+          "installingBodyGeneric": "NodeTool lukkes for å fullføre installeringen av oppdateringen.",
+          "errorTitle": "Oppdateringen kunne ikke fullføres"
+        },
         "closeBehavior": {
           "label": "På nær oppførsel",
           "description": "Hva skjer når du lukker hovedvinduet. Spør hver gang viser en dialog med alternativer, Avslutt-applikasjonen lukker appen helt, og Fortsett å kjøre i bakgrunnen holder den i gang i systemstatusfeltet."

@@ -1,3 +1,4 @@
+import path from "node:path";
 import { assertSafeReadablePath } from "../utils";
 
 jest.mock("../state", () => ({
@@ -39,7 +40,7 @@ describe("assertSafeReadablePath", () => {
   describe("valid paths", () => {
     it("returns the resolved path for valid absolute paths", () => {
       const result = assertSafeReadablePath("/tmp/test-file.txt");
-      expect(result).toBe("/tmp/test-file.txt");
+      expect(result).toBe(path.resolve("/tmp/test-file.txt"));
     });
 
     it("returns resolved path for paths in home directory", () => {
@@ -51,7 +52,6 @@ describe("assertSafeReadablePath", () => {
 
   describe("sensitive home subdirectories", () => {
     const os = require("os");
-    const path = require("path");
     const home = os.homedir();
 
     const sensitiveSubdirs = [
@@ -85,7 +85,12 @@ describe("assertSafeReadablePath", () => {
   });
 
   describe("sensitive absolute prefixes", () => {
-    const blockedPaths = [
+    const blockedPaths = process.platform === "win32" ? [
+      "C:/Windows/System32/config",
+      "C:/Program Files/NodeTool",
+      "C:/Program Files (x86)/NodeTool",
+      "C:/ProgramData/Microsoft/Windows"
+    ] : [
       "/etc/passwd",
       "/proc/self/environ",
       "/sys/class",

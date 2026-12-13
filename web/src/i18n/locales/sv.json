@@ -9614,6 +9614,55 @@
           "label": "Uppdatera kanal",
           "description": "Stable följer fullständiga releaser. Nightly följer prerelease nightly builds. Nightly builds är standard för Nightly-kanalen."
         },
+        "check": {
+          "label": "Programuppdatering",
+          "description": "Sök på GitHub Releases efter en nyare skrivbordsversion.",
+          "currentVersion": "Aktuell version {{version}}.",
+          "checking": "Söker efter uppdateringar",
+          "available": "Version {{version}} är tillgänglig. Startar nedladdning.",
+          "availableNoDownload": "Version {{version}} är tillgänglig. Ladda ner den från GitHub eller aktivera automatiska uppdateringar.",
+          "downloading": "Laddar ner version {{version}}",
+          "downloaded": "Version {{version}} är klar att installera.",
+          "installing": "Installerar version {{version}}…",
+          "installingGeneric": "Installerar uppdatering…",
+          "upToDate": "NodeTool {{version}} är uppdaterad.",
+          "unsupported": "Uppdateringar i appen är inte tillgängliga för denna version. Uppdatera via din pakethanterare eller GitHub Releases.",
+          "errorFallback": "Det gick inte att slutföra uppdateringen. Försök söka igen eller ladda ner den senaste versionen från GitHub."
+        },
+        "errors": {
+          "missingConfig": "Denna version är inte konfigurerad för automatiska uppdateringar. Ladda ner den senaste versionen från GitHub istället.",
+          "network": "Kunde inte nå GitHub för att söka efter uppdateringar. Kontrollera din internetanslutning och försök igen, eller ladda ner versionen från GitHub.",
+          "signature": "Uppdateringspaketet kunde inte verifieras. Försök igen senare eller ladda ner den senaste versionen direkt från GitHub.",
+          "download": "Nedladdningen av uppdateringen kunde inte slutföras. Kontrollera din anslutning och försök igen, eller ladda ner den från GitHub.",
+          "install": "Kunde inte starta installationsprogrammet för uppdateringen. Stäng alla andra NodeTool-fönster och försök igen, eller ladda ner den senaste versionen från GitHub.",
+          "ipc": "Kunde inte kommunicera med skrivbordsuppdateraren. Starta om NodeTool och försök igen, eller ladda ner den senaste versionen från GitHub.",
+          "unknown": "Det gick inte att slutföra uppdateringen. Försök söka igen eller ladda ner den senaste versionen från GitHub."
+        },
+        "actions": {
+          "checkNow": "Sök efter uppdateringar",
+          "checkAgain": "Sök igen",
+          "restartToUpdate": "Starta om för att uppdatera",
+          "installing": "Installerar…",
+          "later": "Senare",
+          "dismiss": "Avfärda",
+          "releaseNotes": "Versionsinformation",
+          "downloadFromGitHub": "Ladda ner från GitHub"
+        },
+        "banner": {
+          "regionLabel": "Programuppdatering",
+          "availableTitle": "NodeTool {{version}} tillgänglig",
+          "availableTitleGeneric": "Uppdatering tillgänglig",
+          "availableBody": "Laddar ner i bakgrunden.",
+          "availableNoDownloadBody": "Automatiska nedladdningar är avstängda. Du kan ladda ner den här versionen från GitHub.",
+          "downloadingTitle": "Laddar ner NodeTool {{version}}",
+          "downloadingTitleGeneric": "Laddar ner uppdatering",
+          "downloadedTitle": "Uppdatering klar att installera",
+          "downloadedBody": "NodeTool {{version}} är klar. Starta om för att slutföra installationen.",
+          "installingTitle": "Installerar uppdatering",
+          "installingBody": "NodeTool stängs för att installera version {{version}}.",
+          "installingBodyGeneric": "NodeTool stängs för att slutföra installationen av uppdateringen.",
+          "errorTitle": "Uppdateringen kunde inte slutföras"
+        },
         "closeBehavior": {
           "label": "På nära beteende",
           "description": "Vad händer när du stänger huvudfönstret. Fråga varje gång visar en dialogruta med alternativ, Avsluta programmet stänger appen helt och Fortsätt köra i bakgrunden håller den igång i systemfältet."
