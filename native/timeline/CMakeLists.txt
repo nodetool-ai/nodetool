@@ -271,6 +271,7 @@ set(NT_MODULES
     src/server/module.cmake
     src/server/history/module.cmake
     src/server/code/module.cmake
+    src/server/blockout/module.cmake
     src/server/projectfolder/module.cmake
     src/server/recovery/module.cmake
     src/server/sync/module.cmake

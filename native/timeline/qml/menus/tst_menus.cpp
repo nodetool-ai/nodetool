@@ -903,9 +903,9 @@ private slots:
     void laneList_data() {
         QTest::addColumn<QString>("type"); QTest::addColumn<double>("at"); QTest::addColumn<QStringList>("expected");
         const QString gapItem = "registryMenu-gap-rippleDeleteSelected:Ripple delete";
-        QTest::newRow("video-gap") << QString("video") << 4000.0 << QStringList{"laneMenu-addText:Add text", ":", gapItem};
-        QTest::newRow("video-after-end") << QString("video") << 7000.0 << QStringList{"laneMenu-addText:Add text"};
-        QTest::newRow("overlay") << QString("overlay") << 4000.0 << QStringList{"laneMenu-addText:Add text", ":", gapItem};
+        QTest::newRow("video-gap") << QString("video") << 4000.0 << QStringList{"laneMenu-addText:Add text", "laneMenu-addBlockoutSet:Add blockout set", ":", gapItem};
+        QTest::newRow("video-after-end") << QString("video") << 7000.0 << QStringList{"laneMenu-addText:Add text", "laneMenu-addBlockoutSet:Add blockout set"};
+        QTest::newRow("overlay") << QString("overlay") << 4000.0 << QStringList{"laneMenu-addText:Add text", "laneMenu-addBlockoutSet:Add blockout set", ":", gapItem};
         for (const auto& type : {"audio", "subtitle", "midi", "chord"}) {
             QTest::newRow(type) << QString(type) << 4000.0 << QStringList{gapItem};
         }
@@ -963,7 +963,7 @@ private slots:
     void laneExtension() {
         QVERIFY(nt::app::registerMenuItem({"lane", "selectAll", "Select all clips", "Ctrl+A", {}}));
         auto* menu = popup("lane", "trackLane-v", 400); QVERIFY(menu);
-        QCOMPARE(entries(menu), QStringList({"laneMenu-addText:Add text", ":", "registryMenu-gap-rippleDeleteSelected:Ripple delete",
+        QCOMPARE(entries(menu), QStringList({"laneMenu-addText:Add text", "laneMenu-addBlockoutSet:Add blockout set", ":", "registryMenu-gap-rippleDeleteSelected:Ripple delete",
                                              "registryMenu-lane-selectAll:Select all clips"}));
         trigger("registryMenu-lane-selectAll"); QCOMPARE(gestures()->selection().size(), 5);
     }
@@ -1487,7 +1487,9 @@ private slots:
         auto* menu = popup("lane", "trackLane-v", 400); QVERIFY(menu);
         QTRY_VERIFY(menu->property("visible").toBool());
         QVERIFY(entries(menu).contains("laneMenu-addText:Add text"));
+        QVERIFY(entries(menu).contains("laneMenu-addBlockoutSet:Add blockout set"));
         inMenus.insert("addText");
+        inMenus.insert("addBlockoutSet");
         const auto commands = ClipGestureController::availableActions();
         const auto problems = commandsOffTheMenus(commands, inMenus, keyOnlyCommands());
         QVERIFY2(problems.isEmpty(), qPrintable(problems.join("\n")));

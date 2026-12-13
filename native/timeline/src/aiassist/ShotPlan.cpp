@@ -267,6 +267,31 @@ ShotRenderPlan planShotRender(const QJsonObject& response, const QString& shotId
     else { for (const auto& candidate : plan.productionCandidates) { Q_UNUSED(candidate); plan.requests.append(plan.request); } }
     return plan;
 }
+QJsonObject applyBlockoutToClipRequest(const QJsonObject& request, const QString& referenceAssetId, const QString& cameraMove,
+                                       const QJsonArray& supportedTasks, const QStringList& referenceImageAssetIds) {
+    const auto base = request.value("prompt").toString().trimmed();
+    const auto camera = cameraMove.trimmed();
+    const auto join = [](const QString& a, const QString& b) {
+        QStringList parts; if (!a.isEmpty()) { parts.append(a); } if (!b.isEmpty()) { parts.append(b); } return parts.join("\n\n");
+    };
+    auto out = request;
+    if (!supportedTasks.contains(QStringLiteral("reference_to_video")) || referenceAssetId.isEmpty()) {
+        out.insert("prompt", join(base, camera));
+        return out;
+    }
+    // reference_to_video takes its picture inputs as references. A source image beside them is refused.
+    out.remove("source_asset_id");
+    out.insert("prompt", join(base, (QString::fromLatin1(kBlockoutReferenceInstruction) + ' ' + camera).trimmed()));
+    out.insert("capability", "reference_to_video");
+    out.insert("reference_videos", QJsonArray{QJsonObject{{"type", "video"}, {"asset_id", referenceAssetId}}});
+    QJsonArray images; QSet<QString> seen;
+    for (const auto& id : referenceImageAssetIds) {
+        if (id.isEmpty() || seen.contains(id)) { continue; }
+        seen.insert(id); images.append(QJsonObject{{"type", "image"}, {"asset_id", id}});
+    }
+    if (!images.isEmpty()) { out.insert("reference_images", images); }
+    return out;
+}
 QJsonObject appendShotCandidate(QJsonObject board, const QString& shotId, const QString& kind, const QJsonObject& candidate) {
     auto document = board.value("document").toObject(); auto shots = document.value("shots").toArray();
     const auto resolved = shotIdOf(board, shotId); if (!resolved || candidate.value("asset_id").toString().isEmpty()) { return board; }

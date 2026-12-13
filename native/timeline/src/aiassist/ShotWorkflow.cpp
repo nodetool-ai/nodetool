@@ -155,9 +155,12 @@ void ShotWorkflow::render(const QJsonObject& board, const QString& shotId, const
     m_shotId = plan.shotId; m_kind = kind; m_request = plan.request; m_renderInputs = plan.renderInputs; m_requestId = id(); m_candidate = {}; m_error.clear(); m_requests = {}; m_productionCandidates = {}; m_requestIndex = 0; m_dispatched = false; m_stopQueue = false;
     const auto epoch = m_epoch; const auto generation = m_generation; const auto timeline = m_timeline;
     const auto target = *m_target; const auto call = m_call; const auto boardSnapshot = board; const auto shot = plan.shot; const QPointer<ShotWorkflow> guard(this);
+    // A clip render of a shot with a 3D clip linked on this timeline follows that Blockout (web useShotBlockout).
+    const bool blockout = kind == "video" && hasBlockoutClip(board.value("id").toString(), plan.shotId);
+    const auto timelineId = documentId();
     auto runtimeModel = selectedModel; runtimeModel.insert("productionBatchId", id());
     m_state = "planning";
-    auto* worker = QThread::create([guard, epoch, generation, timeline, target, call, boardSnapshot, shot, kind, runtimeModel, hasReviewedRequest, reviewedRequests] {
+    auto* worker = QThread::create([guard, epoch, generation, timeline, target, call, boardSnapshot, shot, kind, runtimeModel, hasReviewedRequest, reviewedRequests, blockout, timelineId] {
         nt::server::TargetClient server(target);
         const auto fresh = call ? call(false, "storyboards.get", {{"id", boardSnapshot.value("id")}}) : server.query("storyboards.get", {{"id", boardSnapshot.value("id")}});
         QString error; std::optional<double> duration; nt::aiassist::ShotRenderPlan enrichedPlan;
@@ -182,8 +185,21 @@ void ShotWorkflow::render(const QJsonObject& board, const QString& shotId, const
             }
             if (error.isEmpty()) { enrichedPlan = nt::aiassist::planShotRender(boardSnapshot, shot.value("id").toString(), kind, runtimeModel, library, duration); error = enrichedPlan.error; }
         }
+        // The server renders the Blockout's reference first when the model takes one.
+        QJsonObject blockoutSource;
+        // A Local host has no renderer: there the shot renders without its Blockout.
+        if (error.isEmpty() && blockout && !server.local()) {
+            // A reference render takes as long as the clip has frames, so the call waits up to ten minutes.
+            constexpr int kReferenceTimeoutMs = 10 * 60 * 1000;
+            nt::server::TargetClient renderer(target, kReferenceTimeoutMs);
+            const QJsonObject input{{"timelineId", timelineId}, {"boardId", boardSnapshot.value("id")}, {"shotId", shot.value("id")},
+                {"takesReferenceVideo", runtimeModel.value("supported_tasks").toArray().contains(QStringLiteral("reference_to_video"))}};
+            const auto found = call ? call(true, "timeline.blockout.forShot", input) : renderer.mutate("timeline.blockout.forShot", input);
+            if (!found.ok()) { error = "The shot's blockout could not be prepared: " + found.describe(); }
+            else { blockoutSource = found.data.toObject(); }
+        }
         if (!guard) { return; }
-        QMetaObject::invokeMethod(guard, [guard, epoch, generation, timeline, error, duration, enrichedPlan, hasReviewedRequest, reviewedRequests] {
+        QMetaObject::invokeMethod(guard, [guard, epoch, generation, timeline, error, duration, enrichedPlan, hasReviewedRequest, reviewedRequests, blockoutSource] {
             if (!guard || epoch != guard->m_epoch || !timeline || guard->m_timeline != timeline || generation != timeline->documentGeneration()) { return; }
             if (!error.isEmpty()) { guard->fail(error); return; }
             guard->m_request = enrichedPlan.request; guard->m_renderInputs = enrichedPlan.renderInputs;
@@ -192,6 +208,7 @@ void ShotWorkflow::render(const QJsonObject& board, const QString& shotId, const
                 return;
             }
             guard->m_requests = enrichedPlan.requests; guard->m_productionCandidates = enrichedPlan.productionCandidates;
+            if (!blockoutSource.isEmpty()) { guard->applyBlockout(blockoutSource); }
             guard->selectQueuedRequest();
             guard->startRender();
         }, Qt::QueuedConnection);
@@ -413,6 +430,38 @@ QString ShotWorkflow::clipForShot(const QString& boardId, const QString& shotId)
         if (clip.storyboardBoardIdOr() == boardId && clip.storyboardShotIdOr() == shotId && clip.scriptLineIdOr().isEmpty()) { return clip.idOr(); }
     }
     return {};
+}
+bool ShotWorkflow::hasBlockoutClip(const QString& boardId, const QString& shotId) const {
+    if (!m_timeline || boardId.isEmpty() || shotId.isEmpty()) { return false; }
+    for (const auto& box : m_timeline->timeline().document().clips) {
+        const auto& clip = box.get();
+        if (clip.mediaTypeOr() == u"model3d" && clip.storyboardBoardIdOr() == boardId && clip.storyboardShotIdOr() == shotId) { return true; }
+    }
+    return false;
+}
+void ShotWorkflow::applyBlockout(const QJsonObject& source) {
+    const auto referenceAssetId = source.value("referenceAssetId").toString();
+    const auto cameraMove = source.value("cameraMove").toString();
+    const auto tasks = m_board.value("document").toObject().value("shots").toArray();
+    QJsonArray supported;
+    for (const auto& value : tasks) {
+        const auto shot = value.toObject();
+        if (shot.value("id").toString() == m_shotId) { supported = shot.value("clip_model").toObject().value("supported_tasks").toArray(); break; }
+    }
+    // The pictures that go beside the reference video: the plan's reference images, the entities' and the source still.
+    const auto images = [this](const QJsonObject& request) {
+        QStringList ids;
+        for (const auto& value : request.value("reference_images").toArray()) { ids.append(value.toObject().value("asset_id").toString()); }
+        for (const auto& value : m_renderInputs.value("reference_asset_ids").toArray()) { ids.append(value.toString()); }
+        if (const auto source = request.value("source_asset_id").toString(); !source.isEmpty()) { ids.append(source); }
+        return ids;
+    };
+    for (qsizetype i = 0; i < m_requests.size(); ++i) {
+        const auto request = m_requests.at(i).toObject();
+        m_requests[i] = nt::aiassist::applyBlockoutToClipRequest(request, referenceAssetId, cameraMove, supported, images(request));
+    }
+    m_request = nt::aiassist::applyBlockoutToClipRequest(m_request, referenceAssetId, cameraMove, supported, images(m_request));
+    m_renderInputs.insert("blockout_reference_hash", source.value("referenceHash"));
 }
 QString ShotWorkflow::prompt(const QJsonObject& document, const QJsonObject& shot, const QString& kind) const {
     auto text = nt::aiassist::composeShotPrompt(document, shot, kind);

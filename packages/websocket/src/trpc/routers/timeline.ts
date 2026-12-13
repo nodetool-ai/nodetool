@@ -14,6 +14,13 @@
  *   versions.restore    (mutation) — TimelineSequenceResponse (snapshots the
  *                                    pre-restore state first, so it is undoable)
  *   versions.delete     (mutation) — { ok: true }
+ *   blockout.createSet  (mutation) — the new set asset (a ground-plane GLB)
+ *   blockout.addModel   (mutation) — the name of the object added to a set
+ *   blockout.renderReference (mutation) — a 3D clip's reference video, stored
+ *                                    on the clip through `edit_timeline`
+ *   blockout.forShot    (mutation) — what a shot render sends for the shot's
+ *                                    blockout clip, rendering its reference
+ *                                    first when the model takes one
  *
  * Auth: every procedure uses `protectedProcedure`. Ownership is enforced by
  * comparing `seq.user_id` against `ctx.userId`.
@@ -21,6 +28,7 @@
 
 import { z } from "zod";
 import {
+  Asset,
   TimelineSequence,
   TimelineSequenceConflictError,
   TimelineSequenceVersion,
@@ -29,7 +37,15 @@ import {
   getSecret
 } from "@nodetool-ai/models";
 import type { TimelineDocument } from "@nodetool-ai/models";
-import { makeClip } from "@nodetool-ai/timeline";
+import {
+  DEFAULT_MODEL3D_REFERENCE_PASS,
+  blockoutClipForShot,
+  computeModel3DReferenceHash,
+  describeModel3DCameraMove,
+  makeClip,
+  model3dBlockoutTakeKey,
+  type TimelineClip
+} from "@nodetool-ai/timeline";
 import {
   contextSecretAvailability,
   createCapabilityRun,
@@ -94,6 +110,7 @@ import {
 } from "../../lib/document-refs.js";
 import { getAssetAdapter } from "@nodetool-ai/asset-services/storage";
 import { serverModelInterfaces } from "../../session/model-interfaces.js";
+import { blockoutSetOperations, modelObjectName } from "@nodetool-ai/model3d";
 
 /** A decoded JSON value: what a stored document or graph carries. */
 type JsonValue =
@@ -393,6 +410,160 @@ async function mutateTimelineDocument<T>(
 // ── clips sub-router input ───────────────────────────────────────────────────
 
 // (defined in protocol; re-used here)
+
+// ── blockout sets ───────────────────────────────────────────────────────────
+
+const BLOCKOUT_HOST = "timeline.blockout";
+
+/**
+ * A capability run for the blockout procedures. They go through
+ * `create_model3d` and `edit_model3d`, so a set made or changed here is the
+ * one an agent makes, and `add_model` loads both files through the same
+ * ownership check. New assets land in `projectId`.
+ */
+function blockoutRun(userId: string, projectId: string | null) {
+  const context = new ProcessingContext({
+    jobId: `timeline-blockout-${Date.now()}`,
+    userId,
+    projectId,
+    secretResolver: getSecret,
+    assetStorage: getAssetAdapter()
+  });
+  context.setModelInterfaces(serverModelInterfaces());
+  context.set(PERMISSION_GATE_CONTEXT_KEY, headlessGate(BLOCKOUT_HOST));
+  return createCapabilityRun({
+    context,
+    gate: gateFromContext(context, BLOCKOUT_HOST),
+    availableSecrets: contextSecretAvailability(context)
+  });
+}
+
+/** A capability refusal: a missing or foreign asset reads as NOT_FOUND. */
+function throwBlockoutError(error: string): never {
+  throwApiError(
+    /was not found/i.test(error) ? ApiErrorCode.NOT_FOUND : ApiErrorCode.INVALID_INPUT,
+    error
+  );
+}
+
+const blockoutCreateSetInput = z.object({
+  /** The timeline the set is for: the set goes into its project. */
+  timelineId: z.string().min(1),
+  name: z.string().trim().min(1).max(200)
+});
+
+const blockoutSetAsset = z.object({
+  id: z.string(),
+  name: z.string(),
+  content_type: z.string()
+});
+
+const blockoutAddModelInput = z.object({
+  setId: z.string().min(1),
+  modelId: z.string().min(1),
+  /** The model's file name. The object takes it without the extension. */
+  name: z.string().optional(),
+  /** Where the model's bottom center stands, metres. */
+  position: z.tuple([z.number(), z.number(), z.number()])
+});
+
+const blockoutAddModelOutput = z.object({
+  /** The name of the object the model became, or null when none came back. */
+  object: z.string().nullable()
+});
+
+const referencePass = z.enum(["clay", "depth", "normal"]);
+
+const blockoutReference = z.object({
+  assetId: z.string(),
+  dependencyHash: z.string(),
+  pass: referencePass,
+  assetRevision: z.string().optional()
+});
+
+const blockoutRenderReferenceInput = z.object({
+  timelineId: z.string().min(1),
+  clipId: z.string().min(1),
+  /** Omitted: the clip's stored pass, or clay. */
+  pass: referencePass.optional(),
+  /** Render even when the stored reference still shows the clip. */
+  force: z.boolean().optional()
+});
+
+const blockoutRenderReferenceOutput = z.object({
+  reference: blockoutReference,
+  /** False when the stored reference was current and kept. */
+  rendered: z.boolean()
+});
+
+const blockoutForShotInput = z.object({
+  timelineId: z.string().min(1),
+  boardId: z.string().min(1),
+  shotId: z.string().min(1),
+  /** The selected model declares `reference_to_video`. */
+  takesReferenceVideo: z.boolean()
+});
+
+const blockoutForShotOutput = z
+  .object({
+    clipId: z.string(),
+    /** `describeModel3DCameraMove` of the clip. */
+    cameraMove: z.string(),
+    /** `model3dBlockoutTakeKey`: the reference hash with the set's revision. */
+    referenceHash: z.string(),
+    /** Set when the model takes reference video. */
+    referenceAssetId: z.string().optional()
+  })
+  .nullable();
+
+type BlockoutReference = z.infer<typeof blockoutReference>;
+
+interface ReferenceEditResult {
+  error?: string;
+  failed?: number;
+  ops?: Array<{
+    ok?: boolean;
+    error?: string;
+    result?: { reference?: BlockoutReference; referenceRendered?: boolean; note?: string };
+  }>;
+}
+
+/**
+ * Run `render_model3d_reference` on the stored timeline, the path an agent and
+ * `nodetool timeline reference` take: the op keeps a reference that still
+ * shows the clip and its set, and writes `model3dStyle.reference` itself.
+ */
+async function renderBlockoutReference(
+  userId: string,
+  seq: TimelineSequence,
+  clipId: string,
+  pass: z.infer<typeof referencePass> | undefined,
+  force: boolean | undefined
+): Promise<{ reference: BlockoutReference; rendered: boolean }> {
+  const edited = (await blockoutRun(userId, seq.project_id ?? null).invoke("edit_timeline", {
+    timeline_id: seq.id,
+    ops: [
+      {
+        op: "render_model3d_reference",
+        target: clipId,
+        ...(pass && { pass }),
+        ...(force && { force: true })
+      }
+    ]
+  })) as ReferenceEditResult;
+  const op = edited.ops?.[0];
+  if (edited.error || !op || op.ok === false || (edited.failed ?? 0) > 0) {
+    throwBlockoutError(edited.error ?? op?.error ?? "The reference render did not run.");
+  }
+  const reference = op.result?.reference;
+  if (!reference) {
+    throwApiError(
+      ApiErrorCode.SERVICE_UNAVAILABLE,
+      op.result?.note ?? "This server could not render the reference."
+    );
+  }
+  return { reference, rendered: op.result?.referenceRendered ?? false };
+}
 
 // ── router ──────────────────────────────────────────────────────────────────
 
@@ -827,6 +998,89 @@ export const timelineRouter = router({
         } catch (error) {
           rethrowStepPatternFolderError(error);
         }
+      })
+  }),
+
+  blockout: router({
+    createSet: protectedProcedure
+      .input(blockoutCreateSetInput)
+      .output(blockoutSetAsset)
+      .mutation(async ({ ctx, input }) => {
+        const seq = await loadOwned(ctx.userId, input.timelineId, "editor");
+        const name = input.name.replace(/\.(glb|gltf)$/i, "");
+        const result = (await blockoutRun(ctx.userId!, seq.project_id ?? null).invoke(
+          "create_model3d",
+          { name: `${name}.glb`, ops: blockoutSetOperations() }
+        )) as { error?: string; model_id?: string; name?: string };
+        if (result.error !== undefined) throwBlockoutError(result.error);
+        if (!result.model_id) {
+          throwApiError(ApiErrorCode.INTERNAL_ERROR, "The set was created without an id.");
+        }
+        return {
+          id: result.model_id,
+          name: result.name ?? `${name}.glb`,
+          content_type: "model/gltf-binary"
+        };
+      }),
+
+    addModel: protectedProcedure
+      .input(blockoutAddModelInput)
+      .output(blockoutAddModelOutput)
+      .mutation(async ({ ctx, input }) => {
+        const result = (await blockoutRun(ctx.userId!, null).invoke("edit_model3d", {
+          model_id: input.setId,
+          ops: [
+            {
+              op: "add_model",
+              model: input.modelId,
+              name: modelObjectName(input.name ?? ""),
+              position: input.position
+            }
+          ]
+        })) as { error?: string; applied?: Array<{ object?: { name?: unknown } | null }> };
+        if (result.error !== undefined) throwBlockoutError(result.error);
+        const name = result.applied?.[0]?.object?.name;
+        return { object: typeof name === "string" ? name : null };
+      }),
+
+    renderReference: protectedProcedure
+      .input(blockoutRenderReferenceInput)
+      .output(blockoutRenderReferenceOutput)
+      .mutation(async ({ ctx, input }) => {
+        const seq = await loadOwned(ctx.userId, input.timelineId, "editor");
+        return renderBlockoutReference(ctx.userId!, seq, input.clipId, input.pass, input.force);
+      }),
+
+    forShot: protectedProcedure
+      .input(blockoutForShotInput)
+      .output(blockoutForShotOutput)
+      .mutation(async ({ ctx, input }) => {
+        const seq = await loadOwned(ctx.userId, input.timelineId, "editor");
+        const clips = (JSON.parse(seq.document) as { clips?: TimelineClip[] }).clips ?? [];
+        const clip = blockoutClipForShot(clips, input.boardId, input.shotId);
+        if (!clip) return null;
+        const cameraMove = describeModel3DCameraMove(clip);
+        if (input.takesReferenceVideo) {
+          const { reference } = await renderBlockoutReference(ctx.userId!, seq, clip.id, undefined, false);
+          return {
+            clipId: clip.id,
+            cameraMove,
+            referenceHash: model3dBlockoutTakeKey(reference.dependencyHash, reference.assetRevision),
+            referenceAssetId: reference.assetId
+          };
+        }
+        const set = clip.currentAssetId ? await Asset.find(ctx.userId!, clip.currentAssetId) : null;
+        const pass = clip.model3dStyle?.reference?.pass ?? DEFAULT_MODEL3D_REFERENCE_PASS;
+        const hash = computeModel3DReferenceHash(
+          clip,
+          { fps: seq.fps, width: seq.width, height: seq.height },
+          pass
+        );
+        return {
+          clipId: clip.id,
+          cameraMove,
+          referenceHash: model3dBlockoutTakeKey(hash, set?.updated_at ?? undefined)
+        };
       })
   })
 });

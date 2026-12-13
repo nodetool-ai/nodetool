@@ -1,6 +1,7 @@
 // Native Inspector section for model3d clips (Phases 3 of native/timeline/docs/model3d-plan.md).
 pragma ComponentBehavior: Bound
 import QtQuick
+import QtQuick.Layouts
 import NodeTool.Timeline
 import "../../src/edit/inspectorsections" as Sections
 import "primitives/InspectorPrimitivesHelpers.js" as Helpers
@@ -763,6 +764,95 @@ InspectorSection {
         }
     }
 
+    // ── Set (web ClipModel3DSection "Add model") ─────────────────────────────
+
+    BlockoutSets {
+        id: setEditor
+        timeline: root.timelineModel
+        onModelAdded: addModelDialog.close()
+        onReferenceRendered: if (root.saver && root.saver.refreshExternal) root.saver.refreshExternal()
+    }
+
+    // Where a new model stands: under the camera's target at the playhead, for a free camera.
+    function addModelTarget() {
+        if (root.cameraMode !== "free" || !root.controller) return []
+        const live = root.controller.row("cameraTarget").live.values
+        return live.length === 3 ? [live[0], live[1], live[2]] : [root.freeTarget[0], root.freeTarget[1], root.freeTarget[2]]
+    }
+
+    InspectorRow {
+        width: parent.width
+        label: "Set"
+        Sections.InspectorActionButton {
+            objectName: "model3dAddModel"
+            text: "Add model…"
+            iconName: "viewInAr"
+            enabled: !root.locked && setEditor.available && !setEditor.busy
+            onClicked: {
+                setEditor.clearError()
+                addModelDialog.open()
+            }
+        }
+    }
+
+    Ui.Dialog {
+        id: addModelDialog
+        objectName: "model3dAddModelDialog"
+        width: Math.min(480, (parent ? parent.width : 0) - 2 * Ui.Metrics.xl)
+        height: Math.min(500, (parent ? parent.height : 0) - 2 * Ui.Metrics.xl)
+        modal: true
+        title: "Add a model to the set"
+        ColumnLayout {
+            anchors.fill: parent
+            Ui.Text {
+                Layout.fillWidth: true
+                role: Ui.Typography.SansLabel
+                wrapMode: Text.Wrap
+                text: "The model stands on the ground where the camera looks. Every clip that films this set shows it."
+            }
+            Ui.Text {
+                Layout.fillWidth: true
+                role: Ui.Typography.SansLabel
+                tone: Ui.Text.Error
+                wrapMode: Text.Wrap
+                visible: text !== ""
+                text: setEditor.error || (modelLoader.item ? modelLoader.item.error : "")
+            }
+            Loader {
+                id: modelLoader
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                active: addModelDialog.visible
+                sourceComponent: ListView {
+                    id: modelList
+                    readonly property string error: models.error
+                    clip: true
+                    AssetBrowser { id: models; timeline: root.timelineModel; typeFilter: "model3d" }
+                    Component.onCompleted: models.refresh()
+                    model: models.assetModel
+                    delegate: Ui.EditorButton {
+                        required property string assetId
+                        required property string name
+                        objectName: "model3dAddModel-" + assetId
+                        width: ListView.view.width
+                        variant: Ui.EditorButton.Flat
+                        contentAlignment: Qt.AlignLeft
+                        text: name
+                        enabled: !setEditor.busy && assetId !== (root.controller ? root.controller.currentAssetId : "")
+                        onClicked: setEditor.addModel(root.controller.clipId, assetId, name, root.addModelTarget())
+                    }
+                    Ui.Text {
+                        anchors.centerIn: parent
+                        visible: modelList.count === 0 && !models.busy
+                        role: Ui.Typography.SansLabel
+                        text: "No 3D models in this project's library."
+                    }
+                }
+            }
+            Ui.EditorButton { text: "Cancel"; onClicked: addModelDialog.close() }
+        }
+    }
+
     // ── Animation Controls ───────────────────────────────────────────────────
 
     InspectorDivider { width: parent.width }
@@ -907,6 +997,43 @@ InspectorSection {
                 root.referencePassChanged(clip.id || "", next)
             }
         }
+    }
+
+    // The editor's saver: flushed before a reference render, which renders the stored timeline.
+    readonly property QtObject saver: {
+        let at = root.parent
+        while (at && at.saver === undefined) at = at.parent
+        return at ? at.saver : null
+    }
+    readonly property string referenceStatus: {
+        const ref = root.currentReference()
+        if (setEditor.busy) return "Rendering…"
+        return ref && ref.assetId ? "Rendered in " + ref.pass : "Not rendered"
+    }
+
+    InspectorRow {
+        width: parent.width
+        label: "Reference"
+        InspectorStaticValue {
+            objectName: "model3dReferenceStatus"
+            value: root.referenceStatus
+        }
+        Sections.InspectorActionButton {
+            objectName: "model3dRenderReference"
+            text: root.currentReference() ? "Update" : "Render"
+            iconName: "videocam"
+            enabled: !root.locked && setEditor.available && !setEditor.busy
+            onClicked: {
+                if (root.saver && root.saver.dirty && root.saver.saveDocument) root.saver.saveDocument()
+                const pass = root.activeReferencePass === "beauty" ? "clay" : root.activeReferencePass
+                setEditor.renderReference(root.controller.clipId, pass)
+            }
+        }
+    }
+
+    Sections.InspectorCaption {
+        visible: setEditor.error !== ""
+        text: setEditor.error
     }
 
     Sections.InspectorCaption {

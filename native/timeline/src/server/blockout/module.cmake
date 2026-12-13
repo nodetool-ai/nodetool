@@ -1,0 +1,10 @@
+nt_sources(core src/server/blockout/BlockoutSetClip.h src/server/blockout/BlockoutSetClip.cpp)
+nt_qml_sources(src/server/blockout/BlockoutSets.h src/server/blockout/BlockoutSets.cpp)
+
+function(nt_timeline_blockout_tests)
+    qt_add_executable(tst_blockoutsets src/server/blockout/tst_blockoutsets.cpp)
+    set_target_properties(tst_blockoutsets PROPERTIES MACOSX_BUNDLE FALSE)
+    target_link_libraries(tst_blockoutsets PRIVATE timeline_core Qt6::Test)
+    add_test(NAME tst_blockoutsets COMMAND tst_blockoutsets)
+endfunction()
+nt_tests(nt_timeline_blockout_tests)

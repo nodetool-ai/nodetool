@@ -485,7 +485,7 @@ void AssetBrowser::setSearchText(const QString& value) {
     m_searchText = value; emit filtersChanged(); applyAssets({}, true); refresh();
 }
 void AssetBrowser::setTypeFilter(const QString& value) {
-    if (!QStringList{"", "image", "video", "audio", "folder", "other"}.contains(value) || m_typeFilter == value) { return; }
+    if (!QStringList{"", "image", "video", "audio", "model3d", "folder", "other"}.contains(value) || m_typeFilter == value) { return; }
     m_typeFilter = value; emit filtersChanged(); applyAssets({}, true); refresh();
 }
 void AssetBrowser::setTagFilter(const QString& value) {

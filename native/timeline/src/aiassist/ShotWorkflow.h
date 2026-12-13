@@ -57,6 +57,10 @@ private:
     void receive(const QJsonObject& frame);
     void persist(const QJsonObject& board, const QJsonObject& localEdit = {});
     void fail(const QString& error);
+    // A 3D clip on this timeline is linked to the shot.
+    bool hasBlockoutClip(const QString& boardId, const QString& shotId) const;
+    // Applies timeline.blockout.forShot's answer to the queued clip requests.
+    void applyBlockout(const QJsonObject& source);
     bool current() const;
     QString documentId() const;
     // Refreshes m_target, unless a test call hook supplies the data.

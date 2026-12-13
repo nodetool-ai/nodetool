@@ -15,7 +15,10 @@ Ui.ContextMenu {
     readonly property var webItems: {
         if (!preparing && !visible) return []
         const items = []
-        if (["overlay", "video"].includes(context.trackType)) items.push({ action: "addText", label: "Add text", icon: "title" })
+        if (["overlay", "video"].includes(context.trackType)) {
+            items.push({ action: "addText", label: "Add text", icon: "title" })
+            items.push({ action: "addBlockoutSet", label: "Add blockout set", icon: "viewInAr" })
+        }
         if (hasGap) {
             const gap = MenuRegistry.query("gap", actionContext).map(item => Object.assign({}, item, { registered: "gap" }))
             return items.concat(gap)
