@@ -186,7 +186,9 @@ for a provider that a pack registers.
 List the providers you can use now: a provider whose key is set in the
 environment or the local secret store, a provider that an installed pack
 registers (`transformers_js`, `whisper_cpp`), and `claude_agent_sdk` when the
-`claude` CLI is found on `CLAUDE_CLI_PATH`, `PATH` or `~/.local/bin`.
+`claude` CLI is found. The lookup uses `CLAUDE_CLI_PATH` if set (and stops there),
+then `CLAUDE_CODE_EXECPATH` (the binary of the Claude Code session that started
+the CLI), then `PATH`, `~/.local/bin` and `~/.claude/local`.
 `nodetool models providers` prints the same list. `--all` also lists the
 providers that are not usable yet, with the credential each one needs.
 The output is JSON with `id`, `name`, `requires`, `usable` and `source`.
