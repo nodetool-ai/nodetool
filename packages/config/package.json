@@ -36,6 +36,12 @@
       "import": "./dist/index.js",
       "default": "./dist/index.js"
     },
+    "./trace-redaction": {
+      "nodetool-dev": "./src/trace-redaction.ts",
+      "types": "./dist/trace-redaction.d.ts",
+      "import": "./dist/trace-redaction.js",
+      "default": "./dist/trace-redaction.js"
+    },
     "./paths": {
       "nodetool-dev": "./src/paths.ts",
       "types": "./dist/paths.d.ts",

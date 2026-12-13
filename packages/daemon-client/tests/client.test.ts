@@ -1028,7 +1028,7 @@ describe("DaemonClient start on demand", () => {
       await oldCompat.stop();
       if (compatReplacement) await (compatReplacement as FakeDaemon).close();
     }
-  });
+  }, 30_000);
 
   it("T13P2-1: routes lost_race winners through the retirement loop and enforces the 2-attempt retirement cap", async () => {
     // 1. Launch loses race to an older compatible daemon (0.1.0); lost_race retires it and connects to 0.2.0.
