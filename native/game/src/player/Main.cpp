@@ -5,6 +5,7 @@
 #include "document/Document.h"
 #include "multiplayer/MultiplayerClient.h"
 #include "network/WebSocketTransport.h"
+#include "player/BlacksiteCup.h"
 #include "player/JsonSaveHost.h"
 #include "player/PlayerAudio.h"
 #include "player/QtPlayerInput.h"
@@ -633,6 +634,14 @@ int main(int argc, char **argv) {
     JsonSaveHostReport typedSaveReport;
     Json simulationFailure = Json::object();
     std::vector<float> audioCapture;
+    const auto captureAudio = [&](const std::vector<float> &pcm) {
+      if (parser.isSet("audio-capture")) {
+        if (audioCapture.size() + pcm.size() > std::size_t{48'000} * 2 * 300) {
+          throw Error("resource_limit", "Audio capture exceeds five minutes");
+        }
+        audioCapture.insert(audioCapture.end(), pcm.begin(), pcm.end());
+      }
+    };
     const auto mailbox = std::make_shared<FrameMailbox>();
     InputState input;
     input.recording = parser.isSet("record-inputs");
@@ -660,6 +669,10 @@ int main(int argc, char **argv) {
           mpConfig.documentDigest = sha256OfString(documentText(typedDoc, -1));
           mpConfig.assetManifestDigest = computeAssetManifestDigestFromDoc(typedDoc);
 
+          std::optional<player::BlacksiteCup> cup;
+          if (doc3d && doc3d->id == "blacksite-cup") {
+            cup.emplace(*doc3d, mpConfig.predictor);
+          }
           multiplayer::MultiplayerClient client(mpConfig, transport,
                                                 transport.serverConnectionId());
           bool joinSent = false;
@@ -720,9 +733,16 @@ int main(int argc, char **argv) {
 
           const MultiplayerEnrichCache enrichCache(typedDoc);
           PlayerAudio audio(assets, typedDoc, offscreen);
-          auto initialFrame = enrichNetworkFrameForPresentation(
-              client.buildNativeFrame(), typedDoc, enrichCache, client.controlledEntityId(),
-              cameraYaw, cameraPitch);
+          const auto present = [&] {
+            auto frame = enrichNetworkFrameForPresentation(
+                client.buildNativeFrame(), typedDoc, enrichCache, client.controlledEntityId(),
+                cameraYaw, cameraPitch);
+            if (cup) {
+              cup->present(frame, client.presentation());
+            }
+            return frame;
+          };
+          auto initialFrame = present();
           audio.consumeFrameTyped(initialFrame);
 
           if (offscreen) {
@@ -755,15 +775,17 @@ int main(int argc, char **argv) {
               for (const auto &[k, v] : scripted.actions) {
                 netActions.push_back(net::ActionInput{k, v});
               }
+              if (cup) {
+                const auto scores = std::ranges::find(netActions, "scores", &net::ActionInput::name);
+                cup->input(move, cameraYaw, scores != netActions.end() && scores->pressed);
+              }
               (void)client.submitLocalInput(move, look, scripted.jump, netActions, tMs);
               (void)transport.waitForActivity(16);
               client.poll(nowMs(), 1.0F / 60.0F);
               syncStaticCollidersForScene(client.presentation().sceneId);
-              auto frame = enrichNetworkFrameForPresentation(
-                  client.buildNativeFrame(), typedDoc, enrichCache, client.controlledEntityId(),
-                  cameraYaw, cameraPitch);
+              auto frame = present();
               audio.consumeFrameTyped(frame);
-              (void)audio.mixTick();
+              captureAudio(audio.mixTick(PlayerAudio::Clock::Client));
               finalFrame = std::move(frame);
             }
             transport.disconnect(transport.serverConnectionId(),
@@ -809,6 +831,10 @@ int main(int argc, char **argv) {
               for (const auto &[k, v] : value.actions) {
                 netActions.push_back(net::ActionInput{k, v});
               }
+              if (cup) {
+                const auto scores = std::ranges::find(netActions, "scores", &net::ActionInput::name);
+                cup->input(move, cameraYaw, scores != netActions.end() && scores->pressed);
+              }
               (void)client.submitLocalInput(move, look, value.jump, netActions, tMs);
             }
             client.poll(tMs, 1.0F / 60.0F);
@@ -818,13 +844,11 @@ int main(int argc, char **argv) {
             }
             syncStaticCollidersForScene(client.presentation().sceneId);
             if (client.presentation().valid) {
-              auto frame = enrichNetworkFrameForPresentation(
-                  client.buildNativeFrame(), typedDoc, enrichCache, client.controlledEntityId(),
-                  cameraYaw, cameraPitch);
+              auto frame = present();
               audio.consumeFrameTyped(frame);
-              audio.mixTick();
               mailbox->publishTyped(std::move(frame));
             }
+            audio.mixTick(PlayerAudio::Clock::Client);
             std::this_thread::sleep_until(deadline);
             if (std::chrono::steady_clock::now() - deadline > std::chrono::milliseconds(250)) {
               deadline = std::chrono::steady_clock::now();
@@ -849,13 +873,7 @@ int main(int argc, char **argv) {
           currentFrame = jsonSaves.stepTyped(
               session, tick < typedInputs.size() ? typedInputs[tick] : TickInput{});
           audio.consumeFrameTyped(currentFrame);
-          const auto pcm = audio.mixTick();
-          if (parser.isSet("audio-capture")) {
-            if (audioCapture.size() + pcm.size() > 48'000 * 2 * 300) {
-              throw Error("resource_limit", "Audio capture exceeds five minutes");
-            }
-            audioCapture.insert(audioCapture.end(), pcm.begin(), pcm.end());
-          }
+          captureAudio(audio.mixTick());
         }
         if (parser.isSet("verify-restore")) {
           const auto checkpoint = session.snapshotTyped();

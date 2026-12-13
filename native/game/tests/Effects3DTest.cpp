@@ -508,18 +508,119 @@ int main() {
       require(gpuEffects.batches().size() == 2 &&
                   gpuEffects.vertexBytes() == expectedVertexBytes,
               "NativeFrame3D prepareTyped populates batches and vertex buffer");
-      // Second call with identical frame metadata hits cache
+      const auto initialVertices = gpuEffects.quadVertices();
+      require(initialVertices.size() == 12,
+              "NativeFrame3D prepareTyped emits vertices for both particles");
+
+      // Identical repeat hits cache cleanly without re-uploading
+      gpuEffects.prepareTyped(nullRhi.get(), nullptr, pass.get(), frame,
+                              gpuCam);
+      require(gpuEffects.batches().size() == 2 &&
+                  gpuEffects.quadVertices().size() == initialVertices.size(),
+              "Identical NativeFrame3D prepareTyped hits cache");
+      for (std::size_t i = 0; i < initialVertices.size(); ++i) {
+        require(bitEqual(gpuEffects.quadVertices()[i], initialVertices[i]),
+                "Cached NativeFrame3D prepareTyped preserves quad vertices");
+      }
+
+      // Moving a particle with the exact same tick/generation/scene/pass/camera
+      // must invalidate the cache and rebuild quadVertices()
+      frame.particles[0].position = {3.5, -1.25, -5.0};
+      gpuEffects.prepareTyped(nullRhi.get(), frameUpdates, pass.get(), frame,
+                              gpuCam);
+      require(gpuEffects.quadVertices().size() == 12 &&
+                  std::abs(gpuEffects.quadVertices()[0].x - 2.5F) < 1e-6F &&
+                  std::abs(gpuEffects.quadVertices()[0].y - (-2.25F)) < 1e-6F &&
+                  std::abs(gpuEffects.quadVertices()[0].z - (-5.0F)) < 1e-6F,
+              "Moved particle at same tick rebuilds quadVertices()");
+      // Identical repeat after particle move hits cache cleanly
+      gpuEffects.prepareTyped(nullRhi.get(), nullptr, pass.get(), frame,
+                              gpuCam);
+      require(std::abs(gpuEffects.quadVertices()[0].x - 2.5F) < 1e-6F,
+              "Identical repeat after particle update hits cache");
+
+      // Changing opacity, size, and softness at the same tick invalidates cache
+      frame.particles[0].opacity = 0.25;
+      frame.particles[0].size = 4.0;
+      frame.particles[0].softness = 0.0;
+      frame.particles[1].softness = 0.0;
+      gpuEffects.prepareTyped(nullRhi.get(), frameUpdates, pass.get(), frame,
+                              gpuCam);
+      require(std::abs(gpuEffects.quadVertices()[0].x - 1.5F) < 1e-6F &&
+                  std::abs(gpuEffects.quadVertices()[0].y - (-3.25F)) < 1e-6F &&
+                  std::abs(gpuEffects.quadVertices()[0].a - 0.25F) < 1e-6F &&
+                  gpuEffects.quadVertices()[0].softness == 0.0F &&
+                  !gpuEffects.requiresLinearDepth(),
+              "Opacity/size/softness change at same tick rebuilds quadVertices()");
+
+      // Changing render style, velocity, blend, color, and rotation at the same
+      // tick each invalidate the cache
+      frame.particles[0].render =
+          schema::NativeGameParticleRenderStretched{"stretched", 2.0, 0.2};
+      frame.particles[0].velocity = {0.0, 10.0, 0.0};
+      gpuEffects.prepareTyped(nullRhi.get(), frameUpdates, pass.get(), frame,
+                              gpuCam);
+      const auto stretchedVertices = gpuEffects.quadVertices();
+      frame.particles[0].velocity = {10.0, 0.0, 0.0};
+      gpuEffects.prepareTyped(nullRhi.get(), frameUpdates, pass.get(), frame,
+                              gpuCam);
+      require(!bitEqual(gpuEffects.quadVertices()[0], stretchedVertices[0]),
+              "Velocity change at same tick rebuilds stretched quadVertices()");
+
+      frame.particles[0].blend =
+          schema::NativeGameParticleSampleBlend::Additive;
+      gpuEffects.prepareTyped(nullRhi.get(), frameUpdates, pass.get(), frame,
+                              gpuCam);
+      require(gpuEffects.batches().size() == 2 &&
+                  gpuEffects.batches()[0].additive,
+              "Blend change at same tick rebuilds batches()");
+
+      frame.particles[0].color = {1.0, 0.0, 0.0};
+      gpuEffects.prepareTyped(nullRhi.get(), frameUpdates, pass.get(), frame,
+                              gpuCam);
+      require(gpuEffects.quadVertices()[0].r == 1.0F &&
+                  gpuEffects.quadVertices()[0].g == 0.0F &&
+                  gpuEffects.quadVertices()[0].b == 0.0F,
+              "Color change at same tick rebuilds quadVertices()");
+
+      const auto preRotateVertices = gpuEffects.quadVertices();
+      frame.particles[1].rotation = 0.75;
+      gpuEffects.prepareTyped(nullRhi.get(), frameUpdates, pass.get(), frame,
+                              gpuCam);
+      require(!bitEqual(gpuEffects.quadVertices()[6], preRotateVertices[6]),
+              "Rotation change at same tick rebuilds quadVertices()");
+
+      // Clearing particles at the same tick invalidates cache and clears batches
       frame.particles.clear();
       gpuEffects.prepareTyped(nullRhi.get(), frameUpdates, pass.get(), frame,
                               gpuCam);
-      require(gpuEffects.batches().size() == 2,
-              "NativeFrame3D prepareTyped caches identical tick/generation/scene");
-      // Advancing tick invalidates cache and clears batches
-      frame.tick = 11;
-      gpuEffects.prepareTyped(nullRhi.get(), frameUpdates, pass.get(), frame,
+      require(gpuEffects.batches().empty() &&
+                  gpuEffects.quadVertices().empty(),
+              "Clearing particles at same tick invalidates cache");
+      // Repeated empty particles hit the O(1) cache path cleanly
+      gpuEffects.prepareTyped(nullRhi.get(), nullptr, pass.get(), frame,
                               gpuCam);
       require(gpuEffects.batches().empty(),
+              "Repeated empty particles hit cache cleanly");
+
+      // Advancing tick still invalidates cache even with identical particles
+      frame.particles = gpuSamples;
+      gpuEffects.prepareTyped(nullRhi.get(), frameUpdates, pass.get(), frame,
+                              gpuCam);
+      frame.tick = 11;
+      bool tickInvalidated = false;
+      try {
+        gpuEffects.prepareTyped(nullRhi.get(), nullptr, pass.get(), frame,
+                                gpuCam);
+      } catch (const Error &) {
+        tickInvalidated = true;
+      }
+      require(tickInvalidated,
               "Advancing tick invalidates NativeFrame3D prepareTyped cache");
+      gpuEffects.prepareTyped(nullRhi.get(), frameUpdates, pass.get(), frame,
+                              gpuCam);
+      require(gpuEffects.batches().size() == 2,
+              "NativeFrame3D prepareTyped rebuilds after tick advance");
       cb->resourceUpdate(frameUpdates);
       require(nullRhi->endOffscreenFrame() == QRhi::FrameOpSuccess,
               "Null RHI NativeFrame3D frame completes");

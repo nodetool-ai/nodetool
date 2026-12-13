@@ -39,6 +39,15 @@ target_compile_definitions(game-server PRIVATE GAME_BUILD_CONFIGURATION="$<CONFI
 install(TARGETS game-server RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 
 if(BUILD_TESTING)
+  add_executable(game-blacksite-cup-tests tests/BlacksiteCupTest.cpp)
+  target_link_libraries(game-blacksite-cup-tests PRIVATE game_server_lib)
+  set(cup_dir "${CMAKE_CURRENT_BINARY_DIR}/blacksite-test")
+  add_test(NAME native-game-blacksite-prepare COMMAND ${GAME_NODE_EXECUTABLE}
+    "${CMAKE_CURRENT_SOURCE_DIR}/samples/blacksite/build.mjs" "${cup_dir}" --simulation)
+  set_tests_properties(native-game-blacksite-prepare PROPERTIES FIXTURES_SETUP cup LABELS network)
+  add_test(NAME native-game-blacksite-cup COMMAND game-blacksite-cup-tests "${cup_dir}/game.json")
+  set_tests_properties(native-game-blacksite-cup PROPERTIES FIXTURES_REQUIRED cup LABELS network)
+
   add_executable(game-network-tests tests/NetworkServerTest.cpp)
   target_link_libraries(game-network-tests PRIVATE game_server_lib Threads::Threads)
   target_compile_definitions(game-network-tests PRIVATE

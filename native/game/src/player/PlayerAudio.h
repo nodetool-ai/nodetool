@@ -11,7 +11,10 @@ public:
   PlayerAudio(PreparedAssets &assets, const schema::NativeGameDocument &document,
               bool nullDevice);
   void consumeFrameTyped(const schema::NativeFrame &frame);
-  std::vector<float> mixTick();
+  // Client ticks continue between authoritative snapshots. Local simulation
+  // ticks advance only after a new committed frame.
+  enum class Clock { Simulation, Client };
+  std::vector<float> mixTick(Clock clock = Clock::Simulation);
   PlayerAudioReport reportTyped() const;
 
 private:

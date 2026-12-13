@@ -1521,6 +1521,20 @@ std::optional<PlayerId> Session::ownerOfEntity(std::string_view entityId) const 
   return it->second;
 }
 
+ScriptValuePtr Session::behaviorState(std::string_view entityId,
+                                      const std::string &behaviorId) const {
+  const auto entity = registry_.findById(entityId);
+  if (!registry_.isValid(entity)) {
+    return {};
+  }
+  const auto *runtime = registry_.raw().try_get<BehaviorRuntimeComponent>(entity);
+  if (!runtime) {
+    return {};
+  }
+  const auto it = runtime->behaviors.find(behaviorId);
+  return it == runtime->behaviors.end() ? nullptr : it->second.stateValue;
+}
+
 std::optional<Vec3> Session::angularVelocityTyped(std::string_view entityId) const noexcept {
   if (const auto it = angularVelocities_.find(entityId); it != angularVelocities_.end()) {
     return it->second;

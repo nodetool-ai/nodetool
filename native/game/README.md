@@ -344,6 +344,38 @@ See [native CLI commands](../../docs/cli.md#nodetool-game-native) for exact flag
 The benchmark's `host-roundtrip-ms` metric includes IPC and JSON transport. It
 must not be compared directly with an isolated physics or GPU measurement.
 
+## BLACKSITE Reactor Cup
+
+Run this from the repository root with Node.js, CMake, the native player build
+dependencies and FFmpeg installed. The launcher builds the desktop player and
+dedicated server, prepares the BLACKSITE assets in a temporary directory, and
+starts a private match on loopback. Closing the host window ends the match.
+
+```bash
+node native/game/samples/blacksite/play.mjs
+```
+
+For a LAN match, add `--lan` on the host. Other players run the same command
+with `--join 192.168.1.20`, replacing the address with the host's IPv4 address.
+Use `--join 127.0.0.1` for a second local client. The default port is 8894.
+Use `--port 8896` on each machine to change it. All clients need the same
+game revision and assets.
+
+The host presses Enter to start or replay the cup. Move with WASD, aim with
+the mouse, fire with the left mouse button or F, jump with Space, reload with
+R, and hold Tab for standings. Bots fill vacant slots. Players joining during
+a round start with a fresh score. Each round lasts up to 90 seconds.
+The first player to reach 5, 7, or 9 frags ends the corresponding round.
+Places earn 10, 7, 5, 3, 2, and 1 points. Total frags and then fewer deaths
+break ties for the cup.
+
+The Luau director runs on the authoritative server. The `replication`
+behavior on the `match` entity publishes numbers through
+`state.replicated[entityId][key]`. The server reads only declared replication
+properties and respects their audiences. The desktop player's
+[BLACKSITE presentation](src/player/BlacksiteCup.cpp) animates the fighters,
+renders the scoreboard, and plays audio from snapshots.
+
 ## Dedicated server and multiplayer fixtures
 
 `game-server` runs one authoritative match per process over binary WebSocket frames ([NGMP v1](docs/PROTOCOL.md)) with no Qt or GPU dependency:

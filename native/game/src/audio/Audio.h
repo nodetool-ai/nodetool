@@ -46,9 +46,14 @@ public:
   ~AudioDevice();
   AudioDevice(const AudioDevice &) = delete;
   AudioDevice &operator=(const AudioDevice &) = delete;
+  // Start the system callback after the host has finished loading its clips.
+  void start();
   // Single producer. Excess samples are rejected, never block the
   // render/simulation host.
   std::size_t submit(std::span<const float> stereo);
+  // Real-time playback keeps one tick in reserve for scheduling jitter.
+  // Offline capture always advances by exactly one tick.
+  std::size_t framesToRefill(std::size_t framesPerTick) const noexcept;
   void clear();
   AudioDeviceDiagnostic diagnosticTyped() const;
 

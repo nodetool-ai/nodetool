@@ -197,9 +197,19 @@ parseDeclaredProp(const schema::NativeGameReplicationProperty &decl,
   return std::nullopt;
 }
 
+const ScriptValue *field(const ScriptValue *value, std::string_view key) {
+  if (!value || !value->isObject()) {
+    return nullptr;
+  }
+  const auto &fields = std::get<ScriptObject>(value->data);
+  const auto it = fields.find(key);
+  return it == fields.end() ? nullptr : &it->second;
+}
+
 std::vector<replication::AuthoritativeProp>
 extractDeclaredProps(const std::optional<schema::NativeGameReplication> &repSpec,
-                     const std::map<std::string, schema::OpaqueJson> &props) {
+                     const std::map<std::string, schema::OpaqueJson> &props,
+                     const ScriptValue *published) {
   std::vector<replication::AuthoritativeProp> out;
   if (!repSpec.has_value() || !repSpec->properties.has_value()) {
     return out;
@@ -208,16 +218,24 @@ extractDeclaredProps(const std::optional<schema::NativeGameReplication> &repSpec
     if (out.size() >= net::kMaxEntityProps) {
       break;
     }
-    const auto it = props.find(decl.key);
-    if (it == props.end()) {
-      continue;
-    }
-    auto parsed = parseDeclaredProp(decl, it->second);
-    if (!parsed.has_value()) {
-      continue;
-    }
     replication::AuthoritativeProp ap;
-    ap.prop = std::move(*parsed);
+    const auto *value = field(published, decl.key);
+    if (decl.valueType == schema::NativeGameReplicationPropertyValueType::Number && value &&
+        value->isNumber() && std::isfinite(value->asDouble())) {
+      ap.prop.key = decl.key.substr(0, net::kMaxStringBytes);
+      ap.prop.kind = net::ReplicatedPropKind::Number;
+      ap.prop.numberValue = value->asDouble();
+    } else {
+      const auto it = props.find(decl.key);
+      if (it == props.end()) {
+        continue;
+      }
+      auto parsed = parseDeclaredProp(decl, it->second);
+      if (!parsed) {
+        continue;
+      }
+      ap.prop = std::move(*parsed);
+    }
     ap.audience = (decl.audience == schema::NativeGameReplicationPropertyAudience::Owner)
                       ? replication::PropAudience::Owner
                       : replication::PropAudience::All;
@@ -551,6 +569,10 @@ ServerTickOutput SessionMatchSimulation::extractFrame(const schema::NativeFrame 
   ServerTickOutput out;
   out.dimension = dimension_;
   out.sceneChanged = sceneChanged;
+  // A match director can publish dynamic numbers by entity ID. Only declared
+  // properties cross the wire, with the same audience as authored values.
+  const auto director = session_->behaviorState("match", "replication");
+  const auto *published = field(director.get(), "replicated");
 
   auto resolveOwnerServerId = [&](std::string_view entityId) -> std::uint32_t {
     const auto sessionOwner = session_->ownerOfEntity(entityId);
@@ -680,7 +702,7 @@ ServerTickOutput SessionMatchSimulation::extractFrame(const schema::NativeFrame 
         }
       }
 
-      rep.props = extractDeclaredProps(e.replication, e.props);
+      rep.props = extractDeclaredProps(e.replication, e.props, field(published, e.id));
       out.authoritativeEntities.push_back(std::move(rep));
     }
 
@@ -750,7 +772,7 @@ ServerTickOutput SessionMatchSimulation::extractFrame(const schema::NativeFrame 
         rep.animation = e.animation->substr(0, net::kMaxStringBytes);
         rep.animationTime = static_cast<float>(e.animationTick.value_or(0)) / 60.0f;
       }
-      rep.props = extractDeclaredProps(e.replication, e.props);
+      rep.props = extractDeclaredProps(e.replication, e.props, field(published, e.id));
       out.authoritativeEntities.push_back(std::move(rep));
     }
 

@@ -4,10 +4,13 @@
 #include <QVector2D>
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <optional>
+#include <type_traits>
 #include <variant>
 namespace nodetool::game {
 namespace {
@@ -33,6 +36,79 @@ struct BatchKey {
   std::size_t boundary = 0;
   bool operator==(const BatchKey &) const = default;
 };
+
+// 64-bit FNV-1a over the exact bytes of every particle field, with lengths and
+// variant tags so adjacent fields cannot alias.
+class ParticleHasher {
+public:
+  void bytes(const void *data, std::size_t size) noexcept {
+    const auto *p = static_cast<const unsigned char *>(data);
+    for (std::size_t i = 0; i < size; ++i) {
+      hash_ = (hash_ ^ p[i]) * 0x100000001b3ULL;
+    }
+  }
+  void u64(std::uint64_t value) noexcept { bytes(&value, sizeof(value)); }
+  void f64(double value) noexcept { u64(std::bit_cast<std::uint64_t>(value)); }
+  void vec3(const std::array<double, 3> &value) noexcept {
+    f64(value[0]);
+    f64(value[1]);
+    f64(value[2]);
+  }
+  void str(const std::string &value) noexcept {
+    u64(static_cast<std::uint64_t>(value.size()));
+    bytes(value.data(), value.size());
+  }
+  [[nodiscard]] std::uint64_t value() const noexcept { return hash_; }
+
+private:
+  std::uint64_t hash_ = 0xcbf29ce484222325ULL;
+};
+
+std::uint64_t
+hashParticles(std::span<const schema::NativeGameParticleSample> particles) {
+  if (particles.empty()) {
+    return 0;
+  }
+  ParticleHasher hasher;
+  hasher.u64(static_cast<std::uint64_t>(particles.size()));
+  for (const auto &p : particles) {
+    hasher.str(p.entityId);
+    hasher.str(p.emitterId);
+    hasher.vec3(p.position);
+    hasher.vec3(p.velocity);
+    hasher.vec3(p.color);
+    hasher.f64(p.opacity);
+    hasher.f64(p.size);
+    hasher.f64(p.rotation);
+    hasher.f64(p.softness);
+    hasher.u64(static_cast<std::uint64_t>(p.blend));
+    hasher.u64(p.unlit ? 1ULL : 0ULL);
+    hasher.u64(static_cast<std::uint64_t>(p.render.index()));
+    std::visit(
+        [&](const auto &render) {
+          using T = std::decay_t<decltype(render)>;
+          if constexpr (std::is_same_v<
+                            T, schema::NativeGameParticleRenderBillboard>) {
+            hasher.str(render.kind);
+          } else if constexpr (std::is_same_v<
+                                   T,
+                                   schema::NativeGameParticleRenderStretched>) {
+            hasher.str(render.kind);
+            hasher.f64(render.length);
+            hasher.f64(render.speedScale);
+          } else if constexpr (std::is_same_v<
+                                   T, schema::NativeGameParticleRenderMesh>) {
+            hasher.str(render.kind);
+            hasher.str(render.shape);
+            hasher.str(render.align);
+          } else if constexpr (std::is_same_v<T, schema::OpaqueJson>) {
+            hasher.str(render.raw);
+          }
+        },
+        p.render);
+  }
+  return hasher.value();
+}
 } // namespace
 struct Effects3D::State {
   QRhi *rhi = nullptr;
@@ -53,6 +129,8 @@ struct Effects3D::State {
   bool softParticles = false;
   std::uint64_t tick = 0, generation = 0;
   std::string scene;
+  std::size_t cachedParticleCount = 0;
+  std::uint64_t cachedParticlesHash = 0;
   ParticleCamera3D previousCamera;
   quint64 cachedDepthId = 0;
   quint64 cachedSamplerId = 0;
@@ -63,12 +141,15 @@ struct Effects3D::State {
   }
 
   bool matchesCache(std::uint64_t nextTick, std::uint64_t nextGeneration,
-                    const std::string &nextScene,
+                    const std::string &nextScene, std::size_t nextParticleCount,
+                    std::uint64_t nextParticlesHash,
                     QRhiRenderPassDescriptor *nextPass,
                     const ParticleCamera3D &camera) const {
     const auto &previous = previousCamera;
     return cached && tick == nextTick && generation == nextGeneration &&
-           scene == nextScene && cachedPassId == resourceId(nextPass) &&
+           scene == nextScene && cachedParticleCount == nextParticleCount &&
+           cachedParticlesHash == nextParticlesHash &&
+           cachedPassId == resourceId(nextPass) &&
            cachedDepthId == resourceId(camera.linearDepth) &&
            cachedSamplerId == resourceId(camera.depthSampler) &&
            previous.view == camera.view &&
@@ -82,13 +163,16 @@ struct Effects3D::State {
   }
 
   void remember(std::uint64_t nextTick, std::uint64_t nextGeneration,
-                const std::string &nextScene,
+                const std::string &nextScene, std::size_t nextParticleCount,
+                std::uint64_t nextParticlesHash,
                 QRhiRenderPassDescriptor *nextPass,
                 const ParticleCamera3D &camera) {
     cached = true;
     tick = nextTick;
     generation = nextGeneration;
     scene = nextScene;
+    cachedParticleCount = nextParticleCount;
+    cachedParticlesHash = nextParticlesHash;
     previousCamera = camera;
     cachedDepthId = resourceId(camera.linearDepth);
     cachedSamplerId = resourceId(camera.depthSampler);
@@ -103,6 +187,9 @@ struct Effects3D::State {
     }
     if (!camera.linearDepth || !camera.depthSampler) {
       throw Error("render", "Particle pass requires scene linear depth");
+    }
+    if (!updates) {
+      throw Error("render", "Particle pass requires resource update batch");
     }
     if (!vertices) {
       vertices.reset(
@@ -376,12 +463,17 @@ void Effects3D::prepareTyped(QRhi *rhi, QRhiResourceUpdateBatch *updates,
   auto &s = *state_;
   const auto tick = static_cast<std::uint64_t>(frame.tick);
   const auto generation = static_cast<std::uint64_t>(frame.generation);
-  if (s.matchesCache(tick, generation, frame.sceneId, pass, camera)) {
+  const std::size_t particleCount = frame.particles.size();
+  const std::uint64_t particlesHash =
+      particleCount <= MaxParticles ? hashParticles(frame.particles) : 0;
+  if (s.matchesCache(tick, generation, frame.sceneId, particleCount,
+                     particlesHash, pass, camera)) {
     return;
   }
   prepareGeometryTyped(frame.particles, camera);
   s.upload(rhi, updates, pass, camera);
-  s.remember(tick, generation, frame.sceneId, pass, camera);
+  s.remember(tick, generation, frame.sceneId, particleCount, particlesHash, pass,
+             camera);
 }
 const std::vector<ParticleBatch3D> &Effects3D::batches() const {
   return state_->draws;

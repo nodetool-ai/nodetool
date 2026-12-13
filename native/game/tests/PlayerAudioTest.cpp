@@ -65,6 +65,34 @@ int main() {
     const auto doc3d = makeDoc3D("tone");
     const auto doc2d = makeDoc2D("tone");
 
+    // A 60 Hz multiplayer client presents each 20 Hz snapshot three times.
+    // The looping voice must keep advancing even when no events arrive.
+    PlayerAudio network(assets, doc3d, true);
+    auto loop = makePlayEvent(1, 3);
+    loop.loop = true;
+    loop.music = true;
+    schema::NativeFrame3D snapshot;
+    snapshot.generation = 1;
+    std::size_t produced = 0;
+    for (int step = 0; step < 60; ++step) {
+      snapshot.tick = 3 + (step / 3) * 3;
+      if (step < 3) {
+        snapshot.presentationEvents = {loop};
+      } else {
+        snapshot.presentationEvents.clear();
+      }
+      network.consumeFrameTyped(snapshot);
+      const auto samples = network.mixTick(PlayerAudio::Clock::Client);
+      produced += samples.size() / 2;
+      if (!samples.empty() && std::abs(samples.front() - 0.5f) > 0.001f) {
+        throw std::runtime_error("Network playback inserted silence");
+      }
+    }
+    if (produced != 48000 || network.reportTyped().activeVoices != 1) {
+      throw std::runtime_error("One second of network playback produced " +
+                               std::to_string(produced) + " frames, expected 48000");
+    }
+
     PlayerAudio audio(assets, doc3d, true);
     auto event = makePlayEvent(1, 1);
     schema::NativeFrame3D frame1;

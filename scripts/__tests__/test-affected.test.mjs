@@ -75,6 +75,7 @@ describe("buildPlan", () => {
     ["native/game/tests/Hud3DTest.cpp", "native game player: build and capture"],
     ["native/game/tests/Effects3DTest.cpp", "native game player: build and capture"],
     ["native/game/tests/ParticleMeshLifetimeTest.cpp", "native game player: build and capture"],
+    ["native/game/tests/BlacksitePresentationTest.cpp", "native game player: build and capture"],
     ["native/game/tests/RenderProbe.cpp", "native game player: build and capture"],
     ["native/game/tests/MaterialRenderTest.cpp", "native game player: build and capture"],
     ["native/game/tests/PlayerInputTest.cpp", "native game player: build and capture"],
@@ -99,9 +100,16 @@ describe("buildPlan", () => {
     const result = buildPlan([`${dir}/src/probe.ts`], packages, computeAffected);
     expect(result.steps[0].label).toBe("native game: build and CTest");
   });
-  it.each(["native/game/src/render/Viewport.cpp", "native/game/src/assets/Manifest.cpp", "scripts/check-native-game-player.mjs"])("verifies the native player for %s", (file) => {
+  it.each([
+    "native/game/src/render/Viewport.cpp",
+    "native/game/src/assets/Manifest.cpp",
+    "native/game/tests/BlacksitePresentationTest.cpp",
+    "scripts/check-native-game-player.mjs"
+  ])("verifies the native player for %s", (file) => {
     expect(plan([file]).globalFiles).toEqual([]);
-    expect(labels([file])).toContain("native game player: build and capture");
+    expect(plan([file]).steps).toContainEqual(
+      { label: "native game player: build and capture", command: "node", args: ["scripts/check-native-game-player.mjs"] }
+    );
   });
   it("builds the worker before websocket integration tests", () => {
     const packages = [...PACKAGES, { name: "@nodetool-ai/websocket", dir: "packages/websocket", internalDeps: ["@nodetool-ai/protocol"] }];
