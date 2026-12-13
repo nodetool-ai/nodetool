@@ -157,6 +157,7 @@ if(NOT DEFINED NT_QML_DISCOVERY_FILES)
         qml/fx/FxPower.qml
         qml/fx/FxStepper.qml
         qml/instruments/BassSynthPanel.qml
+        qml/history/HistoryPanel.qml
         qml/instruments/DeviceCatalog.js
         qml/instruments/DeviceMenu.qml
         qml/instruments/DrumKitPanel.qml

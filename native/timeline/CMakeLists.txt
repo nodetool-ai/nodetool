@@ -264,6 +264,7 @@ set(NT_MODULES
     src/scenedetect/module.cmake
     src/server/TimelineList/module.cmake
     src/server/module.cmake
+    src/server/history/module.cmake
     src/server/projectfolder/module.cmake
     src/server/recovery/module.cmake
     src/server/sync/module.cmake

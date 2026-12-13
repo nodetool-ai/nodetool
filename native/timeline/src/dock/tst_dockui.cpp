@@ -708,7 +708,7 @@ private slots:
             QCOMPARE(visible.contains("assistant"), i == 2);
             QCOMPARE(visible.contains("transcript"), i == 0);
             QCOMPARE(visible.contains("script"), i == 1);
-            for (const auto& unavailable : {"shot", "instruments", "history", "code"}) {
+            for (const auto& unavailable : {"shot", "instruments", "code"}) {
                 QVERIFY(!visible.contains(QString::fromLatin1(unavailable)));
             }
             QCOMPARE(dock->property("bottomExtent").toInt(), bottomSizes[i]);
