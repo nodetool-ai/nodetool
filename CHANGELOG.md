@@ -9,6 +9,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.27] - 2026-12-13
+
+### Added
+
+- The desktop tray shows the local daemon status, version, and process ID. You can restart the daemon or open the active vault’s daemon log.
+
+### Fixed
+
+- The desktop app and native clients request a graceful handoff from older daemons to the bundled daemon 0.2.1.
+- The desktop app now waits for the database to finish starting when the local backend confirms its identity but reports that it is still unavailable.
+- Windows desktop and runtime installers preserve the system search path and clear inherited Python environment settings regardless of capitalization. The database lock helper uses the system copy of Windows PowerShell.
+- The Windows node editor launcher and timeline test server preserve the inherited search path.
+- On macOS, the daemon client can find the daemon bundled with an installed NodeTool app.
+
 ## [0.8.26] - 2026-12-13
 
 NodeTool 0.8.26 ships the Windows daemon `LocalAppData` lookup fix together with the Windows desktop auto-update repairs, in-app update controls, and daemon client fixes (superseding the unpublished 0.8.25 tag).
