@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, get } from "node:https";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -13,8 +13,14 @@ it("trusts an explicit desktop CA while preserving certificate verification", as
   const cert = join(dir, "cert.pem");
   const roots = getCACertificates("default");
   const original = process.env.NODETOOL_EXTRA_CA_CERTS;
-  const generated = spawnSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", key, "-out", cert, "-days", "1", "-subj", "/CN=localhost", "-addext", "subjectAltName=IP:127.0.0.1"], { stdio: "ignore" });
-  expect(generated.status).toBe(0);
+  // Some Windows distributions ship openssl.exe without a system openssl.cnf.
+  const config = join(dir, "openssl.cnf");
+  writeFileSync(config, "[req]\ndistinguished_name = dn\n[dn]\n");
+  const generated = spawnSync("openssl", ["req", "-config", config, "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", key, "-out", cert, "-days", "1", "-subj", "/CN=localhost", "-addext", "subjectAltName=IP:127.0.0.1"], { encoding: "utf8" });
+  if (generated.status !== 0) {
+    rmSync(dir, { recursive: true, force: true });
+    throw generated.error ?? new Error(generated.stderr);
+  }
   const server = createServer({ key: readFileSync(key), cert: readFileSync(cert) }, (_req, res) => res.end("trusted"));
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const address = server.address();
