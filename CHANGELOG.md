@@ -9,6 +9,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.25] - 2026-12-13
+
+NodeTool 0.8.25 ships the Windows desktop auto-update repairs, in-app update controls, Windows `System32` daemon client fixes, and macOS release packaging fixes (superseding the unpublished 0.8.24 tag).
+
+### Added
+
+- Persistent in-app update banner in the desktop editor with download progress, release notes link, dismiss control, categorized error guidance, and a **Restart to update** action.
+- **Software update** controls in **Settings → General → Updates** and a **Check for Updates…** item in the desktop menu bar.
+- BLACKSITE Reactor Cup multiplayer tournament mode in `@nodetool-ai/game-runtime`.
+- Release workflow test verifying that only the desktop release workflow sets GitHub's Latest release flag.
+
+### Fixed
+
+- Windows desktop release signing writes the verified Authenticode publisher into `app-update.yml`, and non-desktop workflows no longer mark releases as Latest so desktop auto-updates stay pointed at desktop releases.
+- Desktop update installs close open windows with unsaved-work prompts, flush cloud window drafts, stop bundled services and leftover Windows install processes before launching the installer, and recover if installation fails before quit.
+- Switching update channels cancels any pending download from the previous channel, and manual update checks with automatic updates off no longer auto-install on quit.
+- `@nodetool-ai/daemon-client` resolves `whoami.exe` and `powershell.exe` from Windows `System32` so Git Bash or other `PATH` shims cannot shadow them.
+- Release builds install `libcurl` for the Linux and Windows account helper and Leptonica for Linux daemon dependencies, clear Electron lint errors, and terminate the macOS smoke-launch app process group after the startup check so macOS release jobs do not hang on quit.
+
 ## [0.8.24] - 2026-12-13
 
 NodeTool 0.8.24 repairs Windows desktop auto-updates, adds in-app update controls to the editor and Settings, and fixes Windows System32 path resolution in the daemon client.
