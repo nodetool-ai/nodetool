@@ -153,21 +153,27 @@ const INHERITED_ENV_MARKERS = new Set([
   "UV_PROJECT_ENVIRONMENT",
 ]);
 
+const environmentValue = z.string();
+interface RuntimeChildEnvironment {
+  [key: string]: string;
+}
+
 /** Copy the parent environment without redirecting the managed Python runtime. */
 export function runtimeChildEnv(
   parent: NodeJS.ProcessEnv,
   platform: NodeJS.Platform,
   cleared?: string[]
-): Record<string, string> {
-  const child: Record<string, string> = {};
+): RuntimeChildEnvironment {
+  const child: RuntimeChildEnvironment = {};
   for (const [key, value] of Object.entries(parent)) {
-    if (typeof value !== "string") { continue; }
+    const parsed = environmentValue.safeParse(value);
+    if (!parsed.success) { continue; }
     const name = platform === "win32" ? key.toUpperCase() : key;
     if (INHERITED_ENV_MARKERS.has(name)) {
       cleared?.push(key);
       continue;
     }
-    child[name === "PATH" ? name : key] = value;
+    child[name === "PATH" ? name : key] = parsed.data;
   }
   return child;
 }
