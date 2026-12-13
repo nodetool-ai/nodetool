@@ -1077,7 +1077,7 @@ Result<std::shared_ptr<Client>> Client::connect(ConnectOptions options) {
     if (options.instanceId.empty()) options.instanceId = transport::randomHex32();
     state->endpoint = std::move(endpoint).value();
     state->wakePipe = std::move(pipe).value();
-    const std::string daemonVersion = !options.daemonVersion.empty() ? options.daemonVersion : std::string("0.2.0");
+    const std::string daemonVersion = !options.daemonVersion.empty() ? options.daemonVersion : std::string("0.2.1");
     state->hello.client = {options.appName, options.appVersion, transport::selfPid(), daemonVersion};
     state->hello.database = wire::pathUtf8(state->endpoint.database);
     state->hello.instance = options.instanceId;
