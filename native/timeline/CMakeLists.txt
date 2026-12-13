@@ -103,6 +103,10 @@ endif()
 if(NOT TARGET nodetool_activity)
     add_subdirectory(../activity ${CMAKE_CURRENT_BINARY_DIR}/activity EXCLUDE_FROM_ALL)
 endif()
+# The code editor (NodeTool.CodeEditor) of the Code panel.
+if(NOT TARGET nodetool_code_editor)
+    add_subdirectory(../code-editor ${CMAKE_CURRENT_BINARY_DIR}/code_editor EXCLUDE_FROM_ALL)
+endif()
 if(NOT TARGET nodetool_timeline_scene)
     add_subdirectory(../timeline-player ${CMAKE_CURRENT_BINARY_DIR}/timeline-player)
 endif()
@@ -110,6 +114,7 @@ get_target_property(NT_UI_IMPORT_PATH nodetool_ui_primitives BINARY_DIR)
 get_target_property(NT_PLAYER_IMPORT_PATH nodetool_timeline_player BINARY_DIR)
 get_target_property(NT_DOCK_IMPORT_PATH nodetool_dock BINARY_DIR)
 get_target_property(NT_ACTIVITY_IMPORT_PATH nodetool_activity BINARY_DIR)
+get_target_property(NT_CODE_EDITOR_IMPORT_PATH nodetool_code_editor BINARY_DIR)
 get_target_property(NT_PLAYER_DECODE_DEFINITIONS nodetool_timeline_decode INTERFACE_COMPILE_DEFINITIONS)
 # The startup registrars of the standard preview hooks: each executable that
 # renders with those hooks compiles them in (timeline-player README).
@@ -265,6 +270,7 @@ set(NT_MODULES
     src/server/TimelineList/module.cmake
     src/server/module.cmake
     src/server/history/module.cmake
+    src/server/code/module.cmake
     src/server/projectfolder/module.cmake
     src/server/recovery/module.cmake
     src/server/sync/module.cmake
@@ -510,7 +516,7 @@ qt_add_qml_module(timeline_qml
     # TimelineModel. The QML files import it.
     DEPENDENCIES NodeTool.TimelinePlayer
     # Where qmlcachegen and qmllint find that module's qmldir and types.
-    IMPORT_PATH ${NT_PLAYER_IMPORT_PATH} ${NT_UI_IMPORT_PATH} ${NT_DOCK_IMPORT_PATH} ${NT_ACTIVITY_IMPORT_PATH} ${NT_PROVIDER_SETTINGS_IMPORT_PATH}
+    IMPORT_PATH ${NT_PLAYER_IMPORT_PATH} ${NT_UI_IMPORT_PATH} ${NT_DOCK_IMPORT_PATH} ${NT_ACTIVITY_IMPORT_PATH} ${NT_CODE_EDITOR_IMPORT_PATH} ${NT_PROVIDER_SETTINGS_IMPORT_PATH}
     QML_FILES ${NT_qml_files}
     RESOURCES ${NT_qml_resources}
     SOURCES ${NT_qml})
@@ -518,7 +524,7 @@ list(REMOVE_DUPLICATES NT_qml_includes)
 target_include_directories(timeline_qml PUBLIC src/model src/playback src/preview src/ui src/edit ${NT_qml_includes})
 target_link_libraries(timeline_qml PRIVATE Qt6::QuickPrivate)
 target_link_libraries(timeline_qml PUBLIC nt_juce_editor nt_fablesynth_ui)
-target_link_libraries(timeline_qml PUBLIC nodetool_timeline_player timeline_core timeline_decode timeline_audio nodetool_dock nodetool_activity nodetool_provider_settings
+target_link_libraries(timeline_qml PUBLIC nodetool_timeline_player timeline_core timeline_decode timeline_audio nodetool_dock nodetool_activity nodetool_code_editor nodetool_provider_settings
     nodetool_model_picker nodetool_media nodetool_files nodetool_project_folder nodetool_entities nodetool_storyboard nodetool_chat nodetool_account_qt Qt6::Gui Qt6::GuiPrivate Qt6::Qml Qt6::Quick Qt6::QuickControls2 PkgConfig::FFMPEG)
 
 function(nt_add_timeline_qml target)
@@ -536,6 +542,7 @@ function(nt_add_timeline_qml target)
     nodetool_use_ui_primitives(${target})
     nodetool_use_dock(${target})
     nodetool_use_activity(${target})
+    nodetool_use_code_editor(${target})
     nodetool_use_provider_settings(${target})
     target_link_libraries(${target} PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,timeline_qml>"
         nodetool_timeline_playerplugin nodetool_model_pickerplugin nodetool_mediaplugin nodetool_filesplugin nodetool_project_folderplugin nodetool_entitiesplugin nodetool_storyboardplugin nodetool_chatplugin)

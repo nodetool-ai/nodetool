@@ -406,6 +406,14 @@ bool ShotWorkflow::link(const QJsonObject& board, const QString& clipId, const Q
     return m_timeline->applyEdit("shot.link", {{"clipId", clipId}, {"boardId", board.value("id")}, {"shotId", *resolved}}) != 0;
 }
 bool ShotWorkflow::unlink(const QString& clipId) { return m_timeline && !busy() && m_timeline->applyEdit("shot.link", {{"clipId", clipId}, {"unlink", true}}) != 0; }
+QString ShotWorkflow::clipForShot(const QString& boardId, const QString& shotId) const {
+    if (!m_timeline || boardId.isEmpty() || shotId.isEmpty()) { return {}; }
+    for (const auto& box : m_timeline->timeline().document().clips) {
+        const auto& clip = box.get();
+        if (clip.storyboardBoardIdOr() == boardId && clip.storyboardShotIdOr() == shotId && clip.scriptLineIdOr().isEmpty()) { return clip.idOr(); }
+    }
+    return {};
+}
 QString ShotWorkflow::prompt(const QJsonObject& document, const QJsonObject& shot, const QString& kind) const {
     auto text = nt::aiassist::composeShotPrompt(document, shot, kind);
     const auto direction = shot.value("production").toObject().value("local_direction").toString();

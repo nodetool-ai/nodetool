@@ -40,6 +40,8 @@ public:
     Q_INVOKABLE void accept(const QJsonObject& board, const QString& shotId, const QString& kind, int index);
     Q_INVOKABLE bool link(const QJsonObject& board, const QString& clipId, const QString& shotId);
     Q_INVOKABLE bool unlink(const QString& clipId);
+    // The first clip that plays a take of the shot (not a script line), or "" when none does.
+    Q_INVOKABLE QString clipForShot(const QString& boardId, const QString& shotId) const;
     Q_INVOKABLE void derive(const QJsonObject& board, const QString& clipId, int frameCount, const QString& action);
     Q_INVOKABLE void recover(const QJsonObject& board, const QString& shotId, const QString& kind);
     // The prompt a render of this shot sends, before reference images are attached.

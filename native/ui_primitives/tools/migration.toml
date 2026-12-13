@@ -1753,6 +1753,36 @@ qml_callers = ["native/timeline/qml/transcript/TextPanel.qml"]
 replacement = "NodeTool.UiPrimitives: Ui.TextField, Ui.Text, Ui.ToolbarIconButton, Ui.ScrollBar, Ui.EmptyState"
 
 [[file]]
+path = "native/timeline/qml/code/CodePanel.qml"
+category = "chrome"
+controls = ["Ui.Surface", "TimelineCode", "Connections", "ColumnLayout", "Ui.PanelHeader", "Ui.ToolbarIconButton", "Ui.Banner", "Ui.EmptyState", "Ui.Text", "CodeEditor", "Ui.EditorButton", "Repeater", "RowLayout", "ListView", "Ui.ListRow", "Ui.Chip"]
+signals = []
+test_host = "tst_dockui"
+test_scope = "interaction"
+qml_callers = []
+replacement = "NodeTool.UiPrimitives: Ui.PanelHeader, Ui.Banner, Ui.EmptyState, Ui.EditorButton, Ui.ListRow, Ui.Chip; NodeTool.CodeEditor: CodeEditor"
+
+[[file]]
+path = "native/timeline/qml/history/HistoryPanel.qml"
+category = "chrome"
+controls = ["Ui.Surface", "TimelineVersions", "Connections", "ColumnLayout", "Ui.PanelHeader", "Ui.ToolbarIconButton", "Ui.EditorButton", "Ui.Banner", "Ui.EmptyState", "ListView", "Ui.ListRow", "RowLayout", "Ui.Text", "Ui.Dialog", "Ui.TextField"]
+signals = []
+test_host = "tst_dockui"
+test_scope = "interaction"
+qml_callers = []
+replacement = "NodeTool.UiPrimitives: Ui.PanelHeader, Ui.Banner, Ui.EmptyState, Ui.EditorButton, Ui.ListRow, Ui.Dialog, Ui.TextField"
+
+[[file]]
+path = "native/timeline/qml/shot/ShotPanel.qml"
+category = "chrome"
+controls = ["Ui.Surface", "ClipInspectorController", "AssistController", "StoryWorkspace", "ShotWorkflow", "ColumnLayout", "Ui.EmptyState", "Ui.Banner", "RowLayout", "Ui.EditorButton", "Ui.Text", "Loader", "ShotEditor", "Ui.Dialog", "Ui.Select", "Ui.TextField"]
+signals = []
+test_host = "tst_dockui"
+test_scope = "interaction"
+qml_callers = []
+replacement = "NodeTool.UiPrimitives: Ui.EmptyState, Ui.Banner, Ui.EditorButton, Ui.Dialog, Ui.Select, Ui.TextField; NodeTool.Storyboard: ShotEditor"
+
+[[file]]
 path = "native/timeline/qml/markers/MarkersPanel.qml"
 category = "chrome"
 controls = ["Ui.Surface", "ColumnLayout", "Ui.TextField", "Flow", "Rectangle", "Ui.Tooltip", "MouseArea", "HoverHandler", "ListView", "Ui.ScrollBar", "Ui.Text", "Ui.EmptyState", "Ui.EditorButton", "RegistryContextMenu"]

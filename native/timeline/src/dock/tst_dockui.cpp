@@ -502,7 +502,7 @@ private slots:
         auto* gestures = qobject_cast<ClipGestureController*>(named(root, "clipGestures"));
         QVERIFY(gestures);
         // The shortcut sheet names the new keys.
-        const auto rows = gestures->shortcutSheet().value("groups").toList().at(9).toMap().value("rows").toList();
+        const auto rows = gestures->shortcutSheet().value("groups").toList().at(10).toMap().value("rows").toList();
         QStringList ids;
         for (const auto& row : rows) { ids << row.toMap().value("id").toString(); }
         QVERIFY2(ids.contains("workspace5") && ids.contains("workspace6"), qPrintable(ids.join(',')));
@@ -681,8 +681,8 @@ private slots:
         QVERIFY(gestures);
         const auto sheet = gestures->shortcutSheet();
         const auto shortcutGroups = sheet.value("groups").toList();
-        QVERIFY(shortcutGroups.size() >= 11);  // registered key actions add an Extensions group
-        const auto workspaceRows = shortcutGroups.at(9).toMap();
+        QVERIFY(shortcutGroups.size() >= 12);  // registered key actions add an Extensions group
+        const auto workspaceRows = shortcutGroups.at(10).toMap();
         QCOMPARE(workspaceRows.value("title").toString(), QString("Workspaces"));
         const QStringList ordinals{"first", "second", "third", "fourth"};
         for (int i = 0; i < 4; ++i) {
@@ -733,6 +733,18 @@ private slots:
         QVERIFY(scriptPanel->isVisible());
         QVERIFY(store->dispatch({{"type", "reveal"}, {"panelId", "storyboard"}}));
         render();
+        QVERIFY(storyboardPanel->isVisible());
+        // The Code, Shot and History panels load when revealed (web parity G7 to G9).
+        for (const auto& [panelId, objectName] : {std::pair{"code", "timelineCodePanel"}, std::pair{"shot", "timelineShotPanel"},
+                                                  std::pair{"history", "timelineHistoryPanel"}}) {
+            QVERIFY(store->dispatch({{"type", "reveal"}, {"panelId", QString::fromLatin1(panelId)}}));
+            render();
+            auto* revealed = named(root, QString::fromLatin1(objectName));
+            QVERIFY2(revealed && revealed->isVisible(), panelId);
+        }
+        // No clip is selected, so the Shot panel shows no shot editor.
+        QVERIFY(!named(root, "shotPanelEditorLoader")->property("active").toBool());
+        // They open in the right dock, so the Storyboard tab on the left stays shown.
         QVERIFY(storyboardPanel->isVisible());
         // The Entities panel is visible only while its tab is selected, which is what lets it load on first show.
         auto* entitiesPanel = named(root, "timelineEntitiesPanel");
