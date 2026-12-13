@@ -3,7 +3,8 @@
 // A list model of plain rows for a panel: each row holds one value per named
 // role, in the order the roles were given. A Repeater or ListView delegate
 // reads them as `required property` values. The owner replaces the rows as
-// a whole when its data changes.
+// a whole when its data changes. A replacement with the same row count
+// updates rows in place instead of resetting the model.
 //
 // UI thread only.
 

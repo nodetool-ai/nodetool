@@ -7,11 +7,21 @@ namespace nt::server {
 NamedRowsModel::NamedRowsModel(QStringList roles, QObject* parent) : QAbstractListModel(parent), m_roles(std::move(roles)) {}
 
 void NamedRowsModel::setRows(QList<QVariantList> rows) {
-    const bool counted = rows.size() != m_rows.size();
+    // Same row count: delegates stay and only changed rows notify, so a
+    // panel refreshed on every edit creates no objects.
+    if (rows.size() == m_rows.size()) {
+        for (qsizetype i = 0; i < rows.size(); ++i) {
+            if (rows.at(i) == m_rows.at(i)) continue;
+            m_rows[i] = std::move(rows[i]);
+            const auto at = index(static_cast<int>(i));
+            emit dataChanged(at, at);
+        }
+        return;
+    }
     beginResetModel();
     m_rows = std::move(rows);
     endResetModel();
-    if (counted) emit countChanged();
+    emit countChanged();
 }
 
 int NamedRowsModel::rowCount(const QModelIndex& parent) const { return parent.isValid() ? 0 : count(); }
