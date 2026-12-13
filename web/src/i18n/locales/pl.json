@@ -9900,6 +9900,55 @@
           "label": "Zaktualizuj kanał",
           "description": "Wersja stabilna następuje po pełnych wydaniach. Nightly następuje po przedpremierowych kompilacjach nocnych. Nightly buduje domyślnie kanał Nightly."
         },
+        "check": {
+          "label": "Aktualizacja oprogramowania",
+          "description": "Sprawdź w GitHub Releases, czy dostępna jest nowsza wersja desktopowa.",
+          "currentVersion": "Bieżąca wersja {{version}}.",
+          "checking": "Sprawdzanie aktualizacji",
+          "available": "Wersja {{version}} jest dostępna. Rozpoczynanie pobierania.",
+          "availableNoDownload": "Wersja {{version}} jest dostępna. Pobierz ją z GitHub lub włącz automatyczne aktualizacje.",
+          "downloading": "Pobieranie wersji {{version}}",
+          "downloaded": "Wersja {{version}} jest gotowa do instalacji.",
+          "installing": "Instalowanie wersji {{version}}…",
+          "installingGeneric": "Instalowanie aktualizacji…",
+          "upToDate": "NodeTool {{version}} jest aktualny.",
+          "unsupported": "Aktualizacje w aplikacji są niedostępne dla tej kompilacji. Zaktualizuj przez menedżer pakietów lub GitHub Releases.",
+          "errorFallback": "Nie udało się ukończyć aktualizacji. Spróbuj sprawdzić ponownie lub pobierz najnowsze wydanie z GitHub."
+        },
+        "errors": {
+          "missingConfig": "Ta kompilacja nie jest skonfigurowana do automatycznych aktualizacji. Pobierz najnowsze wydanie z GitHub.",
+          "network": "Nie można połączyć się z GitHub, aby sprawdzić aktualizacje. Sprawdź połączenie z internetem i spróbuj ponownie lub pobierz wydanie z GitHub.",
+          "signature": "Nie można zweryfikować pakietu aktualizacji. Sprawdź ponownie później lub pobierz najnowsze wydanie bezpośrednio z GitHub.",
+          "download": "Nie udało się ukończyć pobierania aktualizacji. Sprawdź połączenie i spróbuj ponownie lub pobierz ją z GitHub.",
+          "install": "Nie można uruchomić instalatora aktualizacji. Zamknij pozostałe okna NodeTool i spróbuj ponownie lub pobierz najnowsze wydanie z GitHub.",
+          "ipc": "Nie można skomunikować się z aktualizatorem desktopowym. Uruchom ponownie NodeTool i spróbuj ponownie lub pobierz najnowsze wydanie z GitHub.",
+          "unknown": "Nie udało się ukończyć aktualizacji. Spróbuj sprawdzić ponownie lub pobierz najnowsze wydanie z GitHub."
+        },
+        "actions": {
+          "checkNow": "Sprawdź aktualizacje",
+          "checkAgain": "Sprawdź ponownie",
+          "restartToUpdate": "Uruchom ponownie, aby zaktualizować",
+          "installing": "Instalowanie…",
+          "later": "Później",
+          "dismiss": "Odrzuć",
+          "releaseNotes": "Informacje o wydaniu",
+          "downloadFromGitHub": "Pobierz z GitHub"
+        },
+        "banner": {
+          "regionLabel": "Aktualizacja aplikacji",
+          "availableTitle": "Dostępny NodeTool {{version}}",
+          "availableTitleGeneric": "Dostępna aktualizacja",
+          "availableBody": "Pobieranie w tle.",
+          "availableNoDownloadBody": "Automatyczne pobieranie jest wyłączone. Możesz pobrać to wydanie z GitHub.",
+          "downloadingTitle": "Pobieranie NodeTool {{version}}",
+          "downloadingTitleGeneric": "Pobieranie aktualizacji",
+          "downloadedTitle": "Aktualizacja gotowa do instalacji",
+          "downloadedBody": "NodeTool {{version}} jest gotowy. Uruchom ponownie, aby dokończyć instalację.",
+          "installingTitle": "Instalowanie aktualizacji",
+          "installingBody": "NodeTool zamyka się, aby zainstalować wersję {{version}}.",
+          "installingBodyGeneric": "NodeTool zamyka się, aby dokończyć instalację aktualizacji.",
+          "errorTitle": "Nie udało się ukończyć aktualizacji"
+        },
         "closeBehavior": {
           "label": "O bliskim zachowaniu",
           "description": "Co się stanie, gdy zamkniesz główne okno. Zapytaj za każdym razem wyświetla okno dialogowe z opcjami, aplikacja Zakończ całkowicie zamyka aplikację, a opcja Kontynuuj działanie w tle sprawia, że ​​działa ona w zasobniku systemowym."

@@ -9614,6 +9614,55 @@
           "label": "更新渠道",
           "description": "稳定版渠道提供正式发布版本。每夜版渠道提供预发布的每夜构建版本。每夜构建默认使用每夜版渠道。"
         },
+        "check": {
+          "label": "软件更新",
+          "description": "在 GitHub Releases 检查更新的桌面版本。",
+          "currentVersion": "当前版本 {{version}}。",
+          "checking": "正在检查更新",
+          "available": "版本 {{version}} 可用。正在开始下载。",
+          "availableNoDownload": "版本 {{version}} 可用。请从 GitHub 下载或开启自动更新。",
+          "downloading": "正在下载版本 {{version}}",
+          "downloaded": "版本 {{version}} 已准备好安装。",
+          "installing": "正在安装版本 {{version}}…",
+          "installingGeneric": "正在安装更新…",
+          "upToDate": "NodeTool {{version}} 已是最新版本。",
+          "unsupported": "此构建不支持应用内更新。请通过包管理器或 GitHub Releases 更新。",
+          "errorFallback": "无法完成更新。请重试检查，或从 GitHub 下载最新版本。"
+        },
+        "errors": {
+          "missingConfig": "此构建未配置自动更新。请改为从 GitHub 下载最新版本。",
+          "network": "无法连接到 GitHub 检查更新。请检查网络连接并重试，或从 GitHub 下载该版本。",
+          "signature": "无法验证更新包。请稍后重试，或直接从 GitHub 下载最新版本。",
+          "download": "更新下载未能完成。请检查连接并重试，或从 GitHub 下载。",
+          "install": "无法启动更新安装程序。请关闭其他 NodeTool 窗口后重试，或从 GitHub 下载最新版本。",
+          "ipc": "无法与桌面更新程序通信。请重启 NodeTool 后重试，或从 GitHub 下载最新版本。",
+          "unknown": "无法完成更新。请重试检查，或从 GitHub 下载最新版本。"
+        },
+        "actions": {
+          "checkNow": "检查更新",
+          "checkAgain": "重新检查",
+          "restartToUpdate": "重启以更新",
+          "installing": "正在安装…",
+          "later": "稍后",
+          "dismiss": "忽略",
+          "releaseNotes": "发行说明",
+          "downloadFromGitHub": "从 GitHub 下载"
+        },
+        "banner": {
+          "regionLabel": "应用更新",
+          "availableTitle": "NodeTool {{version}} 可用",
+          "availableTitleGeneric": "有可用更新",
+          "availableBody": "正在后台下载。",
+          "availableNoDownloadBody": "自动下载已关闭。您可以从 GitHub 下载此版本。",
+          "downloadingTitle": "正在下载 NodeTool {{version}}",
+          "downloadingTitleGeneric": "正在下载更新",
+          "downloadedTitle": "更新已准备好安装",
+          "downloadedBody": "NodeTool {{version}} 已就绪。重启以完成安装。",
+          "installingTitle": "正在安装更新",
+          "installingBody": "NodeTool 正在关闭以安装版本 {{version}}。",
+          "installingBodyGeneric": "NodeTool 正在关闭以完成更新安装。",
+          "errorTitle": "无法完成更新"
+        },
         "closeBehavior": {
           "label": "关闭时的行为",
           "description": "关闭主窗口时的处理方式。“每次都询问”会显示选项对话框；“退出应用”会完全关闭应用；“在后台继续运行”会让应用继续在系统托盘中运行。"

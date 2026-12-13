@@ -9614,6 +9614,55 @@
           "label": "Update-Kanal",
           "description": "Stable erhält vollständige Releases. Nightly erhält nächtliche Vorabversionen. Nightly-Builds verwenden standardmäßig den Nightly-Kanal."
         },
+        "check": {
+          "label": "Software-Update",
+          "description": "Auf GitHub Releases nach einer neueren Desktop-Version suchen.",
+          "currentVersion": "Aktuelle Version {{version}}.",
+          "checking": "Suche nach Updates",
+          "available": "Version {{version}} ist verfügbar. Download wird gestartet.",
+          "availableNoDownload": "Version {{version}} ist verfügbar. Lade sie von GitHub herunter oder aktiviere automatische Updates.",
+          "downloading": "Version {{version}} wird heruntergeladen",
+          "downloaded": "Version {{version}} ist zur Installation bereit.",
+          "installing": "Version {{version}} wird installiert…",
+          "installingGeneric": "Update wird installiert…",
+          "upToDate": "NodeTool {{version}} ist aktuell.",
+          "unsupported": "In-App-Updates sind für diesen Build nicht verfügbar. Aktualisiere über deinen Paketmanager oder GitHub Releases.",
+          "errorFallback": "Das Update konnte nicht abgeschlossen werden. Versuche es erneut oder lade das neueste Release von GitHub herunter."
+        },
+        "errors": {
+          "missingConfig": "Dieser Build ist nicht für automatische Updates konfiguriert. Lade stattdessen das neueste Release von GitHub herunter.",
+          "network": "GitHub konnte für die Update-Suche nicht erreicht werden. Prüfe deine Internetverbindung und versuche es erneut oder lade das Release von GitHub herunter.",
+          "signature": "Das Update-Paket konnte nicht verifiziert werden. Versuche es später erneut oder lade das neueste Release direkt von GitHub herunter.",
+          "download": "Der Update-Download konnte nicht abgeschlossen werden. Prüfe deine Verbindung und versuche es erneut oder lade es von GitHub herunter.",
+          "install": "Das Update-Installationsprogramm konnte nicht gestartet werden. Schließe alle anderen NodeTool-Fenster und versuche es erneut oder lade das neueste Release von GitHub herunter.",
+          "ipc": "Kommunikation mit dem Desktop-Updater fehlgeschlagen. Starte NodeTool neu und versuche es erneut oder lade das neueste Release von GitHub herunter.",
+          "unknown": "Das Update konnte nicht abgeschlossen werden. Versuche es erneut oder lade das neueste Release von GitHub herunter."
+        },
+        "actions": {
+          "checkNow": "Nach Updates suchen",
+          "checkAgain": "Erneut prüfen",
+          "restartToUpdate": "Zum Aktualisieren neu starten",
+          "installing": "Wird installiert…",
+          "later": "Später",
+          "dismiss": "Schließen",
+          "releaseNotes": "Versionshinweise",
+          "downloadFromGitHub": "Von GitHub herunterladen"
+        },
+        "banner": {
+          "regionLabel": "Anwendungs-Update",
+          "availableTitle": "NodeTool {{version}} verfügbar",
+          "availableTitleGeneric": "Update verfügbar",
+          "availableBody": "Wird im Hintergrund heruntergeladen.",
+          "availableNoDownloadBody": "Automatische Downloads sind deaktiviert. Du kannst dieses Release von GitHub herunterladen.",
+          "downloadingTitle": "NodeTool {{version}} wird heruntergeladen",
+          "downloadingTitleGeneric": "Update wird heruntergeladen",
+          "downloadedTitle": "Update zur Installation bereit",
+          "downloadedBody": "NodeTool {{version}} ist bereit. Starte neu, um die Installation abzuschließen.",
+          "installingTitle": "Update wird installiert",
+          "installingBody": "NodeTool wird geschlossen, um Version {{version}} zu installieren.",
+          "installingBodyGeneric": "NodeTool wird geschlossen, um das Update zu installieren.",
+          "errorTitle": "Update konnte nicht abgeschlossen werden"
+        },
         "closeBehavior": {
           "label": "Verhalten beim Schließen",
           "description": "Legt fest, was beim Schließen des Hauptfensters geschieht. „Jedes Mal fragen“ zeigt einen Dialog mit Optionen. „Anwendung beenden“ schließt die App vollständig. „Im Hintergrund weiterlaufen“ lässt sie im Infobereich aktiv."

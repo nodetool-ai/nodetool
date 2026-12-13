@@ -9757,6 +9757,55 @@
           "label": "Canal de actualización",
           "description": "Estable sigue los lanzamientos completos. Nightly sigue a las compilaciones nocturnas preliminares. Las compilaciones nocturnas tienen por defecto el canal Nightly."
         },
+        "check": {
+          "label": "Actualización de software",
+          "description": "Buscar una versión de escritorio más reciente en GitHub Releases.",
+          "currentVersion": "Versión actual {{version}}.",
+          "checking": "Buscando actualizaciones",
+          "available": "La versión {{version}} está disponible. Iniciando descarga.",
+          "availableNoDownload": "La versión {{version}} está disponible. Descárgala desde GitHub o activa las actualizaciones automáticas.",
+          "downloading": "Descargando versión {{version}}",
+          "downloaded": "La versión {{version}} está lista para instalar.",
+          "installing": "Instalando versión {{version}}…",
+          "installingGeneric": "Instalando actualización…",
+          "upToDate": "NodeTool {{version}} está actualizado.",
+          "unsupported": "Las actualizaciones integradas no están disponibles para esta compilación. Actualiza mediante tu gestor de paquetes o GitHub Releases.",
+          "errorFallback": "No se pudo completar la actualización. Intenta comprobar de nuevo o descarga la última versión desde GitHub."
+        },
+        "errors": {
+          "missingConfig": "Esta compilación no está configurada para actualizaciones automáticas. Descarga la última versión desde GitHub.",
+          "network": "No se pudo conectar con GitHub para buscar actualizaciones. Comprueba tu conexión a internet e inténtalo de nuevo, o descarga la versión desde GitHub.",
+          "signature": "No se pudo verificar el paquete de actualización. Inténtalo más tarde o descarga la última versión directamente desde GitHub.",
+          "download": "No se pudo completar la descarga de la actualización. Comprueba tu conexión e inténtalo de nuevo, o descárgala desde GitHub.",
+          "install": "No se pudo iniciar el instalador de la actualización. Cierra las demás ventanas de NodeTool e inténtalo de nuevo, o descarga la última versión desde GitHub.",
+          "ipc": "No se pudo comunicar con el actualizador de escritorio. Reinicia NodeTool e inténtalo de nuevo, o descarga la última versión desde GitHub.",
+          "unknown": "No se pudo completar la actualización. Intenta comprobar de nuevo o descarga la última versión desde GitHub."
+        },
+        "actions": {
+          "checkNow": "Buscar actualizaciones",
+          "checkAgain": "Comprobar de nuevo",
+          "restartToUpdate": "Reiniciar para actualizar",
+          "installing": "Instalando…",
+          "later": "Más tarde",
+          "dismiss": "Descartar",
+          "releaseNotes": "Notas de la versión",
+          "downloadFromGitHub": "Descargar desde GitHub"
+        },
+        "banner": {
+          "regionLabel": "Actualización de la aplicación",
+          "availableTitle": "NodeTool {{version}} disponible",
+          "availableTitleGeneric": "Actualización disponible",
+          "availableBody": "Descargando en segundo plano.",
+          "availableNoDownloadBody": "Las descargas automáticas están desactivadas. Puedes descargar esta versión desde GitHub.",
+          "downloadingTitle": "Descargando NodeTool {{version}}",
+          "downloadingTitleGeneric": "Descargando actualización",
+          "downloadedTitle": "Actualización lista para instalar",
+          "downloadedBody": "NodeTool {{version}} está listo. Reinicia para completar la instalación.",
+          "installingTitle": "Instalando actualización",
+          "installingBody": "NodeTool se está cerrando para instalar la versión {{version}}.",
+          "installingBodyGeneric": "NodeTool se está cerrando para terminar de instalar la actualización.",
+          "errorTitle": "No se pudo completar la actualización"
+        },
         "closeBehavior": {
           "label": "Sobre comportamiento cercano",
           "description": "¿Qué sucede cuando cierras la ventana principal? Preguntar cada vez muestra un cuadro de diálogo con opciones, Salir de la aplicación cierra la aplicación por completo y Seguir ejecutándose en segundo plano la mantiene ejecutándose en la bandeja del sistema."

@@ -9757,6 +9757,55 @@
           "label": "Atualizar canal",
           "description": "Estável segue lançamentos completos. Nightly segue compilações noturnas de pré-lançamento. As compilações noturnas são padronizadas para o canal noturno."
         },
+        "check": {
+          "label": "Atualização de software",
+          "description": "Verificar no GitHub Releases se há uma versão desktop mais recente.",
+          "currentVersion": "Versão atual {{version}}.",
+          "checking": "Verificando atualizações",
+          "available": "A versão {{version}} está disponível. Iniciando download.",
+          "availableNoDownload": "A versão {{version}} está disponível. Baixe-a no GitHub ou ative as atualizações automáticas.",
+          "downloading": "Baixando versão {{version}}",
+          "downloaded": "A versão {{version}} está pronta para instalar.",
+          "installing": "Instalando versão {{version}}…",
+          "installingGeneric": "Instalando atualização…",
+          "upToDate": "O NodeTool {{version}} está atualizado.",
+          "unsupported": "As atualizações no aplicativo não estão disponíveis para esta compilação. Atualize pelo gerenciador de pacotes ou GitHub Releases.",
+          "errorFallback": "Não foi possível concluir a atualização. Tente verificar novamente ou baixe a versão mais recente no GitHub."
+        },
+        "errors": {
+          "missingConfig": "Esta compilação não está configurada para atualizações automáticas. Baixe a versão mais recente no GitHub.",
+          "network": "Não foi possível acessar o GitHub para verificar atualizações. Verifique sua conexão com a internet e tente novamente, ou baixe a versão no GitHub.",
+          "signature": "Não foi possível verificar o pacote de atualização. Tente novamente mais tarde ou baixe a versão mais recente diretamente no GitHub.",
+          "download": "Não foi possível concluir o download da atualização. Verifique sua conexão e tente novamente, ou baixe-a no GitHub.",
+          "install": "Não foi possível iniciar o instalador da atualização. Feche todas as outras janelas do NodeTool e tente novamente, ou baixe a versão mais recente no GitHub.",
+          "ipc": "Não foi possível se comunicar com o atualizador desktop. Reinicie o NodeTool e tente novamente, ou baixe a versão mais recente no GitHub.",
+          "unknown": "Não foi possível concluir a atualização. Tente verificar novamente ou baixe a versão mais recente no GitHub."
+        },
+        "actions": {
+          "checkNow": "Verificar atualizações",
+          "checkAgain": "Verificar novamente",
+          "restartToUpdate": "Reiniciar para atualizar",
+          "installing": "Instalando…",
+          "later": "Mais tarde",
+          "dismiss": "Dispensar",
+          "releaseNotes": "Notas da versão",
+          "downloadFromGitHub": "Baixar do GitHub"
+        },
+        "banner": {
+          "regionLabel": "Atualização do aplicativo",
+          "availableTitle": "NodeTool {{version}} disponível",
+          "availableTitleGeneric": "Atualização disponível",
+          "availableBody": "Baixando em segundo plano.",
+          "availableNoDownloadBody": "Os downloads automáticos estão desativados. Você pode baixar esta versão no GitHub.",
+          "downloadingTitle": "Baixando NodeTool {{version}}",
+          "downloadingTitleGeneric": "Baixando atualização",
+          "downloadedTitle": "Atualização pronta para instalar",
+          "downloadedBody": "O NodeTool {{version}} está pronto. Reinicie para concluir a instalação.",
+          "installingTitle": "Instalando atualização",
+          "installingBody": "O NodeTool está fechando para instalar a versão {{version}}.",
+          "installingBodyGeneric": "O NodeTool está fechando para concluir a instalação da atualização.",
+          "errorTitle": "Não foi possível concluir a atualização"
+        },
         "closeBehavior": {
           "label": "No comportamento próximo",
           "description": "O que acontece quando você fecha a janela principal. Perguntar sempre mostra uma caixa de diálogo com opções, Sair do aplicativo fecha o aplicativo completamente e Continuar executando em segundo plano o mantém em execução na bandeja do sistema."

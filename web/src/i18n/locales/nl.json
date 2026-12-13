@@ -9614,6 +9614,55 @@
           "label": "Kanaal bijwerken",
           "description": "Stabiel volgt volledige releases. Nightly volgt de pre-release nightly-builds. Nightly bouwt standaard op het Nightly-kanaal."
         },
+        "check": {
+          "label": "Software-update",
+          "description": "Controleer GitHub Releases op een nieuwere desktopversie.",
+          "currentVersion": "Huidige versie {{version}}.",
+          "checking": "Controleren op updates",
+          "available": "Versie {{version}} is beschikbaar. Downloaden wordt gestart.",
+          "availableNoDownload": "Versie {{version}} is beschikbaar. Download deze via GitHub of schakel automatische updates in.",
+          "downloading": "Versie {{version}} downloaden",
+          "downloaded": "Versie {{version}} is klaar om te installeren.",
+          "installing": "Versie {{version}} installeren…",
+          "installingGeneric": "Update installeren…",
+          "upToDate": "NodeTool {{version}} is up-to-date.",
+          "unsupported": "In-app updates zijn niet beschikbaar voor deze build. Werk bij via je pakketbeheerder of GitHub Releases.",
+          "errorFallback": "De update kon niet worden voltooid. Probeer opnieuw te controleren of download de nieuwste release van GitHub."
+        },
+        "errors": {
+          "missingConfig": "Deze build is niet geconfigureerd voor automatische updates. Download in plaats daarvan de nieuwste release van GitHub.",
+          "network": "Kon GitHub niet bereiken om op updates te controleren. Controleer je internetverbinding en probeer het opnieuw, of download de release van GitHub.",
+          "signature": "Het updatepakket kon niet worden geverifieerd. Probeer het later opnieuw of download de nieuwste release rechtstreeks van GitHub.",
+          "download": "Het downloaden van de update kon niet worden voltooid. Controleer je verbinding en probeer het opnieuw, of download deze van GitHub.",
+          "install": "Het installatieprogramma voor de update kon niet worden gestart. Sluit alle andere NodeTool-vensters en probeer het opnieuw, of download de nieuwste release van GitHub.",
+          "ipc": "Kon niet communiceren met de desktop-updater. Start NodeTool opnieuw op en probeer het opnieuw, of download de nieuwste release van GitHub.",
+          "unknown": "De update kon niet worden voltooid. Probeer opnieuw te controleren of download de nieuwste release van GitHub."
+        },
+        "actions": {
+          "checkNow": "Controleren op updates",
+          "checkAgain": "Opnieuw controleren",
+          "restartToUpdate": "Opnieuw opstarten om bij te werken",
+          "installing": "Installeren…",
+          "later": "Later",
+          "dismiss": "Sluiten",
+          "releaseNotes": "Release-opmerkingen",
+          "downloadFromGitHub": "Downloaden van GitHub"
+        },
+        "banner": {
+          "regionLabel": "Applicatie-update",
+          "availableTitle": "NodeTool {{version}} beschikbaar",
+          "availableTitleGeneric": "Update beschikbaar",
+          "availableBody": "Downloaden op de achtergrond.",
+          "availableNoDownloadBody": "Automatische downloads staan uit. Je kunt deze release downloaden van GitHub.",
+          "downloadingTitle": "NodeTool {{version}} downloaden",
+          "downloadingTitleGeneric": "Update downloaden",
+          "downloadedTitle": "Update klaar om te installeren",
+          "downloadedBody": "NodeTool {{version}} is klaar. Start opnieuw op om de installatie te voltooien.",
+          "installingTitle": "Update installeren",
+          "installingBody": "NodeTool wordt gesloten om versie {{version}} te installeren.",
+          "installingBodyGeneric": "NodeTool wordt gesloten om het installeren van de update te voltooien.",
+          "errorTitle": "Update kon niet worden voltooid"
+        },
         "closeBehavior": {
           "label": "Over dichtbij gedrag",
           "description": "Wat gebeurt er als u het hoofdvenster sluit. Elke keer vragen toont een dialoogvenster met opties, Applicatie afsluiten sluit de app volledig en Blijf actief op de achtergrond zorgt ervoor dat deze in het systeemvak blijft draaien."

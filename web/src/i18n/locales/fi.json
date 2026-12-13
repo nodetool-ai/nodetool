@@ -9614,6 +9614,55 @@
           "label": "Päivityskanava",
           "description": "Vakaa seuraa täysiä julkaisuja. Nightly seuraa esijulkaisujen öisiä koontiversioita. Nightly-koontiversiot käyttävät oletuksena Nightly-kanavaa."
         },
+        "check": {
+          "label": "Ohjelmistopäivitys",
+          "description": "Tarkista uudempi työpöytäversio GitHub Releases -palvelusta.",
+          "currentVersion": "Nykyinen versio {{version}}.",
+          "checking": "Tarkistetaan päivityksiä",
+          "available": "Versio {{version}} on saatavilla. Aloitetaan lataus.",
+          "availableNoDownload": "Versio {{version}} on saatavilla. Lataa se GitHubista tai ota automaattiset päivitykset käyttöön.",
+          "downloading": "Ladataan versiota {{version}}",
+          "downloaded": "Versio {{version}} on valmis asennettavaksi.",
+          "installing": "Asennetaan versiota {{version}}…",
+          "installingGeneric": "Asennetaan päivitystä…",
+          "upToDate": "NodeTool {{version}} on ajan tasalla.",
+          "unsupported": "Sovelluksen sisäiset päivitykset eivät ole käytettävissä tässä koontiversiossa. Päivitä paketinhallinnan tai GitHub Releases -sivun kautta.",
+          "errorFallback": "Päivitystä ei voitu suorittaa loppuun. Yritä tarkistaa uudelleen tai lataa uusin julkaisu GitHubista."
+        },
+        "errors": {
+          "missingConfig": "Tätä koontiversiota ei ole määritetty automaattisille päivityksille. Lataa uusin julkaisu GitHubista.",
+          "network": "GitHubiin ei saatu yhteyttä päivitysten tarkistamiseksi. Tarkista verkkoyhteys ja yritä uudelleen tai lataa julkaisu GitHubista.",
+          "signature": "Päivityspakettia ei voitu vahvistaa. Tarkista myöhemmin uudelleen tai lataa uusin julkaisu suoraan GitHubista.",
+          "download": "Päivityksen latausta ei voitu suorittaa loppuun. Tarkista yhteys ja yritä uudelleen tai lataa se GitHubista.",
+          "install": "Päivityksen asennusohjelmaa ei voitu käynnistää. Sulje muut NodeTool-ikkunat ja yritä uudelleen tai lataa uusin julkaisu GitHubista.",
+          "ipc": "Yhteys työpöytäpäivittäjään epäonnistui. Käynnistä NodeTool uudelleen ja yritä uudelleen tai lataa uusin julkaisu GitHubista.",
+          "unknown": "Päivitystä ei voitu suorittaa loppuun. Yritä tarkistaa uudelleen tai lataa uusin julkaisu GitHubista."
+        },
+        "actions": {
+          "checkNow": "Tarkista päivitykset",
+          "checkAgain": "Tarkista uudelleen",
+          "restartToUpdate": "Käynnistä uudelleen päivittääksesi",
+          "installing": "Asennetaan…",
+          "later": "Myöhemmin",
+          "dismiss": "Hylkää",
+          "releaseNotes": "Julkaisutiedot",
+          "downloadFromGitHub": "Lataa GitHubista"
+        },
+        "banner": {
+          "regionLabel": "Sovelluspäivitys",
+          "availableTitle": "NodeTool {{version}} saatavilla",
+          "availableTitleGeneric": "Päivitys saatavilla",
+          "availableBody": "Ladataan taustalla.",
+          "availableNoDownloadBody": "Automaattiset lataukset eivät ole käytössä. Voit ladata tämän julkaisun GitHubista.",
+          "downloadingTitle": "Ladataan versiota NodeTool {{version}}",
+          "downloadingTitleGeneric": "Ladataan päivitystä",
+          "downloadedTitle": "Päivitys valmis asennettavaksi",
+          "downloadedBody": "NodeTool {{version}} on valmis. Käynnistä uudelleen asennuksen viimeistelemiseksi.",
+          "installingTitle": "Asennetaan päivitystä",
+          "installingBody": "NodeTool suljetaan version {{version}} asentamiseksi.",
+          "installingBodyGeneric": "NodeTool suljetaan päivityksen asentamiseksi.",
+          "errorTitle": "Päivitystä ei voitu suorittaa loppuun"
+        },
         "closeBehavior": {
           "label": "Toiminta suljettaessa",
           "description": "Mitä tapahtuu, kun suljet pääikkunan. Kysy joka kerta näyttää valintaikkunan, Lopeta sovellus sulkee sovelluksen kokonaan ja Jatka taustalla pitää sen käynnissä ilmaisinalueella."

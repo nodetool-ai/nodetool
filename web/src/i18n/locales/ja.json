@@ -9614,6 +9614,55 @@
           "label": "チャンネルを更新する",
           "description": "安定版は完全リリースに続きます。 Nightly は、プレリリースの Nightly ビルドに続きます。 Nightly ビルドのデフォルトは Nightly チャネルです。"
         },
+        "check": {
+          "label": "ソフトウェアアップデート",
+          "description": "GitHub Releases で新しいデスクトップ版を確認します。",
+          "currentVersion": "現在のバージョン {{version}}。",
+          "checking": "アップデートを確認中",
+          "available": "バージョン {{version}} が利用可能です。ダウンロードを開始しています。",
+          "availableNoDownload": "バージョン {{version}} が利用可能です。GitHub からダウンロードするか、自動アップデートを有効にしてください。",
+          "downloading": "バージョン {{version}} をダウンロード中",
+          "downloaded": "バージョン {{version}} をインストールする準備ができました。",
+          "installing": "バージョン {{version}} をインストール中…",
+          "installingGeneric": "アップデートをインストール中…",
+          "upToDate": "NodeTool {{version}} は最新です。",
+          "unsupported": "このビルドではアプリ内アップデートを利用できません。パッケージマネージャーまたは GitHub Releases から更新してください。",
+          "errorFallback": "アップデートを完了できませんでした。もう一度確認するか、GitHub から最新リリースをダウンロードしてください。"
+        },
+        "errors": {
+          "missingConfig": "このビルドは自動アップデート用に構成されていません。代わりに GitHub から最新リリースをダウンロードしてください。",
+          "network": "アップデートを確認するために GitHub に接続できませんでした。インターネット接続を確認して再試行するか、GitHub からリリースをダウンロードしてください。",
+          "signature": "アップデートパッケージを検証できませんでした。後でもう一度確認するか、GitHub から最新リリースを直接ダウンロードしてください。",
+          "download": "アップデートのダウンロードを完了できませんでした。接続を確認して再試行するか、GitHub からダウンロードしてください。",
+          "install": "アップデートインストーラーを起動できませんでした。他の NodeTool ウィンドウを閉じて再試行するか、GitHub から最新リリースをダウンロードしてください。",
+          "ipc": "デスクトップアップデーターと通信できませんでした。NodeTool を再起動して再試行するか、GitHub から最新リリースをダウンロードしてください。",
+          "unknown": "アップデートを完了できませんでした。もう一度確認するか、GitHub から最新リリースをダウンロードしてください。"
+        },
+        "actions": {
+          "checkNow": "アップデートを確認",
+          "checkAgain": "再確認",
+          "restartToUpdate": "再起動してアップデート",
+          "installing": "インストール中…",
+          "later": "後で",
+          "dismiss": "閉じる",
+          "releaseNotes": "リリースノート",
+          "downloadFromGitHub": "GitHub からダウンロード"
+        },
+        "banner": {
+          "regionLabel": "アプリケーションアップデート",
+          "availableTitle": "NodeTool {{version}} が利用可能",
+          "availableTitleGeneric": "アップデートが利用可能",
+          "availableBody": "バックグラウンドでダウンロードしています。",
+          "availableNoDownloadBody": "自動ダウンロードがオフになっています。このリリースは GitHub からダウンロードできます。",
+          "downloadingTitle": "NodeTool {{version}} をダウンロード中",
+          "downloadingTitleGeneric": "アップデートをダウンロード中",
+          "downloadedTitle": "アップデートのインストール準備完了",
+          "downloadedBody": "NodeTool {{version}} の準備ができました。再起動してインストールを完了してください。",
+          "installingTitle": "アップデートをインストール中",
+          "installingBody": "バージョン {{version}} をインストールするため NodeTool を終了しています。",
+          "installingBodyGeneric": "アップデートのインストールを完了するため NodeTool を終了しています。",
+          "errorTitle": "アップデートを完了できませんでした"
+        },
         "closeBehavior": {
           "label": "クローズ動作について",
           "description": "メイン ウィンドウを閉じるとどうなるか。 「毎回確認する」はオプションを含むダイアログを表示し、「アプリケーションを終了する」はアプリを完全に終了し、「バックグラウンドで実行し続ける」はシステム トレイで実行したままにします。"

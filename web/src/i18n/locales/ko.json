@@ -9614,6 +9614,55 @@
           "label": "채널 업데이트",
           "description": "안정은 전체 릴리스를 따릅니다. Nightly는 시험판 Nightly 빌드를 따릅니다. Nightly 빌드는 기본적으로 Nightly 채널로 설정됩니다."
         },
+        "check": {
+          "label": "소프트웨어 업데이트",
+          "description": "GitHub Releases에서 최신 데스크톱 버전을 확인합니다.",
+          "currentVersion": "현재 버전 {{version}}.",
+          "checking": "업데이트 확인 중",
+          "available": "버전 {{version}}을(를) 사용할 수 있습니다. 다운로드를 시작합니다.",
+          "availableNoDownload": "버전 {{version}}을(를) 사용할 수 있습니다. GitHub에서 다운로드하거나 자동 업데이트를 켜세요.",
+          "downloading": "버전 {{version}} 다운로드 중",
+          "downloaded": "버전 {{version}}을(를) 설치할 준비가 되었습니다.",
+          "installing": "버전 {{version}} 설치 중…",
+          "installingGeneric": "업데이트 설치 중…",
+          "upToDate": "NodeTool {{version}}은(는) 최신 버전입니다.",
+          "unsupported": "이 빌드에서는 앱 내 업데이트를 사용할 수 없습니다. 패키지 관리자 또는 GitHub Releases를 통해 업데이트하세요.",
+          "errorFallback": "업데이트를 완료할 수 없습니다. 다시 확인하거나 GitHub에서 최신 릴리스를 다운로드하세요."
+        },
+        "errors": {
+          "missingConfig": "이 빌드는 자동 업데이트용으로 구성되지 않았습니다. 대신 GitHub에서 최신 릴리스를 다운로드하세요.",
+          "network": "업데이트를 확인하기 위해 GitHub에 연결할 수 없습니다. 인터넷 연결을 확인하고 다시 시도하거나 GitHub에서 릴리스를 다운로드하세요.",
+          "signature": "업데이트 패키지를 확인할 수 없습니다. 나중에 다시 확인하거나 GitHub에서 최신 릴리스를 직접 다운로드하세요.",
+          "download": "업데이트 다운로드를 완료할 수 없습니다. 연결을 확인하고 다시 시도하거나 GitHub에서 다운로드하세요.",
+          "install": "업데이트 설치 프로그램을 시작할 수 없습니다. 다른 NodeTool 창을 모두 닫고 다시 시도하거나 GitHub에서 최신 릴리스를 다운로드하세요.",
+          "ipc": "데스크톱 업데이터와 통신할 수 없습니다. NodeTool을 다시 시작하고 다시 시도하거나 GitHub에서 최신 릴리스를 다운로드하세요.",
+          "unknown": "업데이트를 완료할 수 없습니다. 다시 확인하거나 GitHub에서 최신 릴리스를 다운로드하세요."
+        },
+        "actions": {
+          "checkNow": "업데이트 확인",
+          "checkAgain": "다시 확인",
+          "restartToUpdate": "다시 시작하여 업데이트",
+          "installing": "설치 중…",
+          "later": "나중에",
+          "dismiss": "닫기",
+          "releaseNotes": "릴리스 노트",
+          "downloadFromGitHub": "GitHub에서 다운로드"
+        },
+        "banner": {
+          "regionLabel": "애플리케이션 업데이트",
+          "availableTitle": "NodeTool {{version}} 사용 가능",
+          "availableTitleGeneric": "업데이트 사용 가능",
+          "availableBody": "백그라운드에서 다운로드 중입니다.",
+          "availableNoDownloadBody": "자동 다운로드가 꺼져 있습니다. GitHub에서 이 릴리스를 다운로드할 수 있습니다.",
+          "downloadingTitle": "NodeTool {{version}} 다운로드 중",
+          "downloadingTitleGeneric": "업데이트 다운로드 중",
+          "downloadedTitle": "업데이트 설치 준비 완료",
+          "downloadedBody": "NodeTool {{version}}이(가) 준비되었습니다. 설치를 완료하려면 다시 시작하세요.",
+          "installingTitle": "업데이트 설치 중",
+          "installingBody": "버전 {{version}}을(를) 설치하기 위해 NodeTool을 종료하는 중입니다.",
+          "installingBodyGeneric": "업데이트 설치를 완료하기 위해 NodeTool을 종료하는 중입니다.",
+          "errorTitle": "업데이트를 완료할 수 없습니다"
+        },
         "closeBehavior": {
           "label": "가까운 행동에 대해",
           "description": "메인 창을 닫으면 어떻게 되나요? 매번 묻기에는 옵션이 포함된 대화 상자가 표시되고, 애플리케이션 종료는 앱을 완전히 닫고, 백그라운드에서 계속 실행하면 시스템 트레이에서 계속 실행됩니다."
