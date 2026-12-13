@@ -49,7 +49,21 @@ describe("daemonBinary discovery", () => {
     existing.add("/node_modules/@nodetool-ai/daemon-darwin-arm64/nodetool-daemon");
     expect(daemonBinary(undefined, baseOptions)).toBe("/node_modules/@nodetool-ai/daemon-darwin-arm64/nodetool-daemon");
 
-    // 7. None present -> null
+    // 7. Installed macOS /Applications/Nodetool.app bundle fallback
+    existing.delete("/node_modules/@nodetool-ai/daemon-darwin-arm64/nodetool-daemon");
+    existing.add("/Applications/Nodetool.app/Contents/Resources/daemon/nodetool-daemon");
+    expect(daemonBinary(undefined, { ...baseOptions, env: { HOME: "/Users/alice" } })).toBe(
+      "/Applications/Nodetool.app/Contents/Resources/daemon/nodetool-daemon"
+    );
+
+    // 8. Installed macOS ~/Applications/Nodetool.app bundle fallback
+    existing.delete("/Applications/Nodetool.app/Contents/Resources/daemon/nodetool-daemon");
+    existing.add("/Users/alice/Applications/Nodetool.app/Contents/Resources/daemon/nodetool-daemon");
+    expect(daemonBinary(undefined, { ...baseOptions, env: { HOME: "/Users/alice" } })).toBe(
+      "/Users/alice/Applications/Nodetool.app/Contents/Resources/daemon/nodetool-daemon"
+    );
+
+    // 9. None present -> null
     existing.clear();
     expect(daemonBinary(undefined, baseOptions)).toBeNull();
   });
