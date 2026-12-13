@@ -10,6 +10,7 @@
 #include <QJsonObject>
 
 #include <cstdio>
+#include <limits>
 
 namespace nt::edit {
 
@@ -46,6 +47,17 @@ std::optional<double> optionalNumber(const QJsonValue& v) {
     return v.isDouble() ? std::optional<double>(v.toDouble()) : std::nullopt;
 }
 
+// A number, or the string form native-ops.ts sends for NaN and the infinities.
+double numberArg(const QJsonValue& v) {
+    if (v.isString()) {
+        const QString s = v.toString();
+        if (s == u"Infinity") return std::numeric_limits<double>::infinity();
+        if (s == u"-Infinity") return -std::numeric_limits<double>::infinity();
+        if (s == u"NaN") return std::numeric_limits<double>::quiet_NaN();
+    }
+    return v.toDouble();
+}
+
 std::vector<double> numbers(const QJsonValue& v) {
     std::vector<double> out;
     for (const QJsonValue& n : v.toArray()) out.push_back(n.toDouble());
@@ -80,10 +92,10 @@ QJsonValue call(const QString& fn, const QJsonArray& a) {
             trackSelectIds(clipsFrom(a.at(0)), a.at(1).toDouble(), a.at(2).toString(), a.at(3).toString()));
     }
     if (fn == u"trimClip") {
-        return trimClip(a.at(0).toObject(), a.at(1).toString(), a.at(2).toDouble(), optionalNumber(a.at(3)));
+        return trimClip(a.at(0).toObject(), a.at(1).toString(), numberArg(a.at(2)), optionalNumber(a.at(3)));
     }
     if (fn == u"splitClip") {
-        const auto [l, r] = splitClip(a.at(0).toObject(), a.at(1).toDouble());
+        const auto [l, r] = splitClip(a.at(0).toObject(), numberArg(a.at(1)));
         return QJsonArray{l, r};
     }
     if (fn == u"planShift") {

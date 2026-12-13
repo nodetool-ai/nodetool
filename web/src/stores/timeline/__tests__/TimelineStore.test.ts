@@ -103,6 +103,18 @@ describe("TimelineStore — tracks", () => {
     expect(byId.get(t2.id)!.index).toBe(2);
   });
 
+  it("reorderTracks skips unknown ids and keeps indices dense", () => {
+    const t1 = makeTrack({ name: "A", index: 0 });
+    const t2 = makeTrack({ name: "B", index: 1 });
+    store.setState({ tracks: [t1, t2] });
+
+    store.getState().reorderTracks(["missing", t2.id, t1.id]);
+
+    const byId = new Map(store.getState().tracks.map((t) => [t.id, t]));
+    expect(byId.get(t2.id)!.index).toBe(0);
+    expect(byId.get(t1.id)!.index).toBe(1);
+  });
+
   it("setTrackHeight updates heightPx", () => {
     store.getState().addTrack("video", "V1");
     const trackId = store.getState().tracks[0].id;

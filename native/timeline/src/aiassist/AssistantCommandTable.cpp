@@ -220,6 +220,7 @@ QList<Command> buildAllowed() {
     out.last().background = true;
     // Keyframes on the selected clip.
     action("addKeyframe", clipsAtTime);
+    action("keyCamera", clipsAtTime);
     actions({"nextKeyframe", "prevKeyframe"}, clips);
     // Cuts and trims at the playhead.
     action("splitAtPlayhead", clipsAtTime);
@@ -719,6 +720,7 @@ QHash<QString, QString> buildDenied() {
     deny({"frameHoldInsert"}, dialog + ". Use frameHold.insertSegment");
     deny({"frameHoldAdd"}, "it reports through a banner meant for a person. Use frameHold.add");
     deny({"editMarker"}, dialog + ". Use markers.update");
+    deny({"keyframes.key"}, "it keys several rows at once for Alt+C. Use keyCamera, or keyframes.toggle per row");
     deny({"resetWorkspace", "maximizePanel", "toggleProgramFullscreen"}, window);
     // Steps of other features. An edit with the same id as an action above runs through that action.
     deny({"applyClipEffects"},

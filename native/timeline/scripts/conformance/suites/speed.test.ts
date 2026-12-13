@@ -238,7 +238,9 @@ it('preview source times and audio segments match the web remap sampler', () => 
     mediaPath: 'unused.wav', timeRemap: { keyframes }
   }));
   clips.push(clip('c', 'v', 100, { mediaPath: 'unused.wav', inPointMs: 123, speedMultiplier: 2 }));
-  const requests = clips.map(c => ({ doc: { tracks, clips: [c] }, times: [
+  // Picture tracks play no embedded audio, so the segments come from the same
+  // clip as audio on an audio track.
+  const requests = clips.map(c => ({ doc: { tracks, clips: [c, { ...c, id: 'sound', trackId: 'a', mediaType: 'audio' as const }] }, times: [
     c.startMs - 200, c.startMs, ...Array.from({ length: 21 }, (_, i) => c.startMs + c.durationMs * i / 21),
     ...c.timeRemap?.keyframes.flatMap(k => [c.startMs + k.t * c.durationMs - 1e-7, c.startMs + k.t * c.durationMs, c.startMs + k.t * c.durationMs + 1e-7]) ?? [],
     c.startMs + c.durationMs, c.startMs + c.durationMs + 200

@@ -162,6 +162,12 @@ export const ClipAdjustments: React.FC<ClipAdjustmentsProps> = memo(
 
     const isSounding = clip.mediaType === "audio" || clip.mediaType === "midi";
     const isMidi = clip.mediaType === "midi";
+    // A locked clip or a clip on a locked track keeps its level and fades,
+    // as setClipsGain and the native editor decide.
+    const trackLocked = useTimelineStore(
+      (s) => s.tracks.find((t) => t.id === clip.trackId)?.locked ?? false
+    );
+    const levelsLocked = !!clip.locked || trackLocked;
     const isOverlay = clip.mediaType === "overlay";
 
     // Latest-clip ref: lets the handlers below stay referentially stable
@@ -454,6 +460,7 @@ export const ClipAdjustments: React.FC<ClipAdjustmentsProps> = memo(
                   value={clip.volumeDb ?? 0}
                   origin={0}
                   display={`${(clip.volumeDb ?? 0).toFixed(1)} dB`}
+                  disabled={levelsLocked}
                   onChange={handleVolumeChange}
                 />
                 <InspectorRow
@@ -466,6 +473,7 @@ export const ClipAdjustments: React.FC<ClipAdjustmentsProps> = memo(
                     unit="s"
                     scrub={SCRUB_SECONDS}
                     onCommit={handleFadeInCommit}
+                    disabled={levelsLocked}
                     ariaLabel={t(
                       "pass3_22.timeline.inspector.clipAdjustments.fadeInSeconds"
                     )}
@@ -476,6 +484,7 @@ export const ClipAdjustments: React.FC<ClipAdjustmentsProps> = memo(
                     )}
                     value={parseClipFadeShape(clip.fadeInShape)}
                     options={fadeShapeOptions}
+                    disabled={levelsLocked}
                     onChange={handleFadeInShapeChange}
                   />
                 </InspectorRow>
@@ -489,6 +498,7 @@ export const ClipAdjustments: React.FC<ClipAdjustmentsProps> = memo(
                     unit="s"
                     scrub={SCRUB_SECONDS}
                     onCommit={handleFadeOutCommit}
+                    disabled={levelsLocked}
                     ariaLabel={t(
                       "pass3_22.timeline.inspector.clipAdjustments.fadeOutSeconds"
                     )}
@@ -499,6 +509,7 @@ export const ClipAdjustments: React.FC<ClipAdjustmentsProps> = memo(
                     )}
                     value={parseClipFadeShape(clip.fadeOutShape)}
                     options={fadeShapeOptions}
+                    disabled={levelsLocked}
                     onChange={handleFadeOutShapeChange}
                   />
                 </InspectorRow>

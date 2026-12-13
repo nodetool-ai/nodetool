@@ -426,6 +426,19 @@ const bool registered = [] {
             g.timeline()->applyEdit("keyframes.toggle", {{"clipId", clipId(*clip)}, {"row", g.keyframeRow()}, {"atMs", at}});
             return true;
         }},
+        {"keyCamera", "Key the free 3D camera at the playhead", "Keyframes & source", [](C g, V) {
+            // The selected clip (one), when it is a 3D clip on a free camera (web TracksRegion keyCamera).
+            const auto clip = singleSelectedClip(g);
+            if (!clip) return false;
+            const auto camera = clip->value("model3dStyle").toObject().value("camera").toObject();
+            if (camera.value("mode").toString() != u"free") return false;
+            const double at = playhead(g) - clipStartMs(*clip);
+            if (at < 0 || at > clipDurationMs(*clip)) return false;
+            return g.timeline()->applyEdit(
+                "keyframes.key", {{"clipId", clipId(*clip)},
+                                  {"rows", QJsonArray{"cameraPosition", "cameraTarget", "cameraRoll", "cameraFov"}},
+                                  {"atMs", at}}) != 0;
+        }},
         {"nextKeyframe", "Next keyframe", "Keyframes & source", [](C g, V) { return stepKeyframe(g, true); }},
         {"prevKeyframe", "Previous keyframe", "Keyframes & source", [](C g, V) { return stepKeyframe(g, false); }},
         {"expandTracks", "Make tracks taller", "Zoom & view", [](C g, V) {

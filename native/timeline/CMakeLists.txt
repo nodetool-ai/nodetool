@@ -688,7 +688,7 @@ set_tests_properties(tst_timeline_perf_undo_redo PROPERTIES
 # app, timeline-ops and the oracle each suite in scripts/conformance/suites/
 # names next to timeline-ops.
 add_custom_target(conformance-helpers)
-foreach(helper nodetool-timeline timeline-ops nt_assets_oracle nt_assist_oracle structure-ops targeting-ops
+foreach(helper nodetool-timeline timeline-ops nt_assets_oracle nt_assist_oracle nt_music_oracle structure-ops targeting-ops
         timeline-gizmo-oracle track-ops tst_clipaudio tst_inspectorprimitives tst_keyframes tst_reframe tst_speed
         tst_sync tst_tempo tst_transitions)
     if(NOT TARGET ${helper})

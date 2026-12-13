@@ -1612,6 +1612,17 @@ bool editClip(TimelineClip& clip, const QJsonObject& payload) {
         patched = toggle(clip, row, at);
     } else if (action == u"delete") {
         patched = rowHas(clip, row, at.toDouble()) && toggle(clip, row, at);
+    } else if (action == u"key") {
+        // Keys every named row at its current value and never removes one (Alt+C, web keyFreeCameraPatch).
+        const auto rows = payload.value(u"rows").toArray();
+        if (at.isNull() || at.isUndefined() || rows.isEmpty()) { return false; }
+        for (const auto& name : rows) {
+            if (rowRefusesEdits(clip, name.toString())) { return false; }
+        }
+        for (const auto& name : rows) {
+            setKeys(clip, rowEntries(clip, name.toString(), at.toDouble()), at.toDouble());
+        }
+        patched = true;
     } else if (action == u"move" || action == u"easing") {
         auto ps = properties(row);
         if (row.isEmpty()) {

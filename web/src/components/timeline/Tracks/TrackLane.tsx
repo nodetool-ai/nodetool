@@ -541,9 +541,13 @@ export const TrackLane: React.FC<TrackLaneProps> = memo(({ track, virtualizeClip
               DROP_SNAP_PX * msPerPx
             );
 
-      // Video dropped on a video track: also create a linked audio clip from
-      // the video's audio track. Everything else imports as a single clip.
-      if (mediaType === "video" && track.type === "video") {
+      // Video dropped on a video or overlay track: also create a linked audio
+      // clip from the video's audio track, as native does. Everything else
+      // imports as a single clip.
+      if (
+        mediaType === "video" &&
+        (track.type === "video" || track.type === "overlay")
+      ) {
         void importVideoWithAudio(asset, track.id, startMs, dropMode);
       } else {
         // Add and drop resolution are one undo entry.

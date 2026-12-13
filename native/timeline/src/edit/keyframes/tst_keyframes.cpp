@@ -1218,6 +1218,23 @@ class TestKeyframes : public QObject {
         QCOMPARE(c["animations"], keyed["clips"].toArray()[0].toObject()["animations"]);
         QCOMPARE(editDocument(document, {{"clipId", "c"}, {"action", "toggle"}, {"row", "effect:e:radius"}, {"atMs", 500}}), document);
     }
+    // Alt+C (web keyFreeCameraPatch): "key" sets keys on every named row and never removes one.
+    void keyActionKeysRowsWithoutRemoving() {
+        const auto document = docJson(fixture());
+        const QJsonObject payload{{"clipId", "c"}, {"action", "key"}, {"rows", QJsonArray{"opacity", "rotation"}}, {"atMs", 500}};
+        const auto once = editDocument(document, payload);
+        QVERIFY(once != document);
+        const auto clip = once["clips"].toArray()[0].toObject();
+        QCOMPARE(nt::keyframes::times(clip, {"opacity"}).size(), 1);
+        QCOMPARE(nt::keyframes::times(clip, {"rotation"}).size(), 1);
+        // Keying again at the same instant keeps the keys (a toggle would remove them).
+        const auto twice = editDocument(once, payload);
+        const auto again = twice["clips"].toArray()[0].toObject();
+        QCOMPARE(nt::keyframes::times(again, {"opacity"}).size(), 1);
+        QCOMPARE(nt::keyframes::times(again, {"rotation"}).size(), 1);
+        // No rows, no edit.
+        QCOMPARE(editDocument(document, {{"clipId", "c"}, {"action", "key"}, {"rows", QJsonArray{}}, {"atMs", 500}}), document);
+    }
     // Review findings on effect rows.
     void wholeNumberParamsStayWholeOffTheKeys() {
         auto document = docJson(fixture());
