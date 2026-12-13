@@ -37,6 +37,7 @@ import { getLocalClientToken } from "./localClientToken";
 import { logMessage } from "./logger";
 import { trustedLocalOrigin } from "./serverProof";
 import { IpcChannels, type CloudAccountState } from "./types.d";
+import { isNumber } from "./typePredicates";
 
 /** The default cloud server, as in the native apps' cloudServerOrigin(). */
 export const DEFAULT_CLOUD_SERVER = "https://api.nodetool.ai";
@@ -761,10 +762,10 @@ export async function disposeCloudAccountAsync(
   optionsOrTimeout: number | DisposeCloudAccountOptions = 2000,
 ): Promise<void> {
   const timeoutMs =
-    typeof optionsOrTimeout === "number"
+    isNumber(optionsOrTimeout)
       ? optionsOrTimeout
       : (optionsOrTimeout.timeoutMs ?? 2000);
-  if (typeof optionsOrTimeout === "object" && optionsOrTimeout.shutdown) {
+  if (!isNumber(optionsOrTimeout) && optionsOrTimeout.shutdown) {
     shuttingDown = true;
   }
   sharedSockets?.dispose();

@@ -22,6 +22,7 @@ import { z } from "zod";
 import { isCloudWindowId } from "./cloudWindow";
 import { logMessage } from "./logger";
 import { isTrustedAppOrigin } from "./windowSecurity";
+import { isNumber } from "./typePredicates";
 import {
   IpcChannels,
   type VstGetParametersRequest,
@@ -684,10 +685,10 @@ export async function disposeVstHostAsync(
   optionsOrTimeout: number | DisposeVstHostOptions = 2000,
 ): Promise<void> {
   const timeoutMs =
-    typeof optionsOrTimeout === "number"
+    isNumber(optionsOrTimeout)
       ? optionsOrTimeout
       : (optionsOrTimeout.timeoutMs ?? 2000);
-  if (typeof optionsOrTimeout === "object" && optionsOrTimeout.shutdown) {
+  if (!isNumber(optionsOrTimeout) && optionsOrTimeout.shutdown) {
     shuttingDown = true;
   }
   if (shutdownDisposePromise) {
