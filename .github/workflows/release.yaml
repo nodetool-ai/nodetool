@@ -1039,9 +1039,12 @@ jobs:
             log=$(mktemp)
             # Force a quick exit path: --version / --help would short-circuit, but
             # we want to actually run the main bundle. Launch in background, give
-            # it 15s to either die (= bad) or stay alive (= good), then SIGTERM.
+            # it 15s to either die (= bad) or stay alive (= good), then kill it.
+            # Its own process group, so one kill also stops its children.
+            set -m
             "$bin" >"$log" 2>&1 &
             pid=$!
+            set +m
             alive=0
             for _ in $(seq 1 15); do
               sleep 1
@@ -1059,22 +1062,11 @@ jobs:
               tail -200 "$log" || true
               fail=1
             else
-              echo "  OK: process survived 15s, terminating"
-              kill -TERM $pid 2>/dev/null || true
-              # The app holds before-quit until its windows close and its
-              # services stop. Give that 60s, then kill it, so a quit that
-              # never finishes cannot hold the job until the 6-hour limit.
-              for _ in $(seq 1 60); do
-                kill -0 $pid 2>/dev/null || break
-                sleep 1
-              done
-              if kill -0 $pid 2>/dev/null; then
-                echo "::warning file=$app::App did not exit within 60s of SIGTERM; killing it"
-                echo "--- launch log ---"
-                tail -200 "$log" || true
-                pkill -KILL -P $pid 2>/dev/null || true
-                kill -KILL $pid 2>/dev/null || true
-              fi
+              # The check is that the bundle loads, not how the app quits: a
+              # graceful quit waits for windows and services and can take
+              # minutes or never end. Kill the app and everything it started.
+              echo "  OK: process survived 15s, killing it"
+              kill -KILL -- "-$pid" 2>/dev/null || kill -KILL "$pid" 2>/dev/null || true
               wait $pid 2>/dev/null || true
             fi
             rm -f "$log"
