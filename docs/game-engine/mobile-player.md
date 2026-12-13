@@ -31,3 +31,5 @@ The phone plays games and does not edit them. Edit in the desktop or web editor,
 | The game didn't start | The page loaded but the player did not start within a minute. The message shows the player's last status line. |
 
 How the build reaches the phone and what the page may do are in [Game Player Delivery and Security](/developer/game-player-delivery).
+
+Standalone C++20 iOS (`NodeToolGameIOS`) and Android NDK (`libnodetool_game_android.so`) mobile hosts for `native-cpp-1` documents are separate from the NodeTool mobile app WebView player and currently run prototype presentation. See [Native C++ Engine: Export targets and platforms](/game-engine/native#export-targets-and-platforms).

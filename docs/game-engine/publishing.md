@@ -35,3 +35,7 @@ To build and smoke-test from a terminal, see [`nodetool game`](/cli#nodetool-gam
 ## Play on a phone
 
 The NodeTool mobile app plays a game's published revision. See [Play on a Phone](/game-engine/mobile-player).
+
+## Native C++ engine exports
+
+`native-cpp-1` documents export through `nodetool game native export` separately from the browser engine's HTML, Tauri, and Expo exporter above. Supported `--target` values are `desktop` (default native player bundle), `web` (static or online Emscripten WASM bundle), `ios` (unsigned ARM64 Xcode project), `android` (Gradle and NDK `arm64-v8a` project), and `server` (Linux dedicated `game-server` bundle and `Dockerfile`). See [Native C++ Engine: Export targets and platforms](/game-engine/native#export-targets-and-platforms) and [`nodetool game native`](/cli#nodetool-game-native).

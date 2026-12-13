@@ -58,3 +58,5 @@ Collision layers sort colliders into named groups, such as player, enemy, and pi
 ## Apply a force
 
 A 3D script can return `addForce`, `addTorque`, or `addForceAtPoint` for its own dynamic body. Vectors and points are in world space. A force applies for one physics tick, so repeat the command for sustained thrust. To check forces and collisions from a recorded run, see [Game Testing and Replay](/developer/game-testing).
+
+For Jolt `5.3.0` 3D physics (`CharacterMotor`, compound colliders, hinge joints, CCD, and atomic tick rollback) and the C++ swept AABB 2D solver in `native-cpp-1` games, see [Native C++ Engine: Physics](/game-engine/native#physics).

@@ -125,6 +125,8 @@
       url: "/game-engine/mobile-player"
     - title: "Performance and Debugging"
       url: "/game-engine/debugging"
+    - title: "Native C++ Engine"
+      url: "/game-engine/native"
 - id: mini-apps
   title: "Mini Apps"
   pages:

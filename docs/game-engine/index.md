@@ -5,7 +5,7 @@ permalink: /game-engine/
 description: "Build, playtest, and export 2D and 3D games in NodeTool."
 ---
 
-Build 2D platformers, shooters, and exploration games, or 3D platformers, first-person games, and puzzles. You edit a game in the [Game Editor](/game-editor), ask the assistant to change it, and publish it or export it as a standalone web or desktop build.
+Build 2D platformers, shooters, and exploration games, or 3D platformers, first-person games, and puzzles. You edit a game in the [Game Editor](/game-editor), ask the assistant to change it, and publish it or export it as a standalone web or desktop build. For C++20/Luau/Jolt builds, Qt QRhi rendering, and authoritative multiplayer, see the [Native C++ Engine](/game-engine/native).
 
 Install a shipped example to see what is possible and to start from a working game. Kindle is a 2D platformer, Lumen is 2D exploration, Neon Drift is a shooter, AETHER is a 3D platformer, BLACKSITE is first person, and Signal Forge is a 3D interaction puzzle. Ridgeline and Sunrush Kart are also included. [Your first game](/game-engine/quick-start) shows how to install one.
 
@@ -30,13 +30,15 @@ A game is either 2D or 3D. It cannot mix the two or change dimension after creat
 
 ## Current limitations
 
-- 3D draws with WebGL2. WebGPU is used for 2D effects only. Where a 2D effect needs a GPU path the browser lacks, optional effects are skipped and required effects report an error.
-- 3D materials take values only. Separate texture maps for normals, roughness, or emission, toon shading, and outlines are not rendered. Textures already inside a GLB model do render.
+These limits apply to the browser-based engine:
+
+- 3D draws with WebGL2. WebGPU is used for 2D effects only. Where a 2D effect needs a GPU path the browser lacks, optional effects are skipped and required effects report an error. Native Metal, Vulkan, D3D11/D3D12, and OpenGL rendering run in the [Native C++ Engine](/game-engine/native#rendering).
+- 3D materials take values only. Separate texture maps for normals, roughness, or emission, toon shading, and outlines are not rendered in the browser engine. Textures already inside a GLB model do render.
 - HDRI skies are not available. Use a solid or procedural sky.
 - Menu, pause, and settings screens defined in the document do not run. Build menus from HUD widgets and scripts.
 - 3D HUD image widgets are not available. Use text, panels, bars, and buttons.
 - The mobile player has not been tested on devices yet.
-- There is no built-in localization, multiplayer, navigation meshes, terrain streaming, vehicles, ragdolls, retargeting, or root motion.
+- The browser engine has no built-in multiplayer (authoritative multiplayer runs in the [Native C++ Engine](/game-engine/native#authoritative-multiplayer) via `game-server`), localization, navigation meshes, terrain streaming, vehicles, ragdolls, retargeting, or root motion.
 
 ## Guide pages
 
@@ -45,4 +47,5 @@ A game is either 2D or 3D. It cannot mix the two or change dimension after creat
 - Play: [Physics](/game-engine/physics), [Input and cameras](/game-engine/input-cameras), [Scripts](/game-engine/scripts), [HUD and UI](/game-engine/hud-screens), [Saving player progress](/game-engine/saves-replay)
 - Generate and fix: [Rebuilding generated games](/game-engine/construction), [Debugging](/game-engine/debugging)
 - Share: [Publishing](/game-engine/publishing), [Play on a phone](/game-engine/mobile-player)
+- Native C++ runtime: [Native C++ Engine](/game-engine/native)
 - Contributors: [Game Engine Coverage](/game-engine/coverage)

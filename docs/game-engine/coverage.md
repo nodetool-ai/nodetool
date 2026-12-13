@@ -38,9 +38,12 @@ This page is for contributors. If you are making a game, start at the [Game Engi
 | [Editor](https://github.com/nodetool-ai/nodetool/tree/main/web/src/components/game) | Scene tree, selection/gizmos, inspector, asset browser, scripting, Console, Profiler, retained construction |
 | [Game tools](https://github.com/nodetool-ai/nodetool/blob/main/packages/system-skills/native-game/SKILL.md) | Agent creation, preparation, editing, playtesting, capture, and build |
 | [CLI](https://github.com/nodetool-ai/nodetool/blob/main/packages/cli-game/src/commands/game.ts) | Validate, simulate, benchmark, capture, build, and smoke commands |
+| [Native C++ runtime](https://github.com/nodetool-ai/nodetool/tree/main/native/game) | `native-cpp-1` schema (`packages/protocol/src/native-game.ts`), C++20/EnTT/Jolt/Luau simulation, QRhi player, `game-editor`, `game-server`, WASM, and `nodetool game native` |
 
 ## Schema versions
 
-New 2D games use schema 4 with engine version `3`. Legacy schemas 1 and 2 use engine `1`. Schema 2 introduces the expanded presentation features. Schema 4 adds entity metadata and script parameters. Reserved 2D schema 5 with engine `4` is rejected as unavailable by the current runtime. 3D uses schema 3 with engine `2`. The source links above follow main.
+New browser-engine 2D games use schema 4 with engine version `3`. Legacy schemas 1 and 2 use engine `1`. Schema 2 introduces the expanded presentation features. Schema 4 adds entity metadata and script parameters. Reserved browser-engine 2D schema 5 with engine `4` is rejected as unavailable by the browser runtime. Browser-engine 3D uses schema 3 with engine `2`.
+
+Separately, the [Native C++ Engine](/game-engine/native) uses `engine: "native-cpp-1"` with schema version `4` for 3D and schema version `5` for 2D. The source links above follow main.
 
 Limitations that affect game makers are listed once in [Current limitations](/game-engine/#current-limitations).

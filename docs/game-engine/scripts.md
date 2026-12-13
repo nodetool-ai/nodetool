@@ -14,6 +14,8 @@ Built-in behaviors cover movement, patrol, collection, health, triggers, spawnin
 ]
 ```
 
+This page covers JavaScript (QuickJS) scripts in the browser-based engine. `native-cpp-1` documents execute Luau `0.748` scripts (`language: "luau"`) instead. See [Native C++ Engine: Luau scripting](/game-engine/native#luau-scripting).
+
 In 3D, movement uses the character controller or body commands instead.
 
 ## Write a script

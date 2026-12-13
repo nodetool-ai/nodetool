@@ -5,7 +5,7 @@ permalink: /game-engine/graphics-3d
 description: "Add models and shapes, light and sky, fog, decals, shadows, and post-processing to a 3D scene."
 ---
 
-3D games render through WebGL2. Positions are in meters with +Y up. The scene's environment holds its sky, fog, shadows, and post-processing.
+In the browser-based engine, 3D games render through WebGL2. Positions are in meters with +Y up. The scene's environment holds its sky, fog, shadows, and post-processing. For native Metal, Vulkan, D3D11/D3D12, and OpenGL rendering with glTF PBR material maps, GTAO, and GPU skinning, see [Native C++ Engine: Rendering](/game-engine/native#rendering).
 
 ![BLACKSITE first-person night view with shadowed lighting, rain particles, floor decals, and HUD](/assets/game-engine/blacksite.png)
 
@@ -15,7 +15,7 @@ description: "Add models and shapes, light and sky, fog, decals, shadows, and po
 
 Install a GLB model as an asset, then add a model component to an entity and pick the asset. Choose a node to show only part of the model. Use the node and animation clip names that the model report lists, not names guessed from the original file.
 
-Primitives (box, sphere, capsule, and plane) give you shapes without importing anything. A material sets color, metalness (metal look), roughness (matte or glossy), opacity, and emissive color (self-lit glow). Models keep their own embedded textures. Separate material and texture slots, toon shading, and outlines are not rendered yet, so do not rely on them.
+Primitives (box, sphere, capsule, and plane) give you shapes without importing anything. A material sets color, metalness (metal look), roughness (matte or glossy), opacity, and emissive color (self-lit glow). Models keep their own embedded textures. In the browser 3D renderer, separate material and texture slots, toon shading, and outlines are not rendered yet, so do not rely on them.
 
 A visible shape has no collision. Add a collider separately.
 
