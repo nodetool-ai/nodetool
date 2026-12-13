@@ -466,14 +466,27 @@ jobs:
 
       # The cloud account helper (native/account-helper). electron-builder packs
       # electron/account-helper/ as resources/account-helper/. On Linux it links
-      # libsecret for the keychain, as keytar does.
+      # libsecret for the keychain, as keytar does. It also links libcurl
+      # through native/net: the system library on Linux and macOS, and on
+      # Windows a static vcpkg build with the dynamic C runtime, so the helper
+      # stays one executable with no DLL beside it (as in account-helper.yml).
       - name: Install account helper build libraries (Linux)
         if: matrix.os == 'ubuntu-24.04'
-        run: sudo apt-get install -y libsecret-1-dev
+        run: sudo apt-get install -y libsecret-1-dev libcurl4-openssl-dev
+
+      - name: Install account helper libcurl (Windows)
+        if: matrix.os == 'windows-2022'
+        shell: bash
+        run: '"$VCPKG_INSTALLATION_ROOT/vcpkg" install curl:x64-windows-static-md'
 
       - name: Build account helper
         shell: bash
-        run: node electron/scripts/build-account-helper.mjs --test
+        run: |
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            export CMAKE_TOOLCHAIN_FILE="$(cygpath -m "$VCPKG_INSTALLATION_ROOT")/scripts/buildsystems/vcpkg.cmake"
+            export VCPKG_DEFAULT_TRIPLET=x64-windows-static-md
+          fi
+          node electron/scripts/build-account-helper.mjs --test
 
       # The local database daemon (native/daemon). electron-builder packs
       # electron/daemon/ as resources/daemon/ (nodetool-daemon, nodetool-scheduler,
