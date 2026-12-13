@@ -42,27 +42,7 @@ struct Chord {
     int inversion = 0;
 };
 
-struct Resolved {
-    QString style = QStringLiteral("arp");
-    QString input = QStringLiteral("chords");
-    int octave = 3;
-    QString order = QStringLiteral("up");
-    double rate = 0.25;
-    int octaves = 1;
-    double gate = 0.65;
-    std::array<bool, 16> hits{};
-    std::array<bool, 16> accents{};
-    std::int32_t seed = 1;
-    std::array<int, 16> comp{};
-    std::array<bool, 16> ties{};
-    double strumMs = 0;
-    QString strumDirection = QStringLiteral("up");
-    QString voicing = QStringLiteral("close");
-    QString scale = QStringLiteral("off");
-    QString scaleType = QStringLiteral("auto");
-    std::optional<int> scaleKey;
-    QString chordTrackId;
-};
+using Resolved = ResolvedHarmony;
 
 template <typename T, typename V>
 void fillLane(std::array<T, 16>& lane, const std::optional<std::vector<V>>& values) {
@@ -70,7 +50,9 @@ void fillLane(std::array<T, 16>& lane, const std::optional<std::vector<V>>& valu
     for (std::size_t i = 0; i < 16 && i < values->size(); ++i) lane[i] = static_cast<T>((*values)[i]);
 }
 
-Resolved resolve(const schema::ClipHarmony& h) {
+}  // namespace
+
+ResolvedHarmony resolveHarmony(const schema::ClipHarmony& h) {
     Resolved r;
     for (std::size_t i = 0; i < 16; ++i) {
         r.hits[i] = true;
@@ -100,6 +82,8 @@ Resolved resolve(const schema::ClipHarmony& h) {
     if (h.scaleKey || h.extras.value(u"scaleKey").isDouble()) r.scaleKey = static_cast<int>(h.scaleKeyOr(0));
     return r;
 }
+
+namespace {
 
 bool active(const schema::ClipHarmony& h) {
     return h.styleOr(QStringLiteral("arp")) != u"off" || h.scaleOr(QStringLiteral("off")) != u"off";
@@ -174,20 +158,7 @@ std::vector<int> chordNotes(const Chord& c, int base) {
 
 // The key scale on `key` that holds the most tick-weighted chord tones.
 std::string_view keyScale(const std::vector<Chord>& chords, int key) {
-    static constexpr std::array<std::string_view, 7> candidates{"minor", "major", "dorian", "mixolydian",
-                                                                "phrygian", "lydian", "harmMinor"};
-    std::string_view best = candidates[0];
-    double bestMiss = std::numeric_limits<double>::infinity();
-    for (const auto id : candidates) {
-        const int k = scaleMask(key, id);
-        double miss = 0;
-        for (const auto& c : chords) miss += static_cast<double>(c.durationTick) * popcount12(chordMaskOf(c) & ~k);
-        if (miss < bestMiss) {
-            best = id;
-            bestMiss = miss;
-        }
-    }
-    return best;
+    return harmony::keyScale(chords, key, chordMaskOf, [](const Chord& c) { return c.durationTick; });
 }
 
 // The notes an arp walks: deduplicated, sorted unless "played", spread over
@@ -268,8 +239,8 @@ double docBpm(const schema::Document* doc, std::optional<double> overrideBpm) {
     double bpm = 120.0;
     if (overrideBpm) {
         bpm = *overrideBpm;
-    } else if (doc && doc->tempo()) {
-        const auto& t = doc->tempo()->get();
+    } else if (const auto tempo = doc ? doc->tempo() : decltype(doc->tempo()){}) {
+        const auto& t = tempo->get();
         bpm = t.has(schema::TimelineTempo::Field::Bpm) ? t.bpm : t.extras.value(u"bpm").toDouble(120.0);
     } else if (doc) {
         bpm = doc->extras.value(u"tempo").toObject().value(u"bpm").toDouble(120.0);
@@ -279,8 +250,8 @@ double docBpm(const schema::Document* doc, std::optional<double> overrideBpm) {
 
 double docOffsetMs(const schema::Document* doc) {
     double offset = 0.0;
-    if (doc && doc->tempo()) {
-        const auto& t = doc->tempo()->get();
+    if (const auto tempo = doc ? doc->tempo() : decltype(doc->tempo()){}) {
+        const auto& t = tempo->get();
         offset = t.has(schema::TimelineTempo::Field::OffsetMs) ? t.offsetMs : t.extras.value(u"offsetMs").toDouble(0.0);
     } else if (doc) {
         offset = doc->extras.value(u"tempo").toObject().value(u"offsetMs").toDouble(0.0);
@@ -297,14 +268,16 @@ struct StepSource {
 }  // namespace
 
 bool isHarmonyActive(const schema::TimelineClip& clip) {
-    return clip.harmony().has_value() && active(clip.harmony()->get());
+    const auto harmony = clip.harmony();
+    return harmony && active(harmony->get());
 }
 
 schema::List<schema::MidiNote> expandClipHarmony(const schema::TimelineClip& clip,
                                                  const schema::List<schema::MidiNote>& written,
                                                  const schema::Document* doc, std::optional<double> overrideBpm) {
-    if (!isHarmonyActive(clip)) return written;
-    const Resolved h = resolve(clip.harmony()->get());
+    const auto harmony = clip.harmony();
+    if (!harmony || !active(harmony->get())) return written;
+    const Resolved h = resolveHarmony(harmony->get());
     const double bpm = docBpm(doc, overrideBpm);
     const auto chords = chordsFor(h.chordTrackId, doc);
     const double inPoint = clip.inPointMsOr(0.0);
@@ -466,7 +439,8 @@ schema::List<schema::MidiNote> expandClipHarmony(const schema::TimelineClip& cli
     std::vector<Strike> strikes;
     int held = 0;
     // The strike a tie extends, as an index into strikes. A strike before the window is not kept.
-    std::optional<std::size_t> open;
+    constexpr std::size_t noStrike = static_cast<std::size_t>(-1);
+    std::size_t open = noStrike;
     const std::int64_t kEnd = kLast + kLookbackSteps;
     for (std::int64_t k = kFirst - kLookbackSteps; k <= kEnd; ++k) {
         const int r = lanePos(k);
@@ -474,17 +448,17 @@ schema::List<schema::MidiNote> expandClipHarmony(const schema::TimelineClip& cli
         const bool changed = keyAt(k) != keyAt(k - 1);
         if (!src) {
             held = 0;
-            open.reset();
+            open = noStrike;
             if (k > kLast) break;
             continue;
         }
         const auto ri = static_cast<std::size_t>(r);
         const int mask = h.ties[ri] ? held : h.comp[ri];
         if (h.ties[ri] && held && !changed) {
-            if (open) ++strikes[*open].len;
+            if (open != noStrike) ++strikes[open].len;
             continue;
         }
-        open.reset();
+        open = noStrike;
         if (k > kLast) break;
         held = mask;
         if (!mask) continue;

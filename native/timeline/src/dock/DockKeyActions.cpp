@@ -127,7 +127,7 @@ const bool registered = [] {
         {"panelAssistantReview", "Go to Assistant Review", "assistantReview", "Assistant Review"},
         {"panelHistory", "Go to History", "history", "History"}, {"panelCode", "Go to Code", "code", "Code"},
         {"panelActivity", "Go to Activity", "activity", "Activity"}, {"panelMusic", "Go to Music", "music", "Music"},
-        {"panelPianoRoll", "Go to the Piano Roll", "pianoRoll", "Piano Roll"},
+        {"panelPianoRoll", "Go to the Piano Roll", "pianoRoll", "Piano Roll"}, {"panelHarmony", "Go to Harmony", "harmony", "Harmony"},
         {"panelStepEditor", "Go to the Step Editor", "stepEditor", "Step Editor"},
         {"panelStepSequencer", "Go to the Step Sequencer", "stepSequencer", "Step Sequencer"},
         {"panelTrackEffects", "Go to the Effect Chain", "trackEffects", "Effect Chain"}};

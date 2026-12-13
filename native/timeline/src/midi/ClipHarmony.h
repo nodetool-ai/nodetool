@@ -9,6 +9,10 @@
 
 #include "model/generated/TimelineSchema.h"
 
+#include <QString>
+
+#include <array>
+#include <cstdint>
 #include <optional>
 
 namespace nt::midi {
@@ -16,6 +20,31 @@ namespace nt::midi {
 // Velocity of an accented step and of a plain one.
 inline constexpr int kHarmonyAccentVelocity = 127;
 inline constexpr int kHarmonyPlainVelocity = 91;
+
+// A clip harmony with every default filled in (resolveClipHarmony).
+struct ResolvedHarmony {
+    QString style = QStringLiteral("arp");
+    QString input = QStringLiteral("chords");
+    int octave = 3;
+    QString order = QStringLiteral("up");
+    double rate = 0.25;
+    int octaves = 1;
+    double gate = 0.65;
+    std::array<bool, 16> hits{};
+    std::array<bool, 16> accents{};
+    std::int32_t seed = 1;
+    std::array<int, 16> comp{};
+    std::array<bool, 16> ties{};
+    double strumMs = 0;
+    QString strumDirection = QStringLiteral("up");
+    QString voicing = QStringLiteral("close");
+    QString scale = QStringLiteral("off");
+    QString scaleType = QStringLiteral("auto");
+    std::optional<int> scaleKey;
+    QString chordTrackId;
+};
+
+[[nodiscard]] ResolvedHarmony resolveHarmony(const schema::ClipHarmony& h);
 
 // Whether the clip's `harmony` changes what it plays.
 [[nodiscard]] bool isHarmonyActive(const schema::TimelineClip& clip);

@@ -90,6 +90,30 @@ QList<Command> buildAllowed() {
     edit("midi.removeNotes", "Remove MIDI notes", {clip,
         P{"noteIds", ParamKind::Array, true, "Existing note ids to remove."}});
 
+    // Chord tracks and clip harmony (src/midi/ChordEdits.h). Chord times are ticks, 960 per quarter note.
+    edit("chords.place", "Place a chord", {track,
+        P{"chord", ParamKind::Object, true, "{id?, startTick, durationTick, root 0-11, quality, inversion?}. Chords it covers are trimmed or split."}});
+    edit("chords.update", "Change a chord", {track, P{"chordId", ParamKind::Text, true},
+        P{"root", ParamKind::Number, false, "Pitch class, 0 is C.", {}, {}, 0, 11},
+        P{"quality", ParamKind::Text, false, "maj, min, 7, maj7, m7, dim, aug, sus2, sus4 and the other chord qualities."},
+        P{"inversion", ParamKind::Number, false, {}, {}, {}, 0, 3}});
+    edit("chords.remove", "Delete chords", {track, P{"chordIds", ParamKind::Array, true}});
+    edit("chords.fillProgression", "Load a chord progression", {track,
+        P{"index", ParamKind::Number, true, "Progression index in the shared progression library.", {}, {}, 0},
+        P{"key", ParamKind::Number, true, "Key pitch class, 0 is C.", {}, {}, 0, 11},
+        P{"fromTick", ParamKind::Number, true, {}, {}, {}, 0}, P{"toTick", ParamKind::Number, true, {}, {}, {}, 0}});
+    edit("chords.transpose", "Transpose chords", {track, P{"semitones", ParamKind::Number, true, {}, {}, {}, -24, 24}});
+    edit("chords.detect", "Detect chords from MIDI clips", {P{"clipIds", ParamKind::ClipIds, true},
+        P{"trackId", ParamKind::TrackId, false, "The chord track. A Chords track is added when there is none."},
+        P{"resolution", ParamKind::Choice, false, "Window per chord.", {"beat", "half", "bar"}}});
+    edit("chords.fitNotes", "Fit notes to chords", {P{"clipIds", ParamKind::ClipIds, true},
+        P{"chordTrackId", ParamKind::TrackId, false},
+        P{"mode", ParamKind::Choice, false, "Snap to the chord's scale or to its tones.", {"scale", "chord"}}});
+    edit("harmony.set", "Change clip harmony", {clip,
+        P{"harmony", ParamKind::Object, true, "Harmony fields to set. A null value removes the field."}});
+    edit("harmony.loadComp", "Load a comp pattern", {clip, P{"index", ParamKind::Number, true, "Index in the comp library.", {}, {}, 0}});
+    edit("harmony.addChordTrack", "Add a chord track", {clip, P{"name", ParamKind::Text, false}});
+
     const P automationTarget{"target", ParamKind::Object, true, "Automation target: mixer volumeDb/pan, device deviceId/param, or clip property."};
     edit("automation.addPoints", "Add automation points", {track, automationTarget,
         P{"points", ParamKind::Array, true, "Points {timeMs, value, easing?}. Easing: a named curve, cubic-bezier(x1,y1,x2,y2), or spring(stiffness,damping,mass), at most 256 characters. Values clamp to the UI range; times below zero clamp to zero."}});
@@ -244,7 +268,7 @@ QList<Command> buildAllowed() {
     // Clips and gaps a track names.
     const P contextTrack{"track_id", ParamKind::ContextTrack, true, "The track.", {}, "trackId"};
     const P contextTime{"timeMs", ParamKind::ContextTime, true, "The time on the track, in timeline ms.", {}, "timeMs", 0};
-    actions({"closeGapAt", "addText"}, {contextTrack, contextTime});
+    actions({"closeGapAt", "addText", "addBlockoutSet"}, {contextTrack, contextTime});
     action("addTextAtPlayhead", seek);
     // Takes that exist already. Generating a take goes through its own review step.
     actions(numbered("takeSwitch", 9), clips);
@@ -264,7 +288,7 @@ QList<Command> buildAllowed() {
              "audioTracksShorter", "toggleTimecodeRuler", "nextPanel", "prevPanel", "toggleLeftPanels", "toggleRightPanels", "toggleDawMode"});
     actions(family("panel", {"Assets", "Effects", "Source", "Timeline", "Program", "Reference", "Inspector", "Mixer", "Audio", "Script", "Storyboard",
                              "Text", "EffectControls", "Motion", "Color", "Scopes", "Entities", "Markers", "Assistant", "Ai", "AssistantReview", "Activity", "Files", "Music",
-                             "PianoRoll", "StepEditor", "StepSequencer", "TrackEffects"}));
+                             "PianoRoll", "StepEditor", "StepSequencer", "TrackEffects", "History", "Code", "Shot", "Harmony"}));
     actions(numbered("workspace", 7));
     actions(family("monitorZoom", {"Fit", "10", "25", "50", "75", "100", "150", "200", "400", "800", "1600"}));
     actions({"monitorDisplayComposite", "monitorDisplayAlpha", "monitorDisplay:comparison", "monitorDisplay:takes", "monitorShowControls",

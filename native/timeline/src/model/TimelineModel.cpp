@@ -1392,7 +1392,17 @@ quint64 TimelineModel::applyEdit(const QString& name, const QJsonObject& payload
         {QStringLiteral("move_clip"), tr("Move clip")},
         {QStringLiteral("split_clip"), tr("Split clip")},
         {QStringLiteral("trim_clip"), tr("Trim clip")},
-        {QStringLiteral("add_media_clip"), tr("Add media clip")}};
+        {QStringLiteral("add_media_clip"), tr("Add media clip")},
+        {QStringLiteral("chords.place"), tr("Place chord")},
+        {QStringLiteral("chords.update"), tr("Change chord")},
+        {QStringLiteral("chords.remove"), tr("Delete chord")},
+        {QStringLiteral("chords.fillProgression"), tr("Load progression")},
+        {QStringLiteral("chords.transpose"), tr("Transpose chords")},
+        {QStringLiteral("chords.detect"), tr("Detect chords")},
+        {QStringLiteral("chords.fitNotes"), tr("Fit notes to chords")},
+        {QStringLiteral("harmony.set"), tr("Change clip harmony")},
+        {QStringLiteral("harmony.loadComp"), tr("Load comp pattern")},
+        {QStringLiteral("harmony.addChordTrack"), tr("Add chord track")}};
 
     auto command = std::make_unique<DocumentCommand>(
         musicLabels.value(name, name), before, after,

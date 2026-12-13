@@ -91,6 +91,7 @@ if(NOT DEFINED NT_QML_DISCOVERY_FILES)
         qml/Tracks/TrackHeightSlider.qml
         qml/Tracks/TrackIconButton.qml
         qml/Tracks/TrackLane.qml
+        qml/Tracks/ChordLaneBody.qml
         qml/Tracks/TracksRegion.qml
         qml/Tracks/TrimEditMarks.qml
         qml/Tracks/automation/AutomationAddLaneHeader.qml
@@ -159,6 +160,7 @@ if(NOT DEFINED NT_QML_DISCOVERY_FILES)
         qml/instruments/BassSynthPanel.qml
         qml/code/CodePanel.qml
         qml/history/HistoryPanel.qml
+        qml/harmony/HarmonyPanel.qml
         qml/shot/ShotPanel.qml
         qml/instruments/DeviceCatalog.js
         qml/instruments/DeviceMenu.qml

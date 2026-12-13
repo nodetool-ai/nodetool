@@ -451,10 +451,10 @@ private slots:
         QCOMPARE(tabs.at(tabs.indexOf("assistant") + 1), QString("ai"));
         const auto left = group("left").value("panels").toStringList();
         QCOMPARE(left.at(left.indexOf("assets") + 1), QString("effects"));
-        // Music belongs to the Music workspace, and trackEffects opens on demand from a track header.
+        // Music and Harmony belong to the Music workspace, and trackEffects opens on demand from a track header.
         auto hidden = store->layout().value("hidden").toStringList();
         hidden.sort();
-        QCOMPARE(hidden, QStringList({"music", "trackEffects"}));
+        QCOMPARE(hidden, QStringList({"harmony", "music", "trackEffects"}));
     }
     void colorAndAudioWorkspaces() {
         TimelineModel model;

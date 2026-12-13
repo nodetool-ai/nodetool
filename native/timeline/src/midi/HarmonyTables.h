@@ -171,4 +171,24 @@ inline int remapNote(const std::array<int, 12>& table, int note) noexcept {
     return std::clamp(note + table[static_cast<std::size_t>(pitchClass(note, 12))], 0, 127);
 }
 
+// The key scale on `key` that holds the most tick-weighted chord tones
+// (scales.ts keyScale). `maskOf(c)` is a chord's tone mask, `ticksOf(c)` its length.
+template <typename Range, typename MaskOf, typename TicksOf>
+std::string_view keyScale(const Range& chords, int key, MaskOf maskOf, TicksOf ticksOf) {
+    static constexpr std::array<std::string_view, 7> candidates{"minor", "major", "dorian", "mixolydian",
+                                                                "phrygian", "lydian", "harmMinor"};
+    std::string_view best = candidates[0];
+    double bestMiss = std::numeric_limits<double>::infinity();
+    for (const auto id : candidates) {
+        const int k = scaleMask(key, id);
+        double miss = 0;
+        for (const auto& c : chords) miss += static_cast<double>(ticksOf(c)) * popcount12(maskOf(c) & ~k);
+        if (miss < bestMiss) {
+            best = id;
+            bestMiss = miss;
+        }
+    }
+    return best;
+}
+
 }  // namespace nt::midi::harmony

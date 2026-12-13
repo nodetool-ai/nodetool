@@ -1185,7 +1185,7 @@ replacement = "NodeTool.UiPrimitives: Ui.EditorButton"
 [[file]]
 path = "native/timeline/qml/Tracks/TrackLane.qml"
 category = "domain"
-controls = ["Rectangle", "MouseArea", "TrackLaneContextMenu"]
+controls = ["Rectangle", "MouseArea", "TrackLaneContextMenu", "Loader", "ChordLaneBody"]
 signals = []
 test_host = "tst_tracksui"
 test_scope = "build/import"
@@ -5944,3 +5944,23 @@ test_host = "tst_document_editor_qml"
 test_scope = "interaction"
 qml_callers = ["native/document-editor/qml/DocumentEditor.qml"]
 replacement = "NodeTool.UiPrimitives: Google Doc URL or ID import dialog"
+
+[[file]]
+path = "native/timeline/qml/Tracks/ChordLaneBody.qml"
+category = "domain"
+controls = ["Item", "ChordLaneModel", "MouseArea", "Rectangle", "Repeater", "Ui.Text"]
+signals = []
+test_host = "tst_chordlaneui"
+test_scope = "interaction"
+qml_callers = ["native/timeline/qml/Tracks/TrackLane.qml"]
+replacement = "TimelineVisuals/TimelineMetrics for editor geometry; Ui.Text for the chord labels"
+
+[[file]]
+path = "native/timeline/qml/harmony/HarmonyPanel.qml"
+category = "chrome"
+controls = ["Ui.Surface", "HarmonyEditor", "ColumnLayout", "RowLayout", "GridLayout", "Flow", "Repeater", "ListView", "Ui.ScrollArea", "Ui.PanelHeader", "Ui.Text", "Ui.EditorButton", "Ui.EmptyState", "Ui.SegmentedControl", "Ui.Select", "Ui.Slider", "Ui.StatusDot", "Ui.Dialog", "Ui.ListRow"]
+signals = []
+test_host = "tst_chordlaneui"
+test_scope = "interaction"
+qml_callers = []
+replacement = "NodeTool.UiPrimitives: Ui.PanelHeader, Ui.EditorButton, Ui.SegmentedControl, Ui.Select, Ui.Slider, Ui.Dialog, Ui.ListRow, Ui.EmptyState"

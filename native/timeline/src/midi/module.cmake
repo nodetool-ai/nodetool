@@ -3,7 +3,11 @@ nt_sources(core src/midi/MidiNotes.h src/midi/MidiNotes.cpp
     src/midi/PatternExpand.h src/midi/PatternExpand.cpp
     src/midi/HarmonyTables.h src/midi/ClipHarmony.h src/midi/ClipHarmony.cpp
     src/midi/PatternOps.h src/midi/PatternOps.cpp
-    src/midi/StepPatternTyped.h src/midi/StepPatternTyped.cpp)
+    src/midi/StepPatternTyped.h src/midi/StepPatternTyped.cpp
+    src/midi/HarmonyLibrary.inc src/midi/ChordTrack.h src/midi/ChordTrack.cpp
+    src/midi/ChordEdits.h src/midi/ChordEdits.cpp)
+nt_sources(app src/midi/ChordEditRegistrations.cpp)
+nt_qml_sources(src/midi/HarmonyEditor.h src/midi/HarmonyEditor.cpp)
 nt_sources(audio src/midi/PatternAudioStage.h src/midi/PatternAudioStage.cpp
     src/midi/DrumSamplerSamples.h src/midi/DrumSamplerSamples.cpp
     src/midi/DrumSampler.h src/midi/DrumSampler.cpp
@@ -132,6 +136,14 @@ function(nt_midi_tests)
         LIBS nodetool_audio_io_test_support nodetool_timeline_playback_registrar timeline_core timeline_audio Qt6::Test
         DEFINES NT_PATTERN_ORACLE_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/src/midi/fixtures/step-pattern-oracle.json")
     set_tests_properties(tst_patternexpand PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    nt_qt_test(tst_chordedits SOURCES src/midi/tst_chordedits.cpp LIBS timeline_core Qt6::Test)
+    qt_add_executable(tst_chordlaneui src/midi/tst_chordlaneui.cpp ${NT_app})
+    set_target_properties(tst_chordlaneui PROPERTIES MACOSX_BUNDLE FALSE)
+    target_link_libraries(tst_chordlaneui PRIVATE timeline_core timeline_decode timeline_audio timeline_server
+        Qt6::Gui Qt6::GuiPrivate Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::Test PkgConfig::FFMPEG ${NT_APP_PLATFORM_LIBS})
+    nt_add_timeline_qml(tst_chordlaneui OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/tst_chordlaneui_qml/NodeTool/Timeline)
+    add_test(NAME tst_chordlaneui COMMAND tst_chordlaneui)
+    set_tests_properties(tst_chordlaneui PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
     nt_qt_test(tst_clipharmony SOURCES src/midi/tst_clipharmony.cpp
         LIBS nodetool_audio_io_test_support nodetool_timeline_playback_registrar timeline_core timeline_audio Qt6::Test
         DEFINES NT_CLIP_HARMONY_ORACLE="${CMAKE_CURRENT_SOURCE_DIR}/src/midi/fixtures/clip-harmony-oracle.json")

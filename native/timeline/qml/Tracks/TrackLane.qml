@@ -176,6 +176,19 @@ Rectangle {
         }
     }
 
+    // A chord track draws its chords, not clips (web ChordLaneBody).
+    Loader {
+        objectName: "chordLaneLoader-" + lane.trackId
+        anchors.fill: parent
+        active: lane.visible && lane.trackType === "chord" && lane.trackId !== ""
+        sourceComponent: ChordLaneBody {
+            timeline: lane.timeline
+            trackId: lane.trackId
+            msPerPx: lane.viewState.msPerPx
+            locked: lane.locked
+        }
+    }
+
     // borderBottom: 1px divider.
     Rectangle {
         anchors.bottom: parent.bottom
