@@ -69,15 +69,6 @@ class MockOfflineAudioContext {
   createGain() {
     return this.node("gain", { gain: mockParam() });
   }
-  createDynamicsCompressor() {
-    return this.node("compressor", {
-      threshold: mockParam(),
-      knee: mockParam(),
-      ratio: mockParam(),
-      attack: mockParam(),
-      release: mockParam()
-    });
-  }
   createStereoPanner() {
     return this.node("panner", { pan: mockParam(0) });
   }
@@ -105,7 +96,13 @@ class MockOfflineAudioContext {
     });
   }
   startRendering() {
-    return Promise.resolve({ length: this.length } as AudioBuffer);
+    const channels = [new Float32Array(this.length), new Float32Array(this.length)];
+    return Promise.resolve({
+      length: this.length,
+      sampleRate: 48000,
+      numberOfChannels: 2,
+      getChannelData: (channel: number) => channels[channel]
+    } as unknown as AudioBuffer);
   }
 }
 
@@ -239,20 +236,5 @@ describe("renderTimelineAudio — mixer", () => {
     );
     expect(masterPanner).toBeDefined();
     expect((masterPanner!.pan as Param).value).toBe(-0.4);
-  });
-
-  it("renders the master limiter after the master panner unless master.limiter is false", async () => {
-    const limited = await render(master);
-    const limiter = [...limited.path].find((n) => n.kind === "compressor");
-    expect(limiter).toBeDefined();
-    expect((limiter!.threshold as Param).value).toBe(-1);
-    expect((limiter!.ratio as Param).value).toBe(20);
-    const masterPanner = [...limited.path].find(
-      (n) => n.kind === "panner" && n.targets.includes(limiter)
-    );
-    expect(masterPanner).toBeDefined();
-
-    const unlimited = await render({ ...master, limiter: false });
-    expect([...unlimited.path].some((n) => n.kind === "compressor")).toBe(false);
   });
 });

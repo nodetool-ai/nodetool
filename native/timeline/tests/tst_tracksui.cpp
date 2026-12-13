@@ -3925,7 +3925,7 @@ private slots:
         const QVariantMap content = sheet->property("content").toMap();
         QCOMPARE(content.value("title").toString(), QStringLiteral("Keyboard shortcuts"));
         const QVariantList groups = webShortcutGroups(content);
-        QCOMPARE(groups.size(), 12);
+        QCOMPARE(groups.size(), 13);
         QCOMPARE(groups.first().toMap().value("title").toString(), QStringLiteral("Tools"));
         const QVariantMap cut = groups.first().toMap().value("rows").toList().at(6).toMap();
         QCOMPARE(cut.value("label").toString(), QStringLiteral("Cut (blade) tool"));
@@ -3938,7 +3938,7 @@ private slots:
         int rows = 0;
         for (const QVariant& gv : groups) rows += gv.toMap().value("rows").toList().size();
         // 177, plus the music Range tool and the seventh workspace (Music).
-        QCOMPARE(rows, 179);
+        QCOMPARE(rows, 184);
         if (qEnvironmentVariableIsSet("NT_SHOT_DIR")) {
             view->resize(1600, 1000);
             sheetItem->setSize(region->size());
@@ -4773,7 +4773,7 @@ private slots:
         for (const QVariant& gv : webShortcutGroups(sheet))
             for (const QVariant& rv : gv.toMap().value("rows").toList())
                 available.insert(rv.toMap().value("id").toString(), rv.toMap().value("available").toBool());
-        QCOMPARE(available.size(), 179);
+        QCOMPARE(available.size(), 184);
         for (const char* yes : {"markClip", "cutTool", "markIn", "addMarker", "splitAtPlayhead", "undo", "playPause",
                                 "rollCut", "insertOnDrop", "disableSnapping", "toggleLoop", "playInToOut", "copy", "groupClips",
                                 "matchFrame", "selectEditPoint", "toggleScrubAudio"})

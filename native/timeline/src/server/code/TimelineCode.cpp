@@ -21,62 +21,57 @@ QStringList stringsOf(const QJsonValue& value) {
     return out;
 }
 
-QVariantList conflictsOf(const QJsonValue& value) {
-    QVariantList out;
+QList<TimelineCodeConflict> conflictsOf(const QJsonValue& value) {
+    QList<TimelineCodeConflict> out;
     for (const auto& item : value.toArray()) {
         const auto row = item.toObject();
-        out.append(QVariantMap{{QStringLiteral("scene"), row.value(u"scene").toString()},
-                               {QStringLiteral("reason"), row.value(u"reason").toString()}});
+        out.append({row.value(u"scene").toString(), row.value(u"reason").toString()});
     }
     return out;
 }
 
 }  // namespace
 
-QVariantList timelineCodeScenes(const QJsonArray& scenes) {
-    QVariantList out;
+QList<TimelineCodeScene> timelineCodeScenes(const QJsonArray& scenes) {
+    QList<TimelineCodeScene> out;
     for (const auto& item : scenes) {
         const auto row = item.toObject();
         const auto name = row.value(u"name").toString();
         if (name.isEmpty()) continue;
-        out.append(QVariantMap{{QStringLiteral("name"), name},
-                               {QStringLiteral("groupId"), row.value(u"groupId").toString()},
-                               {QStringLiteral("edited"), row.value(u"edited").toBool()}});
+        out.append({name, row.value(u"groupId").toString(), row.value(u"edited").toBool()});
     }
     return out;
 }
 
-QVariantMap localTimelineCode(const nt::schema::Document& document) {
-    QVariantMap out{{QStringLiteral("code"), QString()}, {QStringLiteral("bakedAt"), QString()},
-                    {QStringLiteral("scenes"), QVariantList{}}};
+LocalTimelineCode localTimelineCode(const nt::schema::Document& document) {
+    LocalTimelineCode out;
     const auto& stored = document.source();
     if (!stored || !stored->value) return out;
     const auto& source = stored->value->get();
-    out.insert(QStringLiteral("code"), source.code);
-    out.insert(QStringLiteral("bakedAt"), source.bakedAt);
+    out.code = source.code;
+    out.bakedAt = source.bakedAt;
     // A scene's group is the clip that records it as its sourceScene.
     QHash<QString, QString> groups;
     for (const auto& clip : document.clips) {
         const auto scene = clip->sourceSceneOr();
         if (!scene.isEmpty()) groups.insert(scene, clip->idOr());
     }
-    QVariantList scenes;
     const auto recorded = source.scenes.toObject();
     for (auto it = recorded.begin(); it != recorded.end(); ++it) {
         const auto group = groups.value(it.key());
         // Without the server's hash only a missing group is known to be edited.
-        scenes.append(QVariantMap{{QStringLiteral("name"), it.key()},
-                                  {QStringLiteral("groupId"), group},
-                                  {QStringLiteral("edited"), group.isEmpty()}});
+        out.scenes.append({it.key(), group, group.isEmpty()});
     }
-    out.insert(QStringLiteral("scenes"), scenes);
     return out;
 }
 
 TimelineCode::TimelineCode(QObject* parent) : QObject(parent), m_receiver(nodetool::qt::Receiver::create(this)) {
+    m_sceneModel = new NamedRowsModel({QStringLiteral("name"), QStringLiteral("groupId"), QStringLiteral("edited")}, this);  // NOLINT(cppcoreguidelines-owning-memory): parented to this
+    m_conflictModel = new NamedRowsModel({QStringLiteral("scene"), QStringLiteral("reason")}, this);  // NOLINT(cppcoreguidelines-owning-memory): parented to this
     if (auto* hosts = activeHostSignals()) {
         connect(hosts, &ActiveHostSignals::servicesChanged, this, [this] {
             m_loaded = false;
+            publish();
             emit changed();
         });
     }
@@ -96,11 +91,13 @@ void TimelineCode::setTimeline(TimelineModel* timeline) {
                 m_scenes.clear();
                 m_conflicts.clear();
                 m_loaded = false;
+                publish();
                 emit changed();
             }
         });
     }
     emit timelineChanged();
+    publish();
     emit changed();
 }
 
@@ -136,14 +133,24 @@ void TimelineCode::detachScene(const QString& scene) {
     if (!scene.isEmpty()) run(Call::Detach, scene);
 }
 
+void TimelineCode::publish() {
+    QList<QVariantList> scenes;
+    for (const auto& scene : std::as_const(m_scenes)) scenes.append({scene.name, scene.groupId, scene.edited});
+    m_sceneModel->setRows(std::move(scenes));
+    QList<QVariantList> conflicts;
+    for (const auto& conflict : std::as_const(m_conflicts)) conflicts.append({conflict.scene, conflict.reason});
+    m_conflictModel->setRows(std::move(conflicts));
+}
+
 void TimelineCode::readLocal() {
     const auto local = localTimelineCode(m_timeline->timeline().document());
-    m_code = local.value(QStringLiteral("code")).toString();
-    m_bakedAt = local.value(QStringLiteral("bakedAt")).toString();
-    m_scenes = local.value(QStringLiteral("scenes")).toList();
+    m_code = local.code;
+    m_bakedAt = local.bakedAt;
+    m_scenes = local.scenes;
     m_error.clear();
     m_loaded = true;
     m_loadedFor = timelineId();
+    publish();
     emit changed();
 }
 
@@ -169,6 +176,7 @@ void TimelineCode::run(Call call, const QString& argument) {
     }
     m_busy = true;
     m_error.clear();
+    publish();
     emit changed();
     QPointer<TimelineCode> self(this);
     const auto encoded = QJsonDocument(input).toJson(QJsonDocument::Compact).toStdString();
@@ -194,6 +202,7 @@ void TimelineCode::finishGet(nodetool::Result<QJsonObject> got) {
     m_loadedFor = timelineId();
     if (!got) {
         m_error = QString::fromStdString(got.error().message);
+        publish();
         emit changed();
         return;
     }
@@ -201,6 +210,7 @@ void TimelineCode::finishGet(nodetool::Result<QJsonObject> got) {
     m_code = data.value(u"code").toString();
     m_bakedAt = data.value(u"bakedAt").toString();
     m_scenes = timelineCodeScenes(data.value(u"scenes").toArray());
+    publish();
     emit changed();
 }
 
@@ -208,15 +218,16 @@ void TimelineCode::finishWrite(Call call, const QString& argument, nodetool::Res
     m_busy = false;
     if (!response) {
         m_error = QString::fromStdString(response.error().message);
+        publish();
         emit changed();
         return;
     }
     const auto& data = response.value();
     if (call == Call::Detach) {
         // The detached scene no longer conflicts.
-        QVariantList kept;
+        QList<TimelineCodeConflict> kept;
         for (const auto& conflict : std::as_const(m_conflicts)) {
-            if (conflict.toMap().value(QStringLiteral("scene")).toString() != argument) kept.append(conflict);
+            if (conflict.scene != argument) kept.append(conflict);
         }
         m_conflicts = kept;
     } else {
@@ -225,6 +236,7 @@ void TimelineCode::finishWrite(Call call, const QString& argument, nodetool::Res
         m_bakeWarnings = stringsOf(data.value(u"warnings"));
     }
     emit written();
+    publish();
     emit changed();
     run(Call::Get, {});
 }

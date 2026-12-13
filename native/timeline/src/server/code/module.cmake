@@ -3,6 +3,7 @@ nt_qml_sources(src/server/code/TimelineCode.h src/server/code/TimelineCode.cpp)
 function(nt_timeline_code_tests)
     qt_add_executable(tst_timelinecode src/server/code/tst_timelinecode.cpp
         src/server/code/TimelineCode.h src/server/code/TimelineCode.cpp
+        src/server/NamedRowsModel.h src/server/NamedRowsModel.cpp
         src/model/TimelineModel.h src/model/TimelineModel.cpp
         src/audio/automation/AutomationRecorder.h
         src/audio/automation/AutomationRecorder.cpp

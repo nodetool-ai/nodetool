@@ -218,7 +218,8 @@ std::vector<Group> table() {
                                {"groupClips", "Group", twoClips}, {"ungroupClips", "Ungroup", groupSelected},
                                {"toggleClipLock", "Lock", selection, [](const QVariantMap& c) { return allTargets(c, [](const QJsonObject& clip) { return clip.value("locked").toBool(); }); }}}},
         {"Clip", "keyframes", 50, {{"addKeyframe", "Add or Remove Keyframe", playheadOnSelectedClip, {}, "Keyframes"},
-                                   {"nextKeyframe", "Next Keyframe", oneClip, {}, "Keyframes"}, {"prevKeyframe", "Previous Keyframe", oneClip, {}, "Keyframes"}}},
+                                   {"nextKeyframe", "Next Keyframe", oneClip, {}, "Keyframes"}, {"prevKeyframe", "Previous Keyframe", oneClip, {}, "Keyframes"},
+                                   {"keyCamera", "Key 3D Camera", playheadOnSelectedClip, {}, "Keyframes"}}},
         {"Clip", "reveal", 70, {{"revealInProject", "Reveal in Library", withAsset, {}, {}, [](const QVariantMap& c) {
             auto* g = gestures(c);
             return g && g->runAction("revealInProject", {{"clipIds", clipTargets(c)}});

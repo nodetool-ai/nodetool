@@ -17,10 +17,10 @@ private slots:
                                 QJsonObject{{"groupId", "nameless"}}};
         const auto rows = nt::server::timelineCodeScenes(scenes);
         QCOMPARE(rows.size(), 2);
-        QCOMPARE(rows[0].toMap().value("name").toString(), "intro");
-        QCOMPARE(rows[0].toMap().value("edited").toBool(), false);
-        QCOMPARE(rows[1].toMap().value("groupId").toString(), "g2");
-        QCOMPARE(rows[1].toMap().value("edited").toBool(), true);
+        QCOMPARE(rows[0].name, QStringLiteral("intro"));
+        QCOMPARE(rows[0].edited, false);
+        QCOMPARE(rows[1].groupId, QStringLiteral("g2"));
+        QCOMPARE(rows[1].edited, true);
     }
     void readsTheStoredSourceOfALocalDocument() {
         const auto clip = [](const char* id, const char* scene) {
@@ -37,21 +37,21 @@ private slots:
                                    {"scenes", QJsonObject{{"intro", QJsonObject{{"hash", "a"}}},
                                                           {"gone", QJsonObject{{"hash", "b"}}}}}}}};
         const auto local = nt::server::localTimelineCode(nt::schema::Document::fromJson(json));
-        QCOMPARE(local.value("code").toString(), "scene('intro')");
-        QCOMPARE(local.value("bakedAt").toString(), "2026-12-13T09:00:00Z");
-        const auto scenes = local.value("scenes").toList();
+        QCOMPARE(local.code, QStringLiteral("scene('intro')"));
+        QCOMPARE(local.bakedAt, QStringLiteral("2026-12-13T09:00:00Z"));
+        const auto& scenes = local.scenes;
         QCOMPARE(scenes.size(), 2);
         // QJsonObject keys come sorted: "gone" first. Its group is missing, so it counts as edited.
-        QCOMPARE(scenes[0].toMap().value("name").toString(), "gone");
-        QCOMPARE(scenes[0].toMap().value("edited").toBool(), true);
-        QCOMPARE(scenes[1].toMap().value("groupId").toString(), "g1");
-        QCOMPARE(scenes[1].toMap().value("edited").toBool(), false);
+        QCOMPARE(scenes[0].name, QStringLiteral("gone"));
+        QCOMPARE(scenes[0].edited, true);
+        QCOMPARE(scenes[1].groupId, QStringLiteral("g1"));
+        QCOMPARE(scenes[1].edited, false);
 
         QJsonObject plain = json;
         plain.remove("source");
         const auto none = nt::server::localTimelineCode(nt::schema::Document::fromJson(plain));
-        QCOMPARE(none.value("code").toString(), QString());
-        QVERIFY(none.value("scenes").toList().isEmpty());
+        QCOMPARE(none.code, QString());
+        QVERIFY(none.scenes.isEmpty());
     }
     void unavailableWithoutAStoredTimeline() {
         nt::server::TimelineCode code;

@@ -1408,7 +1408,8 @@ private slots:
         // This fixture has no save target.
         QCOMPARE(unavailableSave, 1);
         const int editingOff = off - int(unavailableAccountActions.size()) - unavailableSave;
-        if (rich) { QVERIFY2(editingOff < 17, qPrintable(QString::number(editingOff))); } else { QVERIFY(editingOff > 10); }
+        // Key 3D Camera stays off here: the rich fixture has no 3D clip on a free camera.
+        if (rich) { QVERIFY2(editingOff < 18, qPrintable(QString::number(editingOff))); } else { QVERIFY(editingOff > 10); }
         source->setProperty("asset", QVariantMap{});
     }
     void toggleItemsShowACheckmark() {
@@ -1575,7 +1576,7 @@ private slots:
         QTest::addColumn<QString>("path");
         QTest::addColumn<QStringList>("labels");
         QTest::newRow("file") << "File" << QStringList{"Open Recent", "Open Timeline…", "New Timeline", "---",
-            "Save", "---", "New Music Project…", "---", "Export…", "Quick Export…", "Export Frame…", "---", "Import Premiere XML…", "Export to Premiere Pro…", "---",
+            "Save", "---", "New Music Project…", "---", "Export…", "Quick Export…", "Export Frame…", "---", "Import Premiere XML…", "Export to Premiere Pro…", "Export for Final Cut Pro / Resolve…", "---",
             "Project Settings…", "---", "Publish to Cloud…", "Synchronize…", "---",
             "Sign In to NodeTool Cloud…", "Sign In to Another Server…", "Switch Cloud Server…", "Share…", "---", "Settings…", "Quit"};
         QTest::newRow("edit") << "Edit" << QStringList{"Undo", "Redo", "---", "Cut", "Copy", "Paste", "Paste Insert", "Paste Attributes…", "---",
@@ -1587,7 +1588,7 @@ private slots:
         QTest::newRow("video-options") << "Clip > Video Options" << QStringList{"Frame Hold Options…", "Add Frame Hold", "Insert Frame Hold Segment…", "---", "Fit to Frame", "Fill Frame"};
         QTest::newRow("audio-options") << "Clip > Audio Options" << QStringList{"Audio Gain…", "Extract Audio", "Match Loudness", "Duck Music Under Dialogue"};
         QTest::newRow("audio-role") << "Clip > Audio Role" << QStringList{"Dialogue", "Music", "SFX", "Ambience", "No Role"};
-        QTest::newRow("keyframes") << "Clip > Keyframes" << QStringList{"Add or Remove Keyframe", "Next Keyframe", "Previous Keyframe"};
+        QTest::newRow("keyframes") << "Clip > Keyframes" << QStringList{"Add or Remove Keyframe", "Next Keyframe", "Previous Keyframe", "Key 3D Camera"};
         QTest::newRow("takes") << "Clip > Takes" << QStringList{"Show Takes in the Program Monitor", "Record Take Switches"};
         QTest::newRow("sequence") << "Sequence" << QStringList{"Match Frame", "---", "Add Edit", "Add Edit to All Tracks", "---",
             "Add Text at Playhead", "---", "Trim Edit", "Toggle Trim Type", "Exit Trim Mode", "Extend Selected Edit to Playhead", "Extend Previous Edit to Playhead", "Extend Next Edit to Playhead",
@@ -1605,8 +1606,8 @@ private slots:
             "Go to Sequence Start", "Go to Sequence End", "Go to Selection Start", "Go to Selection End", "---",
             "Play Audio While Scrubbing", "Keep Pitch While Shuttling"};
         QTest::newRow("window") << "Window" << QStringList{"Workspaces", "---", "Maximize Frame", "Next Panel", "Previous Panel", "Left Panels", "Right Panels", "---",
-            "Library", "Effects", "Source", "Timeline", "Program", "Reference", "Inspector", "Mixer", "Audio", "Scripts", "Storyboards", "Text", "Effect Controls", "Motion", "Color", "Scopes",
-            "Entities", "Markers", "Files", "Assistant", "AI", "Assistant Review", "Activity", "Music",
+            "Library", "Effects", "Source", "Timeline", "Program", "Reference", "Inspector", "Mixer", "Audio", "Scripts", "Storyboards", "Text", "Effect Controls", "Motion", "Color", "Scopes", "Shot",
+            "Entities", "Markers", "Files", "Assistant", "AI", "Assistant Review", "History", "Code", "Activity", "Music",
             "Piano Roll", "Step Editor", "Step Sequencer", "Effect Chain"};
     }
     void menuBarGroups() {

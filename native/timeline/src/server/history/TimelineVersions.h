@@ -16,19 +16,30 @@
 
 #include <QJsonArray>
 #include <QObject>
-#include <QVariantList>
+#include <QList>
+#include <QString>
 #include <QtQmlIntegration/qqmlintegration.h>
 
 #include <memory>
 
 #include "model/TimelineModel.h"
+#include "server/NamedRowsModel.h"
 
 namespace nt::server {
 
 // One version row for the panel, from either a daemon row (snake_case) or a
 // server list item (camelCase): {version, name, saveType, createdAt,
 // durationMs}, newest first. Rows without a version number are skipped.
-QVariantList timelineVersionRows(const QJsonArray& items);
+struct TimelineVersionRow {
+    int version = 0;
+    QString name;
+    QString saveType;
+    QString createdAt;
+    double durationMs = 0.0;
+    friend bool operator==(const TimelineVersionRow&, const TimelineVersionRow&) = default;
+};
+
+QList<TimelineVersionRow> timelineVersionRows(const QJsonArray& items);
 
 class TimelineVersions : public QObject {
     Q_OBJECT
@@ -38,7 +49,8 @@ class TimelineVersions : public QObject {
     Q_PROPERTY(bool available READ available NOTIFY changed)
     Q_PROPERTY(bool busy READ busy NOTIFY changed)
     Q_PROPERTY(bool loaded READ loaded NOTIFY changed)
-    Q_PROPERTY(QVariantList versions READ versions NOTIFY changed)
+    // Rows with the roles version, name, saveType, createdAt and durationMs.
+    Q_PROPERTY(nt::server::NamedRowsModel* versions READ versionModel CONSTANT)
     Q_PROPERTY(QString error READ error NOTIFY changed)
 public:
     explicit TimelineVersions(QObject* parent = nullptr);
@@ -49,7 +61,8 @@ public:
     bool available() const;
     bool busy() const { return m_busy; }
     bool loaded() const { return m_loaded; }
-    QVariantList versions() const { return m_versions; }
+    QList<TimelineVersionRow> versions() const { return m_versions; }
+    NamedRowsModel* versionModel() const { return m_versionModel; }
     QString error() const { return m_error; }
 
     Q_INVOKABLE void refresh();
@@ -68,13 +81,15 @@ private:
     enum class Call { List, Create, Restore, Delete };
     QString timelineId() const;
     void run(Call call, int version, const QString& name);
+    void setVersions(QList<TimelineVersionRow> rows);
     void finish(nodetool::Result<QJsonArray> listed);
     void finishWrite(Call call, int version, nodetool::Result<bool> written);
 
     TimelineModel* m_timeline = nullptr;  // borrowed from QML, which owns it
     std::shared_ptr<nodetool::qt::Receiver> m_receiver;
     nodetool::Task m_task;
-    QVariantList m_versions;
+    QList<TimelineVersionRow> m_versions;
+    NamedRowsModel* m_versionModel = nullptr;  // owned as a child
     QString m_error;
     QString m_listedFor;
     bool m_busy = false;

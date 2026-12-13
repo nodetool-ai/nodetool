@@ -16,22 +16,41 @@
 #include <QJsonArray>
 #include <QObject>
 #include <QStringList>
-#include <QVariantList>
+#include <QList>
 #include <QtQmlIntegration/qqmlintegration.h>
 
 #include <memory>
 
 #include "model/TimelineModel.h"
+#include "server/NamedRowsModel.h"
 
 namespace nt::server {
 
-// {name, groupId, edited} rows from a server scene report.
-QVariantList timelineCodeScenes(const QJsonArray& scenes);
+// One scene the code made: its group clip and whether the timeline edited it.
+struct TimelineCodeScene {
+    QString name;
+    QString groupId;
+    bool edited = false;
+};
+
+// A scene the last bake kept because the timeline edited it.
+struct TimelineCodeConflict {
+    QString scene;
+    QString reason;
+};
+
+// Rows from a server scene report. Rows without a name are skipped.
+QList<TimelineCodeScene> timelineCodeScenes(const QJsonArray& scenes);
 
 // The stored source of a document, as `get_timeline_code` reads it, without
-// the edited check (that needs the server's scene hash): {code, bakedAt,
-// scenes}. code is empty when the timeline was not built from code.
-QVariantMap localTimelineCode(const nt::schema::Document& document);
+// the edited check (that needs the server's scene hash). code is empty when
+// the timeline was not built from code.
+struct LocalTimelineCode {
+    QString code;
+    QString bakedAt;
+    QList<TimelineCodeScene> scenes;
+};
+LocalTimelineCode localTimelineCode(const nt::schema::Document& document);
 
 class TimelineCode : public QObject {
     Q_OBJECT
@@ -45,9 +64,10 @@ class TimelineCode : public QObject {
     Q_PROPERTY(bool loaded READ loaded NOTIFY changed)
     Q_PROPERTY(QString code READ code NOTIFY changed)
     Q_PROPERTY(QString bakedAt READ bakedAt NOTIFY changed)
-    Q_PROPERTY(QVariantList scenes READ scenes NOTIFY changed)
-    // From the last bake: [{scene, reason}], and the bake's errors and warnings.
-    Q_PROPERTY(QVariantList conflicts READ conflicts NOTIFY changed)
+    // Rows with the roles name, groupId and edited.
+    Q_PROPERTY(nt::server::NamedRowsModel* scenes READ sceneModel CONSTANT)
+    // From the last bake: rows with the roles scene and reason, and the bake's errors and warnings.
+    Q_PROPERTY(nt::server::NamedRowsModel* conflicts READ conflictModel CONSTANT)
     Q_PROPERTY(QStringList bakeErrors READ bakeErrors NOTIFY changed)
     Q_PROPERTY(QStringList bakeWarnings READ bakeWarnings NOTIFY changed)
     Q_PROPERTY(QString error READ error NOTIFY changed)
@@ -63,8 +83,10 @@ public:
     bool loaded() const { return m_loaded; }
     QString code() const { return m_code; }
     QString bakedAt() const { return m_bakedAt; }
-    QVariantList scenes() const { return m_scenes; }
-    QVariantList conflicts() const { return m_conflicts; }
+    QList<TimelineCodeScene> scenes() const { return m_scenes; }
+    QList<TimelineCodeConflict> conflicts() const { return m_conflicts; }
+    NamedRowsModel* sceneModel() const { return m_sceneModel; }
+    NamedRowsModel* conflictModel() const { return m_conflictModel; }
     QStringList bakeErrors() const { return m_bakeErrors; }
     QStringList bakeWarnings() const { return m_bakeWarnings; }
     QString error() const { return m_error; }
@@ -87,6 +109,8 @@ private:
     enum class Call { Get, Set, Rebake, Detach };
     QString timelineId() const;
     void readLocal();
+    // Copies m_scenes and m_conflicts into their models.
+    void publish();
     void run(Call call, const QString& argument);
     void finishGet(nodetool::Result<QJsonObject> got);
     void finishWrite(Call call, const QString& argument, nodetool::Result<QJsonObject> response);
@@ -96,8 +120,10 @@ private:
     nodetool::Task m_task;
     QString m_code;
     QString m_bakedAt;
-    QVariantList m_scenes;
-    QVariantList m_conflicts;
+    QList<TimelineCodeScene> m_scenes;
+    QList<TimelineCodeConflict> m_conflicts;
+    NamedRowsModel* m_sceneModel = nullptr;  // owned as a child
+    NamedRowsModel* m_conflictModel = nullptr;  // owned as a child
     QStringList m_bakeErrors;
     QStringList m_bakeWarnings;
     QString m_error;

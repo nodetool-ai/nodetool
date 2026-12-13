@@ -16,17 +16,17 @@ Ui.Surface {
     variant: Ui.Surface.Canvas
     objectName: "timelineShotPanel"
     clip: true
-    readonly property var editor: {
+    readonly property Item editor: {
         var at = parent
         while (at && at.timeline === undefined) at = at.parent
         return at
     }
-    readonly property var timeline: editor ? editor.timeline : null
-    property var gestures: null
+    readonly property TimelineModel timeline: editor ? editor.timeline : null
+    property ClipGestureController gestures: null
     function attach() { gestures = editor ? Context.itemNamed(editor, "clipGestures") : null }
     Component.onCompleted: Qt.callLater(attach)
     onEditorChanged: Qt.callLater(attach)
-    readonly property var selection: gestures ? gestures.selection : []
+    readonly property list<string> selection: gestures ? gestures.selection : []
 
     ClipInspectorController {
         id: selected
@@ -34,14 +34,16 @@ Ui.Surface {
         timeline: panel.timeline
         clipId: panel.selection.length === 1 ? panel.selection[0] : ""
     }
-    readonly property var clipData: selected.clip || ({})
+    readonly property string clipBoardId: selected.clip.storyboardBoardId || ""
+    readonly property string clipShotId: selected.clip.storyboardShotId || ""
     // A clip plays a shot's take when it carries the board and shot and is not a script line (web isShotClip).
-    readonly property bool isShotClip: !!clipData.storyboardBoardId && !!clipData.storyboardShotId && !clipData.scriptLineId
-        && (clipData.mediaType === "video" || clipData.mediaType === "audio")
-    readonly property string boardId: isShotClip ? clipData.storyboardBoardId : ""
-    readonly property string shotId: isShotClip ? clipData.storyboardShotId : ""
-    readonly property var board: documents.result && documents.result.id === boardId ? documents.result : null
-    readonly property bool shotOnBoard: !!board && ((board.document || {}).shots || []).some(row => row.id === panel.shotId)
+    readonly property bool isShotClip: clipBoardId !== "" && clipShotId !== "" && !selected.scriptLineId
+        && (selected.mediaType === "video" || selected.mediaType === "audio")
+    readonly property string boardId: isShotClip ? clipBoardId : ""
+    readonly property string shotId: isShotClip ? clipShotId : ""
+    // documents.result is the open board: the panel loads only the selected clip's board.
+    readonly property bool hasBoard: !!documents.result && documents.result.id === boardId
+    readonly property bool shotOnBoard: hasBoard && ((documents.result.document || {}).shots || []).some(row => row.id === panel.shotId)
 
     AssistController { id: documents; objectName: "shotPanelDocuments"; timeline: panel.timeline; documentOnly: true }
     StoryWorkspace { id: drafts; controller: documents }
@@ -52,7 +54,7 @@ Ui.Surface {
         onSaved: board => documents.openStoryboard(board.id)
     }
     function load() {
-        if (visible && boardId !== "" && !board && !documents.busy) documents.openStoryboard(boardId)
+        if (visible && boardId !== "" && !hasBoard && !documents.busy) documents.openStoryboard(boardId)
     }
     onBoardIdChanged: Qt.callLater(load)
     onVisibleChanged: Qt.callLater(load)
@@ -85,7 +87,7 @@ Ui.Surface {
         Ui.EmptyState {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            visible: panel.isShotClip && !!panel.board && !panel.shotOnBoard
+            visible: panel.isShotClip && panel.hasBoard && !panel.shotOnBoard
             title: "Shot not on its board"
             message: "The storyboard no longer has this shot. Unlink the clip to keep its footage as a plain clip."
         }
@@ -106,8 +108,8 @@ Ui.Surface {
                 objectName: "shotPanelDerive"
                 text: "Derive shot"
                 density: Ui.EditorButton.Compact
-                visible: panel.clipData.mediaType === "video"
-                enabled: !!panel.board && !renders.busy
+                visible: selected.mediaType === "video"
+                enabled: panel.hasBoard && !renders.busy
                 onClicked: deriveDialog.open()
             }
             Item { Layout.fillWidth: true }
@@ -121,7 +123,7 @@ Ui.Surface {
         }
         Ui.Text {
             Layout.alignment: Qt.AlignHCenter
-            visible: panel.isShotClip && !panel.board && documents.busy
+            visible: panel.isShotClip && !panel.hasBoard && documents.busy
             text: "Loading the shot…"
             tone: Ui.Text.Secondary
         }
@@ -182,7 +184,7 @@ Ui.Surface {
                     text: "Derive"
                     variant: Ui.EditorButton.Primary
                     onClicked: {
-                        renders.derive(panel.board, selected.clipId, deriveDialog.frameCount, deriveAction.text)
+                        renders.derive(documents.result, selected.clipId, deriveDialog.frameCount, deriveAction.text)
                         deriveDialog.close()
                     }
                 }

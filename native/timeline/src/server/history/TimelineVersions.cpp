@@ -40,28 +40,26 @@ std::string restoreWriter() { return QUuid::createUuid().toString(QUuid::Id128).
 
 }  // namespace
 
-QVariantList timelineVersionRows(const QJsonArray& items) {
-    std::vector<QVariantMap> rows;
+QList<TimelineVersionRow> timelineVersionRows(const QJsonArray& items) {
+    QList<TimelineVersionRow> rows;
     for (const auto& item : items) {
         const auto row = item.toObject();
         const auto version = row.value(u"version");
         if (!version.isDouble()) continue;
-        QVariantMap out;
-        out.insert(QStringLiteral("version"), version.toInt());
         const auto name = row.value(u"name");
-        out.insert(QStringLiteral("name"), name.isString() ? name.toString() : QString());
-        out.insert(QStringLiteral("saveType"), field(row, u"saveType", u"save_type").toString(QStringLiteral("autosave")));
-        out.insert(QStringLiteral("createdAt"), field(row, u"createdAt", u"created_at").toString());
-        out.insert(QStringLiteral("durationMs"), field(row, u"durationMs", u"duration_ms").toDouble(0));
-        rows.push_back(std::move(out));
+        rows.append({version.toInt(), name.isString() ? name.toString() : QString(),
+                     field(row, u"saveType", u"save_type").toString(QStringLiteral("autosave")),
+                     field(row, u"createdAt", u"created_at").toString(),
+                     field(row, u"durationMs", u"duration_ms").toDouble(0)});
     }
-    std::ranges::stable_sort(rows, [](const QVariantMap& a, const QVariantMap& b) {
-        return a.value(QStringLiteral("version")).toInt() > b.value(QStringLiteral("version")).toInt();
-    });
-    return {rows.begin(), rows.end()};
+    std::ranges::stable_sort(rows, [](const TimelineVersionRow& a, const TimelineVersionRow& b) { return a.version > b.version; });
+    return rows;
 }
 
 TimelineVersions::TimelineVersions(QObject* parent) : QObject(parent), m_receiver(nodetool::qt::Receiver::create(this)) {
+    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory): parented to this
+    m_versionModel = new NamedRowsModel({QStringLiteral("version"), QStringLiteral("name"), QStringLiteral("saveType"),
+                                         QStringLiteral("createdAt"), QStringLiteral("durationMs")}, this);
     if (auto* hosts = activeHostSignals()) {
         connect(hosts, &ActiveHostSignals::servicesChanged, this, [this] {
             m_loaded = false;
@@ -79,7 +77,7 @@ void TimelineVersions::setTimeline(TimelineModel* timeline) {
     if (timeline) {
         connect(timeline, &TimelineModel::timelineIdChanged, this, [this] {
             if (timelineId() != m_listedFor) {
-                m_versions.clear();
+                setVersions({});
                 m_loaded = false;
                 emit changed();
             }
@@ -87,6 +85,14 @@ void TimelineVersions::setTimeline(TimelineModel* timeline) {
     }
     emit timelineChanged();
     emit changed();
+}
+
+void TimelineVersions::setVersions(QList<TimelineVersionRow> rows) {
+    m_versions = std::move(rows);
+    QList<QVariantList> table;
+    table.reserve(m_versions.size());
+    for (const auto& row : std::as_const(m_versions)) table.append({row.version, row.name, row.saveType, row.createdAt, row.durationMs});
+    m_versionModel->setRows(std::move(table));
 }
 
 QString TimelineVersions::timelineId() const {
@@ -189,7 +195,7 @@ void TimelineVersions::finish(nodetool::Result<QJsonArray> listed) {
     m_loaded = true;
     m_listedFor = timelineId();
     if (listed) {
-        m_versions = timelineVersionRows(listed.value());
+        setVersions(timelineVersionRows(listed.value()));
     } else {
         m_error = textOf(listed.error().message);
     }

@@ -1,8 +1,10 @@
-nt_qml_sources(src/server/history/TimelineVersions.h src/server/history/TimelineVersions.cpp)
+nt_qml_sources(src/server/history/TimelineVersions.h src/server/history/TimelineVersions.cpp
+    src/server/NamedRowsModel.h src/server/NamedRowsModel.cpp)
 
 function(nt_timeline_history_tests)
     qt_add_executable(tst_timelineversions src/server/history/tst_timelineversions.cpp
         src/server/history/TimelineVersions.h src/server/history/TimelineVersions.cpp
+        src/server/NamedRowsModel.h src/server/NamedRowsModel.cpp
         src/model/TimelineModel.h src/model/TimelineModel.cpp
         src/audio/automation/AutomationRecorder.h
         src/audio/automation/AutomationRecorder.cpp

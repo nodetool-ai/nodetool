@@ -15,14 +15,14 @@ Ui.Surface {
     id: panel
     variant: Ui.Surface.Canvas
     objectName: "timelineCodePanel"
-    readonly property var editor: {
+    readonly property Item editor: {
         var at = parent
         while (at && at.timeline === undefined) at = at.parent
         return at
     }
-    readonly property var timeline: editor ? editor.timeline : null
+    readonly property TimelineModel timeline: editor ? editor.timeline : null
     // The editor's saver, flushed before a bake so the server bakes against the last edits.
-    readonly property var saver: editor && editor.saver !== undefined ? editor.saver : null
+    readonly property QtObject saver: editor && editor.saver !== undefined ? editor.saver : null
     readonly property alias code: store
     readonly property bool hasCode: store.code.length > 0
     clip: true
@@ -138,36 +138,37 @@ Ui.Surface {
             model: store.conflicts
             delegate: ColumnLayout {
                 id: conflict
-                required property var modelData
+                required property string scene
+                required property string reason
                 Layout.fillWidth: true
                 spacing: Ui.Metrics.xs
                 Ui.Banner {
                     Layout.fillWidth: true
                     status: Ui.Status.Warning
-                    message: "Scene " + conflict.modelData.scene + " kept its timeline edits: " + conflict.modelData.reason
+                    message: "Scene " + conflict.scene + " kept its timeline edits: " + conflict.reason
                 }
                 RowLayout {
                     spacing: Ui.Metrics.sm
                     Ui.EditorButton {
-                        objectName: "codeOverwrite" + conflict.modelData.scene
+                        objectName: "codeOverwrite" + conflict.scene
                         text: "Overwrite with code"
                         density: Ui.EditorButton.Compact
                         enabled: !store.busy
-                        onClicked: { panel.flush(); store.overwriteScene(conflict.modelData.scene) }
+                        onClicked: { panel.flush(); store.overwriteScene(conflict.scene) }
                     }
                     Ui.EditorButton {
-                        objectName: "codeDetach" + conflict.modelData.scene
+                        objectName: "codeDetach" + conflict.scene
                         text: "Detach"
                         density: Ui.EditorButton.Compact
                         enabled: !store.busy
-                        onClicked: store.detachScene(conflict.modelData.scene)
+                        onClicked: store.detachScene(conflict.scene)
                     }
                 }
             }
         }
         Ui.Text {
             Layout.fillWidth: true
-            visible: panel.hasCode && store.scenes.length > 0
+            visible: panel.hasCode && store.scenes.count > 0
             text: "Scenes"
             role: Ui.Typography.SansLabel
         }
@@ -176,22 +177,24 @@ Ui.Surface {
             objectName: "codeScenes"
             Layout.fillWidth: true
             Layout.preferredHeight: Math.min(contentHeight, Ui.Metrics.touch * 6)
-            visible: panel.hasCode && store.scenes.length > 0
+            visible: panel.hasCode && store.scenes.count > 0
             clip: true
             spacing: Ui.Metrics.micro
             model: store.scenes
             delegate: Ui.ListRow {
                 id: row
-                required property var modelData
+                required property string name
+                required property string groupId
+                required property bool edited
                 width: ListView.view.width
                 accessibleName: "Select scene " + modelData.name
-                enabled: row.modelData.groupId !== ""
-                onClicked: panel.selectScene(row.modelData.groupId)
+                enabled: row.groupId !== ""
+                onClicked: panel.selectScene(row.groupId)
                 RowLayout {
                     width: row.availableWidth
                     spacing: Ui.Metrics.sm
-                    Ui.Text { Layout.fillWidth: true; text: row.modelData.name; role: Ui.Typography.SansLabel; elide: Text.ElideRight }
-                    Ui.Chip { visible: row.modelData.edited; variant: Ui.Chip.Tone; tone: Ui.Text.Secondary; text: "Edited" }
+                    Ui.Text { Layout.fillWidth: true; text: row.name; role: Ui.Typography.SansLabel; elide: Text.ElideRight }
+                    Ui.Chip { visible: row.edited; variant: Ui.Chip.Tone; tone: Ui.Text.Secondary; text: "Edited" }
                 }
             }
         }

@@ -195,12 +195,18 @@ private slots:
         }
         QVERIFY(actions.size() > 50);
         for (const auto& action : actions) {
-            loadDocument(R"({"name":"Fixture","fps":30,"width":640,"height":360,"durationMs":10000,
+            const auto fixture = QStringLiteral(R"({"name":"Fixture","fps":30,"width":640,"height":360,"durationMs":10000,
               "tracks":[{"id":"v","name":"Video","type":"video","index":0},{"id":"w","name":"Video 2","type":"video","index":1},
                         {"id":"a","name":"Audio","type":"audio","index":2}],
               "clips":[{"id":"c","trackId":"v","name":"Still","mediaType":"image","startMs":1000,"durationMs":2000,"currentAssetId":"asset-1"},
                        {"id":"d","trackId":"v","name":"Later","mediaType":"image","startMs":5000,"durationMs":1000},
-                       {"id":"s","trackId":"a","name":"Sound","mediaType":"audio","startMs":5000,"durationMs":1000}]})");
+                       {"id":"s","trackId":"a","name":"Sound","mediaType":"audio","startMs":5000,"durationMs":1000}%1]})")
+                .arg(action == "keyCamera"
+                    // Alt+C keys a free 3D camera, so that key gets a 3D clip on one.
+                    ? QStringLiteral(R"(,{"id":"m","trackId":"w","name":"Set","mediaType":"model3d","startMs":1000,"durationMs":2000,
+                          "model3dStyle":{"camera":{"mode":"free","position":[0,1.6,5],"target":[0,1,0],"rollDeg":0,"fovDeg":40}}})")
+                    : QString()).toUtf8();
+            loadDocument(fixture.constData());
             gestures()->setActiveTool("select");
             auto* dockStore = qobject_cast<DockLayoutStore*>(view->rootObject()->property("dockStore").value<QObject*>());
             dockStore->switchWorkspace(0);
@@ -215,6 +221,7 @@ private slots:
             gestures()->viewState()->setRangeOut(1400);
             gestures()->setSelection(action == "groupClips" ? QStringList{"c", "d"}
                 : action == "audioGain" || action == "applyDefaultAudioTransition" || action.startsWith("clipVolume") ? QStringList{"s"}
+                : action == "keyCamera" ? QStringList{"m"}
                 : QStringList{"c"});
             if (action == "paste" || action == "pasteInsert" || action == "pasteAttributes") { QVERIFY(gestures()->runAction("copy")); }
             if (action.contains("Marker")) { model.addMarker(1500, "A"); clock.seek(1500); }

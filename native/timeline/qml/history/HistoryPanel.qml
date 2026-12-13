@@ -11,14 +11,14 @@ Ui.Surface {
     id: panel
     variant: Ui.Surface.Canvas
     objectName: "timelineHistoryPanel"
-    readonly property var editor: {
+    readonly property Item editor: {
         var at = parent
         while (at && at.timeline === undefined) at = at.parent
         return at
     }
-    readonly property var timeline: editor ? editor.timeline : null
+    readonly property TimelineModel timeline: editor ? editor.timeline : null
     // The editor's saver, flushed before a version is taken so it holds the last edits.
-    readonly property var saver: editor && editor.saver !== undefined ? editor.saver : null
+    readonly property QtObject saver: editor && editor.saver !== undefined ? editor.saver : null
     readonly property alias versions: store
     property int pendingVersion: 0
     clip: true
@@ -80,7 +80,7 @@ Ui.Surface {
         Ui.EmptyState {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            visible: !store.available || (store.loaded && store.versions.length === 0)
+            visible: !store.available || (store.loaded && store.versions.count === 0)
             title: store.available ? "No versions yet" : "No version history"
             message: store.available ? "Save a version to come back to this point later. Autosaves appear here too."
                                      : "Versions are kept for timelines in your library. A timeline opened from a file has none."
@@ -90,39 +90,42 @@ Ui.Surface {
             objectName: "historyList"
             Layout.fillWidth: true
             Layout.fillHeight: true
-            visible: store.available && store.versions.length > 0
+            visible: store.available && store.versions.count > 0
             clip: true
             spacing: Ui.Metrics.micro
             model: store.versions
             delegate: Ui.ListRow {
                 id: row
-                required property var modelData
+                required property int version
+                required property string name
+                required property string saveType
+                required property string createdAt
                 width: ListView.view.width
-                accessibleName: panel.label(modelData)
+                accessibleName: panel.label(row)
                 RowLayout {
                     width: row.availableWidth
                     spacing: Ui.Metrics.sm
                     ColumnLayout {
                         Layout.fillWidth: true
                         spacing: 0
-                        Ui.Text { Layout.fillWidth: true; text: panel.label(row.modelData); role: Ui.Typography.SansLabel; elide: Text.ElideRight }
-                        Ui.Text { Layout.fillWidth: true; text: panel.when(row.modelData); role: Ui.Typography.SansCaption; tone: Ui.Text.Secondary; elide: Text.ElideRight }
+                        Ui.Text { Layout.fillWidth: true; text: panel.label(row); role: Ui.Typography.SansLabel; elide: Text.ElideRight }
+                        Ui.Text { Layout.fillWidth: true; text: panel.when(row); role: Ui.Typography.SansCaption; tone: Ui.Text.Secondary; elide: Text.ElideRight }
                     }
                     Ui.EditorButton {
-                        objectName: "historyRestore" + row.modelData.version
+                        objectName: "historyRestore" + row.version
                         text: "Restore"
                         density: Ui.EditorButton.Compact
                         enabled: !store.busy
-                        accessibleName: "Restore " + panel.label(row.modelData)
-                        onClicked: { panel.pendingVersion = row.modelData.version; restoreDialog.open() }
+                        accessibleName: "Restore " + panel.label(row)
+                        onClicked: { panel.pendingVersion = row.version; restoreDialog.open() }
                     }
                     Ui.ToolbarIconButton {
-                        objectName: "historyDelete" + row.modelData.version
+                        objectName: "historyDelete" + row.version
                         iconName: "deleteOutline"
                         enabled: !store.busy
-                        accessibleName: "Delete " + panel.label(row.modelData)
+                        accessibleName: "Delete " + panel.label(row)
                         description: accessibleName
-                        onClicked: { panel.pendingVersion = row.modelData.version; deleteDialog.open() }
+                        onClicked: { panel.pendingVersion = row.version; deleteDialog.open() }
                     }
                 }
             }

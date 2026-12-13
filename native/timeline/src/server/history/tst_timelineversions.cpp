@@ -22,13 +22,13 @@ private slots:
         };
         const auto rows = nt::server::timelineVersionRows(daemonRows);
         QCOMPARE(rows.size(), 3);
-        QCOMPARE(rows[0].toMap().value("version").toInt(), 3);
-        QCOMPARE(rows[0].toMap().value("name").toString(), "Cut 2");
-        QCOMPARE(rows[0].toMap().value("saveType").toString(), "manual");
-        QCOMPARE(rows[0].toMap().value("durationMs").toDouble(), 5000.0);
-        QCOMPARE(rows[1].toMap().value("version").toInt(), 2);
-        QCOMPARE(rows[1].toMap().value("name").toString(), QString());
-        QCOMPARE(rows[2].toMap().value("createdAt").toString(), "2026-12-12T10:00:00Z");
+        QCOMPARE(rows[0].version, 3);
+        QCOMPARE(rows[0].name, QStringLiteral("Cut 2"));
+        QCOMPARE(rows[0].saveType, QStringLiteral("manual"));
+        QCOMPARE(rows[0].durationMs, 5000.0);
+        QCOMPARE(rows[1].version, 2);
+        QCOMPARE(rows[1].name, QString());
+        QCOMPARE(rows[2].createdAt, QStringLiteral("2026-12-12T10:00:00Z"));
 
         const QJsonArray serverItems{QJsonObject{{"id", "b"}, {"timelineId", "t"}, {"version", 3}, {"name", "Cut 2"},
                                                  {"saveType", "manual"}, {"createdAt", "2026-12-12T12:00:00Z"},
