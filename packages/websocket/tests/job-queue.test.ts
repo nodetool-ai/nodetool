@@ -33,10 +33,15 @@ describe("JobConcurrencyQueue", () => {
   it("removes a queued job by id and recomputes positions", () => {
     const q = new JobConcurrencyQueue();
     q.enqueue(req("a"));
-    q.enqueue(req("b"));
-    q.enqueue(req("c"));
+    const waiting = req("b");
+    const following = req("c");
+    const waitingPosition = q.enqueue(waiting);
+    const followingPosition = q.enqueue(following);
+    expect(q.positionOf(following, followingPosition)).toBe(3);
     const removed = q.remove("b");
     expect(removed?.job_id).toBe("b");
+    expect(q.positionOf(waiting, waitingPosition)).toBe(0);
+    expect(q.positionOf(following, followingPosition)).toBe(2);
     expect(q.positions()).toEqual([
       { jobId: "a", workflowId: "wf", position: 1, concurrent: false },
       { jobId: "c", workflowId: "wf", position: 2, concurrent: false }

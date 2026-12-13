@@ -2,13 +2,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const admitSpend = vi.fn();
 const admitQuota = vi.fn();
-const reserveSpend = vi.fn();
+const admitAndReserveSpend = vi.fn();
 const releaseSpend = vi.fn();
 const getModelUnitPrice = vi.fn();
 
 vi.mock("../src/credit-gate.js", () => ({
   admitSpend: (...args: unknown[]) => admitSpend(...args),
-  reserveSpend: (...args: unknown[]) => reserveSpend(...args),
+  admitAndReserveSpend: (...args: unknown[]) => admitAndReserveSpend(...args),
   releaseSpend: (...args: unknown[]) => releaseSpend(...args)
 }));
 vi.mock("@nodetool-ai/model-pricing", () => ({
@@ -29,7 +29,7 @@ import {
 beforeEach(() => {
   admitSpend.mockReset().mockResolvedValue({ allowed: true });
   admitQuota.mockReset().mockResolvedValue({ allowed: true });
-  reserveSpend.mockReset();
+  admitAndReserveSpend.mockReset().mockResolvedValue({ allowed: true });
   releaseSpend.mockReset();
   getModelUnitPrice.mockReset().mockReturnValue(null);
 });
@@ -157,8 +157,7 @@ describe("generationAdmissionFor", () => {
       { provider: "nodetool", capability: "text_to_video", model: "veo" },
       "gen-1"
     );
-    expect(admitSpend).toHaveBeenCalledWith("u1", 2, ["veo"]);
-    expect(reserveSpend).toHaveBeenCalledWith("u1", "mcp-generation:gen-1", 2);
+    expect(admitAndReserveSpend).toHaveBeenCalledWith("u1", 2, ["veo"], "mcp-generation:gen-1");
 
     emit({ type: "prediction", id: "gen-1", status: "running" } as unknown as ProcessingMessage);
     expect(releaseSpend).not.toHaveBeenCalled();
@@ -166,15 +165,27 @@ describe("generationAdmissionFor", () => {
     expect(releaseSpend).toHaveBeenCalledWith("u1", "mcp-generation:gen-1");
   });
 
+  it("releases the managed estimate when quota refuses a generation", async () => {
+    getModelUnitPrice.mockReturnValue({ unit_price: 2, declined: false });
+    admitQuota.mockResolvedValue({ allowed: false, kind: "permission", reason: "No quota." });
+    const { context } = fakeContext();
+    const admit = generationAdmissionFor("u1", context);
+    await expect(
+      admit({ provider: "nodetool", capability: "text_to_video", model: "veo" }, "gen-4")
+    ).rejects.toThrow("No quota.");
+    expect(releaseSpend).toHaveBeenCalledWith("u1", "mcp-generation:gen-4");
+  });
+
   it("reserves nothing when the call is refused or has no estimate", async () => {
     const { context } = fakeContext();
     const admit = generationAdmissionFor("u1", context);
     await admit({ provider: "nodetool", capability: "text_to_image", model: "x" }, "gen-2");
     getModelUnitPrice.mockReturnValue({ unit_price: 2, declined: false });
-    admitSpend.mockResolvedValue({ allowed: false, refusal: "insufficient_credits", reason: "No credits." });
+    expect(admitAndReserveSpend).not.toHaveBeenCalled();
+    admitAndReserveSpend.mockResolvedValue({ allowed: false, refusal: "insufficient_credits", reason: "No credits." });
     await expect(
       admit({ provider: "nodetool", capability: "text_to_video", model: "veo" }, "gen-3")
     ).rejects.toThrow("No credits.");
-    expect(reserveSpend).not.toHaveBeenCalled();
+    expect(releaseSpend).not.toHaveBeenCalled();
   });
 });

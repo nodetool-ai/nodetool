@@ -581,16 +581,16 @@ let servicesShutdownPromise: Promise<void> | null = null;
 let windowsSweepPromise: Promise<StopBundledProcessesResult> | null = null;
 let windowsSweepCompleted = false;
 let lastWindowsSweepResult: StopBundledProcessesResult | null = null;
-let finalShutdownPromise: Promise<void> | null = null;
+let finalShutdownPromise: Promise<boolean> | null = null;
 let explicitUpdateInstallRequested = false;
 let quitTriggered = false;
 
+function getOpenWindows(): BrowserWindow[] {
+  return (BrowserWindow?.getAllWindows?.() ?? []).filter((w) => !w.isDestroyed());
+}
+
 function hasAnyOpenWindows(): boolean {
-  const openLocal =
-    typeof BrowserWindow?.getAllWindows === "function"
-      ? BrowserWindow.getAllWindows().some((w) => !w.isDestroyed())
-      : false;
-  return openLocal || hasOpenCloudWindow();
+  return getOpenWindows().length > 0 || hasOpenCloudWindow();
 }
 
 function closeWindowRespectingBeforeUnload(
@@ -641,24 +641,21 @@ function closeWindowRespectingBeforeUnload(
       } catch {
         // Window may already be closing.
       }
-      let choice = 1;
-      if (typeof dialog.showMessageBoxSync === "function") {
-        choice = dialog.showMessageBoxSync(win, {
-          type: "question",
-          title: "Unsaved Changes",
-          message: "You have unsaved changes or saves in progress.",
-          detail:
-            mode === "update"
-              ? "Save your work before restarting to install the update, or discard unsaved changes to restart now."
-              : "Save your work before quitting, or discard unsaved changes to quit now.",
-          buttons: [
-            mode === "update" ? "Discard and Restart" : "Discard and Quit",
-            "Cancel",
-          ],
-          defaultId: 1,
-          cancelId: 1,
-        });
-      }
+      const choice = dialog.showMessageBoxSync?.(win, {
+        type: "question",
+        title: "Unsaved Changes",
+        message: "You have unsaved changes or saves in progress.",
+        detail:
+          mode === "update"
+            ? "Save your work before restarting to install the update, or discard unsaved changes to restart now."
+            : "Save your work before quitting, or discard unsaved changes to quit now.",
+        buttons: [
+          mode === "update" ? "Discard and Restart" : "Discard and Quit",
+          "Cancel",
+        ],
+        defaultId: 1,
+        cancelId: 1,
+      }) ?? 1;
       if (choice === 0) {
         unloadEvent.preventDefault();
         armTimer();
@@ -688,16 +685,22 @@ function closeWindowRespectingBeforeUnload(
   });
 }
 
+async function closeCloudWindowForShutdown(): Promise<boolean> {
+  if (await flushCloudWindowForQuit({ abortOnFailure: true })) {
+    return true;
+  }
+  dialog.showErrorBox(
+    "Cloud drafts could not be saved",
+    "NodeTool is still running. Save your changes in the cloud window, then try quitting or restarting again.",
+  );
+  return false;
+}
+
 async function closeOpenWindowsForShutdown(
   mode: "update" | "quit",
 ): Promise<boolean> {
   isClosingWindowsForShutdown = true;
   try {
-    const getOpenWindows =
-      typeof BrowserWindow?.getAllWindows === "function"
-        ? () => BrowserWindow.getAllWindows().filter((w) => !w.isDestroyed())
-        : () => [];
-
     const openWindows = getOpenWindows();
     const localWindows = openWindows.filter(
       (w) => !isCloudWindowId(w.webContents?.id),
@@ -714,13 +717,8 @@ async function closeOpenWindowsForShutdown(
       }
     }
 
-    // Flush cloud window drafts while the local backend is still running.
-    // Abort rather than destroying the cloud window if draft flushing times out.
-    if (hasOpenCloudWindow()) {
-      const cloudClosed = await flushCloudWindowForQuit({ abortOnTimeout: true });
-      if (!cloudClosed) {
-        return false;
-      }
+    if (hasOpenCloudWindow() && !(await closeCloudWindowForShutdown())) {
+      return false;
     }
 
     const remaining = getOpenWindows();
@@ -821,7 +819,7 @@ function runWindowsSweepOnce(): Promise<StopBundledProcessesResult> {
   return promise;
 }
 
-function beginShutdown(options: { explicitUpdateInstall: boolean }): Promise<void> {
+function beginShutdown(options: { explicitUpdateInstall: boolean }): Promise<boolean> {
   isAppQuitting = true;
   if (options.explicitUpdateInstall) {
     explicitUpdateInstallRequested = true;
@@ -829,8 +827,12 @@ function beginShutdown(options: { explicitUpdateInstall: boolean }): Promise<voi
 
   if (!finalShutdownPromise) {
     finalShutdownPromise = (async () => {
-      if (hasOpenCloudWindow()) {
-        await flushCloudWindowForQuit({ abortOnTimeout: false });
+      // A cloud window may have opened since window approval.
+      if (hasOpenCloudWindow() && !(await closeCloudWindowForShutdown())) {
+        isAppQuitting = false;
+        explicitUpdateInstallRequested = false;
+        finalShutdownPromise = null;
+        return false;
       }
       // Dispose the cloud window manager before disposing CloudAccount so
       // recovery after a failed update install binds a fresh manager to the
@@ -856,10 +858,14 @@ function beginShutdown(options: { explicitUpdateInstall: boolean }): Promise<voi
       }
 
       shutdownCompleted = true;
+      return true;
     })();
   }
 
-  return finalShutdownPromise.then(async () => {
+  return finalShutdownPromise.then(async (completed) => {
+    if (!completed) {
+      return false;
+    }
     // If an explicit update install joined after normal shutdown skipped the
     // Windows sweep (never attempted yet during this shutdown), run it now
     // before NSIS starts. Never auto-retry a failed or timed-out sweep within
@@ -875,6 +881,7 @@ function beginShutdown(options: { explicitUpdateInstall: boolean }): Promise<voi
         shutdownCompleted = true;
       }
     }
+    return true;
   });
 }
 
@@ -955,7 +962,9 @@ setBeforeUpdateQuitHandler(async () => {
   }
 
   explicitUpdateInstallRequested = true;
-  await beginShutdown({ explicitUpdateInstall: true });
+  if (!(await beginShutdown({ explicitUpdateInstall: true }))) {
+    return false;
+  }
 
   if (!isQuittingForUpdate()) {
     logMessage("Update install failed while shutting down services");

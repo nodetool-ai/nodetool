@@ -502,6 +502,25 @@ const updatesApi = {
     ipcRenderer.invoke(IpcChannels.INSTALL_UPDATE),
 };
 
+const settingsApi: Window["api"]["settings"] = {
+  getCloseBehavior: () => ipcRenderer.invoke(IpcChannels.SETTINGS_GET_CLOSE_BEHAVIOR),
+  setCloseBehavior: (action) =>
+    ipcRenderer.invoke(IpcChannels.SETTINGS_SET_CLOSE_BEHAVIOR, action),
+  getSystemInfo: () => ipcRenderer.invoke(IpcChannels.GET_SYSTEM_INFO),
+  openSettings: () => ipcRenderer.invoke(IpcChannels.SHOW_SETTINGS),
+};
+
+if (!cloudWindowOrigin) {
+  settingsApi.getAutoUpdates = () =>
+    ipcRenderer.invoke(IpcChannels.SETTINGS_GET_AUTO_UPDATES);
+  settingsApi.setAutoUpdates = (enabled) =>
+    ipcRenderer.invoke(IpcChannels.SETTINGS_SET_AUTO_UPDATES, enabled);
+  settingsApi.getUpdateChannel = () =>
+    ipcRenderer.invoke(IpcChannels.SETTINGS_GET_UPDATE_CHANNEL);
+  settingsApi.setUpdateChannel = (channel) =>
+    ipcRenderer.invoke(IpcChannels.SETTINGS_SET_UPDATE_CHANNEL, channel);
+}
+
 const api = {
   // Platform information (exposed as static value)
   platform: process.platform,
@@ -1023,10 +1042,11 @@ const api = {
     windowReady: (): Promise<CloudDocumentRef[]> => ipcRenderer.invoke(IpcChannels.CLOUD_WINDOW_READY),
     /** Documents opened in the cloud window after it was ready. */
     onWindowDocument: createEventSubscription(IpcChannels.CLOUD_WINDOW_DOCUMENT),
-    /** The cloud window closes because its account signed out or changed: write the drafts, then call windowFlushed. */
+    /** The desktop app asks the cloud window to flush its drafts. */
     onWindowClosing: createEventSubscription(IpcChannels.CLOUD_WINDOW_CLOSING),
-    /** The closing cloud window wrote its drafts. */
-    windowFlushed: (): Promise<void> => ipcRenderer.invoke(IpcChannels.CLOUD_WINDOW_FLUSHED),
+    /** Reports whether every draft flush succeeded. */
+    windowFlushed: (requestId: number, success: boolean): Promise<void> =>
+      ipcRenderer.invoke(IpcChannels.CLOUD_WINDOW_FLUSHED, { requestId, success }),
     /** In the cloud window, a `cloudLocal.*` call on this computer's server. */
     local: (procedure: string, input: Record<string, unknown>): Promise<CloudLocalResult> =>
       ipcRenderer.invoke(IpcChannels.CLOUD_LOCAL_CALL, { procedure, input }),
@@ -1049,44 +1069,7 @@ const api = {
       }),
   },
 
-  // ============================================================================
-  // settings: Application settings
-  // ============================================================================
-  settings: {
-    /** Get the window close behavior setting (Windows only) */
-    getCloseBehavior: () =>
-      ipcRenderer.invoke(IpcChannels.SETTINGS_GET_CLOSE_BEHAVIOR),
-
-    /** Set the window close behavior setting (Windows only) */
-    setCloseBehavior: (action: "ask" | "quit" | "background") =>
-      ipcRenderer.invoke(IpcChannels.SETTINGS_SET_CLOSE_BEHAVIOR, action),
-
-    /** Get system information for about dialog */
-    getSystemInfo: () => ipcRenderer.invoke(IpcChannels.GET_SYSTEM_INFO),
-
-    ...(cloudWindowOrigin
-      ? {}
-      : {
-          /** Get auto-updates setting (opt-in, default is false) */
-          getAutoUpdates: () =>
-            ipcRenderer.invoke(IpcChannels.SETTINGS_GET_AUTO_UPDATES),
-
-          /** Set auto-updates setting (opt-in) */
-          setAutoUpdates: (enabled: boolean) =>
-            ipcRenderer.invoke(IpcChannels.SETTINGS_SET_AUTO_UPDATES, enabled),
-
-          /** Get the selected desktop update channel */
-          getUpdateChannel: () =>
-            ipcRenderer.invoke(IpcChannels.SETTINGS_GET_UPDATE_CHANNEL),
-
-          /** Set the selected desktop update channel */
-          setUpdateChannel: (channel: "latest" | "nightly") =>
-            ipcRenderer.invoke(IpcChannels.SETTINGS_SET_UPDATE_CHANNEL, channel),
-        }),
-
-    /** Open the settings window */
-    openSettings: () => ipcRenderer.invoke(IpcChannels.SHOW_SETTINGS),
-  },
+  settings: settingsApi,
 
   // ============================================================================
   // dialog: Native file/folder dialogs

@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 
 import { initTestDb } from "../src/db.js";
 import { Prediction } from "../src/prediction.js";
@@ -6,6 +6,8 @@ import {
   CREDIT_PLANS,
   USD_PER_CREDIT,
   checkCredits,
+  releaseCreditReservation,
+  reservedSpendUsd,
   creditStatus,
   ensureMonthlyGrant,
   ensureSignupGrant,
@@ -51,6 +53,39 @@ describe("credits", () => {
     else process.env.NODETOOL_SIGNUP_CREDITS = savedSignup;
     if (savedModels === undefined) delete process.env.NODETOOL_CREDIT_MODELS;
     else process.env.NODETOOL_CREDIT_MODELS = savedModels;
+  });
+
+  it("serializes concurrent holds against the same balance", async () => {
+    const attempts = await Promise.all([
+      checkCredits(USER, 2, [], "first"),
+      checkCredits(USER, 2, [], "second")
+    ]);
+    expect(attempts.filter((attempt) => attempt.allowed)).toHaveLength(1);
+    expect((await checkCredits("other", 2, [], "first")).allowed).toBe(true);
+  });
+
+  it("allows new work after an abandoned hold expires", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      await checkCredits(USER, 2, [], "abandoned");
+      expect(await reservedSpendUsd(USER)).toBe(2);
+      vi.setSystemTime(Date.now() + 2 * 60 * 60 * 1000);
+      expect(await reservedSpendUsd(USER)).toBe(0);
+      expect((await checkCredits(USER, 2, [], "next")).allowed).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("holds a retried estimate once and releases only that user's reservation", async () => {
+    await checkCredits(USER, 2, [], "retry");
+    expect((await checkCredits(USER, 2, [], "retry")).allowed).toBe(true);
+    expect(await reservedSpendUsd(USER)).toBe(2);
+    await releaseCreditReservation("other", "retry");
+    expect((await checkCredits(USER, 2, [], "next")).allowed).toBe(false);
+    await releaseCreditReservation(USER, "retry");
+    await releaseCreditReservation(USER, "retry");
+    expect((await checkCredits(USER, 2, [], "next")).allowed).toBe(true);
   });
 
   it("defaults a new user to the free plan and accrues its monthly grant once", async () => {

@@ -8,17 +8,18 @@
  *
  * Thread affinity: the renderer's event loop.
  */
-const flushes = new Set<() => Promise<unknown>>();
+const flushes = new Set<() => Promise<boolean>>();
 
 /** Registers a flush for an open document. Returns the function that removes it. */
-export function registerCloudWindowFlush(flush: () => Promise<unknown>): () => void {
+export function registerCloudWindowFlush(flush: () => Promise<boolean>): () => void {
   flushes.add(flush);
   return () => {
     flushes.delete(flush);
   };
 }
 
-/** Runs every registered flush. Resolves once all have settled, whatever their outcome. */
-export async function flushCloudWindow(): Promise<void> {
-  await Promise.allSettled([...flushes].map((flush) => flush()));
+/** True once every registered flush succeeds. Waits for every document even if one fails. */
+export async function flushCloudWindow(): Promise<boolean> {
+  const results = await Promise.allSettled([...flushes].map(async (flush) => flush()));
+  return results.every((result) => result.status === "fulfilled" && result.value);
 }

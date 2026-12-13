@@ -14,7 +14,7 @@ import { join } from "node:path";
 process.env.ASSET_FOLDER = mkdtempSync(join(tmpdir(), "nt-inference-test-"));
 
 import { describe, it, expect, beforeEach } from "vitest";
-import { closeDb, initTestDb, Asset, Prediction, Storyboard, TimelineSequence, emptyStoryboardDocument } from "@nodetool-ai/models";
+import { closeDb, getRawDb, initTestDb, grantCredits, reservedSpendUsd, Asset, Prediction, Storyboard, TimelineSequence, emptyStoryboardDocument } from "@nodetool-ai/models";
 import type { BaseProvider } from "@nodetool-ai/runtime";
 import { ENTITY_METADATA_KEY, shortResourceId } from "@nodetool-ai/protocol";
 import type { DaemonClientLike } from "@nodetool-ai/daemon-store/node";
@@ -30,7 +30,6 @@ import {
 } from "../src/session/inference.js";
 import { setActiveDaemonStoreClient, resolveSessionModelInterfaces } from "../src/session/model-interfaces.js";
 import { lookupGenerations } from "@nodetool-ai/generation-services";
-import { releaseSpend, reserveSpend, reservedSpendUsd } from "../src/credit-gate.js";
 import { getAssetFileName, retrieveAssetBytes } from "@nodetool-ai/asset-services/asset-paths";
 import { getAssetAdapter } from "@nodetool-ai/asset-services/storage";
 import { storeAssetWithThumbnail } from "@nodetool-ai/asset-services/thumbnail";
@@ -157,6 +156,16 @@ describe("estimateDirectTextSpend boundaries", () => {
   });
 });
 
+// Fail only the cost write so the test can still observe reservation cleanup.
+function failPredictionWrites(): void {
+  getRawDb().exec(`
+    CREATE TEMP TRIGGER IF NOT EXISTS fail_prediction_insert BEFORE INSERT ON nodetool_predictions
+    BEGIN SELECT RAISE(FAIL, 'prediction write failed'); END;
+    CREATE TEMP TRIGGER IF NOT EXISTS fail_prediction_update BEFORE UPDATE ON nodetool_predictions
+    BEGIN SELECT RAISE(FAIL, 'prediction write failed'); END;
+  `);
+}
+
 describe("handleInference", () => {
   beforeEach(() => {
     initTestDb();
@@ -258,7 +267,7 @@ describe("handleInference", () => {
 
   it("refuses a managed inference call the credit gate denies before resolving the provider", async () => {
     const userId = "cg-deny-inference";
-    reserveSpend(userId, "blocker", 1_000_000_000);
+    await grantCredits(userId, -1_000_000, "adjustment");
     try {
       let resolved = false;
       const provider = asProvider({
@@ -286,7 +295,7 @@ describe("handleInference", () => {
       expect(session.messages[0].type).toBe("error");
       expect(String(session.messages[0].message)).toMatch(/credit/i);
     } finally {
-      releaseSpend(userId, "blocker");
+      await grantCredits(userId, 1_000_000, "adjustment");
     }
   });
 
@@ -296,7 +305,7 @@ describe("handleInference", () => {
     const provider = asProvider({
       getTotalCost: () => 0.08,
       async *generateMessagesTraced() {
-        reservedDuringCall = reservedSpendUsd(userId);
+        reservedDuringCall = await reservedSpendUsd(userId);
         yield { type: "chunk", content: "ok" };
       }
     });
@@ -310,7 +319,7 @@ describe("handleInference", () => {
       1
     );
     expect(reservedDuringCall).toBeGreaterThan(0);
-    expect(reservedSpendUsd(userId)).toBe(0);
+    expect(await reservedSpendUsd(userId)).toBe(0);
     expect(session.messages).toEqual([
       { type: "chunk", content: "ok", seq: 1 },
       { type: "inference_done", seq: 1 }
@@ -432,7 +441,7 @@ describe("runDirectTextGeneration", () => {
 
   it("refuses a managed call the credit gate denies, before any provider call", async () => {
     const userId = "cg-deny-text";
-    reserveSpend(userId, "blocker", 1_000_000_000);
+    await grantCredits(userId, -1_000_000, "adjustment");
     try {
       let called = false;
       const provider = asProvider({
@@ -450,7 +459,7 @@ describe("runDirectTextGeneration", () => {
       ).rejects.toThrow(/credit/i);
       expect(called).toBe(false);
     } finally {
-      releaseSpend(userId, "blocker");
+      await grantCredits(userId, 1_000_000, "adjustment");
     }
   });
 
@@ -460,7 +469,7 @@ describe("runDirectTextGeneration", () => {
     const provider = asProvider({
       getTotalCost: () => 0.125,
       async generateMessageTraced() {
-        reservedDuringCall = reservedSpendUsd(userId);
+        reservedDuringCall = await reservedSpendUsd(userId);
         return { role: "assistant", content: "done", toolCalls: null };
       }
     });
@@ -472,7 +481,7 @@ describe("runDirectTextGeneration", () => {
     // The estimate was held while the model ran…
     expect(reservedDuringCall).toBeGreaterThan(0);
     // …and released afterwards, so the next call admits against a clean slate.
-    expect(reservedSpendUsd(userId)).toBe(0);
+    expect(await reservedSpendUsd(userId)).toBe(0);
 
     // The real tracked cost — not the reservation — lands in the ledger.
     const [rows] = await Prediction.paginate(userId, { provider: "nodetool" });
@@ -495,7 +504,7 @@ describe("runDirectTextGeneration", () => {
         textReq({ provider: "nodetool", model: "nodetool/director" })
       )
     ).rejects.toThrow("model unavailable");
-    expect(reservedSpendUsd(userId)).toBe(0);
+    expect(await reservedSpendUsd(userId)).toBe(0);
   });
 
   it("still answers when the cost row cannot be persisted, logging the failure", async () => {
@@ -503,9 +512,7 @@ describe("runDirectTextGeneration", () => {
     const provider = asProvider({
       getTotalCost: () => 0.02,
       async generateMessageTraced() {
-        // Sever the ledger between the model call and the cost row. The
-        // sqlite half of closeDb is synchronous; beforeEach re-initializes.
-        await closeDb();
+        failPredictionWrites();
         return { role: "assistant", content: "answered", toolCalls: null };
       }
     });
@@ -516,7 +523,7 @@ describe("runDirectTextGeneration", () => {
     expect(result.text).toBe("answered");
     expect(session.errors).toHaveLength(1);
     expect(session.errors[0].context).toBe("direct text cost persistence failed");
-    expect(reservedSpendUsd(userId)).toBe(0);
+    expect(await reservedSpendUsd(userId)).toBe(0);
   });
 
   it("records a structured managed call as direct.structured, and no row at zero cost", async () => {
@@ -661,7 +668,7 @@ describe("runDirectMediaGeneration", () => {
       getTotalCost: () => 0.01,
       async textToImages(_params: unknown, n: number) {
         seenCount = n;
-        reservedDuringCall = reservedSpendUsd(userId);
+        reservedDuringCall = await reservedSpendUsd(userId);
         return Array.from({ length: n }, () => PNG_1x1);
       }
     });
@@ -671,7 +678,7 @@ describe("runDirectMediaGeneration", () => {
     );
     expect(seenCount).toBe(1);
     expect(Number.isFinite(reservedDuringCall)).toBe(true);
-    expect(reservedSpendUsd(userId)).toBe(0);
+    expect(await reservedSpendUsd(userId)).toBe(0);
     expect(result.asset_ids).toHaveLength(1);
   });
 
@@ -1257,7 +1264,7 @@ describe("runDirectMediaGeneration", () => {
         variations: 2
       })
     );
-    expect(reservedSpendUsd(userId)).toBe(0);
+    expect(await reservedSpendUsd(userId)).toBe(0);
     const [rows] = await Prediction.paginate(userId, { provider: "nodetool" });
     expect(rows).toHaveLength(1);
     expect(rows[0].cost).toBeCloseTo(0.5);
@@ -1271,9 +1278,7 @@ describe("runDirectMediaGeneration", () => {
     const userId = "cg-media-persist-fail";
     const provider = asProvider({
       getTotalCost: (): number => {
-        // Sever the ledger after the assets are stored but before the cost
-        // row is written. The sqlite half of closeDb is synchronous.
-        void closeDb();
+        failPredictionWrites();
         return 0.5;
       },
       async textToImages(_params: unknown, n: number) {
@@ -1287,7 +1292,7 @@ describe("runDirectMediaGeneration", () => {
     expect(asset_ids).toHaveLength(1);
     expect(session.errors).toHaveLength(1);
     expect(session.errors[0].context).toBe("direct media cost persistence failed");
-    expect(reservedSpendUsd(userId)).toBe(0);
+    expect(await reservedSpendUsd(userId)).toBe(0);
   });
 
   it("releases the managed reservation when the provider throws, and denies over budget", async () => {
@@ -1304,9 +1309,9 @@ describe("runDirectMediaGeneration", () => {
         mediaReq({ provider: "nodetool", model: "nodetool/unpriced-test-model" })
       )
     ).rejects.toThrow("render failed");
-    expect(reservedSpendUsd(userId)).toBe(0);
+    expect(await reservedSpendUsd(userId)).toBe(0);
 
-    reserveSpend(userId, "blocker", 1_000_000_000);
+    await grantCredits(userId, -1_000_000, "adjustment");
     try {
       let called = false;
       const gated = asProvider({
@@ -1324,7 +1329,7 @@ describe("runDirectMediaGeneration", () => {
       ).rejects.toThrow(/credit/i);
       expect(called).toBe(false);
     } finally {
-      releaseSpend(userId, "blocker");
+      await grantCredits(userId, 1_000_000, "adjustment");
     }
   });
 });
@@ -1394,7 +1399,7 @@ describe("runDirectTranscription", () => {
 
   it("refuses a managed transcription the credit gate denies, before the asset lookup", async () => {
     const userId = "cg-deny-transcribe";
-    reserveSpend(userId, "blocker", 1_000_000_000);
+    await grantCredits(userId, -1_000_000, "adjustment");
     try {
       const provider = asProvider({ getTotalCost: () => 0 });
       const { handler } = makeHandler(provider, { userId });
@@ -1406,7 +1411,7 @@ describe("runDirectTranscription", () => {
         })
       ).rejects.toThrow(/credit/i);
     } finally {
-      releaseSpend(userId, "blocker");
+      await grantCredits(userId, 1_000_000, "adjustment");
     }
   });
 

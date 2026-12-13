@@ -22,6 +22,7 @@ import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import {
   Asset,
   Game,
+  ImageDocument,
   ModelObserver,
   Project,
   TimelineSequence,
@@ -422,6 +423,78 @@ describe.each(["local", "cloud"] as const)(
         (await assetRows(source.project.id)).map((row) => row.id).sort()
       ).toEqual([...source.ids].sort());
       expect(await pngFiles(source.folder)).toEqual(source.paths);
+    });
+
+    it("keeps a sketch linked to the imported workflow after folder reconcile", async () => {
+      const source = await projectWithFolder(USER, "Art");
+      const workflow = await Workflow.create<Workflow>({
+        user_id: USER,
+        project_id: source.project.id,
+        name: "Paint",
+        access: "private",
+        graph: { nodes: [], edges: [] }
+      });
+      const raster = png(42);
+      const externalSketchPath = "Sketches/External.sketch.ora";
+      const externalSketch = zipSync({
+        mimetype: [strToU8("image/openraster"), { level: 0 }],
+        "stack.xml": strToU8('<image w="1" h="1"><stack><layer src="data/paint.png"/></stack></image>'),
+        "data/paint.png": raster
+      });
+      await folderOf(source.folder).write(externalSketchPath, externalSketch);
+      const sketch = await ImageDocument.create<ImageDocument>({
+        user_id: USER,
+        project_id: source.project.id,
+        name: "Study",
+        workflow_id: workflow.id,
+        width: 1,
+        height: 1,
+        document: JSON.stringify({
+          sketch: {
+            version: 3,
+            canvas: { width: 1, height: 1, backgroundColor: "#ffffff" },
+            layers: [{
+              // An archive ID can also occur in an embedded raster's path.
+              id: workflow.id,
+              name: "Paint",
+              type: "raster",
+              visible: true,
+              opacity: 1,
+              blendMode: "normal",
+              data: `data:image/png;base64,${Buffer.from(raster).toString("base64")}`
+            }]
+          },
+          layerBindings: []
+        })
+      });
+      const { bytes } = await exportProject(source.project.id);
+      const { project } = await importArchive(bytes);
+      const [importedWorkflow] = await Workflow.listForProjects(USER, [project.id]);
+      const [importedSketch] = await ImageDocument.listForProjects(USER, [project.id]);
+      expect(importedWorkflow!.id).not.toBe(workflow.id);
+      expect(importedSketch!.id).not.toBe(sketch.id);
+      expect(importedSketch!.workflow_id).toBe(importedWorkflow!.id);
+
+      const sketchPath = "Sketches/Study.sketch.ora";
+      const sourceEntries = unzipSync((await folderOf(source.folder).read(sketchPath))!);
+      const importedFolder = folderOf(await folderRowOf(project.id));
+      expect(await importedFolder.read(externalSketchPath)).toEqual(externalSketch);
+      const importedEntries = unzipSync((await importedFolder.read(sketchPath))!);
+      const rasterPath = `data/${workflow.id}.png`;
+      expect(importedEntries[rasterPath]).toEqual(raster);
+      for (const [name, content] of Object.entries(sourceEntries)) {
+        if (name !== "nodetool/sketch.json") {
+          expect(importedEntries[name]).toEqual(content);
+        }
+      }
+
+      await openProject(project.id);
+      expect((await ImageDocument.findById(importedSketch!.id))?.workflow_id).toBe(importedWorkflow!.id);
+      expect(JSON.parse(strFromU8(importedEntries["nodetool/sketch.json"]!))).toMatchObject({
+        id: importedSketch!.id,
+        workflow_id: importedWorkflow!.id,
+        document: { sketch: { layers: [{ id: importedWorkflow!.id, data: rasterPath }] } }
+      });
     });
 
     it("each imported row names its folder file at once, so opening the project changes nothing", async () => {

@@ -36,7 +36,7 @@ export interface WindowLike {
   loadURL(url: string): void;
   send(document: CloudDocumentRef): void;
   /** Tells the page that the window closes. */
-  sendClosing(): void;
+  sendClosing(requestId: number): void;
   onClosed(listener: () => void): void;
 }
 
@@ -89,8 +89,9 @@ export class CloudWindow {
   private queued: CloudDocumentRef[] = [];
   /** Waiters for an explicit flush-and-close before app quit or update restart. */
   private closeWaiters: Array<(closed: boolean) => void> = [];
-  /** When true, a draft-flush timeout keeps the cloud window open and resolves false. */
-  private abortOnCloseTimeout = false;
+  /** A refused or timed-out flush blocks quit while this is true. */
+  private abortOnCloseFailure = false;
+  private closeRequestId = 0;
   /**
    * Every page this launch opened as a cloud window, closed ones included.
    * Electron never reuses a webContents id within a process, so the set
@@ -198,27 +199,25 @@ export class CloudWindow {
   stateChanged(state: CloudAccountState): void {
     const origin = originOfState(state);
     const window = this.window;
-    if (!window || !this.origin || (origin && sameOrigin(origin, this.origin)) || this.cancelClose) {
+    if (!window || !this.origin || (origin && sameOrigin(origin, this.origin))) {
       return;
     }
     this.deps.log("Closing the cloud window: the account it was opened for is no longer signed in");
+    this.abortOnCloseFailure = false;
+    if (this.cancelClose) {
+      return;
+    }
     if (!this.ready) {
       this.closeWindow();
       return;
     }
-    this.cancelClose = this.deps.after(CLOSE_GRACE_MS, () => {
-      if (this.window === window) {
-        this.deps.log("The cloud window did not finish writing its drafts in time", "warn");
-        this.closeWindow();
-      }
-    });
-    window.sendClosing();
+    this.requestDraftFlush(window);
   }
 
-  /** The closing page `webContentsId` wrote its drafts: the window closes now. */
-  flushed(webContentsId: number): void {
-    if (this.cancelClose && this.originFor(webContentsId)) {
-      this.closeWindow();
+  /** Ends the current flush if the closing page reports its result. */
+  flushed(webContentsId: number, requestId: number, success: boolean): void {
+    if (this.cancelClose && requestId === this.closeRequestId && this.originFor(webContentsId)) {
+      this.finishDraftFlush(success, "The cloud window could not write all of its drafts");
     }
   }
 
@@ -228,12 +227,11 @@ export class CloudWindow {
   }
 
   /**
-   * Flushes in-memory drafts in a ready cloud window before closing it for
-   * app quit or update installation. When `abortOnTimeout` is true, a flush
-   * timeout leaves the window open and resolves `false` instead of destroying
-   * unsaved drafts.
+   * Flushes in-memory drafts before closing for app quit or update installation.
+   * With `abortOnFailure`, a failed or timed-out flush leaves the window open
+   * and resolves false. An account change still closes its window.
    */
-  flushAndClose(options: { readonly abortOnTimeout?: boolean } = {}): Promise<boolean> {
+  flushAndClose(options: { readonly abortOnFailure?: boolean } = {}): Promise<boolean> {
     const window = this.window;
     this.queued = [];
     if (!window || window.isDestroyed()) {
@@ -243,39 +241,45 @@ export class CloudWindow {
       this.closeWindow();
       return Promise.resolve(true);
     }
-    const abortOnTimeout = options.abortOnTimeout === true;
+    const abortOnFailure = options.abortOnFailure === true;
     return new Promise<boolean>((resolve) => {
       this.closeWaiters.push(resolve);
       if (!this.cancelClose) {
-        this.abortOnCloseTimeout = abortOnTimeout;
+        this.abortOnCloseFailure = abortOnFailure;
         this.deps.log("Flushing cloud window drafts before closing");
-        this.cancelClose = this.deps.after(CLOSE_GRACE_MS, () => {
-          if (this.window !== window) {
-            return;
-          }
-          if (this.abortOnCloseTimeout) {
-            this.deps.log(
-              "The cloud window did not finish writing its drafts in time; aborting close to preserve drafts",
-              "warn",
-            );
-            this.cancelClose = null;
-            this.abortOnCloseTimeout = false;
-            const waiters = this.closeWaiters;
-            this.closeWaiters = [];
-            for (const finish of waiters) {
-              finish(false);
-            }
-            return;
-          }
-          this.deps.log("The cloud window did not finish writing its drafts in time", "warn");
-          this.closeWindow();
-        });
-        window.sendClosing();
-      } else if (!abortOnTimeout) {
-        // An unstoppable shutdown overrides a prior abort-on-timeout preference.
-        this.abortOnCloseTimeout = false;
+        this.requestDraftFlush(window);
+      } else if (!abortOnFailure) {
+        this.abortOnCloseFailure = false;
       }
     });
+  }
+
+  private requestDraftFlush(window: WindowLike): void {
+    const requestId = ++this.closeRequestId;
+    this.cancelClose = this.deps.after(CLOSE_GRACE_MS, () => {
+      if (this.window === window && requestId === this.closeRequestId && this.cancelClose) {
+        this.finishDraftFlush(false, "The cloud window did not finish writing its drafts in time");
+      }
+    });
+    try {
+      window.sendClosing(requestId);
+    } catch (error) {
+      this.finishDraftFlush(false, `Could not request a cloud draft flush: ${String(error)}`);
+    }
+  }
+
+  private finishDraftFlush(success: boolean, failure: string): void {
+    if (!success) {
+      this.deps.log(failure, "warn");
+      if (this.abortOnCloseFailure) {
+        this.cancelClose?.();
+        this.cancelClose = null;
+        this.abortOnCloseFailure = false;
+        this.finishClose(false);
+        return;
+      }
+    }
+    this.closeWindow();
   }
 
   dispose(): void {
@@ -309,16 +313,20 @@ export class CloudWindow {
   /** The window is gone: its state is dropped and the documents that waited for it open. */
   private windowClosed(): void {
     this.forget();
+    this.finishClose(true);
+  }
+
+  private finishClose(closed: boolean): void {
     const waiters = this.closeWaiters;
     this.closeWaiters = [];
     for (const resolve of waiters) {
-      resolve(true);
+      resolve(closed);
     }
     const queued = this.queued;
     this.queued = [];
     for (const document of queued) {
       if (!this.open(document).ok) {
-        this.deps.log("A cloud document asked for while the window closed was not opened", "warn");
+        this.deps.log("A cloud document asked for while the window was flushing drafts could not be opened", "warn");
         break;
       }
     }
@@ -327,7 +335,7 @@ export class CloudWindow {
   private forget(): void {
     this.cancelClose?.();
     this.cancelClose = null;
-    this.abortOnCloseTimeout = false;
+    this.abortOnCloseFailure = false;
     this.window = null;
     this.origin = null;
     this.ready = false;

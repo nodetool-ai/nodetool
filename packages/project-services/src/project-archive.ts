@@ -35,8 +35,8 @@
  *
  * Import always creates a new project. Every row gets a fresh id, and every
  * reference to an exported id is rewritten wherever it appears: id columns,
- * document JSON, `asset://` locators, workspace file paths, and JSON files in
- * workspaces. Resource ids are 32 lowercase hex characters, so a reference is
+ * document JSON, `asset://` locators, workspace file paths, JSON files and
+ * sketch file metadata. Resource ids are 32 lowercase hex characters, so a reference is
  * any such token that names an exported row. Bytes are stored first and the
  * rows are inserted in one transaction, so a failed import leaves nothing
  * visible and removes the bytes it stored.
@@ -105,6 +105,7 @@ import {
   partialContentHash,
   withWorkspaceFingerprint
 } from "@nodetool-ai/asset-services/project-asset-file";
+import { rewriteSketchFileMetadata, SKETCH_FILE_SUFFIX } from "./sketch-file.js";
 import { unzipBounded } from "./unzip-bounded.js";
 import {
   exportSourceSize,
@@ -527,14 +528,14 @@ class IdRemapper {
     return value.replace(RESOURCE_ID_TOKEN, (token) => this.ids.get(token) ?? token);
   }
 
-  value(value: unknown): unknown {
-    if (typeof value === "string") return this.string(value);
-    if (Array.isArray(value)) return value.map((item) => this.value(item));
+  value(value: unknown, preserve?: ReadonlySet<string>): unknown {
+    if (typeof value === "string") return preserve?.has(value) ? value : this.string(value);
+    if (Array.isArray(value)) return value.map((item) => this.value(item, preserve));
     if (value && typeof value === "object") {
       return Object.fromEntries(
         Object.entries(value).map(([key, child]) => [
           this.string(key),
-          this.value(child)
+          this.value(child, preserve)
         ])
       );
     }
@@ -941,10 +942,18 @@ export async function importProjectArchive(
       const archivedSha256 = sha256(bytes);
       if (archivedSha256 !== entry.sha256) checksumMismatches.push(entry.file);
       const path = draftPaths.get(entry.path) ?? remap.string(entry.path);
-      // Game sources and drafts are JSON that names their own ids.
-      const data = path.endsWith(".json")
-        ? remapJsonText(bytes, remap)
-        : bytes;
+      let data = bytes;
+      if (path.endsWith(".json")) {
+        data = remapJsonText(bytes, remap);
+      } else if (path.toLowerCase().endsWith(SKETCH_FILE_SUFFIX)) {
+        data = rewriteSketchFileMetadata(bytes, (file, rasterPaths) => {
+          const rewritten = remap.value(file, rasterPaths) as typeof file;
+          if (file["workflow_id"] != null && !tableIds.get("workflows")?.has(file["workflow_id"])) {
+            rewritten["workflow_id"] = null;
+          }
+          return rewritten;
+        });
+      }
       try {
         await workspace.write(path, data);
       } catch (error) {

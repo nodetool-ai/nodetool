@@ -98,6 +98,8 @@ const IpcChannels = {
   CLOUD_ACCOUNT_SIGN_OUT: "cloud-account-sign-out",
   CLOUD_ACCOUNT_EVENT: "cloud-account-event",
   CLOUD_WINDOW_ORIGIN: "cloud-window-origin",
+  CLOUD_WINDOW_CLOSING: "cloud-window-closing",
+  CLOUD_WINDOW_FLUSHED: "cloud-window-flushed",
 } as const;
 
 jest.mock("../types.d", () => ({ IpcChannels, IpcEvents: {} }));
@@ -277,10 +279,11 @@ describe("preload contract", () => {
       IpcChannels.UPDATE_STATE_CHANGED,
       IpcChannels.UPDATE_AVAILABLE,
     ]);
-    expect(typeof unsubState).toBe("function");
-    expect(typeof unsubAvailable).toBe("function");
+    const removeListener = jest.mocked(electronMock.ipcRenderer.removeListener);
+    removeListener.mockClear();
     unsubState();
     unsubAvailable();
+    expect(removeListener.mock.calls).toEqual(jest.mocked(electronMock.ipcRenderer.on).mock.calls);
   });
 
   test("omits updates and vst namespaces in the isolated cloud window", () => {
@@ -398,6 +401,24 @@ describe("preload contract", () => {
     expect(jest.mocked(electronMock.ipcRenderer.on).mock.calls[0][0]).toBe(
       IpcChannels.CLOUD_ACCOUNT_EVENT,
     );
+  });
+
+  test("cloud window draft flushes acknowledge the same request and preserve failure", () => {
+    const invoke = jest.mocked(electronMock.ipcRenderer.invoke);
+    const on = jest.mocked(electronMock.ipcRenderer.on);
+    invoke.mockClear();
+    on.mockClear();
+
+    const unsubscribe = api.cloud.onWindowClosing((requestId) => {
+      void api.cloud.windowFlushed(requestId, false);
+    });
+    const [channel, listener] = on.mock.calls[0];
+    expect(channel).toBe(IpcChannels.CLOUD_WINDOW_CLOSING);
+    listener({}, 2);
+    expect(invoke.mock.calls).toEqual([
+      [IpcChannels.CLOUD_WINDOW_FLUSHED, { requestId: 2, success: false }],
+    ]);
+    unsubscribe();
   });
 
   test("notifications.show routes to the notification channel with string fields only", () => {

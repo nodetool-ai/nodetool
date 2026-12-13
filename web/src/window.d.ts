@@ -334,12 +334,12 @@ declare global {
         /** Documents opened in the cloud window after it was ready. Returns the unsubscribe function. */
         onWindowDocument: (callback: (document: CloudDocumentRef) => void) => () => void;
         /**
-         * The cloud window closes because its account signed out or changed.
-         * Write the drafts, then call `windowFlushed`. Returns the unsubscribe function.
+         * The desktop app asks the cloud window to flush its drafts.
+         * Report the outcome for this request with `windowFlushed`. Returns the unsubscribe function.
          */
-        onWindowClosing: (callback: () => void) => () => void;
-        /** The closing cloud window wrote its drafts: the desktop app closes it now. */
-        windowFlushed: () => Promise<void>;
+        onWindowClosing: (callback: (requestId: number) => void) => () => void;
+        /** Reports whether every draft flush succeeded. */
+        windowFlushed: (requestId: number, success: boolean) => Promise<void>;
         /**
          * In the cloud window, a `cloudLocal.*` call on this computer's server.
          * The desktop app names the server key and account. Refused elsewhere.

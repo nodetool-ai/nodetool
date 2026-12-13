@@ -29,7 +29,7 @@ import {
   type WebSocketConnection,
   type WebSocketReceiveFrame
 } from "../src/websocket-client-session.js";
-import { initTestDb, Job } from "@nodetool-ai/models";
+import { initTestDb, Job, Workflow } from "@nodetool-ai/models";
 import type { ProcessingContext } from "@nodetool-ai/runtime";
 
 // Autosave persists bytes to storage; make that a no-op so tests touch only DB.
@@ -945,6 +945,105 @@ describe("WebSocketClientSession run_job — queue path", () => {
     expect(job?.user_id).toBe("connection-user");
   });
 
+  it.each(["inline", "saved"])("persists the project of a queued %s graph", async (source) => {
+    fillSlots(4);
+    if (source === "saved") {
+      await Workflow.create({
+        id: "project-workflow",
+        user_id: "1",
+        project_id: "custom-project",
+        name: "Saved workflow",
+        graph
+      });
+    }
+    await runner.jobs.runJob({
+      job_id: "project-job",
+      workflow_id: "project-workflow",
+      ...(source === "inline" ? { graph, project_id: "custom-project" } : {})
+    });
+
+    expect(await Job.get<Job>("project-job")).toMatchObject({
+      status: "queued",
+      project_id: "custom-project"
+    });
+  });
+
+  it.each([
+    { outcome: "finish", limit: "workflow" },
+    { outcome: "startup failure", limit: "user" }
+  ])("wakes other connections after $outcome under the $limit cap", async ({ outcome, limit }) => {
+    const second = new WebSocketClientSession({ resolveExecutor });
+    const third = new WebSocketClientSession({ resolveExecutor });
+    await second.connect(new MockWebSocket());
+    await third.connect(new MockWebSocket());
+    if (limit === "user") {
+      for (const client of [runner, second, third]) {
+        vi.spyOn(asAny(client), "getMaxConcurrentJobs").mockResolvedValue(1);
+      }
+    }
+
+    const initialGraph = Promise.withResolvers<typeof graph>();
+    const resumedGraph = Promise.withResolvers<typeof graph>();
+    const firstLoad = vi.spyOn(runner.jobs, "getRawGraph").mockReturnValueOnce(initialGraph.promise);
+    const secondLoad = vi.spyOn(second.jobs, "getRawGraph").mockReturnValueOnce(resumedGraph.promise);
+    const thirdLoad = vi.spyOn(third.jobs, "getRawGraph").mockReturnValueOnce(resumedGraph.promise);
+    const firstId = `first-${limit}`;
+    const secondId = `second-${limit}`;
+    const thirdId = `third-${limit}`;
+    const firstOutcome = runner.jobs.runJob({
+      job_id: firstId,
+      workflow_id: "shared",
+      graph
+    }).catch((error: unknown) => error);
+
+    try {
+      await vi.waitFor(() => expect(firstLoad).toHaveBeenCalledOnce());
+      await Promise.all([
+        second.jobs.runJob({
+          job_id: secondId,
+          workflow_id: limit === "workflow" ? "shared" : "wf2",
+          graph
+        }),
+        third.jobs.runJob({
+          job_id: thirdId,
+          workflow_id: limit === "workflow" ? "shared" : "wf3",
+          graph
+        })
+      ]);
+      expect(second.jobs.jobQueue.size).toBe(1);
+      expect(third.jobs.jobQueue.size).toBe(1);
+      expect(secondLoad).not.toHaveBeenCalled();
+      expect(thirdLoad).not.toHaveBeenCalled();
+
+      if (outcome === "finish") {
+        initialGraph.resolve(graph);
+      } else {
+        initialGraph.reject(new Error("startup failed"));
+      }
+      await firstOutcome;
+
+      await vi.waitFor(() => {
+        expect(secondLoad.mock.calls.length + thirdLoad.mock.calls.length).toBe(1);
+        expect(second.jobs.jobQueue.size + third.jobs.jobQueue.size).toBe(1);
+        expect(second.jobs.inFlightJobCount).toBe(1);
+      });
+      resumedGraph.resolve(graph);
+
+      await vi.waitFor(async () => {
+        expect((await Job.get<Job>(secondId))?.status).toBe("completed");
+        expect((await Job.get<Job>(thirdId))?.status).toBe("completed");
+        expect(second.jobs.slotCounters).toEqual({ activeJobs: 0, startingJobs: 0 });
+        expect(third.jobs.slotCounters).toEqual({ activeJobs: 0, startingJobs: 0 });
+      });
+    } finally {
+      initialGraph.resolve(graph);
+      resumedGraph.resolve(graph);
+      await firstOutcome;
+      await second.disconnect();
+      await third.disconnect();
+    }
+  });
+
   it("queues a non-concurrent run when its workflow already has one in flight", async () => {
     asAny(runner).jobs.registerJob("live", {
       jobId: "live",
@@ -981,7 +1080,6 @@ describe("WebSocketClientSession run_job — queue path", () => {
   });
 
   it("drainQueue starts a queued run once a slot frees up", async () => {
-    fillSlots(4);
     const runProcess = vi.fn(async () => ({ output: "done" }));
     const drainRunner = new WebSocketClientSession({
       resolveExecutor: () => ({ process: runProcess })
@@ -1225,6 +1323,7 @@ describe("WebSocketClientSession run_job — startJobInner branches", () => {
     await asAny(runner).jobs.startJob({
       job_id: "QUEUED_START",
       workflow_id: "wf",
+      project_id: "custom-project",
       graph
     });
     // Let the real run finish and persist its final status.
@@ -1242,6 +1341,7 @@ describe("WebSocketClientSession run_job — startJobInner branches", () => {
         m.job_id === "QUEUED_START"
     );
     expect(running).toBeDefined();
+    expect((await Job.get<Job>("QUEUED_START"))?.project_id).toBe("custom-project");
     await runner.disconnect();
   });
 });

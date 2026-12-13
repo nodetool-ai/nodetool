@@ -16,23 +16,26 @@ describe("flushCloudWindow", () => {
     const removeA = registerCloudWindowFlush(async () => {
       await slow;
       done.push("a");
+      return true;
     });
     const removeB = registerCloudWindowFlush(async () => {
       throw new Error("the local server did not answer");
     });
     const removed = registerCloudWindowFlush(async () => {
       done.push("closed");
+      return true;
     });
     removed();
 
     let settled = false;
-    const flushing = flushCloudWindow().then(() => {
+    const flushing = flushCloudWindow().then((success) => {
       settled = true;
+      return success;
     });
     await Promise.resolve();
     expect(settled).toBe(false);
     release();
-    await flushing;
+    await expect(flushing).resolves.toBe(false);
     expect(done).toEqual(["a"]);
     removeA();
     removeB();

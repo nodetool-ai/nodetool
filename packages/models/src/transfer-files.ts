@@ -11,7 +11,7 @@
  * A recovery copy records content a transfer replaced, for 30 days, where no
  * version table keeps it.
  */
-import { and, asc, eq, lt, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, lt, sql } from "drizzle-orm";
 import { createTimeOrderedUuid } from "./base-model.js";
 import { getDatabase, getPortableDb, inTransaction } from "./db-runtime.js";
 import { withBlobLock } from "./project-blob.js";
@@ -53,25 +53,47 @@ export async function lockProjectFiles(projectId: string): Promise<void> {
   );
 }
 
-/** Records files a transfer commit will place. Runs inside the commit. */
+/** Records files a transfer commit will place. Runs within the serialized commit. */
 export async function addTransferPlacements(
   placements: readonly NewTransferPlacement[],
   now: Date = new Date()
 ): Promise<void> {
   if (placements.length === 0) return;
-  await getPortableDb()
+  const db = getPortableDb();
+  const start = now.toISOString();
+  const times = new Map<string, { first: number; paths: Map<string, number> }>();
+  for (const projectId of new Set(placements.map((placement) => placement.projectId))) {
+    // Two commits can share a wall-clock millisecond. Start this batch after
+    // any earlier pending batch so a random row ID cannot reverse their order.
+    const [latest] = await db.select({ created_at: transferPlacements.created_at })
+      .from(transferPlacements)
+      .where(and(eq(transferPlacements.project_id, projectId), gte(transferPlacements.created_at, start)))
+      .orderBy(desc(transferPlacements.created_at))
+      .limit(1);
+    times.set(projectId, {
+      first: latest ? Date.parse(latest.created_at) + 1 : now.getTime(),
+      paths: new Map()
+    });
+  }
+  await db
     .insert(transferPlacements)
     .values(
-      placements.map((placement) => ({
-        id: createTimeOrderedUuid(),
-        project_id: placement.projectId,
-        user_id: placement.userId,
-        transfer_id: placement.transferId,
-        path: placement.path,
-        hash: placement.hash,
-        asset_id: placement.assetId ?? null,
-        created_at: now.toISOString()
-      }))
+      placements.map((placement) => {
+        const time = times.get(placement.projectId);
+        if (!time) throw new Error("Missing placement timestamp for project");
+        const createdAt = time.paths.get(placement.path) ?? time.first;
+        time.paths.set(placement.path, createdAt + 1);
+        return {
+          id: createTimeOrderedUuid(),
+          project_id: placement.projectId,
+          user_id: placement.userId,
+          transfer_id: placement.transferId,
+          path: placement.path,
+          hash: placement.hash,
+          asset_id: placement.assetId ?? null,
+          created_at: new Date(createdAt).toISOString()
+        };
+      })
     );
 }
 

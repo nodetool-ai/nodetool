@@ -7,6 +7,8 @@
  * - Unexpected main-process errors are caught and returned as `{ ok: false }`
  *   so exceptions never cross the IPC boundary.
  */
+import type { IpcResponse } from "../types.d";
+
 const IpcChannels = {
   UPDATE_GET_STATE: "update-get-state",
   UPDATE_CHECK: "update-check",
@@ -204,7 +206,10 @@ const mockUpdater = {
 };
 jest.mock("../updater", () => mockUpdater);
 
-type RegisteredIpcHandler = (event: unknown, data?: unknown) => Promise<unknown>;
+type RegisteredIpcHandler = (
+  event: unknown,
+  data?: unknown,
+) => Promise<IpcResponse[keyof IpcResponse]>;
 const registeredHandlers = new Map<string, RegisteredIpcHandler>();
 
 jest.mock("electron", () => ({

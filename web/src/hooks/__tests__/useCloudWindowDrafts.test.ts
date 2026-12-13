@@ -23,7 +23,7 @@ jest.mock("../../lib/cloud/localDraftStore", () => ({
     }
     async put(_key: unknown, _base: unknown, draft: string) {
       mockPuts.push(draft);
-      return "d1";
+      return draft === "unwritable edit" ? null : "d1";
     }
     async accept(key: { documentId: string }, draftId: string) {
       mockAccepted.push(`${key.documentId}:${draftId}`);
@@ -85,6 +85,21 @@ describe("useCloudWindowDrafts", () => {
     editor.dirty = true;
     await flushCloudWindow();
     expect(mockPuts).toContain("closing edit");
+    unmount();
+  });
+
+  it("reports a refused draft write to the desktop shutdown flush", async () => {
+    editor.text = "a";
+    editor.dirty = false;
+    const { unmount } = renderHook(() => useCloudWindowDrafts("failed", makeEditor, subscribe));
+    await waitFor(() => expect(useCloudSyncStatusStore.getState().statuses["jsscript:failed"]).toBe("savedToCloud"));
+    editor.text = "unwritable edit";
+    editor.dirty = true;
+    await expect(flushCloudWindow()).resolves.toBe(false);
+    expect(mockPuts).toContain("unwritable edit");
+    editor.text = "retry edit";
+    await expect(flushCloudWindow()).resolves.toBe(true);
+    editor.dirty = false;
     unmount();
   });
 

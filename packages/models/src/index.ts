@@ -782,6 +782,8 @@ export {
   DEFAULT_PLAN_ID,
   USD_PER_CREDIT,
   checkCredits,
+  releaseCreditReservation,
+  reservedSpendUsd,
   creditStatus,
   ensureMonthlyGrant,
   ensureSignupGrant,

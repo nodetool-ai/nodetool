@@ -35,6 +35,7 @@ import {
 import { CloudSockets, MAX_SOCKET_FRAME_BYTES } from "./cloudSocket";
 import { getLocalClientToken } from "./localClientToken";
 import { logMessage } from "./logger";
+import { isNumber } from "./typePredicates";
 import { trustedLocalOrigin } from "./serverProof";
 import { IpcChannels, type CloudAccountState } from "./types.d";
 
@@ -760,11 +761,10 @@ export function disposeCloudAccount(options?: { readonly shutdown?: boolean }): 
 export async function disposeCloudAccountAsync(
   optionsOrTimeout: number | DisposeCloudAccountOptions = 2000,
 ): Promise<void> {
-  const timeoutMs =
-    typeof optionsOrTimeout === "number"
-      ? optionsOrTimeout
-      : (optionsOrTimeout.timeoutMs ?? 2000);
-  if (typeof optionsOrTimeout === "object" && optionsOrTimeout.shutdown) {
+  const { timeoutMs = 2000, shutdown } = isNumber(optionsOrTimeout)
+    ? { timeoutMs: optionsOrTimeout, shutdown: false }
+    : optionsOrTimeout;
+  if (shutdown) {
     shuttingDown = true;
   }
   sharedSockets?.dispose();

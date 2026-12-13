@@ -16,6 +16,8 @@
  * store without `checkCredits` refuses, so a missing method never lifts the
  * limit.
  */
+import { createLogger } from "@nodetool-ai/config";
+import { checkCredits, releaseCreditReservation } from "@nodetool-ai/models";
 import type { ProcessingContextModelInterfaces } from "@nodetool-ai/runtime";
 import { serverModelInterfaces } from "./session/model-interfaces.js";
 
@@ -37,60 +39,28 @@ export type CreditGateResult =
       reason: string;
     };
 
-/**
- * In-flight reservations: spend admitted but not yet in the prediction
- * ledger. Without them, N concurrent submissions all pass against the same
- * balance and a small balance authorizes N× its worth of platform spend.
- * A reservation is taken when a run is admitted and released at its terminal
- * state (or cancel-while-queued); the TTL bounds leaks from paths that never
- * reach either (process-local state — a multi-instance deployment needs the
- * reservation moved into the database, as application-budgets does).
- */
-interface SpendReservation {
-  usd: number;
-  at: number;
-}
+const log = createLogger("nodetool.websocket.credit-gate");
 
-const RESERVATION_TTL_MS = 2 * 60 * 60 * 1000;
-const reservations = new Map<string, Map<string, SpendReservation>>();
-
-export function reserveSpend(
+/** The full server checks the balance and writes the hold in one transaction. */
+export function admitAndReserveSpend(
   userId: string,
-  key: string,
-  estimatedUsd: number
-): void {
-  let byKey = reservations.get(userId);
-  if (!byKey) {
-    byKey = new Map();
-    reservations.set(userId, byKey);
-  }
-  const safeUsd =
-    Number.isFinite(estimatedUsd) && estimatedUsd > 0 ? estimatedUsd : 0;
-  byKey.set(key, { usd: safeUsd, at: Date.now() });
+  estimatedUsd: number,
+  models: readonly string[],
+  key: string
+): Promise<CreditGateResult> {
+  return admitSpend(userId, estimatedUsd, models, {
+    checkCredits: (input) =>
+      checkCredits(input.userId, input.estimatedUsd, input.models, key)
+  });
 }
 
-/** Releasing an unknown key is a no-op, so terminal paths can call it blindly. */
-export function releaseSpend(userId: string, key: string): void {
-  const byKey = reservations.get(userId);
-  if (!byKey) return;
-  byKey.delete(key);
-  if (byKey.size === 0) reservations.delete(userId);
-}
-
-export function reservedSpendUsd(userId: string): number {
-  const byKey = reservations.get(userId);
-  if (!byKey) return 0;
-  const cutoff = Date.now() - RESERVATION_TTL_MS;
-  let total = 0;
-  for (const [key, reservation] of byKey) {
-    if (reservation.at < cutoff) {
-      byKey.delete(key);
-      continue;
-    }
-    total += reservation.usd;
+/** A cleanup failure must not mask the run outcome. Abandoned holds expire. */
+export async function releaseSpend(userId: string, key: string): Promise<void> {
+  try {
+    await releaseCreditReservation(userId, key);
+  } catch (error) {
+    log.error("Failed to release a credit reservation", { error });
   }
-  if (byKey.size === 0) reservations.delete(userId);
-  return total;
 }
 
 /**
@@ -132,7 +102,7 @@ export async function admitSpend(
       Number.isNaN(estimatedUsd) || estimatedUsd <= 0 ? 0 : estimatedUsd;
     const decision = await checkCredits({
       userId: userId ?? "1",
-      estimatedUsd: safeEstimate + reservedSpendUsd(userId ?? "1"),
+      estimatedUsd: safeEstimate,
       models
     });
     return decision.allowed
@@ -143,7 +113,7 @@ export async function admitSpend(
           reason: decision.reason
         };
   } catch (error) {
-    console.error("Credit gate check failed (failing open):", error);
+    log.error("Credit gate check failed (failing open)", { error });
     return { allowed: true };
   }
 }

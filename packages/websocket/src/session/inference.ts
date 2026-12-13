@@ -34,7 +34,7 @@ import type {
   PromptAssetRef,
   ProviderTool
 } from "@nodetool-ai/runtime";
-import { admitSpend, releaseSpend, reserveSpend } from "../credit-gate.js";
+import { admitAndReserveSpend, admitSpend, releaseSpend } from "../credit-gate.js";
 import { admitQuota } from "../quota-gate.js";
 import { isString } from "../lib/wire-values.js";
 import type { ClientSession } from "./client-session.js";
@@ -158,11 +158,10 @@ export class DirectInferenceHandler {
       registerAbort: this.deps.registerAbort,
       logError: (message, error) => session.logError(message, error),
       spend: {
-        admit: (userId, estimatedUsd, models) =>
-          admitSpend(userId, estimatedUsd, models),
-        reserve: (userId, key, estimatedUsd) =>
-          reserveSpend(userId, key, estimatedUsd),
-        release: (userId, key) => releaseSpend(userId, key)
+        admit: (userId, estimatedUsd, models, key) => key
+          ? admitAndReserveSpend(userId, estimatedUsd, models, key)
+          : admitSpend(userId, estimatedUsd, models),
+        release: releaseSpend
       },
       quota: { admit: (userId, needs) => admitQuota(userId, needs) },
       assertProjectOwned: async (userId, projectId) => {
@@ -260,13 +259,12 @@ export class DirectInferenceHandler {
         model,
         messages
       });
-      const decision = await admitSpend(userId, estimatedUsd, [model]);
+      reservationKey = `inference:${randomUUID()}`;
+      const decision = await admitAndReserveSpend(userId, estimatedUsd, [model], reservationKey);
       if (!decision.allowed) {
         await this.session.send({ type: "error", message: decision.reason });
         return;
       }
-      reservationKey = `inference:${randomUUID()}`;
-      reserveSpend(userId, reservationKey, estimatedUsd);
     }
 
     try {
@@ -323,7 +321,7 @@ export class DirectInferenceHandler {
       }
     } finally {
       if (reservationKey !== null) {
-        releaseSpend(userId, reservationKey);
+        await releaseSpend(userId, reservationKey);
       }
     }
   }

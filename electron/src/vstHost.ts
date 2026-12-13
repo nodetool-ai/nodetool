@@ -21,6 +21,7 @@ import { app, BrowserWindow } from "electron";
 import { z } from "zod";
 import { isCloudWindowId } from "./cloudWindow";
 import { logMessage } from "./logger";
+import { isNumber } from "./typePredicates";
 import { isTrustedAppOrigin } from "./windowSecurity";
 import {
   IpcChannels,
@@ -683,11 +684,10 @@ export function disposeVstHost(options?: { readonly shutdown?: boolean }): void 
 export async function disposeVstHostAsync(
   optionsOrTimeout: number | DisposeVstHostOptions = 2000,
 ): Promise<void> {
-  const timeoutMs =
-    typeof optionsOrTimeout === "number"
-      ? optionsOrTimeout
-      : (optionsOrTimeout.timeoutMs ?? 2000);
-  if (typeof optionsOrTimeout === "object" && optionsOrTimeout.shutdown) {
+  const { timeoutMs = 2000, shutdown } = isNumber(optionsOrTimeout)
+    ? { timeoutMs: optionsOrTimeout, shutdown: false }
+    : optionsOrTimeout;
+  if (shutdown) {
     shuttingDown = true;
   }
   if (shutdownDisposePromise) {

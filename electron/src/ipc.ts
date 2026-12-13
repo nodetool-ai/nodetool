@@ -118,6 +118,9 @@ export const cloudDocumentRefSchema = z
     id: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),
   })
   .strict();
+const cloudWindowFlushedSchema = z
+  .object({ requestId: z.number().int().positive(), success: z.boolean() })
+  .strict();
 // The cloud window's local store: main names the server key and account.
 const cloudLocalCallSchema = z
   .object({
@@ -1241,8 +1244,11 @@ export function initializeIpcHandlers(): void {
   createIpcMainHandler(IpcChannels.CLOUD_WINDOW_READY, async (event) =>
     getCloudWindow().takePending(event.sender.id),
   );
-  createIpcMainHandler(IpcChannels.CLOUD_WINDOW_FLUSHED, async (event) => {
-    getCloudWindow().flushed(event.sender.id);
+  createIpcMainHandler(IpcChannels.CLOUD_WINDOW_FLUSHED, async (event, request) => {
+    const parsed = cloudWindowFlushedSchema.safeParse(request);
+    if (parsed.success) {
+      getCloudWindow().flushed(event.sender.id, parsed.data.requestId, parsed.data.success);
+    }
   });
   createIpcMainHandler(IpcChannels.CLOUD_LOCAL_CALL, async (event, request) => {
     const parsed = cloudLocalCallSchema.safeParse(request);

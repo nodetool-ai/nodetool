@@ -121,10 +121,9 @@ jest.mock("../cloudWindowHost", () => ({
   flushCloudWindowForQuit: jest.fn().mockResolvedValue(true),
 }));
 
-describe("main.ts lifecycle wiring", () => {
-  /** A handler the test drives; its result is never read. */
-  type EventHandler = (...args: unknown[]) => void | Promise<void>;
+type EventHandler = (...args: unknown[]) => void | Promise<void>;
 
+describe("main.ts lifecycle wiring", () => {
   let appOn: jest.Mock;
   let processOn: jest.SpyInstance;
   const appHandlers: Record<string, EventHandler> = {};
@@ -302,7 +301,7 @@ describe("production shutdown and update-install lifecycle (R1–R6, R8, R22)", 
   }
 
   interface IsolatedMainHarness {
-    appHandlers: Record<string, (...args: unknown[]) => unknown>;
+    appHandlers: Record<string, EventHandler>;
     beforeUpdateQuit: () => Promise<boolean | void>;
     onUpdateInstallFailed: () => Promise<void> | void;
     mocks: {
@@ -371,7 +370,7 @@ describe("production shutdown and update-install lifecycle (R1–R6, R8, R22)", 
     Object.defineProperty(process, "platform", { value: platform, configurable: true });
     process.env.NODE_ENV = "test";
 
-    const appHandlers: Record<string, (...args: unknown[]) => unknown> = {};
+    const appHandlers: Record<string, EventHandler> = {};
     let capturedBeforeUpdateQuit: (() => Promise<boolean | void>) | null = null;
     let capturedOnInstallFailed: (() => Promise<void> | void) | null = null;
 
@@ -391,7 +390,7 @@ describe("production shutdown and update-install lifecycle (R1–R6, R8, R22)", 
 
     appQuit.mockReset();
     jest.mocked(electronMock.app.on).mockImplementation(
-      (event: string, handler: (...args: unknown[]) => unknown) => {
+      (event: string, handler: EventHandler) => {
         appHandlers[event] = handler;
         return electronMock.app;
       },
@@ -609,7 +608,11 @@ describe("production shutdown and update-install lifecycle (R1–R6, R8, R22)", 
     h.mocks.flushCloudWindowForQuit.mockResolvedValueOnce(false);
     const cloudTimedOut = await h.beforeUpdateQuit();
     expect(cloudTimedOut).toBe(false);
-    expect(h.mocks.flushCloudWindowForQuit).toHaveBeenCalledWith({ abortOnTimeout: true });
+    expect(h.mocks.flushCloudWindowForQuit).toHaveBeenCalledWith({ abortOnFailure: true });
+    expect(jest.requireMock("electron").dialog.showErrorBox).toHaveBeenCalledWith(
+      "Cloud drafts could not be saved",
+      "NodeTool is still running. Save your changes in the cloud window, then try quitting or restarting again.",
+    );
     expect(h.mocks.stopServer).not.toHaveBeenCalled();
 
     // User clicks Discard and Restart (button 0) and cloud flushes cleanly: flushes BEFORE stopping backend
