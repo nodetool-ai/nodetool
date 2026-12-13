@@ -1104,13 +1104,13 @@ QJsonObject AssistantCommands::runSharedTool(const QString& name, const QJsonObj
     m_sharedBusy = true;
     const QPointer<AssistantCommands> self(this);
     m_sharedTask = host->session()
-                       ->callTrpc("timeline.applyTools", QJsonDocument(input).toJson(QJsonDocument::Compact).toStdString(), true,
+                       ->callTrpc("timeline.applyTools", QJsonDocument(input).toJson(QJsonDocument::Compact).toStdString(), true,  // json-boundary: tRPC request body
                                   nodetool::Priority::Interactive)
                        .then(m_receiver, [self, name, callId, before](nodetool::Result<std::string> answer) {
                            if (!self) { return; }
                            self->m_sharedBusy = false;
                            const auto reply = answer
-                               ? self->finishSharedTool(name, before, QJsonDocument::fromJson(QByteArray::fromStdString(answer.value())).object())
+                               ? self->finishSharedTool(name, before, QJsonDocument::fromJson(QByteArray::fromStdString(answer.value())).object())  // json-boundary: tRPC reply
                                : failure(QString::fromStdString(answer.error().message)).toVariantMap();
                            emit self->toolCompleted(callId, reply);
                        });

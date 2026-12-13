@@ -45,7 +45,8 @@ Ui.Surface {
     readonly property bool hasBoard: !!documents.result && documents.result.id === boardId
     readonly property bool shotOnBoard: hasBoard && ((documents.result.document || {}).shots || []).some(row => row.id === panel.shotId)
 
-    AssistController { id: documents; objectName: "shotPanelDocuments"; timeline: panel.timeline; documentOnly: true }
+    // A hidden panel follows no edits (perf budgets count its listeners). load() reopens the board when shown.
+    AssistController { id: documents; objectName: "shotPanelDocuments"; timeline: panel.visible ? panel.timeline : null; documentOnly: true }
     StoryWorkspace { id: drafts; controller: documents }
     ShotWorkflow {
         id: renders

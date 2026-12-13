@@ -1610,7 +1610,7 @@ private slots:
         QTest::newRow("window") << "Window" << QStringList{"Workspaces", "---", "Maximize Frame", "Next Panel", "Previous Panel", "Left Panels", "Right Panels", "---",
             "Library", "Effects", "Source", "Timeline", "Program", "Reference", "Inspector", "Mixer", "Audio", "Scripts", "Storyboards", "Text", "Effect Controls", "Motion", "Color", "Scopes", "Shot",
             "Entities", "Markers", "Files", "Assistant", "AI", "Assistant Review", "History", "Code", "Activity", "Music",
-            "Piano Roll", "Step Editor", "Step Sequencer", "Effect Chain"};
+            "Piano Roll", "Harmony", "Step Editor", "Step Sequencer", "Effect Chain"};
     }
     void menuBarGroups() {
         QFETCH(QString, path);

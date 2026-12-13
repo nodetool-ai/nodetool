@@ -286,8 +286,7 @@ namespace {
 app::EditResult writeHarmony(const schema::Root& root, const QString& clipId, const QJsonObject& next) {
     const auto* clip = app::findClip(root, clipId);
     if (!clip || !clipWritable(root, *clip)) return {};
-    // json-boundary: the panel edits harmony as a patch of its document keys.
-    const auto harmony = schema::ClipHarmony::fromJson(next);
+    const auto harmony = schema::ClipHarmony::fromJson(next);  // json-boundary: the panel patches harmony by document key
     if (const auto current = clip->harmony(); current && current->get() == harmony) return {};
     const auto changed = app::updateClip(root, clipId, [&](schema::TimelineClip c) {
         c.editCold([&](auto& cold) { cold.harmony = schema::Box<schema::ClipHarmony>(harmony); });
@@ -299,7 +298,7 @@ app::EditResult writeHarmony(const schema::Root& root, const QString& clipId, co
 }
 
 QJsonObject storedHarmony(const schema::TimelineClip& clip) {
-    if (const auto current = clip.harmony()) return current->get().toJson();
+    if (const auto current = clip.harmony()) return current->get().toJson();  // json-boundary: base of the key patch
     return QJsonObject{{"style", "off"}, {"input", "chords"}};
 }
 }  // namespace

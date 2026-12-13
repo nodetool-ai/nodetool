@@ -31,8 +31,9 @@ Ui.Surface {
     HarmonyEditor {
         id: harmonyModel
         objectName: "harmonyEditor"
-        timeline: panel.timeline
-        gestures: panel.gestures
+        // A hidden panel follows no edits (perf budgets count its listeners).
+        timeline: panel.visible ? panel.timeline : null
+        gestures: panel.visible ? panel.gestures : null
     }
     readonly property bool hasClip: harmonyModel.clipId !== ""
     readonly property bool chordMode: harmonyModel.input === "chords"
