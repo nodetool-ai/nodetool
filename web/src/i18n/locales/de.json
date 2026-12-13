@@ -9390,6 +9390,10 @@
           "button": "Morse-API-Schlüssel abrufen",
           "tooltip": "Zur Morse-API-Schlüsselseite"
         },
+        "ATLARA_API_KEY": {
+          "button": "Atlara-API-Schlüssel abrufen",
+          "tooltip": "Zur Atlara-API-Schlüsselseite"
+        },
         "HF_TOKEN": {
           "button": "Hugging-Face-Token abrufen",
           "tooltip": "Zur Hugging-Face-Token-Seite"

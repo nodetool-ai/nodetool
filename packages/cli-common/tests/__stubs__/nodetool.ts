@@ -183,6 +183,7 @@ const STUB_PROVIDER_SECRET_KEYS: Record<string, string | null> = {
   standardcompute: "STANDARDCOMPUTE_API_KEY",
   uberllm: "UBERLLM_API_KEY",
   morse: "MORSE_API_KEY",
+  atlara: "ATLARA_API_KEY",
   huggingface: "HF_TOKEN",
   replicate: "REPLICATE_API_TOKEN",
   kie: "KIE_API_KEY",

@@ -9386,6 +9386,10 @@
           "button": "Morse API キーを取得する",
           "tooltip": "Morse プラットフォームに移動して API キーを取得します"
         },
+        "ATLARA_API_KEY": {
+          "button": "Atlara API キーを取得する",
+          "tooltip": "Atlara プラットフォームに移動して API キーを取得します"
+        },
         "API_ROUTE_API_KEY": {
           "button": "APIルートキーの取得",
           "tooltip": "API ルートの API キー ページに移動する"

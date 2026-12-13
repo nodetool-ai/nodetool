@@ -229,6 +229,7 @@ describe("cloud provider + pack allowlists", () => {
       "standardcompute",
       "uberllm",
       "morse",
+      "atlara",
       "fal_ai",
       "kie",
       "replicate",

@@ -9386,6 +9386,10 @@
           "button": "Morse API कुंजी प्राप्त करें",
           "tooltip": "अपने एपीआई कुंजी प्राप्त करने के लिए Morse प्लेटफॉर्म पर जाएं"
         },
+        "ATLARA_API_KEY": {
+          "button": "Atlara API कुंजी प्राप्त करें",
+          "tooltip": "अपने एपीआई कुंजी प्राप्त करने के लिए Atlara प्लेटफॉर्म पर जाएं"
+        },
         "API_ROUTE_API_KEY": {
           "button": "API रूट कुंजी प्राप्त करें",
           "tooltip": "API रूट API कुंजी पृष्ठ पर जाएं"

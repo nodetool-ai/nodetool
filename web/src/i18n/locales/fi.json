@@ -9390,6 +9390,10 @@
           "button": "Hanki Morse API-avain",
           "tooltip": "Siirry Morse:n API-avainsivulle"
         },
+        "ATLARA_API_KEY": {
+          "button": "Hanki Atlara API-avain",
+          "tooltip": "Siirry Atlara:n API-avainsivulle"
+        },
         "HF_TOKEN": {
           "button": "Hanki Hugging Face -tunnus",
           "tooltip": "Siirry Hugging Facen tunnussivulle"

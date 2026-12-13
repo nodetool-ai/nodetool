@@ -802,6 +802,15 @@ export const PROVIDER_META: ProviderMeta[] = [
     docsUrl: "https://trymorse.ai/inference/docs"
   },
   {
+    key: "ATLARA_API_KEY",
+    providerId: PROVIDER_IDS.ATLARA,
+    name: "Atlara",
+    description: "Open models plus Claude, GPT and Gemini on one key through a local-first, OpenAI-compatible API.",
+    section: "gateways",
+    makes: ["chat"],
+    docsUrl: "https://cloud.atlara.ai/docs"
+  },
+  {
     key: "SERPAPI_API_KEY",
     name: "SerpAPI",
     description: "Web search via SerpAPI.",

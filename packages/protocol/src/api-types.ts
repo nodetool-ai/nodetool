@@ -1277,6 +1277,7 @@ export const PROVIDER_IDS = {
   STANDARD_COMPUTE: "standardcompute",
   UBERLLM: "uberllm",
   MORSE: "morse",
+  ATLARA: "atlara",
   TOGETHER: "together",
   ALIBABA: "alibaba",
   // ByteDance BytePlus ModelArk: Seed chat, Seedream images, Seedance video.
