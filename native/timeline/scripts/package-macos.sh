@@ -120,6 +120,21 @@ if [[ -n "$libavfilter_soname" && ! -e "$app/Contents/Frameworks/$libavfilter_so
     cp -L "$ffmpeg/lib/$libavfilter_soname" "$app/Contents/Frameworks/$libavfilter_soname"
 fi
 
+# Homebrew ICU links libicudata through @loader_path, which macdeployqt does
+# not follow, so the copied libicuuc and libicui18n would load nothing. Copy
+# each @loader_path library a framework names from its Homebrew keg.
+brew_opt="$(brew --prefix)/opt"
+for f in "$app/Contents/Frameworks/"*.dylib; do
+    while IFS= read -r name; do
+        [[ -e "$app/Contents/Frameworks/$name" ]] && continue
+        src=$(find -L "$brew_opt" -maxdepth 3 -path "*/lib/$name" -print -quit 2> /dev/null || true)
+        [[ -n "$src" ]] ||
+            { echo "error: $(basename "$f") needs @loader_path/$name, which no keg in $brew_opt has" >&2; exit 1; }
+        cp -L "$src" "$app/Contents/Frameworks/$name"
+        chmod u+w "$app/Contents/Frameworks/$name"
+    done < <(otool -L "$f" | sed -nE 's|^[[:space:]]+@loader_path/([^ /]+) \(compatibility.*|\1|p')
+done
+
 # macdeployqt rewrites the Qt paths it knows, but Homebrew splits Qt into
 # kegs (qtbase, qtdeclarative, ...) whose frameworks link each other by
 # absolute paths, and some libraries keep their Cellar rpaths. Point every
