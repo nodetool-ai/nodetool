@@ -21,6 +21,8 @@
  *   blockout.forShot    (mutation) — what a shot render sends for the shot's
  *                                    blockout clip, rendering its reference
  *                                    first when the model takes one
+ *   applyTools          (mutation) — shared ui_timeline_* tool calls run on a
+ *                                    document the caller sends, returned unsaved
  *
  * Auth: every procedure uses `protectedProcedure`. Ownership is enforced by
  * comparing `seq.user_id` against `ctx.userId`.
@@ -49,6 +51,7 @@ import {
 import {
   contextSecretAvailability,
   createCapabilityRun,
+  applyTimelineToolsToDocument,
   createServerStepPatternLibrary,
   gateFromContext
 } from "@nodetool-ai/agents";
@@ -416,9 +419,9 @@ async function mutateTimelineDocument<T>(
 const BLOCKOUT_HOST = "timeline.blockout";
 
 /**
- * A capability run for the blockout procedures. They go through
- * `create_model3d` and `edit_model3d`, so a set made or changed here is the
- * one an agent makes, and `add_model` loads both files through the same
+ * A capability run for the blockout procedures and applyTools. Blockout goes
+ * through `create_model3d` and `edit_model3d`, so a set made or changed here
+ * is the one an agent makes, and `add_model` loads both files through the same
  * ownership check. New assets land in `projectId`.
  */
 function blockoutRun(userId: string, projectId: string | null) {
@@ -564,6 +567,29 @@ async function renderBlockoutReference(
   }
   return { reference, rendered: op.result?.referenceRendered ?? false };
 }
+
+// ── shared tools on a held document ─────────────────────────────────────────
+
+const applyToolsInput = z.object({
+  /** The stored timeline the document belongs to. */
+  id: z.string().min(1),
+  /** The caller's live document, which may be ahead of the stored one. */
+  document: timelineDocument,
+  /** Shared tool calls, `{op, ...args}`, run in order. */
+  ops: z.array(z.record(z.string(), z.unknown())).min(1).max(20)
+});
+
+const applyToolsOutput = z.object({
+  records: z.array(
+    z.object({
+      op: z.string(),
+      ok: z.boolean(),
+      result: z.unknown().optional(),
+      error: z.string().optional()
+    })
+  ),
+  document: timelineDocument
+});
 
 // ── router ──────────────────────────────────────────────────────────────────
 
@@ -1000,6 +1026,26 @@ export const timelineRouter = router({
         }
       })
   }),
+
+  /**
+   * The native editor's shared tools: the same ops engine edit_timeline runs,
+   * on the document the editor holds. Nothing is saved: the editor applies the
+   * returned document as one undo step and saves it as it saves any edit.
+   */
+  applyTools: protectedProcedure
+    .input(applyToolsInput)
+    .output(applyToolsOutput)
+    .mutation(async ({ ctx, input }) => {
+      const seq = await loadOwned(ctx.userId, input.id, "editor");
+      const result = await applyTimelineToolsToDocument(
+        blockoutRun(ctx.userId!, seq.project_id ?? null),
+        seq,
+        input.document as TimelineDocument,
+        input.ops
+      );
+      if ("error" in result) throwApiError(ApiErrorCode.INVALID_INPUT, result.error);
+      return result as z.infer<typeof applyToolsOutput>;
+    }),
 
   blockout: router({
     createSet: protectedProcedure

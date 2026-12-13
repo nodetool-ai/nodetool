@@ -188,6 +188,7 @@ endfunction()
 nt_tests(nt_scriptpanel_tests)
 nt_qml_sources(src/aiassist/AssistantCommands.h src/aiassist/AssistantCommands.cpp
     src/aiassist/AssistantCommandTable.h src/aiassist/AssistantCommandTable.cpp)
+nt_sources(core src/aiassist/SharedTools.h src/aiassist/SharedTools.cpp src/aiassist/SharedTimelineTools.inc)
 nt_sources(app src/aiassist/AssistantCommandsCli.cpp)
 nt_qml_sources(src/aiassist/AssistantReview.h src/aiassist/AssistantReview.cpp)
 function(nt_assistantreview_tests)

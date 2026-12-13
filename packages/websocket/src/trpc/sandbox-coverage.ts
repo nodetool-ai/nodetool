@@ -1574,6 +1574,10 @@ export const SANDBOX_API_COVERAGE: Readonly<
       "could erase the evidence of its own behaviour, so the threads " +
       "module is read-only by design — see capabilities/threads.ts."
   },
+  "timeline.applyTools": {
+    elsewhere:
+      "edit_timeline runs the same shared tool calls on the stored timeline."
+  },
   "timeline.blockout.addModel": {
     elsewhere:
       "edit_model3d runs add_model on the set's 3D model."

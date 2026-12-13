@@ -862,6 +862,76 @@ const editTimeline: CapabilityExport = {
   }
 };
 
+/** The document an op run leaves: the bridge's state folded back into `document`. */
+function documentAfterOps(
+  document: TimelineDocument,
+  state: Awaited<ReturnType<typeof applyOps>>["state"]
+): TimelineDocument {
+  // The transcript rides along untouched — no timeline operation edits it,
+  // so the stored copy stays authoritative. Markers come back from the
+  // bridge, which seeded them and which the marker ops write to.
+  const next: TimelineDocument = {
+    ...document,
+    tracks: state.documentTracks,
+    clips: state.documentClips,
+    markers: state.markers
+  };
+  // `set_tempo` and the first midi track both write it. Without this the
+  // stored document keeps the old BPM while the clips carry the rescaled
+  // milliseconds, so the part plays at the wrong speed on the next read.
+  if (state.tempo) next.tempo = state.tempo;
+  // The music marker, the master bus and the track folders are document
+  // state that `set_tempo`, `set_master` and `set_track` write.
+  if (state.music) next.music = state.music;
+  if (state.master) next.master = state.master;
+  if (state.trackFolders) next.trackFolders = state.trackFolders;
+  // The guided flow's stage and plan are document state like the rest: an
+  // op run that moved the flow on has to be what the row holds afterwards,
+  // or the next surface to open the sequence resumes at the old step.
+  if (state.setup) {
+    next.setup = state.setup;
+  }
+  // Subject/object tracks come back from the bridge the way markers do.
+  // A document that never carried one keeps the field absent rather than
+  // growing an empty array; one that did keeps what the ops left it with,
+  // including the empty array `delete_track_object` leaves behind.
+  if (state.mediaTracks.length > 0 || document.mediaTracks !== undefined) {
+    next.mediaTracks = state.mediaTracks;
+  }
+  return next;
+}
+
+/**
+ * Run shared timeline tool calls on a document the caller holds, and hand the
+ * result back unsaved. The native editor sends its live document, so its
+ * Assistant and MCP tools behave as the web ones do, and applies the returned
+ * document as one undo step. `sequence` is the stored row the document
+ * belongs to: it names the project assets land in. Asset references from
+ * another project are localized, as edit_timeline does.
+ */
+export async function applyTimelineToolsToDocument(
+  run: CapabilityRun,
+  sequence: TimelineSequence,
+  document: TimelineDocument,
+  rawOps: unknown
+): Promise<{ records: Awaited<ReturnType<typeof applyOps>>["records"]; document: TimelineDocument } | ToolError> {
+  const ops = parseOps(rawOps);
+  if (isError(ops)) return ops;
+  const { timelineMediaEditGenerator } = await import("./timeline-media-edit.js");
+  const { records, state } = await applyOps(run, sequence, document, ops, {
+    generateMediaEdit: timelineMediaEditGenerator(run),
+    bakeModel3DClip: timelineModel3DBaker(run),
+    renderModel3DReference: timelineModel3DReferenceRenderer(run)
+  });
+  if (!records.some((record) => record.ok)) return { records, document };
+  const local = await localizeProjectAssets(run, sequence.project_id, {
+    document: documentAfterOps(document, state),
+    records
+  });
+  if (isError(local)) return local;
+  return { records: local.value.records, document: local.value.document };
+}
+
 /** The op script of one edit_timeline call, run and saved. */
 async function applyTimelineEdit(
   run: CapabilityRun,
@@ -899,37 +969,7 @@ async function applyTimelineEdit(
     const document: TimelineDocument = sequence.toDocument();
     const { records, state } = await applyOps(run, sequence, document, ops, { generateMediaEdit, bakeModel3DClip, renderModel3DReference });
 
-    // The transcript rides along untouched — no timeline operation edits it,
-    // so the stored copy stays authoritative. Markers come back from the
-    // bridge, which seeded them and which the marker ops write to.
-    const next: TimelineDocument = {
-      ...document,
-      tracks: state.documentTracks,
-      clips: state.documentClips,
-      markers: state.markers
-    };
-    // `set_tempo` and the first midi track both write it. Without this the
-    // stored document keeps the old BPM while the clips carry the rescaled
-    // milliseconds, so the part plays at the wrong speed on the next read.
-    if (state.tempo) next.tempo = state.tempo;
-    // The music marker, the master bus and the track folders are document
-    // state that `set_tempo`, `set_master` and `set_track` write.
-    if (state.music) next.music = state.music;
-    if (state.master) next.master = state.master;
-    if (state.trackFolders) next.trackFolders = state.trackFolders;
-    // The guided flow's stage and plan are document state like the rest: an
-    // op run that moved the flow on has to be what the row holds afterwards,
-    // or the next surface to open the sequence resumes at the old step.
-    if (state.setup) {
-      next.setup = state.setup;
-    }
-    // Subject/object tracks come back from the bridge the way markers do.
-    // A document that never carried one keeps the field absent rather than
-    // growing an empty array; one that did keeps what the ops left it with,
-    // including the empty array `delete_track_object` leaves behind.
-    if (state.mediaTracks.length > 0 || document.mediaTracks !== undefined) {
-      next.mediaTracks = state.mediaTracks;
-    }
+    const next = documentAfterOps(document, state);
     const failed = records.filter((record) => !record.ok);
     // Only the ops that landed describe the write, and a script where none
     // landed is not a write at all: saving it would bump the revision and

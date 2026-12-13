@@ -5,6 +5,7 @@
 #include "midi/JuceInstrumentEdits.h"
 #include "aiassist/AssistDocument.h"
 #include "aiassist/StoryEdits.h"
+#include "aiassist/SharedTools.h"
 #include "aiassist/AssistantCommandTable.h"
 #include "app/EditRegistry.h"
 #include "app/MenuRegistry.h"
@@ -23,6 +24,9 @@
 #include "server/TimelineHost.h"
 #include "server/TimelineHostContext.h"
 #include "takes/TakeSwitcher.h"
+#include "model/DocumentEdit.h"
+#include <nodetool/session/session.h>
+#include <QJsonDocument>
 #include "ui/TimelineViewState.h"
 #include "wiring/KeyActions.h"
 #include "wiring/SourceDurations.h"
@@ -760,10 +764,12 @@ void foldUndoEntries(TimelineModel& model, int indexBefore, const QString& label
 }
 
 AssistantCommands::AssistantCommands(TimelineModel& model, PlaybackClock& clock, QObject* parent)
-    : QObject(parent), m_model(model), m_clock(clock), m_scopes(new ScopesController(this)) {
+    : QObject(parent), m_model(model), m_clock(clock), m_scopes(new ScopesController(this)),
+      m_receiver(nodetool::qt::Receiver::create(this)) {
     m_encoder.setMaxThreadCount(1);
 }
 AssistantCommands::~AssistantCommands() {
+    m_sharedTask.cancel();
     m_pluginStop.request_stop();
     m_encoder.waitForDone();
     QCoreApplication::removePostedEvents(this, QEvent::MetaCall);
@@ -837,11 +843,12 @@ QVariantList AssistantCommands::tools() {
              {}),
     };
     out.append(nt::music::assistant::tools());
+    out.append(sharedtools::toolDescriptions());
     return out;
 }
 bool AssistantCommands::handles(const QString& name) {
     return name == u"ui_timeline_list_commands" || name == u"ui_timeline_run_command" || name == u"ui_timeline_read_scopes" || name == u"ui_timeline_capture_frame" ||
-           nt::music::assistant::handles(name);
+           nt::music::assistant::handles(name) || sharedtools::isRemote(name);
 }
 QVariantMap AssistantCommands::execute(const QString& name, const QVariantMap& args, const QString& callId) {
     m_replyState.reset();
@@ -849,6 +856,7 @@ QVariantMap AssistantCommands::execute(const QString& name, const QVariantMap& a
     if (!json.value("timeline_id").isString() || !resolveId(json.value("timeline_id").toString(), {timelineId()})) {
         return failure("This timeline is not open in the editor.").toVariantMap();
     }
+    if (sharedtools::isRemote(name)) { return runSharedTool(name, json, callId).toVariantMap(); }
     if (nt::audio::vst::isPluginTool(name)) {
         auto* editor = gestures();
         if (nt::audio::vst::pluginToolMutates(name)) {
@@ -1078,6 +1086,73 @@ QJsonObject AssistantCommands::listCommands(const QJsonObject& args) {
     }
     return {{"ok", true}, {"commands", entries}};
 }
+QJsonObject AssistantCommands::runSharedTool(const QString& name, const QJsonObject& args, const QString& callId) {
+    auto* editor = gestures();
+    if (!editor) { return failure("The editor is still loading. Try again in a moment."); }
+    if (!editor->gestureKind().isEmpty() || editor->trimMode()->active()) { return failure("Finish the current timeline gesture first."); }
+    if (m_model.readOnly()) { return failure("This timeline is read-only."); }
+    if (callId.isEmpty()) { return failure("Shared timeline tools reply later and need an asynchronous call id."); }
+    if (m_sharedBusy) { return failure("Another timeline tool is still running. Wait for its result."); }
+    const auto host = nt::server::activeTimelineHost();
+    if (!host || host->isLocal() || !host->session()) {
+        return failure(name + QStringLiteral(" runs on a NodeTool server. Open this timeline from a server and try again."));
+    }
+    const auto before = m_model.documentSnapshot();
+    const QJsonObject input{{"id", timelineId()},
+                            {"document", QJsonDocument::fromJson(m_model.documentJson()).object()},  // json-boundary: the server's tRPC input
+                            {"ops", QJsonArray{sharedtools::opOf(name, args)}}};
+    m_sharedBusy = true;
+    const QPointer<AssistantCommands> self(this);
+    m_sharedTask = host->session()
+                       ->callTrpc("timeline.applyTools", QJsonDocument(input).toJson(QJsonDocument::Compact).toStdString(), true,
+                                  nodetool::Priority::Interactive)
+                       .then(m_receiver, [self, name, callId, before](nodetool::Result<std::string> answer) {
+                           if (!self) { return; }
+                           self->m_sharedBusy = false;
+                           const auto reply = answer
+                               ? self->finishSharedTool(name, before, QJsonDocument::fromJson(QByteArray::fromStdString(answer.value())).object())
+                               : failure(QString::fromStdString(answer.error().message)).toVariantMap();
+                           emit self->toolCompleted(callId, reply);
+                       });
+    return {{"ok", true}, {"deferred", true}};
+}
+
+QVariantMap AssistantCommands::finishSharedTool(const QString& name, const schema::Root& before, const QJsonObject& answer) {
+    const auto record = answer.value(u"records").toArray().at(0).toObject();
+    if (!record.value(u"ok").toBool()) {
+        return failure(record.value(u"error").toString(QStringLiteral("The tool did not run."))).toVariantMap();
+    }
+    // The server's document has the fields its schema knows. The rest, such as the id, name and
+    // size, stay as the editor holds them.
+    const auto held = QJsonDocument::fromJson(m_model.documentJson()).object();  // json-boundary: the server's tRPC output
+    auto merged = held;
+    const auto edited = answer.value(u"document").toObject();
+    for (auto it = edited.begin(); it != edited.end(); ++it) { merged.insert(it.key(), it.value()); }
+    const auto next = std::make_shared<const schema::Document>(app::parseAndNormalizeDocument(merged));
+    QString error;
+    const app::Edit apply(app::TypedEdit([&before, &next, &error](const schema::Root& current, const QJsonObject&) -> app::EditResult {
+        if (current != before) {
+            error = QStringLiteral("The timeline changed while the tool ran, so nothing was applied. Run it again.");
+            return {{}, {}};
+        }
+        return {next, {}};
+    }));
+    const bool changed = merged != held;
+    if (changed && m_model.applyEdit(name.mid(QStringLiteral("ui_timeline_").size()).replace(u'_', u' '), {}, apply) == 0 && !error.isEmpty()) {
+        return failure(error).toVariantMap();
+    }
+    if (!error.isEmpty()) { return failure(error).toVariantMap(); }
+    auto* editor = gestures();
+    const auto result = record.value(u"result").toObject();
+    if (editor && name == u"ui_timeline_select_clip") {
+        const auto selected = result.value(u"selected").toObject().value(u"id").toString();
+        editor->setSelection(selected.isEmpty() ? QStringList{} : QStringList{selected});
+    }
+    auto reply = QJsonObject{{"ok", true}, {"changed", changed}, {"result", result}}.toVariantMap();
+    if (editor) { reply.insert("state", state(*editor)); }
+    return reply;
+}
+
 QJsonObject AssistantCommands::runCommand(const QJsonObject& args) {
     auto* editor = gestures();
     if (!editor) { return failure("The editor is still loading. Try again in a moment."); }
