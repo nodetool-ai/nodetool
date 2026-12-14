@@ -183,8 +183,8 @@ const AssetGridRow: React.FC<AssetGridRowProps> = ({ index, style, data }) => {
       onContextMenu={handleContextMenu}
       style={{
         ...style,
-        display: "flex",
-        flexWrap: "wrap",
+        display: "grid",
+        gridTemplateColumns: `repeat(${Math.max(1, gridDimensions.columns)}, minmax(0, 1fr))`,
         width: "100%",
         boxSizing: "border-box"
       }}
@@ -201,10 +201,9 @@ const AssetGridRow: React.FC<AssetGridRowProps> = ({ index, style, data }) => {
             className="asset-grid-row-item"
             key={`asset-${item.id}`}
             style={{
-              width: `${gridDimensions.itemWidth}px`,
+              width: "100%",
               height: `${gridDimensions.itemHeight}px`,
               padding: `${itemSpacing}px`,
-              flexShrink: 0,
               boxSizing: "border-box"
             }}
           >

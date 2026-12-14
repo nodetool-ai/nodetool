@@ -25,14 +25,18 @@ interface UseExtensionStatusResult {
 /**
  * Whether the NodeTool Chrome extension is connected. Polls while mounted,
  * because the user installs the extension in another window and the surface
- * that asked should notice without a reload.
+ * that asked should notice without a reload. Pass `enabled = false` to skip
+ * polling until an extension-backed provider is selected or shown.
  */
-export const useExtensionStatus = (): UseExtensionStatusResult => {
+export const useExtensionStatus = (
+  enabled = true
+): UseExtensionStatusResult => {
   const { data, isLoading } = useQuery({
     queryKey: extensionQueryKeys.status(),
     queryFn: () => trpcClient.extension.status.query(),
-    refetchInterval: 3000,
-    refetchOnWindowFocus: true,
+    enabled,
+    refetchInterval: enabled ? 3000 : false,
+    refetchOnWindowFocus: enabled,
     staleTime: 0
   });
   return { status: data, isLoading };

@@ -1,15 +1,30 @@
 /** @jsxImportSource @emotion/react */
-import React, { useCallback, useEffect, useMemo, memo } from "react";
+import React, { useCallback, useEffect, useMemo, useState, memo } from "react";
 import { useTranslation } from "react-i18next";
 import CloseIcon from "@mui/icons-material/CloseOutlined";
+import GridViewIcon from "@mui/icons-material/GridView";
+import MoreVertIcon from "@mui/icons-material/MoreVert";
+import SelectAllIcon from "@mui/icons-material/SelectAll";
+import StarBorderIcon from "@mui/icons-material/StarBorder";
+import StarIcon from "@mui/icons-material/Star";
+import TravelExploreIcon from "@mui/icons-material/TravelExplore";
+import UnfoldLessIcon from "@mui/icons-material/UnfoldLess";
+import UnfoldMoreIcon from "@mui/icons-material/UnfoldMore";
+import ViewListIcon from "@mui/icons-material/ViewList";
 import {
   Text,
   Tooltip,
   Divider,
   Box,
   AlertBanner,
+  ContextMenu,
   EditorButton,
+  FieldDensityContext,
+  FlexRow,
+  MenuItemPrimitive,
+  SearchInput,
   SPACING,
+  UploadButton,
   getSpacingPx,
   ToolbarIconButton,
   ICON_SIZE
@@ -19,6 +34,8 @@ import useMediaQuery from "@mui/material/useMediaQuery";
 
 import AudioPlayer from "../audio/AudioPlayer";
 import AssetActionsMenu from "./AssetActionsMenu";
+import AssetTypeFilterBar from "./AssetTypeFilterBar";
+import OpenverseDialog from "./OpenverseDialog";
 import AssetDeleteConfirmation from "./AssetDeleteConfirmation";
 import AssetItemContextMenu from "../context_menus/AssetItemContextMenu";
 import AssetGridContextMenu from "../context_menus/AssetGridContextMenu";
@@ -34,9 +51,12 @@ import assetGridStyles from "./assetGridStyles";
 import useClickOutsideDeselect from "./hooks/useClickOutsideDeselect";
 import { useImportModeChoice } from "./hooks/useImportModeChoice";
 import { useAssetGridShortcuts } from "../../hooks/assets/useAssetGridShortcuts";
+import { useAssetSelection } from "../../hooks/assets/useAssetSelection";
+import { ASSET_GROUP_KEYS } from "./assetGridUtils";
 
 import { useAssetUpload } from "../../serverState/useAssetUpload";
 import { useKeyPressedStore } from "../../stores/KeyPressedStore";
+import { useSettingsStore } from "../../stores/SettingsStore";
 import useAssets from "../../serverState/useAssets";
 import { Asset } from "../../stores/ApiTypes";
 import type { ImportMode } from "../../stores/AssetStore";
@@ -50,6 +70,232 @@ import { formatFileSize } from "../../utils/formatUtils";
 import { useOpenProjectConnection } from "../../lib/websocket/openProjectSignal";
 
 const styles = assetGridStyles;
+
+const COMPACT_SORT_OPTIONS: readonly {
+  key: "date" | "name" | "size";
+  labelKey: string;
+}[] = [
+  { key: "date", labelKey: "sortOptions.newestFirst" },
+  { key: "name", labelKey: "sortOptions.nameAZ" },
+  { key: "size", labelKey: "sortOptions.largestFirst" }
+];
+
+/**
+ * Single compact control row for the Library drawer (Row 2 beneath PanelHeader):
+ * Search input + inline Type selector + visible Upload button + overflow menu
+ * (Favorites, Sort, View mode, Collapse/Expand groups, Openverse, Select all).
+ */
+const CompactLibraryToolbar: React.FC<{
+  onUploadFiles?: (files: File[]) => void;
+}> = memo(({ onUploadFiles }) => {
+  const { t } = useTranslation("translation", {
+    keyPrefix: "i18n-next42-assets-grid"
+  });
+  const { t: tActions } = useTranslation("translation", {
+    keyPrefix: "i18n-next9"
+  });
+  const { t: tSort } = useTranslation(undefined, { keyPrefix: "i18n-next57" });
+  const { folderFiles, typeCounts } = useAssets();
+  const { handleSelectAllAssets } = useAssetSelection(folderFiles);
+
+  const {
+    assetSearchTerm,
+    setAssetSearchTerm,
+    favoritesOnly,
+    setFavoritesOnly,
+    typeFilter,
+    viewMode,
+    setViewMode,
+    collapsedAssetGroups,
+    setCollapsedAssetGroups
+  } = useAssetGridStore(
+    useShallow((state) => ({
+      assetSearchTerm: state.assetSearchTerm,
+      setAssetSearchTerm: state.setAssetSearchTerm,
+      favoritesOnly: state.favoritesOnly,
+      setFavoritesOnly: state.setFavoritesOnly,
+      typeFilter: state.typeFilter,
+      viewMode: state.viewMode,
+      setViewMode: state.setViewMode,
+      collapsedAssetGroups: state.collapsedAssetGroups,
+      setCollapsedAssetGroups: state.setCollapsedAssetGroups
+    }))
+  );
+  const [assetsOrder, setAssetsOrder] = useSettingsStore(
+    useShallow(
+      (state) => [state.settings.assetsOrder, state.setAssetsOrder] as const
+    )
+  );
+
+  const [overflowAnchor, setOverflowAnchor] = useState<HTMLElement | null>(
+    null
+  );
+  const [openverseOpen, setOpenverseOpen] = useState(false);
+
+  const visibleGroups = useMemo(
+    () =>
+      ASSET_GROUP_KEYS.filter(
+        (key) => typeCounts[key] > 0 || key === typeFilter
+      ),
+    [typeCounts, typeFilter]
+  );
+  const anyExpanded = visibleGroups.some(
+    (key) => !collapsedAssetGroups.includes(key)
+  );
+
+  const handleToggleCollapseAll = useCallback(() => {
+    const others = collapsedAssetGroups.filter(
+      (key) => !(visibleGroups as string[]).includes(key)
+    );
+    setCollapsedAssetGroups(
+      anyExpanded ? [...others, ...visibleGroups] : others
+    );
+    setOverflowAnchor(null);
+  }, [anyExpanded, collapsedAssetGroups, visibleGroups, setCollapsedAssetGroups]);
+
+  const overflowOpen = Boolean(overflowAnchor);
+
+  return (
+    <>
+      <FlexRow
+        className="compact-library-toolbar"
+        align="center"
+        gap={SPACING.xs}
+        sx={{
+          pt: SPACING.sm,
+          pb: SPACING.xs,
+          flexShrink: 0,
+          width: "100%",
+          minWidth: 0
+        }}
+      >
+        <Box sx={{ flex: "1 1 80px", minWidth: 0 }}>
+          <FieldDensityContext.Provider value="compact">
+            <SearchInput
+              value={assetSearchTerm ?? ""}
+              onChange={setAssetSearchTerm}
+              debounceMs={200}
+              placeholder={t("search.compactPlaceholder", {
+                defaultValue: "Search"
+              })}
+              ariaLabel={t("search.allAssets")}
+              fullWidth
+            />
+          </FieldDensityContext.Provider>
+        </Box>
+        <AssetTypeFilterBar compactDrawer />
+        <UploadButton
+          onFileSelect={(files) => onUploadFiles?.(files)}
+          iconVariant="file"
+          tooltip={tActions("assets.uploadFilesTooltip")}
+          multiple
+        />
+        <ToolbarIconButton
+          icon={<MoreVertIcon />}
+          tooltip={t("actions.moreOptions", {
+            defaultValue: "More library options"
+          })}
+          ariaLabel={t("actions.moreOptions", {
+            defaultValue: "More library options"
+          })}
+          aria-haspopup="menu"
+          aria-expanded={overflowOpen}
+          active={overflowOpen || favoritesOnly}
+          onClick={(event) => setOverflowAnchor(event.currentTarget)}
+          tooltipPlacement="bottom"
+          nodrag={false}
+        />
+      </FlexRow>
+
+      <ContextMenu
+        open={overflowOpen}
+        anchorEl={overflowAnchor}
+        onClose={() => setOverflowAnchor(null)}
+        anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
+        transformOrigin={{ vertical: "top", horizontal: "right" }}
+      >
+        <MenuItemPrimitive
+          checkable="checkbox"
+          checked={favoritesOnly}
+          icon={favoritesOnly ? <StarIcon /> : <StarBorderIcon />}
+          label={tActions("assets.favorites")}
+          onClick={() => {
+            setFavoritesOnly(!favoritesOnly);
+            setOverflowAnchor(null);
+          }}
+        />
+        <Divider />
+        {COMPACT_SORT_OPTIONS.map((option) => (
+          <MenuItemPrimitive
+            key={option.key}
+            checkable="radio"
+            checked={assetsOrder === option.key}
+            label={tSort(option.labelKey)}
+            onClick={() => {
+              setAssetsOrder(option.key);
+              setOverflowAnchor(null);
+            }}
+          />
+        ))}
+        <Divider />
+        <MenuItemPrimitive
+          checkable="radio"
+          checked={viewMode === "grid"}
+          icon={<GridViewIcon fontSize="small" />}
+          label={tSort("viewOptions.grid")}
+          onClick={() => {
+            setViewMode("grid");
+            setOverflowAnchor(null);
+          }}
+        />
+        <MenuItemPrimitive
+          checkable="radio"
+          checked={viewMode === "list"}
+          icon={<ViewListIcon fontSize="small" />}
+          label={tSort("viewOptions.list")}
+          onClick={() => {
+            setViewMode("list");
+            setOverflowAnchor(null);
+          }}
+        />
+        {typeFilter === "all" && visibleGroups.length > 1 && <Divider />}
+        {typeFilter === "all" && visibleGroups.length > 1 && (
+          <MenuItemPrimitive
+            icon={anyExpanded ? <UnfoldLessIcon /> : <UnfoldMoreIcon />}
+            label={
+              anyExpanded
+                ? t("filters.collapseAll")
+                : t("filters.expandAll")
+            }
+            onClick={handleToggleCollapseAll}
+          />
+        )}
+        <Divider />
+        <MenuItemPrimitive
+          icon={<TravelExploreIcon />}
+          label={tActions("assets.openverse")}
+          onClick={() => {
+            setOverflowAnchor(null);
+            setOpenverseOpen(true);
+          }}
+        />
+        <MenuItemPrimitive
+          icon={<SelectAllIcon />}
+          label={tSort("actions.selectAll")}
+          onClick={() => {
+            handleSelectAllAssets();
+            setOverflowAnchor(null);
+          }}
+        />
+      </ContextMenu>
+
+      {openverseOpen && (
+        <OpenverseDialog open onClose={() => setOpenverseOpen(false)} />
+      )}
+    </>
+  );
+});
+CompactLibraryToolbar.displayName = "CompactLibraryToolbar";
 
 /** Displays count and total size of selected assets, with a clear button */
 const SelectedItemsInfo: React.FC<{
@@ -121,6 +367,12 @@ interface AssetGridProps {
    * Used by the "Library" sidebar panel.
    */
   forceGlobalAssets?: boolean;
+  /**
+   * Compact drawer mode: hides the inner project dropdown (when an outer
+   * scope toggle owns project scope), folds Collapse all into the toolbar,
+   * keeps type chips to one scrollable row, and removes inner chrome padding.
+   */
+  compactDrawer?: boolean;
 }
 
 const AssetGrid: React.FC<AssetGridProps> = ({
@@ -130,7 +382,8 @@ const AssetGrid: React.FC<AssetGridProps> = ({
   sortedAssets,
   isFullscreenAssets,
   isMobile = false,
-  forceGlobalAssets = false
+  forceGlobalAssets = false,
+  compactDrawer = false
 }) => {
   const { t } = useTranslation("translation", {
     keyPrefix: "i18n-next42-assets-grid"
@@ -251,7 +504,11 @@ const AssetGrid: React.FC<AssetGridProps> = ({
 
   const filesPanel = (
     <PanelErrorBoundary panelName="Assets">
-      <AssetFilesPanel isHorizontal={isHorizontal} itemSpacing={itemSpacing} />
+      <AssetFilesPanel
+        isHorizontal={isHorizontal}
+        itemSpacing={itemSpacing}
+        compactDrawer={compactDrawer}
+      />
     </PanelErrorBoundary>
   );
 
@@ -261,7 +518,10 @@ const AssetGrid: React.FC<AssetGridProps> = ({
     error != null && (folderFilesFiltered?.length ?? 0) > 0;
 
   return (
-    <Box css={styles(theme)} className="asset-grid-container">
+    <Box
+      css={styles(theme)}
+      className={`asset-grid-container${compactDrawer ? " asset-grid-compact-drawer" : ""}`}
+    >
       {openAsset && (
         <AssetViewer
           asset={openAsset}
@@ -270,12 +530,18 @@ const AssetGrid: React.FC<AssetGridProps> = ({
           onClose={() => setOpenAsset(null)}
         />
       )}
-      {!isMobile && (
-        <AssetActionsMenu
-          maxItemSize={maxItemSize}
-          onUploadFiles={uploadFiles}
-          isFullscreenAssets={isFullscreenWide}
-        />
+      {compactDrawer ? (
+        <CompactLibraryToolbar onUploadFiles={uploadFiles} />
+      ) : (
+        !isMobile && (
+          <AssetActionsMenu
+            maxItemSize={maxItemSize}
+            onUploadFiles={uploadFiles}
+            isFullscreenAssets={isFullscreenWide}
+            hideProjectFilter={false}
+            showCollapseAll={false}
+          />
+        )
       )}
       {showInlineFetchError && (
         <AlertBanner
@@ -301,7 +567,7 @@ const AssetGrid: React.FC<AssetGridProps> = ({
           {error.message}
         </AlertBanner>
       )}
-      {!isMobile && (
+      {!isMobile && (!compactDrawer || selectedAssetIds.length > 0) && (
         <SelectedItemsInfo
           selectedAssetIds={selectedAssetIds}
           assets={sortedAssets || folderFilesFiltered || []}
@@ -324,7 +590,7 @@ const AssetGrid: React.FC<AssetGridProps> = ({
           {filesPanel}
         </div>
       </Dropzone>
-      <Divider />
+      {!compactDrawer && <Divider />}
       {currentAudioAsset && (
         <AudioPlayer
           fontSize="small"

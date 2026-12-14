@@ -5,7 +5,10 @@ import {
   useQueryClient,
   type InfiniteData
 } from "@tanstack/react-query";
-import { readAssetGenerationMetadata } from "@nodetool-ai/protocol";
+import {
+  isSystemEntityMetadata,
+  readAssetGenerationMetadata
+} from "@nodetool-ai/protocol";
 import { useAssetStore } from "../stores/AssetStore";
 import { Asset } from "../stores/ApiTypes";
 import { useSettingsStore } from "../stores/SettingsStore";
@@ -211,7 +214,9 @@ export const useAssets = () => {
       const data = await trpcClient.assets.list.query(input);
       return {
         ...data,
-        assets: normalizeAssetList(data.assets)
+        assets: normalizeAssetList(data.assets).filter(
+          (asset) => !isSystemEntityMetadata(asset.metadata)
+        )
       };
     },
     [filteredScopeKey]

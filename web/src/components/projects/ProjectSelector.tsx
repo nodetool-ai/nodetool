@@ -11,7 +11,7 @@ import { useTranslation } from "react-i18next";
 import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
 import AddOutlinedIcon from "@mui/icons-material/AddOutlined";
-import HomeRoundedIcon from "@mui/icons-material/HomeRounded";
+import HomeOutlinedIcon from "@mui/icons-material/HomeOutlined";
 import ArrowForwardIcon from "@mui/icons-material/ArrowForward";
 
 import ErrorBanner from "../support/ErrorBanner";
@@ -41,8 +41,7 @@ import {
 import {
   LOOSE_PROJECT_ID,
   PROJECT_LIST_REF,
-  useWorkspaceTabsStore,
-  type WorkspaceTabType
+  useWorkspaceTabsStore
 } from "../../stores/WorkspaceTabsStore";
 import {
   useOpenNewProjectTab,
@@ -51,12 +50,8 @@ import {
   useReconcileActiveProject
 } from "../../hooks/useProjects";
 import { useAuth } from "../../stores/useAuth";
-import { usePanelStore } from "../../stores/PanelStore";
 import { trpc, trpcClient } from "../../trpc/client";
 import { menuMaxHeight } from "../workspace/OpenMenu";
-import { TYPE_COLOR, TYPE_GLYPH } from "../workspace/tabTypeIdentity";
-import type { Thread } from "../../stores/ApiTypes";
-import { relativeTime } from "../../utils/formatDateAndTime";
 import NewProjectDialog from "./NewProjectDialog";
 import { PROJECT_COLOR, PROJECT_GLYPH } from "./projectIdentity";
 
@@ -94,6 +89,11 @@ const selectorStyles = (theme: Theme, inline: boolean, mobile: boolean) =>
     "& .selector-glyph": {
       color: PROJECT_COLOR,
       flexShrink: 0
+    },
+    "& .selector-home-icon": {
+      color: theme.vars.palette.text.secondary,
+      flexShrink: 0,
+      transition: `color ${MOTION.fast}`
     },
     "& .selector-name": {
       whiteSpace: "nowrap",
@@ -172,7 +172,10 @@ const selectorStyles = (theme: Theme, inline: boolean, mobile: boolean) =>
     },
     "&.home-active": {
       backgroundColor: "var(--c_editor_bg_color)",
-      boxShadow: `inset 0 -2px 0 ${theme.vars.palette.primary.main}`
+      boxShadow: `inset 0 -2px 0 ${theme.vars.palette.primary.main}`,
+      "& .selector-home-icon": {
+        color: theme.vars.palette.primary.main
+      }
     },
     // The mobile header row names the project in full, so it is not
     // collapsed to the glyph like the desktop selector on a narrow window.
@@ -189,9 +192,6 @@ const selectorStyles = (theme: Theme, inline: boolean, mobile: boolean) =>
             }
           }
   });
-
-/** The newest chats the menu lists; the Chats panel keeps the full list. */
-const MENU_CHAT_LIMIT = 20;
 
 /** A type glyph in a menu row's icon slot, centred so the labels align. */
 const MenuGlyph = ({ glyph, color }: { glyph: string; color: string }) => (
@@ -265,28 +265,7 @@ const ProjectSelector = ({
     !isPending && !error ? projects : undefined,
     personalProject?.id ?? resolvedPersonalId
   );
-  const documentsProjectId =
-    activeProjectId && activeProjectId !== LOOSE_PROJECT_ID
-      ? activeProjectId
-      : resolvedPersonalId;
-  // The home page beside the inline picker already lists the documents, and
-  // on a phone the document sheet below the header lists them with the
-  // project home, so the phone menu switches projects only.
-  const showDocuments = !inline && !mobile && Boolean(documentsProjectId);
-  const documentsQuery = trpc.projects.documents.useQuery(
-    { id: documentsProjectId ?? "" },
-    { enabled: open && showDocuments, staleTime: 15_000 }
-  );
-  const chatsQuery = trpc.threads.list.useQuery(
-    { project_id: documentsProjectId ?? "", limit: MENU_CHAT_LIMIT },
-    {
-      enabled: open && showDocuments,
-      staleTime: 15_000,
-      trpc: { context: { skipBatch: true } }
-    }
-  );
   const openTab = useWorkspaceTabsStore((state) => state.openTab);
-  const handleViewChange = usePanelStore((state) => state.handleViewChange);
   const close = useCallback(() => {
     setOpen(false);
     setSearch("");
@@ -401,91 +380,24 @@ const ProjectSelector = ({
     openNewProjectTab();
   }, [close, openNewProjectTab]);
 
-  const openDocument = useCallback(
-    (document: { type: WorkspaceTabType; ref: string; name: string }) => {
-      close();
-      if (!documentsProjectId) return;
-      openTab({
-        type: document.type,
-        ref: document.ref,
-        title: document.name,
-        projectId: documentsProjectId
-      });
-    },
-    [close, documentsProjectId, openTab]
-  );
-
-  const chatTitle = useCallback(
-    (thread: Thread) =>
-      thread.title?.trim() || t("pass3_34.projects.selector.untitledChat"),
-    [t]
-  );
-
-  const openChat = useCallback(
-    (thread: Thread) => {
-      close();
-      openTab({
-        type: thread.kind === "create" ? "create" : "chat",
-        ref: thread.id,
-        mode: "view",
-        title: chatTitle(thread),
-        projectId: thread.project_id ?? documentsProjectId ?? undefined
-      });
-    },
-    [chatTitle, close, documentsProjectId, openTab]
-  );
-
-  const showAllChats = useCallback(() => {
-    close();
-    handleViewChange("chats");
-  }, [close, handleViewChange]);
-
   const needle = search.trim().toLowerCase();
-  const matchingDocuments = (documentsQuery.data ?? [])
-    .filter((document) => document.name.toLowerCase().includes(needle))
-    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-  const matchingChats = (chatsQuery.data?.threads ?? []).filter((thread) =>
-    chatTitle(thread).toLowerCase().includes(needle)
-  );
   const visibleProjects = (projects ?? []).filter(
     (project) =>
       !project.isPersonal && project.name.toLowerCase().includes(needle)
   );
-  const searchLabel = showDocuments
-    ? t("pass3_34.projects.selector.searchProjectsDocumentsAndChats")
-    : t("pass3_34.projects.selector.searchProjects");
+  const searchLabel = t("pass3_34.projects.selector.searchProjects");
 
   const projectsListRef = useRef<HTMLUListElement>(null);
-  const documentsListRef = useRef<HTMLUListElement>(null);
   const firstItem = (list: HTMLUListElement | null) =>
     list?.querySelector<HTMLElement>('[role="menuitem"]') ?? null;
 
-  // The search field sits outside both lists, so the menu's type-ahead
+  // The search field sits outside the list, so the menu's type-ahead
   // cannot take its keystrokes. Arrow down steps into the project list.
   const handleSearchKeyDown = useCallback(
     (event: KeyboardEvent<HTMLInputElement>) => {
       if (event.key !== "ArrowDown") return;
-      const lists = mobile
-        ? [documentsListRef.current, projectsListRef.current]
-        : [projectsListRef.current, documentsListRef.current];
-      const target = firstItem(lists[0]) ?? firstItem(lists[1]);
+      const target = firstItem(projectsListRef.current);
       if (!target) return;
-      event.preventDefault();
-      target.focus();
-    },
-    [mobile]
-  );
-
-  // Left and right arrows move between the two columns.
-  const handleColumnKeyDown = useCallback(
-    (event: KeyboardEvent<HTMLUListElement>) => {
-      const target =
-        event.key === "ArrowRight"
-          ? firstItem(documentsListRef.current)
-          : event.key === "ArrowLeft"
-            ? firstItem(projectsListRef.current)
-            : null;
-      if (!target || event.currentTarget.contains(target)) return;
       event.preventDefault();
       target.focus();
     },
@@ -503,18 +415,16 @@ const ProjectSelector = ({
     return () => cancelAnimationFrame(frame);
   }, [open]);
 
-  // A new query starts both columns at their first match.
+  // A new query starts the list at its first match.
   useEffect(() => {
     projectsListRef.current?.scrollTo({ top: 0 });
-    documentsListRef.current?.scrollTo({ top: 0 });
   }, [needle]);
 
   const projectHomeItem = (
     <MenuItemPrimitive
       label={t("pass3_34.projects.selector.projectHome")}
-      icon={<HomeRoundedIcon />}
+      icon={<HomeOutlinedIcon />}
       onClick={openProjectHome}
-      dividerAfter={showDocuments}
     />
   );
 
@@ -522,27 +432,16 @@ const ProjectSelector = ({
     <MenuList
       ref={projectsListRef}
       aria-label={t("pass3_34.projects.selector.projects")}
-      onKeyDown={handleColumnKeyDown}
       sx={{
         ...menuListStyles(theme),
-        // Stacked on a phone, each list keeps its full height so the shared
-        // scroll does not overlap them; side by side, each scrolls.
-        minHeight: { xs: "auto", sm: 0 },
-        overflowY: { xs: "visible", sm: "auto" },
-        borderRight:
-          showDocuments && !mobile
-            ? { sm: `1px solid ${theme.vars.palette.divider}` }
-            : undefined,
-        borderLeft:
-          showDocuments && mobile
-            ? { sm: `1px solid ${theme.vars.palette.divider}` }
-            : undefined
+        minHeight: 0,
+        overflowY: "auto"
       }}
     >
-      {showDocuments && (
+      {!inline && (
         <ListSubheader>{t("pass3_34.projects.selector.projects")}</ListSubheader>
       )}
-      {mobile && !showDocuments && projectHomeItem}
+      {mobile && projectHomeItem}
       {!inline && (
         <MenuItemPrimitive
           label={t("pass3_34.projects.selector.newProject")}
@@ -608,112 +507,6 @@ const ProjectSelector = ({
     </MenuList>
   );
 
-  // The open project's work: its documents, then its chats, in one list so
-  // the arrow keys run through both sections.
-  const contentColumn = showDocuments ? (
-    <MenuList
-      ref={documentsListRef}
-      aria-label={t("pass3_34.projects.selector.documentsAndChats")}
-      onKeyDown={handleColumnKeyDown}
-      sx={{
-        ...menuListStyles(theme),
-        // Stacked on a phone, each list keeps its full height so the shared
-        // scroll does not overlap them; side by side, each scrolls.
-        minHeight: { xs: "auto", sm: 0 },
-        overflowY: { xs: "visible", sm: "auto" }
-      }}
-    >
-      {mobile && projectHomeItem}
-      <ListSubheader>{t("pass3_34.projects.selector.documents")}</ListSubheader>
-      {documentsQuery.isPending && (
-        <LoadingSpinner
-          size="small"
-          text={t("pass3_34.projects.selector.loadingDocuments")}
-        />
-      )}
-      {documentsQuery.error && (
-        <ErrorBanner
-          sx={{ mx: SPACING.sm, my: SPACING.xs }}
-          report={{
-            source: "operation-failure",
-            summary: t("pass3_34.projects.selector.couldNotLoadDocuments"),
-            errorText: documentsQuery.error.message
-          }}
-        >
-          {t("pass3_34.projects.selector.couldNotLoadDocuments")}
-        </ErrorBanner>
-      )}
-      {matchingDocuments.map((document) => (
-        <MenuItemPrimitive
-          key={`${document.type}:${document.ref}`}
-          label={document.name}
-          className="project-menu-item"
-          icon={
-            <MenuGlyph
-              glyph={TYPE_GLYPH[document.type]}
-              color={TYPE_COLOR[document.type]}
-            />
-          }
-          shortcut={relativeTime(document.updatedAt)}
-          onClick={() => openDocument(document)}
-        />
-      ))}
-      {documentsQuery.data && matchingDocuments.length === 0 && (
-        <Caption sx={{ px: SPACING.lg, py: SPACING.sm }}>
-          {needle
-            ? t("pass3_34.projects.selector.noMatchingDocuments")
-            : t("pass3_34.projects.selector.noDocuments")}
-        </Caption>
-      )}
-      <ListSubheader>{t("pass3_34.projects.selector.chats")}</ListSubheader>
-      {chatsQuery.isPending && (
-        <LoadingSpinner
-          size="small"
-          text={t("pass3_34.projects.selector.loadingChats")}
-        />
-      )}
-      {chatsQuery.error && (
-        <ErrorBanner
-          sx={{ mx: SPACING.sm, my: SPACING.xs }}
-          report={{
-            source: "operation-failure",
-            summary: t("pass3_34.projects.selector.couldNotLoadChats"),
-            errorText: chatsQuery.error.message
-          }}
-        >
-          {t("pass3_34.projects.selector.couldNotLoadChats")}
-        </ErrorBanner>
-      )}
-      {matchingChats.map((thread) => {
-        const type = thread.kind === "create" ? "create" : "chat";
-        return (
-          <MenuItemPrimitive
-            key={thread.id}
-            label={chatTitle(thread)}
-            className="project-menu-item"
-            icon={<MenuGlyph glyph={TYPE_GLYPH[type]} color={TYPE_COLOR[type]} />}
-            shortcut={relativeTime(thread.updated_at)}
-            onClick={() => openChat(thread)}
-          />
-        );
-      })}
-      {chatsQuery.data && matchingChats.length === 0 && (
-        <Caption sx={{ px: SPACING.lg, py: SPACING.sm }}>
-          {needle
-            ? t("pass3_34.projects.selector.noMatchingChats")
-            : t("pass3_34.projects.selector.noChats")}
-        </Caption>
-      )}
-      {chatsQuery.data?.next && (
-        <MenuItemPrimitive
-          label={t("pass3_34.projects.selector.allChats")}
-          icon={<ArrowForwardIcon />}
-          onClick={showAllChats}
-        />
-      )}
-    </MenuList>
-  ) : null;
-
   return (
     <FlexRow
       align="stretch"
@@ -752,9 +545,11 @@ const ProjectSelector = ({
                 setRenameMenuPosition({ x: event.clientX, y: event.clientY });
               }}
             >
-              <span className="selector-glyph" aria-hidden>
-                {PROJECT_GLYPH}
-              </span>
+              <HomeOutlinedIcon
+                className="selector-home-icon"
+                aria-hidden
+                fontSize="small"
+              />
               <TruncatedText component="span" className="selector-name">
                 {displayedName}
               </TruncatedText>
@@ -817,9 +612,7 @@ const ProjectSelector = ({
         anchorEl={anchorRef.current}
         onClose={close}
         paperSx={{
-          width: showDocuments
-            ? { xs: getSpacingPx(100), sm: getSpacingPx(160) }
-            : getSpacingPx(80),
+          width: getSpacingPx(80),
           maxWidth: `calc(100vw - ${getSpacingPx(SPACING.xxxl)})`,
           maxHeight: open ? menuMaxHeight(anchorRef.current) : undefined,
           display: "flex",
@@ -860,25 +653,14 @@ const ProjectSelector = ({
         </Box>
         <Box
           sx={{
-            display: "grid",
-            gridTemplateColumns: {
-              xs: "minmax(0, 1fr)",
-              sm: showDocuments
-                ? "minmax(0, 1fr) minmax(0, 1fr)"
-                : "minmax(0, 1fr)"
-            },
             flex: 1,
             minHeight: 0,
-            // A phone stacks the columns and scrolls them as one list; wider
-            // windows scroll each column on its own.
-            overflowY: { xs: "auto", sm: "hidden" }
+            display: "flex",
+            flexDirection: "column",
+            overflowY: "hidden"
           }}
         >
-          {/* The phone header has no home button and opens the menu to reach
-              the open project's work, so that column comes first there. */}
-          {mobile && contentColumn}
           {projectsColumn}
-          {!mobile && contentColumn}
         </Box>
       </Popover>
       <NewProjectDialog open={newProjectOpen} onClose={closeNewProject} />

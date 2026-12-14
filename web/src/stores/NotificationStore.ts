@@ -2,6 +2,11 @@ import { create } from "zustand";
 import { sanitizeDisplayText } from "../utils/sanitizeDisplayText";
 import { notifySystem } from "../utils/systemNotification";
 import {
+  browserExtensionSettingsLabel,
+  isChromeExtensionError,
+  openBrowserExtensionSettings
+} from "../lib/chromeExtensionProvider";
+import {
   NOTIFICATION_TIMEOUT_DEFAULT,
   NOTIFICATION_TIMEOUT_MIN,
   NOTIFICATION_TIMEOUT_MAX,
@@ -96,9 +101,20 @@ export const useNotificationStore = create<NotificationStore>()((set, get) => ({
   lastDisplayedTimestamp: null,
 
   addNotification: (notification) => {
+    const content = sanitizeDisplayText(notification.content);
+    const autoExtensionAction =
+      !notification.action &&
+      (notification.type === "error" || notification.type === "warning") &&
+      isChromeExtensionError(content)
+        ? {
+            label: browserExtensionSettingsLabel(),
+            onClick: openBrowserExtensionSettings
+          }
+        : undefined;
     const sanitizedNotification = {
       ...notification,
-      content: sanitizeDisplayText(notification.content),
+      content,
+      ...(autoExtensionAction ? { action: autoExtensionAction } : {})
     };
 
     // Deduplicate: skip if an identical notification was added recently

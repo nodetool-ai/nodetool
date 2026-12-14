@@ -108,7 +108,14 @@ const ConnectedAccountsSettings = () => {
   }, [linked, unlink]);
 
   return (
-    <Card variant="outlined" padding="comfortable">
+    <FlexColumn gap={SPACING.md} className="settings-section connected-accounts-settings">
+      <Caption color="secondary">
+        {t(
+          "screens4_0.settings.connectedAccounts.intro",
+          "Link messaging accounts so you can chat with NodeTool agents and start runs from outside the app."
+        )}
+      </Caption>
+      <Card variant="outlined" padding="comfortable">
       <FlexColumn gap={SPACING.lg}>
         <FlexRow align="center" gap={SPACING.md}>
           <TelegramIcon fontSize="small" />
@@ -152,6 +159,7 @@ const ConnectedAccountsSettings = () => {
                 </EditorButton>
                 <EditorButton
                   variant="text"
+                  color="inherit"
                   onClick={() => setConfirmingDisconnect(false)}
                 >
                   {t("screens4_0.settings.connectedAccounts.keep")}
@@ -161,6 +169,7 @@ const ConnectedAccountsSettings = () => {
               <FlexRow>
                 <EditorButton
                   variant="outlined"
+                  color="inherit"
                   startIcon={<LinkOffIcon />}
                   onClick={() => setConfirmingDisconnect(true)}
                 >
@@ -186,6 +195,7 @@ const ConnectedAccountsSettings = () => {
             <FlexRow>
               <EditorButton
                 variant="outlined"
+                color="inherit"
                 startIcon={<TelegramIcon />}
                 loading={createCode.isPending}
                 onClick={handleConnect}
@@ -234,7 +244,7 @@ const ConnectedAccountsSettings = () => {
               </Caption>
             </FlexRow>
             <FlexRow>
-              <EditorButton variant="text" onClick={handleCancel}>
+              <EditorButton variant="text" color="inherit" onClick={handleCancel}>
                 {t("screens4_0.settings.connectedAccounts.cancel")}
               </EditorButton>
             </FlexRow>
@@ -242,6 +252,7 @@ const ConnectedAccountsSettings = () => {
         )}
       </FlexColumn>
     </Card>
+    </FlexColumn>
   );
 };
 

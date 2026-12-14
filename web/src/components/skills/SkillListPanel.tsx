@@ -198,6 +198,7 @@ const SkillListPanel = () => {
       onCancelDelete={handleCancelDelete}
       onConfirmDelete={handleConfirmDelete}
       renderItem={renderSkill}
+      datedGroupLabel={t("screen_remaining.skills.yourSkills", "Your skills")}
       undatedGroupLabel={t("screen_remaining.skills.builtIn")}
     />
   );

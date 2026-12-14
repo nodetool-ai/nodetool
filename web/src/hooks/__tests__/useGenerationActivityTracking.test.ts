@@ -5,6 +5,7 @@ import {
   startGenerationActivityTracking
 } from "../useGenerationActivityTracking";
 import { useGenerationActivityStore } from "../../stores/GenerationActivityStore";
+import { useNotificationStore } from "../../stores/NotificationStore";
 import { useWorkspaceTabsStore } from "../../stores/WorkspaceTabsStore";
 import { lookupGenerations } from "../../lib/websocket/lookupGenerations";
 import { rpcRequest } from "../../lib/websocket/rpcRequest";
@@ -404,6 +405,33 @@ describe("startGenerationActivityTracking", () => {
     });
     stop = startGenerationActivityTracking();
     expect(generations()).toEqual({});
+  });
+
+  it("raises an actionable notification when a generate_media RPC fails due to a disconnected Chrome extension", () => {
+    useNotificationStore.setState({
+      notifications: [],
+      lastDisplayedTimestamp: null
+    });
+    stop = startGenerationActivityTracking();
+    mockEmit("send", {
+      command: "generate_media",
+      request_id: "req-ext",
+      data: { mode: "image", prompt: "a cabin", provider: "chatgpt" }
+    });
+    mockEmit("message", {
+      type: "rpc_response",
+      request_id: "req-ext",
+      error: {
+        message:
+          "The NodeTool browser extension is not connected. Set it up in Settings → Integrations → Browser extension."
+      }
+    });
+
+    expect(generations()["req-ext"].status).toBe("failed");
+    const [note] = useNotificationStore.getState().notifications;
+    expect(note).toBeDefined();
+    expect(note.type).toBe("error");
+    expect(note.action?.label).toBe("Browser extension");
   });
 });
 

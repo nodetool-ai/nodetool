@@ -20,6 +20,7 @@ import ErrorBanner from "../support/ErrorBanner";
 import {
   Caption,
   Card,
+  Chip,
   ConfirmDialog,
   EditorButton,
   FlexColumn,
@@ -100,62 +101,94 @@ const DeviceSessionsSettings = () => {
   const sessions = data?.sessions ?? [];
 
   return (
-    <>
-      <Text size="big" id="signed-in-devices" className="settings-heading">
+    <div className="settings-section">
+      <Text component="h2" size="big" id="signed-in-devices" className="settings-heading">
         {t("deviceSessions.title")}
       </Text>
-      <div className="settings-section">
-        <Text className="description" sx={{ mb: 1 }}>
-          {t("deviceSessions.description")}
-        </Text>
-        {isLoading && <LoadingSpinner size="small" />}
-        {isError && (
-          <ErrorBanner
-            onRetry={handleRetry}
-            report={{
-              source: "operation-failure",
-              summary: "Signed-in devices failed to load"
-            }}
-          >
-            {t("deviceSessions.loadError")}
-          </ErrorBanner>
-        )}
-        {data && sessions.length === 0 && (
-          <Caption>{t("deviceSessions.empty")}</Caption>
-        )}
-        <FlexColumn gap={1}>
-          {sessions.map((session) => (
-            <Card key={session.id} sx={{ padding: `${SPACING.md}px` }}>
-              <FlexRow justify="space-between" align="center" gap={2}>
-                <FlexColumn gap={0}>
-                  <Text sx={{ fontWeight: 500 }}>
-                    {session.device_name ?? t("deviceSessions.unnamed")}
-                  </Text>
-                  <Caption>
-                    {t("deviceSessions.signedInFrom", {
-                      app: appLabel(session.app_name),
-                      date: formatDate(session.created_at, i18n.language)
-                    })}
-                  </Caption>
-                  <Caption>
-                    {session.last_used_at
-                      ? t("deviceSessions.lastUsed", {
-                          date: formatDate(session.last_used_at, i18n.language)
-                        })
-                      : t("deviceSessions.neverUsed")}
-                  </Caption>
-                </FlexColumn>
-                <EditorButton
-                  variant="outlined"
-                  startIcon={<LogoutIcon />}
-                  onClick={() => setToEnd(session)}
-                  disabled={endSession.isPending}
-                >
-                  {t("deviceSessions.end")}
-                </EditorButton>
-              </FlexRow>
-            </Card>
-          ))}
+      <div className="settings-item">
+        <FlexColumn gap={SPACING.xl}>
+          <FlexColumn gap={SPACING.xs}>
+            <Text className="description">
+              {t("deviceSessions.description")}
+            </Text>
+            <Caption
+              size="small"
+              color="secondary"
+              sx={{ lineHeight: 1.5, maxWidth: "60ch" }}
+            >
+              {t(
+                "deviceSessions.currentDeviceNote",
+                "This list shows desktop app sessions, not browser logins. Ending the session for this computer signs out every NodeTool desktop app running on it."
+              )}
+            </Caption>
+          </FlexColumn>
+          {isLoading && <LoadingSpinner size="small" />}
+          {isError && (
+            <ErrorBanner
+              onRetry={handleRetry}
+              report={{
+                source: "operation-failure",
+                summary: "Signed-in devices failed to load"
+              }}
+            >
+              {t("deviceSessions.loadError")}
+            </ErrorBanner>
+          )}
+          {data && sessions.length === 0 && (
+            <Caption size="small" color="secondary">
+              {t("deviceSessions.empty")}
+            </Caption>
+          )}
+          {sessions.length > 0 && (
+            <FlexColumn gap={SPACING.lg}>
+              {sessions.map((session) => {
+                const appName = appLabel(session.app_name);
+                return (
+                  <Card
+                    key={session.id}
+                    variant="outlined"
+                    padding="spacious"
+                    radius="lg"
+                  >
+                    <FlexRow justify="space-between" align="center" gap={SPACING.lg} wrap>
+                      <FlexColumn gap={SPACING.xs} sx={{ flex: 1, minWidth: 0 }}>
+                        <FlexRow align="center" gap={SPACING.md} wrap>
+                          <Text size="small">
+                            {session.device_name ?? t("deviceSessions.unnamed")}
+                          </Text>
+                          {appName && <Chip label={appName} compact />}
+                        </FlexRow>
+                        <Caption size="small" color="secondary">
+                          {t("deviceSessions.signedInFrom", {
+                            app: appName,
+                            date: formatDate(session.created_at, i18n.language)
+                          })}
+                        </Caption>
+                        <Caption size="smaller" color="secondary">
+                          {session.last_used_at
+                            ? t("deviceSessions.lastUsed", {
+                                date: formatDate(session.last_used_at, i18n.language)
+                              })
+                            : t("deviceSessions.neverUsed")}
+                        </Caption>
+                      </FlexColumn>
+                      <EditorButton
+                        variant="outlined"
+                        color="inherit"
+                        size="small"
+                        startIcon={<LogoutIcon />}
+                        onClick={() => setToEnd(session)}
+                        disabled={endSession.isPending}
+                        sx={{ flexShrink: 0, whiteSpace: "nowrap" }}
+                      >
+                        {t("deviceSessions.end")}
+                      </EditorButton>
+                    </FlexRow>
+                  </Card>
+                );
+              })}
+            </FlexColumn>
+          )}
         </FlexColumn>
       </div>
       <ConfirmDialog
@@ -170,7 +203,7 @@ const DeviceSessionsSettings = () => {
         cancelText={t("deviceSessions.cancel")}
         destructive
       />
-    </>
+    </div>
   );
 };
 

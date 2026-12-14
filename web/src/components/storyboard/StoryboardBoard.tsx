@@ -1,4 +1,3 @@
-import { useSimpleMode } from "../../hooks/useSimpleMode";
 /**
  * StoryboardBoard
  *
@@ -422,7 +421,6 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
   documentBar
 }) => {
   const { t, i18n } = useTranslation();
-  const simple = useSimpleMode();
   const formatCost = (usd: number): string => {
     const fractionDigits = usd >= 0.01 ? 3 : usd > 0 ? Math.min(12, Math.ceil(-Math.log10(usd)) + 2) : 0;
     return new Intl.NumberFormat(i18n.resolvedLanguage ?? i18n.language, {
@@ -1484,7 +1482,7 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
                 },
                 {
                   value: "preview",
-                  label: simple ? t("simple_entry.storyboard.cut") : t("screens4_20.storyboardBoard.preview"),
+                  label: t("simple_entry.storyboard.cut"),
                   icon: <PlayCircleOutlineIcon />
                 },
                 {

@@ -75,7 +75,8 @@ export const ServerNumberSetting = React.memo(function ServerNumberSetting({
     updateSettings,
     envVar,
     addNotification,
-    label
+    label,
+    t
   ]);
 
   const handleKeyDown = useCallback(

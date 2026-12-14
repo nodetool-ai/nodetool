@@ -1,11 +1,14 @@
 /**
- * Simple mode: one reference on the References page, picture
- * first as on Flow's Characters page. The portrait fills the tile; its name
- * and kind sit below. Clicking the picture edits the reference, and Edit and
- * Remove are also on the picture, revealed on hover or focus.
+ * One reference on the References page, picture first. Uses a 3:2 frame with
+ * upper-center subject positioning so cinematic landscape stills (like 16:9
+ * scenes) and portraits stay well-framed without edge-clipping faces; tall
+ * vertical portraits switch to `contain` on load so their composition stays
+ * intact. Clicking anywhere on the tile edits the reference, and Edit and
+ * Remove appear on hover or focus.
  */
-import { memo, useCallback } from "react";
+import { memo, useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useTheme } from "@mui/material/styles";
 import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
 import EditIcon from "@mui/icons-material/EditOutlined";
 import PersonOutlineIcon from "@mui/icons-material/PersonOutline";
@@ -13,7 +16,6 @@ import type { Entity } from "@nodetool-ai/protocol";
 
 import {
   BORDER_RADIUS,
-  Box,
   Caption,
   FlexColumn,
   FlexRow,
@@ -23,6 +25,8 @@ import {
   ToolbarIconButton
 } from "../ui_primitives";
 
+const TALL_PORTRAIT_RATIO_THRESHOLD = 0.85;
+
 interface ReferenceTileProps {
   entity: Entity;
   onEdit: (entity: Entity) => void;
@@ -31,8 +35,32 @@ interface ReferenceTileProps {
 
 const ReferenceTile = ({ entity, onEdit, onRemove }: ReferenceTileProps) => {
   const { t } = useTranslation();
+  const theme = useTheme();
   const name = entity.name || t("screens4_22.entities.untitled");
   const image = entity.reference_images?.[0];
+  const imageKey = image?.asset_id ?? image?.uri ?? "";
+  const [isTallPortrait, setIsTallPortrait] = useState(false);
+
+  useEffect(() => {
+    setIsTallPortrait(false);
+  }, [imageKey]);
+
+  const handleImageLoadCapture = useCallback(
+    (event: React.SyntheticEvent<HTMLDivElement>) => {
+      const target = event.target;
+      if (
+        !(target instanceof HTMLImageElement) ||
+        target.naturalWidth <= 0 ||
+        target.naturalHeight <= 0
+      ) {
+        return;
+      }
+      const ratio = target.naturalWidth / target.naturalHeight;
+      setIsTallPortrait(ratio < TALL_PORTRAIT_RATIO_THRESHOLD);
+    },
+    []
+  );
+
   const edit = useCallback(() => onEdit(entity), [onEdit, entity]);
   const remove = useCallback(() => onRemove(entity), [onRemove, entity]);
   const handleKeyDown = useCallback(
@@ -47,61 +75,66 @@ const ReferenceTile = ({ entity, onEdit, onRemove }: ReferenceTileProps) => {
 
   return (
     <FlexColumn
+      role="button"
+      tabIndex={0}
+      aria-label={t("screens4_22.entities.editEntityFor", { name })}
+      onClick={edit}
+      onKeyDown={handleKeyDown}
       gap={SPACING.xs}
       sx={{
         minWidth: 0,
+        cursor: "pointer",
         "@media (hover: none)": { "& .media-thumbnail-actions": { opacity: 1 } }
       }}
     >
-      <Box
-        role="button"
-        tabIndex={0}
-        aria-label={t("screens4_22.entities.editEntityFor", { name })}
-        onClick={edit}
-        onKeyDown={handleKeyDown}
-        sx={{ cursor: "pointer" }}
-      >
-        <MediaThumbnail
-          {...(image ? { locator: image } : {})}
-          kind={image ? "image" : undefined}
-          alt={name}
-          aspectRatio="3/4"
-          borderRadius={BORDER_RADIUS.lg}
-          icon={<PersonOutlineIcon />}
-          actions={
-            <FlexRow
-              gap={SPACING.micro}
-              sx={(theme) => ({
-                // A pill, so the buttons read on a light picture too.
-                bgcolor: `rgb(${theme.vars.palette.background.defaultChannel} / 0.8)`,
-                color: theme.vars.palette.text.primary,
-                borderRadius: BORDER_RADIUS.pill,
-                px: SPACING.xs,
-                "& .MuiIconButton-root": { color: theme.vars.palette.text.primary }
-              })}
-            >
-              <ToolbarIconButton
-                icon={<EditIcon fontSize="inherit" />}
-                tooltip={t("screens4_22.entities.editEntity")}
-                ariaLabel={t("screens4_22.entities.editEntityFor", { name })}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  edit();
-                }}
-              />
-              <ToolbarIconButton
-                icon={<DeleteOutlineIcon fontSize="inherit" />}
-                tooltip={t("screens4_22.entities.removeEntity")}
-                ariaLabel={t("screens4_22.entities.removeEntityFor", { name })}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  remove();
-                }}
-              />
-            </FlexRow>
+      <MediaThumbnail
+        {...(image ? { locator: image } : {})}
+        kind={image ? "image" : undefined}
+        alt={name}
+        aspectRatio="3/2"
+        fit={isTallPortrait ? "contain" : "cover"}
+        borderRadius={BORDER_RADIUS.lg}
+        icon={<PersonOutlineIcon />}
+        onLoadCapture={handleImageLoadCapture}
+        sx={{
+          backgroundColor: theme.vars.palette.background.paper,
+          "& img": {
+            objectPosition: isTallPortrait ? "center" : "50% 20%"
           }
-        />
-      </Box>
+        }}
+        actions={
+          <FlexRow
+            gap={SPACING.micro}
+            sx={(theme) => ({
+              // A pill, so the buttons read on a light picture too.
+              bgcolor: `rgb(${theme.vars.palette.background.defaultChannel} / 0.8)`,
+              color: theme.vars.palette.text.primary,
+              borderRadius: BORDER_RADIUS.pill,
+              px: SPACING.xs,
+              "& .MuiIconButton-root": { color: theme.vars.palette.text.primary }
+            })}
+          >
+            <ToolbarIconButton
+              icon={<EditIcon fontSize="inherit" />}
+              tooltip={t("screens4_22.entities.editEntity")}
+              ariaLabel={t("screens4_22.entities.editEntityFor", { name })}
+              onClick={(event) => {
+                event.stopPropagation();
+                edit();
+              }}
+            />
+            <ToolbarIconButton
+              icon={<DeleteOutlineIcon fontSize="inherit" />}
+              tooltip={t("screens4_22.entities.removeEntity")}
+              ariaLabel={t("screens4_22.entities.removeEntityFor", { name })}
+              onClick={(event) => {
+                event.stopPropagation();
+                remove();
+              }}
+            />
+          </FlexRow>
+        }
+      />
       <FlexColumn sx={{ minWidth: 0, px: SPACING.micro }}>
         <Text weight={500} truncate>
           {name}

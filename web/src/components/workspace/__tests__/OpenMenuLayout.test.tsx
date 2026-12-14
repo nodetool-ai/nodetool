@@ -1,8 +1,7 @@
 /**
- * The root view sets guided flows and blank documents side by side from `md`
- * up, because one column was cut at 1280×800 and hid "New 3D model" (UX study
- * 7). Column CSS is checked in a browser; this suite pins the markers it
- * hangs on and the row keys that let a submenu replace the root rows.
+ * The root view lists the creation starters, a Blank document submenu, and an
+ * Examples shortcut. Opening a submenu replaces every parent row so Back
+ * returns cleanly.
  */
 import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -11,36 +10,61 @@ import { mockGuidedStarters, renderOpenMenu } from "../openMenuTestHarness";
 
 describe("OpenMenu layout", () => {
   beforeEach(() => {
-    // Ids that are also blank-document keys, as the real starters are.
-    mockGuidedStarters.value = ["workflow", "image", "app"].map((id) => ({
-      id,
-      title: `Guided ${id}`,
-      description: `Start a ${id}`,
-      start: jest.fn()
-    }));
+    mockGuidedStarters.value = ["image", "entity", "storyboard", "app", "game"].map(
+      (id) => ({
+        id,
+        title: `Guided ${id}`,
+        description: `Start a ${id}`,
+        start: jest.fn()
+      })
+    );
   });
 
   afterEach(() => {
     mockGuidedStarters.value = [];
   });
 
-  it("starts the blank documents in their own column", () => {
+  it("lists blank documents inside the Blank document submenu without duplicating promoted root starters", async () => {
     renderOpenMenu();
 
-    expect(screen.getByText("Blank documents")).toHaveClass(
-      "open-menu-blank-section"
-    );
+    expect(screen.getByText("Game")).toBeInTheDocument();
+
+    await userEvent.click(screen.getByText("Blank document"));
+
+    expect(screen.getByText("New sketch")).toBeInTheDocument();
     expect(screen.getByText("New 3D model")).toBeInTheDocument();
+    expect(screen.getByText("New JS script")).toBeInTheDocument();
+    expect(screen.getByText("New skill")).toBeInTheDocument();
+    expect(screen.queryByText("New game")).toBeNull();
+    expect(screen.queryByText("New timeline")).toBeNull();
+    expect(screen.queryByText("New storyboard…")).toBeNull();
+    expect(screen.queryByText("New workflow")).toBeNull();
+    expect(screen.queryByText("New app")).toBeNull();
+    expect(screen.queryByText("New chat")).toBeNull();
+    expect(screen.queryByText("Image, video or audio")).toBeNull();
+    expect(screen.queryByText("App")).toBeNull();
+    expect(screen.queryByText("Game")).toBeNull();
+    expect(screen.queryByText("Tool")).toBeNull();
   });
 
-  it("replaces every root row when a submenu opens", async () => {
+  it("replaces every row when a nested submenu opens and navigates Back one level at a time", async () => {
     renderOpenMenu();
 
+    await userEvent.click(screen.getByText("Blank document"));
     await userEvent.click(screen.getByText("New text file…"));
 
     expect(screen.getByText("Markdown (.md)")).toBeInTheDocument();
-    expect(screen.queryByText("Guided workflow")).toBeNull();
-    expect(screen.queryByText("Guided image")).toBeNull();
-    expect(screen.queryByText("Guided app")).toBeNull();
+    expect(screen.queryByText("New 3D model")).toBeNull();
+
+    await userEvent.click(screen.getByText("Back"));
+    expect(screen.getByText("New 3D model")).toBeInTheDocument();
+
+    await userEvent.click(screen.getByText("Back"));
+    expect(screen.getByText("Timeline")).toBeInTheDocument();
+    expect(screen.getByText("Storyboard")).toBeInTheDocument();
+    expect(screen.getByText("Workflow")).toBeInTheDocument();
+    expect(screen.getByText("App")).toBeInTheDocument();
+    expect(screen.getByText("Chat")).toBeInTheDocument();
+    expect(screen.getByText("Start from an example")).toBeInTheDocument();
   });
 });

@@ -7,7 +7,7 @@ import { BASE_URL } from "./BASE_URL";
 import { trpcClient } from "../trpc/client";
 import { Asset, AssetList, AssetSearchResult } from "./ApiTypes";
 import { QueryClient, QueryKey } from "@tanstack/react-query";
-import { assetIdFromRef } from "@nodetool-ai/protocol";
+import { assetIdFromRef, isSystemEntityMetadata } from "@nodetool-ai/protocol";
 import { AppError, createErrorMessage } from "../utils/errorHandling";
 import {
   prepareUploadFile,
@@ -418,7 +418,9 @@ export const useAssetStore = create<AssetStore>((set, get) => ({
       }
       if (query.cursor !== undefined) recursiveInput.cursor = query.cursor;
       const data = await trpcClient.assets.recursive.query(recursiveInput);
-      const normalized = normalizeAssetList(data.assets ?? []);
+      const normalized = normalizeAssetList(data.assets ?? []).filter(
+        (asset) => !isSystemEntityMetadata(asset.metadata)
+      );
       for (const asset of normalized) {
         get().add(asset);
       }
@@ -434,7 +436,9 @@ export const useAssetStore = create<AssetStore>((set, get) => ({
     if (query.page_size !== undefined) listInput.page_size = query.page_size;
     if (query.cursor !== undefined) listInput.cursor = query.cursor;
     const data = await trpcClient.assets.list.query(listInput);
-    const normalized = normalizeAssetList(data.assets);
+    const normalized = normalizeAssetList(data.assets).filter(
+      (asset) => !isSystemEntityMetadata(asset.metadata)
+    );
     for (const asset of normalized) {
       get().add(asset);
     }
@@ -472,7 +476,18 @@ export const useAssetStore = create<AssetStore>((set, get) => ({
         signal ? { signal } : {}
       );
       const result = data as AssetSearchResult;
-      return { ...result, assets: normalizeAssetList(result.assets) };
+      const normalized = normalizeAssetList(result.assets);
+      const visible = normalized.filter(
+        (asset) => !isSystemEntityMetadata(asset.metadata)
+      );
+      const filteredOut = normalized.length - visible.length;
+      return {
+        ...result,
+        assets: visible,
+        ...(typeof result.total_count === "number" && filteredOut > 0
+          ? { total_count: Math.max(visible.length, result.total_count - filteredOut) }
+          : {})
+      };
     } catch (error) {
       if (
         error instanceof Error &&

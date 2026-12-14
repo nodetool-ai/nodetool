@@ -57,6 +57,9 @@ export type WorkspaceTabType =
   // The surface a project is started from. One per workspace — `ref` is the
   // constant below, and the tab closes once the project it described exists.
   | "project-new"
+  // Reusable reference (character, location, style, prop). `ref` is the
+  // entity's asset id.
+  | "entity"
   // A Create tab: a prompt bar over a grid of image, video and audio takes.
   // `ref` is the Create session's thread id (kind "create"), filed in a
   // project like a chat. The Create view opened before sessions existed has
@@ -949,6 +952,7 @@ export const useWorkspaceTabsStore = create<WorkspaceTabsState>()(
                   documents === undefined
                     ? owned.get(savedTabId)
                     : owned.get(savedTabId)?.type === "guided-flow" ||
+                        owned.get(savedTabId)?.type === "entity" ||
                         available.has(savedTabId) ||
                         (owned.get(savedTabId)?.type === "application" &&
                           available.has(tabId("application", owned.get(savedTabId)?.ref ?? "")))

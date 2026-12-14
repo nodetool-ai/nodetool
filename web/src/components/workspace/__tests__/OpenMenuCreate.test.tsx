@@ -45,7 +45,7 @@ describe("OpenMenu create into the selected project", () => {
   it("opens a new chat in the selected project", async () => {
     const user = userEvent.setup();
     renderOpenMenu();
-    await user.click(screen.getByText("New chat"));
+    await user.click(screen.getByText("Chat"));
 
     await waitFor(() =>
       expect(mockOpenMenu.openTab).toHaveBeenCalledWith({
@@ -69,7 +69,7 @@ describe("OpenMenu create into the selected project", () => {
     useOnboardingStore.setState({ completedSteps: [] });
     const user = userEvent.setup();
     renderOpenMenu();
-    await user.click(screen.getByText("New chat"));
+    await user.click(screen.getByText("Chat"));
 
     await waitFor(() =>
       expect(useOnboardingStore.getState().completedSteps).toContain("keep-creating")
@@ -77,9 +77,11 @@ describe("OpenMenu create into the selected project", () => {
   });
 
   it("offers no chat mode submenu and no separate Create row", async () => {
+    const user = userEvent.setup();
     renderOpenMenu();
-    // Generating media starts from Image, Video and Read aloud, which open
-    // Create tabs; a chat is only a chat.
+    await user.click(screen.getByText("Blank document"));
+    // Generating media starts from Image or video, which opens Create;
+    // a chat is only a chat.
     expect(screen.queryByText("New chat…")).not.toBeInTheDocument();
     expect(screen.queryByText("Create images and videos")).not.toBeInTheDocument();
     expect(screen.queryByText("Generate videos")).not.toBeInTheDocument();
@@ -88,6 +90,7 @@ describe("OpenMenu create into the selected project", () => {
   it("opens a new sketch in the selected project", async () => {
     const user = userEvent.setup();
     renderOpenMenu();
+    await user.click(screen.getByText("Blank document"));
     await user.click(screen.getByText("New sketch"));
 
     await waitFor(() =>

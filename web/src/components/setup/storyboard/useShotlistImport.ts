@@ -2,19 +2,14 @@
  * Step 1's `Import your shotlist` path (PRD § 7.1, § 7.7.8).
  *
  * A shotlist is already a plan, so the import skips the Director entirely: the
- * rows become scenes and shots, the board goes to stage `look`, and step 3
- * asks only for the aspect ratio and the style. Whatever the file could not
- * give — an unreadable duration, a vocabulary value that is not one of the
- * options, a row with no description — is shown as a report rather than
- * failing the file.
+ * rows become scenes and shots and the board opens directly (`stage: "done"`).
+ * Whatever the file could not give — an unreadable duration, a vocabulary
+ * value that is not one of the options, a row with no description — is shown
+ * as a report rather than failing the file.
  *
- * A file whose every value was accepted has nothing to resolve, so it does not
- * stop on a dialog: the rows are already on the board, the stage moves at
- * once, and step 3 carries the import summary inline (F29). A file that
- * discarded something shows the report first, because those rows are the
- * creator's to fix and step 1 is where the file was picked. Either way the
- * summary is kept for step 3, so closing the dialog is not the only chance to
- * read it.
+ * A file whose every value was accepted has nothing to resolve, so it opens
+ * the board at once. A file that discarded something shows the report first,
+ * because those rows are the creator's to review before the board opens.
  */
 
 import { useCallback, useState } from "react";
@@ -25,7 +20,6 @@ import type { Screenplay } from "@nodetool-ai/protocol";
 
 import { useStoryboardStore } from "../../../stores/storyboard/StoryboardStore";
 import { clearImport } from "../../../lib/storyboard/importSource";
-import { setShotlistImport } from "./setupChoices";
 import { storyboardCreativeContextOf } from "../../../hooks/storyboard/directionFingerprint";
 import { productionReviewFingerprint } from "../video/productionAuthoring";
 import {
@@ -40,12 +34,11 @@ export const SHOTLIST_ACCEPT = ".csv,text/csv";
 export const SHOTLIST_TEMPLATE_URL = "/storyboard-shotlist-template.csv";
 
 /**
- * Move to step 3. The imported rows are the plan the creator wrote, and there
- * is no review step on this path, so the production they carry is recorded as
- * reviewed the way the review step records it. Without that, creative context
- * typed on step 1 held the Look button behind a review nobody can reach (F12).
+ * Finish setup straight onto the board. The imported rows are already the
+ * plan the creator wrote, so the production fingerprint is recorded and setup
+ * completes with `stage: "done"`.
  */
-const moveToLook = (boardId: string): void => {
+const finishShotlistImport = (boardId: string): void => {
   const store = useStoryboardStore.getState();
   const board = store.getBoard(boardId);
   store.setSetup(boardId, {
@@ -56,7 +49,7 @@ const moveToLook = (boardId: string): void => {
         board?.creativeContext ?? storyboardCreativeContextOf(board?.screenplay),
       shots: board?.shots
     }),
-    stage: "look"
+    stage: "done"
   });
 };
 
@@ -67,7 +60,7 @@ export interface ShotlistImportResult {
   report: ShotlistReportEntry[] | null;
   shotCount: number;
   clearError: () => void;
-  /** Closes the report and moves the flow to step 3. */
+  /** Closes the report and opens the storyboard board. */
   dismissReport: () => void;
   importFile: (file: File) => Promise<void>;
 }
@@ -107,14 +100,8 @@ export function useShotlistImport(boardId: string): ShotlistImportResult {
         // structure and no post-check to run on this board.
         clearImport(boardId);
         setShotCount(parsed.result.shots.length);
-        // Step 3 reads it back, so the summary outlives the dialog and the
-        // remount that moving the stage causes.
-        setShotlistImport(boardId, {
-          shotCount: parsed.result.shots.length,
-          entries: parsed.result.report
-        });
         if (parsed.result.report.length === 0) {
-          moveToLook(boardId);
+          finishShotlistImport(boardId);
           return;
         }
         setReport(parsed.result.report);
@@ -139,7 +126,7 @@ export function useShotlistImport(boardId: string): ShotlistImportResult {
     clearError: useCallback(() => setError(null), []),
     dismissReport: useCallback(() => {
       setReport(null);
-      moveToLook(boardId);
+      finishShotlistImport(boardId);
     }, [boardId]),
     importFile
   };

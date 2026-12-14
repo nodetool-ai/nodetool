@@ -106,6 +106,15 @@ const MissingAssetActions: React.FC<{
           disabled={relink.isPending}
           onFileSelect={handleFiles}
           buttonSize="small"
+          sx={{
+            backgroundColor: "background.paper",
+            color: "text.primary",
+            border: 1,
+            borderColor: "divider",
+            "&:hover": {
+              backgroundColor: "background.paper"
+            }
+          }}
         />
       )}
       <EditorButton
@@ -116,6 +125,12 @@ const MissingAssetActions: React.FC<{
         tooltip={t("removeTooltip")}
         disabled={removal.isPending}
         onClick={openConfirm}
+        sx={{
+          backgroundColor: "background.paper",
+          "&:hover": {
+            backgroundColor: "background.paper"
+          }
+        }}
       >
         {t("remove")}
       </EditorButton>

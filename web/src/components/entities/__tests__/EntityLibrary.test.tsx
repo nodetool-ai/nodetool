@@ -2,19 +2,39 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ThemeProvider } from "@mui/material/styles";
 
+import type { Entity } from "@nodetool-ai/protocol";
 import mockTheme from "../../../__mocks__/themeMock";
 import EntityLibrary from "../EntityLibrary";
 import { useWorkspaceTabsStore } from "../../../stores/WorkspaceTabsStore";
+import { useAuth } from "../../../stores/useAuth";
 import { useEntityLibraryStore } from "../../../stores/EntityLibraryStore";
 import {
   readEntitySetupDraft,
   writeEntitySetupDraft
 } from "../../setup/entity/entitySetupDraft";
 
+const mockUseEntities = jest.fn<
+  { data: Entity[]; isLoading: boolean },
+  [string | undefined]
+>(() => ({ data: [], isLoading: false }));
+const mockDeleteMutate = jest.fn();
+
 jest.mock("../../../serverState/useEntities", () => ({
-  useEntities: () => ({ data: [], isLoading: false }),
-  useDeleteEntity: () => ({ mutate: jest.fn() })
+  useEntities: (projectId?: string) => mockUseEntities(projectId),
+  useDeleteEntity: () => ({ mutate: mockDeleteMutate })
 }));
+
+const mockProjects = [
+  { id: "personal:u1", name: "Personal", isPersonal: true },
+  { id: "project-a", name: "Aurora", isPersonal: false },
+  { id: "project-b", name: "Beacon", isPersonal: false }
+];
+
+jest.mock("../../../hooks/useProjects", () => ({
+  useProjects: () => ({ data: mockProjects, isPending: false, error: null })
+}));
+
+jest.mock("../../../hooks/useResolvedMediaUri");
 
 jest.mock("../../setup/entity/EntitySetupHost", () => ({
   __esModule: true,
@@ -61,7 +81,18 @@ const draft = {
 
 describe("EntityLibrary", () => {
   beforeEach(() => {
+    mockUseEntities.mockClear();
+    mockUseEntities.mockReturnValue({ data: [], isLoading: false });
+    mockDeleteMutate.mockClear();
+    useAuth.setState({ user: null });
     useEntityLibraryStore.setState({ createRequested: false });
+    useWorkspaceTabsStore.setState({
+      tabs: [],
+      activeTabId: null,
+      activeProjectId: null,
+      personalProjectId: null,
+      projectSessions: {}
+    });
   });
 
   it("opens the guided flow from its primary create action", async () => {
@@ -152,5 +183,70 @@ describe("EntityLibrary", () => {
     expect(
       screen.getByRole("button", { name: "Back to references" })
     ).toBeDisabled();
+  });
+
+  it("opens a reference in its own workspace tab instead of a modal dialog", async () => {
+    const user = userEvent.setup();
+    const mara: Entity = {
+      type: "entity",
+      id: "entity-1",
+      project_id: "project-a",
+      kind: "character",
+      name: "Mara",
+      descriptor: "a tall woman with red hair",
+      reference_images: [
+        { type: "image", asset_id: "entity-1", uri: "asset://entity-1" }
+      ]
+    };
+    mockUseEntities.mockReturnValue({ data: [mara], isLoading: false });
+    useWorkspaceTabsStore.setState({ activeProjectId: "project-a" });
+    renderLibrary();
+
+    await user.click(screen.getAllByRole("button", { name: "Edit Mara" })[0]);
+
+    const { tabs, activeTabId } = useWorkspaceTabsStore.getState();
+    expect(activeTabId).toBe("entity:entity-1");
+    expect(tabs).toEqual([
+      expect.objectContaining({
+        id: "entity:entity-1",
+        type: "entity",
+        ref: "entity-1",
+        mode: "edit",
+        title: "Mara",
+        projectId: "project-a"
+      })
+    ]);
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    // Clicking the title/kind below the portrait also opens/focuses the tab.
+    useWorkspaceTabsStore.setState({ tabs: [], activeTabId: null });
+    await user.click(screen.getByText("Mara"));
+    expect(useWorkspaceTabsStore.getState().activeTabId).toBe("entity:entity-1");
+
+    // Clicking Remove does not open the edit tab.
+    useWorkspaceTabsStore.setState({ tabs: [], activeTabId: null });
+    await user.click(screen.getByRole("button", { name: "Remove Mara" }));
+    expect(mockDeleteMutate).toHaveBeenCalledWith("entity-1");
+    expect(useWorkspaceTabsStore.getState().tabs).toHaveLength(0);
+  });
+
+  it("shows the active project name in the shared page header kicker", () => {
+    useWorkspaceTabsStore.setState({ activeProjectId: "project-a" });
+    renderLibrary();
+    expect(screen.getByText("Aurora")).toBeInTheDocument();
+    expect(
+      screen.queryByText("Aurora · Project references")
+    ).not.toBeInTheDocument();
+    expect(mockUseEntities).toHaveBeenCalledWith("project-a");
+  });
+
+  it("queries the user's personal project when activeProjectId is unset or loose", () => {
+    useAuth.setState({ user: { id: "u1" } as never });
+    useWorkspaceTabsStore.setState({
+      activeProjectId: "default",
+      personalProjectId: null
+    });
+    renderLibrary();
+    expect(mockUseEntities).toHaveBeenCalledWith("personal:u1");
   });
 });

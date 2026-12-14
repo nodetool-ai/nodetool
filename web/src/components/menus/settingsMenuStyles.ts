@@ -3,7 +3,6 @@ import type { CSSObject } from "@emotion/react";
 import type { Theme } from "@mui/material/styles";
 import {
   BORDER_RADIUS,
-  CONTROL,
   MOTION,
   SPACING,
   Z_INDEX,
@@ -13,18 +12,20 @@ import {
 
 /**
  * Section rhythm constants — defined once so every settings panel uses the
- * same vertical cadence. All values resolve to canonical SPACING steps.
+ * same generous vertical cadence. All values resolve to canonical SPACING steps.
  */
-const SECTION_GAP_PX = getSpacingPx(SPACING.xl); // 16px between sections
-const SECTION_HEADING_TOP_PX = getSpacingPx(SPACING.xxl); // 24px above each new group heading
+const SECTION_GAP_PX = getSpacingPx(SPACING.xxxl); // 32px between major sections
+const SECTION_HEADING_TOP_PX = getSpacingPx(SPACING.xxl); // 24px above divider-separated group headings
+const HEADING_TO_CONTROLS_PX = getSpacingPx(SPACING.lg); // 12px between heading/intro and controls
+const ROW_GAP_PX = getSpacingPx(SPACING.xl); // 16px between settings rows
 
 /**
- * Readable content column width. The form tabs cap at 760px so labels,
- * descriptions, and inputs share a single readable measure. The API Keys
- * card list may grow wider (cards + actions) — see CONTENT_MAX_WIDTH_API_KEYS.
+ * Readable content column widths inside the single full-width scrollport.
+ * Form destinations cap at 780px; Models & providers widens to 900px so
+ * provider cards (icon + meta + status + actions) stay comfortable.
  */
-const CONTENT_MAX_WIDTH = "760px";
-const CONTENT_MAX_WIDTH_API_KEYS = "880px";
+const CONTENT_MAX_WIDTH = "780px";
+const CONTENT_MAX_WIDTH_PROVIDERS = "900px";
 
 /** Cap form fields to a single readable measure so long URLs don't sprawl. */
 const FIELD_MAX_WIDTH = "34em";
@@ -33,16 +34,14 @@ const FIELD_MAX_WIDTH = "34em";
 /*  Shared chrome — `.settings-item`, `.settings-section`, `.description`,
  *  field width caps, headings, dividers. Defined once and imported by every
  *  settings panel that may render outside the SettingsMenu root (e.g.
- *  RemoteSettingsMenu renders directly in tests).
+ *  RemoteSettingsMenu, MCPSettingsMenu).
 /* ------------------------------------------------------------------ */
 export const getSharedSettingsStyles = (theme: Theme): CSSObject => ({
   display: "flex",
   flexDirection: "column",
-  height: "100%",
-  paddingTop: `${SPACING.xl}px`,
 
   // Every section = heading (divider above, except the first) + optional
-  // description + rows with identical vertical padding.
+  // description + rows with consistent vertical spacing.
   ".settings-section": {
     backgroundColor: "transparent",
     borderRadius: 0,
@@ -51,34 +50,40 @@ export const getSharedSettingsStyles = (theme: Theme): CSSObject => ({
     boxShadow: "none",
     border: "0 none",
     width: "100%",
+    minWidth: 0,
     display: "flex",
     flexDirection: "column",
-    gap: 0
+    gap: 0,
+    "&:last-child": {
+      marginBottom: 0
+    }
   },
-  // Divider above every group heading (Execution, Canvas & Navigation, …).
-  // The first heading inside each tab is selected by parent context below so
-  // there is no double border at the top of the page.
+  // Divider above every group heading. The very first heading below a
+  // destination header or inside a collapsed fold clears borderTop below.
   ".settings-heading": {
     display: "block",
-    margin: `0 0 ${SECTION_GAP_PX}`,
-    paddingTop: `${SECTION_HEADING_TOP_PX}`,
+    margin: `0 0 ${HEADING_TO_CONTROLS_PX}`,
+    paddingTop: SECTION_HEADING_TOP_PX,
     borderTop: `1px solid ${theme.vars.palette.divider}`,
     fontSize: theme.fontSizeBig,
     fontWeight: 600,
     letterSpacing: "0.01em",
-    lineHeight: 1.2,
-    color: theme.vars.palette.grey[0]
+    lineHeight: 1.25,
+    color: theme.vars.palette.text.primary
   },
   ".description": {
     marginTop: getSpacingPx(SPACING.xs),
-    opacity: 0.85,
-    color: theme.vars.palette.grey[100],
+    marginBottom: HEADING_TO_CONTROLS_PX,
+    color: theme.vars.palette.text.secondary,
     fontSize: theme.fontSizeSmall,
     lineHeight: 1.5,
-    maxWidth: "60ch"
+    maxWidth: "64ch"
   },
   "a": {
     color: theme.vars.palette.primary.main,
+    [theme.getColorSchemeSelector("dark")]: {
+      color: theme.vars.palette.primary.light
+    },
     textDecoration: "none",
     transition: `color ${MOTION.normal}`,
     "&:hover": {
@@ -88,7 +93,7 @@ export const getSharedSettingsStyles = (theme: Theme): CSSObject => ({
   },
   // A single, consistent row rhythm for every settings row across every tab.
   ".settings-item": {
-    padding: `${SECTION_GAP_PX} 0`,
+    padding: `${ROW_GAP_PX} 0`,
     "&:last-child": {
       paddingBottom: 0
     },
@@ -96,10 +101,12 @@ export const getSharedSettingsStyles = (theme: Theme): CSSObject => ({
       paddingTop: 0
     },
     width: "100%",
+    minWidth: 0,
+    boxSizing: "border-box",
     display: "flex",
     flexDirection: "column",
     gap: getSpacingPx(SPACING.lg),
-    // Cap every MUI input on the form tabs to one readable measure.
+    // Cap every MUI input on form tabs to one readable measure without overflow.
     ".MuiInputBase-root": {
       maxWidth: FIELD_MAX_WIDTH
     },
@@ -112,12 +119,11 @@ export const getSharedSettingsStyles = (theme: Theme): CSSObject => ({
       maxWidth: FIELD_MAX_WIDTH
     },
     ".description": {
-      color: theme.vars.palette.grey[100],
-      opacity: 0.85,
+      color: theme.vars.palette.text.secondary,
       fontSize: theme.fontSizeSmall,
       margin: 0,
       padding: 0,
-      maxWidth: "60ch",
+      maxWidth: "64ch",
       lineHeight: 1.5
     },
     "ul": {
@@ -126,31 +132,23 @@ export const getSharedSettingsStyles = (theme: Theme): CSSObject => ({
       listStyleType: "square",
       "li": {
         margin: `${getSpacingPx(SPACING.xs)} 0`,
-        color: theme.vars.palette.grey[100]
+        color: theme.vars.palette.text.secondary
       }
-    }
-  },
-  // `.large` items get the wider field width (endpoints, keys) so they don't
-  // span the full content column.
-  ".settings-item.large": {
-    ".MuiInputBase-root": {
-      maxWidth: FIELD_MAX_WIDTH
     }
   },
 
   ".settings-main-content": {
     padding: `${getSpacingPx(SPACING.md)} 0`,
-    width: "100%"
+    width: "100%",
+    minWidth: 0
   },
 
-  // Save bar for the registry-driven Integrations sections. The save button
-  // sits pinned to the bottom of the viewport so it doesn't get lost in long
-  // settings lists.
+  // Save bar for registry-driven sections.
   ".save-button-container": {
     position: "sticky",
     bottom: 0,
     zIndex: Z_INDEX.sticky,
-    padding: `${SPACING.sm + 0.25}em 0`,
+    padding: `${getSpacingPx(SPACING.md)} 0`,
     display: "flex",
     alignItems: "center",
     justifyContent: "flex-end",
@@ -163,7 +161,7 @@ export const getSharedSettingsStyles = (theme: Theme): CSSObject => ({
   },
 
   ".save-button": {
-    padding: `${SPACING.xs + 0.25}em ${getSpacingPx(SPACING.xl)}`,
+    padding: `${getSpacingPx(SPACING.sm)} ${getSpacingPx(SPACING.xl)}`,
     fontFamily: theme.fontFamily2,
     color: theme.vars.palette.primary.contrastText,
     backgroundColor: theme.vars.palette.primary.main,
@@ -178,8 +176,9 @@ export const getSharedSettingsStyles = (theme: Theme): CSSObject => ({
 });
 
 /* ------------------------------------------------------------------ */
-/*  Main settings page chrome — page header, tabs, sidebar, content area,
- *  scrollbars. Only rendered at the SettingsMenu root.
+/*  Main settings page chrome — page header, unified left nav rail,
+ *  single full-width scrollport, destination headers, and mobile picker.
+ *  Only rendered at the SettingsMenu root.
 /* ------------------------------------------------------------------ */
 export const settingsStyles = (theme: Theme): CSSObject => ({
   display: "flex",
@@ -187,99 +186,49 @@ export const settingsStyles = (theme: Theme): CSSObject => ({
   flex: 1,
   minHeight: 0,
   width: "100%",
-  ".settings-tabs": {
-    marginBottom: `${getSpacingPx(SPACING.xl)}`,
-    paddingTop: 0,
-    lineHeight: 1.5,
-    minHeight: `${CONTROL.height.xl}px`,
-    "& .MuiTabs-indicator": {
-      backgroundColor: "var(--palette-primary-main)",
-      height: "3px",
-      borderRadius: BORDER_RADIUS.xs
-    },
-    // The settings tabs are the page's primary navigation, so they read at
-    // body size rather than the compact size TabGroup uses inside panels.
-    "& .MuiTab-root": {
-      color: theme.vars.palette.grey[200],
-      transition: `color ${MOTION.normal}`,
-      fontSize: theme.fontSizeNormal,
-      fontWeight: 500,
-      letterSpacing: "0.01em",
-      minHeight: `${CONTROL.height.xl}px`,
-      padding: `${getSpacingPx(SPACING.md)} ${getSpacingPx(SPACING.lg)}`,
-      paddingBottom: `${getSpacingPx(SPACING.sm)}`,
-      "&.Mui-selected": {
-        color: theme.vars.palette.grey[0],
-        fontWeight: 600
-      },
-      "&:hover": {
-        color: theme.vars.palette.grey[0]
-      }
-    }
-  },
-  ".tab-panel": {
-    padding: 0,
-    fontSize: theme.fontSizeNormal
-  },
-  ".tab-panel-content": {
-    paddingBottom: `${getSpacingPx(SPACING.xl)}`
-  },
-  ".settings": {
+  // Merge the shared section/row chrome first so root shell rules stay authoritative.
+  ...getSharedSettingsStyles(theme),
+
+  ".settings-rail": {
+    width: "240px",
+    minWidth: "240px",
+    backgroundColor: theme.vars.palette.background.default,
+    borderRight: `1px solid ${theme.vars.palette.divider}`,
     display: "flex",
     flexDirection: "column",
-    alignItems: "flex-start",
-    gap: `${getSpacingPx(SPACING.xl)}`,
-    width: "100%",
-    height: "100%",
-    padding: `${getSpacingPx(SPACING.md)} ${getSpacingPx(SPACING.xl)}`
+    minHeight: 0,
+    boxSizing: "border-box"
   },
-  ".settings-page-header": {
+  ".settings-rail-header": {
     display: "flex",
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "space-between",
-    gap: theme.spacing(SPACING.xl),
-    padding: theme.spacing(SPACING.xl, SPACING.xl, SPACING.lg),
+    gap: getSpacingPx(SPACING.xs),
+    padding: `${getSpacingPx(SPACING.lg)} ${getSpacingPx(SPACING.md)} ${getSpacingPx(SPACING.sm)}`,
+    flexShrink: 0
+  },
+
+  ".settings-mobile-nav": {
+    display: "flex",
+    flexDirection: "column",
+    gap: getSpacingPx(SPACING.sm),
+    padding: `${getSpacingPx(SPACING.lg)} ${getSpacingPx(SPACING.xl)}`,
     borderBottom: `1px solid ${theme.vars.palette.divider}`,
-    "& .settings-page-header__titles": {
-      display: "flex",
-      flexDirection: "column",
-      gap: theme.spacing(SPACING.micro),
-      minWidth: 0
-    },
-    "& .settings-page-header__heading": {
+    backgroundColor: theme.vars.palette.background.default,
+    ".settings-mobile-nav__row": {
       display: "flex",
       flexDirection: "row",
       alignItems: "center",
-      gap: theme.spacing(SPACING.micro)
+      gap: getSpacingPx(SPACING.sm)
     },
-    "& .settings-page-header__title": {
-      margin: 0,
-      color: theme.vars.palette.text.primary,
-      fontSize: "var(--fontSizeBig)",
-      fontWeight: 600,
-      lineHeight: 1.2,
-      letterSpacing: "-0.01em"
+    ".MuiFormControl-root": {
+      width: "100%"
     },
-    "& .settings-page-header__search": {
-      flex: "0 1 auto",
-      width: "22em",
-      maxWidth: "100%",
-      minWidth: "12em"
+    ".MuiInputBase-root": {
+      minHeight: "44px"
     }
   },
-  ".settings-autosave-note": {
-    display: "block",
-    margin: `0 0 ${getSpacingPx(SPACING.md)}`,
-    color: theme.vars.palette.text.secondary
-  },
-  ".settings-search-alts": {
-    display: "flex",
-    flexWrap: "wrap",
-    alignItems: "center",
-    gap: getSpacingPx(SPACING.md),
-    margin: `0 0 ${getSpacingPx(SPACING.xl)}`
-  },
+
   ".settings-menu": {
     position: "relative",
     display: "flex",
@@ -289,6 +238,7 @@ export const settingsStyles = (theme: Theme): CSSObject => ({
     width: "100%",
     fontSize: theme.fontSizeNormal
   },
+
   ".settings-container": {
     display: "flex",
     flexDirection: "row",
@@ -296,31 +246,66 @@ export const settingsStyles = (theme: Theme): CSSObject => ({
     minHeight: 0,
     overflow: "hidden"
   },
-  ".settings-container--api-keys": {
-    display: "flex",
-    flexDirection: "row",
+
+  // Unified left navigation rail: destinations + indented in-page anchors.
+  ".settings-sidebar": {
+    width: "100%",
+    minWidth: 0,
     flex: 1,
     minHeight: 0,
-    overflow: "hidden"
-  },
-  ".settings-content--api-keys": {
-    padding: `${getSpacingPx(SPACING.xxl)} ${getSpacingPx(SPACING.xl)}`,
-    overflowY: "auto",
-    overflowX: "hidden",
-    // The API Keys card list may stay wider than form tabs so a provider row
-    // (icon + meta + status + actions) doesn't crowd on a typical monitor.
-    maxWidth: CONTENT_MAX_WIDTH_API_KEYS,
-    margin: "0 auto",
-    width: "100%"
-  },
-  ".settings-sidebar": {
-    width: "220px",
-    minWidth: "220px",
     backgroundColor: theme.vars.palette.background.default,
-    padding: `${SECTION_HEADING_TOP_PX} 0`,
+    padding: `${getSpacingPx(SPACING.sm)} ${getSpacingPx(SPACING.md)} ${getSpacingPx(SPACING.xl)}`,
     overflowY: "auto",
     display: "flex",
-    flexDirection: "column"
+    flexDirection: "column",
+    boxSizing: "border-box"
+  },
+  ".settings-nav-list": {
+    display: "flex",
+    flexDirection: "column",
+    gap: getSpacingPx(SPACING.xs)
+  },
+  ".settings-nav-group": {
+    display: "flex",
+    flexDirection: "column",
+    gap: getSpacingPx(SPACING.micro)
+  },
+  ".settings-nav-destination": {
+    appearance: "none",
+    background: "transparent",
+    border: "0 none",
+    width: "100%",
+    textAlign: "left",
+    fontFamily: "inherit",
+    padding: `${getSpacingPx(SPACING.md)} ${getSpacingPx(SPACING.lg)}`,
+    cursor: "pointer",
+    fontSize: theme.fontSizeSmall,
+    lineHeight: 1.4,
+    fontWeight: 500,
+    color: theme.vars.palette.text.secondary,
+    borderRadius: BORDER_RADIUS.sm,
+    transition: MOTION.background,
+    "&:hover": {
+      color: theme.vars.palette.text.primary,
+      backgroundColor: theme.vars.palette.action.hover
+    },
+    "&:focus-visible": {
+      outline: `2px solid ${theme.vars.palette.primary.main}`,
+      outlineOffset: "-2px"
+    },
+    "&.active": {
+      color: theme.vars.palette.text.primary,
+      fontWeight: 600,
+      backgroundColor: theme.vars.palette.action.selected
+    }
+  },
+  ".settings-nav-subitems": {
+    display: "flex",
+    flexDirection: "column",
+    gap: getSpacingPx(SPACING.micro),
+    margin: `${getSpacingPx(SPACING.xs)} 0 ${getSpacingPx(SPACING.sm)} ${getSpacingPx(SPACING.lg)}`,
+    paddingLeft: getSpacingPx(SPACING.md),
+    borderLeft: `1px solid ${theme.vars.palette.divider}`
   },
   ".settings-sidebar-footer": {
     marginTop: "auto",
@@ -333,13 +318,13 @@ export const settingsStyles = (theme: Theme): CSSObject => ({
       marginTop: 0
     },
     "& + &": {
-      marginTop: `${getSpacingPx(SPACING.xs)}`
+      marginTop: getSpacingPx(SPACING.xs)
     }
   },
   ".settings-sidebar-folder-items": {
     display: "flex",
     flexDirection: "column",
-    paddingBottom: `${getSpacingPx(SPACING.xs)}`
+    paddingBottom: getSpacingPx(SPACING.xs)
   },
   ".settings-sidebar-item": {
     appearance: "none",
@@ -370,6 +355,17 @@ export const settingsStyles = (theme: Theme): CSSObject => ({
       backgroundColor: theme.vars.palette.action.selected
     }
   },
+  ".settings-sidebar-item.settings-sidebar-subitem": {
+    position: "relative",
+    padding: `${getSpacingPx(SPACING.sm)} ${getSpacingPx(SPACING.md)}`,
+    borderLeft: "2px solid transparent",
+    "&.active": {
+      color: theme.vars.palette.text.primary,
+      fontWeight: 600,
+      backgroundColor: theme.vars.palette.action.selected,
+      borderLeftColor: theme.vars.palette.primary.main
+    }
+  },
   ".settings-sidebar-category": {
     display: "block",
     margin: `${getSpacingPx(SPACING.lg)} 0 ${getSpacingPx(SPACING.xs)}`,
@@ -380,25 +376,18 @@ export const settingsStyles = (theme: Theme): CSSObject => ({
       display: "block"
     }
   },
-  ".sticky-header": {
-    position: "sticky",
-    top: 0,
-    zIndex: Z_INDEX.overlay,
-    padding: `0 ${getSpacingPx(SPACING.xl)}`,
-    display: "block",
-    backgroundColor: "transparent"
-  },
+
+  // Single full-width scrollport for every destination.
   ".settings-content": {
     flex: 1,
     minWidth: 0,
     minHeight: 0,
-    padding: `0 ${getSpacingPx(SPACING.xl)}`,
+    padding: `${getSpacingPx(SPACING.xxl)} ${getSpacingPx(SPACING.xxxl)}`,
     overflowY: "auto",
-    // Cap the readable measure on the form tabs (General, Integrations,
-    // About). The API Keys panel overrides this with a wider cap.
-    maxWidth: CONTENT_MAX_WIDTH,
+    overflowX: "hidden",
     margin: 0,
     width: "100%",
+    boxSizing: "border-box",
     "&::-webkit-scrollbar": {
       width: "8px"
     },
@@ -413,13 +402,89 @@ export const settingsStyles = (theme: Theme): CSSObject => ({
       background: theme.vars.palette.action.disabled
     }
   },
-  // When a search hides every row in a General section, collapse the whole
-  // section (its heading lives inside it) so only matching rows remain. Scoped
-  // to direct children so nested component sections (e.g. DefaultModelsMenu,
-  // whose rows have no `.settings-item`) aren't hidden.
-  ".general-settings > .settings-section:not(:has(.settings-item))": {
+
+  ".settings-search-alts": {
+    display: "flex",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: getSpacingPx(SPACING.md),
+    margin: `0 0 ${getSpacingPx(SPACING.xl)}`,
+    maxWidth: CONTENT_MAX_WIDTH
+  },
+
+  ".tab-panel": {
+    padding: 0,
+    fontSize: theme.fontSizeNormal,
+    width: "100%",
+    minWidth: 0
+  },
+
+  ".tab-panel-content": {
+    width: "100%",
+    maxWidth: CONTENT_MAX_WIDTH,
+    minWidth: 0,
+    margin: 0,
+    paddingBottom: getSpacingPx(SPACING.xxxl)
+  },
+
+  ".tab-panel-content--wide": {
+    maxWidth: CONTENT_MAX_WIDTH_PROVIDERS
+  },
+
+  // Consistent title + 1–2 sentence intro header at the top of every destination.
+  ".settings-destination-header": {
+    display: "flex",
+    flexDirection: "column",
+    gap: getSpacingPx(SPACING.xs),
+    paddingBottom: getSpacingPx(SPACING.xl),
+    marginBottom: getSpacingPx(SPACING.xxl),
+    borderBottom: `1px solid ${theme.vars.palette.divider}`
+  },
+  ".settings-destination-title": {
+    margin: 0,
+    color: theme.vars.palette.text.primary,
+    fontWeight: 600,
+    lineHeight: 1.25
+  },
+  ".settings-destination-intro": {
+    margin: 0,
+    color: theme.vars.palette.text.secondary,
+    fontSize: theme.fontSizeSmall,
+    lineHeight: 1.5,
+    maxWidth: "64ch"
+  },
+
+  ".settings-destination-body": {
+    display: "flex",
+    flexDirection: "column",
+    minWidth: 0,
+    width: "100%"
+  },
+
+  // Restore first-heading no-borderTop rule so there is never a double divider
+  // directly below `.settings-destination-header` or inside an Advanced fold.
+  ".settings-destination-body > .settings-heading:first-child, .settings-destination-body > :first-child > .settings-heading:first-child, .settings-destination-body > :first-child > :first-child > .settings-heading:first-child, .settings-destination-body > :first-child > :first-child > :first-child > .settings-heading:first-child, .settings-destination-body > :first-child > .settings-section:first-of-type > .settings-heading:first-child": {
+    borderTop: "none",
+    paddingTop: 0
+  },
+
+  ".settings-advanced": {
+    marginTop: SECTION_GAP_PX,
+    paddingTop: getSpacingPx(SPACING.xl),
+    borderTop: `1px solid ${theme.vars.palette.divider}`,
+    ".MuiCollapse-wrapperInner > .settings-section:first-of-type > .settings-heading:first-child, .MuiCollapse-wrapperInner > :first-child > .settings-heading:first-of-type": {
+      borderTop: "none",
+      paddingTop: HEADING_TO_CONTROLS_PX
+    }
+  },
+
+  // When a search hides every row in a General or About Updates section,
+  // collapse the whole section (its heading lives inside it) so only matching
+  // rows remain. Custom-component sections use `.settings-section--custom`.
+  ".general-settings .settings-section:not(.settings-section--custom):not(:has(.settings-item)), .about-settings > .settings-section:not(:has(.settings-item))": {
     display: "none"
   },
+
   // Default Models rows (each: label, model select + clear, provider caption).
   ".default-models-list": {
     display: "flex",
@@ -428,22 +493,23 @@ export const settingsStyles = (theme: Theme): CSSObject => ({
   ".default-model-row": {
     display: "flex",
     flexDirection: "column",
-    gap: `${getSpacingPx(SPACING.sm)}`,
-    padding: `${SECTION_GAP_PX} 0`,
+    gap: getSpacingPx(SPACING.sm),
+    padding: `${ROW_GAP_PX} 0`,
     "&:last-child": {
       paddingBottom: 0
     }
   },
-  // Merge the shared section/row chrome so it lives once.
-  ...getSharedSettingsStyles(theme),
+
   ".settings-header": {
     display: "flex",
     alignItems: "center",
-    gap: `${getSpacingPx(SPACING.md)}`
+    gap: getSpacingPx(SPACING.md)
   },
+
   ".MuiSwitch-root": {
     margin: 0
   },
+
   ".secrets": {
     backgroundColor: `rgba(${theme.vars.palette.warning.mainChannel} / 0.12)`,
     color: theme.vars.palette.text.primary,
@@ -453,69 +519,17 @@ export const settingsStyles = (theme: Theme): CSSObject => ({
     borderRadius: BORDER_RADIUS.sm,
     display: "flex",
     alignItems: "center",
-    gap: `${getSpacingPx(SPACING.md)}`,
+    gap: getSpacingPx(SPACING.md),
     border: `1px solid ${theme.vars.palette.warning.main}`
   },
-  "button.MuiButton-root": {
-    borderRadius: BORDER_RADIUS.sm
-  },
-  // Blanket body size for Typography, but leave section headings, descriptions
-  // and the form primitives' labels and hints (label elements, body2 hints) at
-  // their own sizes.
-  ".MuiTypography-root:not(.settings-heading):not(.description):not(label):not(.MuiTypography-body2)": {
-    fontSize: theme.fontSizeNormal
-  },
-  ".MuiMenuItem-root": {
-    fontSize: theme.fontSizeNormal
-  },
-  ".MuiButton-root": {
-    fontSize: theme.fontSizeNormal
-  },
-  // Mobile (<600px): the fixed sidebars are already dropped in JS, so here we
-  // reclaim the horizontal breathing room the desktop layout reserves —
-  // trim the oversized header/content padding and let the capped content
-  // columns run edge-to-edge so form fields aren't squeezed into a thin strip.
+
+  // Mobile (<600px): reclaim horizontal breathing room; sidebar is replaced by
+  // `.settings-mobile-nav` SelectField picker with 44px touch targets.
   [theme.breakpoints.down("sm")]: {
-    ".settings-page-header": {
-      flexDirection: "column",
-      alignItems: "stretch",
-      padding: theme.spacing(SPACING.lg, SPACING.lg, SPACING.md),
-      gap: theme.spacing(SPACING.lg)
-    },
-    ".settings-page-header__search": {
-      width: "100%",
-      maxWidth: "100%"
-    },
-    ".sticky-header": {
-      padding: `0 ${getSpacingPx(SPACING.md)}`
-    },
-    // Six tabs do not fit a phone row, and a sideways scroll hid half of
-    // them. They wrap onto a second row instead, so every section shows.
-    // The sliding indicator follows one row only, so the selected tab
-    // draws its own underline.
-    ".settings-tabs": {
-      marginBottom: `${getSpacingPx(SPACING.md)}`,
-      "& .MuiTabs-flexContainer": {
-        flexWrap: "wrap"
-      },
-      "& .MuiTabs-indicator": {
-        display: "none"
-      },
-      "& .MuiTab-root": {
-        minWidth: 0,
-        minHeight: "44px",
-        padding: `0 ${getSpacingPx(SPACING.md)}`
-      },
-      "& .MuiTab-root.Mui-selected": {
-        boxShadow: "inset 0 -3px 0 var(--palette-primary-main)"
-      }
-    },
     ".settings-content": {
-      padding: `0 ${getSpacingPx(SPACING.md)}`,
-      maxWidth: "100%"
+      padding: getSpacingPx(SPACING.xl)
     },
-    ".settings-content--api-keys": {
-      padding: `${getSpacingPx(SPACING.xl)} ${getSpacingPx(SPACING.md)}`,
+    ".tab-panel-content, .tab-panel-content--wide": {
       maxWidth: "100%"
     }
   }

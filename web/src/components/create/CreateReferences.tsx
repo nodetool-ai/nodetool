@@ -119,7 +119,7 @@ const CreateReferences = ({
           );
         })}
         {need && (
-          <Box sx={{ pb: SPACING.lg }}>
+          <Box sx={{ pb: references.length > 0 ? SPACING.lg : 0 }}>
             <EditorButton
               variant="outlined"
               color="inherit"

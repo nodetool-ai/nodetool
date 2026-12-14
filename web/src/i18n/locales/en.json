@@ -1754,7 +1754,7 @@
       "title": "Connect an AI provider",
       "allProviders": "See all providers in settings",
       "done": "Done",
-      "chooseProvider": "Choose an account or API key to use models in your workflows.",
+      "chooseProvider": "Choose an account or API key to generate images, video, audio, or chat.",
       "capabilityPrompt": "Connect a provider for {{capability}} to continue.",
       "billing": "Your API usage is billed directly to your provider account.",
       "localTitle": "Prefer local models?",
@@ -1797,7 +1797,8 @@
       "setUpInSettings": "Set up in Settings",
       "credentialsRejected": "The run stopped because {{provider}} rejected the credentials. Reconnect it to continue.",
       "credentialsRejectedUnknown": "The run stopped because the provider rejected the credentials. Reconnect it to continue.",
-      "stepPromptNone": "Connect one of these providers to run this step."
+      "stepPromptNone": "Connect one of these providers to run this step.",
+      "billingAndSecurity": "API usage is billed directly by your provider. Keys are encrypted and managed in Settings."
     }
   },
   "batch2_8": {},
@@ -2225,7 +2226,8 @@
       "singular": "skill",
       "plural": "skills",
       "panelError": "Skills panel failed to load",
-      "emptyDescription": "Create a skill from the workspace New menu."
+      "emptyDescription": "Create a skill from the workspace New menu.",
+      "yourSkills": "Your skills"
     },
     "login": {
       "cloudAlpha": "Cloud alpha",
@@ -2600,7 +2602,15 @@
         "title": "Local models",
         "description": "Download and manage models that run on this computer.",
         "open": "Open local models"
-      }
+      },
+      "connectedProvidersHelp": "API keys and sign-ins unlock a provider’s models across chat, workflows, and Create. Choose which models pre-fill new nodes under Default models.",
+      "onThisComputerHelp": "Run models on your own hardware or use your signed-in Chrome tabs without paying for API keys.",
+      "providerCatalogHelp": "Connect cloud providers with an API key or account sign-in. Keys are encrypted and never saved inside workflow files.",
+      "apiKeyConnected": "API key connected",
+      "signInForCodex": "Sign in for Codex",
+      "testConnection": "Test connection",
+      "removeKey": "Remove key",
+      "signInWithChatGpt": "Sign in with ChatGPT"
     },
     "customProviders": {
       "addEndpoint": "Add endpoint",
@@ -2647,7 +2657,8 @@
       "videoCount_other": "{{formattedCount}} video models",
       "videoModels": "Video models",
       "videoModelsHelp": "Detected from the model list. Add IDs that Test misses. Calls go to /videos.",
-      "videoModelsPlaceholder": "Optional, e.g. kling-v2, veo-3"
+      "videoModelsPlaceholder": "Optional, e.g. kling-v2, veo-3",
+      "endpointHelper": "Enter a full URL including the API version path (usually /v1). Endpoints and API keys are encrypted and saved to your account."
     },
     "numberSetting": {
       "rangeHint": "Range {{min}}–{{max}}, default {{defaultValue}}."
@@ -3584,8 +3595,8 @@
       },
       "entities": {
         "editOnlyModel": "{{model}} only edits images, so it cannot draw a reference from a description. Pick a model that creates images from text.",
-        "substituteModelHelper": "{{originalModel}} only edits images, so references use {{referenceModel}}. Stills in the Look step keep {{originalModel}}.",
-        "referenceModelHelper": "Used only for missing references you choose to create. The same model carries into the Look step.",
+        "substituteModelHelper": "{{originalModel}} only edits images, so references use {{referenceModel}}. Stills on the board keep {{originalModel}}.",
+        "referenceModelHelper": "Used only for missing references you choose to create. The same model carries onto the board.",
         "priceUnknown": "Price unknown",
         "aboutPrice": "About {{price}}",
         "missingScreenplayOrModel": "The storyboard needs a screenplay and Director model first.",
@@ -6643,7 +6654,9 @@
           "lead": "NodeTool is open source.",
           "star": "Star on GitHub",
           "discord": "Join the Discord"
-        }
+        },
+        "projectScopeEyebrow": "{{project}} · Home",
+        "viewAllDocuments": "View all documents"
       }
     }
   },
@@ -7851,12 +7864,12 @@
       "copyAllSystemInfo": "Copy all system information",
       "links": "Links",
       "githubRepository": "GitHub repository",
-      "forum": "NodeTool forum",
       "website": "Website",
       "privacyPolicy": "Privacy policy",
       "termsOfUse": "Terms of use",
       "copyValue": "Copy {{label}}",
-      "discord": "Discord community"
+      "discord": "Discord community",
+      "copySystemDetails": "Copy system details"
     },
     "agentAccess": {
       "noExpiry": "No expiry",
@@ -7896,10 +7909,12 @@
       "createTokenError": "Could not create the token: {{error}}",
       "tokenRevoked": "Token revoked",
       "clientDisconnected": "Client disconnected",
-      "disconnectClientError": "Could not disconnect the client: {{error}}"
+      "disconnectClientError": "Could not disconnect the client: {{error}}",
+      "tokenHint": "Give each client or computer its own name so you can revoke one token without disconnecting the others.",
+      "revokeWarning": "Revoking a token immediately cuts off any client using it."
     },
     "browserExtension": {
-      "description": "The Nodetool browser extension lets the Live Browser Agent drive your own logged-in Chrome, automating media-generation sites, saving results as assets, and uploading assets into pages. Chrome cannot install it for you, so load it unpacked once with the steps below.",
+      "description": "The NodeTool browser extension lets the Live Browser Agent drive your own logged-in Chrome, automating media-generation sites, saving results as assets, and uploading assets into pages. Chrome cannot install it for you, so load it unpacked once with the steps below.",
       "checking": "Checking…",
       "connected": "Extension connected",
       "notConnected": "Not connected",
@@ -7910,7 +7925,10 @@
         "3": "Open chrome://extensions in the Chrome you use for the target sites.",
         "4": "Enable “Developer mode” (top-right).",
         "5": "Click “Load unpacked” and select the extension folder.",
-        "6": "Open a site to automate, click the Nodetool extension, and press “Attach to this tab”."
+        "6": "Open a site to automate, click the NodeTool extension, and press “Attach to this tab”.",
+        "downloadOrReveal": "Download and unzip the extension, or use Reveal build folder under Developer details below.",
+        "downloadOrCopyPath": "Download and unzip the extension, or copy the local build path under Developer details below.",
+        "downloadOnly": "Download and unzip the extension."
       },
       "registrationFailed": "Browser bridge registration failed",
       "connecting": "Connecting…",
@@ -7921,7 +7939,11 @@
       "buildPath": "build path",
       "copyExtensionsUrl": "Copy chrome://extensions",
       "copied": "Copied {{item}}",
-      "copyError": "Could not copy {{item}}"
+      "copyError": "Could not copy {{item}}",
+      "connectedDescription": "The NodeTool browser extension lets the Live Browser Agent drive your logged-in Chrome tabs, save results as assets, and upload assets into pages.",
+      "connectedHint": "Connected to Chrome. Click the NodeTool extension on any tab to attach it.",
+      "setupStepsHeading": "Setup & reinstall steps",
+      "developerDetails": "Developer details"
     },
     "apiKeys": {
       "unavailable": "Unavailable",
@@ -8770,7 +8792,69 @@
       "backToEntities": "Back to references",
       "entitiesLabel": "References",
       "librarySubtitle": "Reusable characters, locations, styles, and props",
-      "retakeImage": "Generate new"
+      "retakeImage": "Generate new",
+      "projectScopeEyebrow": "{{project}} · Project references",
+      "description": "Description (optional)",
+      "descriptionHelp": "Production notes or backstory for your team. Not pasted into generation prompts.",
+      "palette": "Color palette",
+      "paletteHelp": "Key colors that define this reference's visual look.",
+      "paletteEmpty": "No colors added yet.",
+      "paletteHexPlaceholder": "#3b82f6",
+      "paletteNamePlaceholder": "Color name (optional)",
+      "paletteAdd": "Add color",
+      "paletteRemove": "Remove color {{color}}",
+      "loraAttached": "LoRA attached",
+      "menuHeading": "Reference",
+      "showAssistant": "Show assistant",
+      "hideAssistant": "Hide assistant",
+      "resizeAssistant": "Resize reference assistant",
+      "tabReference": "Reference",
+      "tabAssistant": "Assistant",
+      "assistant": {
+        "welcomeTitle": "Reference assistant",
+        "welcomeBody": "Inspect this reference image, refine the prompt descriptor, extract palette and tags, or generate a new variation.",
+        "composerPlaceholder": "Ask to refine this reference or generate a new look…",
+        "starters": {
+          "describeLabel": "Describe this image",
+          "describePrompt": "Inspect this reference image closely and describe its key visual details so I can use them for consistent generations.",
+          "refineLabel": "Refine the prompt descriptor",
+          "refinePrompt": "Review this reference image and current descriptor, then update the prompt descriptor to be vivid, concise, and consistent across shots.",
+          "variationLabel": "Generate a new variation",
+          "variationPrompt": "Generate a refined new variation of this reference image keeping the same core identity, then update this reference to use it.",
+          "paletteLabel": "Extract color palette & tags",
+          "palettePrompt": "Analyze this reference image and update its color palette swatches and descriptive tags.",
+          "refineDescriptionLabel": "Refine prompt description",
+          "refineDescriptionPrompt": "Review this reference image and current prompt description, then suggest an updated prompt description that is vivid, concise, and consistent across shots.",
+          "replaceImageLabel": "Generate & replace image",
+          "applyPaletteLabel": "Extract & apply palette & tags"
+        },
+        "welcomeSummary": "Inspect this reference image, refine the prompt description, apply palette and tags, or generate a replacement image.",
+        "composerPlaceholderMobile": "Ask about this reference…",
+        "welcomePromptFor": "Ask anything about {{name}}, or start with:",
+        "welcomePromptDefault": "Ask anything about this reference, or start with:"
+      },
+      "imageActionLibrary": "Library",
+      "imageActionLibraryTooltip": "Choose an image from your library",
+      "imageActionUpload": "Upload",
+      "imageActionUploadTooltip": "Upload an image from your computer",
+      "imageActionGenerate": "Generate",
+      "imageActionGenerateTooltip": "Generate a new reference image",
+      "promptDescription": "Prompt description",
+      "productionNotes": "Production notes",
+      "productionNotesHelp": "Internal notes or backstory for your team. Not sent to generation prompts.",
+      "addProductionNotes": "Add production notes",
+      "voice": "Voice (optional)",
+      "voicePlaceholder": "Choose a voice or enter a custom ID",
+      "tagsLabel": "Tags",
+      "tagsPlaceholder": "Add a tag and press Enter…",
+      "tagsAddMore": "Add tag…",
+      "palettePickColor": "Pick a color",
+      "namePlaceholder": "Reference name",
+      "renameReference": "Rename {{name}}",
+      "changeKind": "Reference kind",
+      "nameRequired": "Name is required",
+      "voiceCustomTag": "custom",
+      "addTag": "Add tag"
     }
   },
   "screens4_23": {
@@ -9029,7 +9113,9 @@
       },
       "placeholders": {
         "useChatModel": "Use chat model"
-      }
+      },
+      "sectionDescription": "Choose which model pre-fills new nodes for each task. Clear a default anytime to return to the app fallback.",
+      "configureLabel": "Choose default models"
     },
     "externalMcp": {
       "disabled": "Disabled",
@@ -9096,7 +9182,20 @@
       "ollamaModels": "Ollama models",
       "customGroup": "Custom {{groupName}}",
       "saveButton": "SAVE FOLDER SETTINGS",
-      "empty": "No folder settings available or defined in the 'Folders' group."
+      "empty": "No folder settings available or defined in the 'Folders' group.",
+      "intro": "Choose where NodeTool stores projects, local models, fonts, and helper tools on this computer.",
+      "customPaths": "Custom paths and limits",
+      "saveLabel": "Save folder settings",
+      "fields": {
+        "fontPath": "Fonts folder",
+        "blenderPath": "Blender executable path",
+        "modelFolders": "Extra local model folders",
+        "projectsDir": "Projects folder",
+        "vectorstoreDbPath": "Vector database path",
+        "usersFile": "Users registry file",
+        "externalAssetThreshold": "Link large imports threshold (bytes)",
+        "videoProxyMinSize": "Video preview proxy minimum size (px)"
+      }
     }
   },
   "screens4_4": {
@@ -9442,7 +9541,29 @@
       "discard": "Discard",
       "saving": "Saving…",
       "saveChanges": "Save changes",
-      "empty": "No settings available"
+      "empty": "No settings available",
+      "enumOn": "On",
+      "enumOff": "Off",
+      "defaultOption": "Default (automatic)",
+      "sectionIntros": {
+        "local-model-servers": "Configure addresses and runtime options for model servers running on this computer or your local network.",
+        "library-search": "Search your own saved assets, prompts, and project documents by meaning as well as by file name.",
+        "provider-options": "Optional region endpoints and routing flags for specific cloud model providers.",
+        "observability": "Send workflow run traces to external monitoring tools for debugging and auditing.",
+        "data-and-storage": "Configure optional external database and backend storage connections.",
+        "other": "Additional server configuration options registered by installed packages."
+      },
+      "fields": {
+        "searchSemantic": "Semantic search",
+        "searchEmbeddingProvider": "Embedding provider",
+        "searchEmbeddingModel": "Embedding model",
+        "searchExcludedProjects": "Excluded projects",
+        "searchDailySpendLimit": "Daily spend limit (USD)",
+        "searchCaptionModel": "Image caption model",
+        "searchTranscriptModel": "Audio & video transcript model",
+        "searchImageEmbeddingModel": "Image embedding model"
+      },
+      "advancedModelSettings": "Advanced model settings"
     }
   },
   "screens4_6": {
@@ -9500,7 +9621,13 @@
           "description": "Runs web search through the Claude Code CLI on this machine, on your Claude subscription. No key needed: sign in by running claude once.",
           "keyLink": "Set up Claude Code"
         }
-      }
+      },
+      "webSearchTitle": "Web search",
+      "intro": "Choose the web search service used by agents and web search nodes to look up live information online. This is separate from Library search below.",
+      "noKeyNeeded": "Ready, no API key needed",
+      "ready": "Credentials configured",
+      "notConfigured": "Not configured",
+      "optionalHint": "Optional. Add credentials below to use live web search with this provider."
     },
     "serverNumberSetting": {
       "saveError": "Could not save {{label}}: {{error}}",
@@ -9516,7 +9643,11 @@
         "providers": "Models & providers",
         "integrations": "Integrations",
         "privacy": "Privacy",
-        "about": "About"
+        "about": "About",
+        "agents": "Agents & tools",
+        "connections": "Connections & services",
+        "account": "Account & access",
+        "aboutUpdates": "About & updates"
       },
       "docs": {
         "modelsAndProviders": "Models & providers",
@@ -9534,7 +9665,9 @@
         "canvasNavigation": "Canvas & navigation",
         "autosave": "Autosave & version history",
         "notifications": "Notifications",
-        "advanced": "Advanced"
+        "advanced": "Advanced",
+        "windowBehavior": "Window behavior",
+        "storageHistory": "Storage & history"
       },
       "options": {
         "stable": "Stable",
@@ -9588,7 +9721,25 @@
           "whatIsCollected": "What is collected",
           "diagnostics": "Diagnostics",
           "recentEvents": "Recent events",
-          "rentedGpus": "Rented GPUs"
+          "rentedGpus": "Rented GPUs",
+          "connectedProviders": "Connected providers",
+          "onThisComputer": "On this computer",
+          "providerCatalog": "Provider catalog",
+          "customProviders": "Custom endpoints",
+          "toolPermissions": "Tool permissions",
+          "agentAccess": "Agent access",
+          "externalMcpServers": "External MCP servers",
+          "librarySearch": "Library search",
+          "cloudAccount": "Cloud account",
+          "signedInDevices": "Signed-in devices",
+          "windowBehavior": "Window behavior",
+          "storageHistory": "Storage & history",
+          "application": "Application",
+          "operatingSystem": "Operating system",
+          "installationPaths": "Installation paths",
+          "features": "Features & versions",
+          "links": "Links",
+          "marketingEmails": "Marketing emails"
         }
       },
       "editor": {
@@ -9612,7 +9763,7 @@
         },
         "channel": {
           "label": "Update channel",
-          "description": "Stable follows full releases. Nightly follows prerelease nightly builds. Nightly builds default to the Nightly channel."
+          "description": "Stable installs tested full releases. Nightly installs daily prerelease builds with new changes earlier, which may be less stable."
         },
         "check": {
           "label": "Software update",
@@ -9671,7 +9822,7 @@
       "appearance": {
         "theme": {
           "label": "Theme",
-          "description": "Dark or light colors for the whole app. The sun and moon button in the sidebar switches it too. Right-click that button to open these settings."
+          "description": "Choose dark or light colors for the whole app."
         },
         "contrast": {
           "label": "Contrast",
@@ -9693,11 +9844,11 @@
         },
         "largeRunThreshold": {
           "label": "Large-run threshold",
-          "description": "Warn when a run would execute more than this many model/provider nodes (LLM, image, audio, API, etc.)."
+          "description": "Show a confirmation dialog before starting a run with more than this many AI or API nodes (count of nodes)."
         },
         "audioBuffer": {
           "label": "Audio buffer (ms)",
-          "description": "Playback buffer for realtime audio (modular synth patches). Lower values reduce knob-to-ear latency; higher values prevent dropouts when the editor is busy."
+          "description": "Playback buffer in milliseconds for realtime audio (such as synth patches). Lower values reduce latency. Higher values prevent audio dropouts when the editor is busy."
         },
         "webCodecs": {
           "label": "Decode timeline preview with WebCodecs",
@@ -9726,12 +9877,12 @@
           "description": "Align nodes to the canvas grid while dragging. Also in the View menu of the desktop app."
         },
         "gridSnapPrecision": {
-          "label": "Grid snap precision",
-          "description": "Grid size used when Snap to grid is on. The canvas grid is drawn every 25 units."
+          "label": "Grid snap precision (px)",
+          "description": "Spacing in pixels between snap points when Snap to grid is enabled. The canvas grid lines are drawn every 25 px."
         },
         "connectionSnapRange": {
-          "label": "Connection snap range",
-          "description": "Snap distance for connecting nodes."
+          "label": "Connection snap range (px)",
+          "description": "Distance in pixels at which a dragged wire snaps onto a nearby node socket. Higher values make ports easier to connect."
         }
       },
       "autosave": {
@@ -9766,6 +9917,16 @@
         "saveAutoUpdates": "Failed to save automatic update preference.",
         "saveUpdateChannel": "Failed to save update channel preference.",
         "copyToken": "Failed to copy token to clipboard"
+      },
+      "intros": {
+        "providers": "Connect a provider or use a model on this computer. Choose which models NodeTool uses by default.",
+        "general": "Choose how NodeTool looks, notifies you, and saves your work.",
+        "agents": "Choose what agents can do and connect tools that work with NodeTool.",
+        "integrations": "Connect accounts, set up search, and choose where work runs.",
+        "account": "Manage your NodeTool account, vaults, and signed-in devices.",
+        "privacy": "Choose what you share with NodeTool and review recent activity.",
+        "about": "Check your version, update the desktop app, or find system details for support.",
+        "aboutBrowser": "Check your version, copy system details for support, or open NodeTool links."
       }
     }
   },
@@ -9790,7 +9951,8 @@
       "removeDialogTitle": "Remove vault?",
       "removeDialogContent": "\"{{name}}\" will be removed from the list. Its database files will stay on disk and can be re-added or deleted manually.",
       "remove": "Remove",
-      "cancel": "Cancel"
+      "cancel": "Cancel",
+      "switchImpact": "Each vault stores its own workflows, library assets, and settings on disk. Switching vaults leaves files in other vaults untouched, restarts the local server, and reloads the window."
     }
   },
   "screens4_8": {
@@ -9921,7 +10083,8 @@
         "manageProfiles": "Manage profiles",
         "startWorker": "Start worker",
         "reconcile": "Reconcile",
-        "stopAll": "Stop all"
+        "stopAll": "Stop all",
+        "moreWorkerActions": "More worker actions"
       },
       "orphanWarning": {
         "title_one": "{{count}} orphaned worker may still be billing — stop it in your provider console",
@@ -10821,7 +10984,8 @@
         "sendStartCommand": "to start linking.",
         "copyLinkCode": "Copy link code",
         "waitingForConfirmation": "Waiting for {{provider}} to confirm the link…",
-        "cancel": "Cancel"
+        "cancel": "Cancel",
+        "intro": "Link messaging accounts so you can chat with NodeTool agents and start runs from outside the app."
       },
       "integrationLink": {
         "checkingLink": "Checking link…",
@@ -10892,7 +11056,8 @@
         "confirmCleanupDescription": "Remove {{cleanupCount}} expired records and clear stored payloads from {{redactionCount}} predictions?",
         "compact": "Compact",
         "clean": "Clean up",
-        "cancel": "Cancel"
+        "cancel": "Cancel",
+        "intro": "Autosave controls how often snapshots are created. The limits below control how long older snapshots, runs, and generation payloads are kept before cleanup removes them."
       }
     }
   },
@@ -10988,6 +11153,26 @@
       "shotCountOption_8": "8 shots",
       "shotCountOption_10": "10 shots",
       "shotCountOption_12": "12 shots"
+    },
+    "storyboard": {
+      "errors": {
+        "chooseModelAction": "Choose model",
+        "connectProviderAction": "Connect a provider",
+        "rememberedClipModelUnavailable": "The remembered clip model {{model}} is no longer available. Choose another model.",
+        "missingKeyframe": "Shot has no keyframe to animate. Generate a still first, or set its render mode to direct.",
+        "missingStillAsset": "The shot's still has no stored asset to animate. Generate a still first.",
+        "missingReferenceImage": "Reference mode requires at least one resolved reference image.",
+        "unsupportedClipTask": "Choose a clip model that supports {{task}} for this shot.",
+        "missingClipToRevise": "Shot has no clip to revise — generate one first.",
+        "missingRevisionInstruction": "A revision instruction is required.",
+        "missingClipAsset": "The shot's clip has no stored asset to revise. Render it again.",
+        "missingVideoModelToRevise": "Choose a video model before revising this shot.",
+        "unsupportedVideoToVideo": "Choose a clip model that supports video to video for this shot.",
+        "invalidShotDuration": "Edit video requires a positive playable shot duration.",
+        "firstShotAlreadyRendering": "The first shot is already rendering. Wait for it to finish.",
+        "failedRecordUnavailable": "The failed render record is no longer available.",
+        "failedShotMissing": "The shot for this failed render no longer exists."
+      }
     }
   },
   "i18n-cont-panels-12": {
@@ -11055,11 +11240,24 @@
         "examples": "Open shipped examples, or drag 3D models, sketches and timelines into your work.",
         "timelines": "Arrange media and events over time.",
         "jsScripts": "Create and manage reusable JavaScript code.",
-        "skills": "Agent skills — markdown instructions matched to the objective.",
+        "skills": "Reusable instructions that guide the assistant.",
         "assets": "Browse assets available in the current context.",
         "library": "Browse assets in the current project.",
         "more": "Open additional workflow, editor, and developer panels.",
         "files": "Browse the files in the project folder."
+      },
+      "workspaceNavigation": "Workspace navigation",
+      "thisProject": "This project",
+      "libraryScope": "Library scope",
+      "backToMore": "Back to More",
+      "backToBrowse": "Back to Browse",
+      "mobile": {
+        "projectSection": "Project",
+        "activeProject": "Active",
+        "inProject": "In {{name}}",
+        "currentProject": "Current project",
+        "home": "Home",
+        "switchProject": "Switch"
       }
     },
     "queue": {
@@ -13484,7 +13682,8 @@
       "video": "Video",
       "data": "Data",
       "utility": "Utility"
-    }
+    },
+    "viewModeLabel": "Node views"
   },
   "missingKeyNodes": {
     "hidden_one": "{{count}} node needs an API key you have not added.",
@@ -14430,7 +14629,7 @@
       "group": {
         "workflow-tools": "Workflow tools",
         "agent-tools": "Agent tools",
-        "simple-hidden": "Panels"
+        "project": "Project"
       },
       "category": {
         "favorites": {
@@ -15534,7 +15733,8 @@
       "retry": "Retry",
       "clearSelection": "Clear selection",
       "resizeFolderPane": "Resize the folder pane",
-      "showAllTypes": "Show all types"
+      "showAllTypes": "Show all types",
+      "moreOptions": "More library options"
     },
     "selection": {
       "selected_one": "{{count}} item selected",
@@ -15610,13 +15810,18 @@
       "allAssets": "Search all assets",
       "currentFolder": "Search current folder",
       "switchToLocal": "Switch to local search",
-      "switchToGlobal": "Switch to global search"
+      "switchToGlobal": "Switch to global search",
+      "compactPlaceholder": "Search"
     },
     "filters": {
       "ariaLabel": "Filter by file type",
       "allTypes": "All types",
       "collapseAll": "Collapse all",
-      "expandAll": "Expand all"
+      "expandAll": "Expand all",
+      "typeAll": "Type: All ({{count}})",
+      "typeSelected": "{{type}} ({{count}})",
+      "clearType": "Clear",
+      "typeTrigger": "Type"
     }
   },
   "i18n-next44-fablesynth-controls": {
@@ -16515,7 +16720,10 @@
         "effects": "Effects",
         "lipsync": "Lipsync",
         "admin": "Admin",
-        "scenes": "Scenes"
+        "scenes": "Scenes",
+        "apps": "Apps",
+        "workflows": "Workflows",
+        "documents": "Documents"
       }
     },
     "script": {
@@ -16999,7 +17207,8 @@
       "openLeftPanel": "Open left panel",
       "inspector": "Inspector",
       "inspectorPanel": "Inspector panel",
-      "resizeInspectorPanel": "Resize inspector panel"
+      "resizeInspectorPanel": "Resize inspector panel",
+      "browse": "Browse"
     },
     "jobs": {
       "duration": {
@@ -18890,7 +19099,8 @@
       "extendStartDescription": "Lead in before the first frame",
       "extendDuration": "Seconds to add",
       "extendSeconds_one": "+{{count}} Sec",
-      "extendSeconds_other": "+{{count}} Sec"
+      "extendSeconds_other": "+{{count}} Sec",
+      "attachFilesAndReferences": "Attach files or references…"
     },
     "message": {
       "addToCanvas": "Add to canvas",
@@ -20721,7 +20931,8 @@
     "signInChatGpt": "Sign in with ChatGPT",
     "signingIn": "Waiting for sign-in…",
     "signInFirst": "Sign in to {{agent}} on this computer to chat with it here.",
-    "connectHint": "Lets them build workflows, generate media and edit your projects in NodeTool from their own terminal."
+    "connectHint": "Lets them build workflows, generate media and edit your projects in NodeTool from their own terminal.",
+    "menuLabel": "Use NodeTool from Claude Code or Codex"
   },
   "timelineClipPanels": {
     "noClip": "No clip selected",
@@ -20759,7 +20970,14 @@
     "ask": "Ask",
     "saveFailed": "Could not save this permission.",
     "loadFailed": "Could not load the tool list.",
-    "noMatches": "No tools match your search."
+    "noMatches": "No tools match your search.",
+    "expandAll": "Expand all",
+    "collapseAll": "Collapse all",
+    "toolCount_one": "{{count}} tool",
+    "toolCount_other": "{{count}} tools",
+    "allAsk": "ask each time",
+    "allAllowed": "all allowed",
+    "allowedCount": "{{count}} allowed"
   },
   "projectFolder": {
     "name": "Project folder",
@@ -20894,7 +21112,8 @@
       "nodeEditor": "Node editor",
       "timeline": "Timeline",
       "desktop": "Desktop app"
-    }
+    },
+    "currentDeviceNote": "This list shows desktop app sessions, not browser logins. Ending the session for this computer signs out every NodeTool desktop app running on it."
   },
   "storyboardText": {
     "mode": "Text",
@@ -21755,7 +21974,16 @@
       "turnOff": "Turn search by meaning off",
       "embedAgain": "Embed again",
       "rebuild": "Rebuild index",
-      "providerHint": "To use a provider model, set the provider and model above. Passages sent to that provider: {{count}}"
+      "providerHint": "To use a provider model, set the provider and model above. Passages sent to that provider: {{count}}",
+      "builtInLocalModel": "Built-in local model",
+      "builtInLocalImageModel": "Built-in local image model",
+      "indexedPassages": "{{count}} passages in the index.",
+      "passagesSentToProvider": "Passages sent to that provider: {{count}}",
+      "providerSetupHint": "To use a provider model instead, set the provider and model above.",
+      "summaryKeyword": "Keyword search active · {{total}} items indexed",
+      "summaryKeywordPartial": "Keyword search active · {{ready}} of {{total}} items indexed",
+      "summarySemantic": "Search by meaning active ({{model}}) · {{total}} items indexed",
+      "summarySemanticPartial": "Search by meaning active ({{model}}) · {{ready}} of {{total}} items indexed"
     }
   },
   "blockout3d": {
@@ -22056,7 +22284,7 @@
       "directing": "Directing {{shots}}",
       "writingShots": "Writing {{shots}}",
       "rewritingShots": "Rewriting {{shots}}",
-      "next": "Review and edit the scenes and shots next. No stills are rendered until the Look step.",
+      "next": "Review and edit the scenes and shots next. You can render stills on the board.",
       "chooseGenre": "Choose a genre first",
       "directorNoScreenplay": "The Director did not return a screenplay.",
       "story": "Story",
@@ -22079,7 +22307,8 @@
       "cameraResult_one": "Add camera direction to your {{count}}-shot script",
       "cameraResult_other": "Add camera direction to your {{count}}-shot script",
       "creatingReferences_one": "Creating a reference",
-      "creatingReferences_other": "Creating {{count}} references"
+      "creatingReferences_other": "Creating {{count}} references",
+      "openStoryboard": "Open storyboard"
     },
     "video": {
       "draft": "Draft the beats",
@@ -22308,14 +22537,29 @@
       "imageSecondary": "Describe it. It lands in your media.",
       "referenceLabel": "Reference",
       "referenceSecondary": "A character, place, style or prop to reuse.",
-      "sceneLabel": "Scene",
-      "sceneSecondary": "Shots on a board, cut on a timeline.",
       "toolLabel": "Tool",
       "toolSecondary": "A form anyone can use. Edit shows the workflow.",
       "blankLabel": "Blank document",
-      "blankSecondary": "Workflow, chat, text, sketch, SVG, timeline, script, 3D and more",
-      "moreLabel": "More starters",
-      "moreSecondary": "Video, script, speech, workflow, game, lipsync and effects."
+      "blankSecondary": "Document, text, sketch, SVG, script, 3D and more",
+      "timelineLabel": "New timeline",
+      "timelineSecondary": "Arrange and cut clips and audio in sequence.",
+      "storyboardLabel": "New storyboard",
+      "storyboardSecondary": "Plan shots on a board before cutting.",
+      "workflowLabel": "Workflow",
+      "workflowSecondary": "Connect AI and media nodes on a canvas.",
+      "chatLabel": "Chat",
+      "chatSecondary": "Ask questions or build with an assistant.",
+      "mediaLabel": "Image, video or audio",
+      "mediaSecondary": "Generate or transform media directly",
+      "timelineTitle": "Timeline",
+      "storyboardTitle": "Storyboard",
+      "appLabel": "App",
+      "appSecondary": "A simple screen anyone can run.",
+      "startFromExample": "Start from an example",
+      "newGame": "New game",
+      "blankTypesSecondary": "Sketch, text, 3D model, script",
+      "gameLabel": "Game",
+      "gameSecondary": "Build and playtest a 2D or 3D game."
     },
     "modes": {
       "use": "Use",
@@ -22327,10 +22571,11 @@
     },
     "scenes": {
       "title": "Scenes",
-      "subtitle": "Shots on a board, cut on a timeline. One scene, two views.",
-      "new": "New scene",
-      "emptyTitle": "No scenes yet",
-      "emptyDescription": "A scene holds your shots. Plan them on a board, then cut them on a timeline."
+      "subtitle": "Storyboards and timelines in this project.",
+      "newTimeline": "New timeline",
+      "newStoryboard": "New storyboard",
+      "emptyTitle": "No storyboards or timelines yet",
+      "emptyDescription": "Start a storyboard to plan shots, or a timeline to arrange and cut clips."
     },
     "filter": {
       "label": "Show",
@@ -22348,7 +22593,8 @@
       "product": "A glass perfume bottle on wet black stone, studio product shot",
       "drone": "Drone shot rising over a misty pine forest at sunrise",
       "rain": "Rain on a neon city street at night, slow camera push",
-      "theme": "A calm piano theme with soft strings, 30 seconds"
+      "theme": "A calm piano theme with soft strings, 30 seconds",
+      "openExample": "Or open a ready-made example"
     },
     "take": {
       "edit": "Edit"
@@ -22358,14 +22604,117 @@
       "location": "Locations",
       "style": "Styles",
       "prop": "Props"
+    }
+  },
+  "portal": {
+    "appsPage": {
+      "title": "Apps",
+      "subtitle": "Open your own apps or start from a ready-made example app.",
+      "scopeLabel": "Filter apps",
+      "scopeAll": "All",
+      "scopeMine": "My apps",
+      "scopeExamples": "Examples",
+      "myAppsTitle": "My apps",
+      "examplesTitle": "Example apps",
+      "emptyMineTitle": "No apps yet",
+      "emptyMineDescription": "Create an app to turn workflows into a focused tool for your team.",
+      "operationCount_one": "{{count}} action",
+      "operationCount_other": "{{count}} actions",
+      "createFailed": "Couldn't create app.",
+      "exampleBadge": "Example"
     },
-    "setting": {
-      "label": "Simple mode",
-      "description": "Home shows your media with one prompt bar, and the rail keeps Media, References, Scenes, Tools and Files. Everything else stays under More and + New."
+    "workflowsPage": {
+      "title": "Workflows",
+      "subtitle": "Open your own workflows or start from a ready-made example.",
+      "searchPlaceholder": "Search workflows by name or tag",
+      "searchLabel": "Search workflows",
+      "scopeLabel": "Filter workflows",
+      "scopeAll": "All",
+      "scopeMine": "My workflows",
+      "scopeExamples": "Examples",
+      "myWorkflowsTitle": "My workflows",
+      "examplesTitle": "Example workflows",
+      "count_one": "{{count}} workflow",
+      "count_other": "{{count}} workflows",
+      "nodeCount_one": "{{count}} node",
+      "nodeCount_other": "{{count}} nodes",
+      "loading": "Loading workflows",
+      "loadErrorTitle": "Couldn't load workflows",
+      "emptyMineTitle": "No workflows yet",
+      "emptyMineDescription": "Create a workflow to connect models, prompts, and tools on a canvas.",
+      "noSearchResultsTitle": "No workflows match your search",
+      "createFailed": "Couldn't create workflow.",
+      "untitled": "Untitled workflow",
+      "exampleBadge": "Example"
     },
-    "leave": {
-      "label": "Full workspace",
-      "notice": "Simple mode is off. Turn it back on under Settings > Appearance."
+    "documentsPage": {
+      "eyebrow": "{{project}} · Project documents",
+      "title": "Documents",
+      "subtitle": "Storyboards, timelines, workflows, apps, scripts, sketches, 3D models, and games in {{project}}.",
+      "startFromExample": "Start from an example",
+      "newDocument": "New",
+      "searchPlaceholder": "Search documents",
+      "filterLabel": "Document type filters",
+      "filters": {
+        "all": "All",
+        "storyboards": "Storyboards",
+        "timelines": "Timelines",
+        "workflows": "Workflows",
+        "apps": "Apps",
+        "sketches": "Sketches",
+        "text": "Text",
+        "model3d": "3D",
+        "games": "Games",
+        "scripts": "Scripts"
+      },
+      "types": {
+        "storyboard": "Storyboard",
+        "timeline": "Timeline",
+        "workflow": "Workflow",
+        "application": "App",
+        "sketch": "Sketch",
+        "svg": "SVG",
+        "text": "Text",
+        "script": "Script",
+        "jsscript": "JS script",
+        "model3d": "3D model",
+        "game": "Game"
+      },
+      "summaries": {
+        "storyboard": "Scene storyboard",
+        "timeline": "Video timeline",
+        "workflow": "Node workflow",
+        "application": "Mini app",
+        "sketch": "Layered sketch",
+        "svg": "Vector graphic",
+        "text": "Text document",
+        "script": "Voiceover script",
+        "jsscript": "JavaScript script",
+        "model3d": "3D model",
+        "game": "Playable game"
+      },
+      "loadFailed": "Could not load project documents",
+      "loading": "Loading documents…",
+      "emptyTitle": "No documents in {{project}} yet",
+      "emptyDescription": "Create a new document or start from a ready-made example.",
+      "noMatchesTitle": "No matching documents in {{project}}",
+      "noMatchesDescription": "Try a different search or clear your active filters.",
+      "clearFilters": "Clear filters",
+      "listLabel": "Project documents",
+      "updated": "Updated {{time}}",
+      "open": "Open",
+      "sortedByUpdated": "Sorted by last updated",
+      "sort": {
+        "updated": "Last updated",
+        "name": "Name A–Z",
+        "type": "Type",
+        "ariaLabel": "Sort documents: {{sort}}"
+      },
+      "view": {
+        "ariaLabel": "View mode",
+        "grid": "Grid view",
+        "list": "List view"
+      }
     }
   }
 }

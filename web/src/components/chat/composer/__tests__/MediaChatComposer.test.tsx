@@ -203,7 +203,8 @@ describe("MediaChatComposer", () => {
     useGlobalChatStore.setState({ selectedModel: CHAT_MODEL });
   });
 
-  it("renders the attach, model and permission chips without a mode picker", () => {
+  it("renders the attach and model chips cleanly in default approval mode and hides the inline permission pill", () => {
+    useGlobalChatStore.getState().setPermissionMode(THREAD_ID, "default");
     const { container } = renderComposer(jest.fn());
 
     expect(
@@ -215,7 +216,7 @@ describe("MediaChatComposer", () => {
     expect(screen.getByRole("button", { name: "GPT-4" })).toBeVisible();
     expect(
       container.querySelector(".permission-selector-trigger")
-    ).toBeInTheDocument();
+    ).not.toBeInTheDocument();
   });
 
   // UX study 4 D6: the composer's picker marked the current model only with
@@ -231,14 +232,28 @@ describe("MediaChatComposer", () => {
     );
   });
 
-  it("opens the attach dialog from the plus button", async () => {
+  it("opens the composer + menu with attach dialog and permission mode options", async () => {
     const user = userEvent.setup();
-    renderComposer(jest.fn());
+    useGlobalChatStore.getState().setPermissionMode(THREAD_ID, "default");
+    const { container } = renderComposer(jest.fn());
 
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Add to message" }));
+    await user.click(
+      screen.getByRole("menuitem", { name: /Attach files or references/i })
+    );
     expect(
       screen.getByRole("dialog", { name: "Add to message" })
+    ).toBeInTheDocument();
+
+    // Switching approval mode away from default via the + menu surfaces the inline pill.
+    await user.click(screen.getByRole("button", { name: "Add to message" }));
+    await user.click(screen.getByRole("menuitemradio", { name: /Plan/i }));
+    expect(useGlobalChatStore.getState().getPermissionMode(THREAD_ID)).toBe(
+      "plan"
+    );
+    expect(
+      container.querySelector(".permission-selector-trigger")
     ).toBeInTheDocument();
   });
 
@@ -249,10 +264,16 @@ describe("MediaChatComposer", () => {
     await user.click(promptBox());
     await user.keyboard("use");
     await user.click(screen.getByRole("button", { name: "Add to message" }));
+    await user.click(
+      screen.getByRole("menuitem", { name: /Attach files or references/i })
+    );
     await user.click(screen.getByRole("button", { name: "Pick entity" }));
     expect(promptBox().value).toBe("use entity://ent1 ");
 
     await user.click(screen.getByRole("button", { name: "Add to message" }));
+    await user.click(
+      screen.getByRole("menuitem", { name: /Attach files or references/i })
+    );
     await user.click(screen.getByRole("button", { name: "Pick document" }));
     expect(promptBox().value).toBe("use entity://ent1 [Hero v2](sketch://sk1) ");
   });
@@ -498,5 +519,55 @@ describe("MediaChatComposer", () => {
       )
     );
     expect(promptBox().value).toBe("");
+  });
+
+  it("keeps the non-default permission mode label visible at dock width (360px) and re-measures height on ResizeObserver", () => {
+    useGlobalChatStore.getState().setPermissionMode(THREAD_ID, "plan");
+    const originalRO = globalThis.ResizeObserver;
+    let triggerResize: ((width: number) => void) | null = null;
+    class MockResizeObserver {
+      private cb: ResizeObserverCallback;
+      constructor(cb: ResizeObserverCallback) {
+        this.cb = cb;
+      }
+      observe(target: Element) {
+        triggerResize = (width: number) => {
+          this.cb(
+            [
+              {
+                target,
+                contentRect: { width, height: 80 } as DOMRectReadOnly
+              } as ResizeObserverEntry
+            ],
+            this as unknown as ResizeObserver
+          );
+        };
+      }
+      unobserve() {}
+      disconnect() {}
+    }
+    globalThis.ResizeObserver =
+      MockResizeObserver as unknown as typeof ResizeObserver;
+
+    try {
+      const { container } = renderComposer(jest.fn());
+      const textarea = promptBox();
+      Object.defineProperty(textarea, "scrollHeight", {
+        configurable: true,
+        value: 56
+      });
+
+      act(() => {
+        triggerResize?.(360);
+      });
+
+      const permissionTrigger = container.querySelector(
+        ".permission-selector-trigger"
+      );
+      expect(permissionTrigger).toHaveTextContent(/\S+/);
+      expect(textarea.style.height).toBe("56px");
+    } finally {
+      globalThis.ResizeObserver = originalRO;
+    }
   });
 });

@@ -485,7 +485,7 @@ describe("WorkersPanel", () => {
     expect(screen.getByText(/\$0\.75\/hr/)).toBeInTheDocument();
   });
 
-  it("Reconcile button calls reconcile and warns about orphans", async () => {
+  it("Reconcile and Stop all sit inside the header overflow menu and trigger actions", async () => {
     const reconcile = jest.fn(async () => ({
       orphans: [
         {
@@ -497,19 +497,35 @@ describe("WorkersPanel", () => {
       liveCount: 2,
       estimatedCostUsd: 1.23
     }));
-    const value = makeHookValue({ reconcile });
+    const stopAll = jest.fn(async () => undefined);
+    const value = makeHookValue({ reconcile, stopAll });
     mockUseWorkers.mockReturnValue(value);
     renderPanel();
 
+    // Everyday header omits direct Reconcile / Stop all buttons.
+    expect(
+      screen.queryByRole("button", { name: /^reconcile$/i })
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /^stop all$/i })
+    ).not.toBeInTheDocument();
+
     await userEvent.click(
-      screen.getByRole("button", { name: /reconcile/i })
+      screen.getByRole("button", { name: /more worker actions/i })
     );
+    await userEvent.click(screen.getByRole("menuitem", { name: /reconcile/i }));
 
     expect(reconcile).toHaveBeenCalledTimes(1);
 
     await waitFor(() => {
       expect(screen.getByText(/1 orphaned worker/i)).toBeInTheDocument();
     });
+
+    await userEvent.click(
+      screen.getByRole("button", { name: /more worker actions/i })
+    );
+    await userEvent.click(screen.getByRole("menuitem", { name: /stop all/i }));
+    expect(stopAll).toHaveBeenCalledTimes(1);
   });
 
   it("opens the Manage Profiles dialog from the header", async () => {

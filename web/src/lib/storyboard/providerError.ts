@@ -10,6 +10,8 @@
  * wrong".
  */
 
+import { isChromeExtensionError } from "../chromeExtensionProvider";
+
 /** What went wrong, and what the creator can do about it. */
 export interface DirectorFailure {
   message: string;
@@ -32,9 +34,19 @@ export function describeDirectorFailure(
   raw: string,
   model?: { id: string; provider: string } | null
 ): DirectorFailure {
-  const named = model?.id ? `${model.provider}/${model.id}` : "This model";
+  const named = model?.id
+    ? model.id.startsWith(`${model.provider}/`)
+      ? model.id
+      : `${model.provider}/${model.id}`
+    : "This model";
   const text = raw.trim();
 
+  if (isChromeExtensionError(text)) {
+    return {
+      message: "The Chrome extension is not connected.",
+      hint: "Set it up in Settings → Integrations → Browser extension, then try again."
+    };
+  }
   if (/\b404\b|no longer available|does not exist|NOT_FOUND/i.test(text)) {
     return {
       message: `${named} is not available on your account.`,

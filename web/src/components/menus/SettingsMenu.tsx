@@ -1,12 +1,11 @@
 /** @jsxImportSource @emotion/react */
 // Full-page settings (formerly a Dialog).
-import React, { memo, useMemo } from "react";
+import React, { memo, useMemo, useState, useCallback, useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import {
-  useMediaQuery
-} from "@mui/material";
+import { useMediaQuery } from "@mui/material";
 import { useColorScheme, useTheme } from "@mui/material/styles";
 import WarningIcon from "@mui/icons-material/Warning";
+import ContentCopyIcon from "@mui/icons-material/ContentCopy";
 import { useSettingsStore } from "../../stores/SettingsStore";
 import useAuth from "../../stores/useAuth";
 import {
@@ -23,27 +22,25 @@ import {
   GAP,
   ProgressBar,
   Box,
-  TabGroup,
   SPACING,
   DocsHelpLink,
   CollapsibleSection
 } from "../ui_primitives";
 import type { DocsTopic } from "../../config/docsLinks";
-import ContentCopyIcon from "@mui/icons-material/ContentCopy";
 import { isLocalhost, isElectron } from "../../lib/env";
 import { isCloudWindow } from "../../lib/cloud/cloudWindow";
 import WorkersPanel from "../workers/WorkersPanel";
 import { isCloudProfile } from "../../lib/runtimeConfig";
-import RemoteSettingsMenuComponent from "./RemoteSettingsMenu";
+import RemoteSettingsMenuComponent, {
+  getDisplayedSettingGroups
+} from "./RemoteSettingsMenu";
 import useRemoteSettingsStore from "../../stores/RemoteSettingStore";
 import FoldersSettings from "./FoldersSettingsMenu";
 import AboutMenu from "./AboutMenu";
 import PrivacyMenu from "./PrivacyMenu";
 import MarketingEmailSettings from "../settings/MarketingEmailSettings";
 import { APIKeysTabContent, SecurityNotice } from "./APIKeysTab";
-import {
-  getDisplayedSettingGroups
-} from "./RemoteSettingsMenu";
+import { CustomProvidersSection } from "./CustomProvidersSection";
 import ServerNumberSetting from "./ServerNumberSetting";
 import { getAboutSidebarSections } from "./aboutSidebarUtils";
 import MCPSettingsMenu from "./MCPSettingsMenu";
@@ -53,12 +50,16 @@ import CloudAccountSettings from "./CloudAccountSettings";
 import ConnectedAccountsSettings from "../settings/ConnectedAccountsSettings";
 import DeviceSessionsSettings from "../settings/DeviceSessionsSettings";
 import { useNotificationStore } from "../../stores/NotificationStore";
-import { useState, useCallback, useEffect, useRef } from "react";
-import SettingsSidebar from "./SettingsSidebar";
+import SettingsSidebar, {
+  type SidebarDestination,
+  type SidebarItem
+} from "./SettingsSidebar";
 import useSecretsStore from "../../stores/SecretsStore";
 import { settingsStyles } from "./settingsMenuStyles";
 import {
+  SETTINGS_DESTINATIONS,
   useSettingsPageStore,
+  type SettingsDestination,
   type SettingsSection
 } from "../../stores/SettingsPageStore";
 import { isFunction } from "../../utils/typePredicates";
@@ -77,10 +78,7 @@ import {
 } from "../themes/themeContrasts";
 import LanguageSetting from "../settings/LanguageSetting";
 import StorageHistorySettings from "../settings/StorageHistorySettings";
-import ToolPermissionsSettings, {
-  toolPermissionGroupAnchor
-} from "../settings/ToolPermissionsSettings";
-import { useToolPermissions } from "../../serverState/useToolPermissions";
+import ToolPermissionsSettings from "../settings/ToolPermissionsSettings";
 import {
   buildUpdateBugReportContext,
   DESKTOP_RELEASES_URL,
@@ -93,7 +91,6 @@ import {
   DESKTOP_AUTO_UPDATES_KEYWORDS,
   DESKTOP_UPDATE_CHANNEL_KEYWORDS,
   DESKTOP_UPDATE_CHECK_KEYWORDS,
-  SETTINGS_TAB_ITEMS,
   matchesSearch,
   otherMatchingTabs,
   tabHasMatches
@@ -111,17 +108,68 @@ const sameIds = (
     ? prev === next
     : prev.size === next.length && next.every((id) => prev.has(id));
 
-const settingsDocsTopic = (section: SettingsSection): DocsTopic =>
+const settingsDocsTopic = (section: SettingsDestination): DocsTopic =>
   section === "providers" ? "providers" : "configuration";
 
-const SETTINGS_TAB_KEYS = {
-  general: "screens4_6.settings.tabs.general",
-  providers: "screens4_6.settings.tabs.providers",
-  permissions: "toolPermissions.tab",
-  integrations: "screens4_6.settings.tabs.integrations",
-  privacy: "screens4_6.settings.tabs.privacy",
-  about: "screens4_6.settings.tabs.about"
-} as const;
+const DESTINATION_META: Record<
+  SettingsDestination,
+  {
+    labelKey: string;
+    defaultLabel: string;
+    introKey: string;
+    defaultIntro: string;
+  }
+> = {
+  providers: {
+    labelKey: "screens4_6.settings.tabs.providers",
+    defaultLabel: "Models & providers",
+    introKey: "screens4_6.settings.intros.providers",
+    defaultIntro:
+      "Connect a provider or use a model on this computer. Choose which models NodeTool uses by default."
+  },
+  general: {
+    labelKey: "screens4_6.settings.tabs.general",
+    defaultLabel: "General",
+    introKey: "screens4_6.settings.intros.general",
+    defaultIntro:
+      "Choose how NodeTool looks, notifies you, and saves your work."
+  },
+  agents: {
+    labelKey: "screens4_6.settings.tabs.agents",
+    defaultLabel: "Agents & tools",
+    introKey: "screens4_6.settings.intros.agents",
+    defaultIntro:
+      "Choose what agents can do and connect tools that work with NodeTool."
+  },
+  integrations: {
+    labelKey: "screens4_6.settings.tabs.connections",
+    defaultLabel: "Connections & services",
+    introKey: "screens4_6.settings.intros.integrations",
+    defaultIntro:
+      "Connect accounts, set up search, and choose where work runs."
+  },
+  account: {
+    labelKey: "screens4_6.settings.tabs.account",
+    defaultLabel: "Account & access",
+    introKey: "screens4_6.settings.intros.account",
+    defaultIntro:
+      "Manage your NodeTool account, vaults, and signed-in devices."
+  },
+  privacy: {
+    labelKey: "screens4_6.settings.tabs.privacy",
+    defaultLabel: "Privacy",
+    introKey: "screens4_6.settings.intros.privacy",
+    defaultIntro:
+      "Choose what you share with NodeTool and review recent activity."
+  },
+  about: {
+    labelKey: "screens4_6.settings.tabs.aboutUpdates",
+    defaultLabel: "About & updates",
+    introKey: "screens4_6.settings.intros.about",
+    defaultIntro:
+      "Check your version, update the desktop app, or find system details for support."
+  }
+};
 
 const TEXT_SIZE_OPTIONS = TEXT_SIZES.map((size) => ({
   value: size,
@@ -133,25 +181,96 @@ const THEME_CONTRAST_OPTIONS = THEME_CONTRASTS.map((contrast) => ({
   label: THEME_CONTRAST_LABELS[contrast]
 }));
 
+/** Remote setting meta-sections placed behind Advanced on Models & providers. */
+const PROVIDER_ADVANCED_SECTIONS: ReadonlyArray<string> = ["provider-options"];
+
+/** Remote setting meta-sections excluded from the primary Connections & services list. */
+const INTEGRATIONS_PRIMARY_EXCLUDED: ReadonlyArray<string> = [
+  "local-model-servers",
+  "provider-options",
+  "observability",
+  "data-and-storage",
+  "other"
+];
+
+/** Remote setting meta-sections placed behind Advanced on Connections & services. */
+const INTEGRATIONS_ADVANCED_SECTIONS: ReadonlyArray<string> = [
+  "observability",
+  "data-and-storage",
+  "other"
+];
+
+const GENERAL_ADVANCED_SECTION_IDS: ReadonlySet<string> = new Set([
+  "editor",
+  "canvas-navigation",
+  "execution",
+  "storage-history"
+]);
+
+const PROVIDER_ADVANCED_SECTION_IDS: ReadonlySet<string> = new Set([
+  ...PROVIDER_ADVANCED_SECTIONS,
+  "custom-providers",
+  "providers-advanced"
+]);
+
+const INTEGRATIONS_ADVANCED_SECTION_IDS: ReadonlySet<string> = new Set([
+  ...INTEGRATIONS_ADVANCED_SECTIONS,
+  "integrations-advanced"
+]);
+
+const isSettingsDestination = (value: string): value is SettingsDestination =>
+  (SETTINGS_DESTINATIONS as readonly string[]).includes(value);
+
 interface TabPanelProps {
   children?: React.ReactNode;
-  section: SettingsSection;
-  current: SettingsSection;
+  section: SettingsDestination;
+  current: SettingsDestination;
+  wide?: boolean;
 }
 
 const TabPanel = React.memo(function TabPanel(props: TabPanelProps) {
-  const { children, section, current, ...other } = props;
+  const { children, section, current, wide = false, ...other } = props;
 
   return (
-    <div
-      role="tabpanel"
+    <section
       hidden={section !== current}
       id={`settings-tabpanel-${section}`}
-      aria-labelledby={`settings-tab-${section}`}
+      aria-labelledby={`settings-nav-${section}`}
       className="tab-panel"
       {...other}
     >
-      {section === current && <Box className="tab-panel-content">{children}</Box>}
+      {section === current && (
+        <Box
+          className={`tab-panel-content${wide ? " tab-panel-content--wide" : ""}`}
+        >
+          {children}
+        </Box>
+      )}
+    </section>
+  );
+});
+
+interface DestinationHeaderProps {
+  title: string;
+  intro: string;
+}
+
+const DestinationHeader = React.memo(function DestinationHeader({
+  title,
+  intro
+}: DestinationHeaderProps) {
+  return (
+    <div className="settings-destination-header">
+      <Text size="big" component="h2" className="settings-destination-title">
+        {title}
+      </Text>
+      <Text
+        size="small"
+        color="secondary"
+        className="settings-destination-intro"
+      >
+        {intro}
+      </Text>
     </div>
   );
 });
@@ -188,68 +307,94 @@ const SearchItem = React.memo(function SearchItem({
   );
 });
 
-/** Integrations leaves these to the Models & providers tab. */
-const LOCAL_SERVER_SECTIONS: ReadonlyArray<string> = ["local-model-servers"];
-
-/**
- * General sections behind the "Advanced" fold. A person who makes pictures
- * needs Appearance and nothing else on General (review F3).
- */
-const ADVANCED_SECTION_IDS: ReadonlySet<string> = new Set([
-  "editor",
-  "execution",
-  "canvas-navigation",
-  "autosave"
-]);
-
 function SettingsPage() {
   const { t } = useTranslation();
   const session = useAuth((state) => state.session);
-  const privacySidebarSections = [
-    {
-      category: t("screens4_6.settings.sidebar.categories.privacy"),
-      items: [
-        ...(session
-          ? [{ id: "marketing-emails", label: t("marketingEmails.title") }]
-          : []),
-        { id: "product-analytics", label: t("screens4_6.settings.sidebar.items.productAnalytics") },
-        { id: "what-is-collected", label: t("screens4_6.settings.sidebar.items.whatIsCollected") },
-        { id: "diagnostics", label: t("screens4_6.settings.sidebar.items.diagnostics") },
-        { id: "recent-events", label: t("screens4_6.settings.sidebar.items.recentEvents") }
-      ]
-    }
-  ];
-  const updateChannelOptions = [
-    { value: "latest", label: t("screens4_6.settings.options.stable") },
-    { value: "nightly", label: t("screens4_6.settings.options.nightly") }
-  ] as const;
-  const closeBehaviorOptions = [
-    { value: "ask", label: t("screens4_6.settings.options.askEveryTime") },
-    { value: "quit", label: t("screens4_6.settings.options.quitApplication") },
-    { value: "background", label: t("screens4_6.settings.options.keepRunningInBackground") }
-  ] as const;
-  const panControlsOptions = [
-    { value: "LMB", label: t("screens4_6.settings.options.panCanvas") },
-    { value: "RMB", label: t("screens4_6.settings.options.selectNodesBox") }
-  ] as const;
-  const selectionModeOptions = [
-    { value: "full", label: t("screens4_6.settings.options.full") },
-    { value: "partial", label: t("screens4_6.settings.options.partial") }
-  ] as const;
-  const autosaveIntervalOptions = [1, 5, 10, 15, 30, 60].map((value) => ({
-    value,
-    label: t("screens4_6.settings.options.minutes", { count: value })
-  }));
-  const themeModeOptions = [
-    { value: "dark", label: t("screens4_6.settings.options.dark") },
-    { value: "light", label: t("screens4_6.settings.options.light") }
-  ] as const;
-  const timeFormatOptions = [
-    { value: "12h", label: t("screens4_6.settings.options.hour12") },
-    { value: "24h", label: t("screens4_6.settings.options.hour24") }
-  ] as const;
-  const section = useSettingsPageStore((state) => state.section);
+  const updateChannelOptions = useMemo(
+    () => [
+      { value: "latest", label: t("screens4_6.settings.options.stable") },
+      { value: "nightly", label: t("screens4_6.settings.options.nightly") }
+    ],
+    [t]
+  );
+  const closeBehaviorOptions = useMemo(
+    () => [
+      { value: "ask", label: t("screens4_6.settings.options.askEveryTime") },
+      {
+        value: "quit",
+        label: t("screens4_6.settings.options.quitApplication")
+      },
+      {
+        value: "background",
+        label: t("screens4_6.settings.options.keepRunningInBackground")
+      }
+    ],
+    [t]
+  );
+  const panControlsOptions = useMemo(
+    () => [
+      { value: "LMB", label: t("screens4_6.settings.options.panCanvas") },
+      { value: "RMB", label: t("screens4_6.settings.options.selectNodesBox") }
+    ],
+    [t]
+  );
+  const selectionModeOptions = useMemo(
+    () => [
+      { value: "full", label: t("screens4_6.settings.options.full") },
+      { value: "partial", label: t("screens4_6.settings.options.partial") }
+    ],
+    [t]
+  );
+  const autosaveIntervalOptions = useMemo(
+    () =>
+      [1, 5, 10, 15, 30, 60].map((value) => ({
+        value,
+        label: t("screens4_6.settings.options.minutes", { count: value })
+      })),
+    [t]
+  );
+  const themeModeOptions = useMemo(
+    () => [
+      { value: "dark", label: t("screens4_6.settings.options.dark") },
+      { value: "light", label: t("screens4_6.settings.options.light") }
+    ],
+    [t]
+  );
+  const timeFormatOptions = useMemo(
+    () => [
+      { value: "12h", label: t("screens4_6.settings.options.hour12") },
+      { value: "24h", label: t("screens4_6.settings.options.hour24") }
+    ],
+    [t]
+  );
+
+  const rawSection = useSettingsPageStore((state) => state.section);
+  const anchor = useSettingsPageStore((state) => state.anchor);
+  const anchorRequestId = useSettingsPageStore(
+    (state) => state.anchorRequestId
+  );
   const setSection = useSettingsPageStore((state) => state.setSection);
+  const clearAnchor = useSettingsPageStore((state) => state.clearAnchor);
+
+  const hasCloudAccount = Boolean(isElectron && window.api?.cloudAccount);
+  const hasVaults = Boolean(isElectron && window.api?.vaults);
+  const hasSignedInDevices = !isLocalhost;
+  const hasAccountSection = hasCloudAccount || hasVaults || hasSignedInDevices;
+
+  const visibleDestinations = useMemo<readonly SettingsDestination[]>(
+    () =>
+      SETTINGS_DESTINATIONS.filter(
+        (dest) => dest !== "account" || hasAccountSection
+      ),
+    [hasAccountSection]
+  );
+
+  const normalizedSection: SettingsDestination =
+    (rawSection as SettingsSection) === "permissions" ? "agents" : rawSection;
+  const effectiveSection: SettingsDestination =
+    normalizedSection === "account" && !hasAccountSection
+      ? "providers"
+      : normalizedSection;
 
   const setSnapToGrid = useSettingsStore((state) => state.setSnapToGrid);
   const setGridSnap = useSettingsStore((state) => state.setGridSnap);
@@ -260,9 +405,7 @@ function SettingsPage() {
   const setSelectionMode = useSettingsStore((state) => state.setSelectionMode);
   const setTimeFormat = useSettingsStore((state) => state.setTimeFormat);
   const setTextSize = useSettingsStore((state) => state.setTextSize);
-  const setThemeContrast = useSettingsStore(
-    (state) => state.setThemeContrast
-  );
+  const setThemeContrast = useSettingsStore((state) => state.setThemeContrast);
   const setSelectNodesOnDrag = useSettingsStore(
     (state) => state.setSelectNodesOnDrag
   );
@@ -280,6 +423,7 @@ function SettingsPage() {
   );
   const updateSettings = useSettingsStore((state) => state.updateSettings);
   const settings = useSettingsStore((state) => state.settings);
+
   const [searchTerm, setSearchTerm] = useState("");
   const search = searchTerm.toLowerCase().trim();
   const generalMatches = useCallback(
@@ -287,21 +431,35 @@ function SettingsPage() {
     [search]
   );
 
-  const [activeSection, setActiveSection] = useState("appearance");
-  const [advancedOpen, setAdvancedOpen] = useState(false);
-  const showAdvanced = advancedOpen || search.length > 0;
-  // Section ids still visible under the current search, so the sidebar only
-  // lists sections the content panel actually shows. Null when not searching.
-  const [visibleSectionIds, setVisibleSectionIds] =
+  const [activeSection, setActiveSection] = useState("connected-providers");
+  const [requestedAnchor, setRequestedAnchor] = useState<string | null>(null);
+  const [generalAdvancedOpen, setGeneralAdvancedOpen] = useState(false);
+  const [providersAdvancedOpen, setProvidersAdvancedOpen] = useState(false);
+  const [integrationsAdvancedOpen, setIntegrationsAdvancedOpen] =
+    useState(false);
+  const showGeneralAdvanced = generalAdvancedOpen || search.length > 0;
+  const showProvidersAdvanced = providersAdvancedOpen || search.length > 0;
+  const showIntegrationsAdvanced =
+    integrationsAdvancedOpen || search.length > 0;
+
+  // Section heading ids actually rendered and visible in the active panel.
+  const [renderedHeadingIds, setRenderedHeadingIds] =
     useState<ReadonlySet<string> | null>(null);
   const skipScrollSpyUntilRef = useRef(0);
+  const cancelActiveScrollRef = useRef<(() => void) | null>(null);
+  const pendingAnchorRef = useRef<string | null>(anchor);
+  pendingAnchorRef.current = anchor;
+
   const [, setSecretsUpdated] = useState(0);
   const settingsContentRef = useRef<HTMLDivElement | null>(null);
   const [closeBehavior, setCloseBehavior] = useState<
     "ask" | "quit" | "background"
   >("ask");
   const [autoUpdatesEnabled, setAutoUpdatesEnabled] = useState(false);
-  const [updateChannel, setUpdateChannel] = useState<"latest" | "nightly">("latest");
+  const [updateChannel, setUpdateChannel] = useState<"latest" | "nightly">(
+    "latest"
+  );
+
   const desktopUpdateSettingsApi = useMemo(() => {
     // `isElectron`, `isCloudWindow()`, and `window.api` are static for the lifetime of the renderer session.
     if (!isElectron || isCloudWindow()) {
@@ -329,11 +487,13 @@ function SettingsPage() {
       setAutoUpdates: (enabled: boolean) => setAutoUpdates(enabled),
       getUpdateChannel: () => getUpdateChannel(),
       setUpdateChannel: (channel: "latest" | "nightly") =>
-        setUpdateChannel(channel),
+        setUpdateChannel(channel)
     };
   }, []);
   const supportsDesktopUpdateSettings = desktopUpdateSettingsApi !== null;
   const desktopUpdates = useDesktopUpdateState();
+  const showDesktopUpdates =
+    isElectron && (supportsDesktopUpdateSettings || desktopUpdates.supported);
   const [restartingForUpdate, setRestartingForUpdate] = useState(false);
 
   const handleCheckForUpdates = useCallback(() => {
@@ -413,7 +573,7 @@ function SettingsPage() {
     }
   }, [desktopUpdates.state, t]);
 
-  // Load close behavior setting on mount (Electron only)
+  // Load close behavior & desktop update preferences on mount (Electron only)
   useEffect(() => {
     if (isElectron && window.api?.settings?.getCloseBehavior) {
       window.api.settings
@@ -448,63 +608,104 @@ function SettingsPage() {
     []
   );
 
-  const handleAutoUpdatesChange = useCallback((checked: boolean) => {
-    if (!supportsDesktopUpdateSettings) {
-      return;
-    }
-    const previousValue = autoUpdatesEnabled;
-    setAutoUpdatesEnabled(checked);
-    void desktopUpdateSettingsApi.setAutoUpdates(checked).catch((error: unknown) => {
-      setAutoUpdatesEnabled(previousValue);
-      console.error("Failed to update desktop auto-update setting:", error);
-      addNotification({
-        type: "error",
-        alert: true,
-          content: t("screens4_6.settings.errors.saveAutoUpdates")
-      });
-    });
-  }, [addNotification, autoUpdatesEnabled, desktopUpdateSettingsApi, supportsDesktopUpdateSettings, t]);
-
-  const handleUpdateChannelChange = useCallback((value: string) => {
-    if (!supportsDesktopUpdateSettings) {
-      return;
-    }
-    const channel = value === "nightly" ? "nightly" : "latest";
-    const previousChannel = updateChannel;
-    setUpdateChannel(channel);
-    void desktopUpdateSettingsApi
-      .setUpdateChannel(channel)
-      .catch((error: unknown) => {
-        setUpdateChannel(previousChannel);
-        console.error("Failed to update desktop update channel:", error);
-        addNotification({
-          type: "error",
-          alert: true,
-          content: t("screens4_6.settings.errors.saveUpdateChannel")
+  const handleAutoUpdatesChange = useCallback(
+    (checked: boolean) => {
+      if (!supportsDesktopUpdateSettings) {
+        return;
+      }
+      const previousValue = autoUpdatesEnabled;
+      setAutoUpdatesEnabled(checked);
+      void desktopUpdateSettingsApi
+        .setAutoUpdates(checked)
+        .catch((error: unknown) => {
+          setAutoUpdatesEnabled(previousValue);
+          console.error("Failed to update desktop auto-update setting:", error);
+          addNotification({
+            type: "error",
+            alert: true,
+            content: t("screens4_6.settings.errors.saveAutoUpdates")
+          });
         });
-      });
-  }, [addNotification, desktopUpdateSettingsApi, supportsDesktopUpdateSettings, updateChannel, t]);
+    },
+    [
+      addNotification,
+      autoUpdatesEnabled,
+      desktopUpdateSettingsApi,
+      supportsDesktopUpdateSettings,
+      t
+    ]
+  );
 
-  // Subscribe to secrets store changes to update sidebar when secrets are modified
+  const handleUpdateChannelChange = useCallback(
+    (value: string) => {
+      if (!supportsDesktopUpdateSettings) {
+        return;
+      }
+      const channel = value === "nightly" ? "nightly" : "latest";
+      const previousChannel = updateChannel;
+      setUpdateChannel(channel);
+      void desktopUpdateSettingsApi
+        .setUpdateChannel(channel)
+        .catch((error: unknown) => {
+          setUpdateChannel(previousChannel);
+          console.error("Failed to update desktop update channel:", error);
+          addNotification({
+            type: "error",
+            alert: true,
+            content: t("screens4_6.settings.errors.saveUpdateChannel")
+          });
+        });
+    },
+    [
+      addNotification,
+      desktopUpdateSettingsApi,
+      supportsDesktopUpdateSettings,
+      updateChannel,
+      t
+    ]
+  );
+
+  // Subscribe to secrets store changes to refresh headings when providers change
   useEffect(() => {
-    const unsubscribe = useSecretsStore.subscribe(() => setSecretsUpdated((n) => n + 1));
+    const unsubscribe = useSecretsStore.subscribe(() =>
+      setSecretsUpdated((n) => n + 1)
+    );
     return unsubscribe;
+  }, []);
+
+  const resetScrollTop = useCallback(() => {
+    const container = settingsContentRef.current;
+    if (!container) {
+      return;
+    }
+    if (isFunction(container.scrollTo)) {
+      container.scrollTo({ top: 0, behavior: "auto" });
+    } else {
+      container.scrollTop = 0;
+    }
   }, []);
 
   const handleSectionChange = useCallback(
     (next: string) => {
-      if (
-        next === "general" ||
-        next === "providers" ||
-        next === "integrations" ||
-        next === "privacy" ||
-        next === "about"
-      ) {
+      if (isSettingsDestination(next) || next === "permissions") {
+        cancelActiveScrollRef.current?.();
+        skipScrollSpyUntilRef.current = 0;
+        setRequestedAnchor(null);
         setSection(next);
+        resetScrollTop();
       }
     },
-    [setSection]
+    [resetScrollTop, setSection]
   );
+
+  // Reset scroll position whenever switching destinations without an anchor.
+  useEffect(() => {
+    if (pendingAnchorRef.current) {
+      return;
+    }
+    setRequestedAnchor(null);
+    resetScrollTop();
+  }, [effectiveSection, resetScrollTop]);
 
   // Memoized handlers for settings controls to prevent re-renders
   const handleSelectNodesOnDragChange = useCallback(
@@ -581,16 +782,11 @@ function SettingsPage() {
     },
     [setTextSize]
   );
-  const handleSimpleModeChange = useCallback(
-    (checked: boolean) => {
-      updateSettings({ simpleMode: checked });
-    },
-    [updateSettings]
-  );
-
   const handleThemeContrastChange = useCallback(
     (value: string) => {
-      setThemeContrast(isThemeContrast(value) ? value : DEFAULT_THEME_CONTRAST);
+      setThemeContrast(
+        isThemeContrast(value) ? value : DEFAULT_THEME_CONTRAST
+      );
     },
     [setThemeContrast]
   );
@@ -600,6 +796,7 @@ function SettingsPage() {
     },
     [setTimeFormat]
   );
+
   const copyAuthToken = async () => {
     const accessToken = session?.access_token;
     if (accessToken) {
@@ -621,253 +818,547 @@ function SettingsPage() {
     }
   };
 
-  const scrollToSection = (sectionId: string) => {
-    setActiveSection(sectionId);
-    // A folded section is opened first, and the scroll waits for the fold.
-    const opensFold = ADVANCED_SECTION_IDS.has(sectionId) && !showAdvanced;
-    if (opensFold) {
-      setAdvancedOpen(true);
+  const scrollContainerToHeading = useCallback((sectionId: string): boolean => {
+    const container = settingsContentRef.current;
+    if (!container) {
+      return false;
     }
-    skipScrollSpyUntilRef.current = Date.now() + (opensFold ? 900 : 500);
 
-    const schedule = opensFold
-      ? (fn: () => void) => window.setTimeout(fn, 350)
-      : (fn: () => void) => requestAnimationFrame(fn);
-    schedule(() => {
-      const container = settingsContentRef.current;
-      if (!container) {
-        return;
+    const activePanel = container.querySelector<HTMLElement>(
+      ".tab-panel:not([hidden])"
+    );
+    const safeId =
+      typeof CSS !== "undefined" && isFunction(CSS.escape)
+        ? CSS.escape(sectionId)
+        : sectionId;
+    const target =
+      activePanel?.querySelector<HTMLElement>(`#${safeId}`) ??
+      container.querySelector<HTMLElement>(`#${safeId}`);
+
+    if (!target) {
+      return false;
+    }
+
+    const containerRect = container.getBoundingClientRect();
+    const targetRect = target.getBoundingClientRect();
+    const topOffset = 20;
+    const top = Math.max(
+      container.scrollTop + targetRect.top - containerRect.top - topOffset,
+      0
+    );
+
+    if (isFunction(container.scrollTo)) {
+      container.scrollTo({ top, behavior: "auto" });
+    } else {
+      container.scrollTop = top;
+    }
+    return true;
+  }, []);
+
+  const scrollToSection = useCallback(
+    (sectionId: string) => {
+      cancelActiveScrollRef.current?.();
+      cancelActiveScrollRef.current = null;
+
+      setActiveSection(sectionId);
+      setRequestedAnchor(sectionId);
+
+      // Open any owning collapsed fold before scrolling so the heading mounts.
+      let opensFold = false;
+      if (GENERAL_ADVANCED_SECTION_IDS.has(sectionId) && !showGeneralAdvanced) {
+        setGeneralAdvancedOpen(true);
+        opensFold = true;
+      }
+      if (
+        PROVIDER_ADVANCED_SECTION_IDS.has(sectionId) &&
+        !showProvidersAdvanced
+      ) {
+        setProvidersAdvancedOpen(true);
+        opensFold = true;
+      }
+      if (
+        INTEGRATIONS_ADVANCED_SECTION_IDS.has(sectionId) &&
+        !showIntegrationsAdvanced
+      ) {
+        setIntegrationsAdvancedOpen(true);
+        opensFold = true;
+      }
+      if (sectionId === "default-models") {
+        opensFold = true;
       }
 
-      const activePanel = container.querySelector<HTMLElement>(
-        ".tab-panel:not([hidden])"
-      );
-      const safeId = CSS.escape(sectionId);
-      const target =
-        activePanel?.querySelector<HTMLElement>(`#${safeId}`) ??
-        container.querySelector<HTMLElement>(`#${safeId}`);
+      const lockMs = opensFold ? 1000 : 700;
+      skipScrollSpyUntilRef.current = Date.now() + lockMs;
 
-      if (!target) {
-        return;
+      let cancelled = false;
+      let timerId: number | null = null;
+      let rafId: number | null = null;
+      let settleTimerId: number | null = null;
+      let observer: ResizeObserver | null = null;
+      let observedContainer: HTMLDivElement | null = null;
+
+      const cleanup = () => {
+        if (cancelled) {
+          return;
+        }
+        cancelled = true;
+        if (timerId !== null) {
+          window.clearTimeout(timerId);
+        }
+        if (rafId !== null) {
+          window.cancelAnimationFrame(rafId);
+        }
+        if (settleTimerId !== null) {
+          window.clearTimeout(settleTimerId);
+        }
+        observer?.disconnect();
+        if (observedContainer) {
+          observedContainer.removeEventListener("wheel", cleanup);
+          observedContainer.removeEventListener("touchstart", cleanup);
+          observedContainer.removeEventListener("pointerdown", cleanup);
+        }
+        if (cancelActiveScrollRef.current === cleanup) {
+          cancelActiveScrollRef.current = null;
+        }
+      };
+      cancelActiveScrollRef.current = cleanup;
+
+      const align = () => {
+        if (cancelled) {
+          return;
+        }
+        scrollContainerToHeading(sectionId);
+      };
+
+      const startScroll = () => {
+        if (cancelled) {
+          return;
+        }
+        align();
+        const activeContainer = settingsContentRef.current;
+        const activePanelContent = activeContainer?.querySelector<HTMLElement>(
+          ".tab-panel:not([hidden]) .tab-panel-content"
+        );
+        // Re-align while async sections above the target expand (e.g.
+        // RemoteSettings / WorkersPanel / ToolPermissions). Stop as soon as
+        // the user scrolls manually.
+        if (
+          activeContainer &&
+          activePanelContent &&
+          typeof ResizeObserver !== "undefined"
+        ) {
+          observedContainer = activeContainer;
+          activeContainer.addEventListener("wheel", cleanup, { passive: true });
+          activeContainer.addEventListener("touchstart", cleanup, {
+            passive: true
+          });
+          activeContainer.addEventListener("pointerdown", cleanup, {
+            passive: true
+          });
+          observer = new ResizeObserver(align);
+          observer.observe(activePanelContent);
+          settleTimerId = window.setTimeout(cleanup, lockMs);
+        } else {
+          cleanup();
+        }
+      };
+
+      if (opensFold) {
+        timerId = window.setTimeout(startScroll, 350);
+      } else {
+        rafId = window.requestAnimationFrame(startScroll);
       }
-
-      const containerRect = container.getBoundingClientRect();
-      const targetRect = target.getBoundingClientRect();
-      const topOffset = 20;
-      const top =
-        container.scrollTop + targetRect.top - containerRect.top - topOffset;
-
-      container.scrollTo({
-        top: Math.max(top, 0),
-        behavior: "smooth"
-      });
-    });
-  };
-
-  const generalSidebarSections = [
-    {
-      category: "Workspace",
-      items: [
-        { id: "appearance", label: "Appearance" },
-        {
-          id: "notifications",
-          label: t("screens4_6.settings.sections.notifications")
-        },
-        ...(isElectron ? [{ id: "updates", label: "Updates" }] : []),
-        ...(isElectron ? [{ id: "vaults", label: "Vaults" }] : []),
-        ...(isElectron && window.api?.cloudAccount
-          ? [{ id: "cloud-account", label: "Cloud account" }]
-          : [])
-      ]
     },
-    {
-      category: t("screens4_6.settings.sections.advanced"),
-      items: [
-        { id: "editor", label: "Editor" },
-        { id: "execution", label: "Execution" },
-        { id: "canvas-navigation", label: "Canvas & navigation" },
-        { id: "autosave", label: "Autosave & version history" }
-      ]
-    }
-  ];
+    [
+      scrollContainerToHeading,
+      showGeneralAdvanced,
+      showIntegrationsAdvanced,
+      showProvidersAdvanced
+    ]
+  );
 
-  // Subscribe to store data so the Integrations sidebar mirrors the live
-  // (registry-driven) list of setting groups rendered in the panel.
+  useEffect(() => () => cancelActiveScrollRef.current?.(), []);
+
+  useEffect(() => {
+    if (!anchor) {
+      return;
+    }
+    if (searchTerm !== "") {
+      setSearchTerm("");
+      return;
+    }
+    const targetAnchor = anchor;
+    clearAnchor();
+    scrollToSection(targetAnchor);
+  }, [anchor, anchorRequestId, searchTerm, clearAnchor, scrollToSection]);
+
+  // Subscribe to store data so the rail mirrors registry-driven groups.
   const remoteSettings = useRemoteSettingsStore((state) => state.settings);
   const secrets = useSecretsStore((state) => state.secrets);
   void secrets;
 
-  // Tab 2: Integrations sidebar folders — Configuration mirrors the panel
-  // top-to-bottom: the registry meta-sections (Local Model Servers, Search
-  // Provider, …) then Folders; Servers (localhost) and the Nodetool API token
-  // (hosted) follow.
-  const integrationsSidebarSections = useMemo(() => {
-    // Folders are host paths, which the cloud neither shows nor accepts.
-    const configItems = [
-      ...getDisplayedSettingGroups(remoteSettings ?? [], LOCAL_SERVER_SECTIONS),
-      ...(isCloudProfile() ? [] : [{ id: "folders", label: "Folders" }])
-    ];
-    return [
-      { category: "Configuration", items: configItems },
-      {
-        category: "Accounts",
-        items: [
-          { id: "connected-accounts", label: "Connected accounts" },
-          ...(isLocalhost
-            ? []
-            : [{ id: "signed-in-devices", label: "Signed-in devices" }])
-        ]
-      },
-      // Rented GPUs moved here from the status bar, which showed "Workers"
-      // to everyone (UX study 26, study-26-I1). The cloud refuses workers.
-      ...(isCloudProfile()
-        ? []
-        : [
-            {
-              category: "Compute",
-              items: [{ id: "rented-gpus", label: t("screens4_6.settings.sidebar.items.rentedGpus") }]
-            }
-          ]),
-      ...(isLocalhost
-        ? [
-            {
-              category: "Servers",
-              items: [
-                { id: "mcp-integration", label: "MCP integration" },
-                { id: "browser-extension", label: "Browser extension" }
-              ]
-            }
-          ]
-        : []),
-      ...(session?.access_token && !isLocalhost
-        ? [
-            {
-              category: "Credentials",
-              items: [
-                { id: "nodetool-api-token", label: "Nodetool API" }
-              ]
-            }
-          ]
-        : [])
-    ];
-  }, [remoteSettings, session?.access_token, t]);
-
-  // The Permissions sidebar lists the same tool groups the panel renders.
-  const { groups: toolPermissionGroups } = useToolPermissions({
-    enabled: section === "permissions"
-  });
-  const permissionsSidebarSections = useMemo(
-    () => [
-      {
-        category: t("toolPermissions.sidebarCategory"),
-        items: toolPermissionGroups.map((group) => ({
-          id: toolPermissionGroupAnchor(group.id),
-          label: group.title
-        }))
-      }
-    ],
-    [t, toolPermissionGroups]
+  const providerAdvancedGroups = useMemo(
+    () =>
+      getDisplayedSettingGroups(remoteSettings ?? []).filter((group) =>
+        PROVIDER_ADVANCED_SECTION_IDS.has(group.id)
+      ),
+    [remoteSettings]
   );
 
-  const allSidebarSections =
-    section === "general"
-      ? generalSidebarSections
-      : section === "permissions"
-        ? permissionsSidebarSections
-        : section === "integrations"
-        ? integrationsSidebarSections
-        : section === "about"
-          ? getAboutSidebarSections()
-          : section === "privacy"
-            ? privacySidebarSections
-            : [];
-  const sidebarSections = visibleSectionIds
-    ? allSidebarSections
-        .map((group) => ({
-          ...group,
-          items: group.items.filter((item) => visibleSectionIds.has(item.id))
-        }))
-        .filter((group) => group.items.length > 0)
-    : allSidebarSections;
+  const integrationsPrimaryGroups = useMemo(
+    () =>
+      getDisplayedSettingGroups(
+        remoteSettings ?? [],
+        INTEGRATIONS_PRIMARY_EXCLUDED
+      ),
+    [remoteSettings]
+  );
 
+  const integrationsAdvancedGroups = useMemo(
+    () =>
+      getDisplayedSettingGroups(remoteSettings ?? []).filter((group) =>
+        INTEGRATIONS_ADVANCED_SECTION_IDS.has(group.id)
+      ),
+    [remoteSettings]
+  );
+
+  const rawItemsByDestination = useMemo<
+    Record<SettingsDestination, SidebarItem[]>
+  >(() => {
+    const hasSystemInfo = Boolean(
+      isElectron && window.api?.settings?.getSystemInfo
+    );
+    const aboutItems = getAboutSidebarSections({
+      hasSystemInfo,
+      includeUpdates: showDesktopUpdates
+    }).flatMap((group) => group.items);
+
+    return {
+      providers: [
+        { id: "connected-providers", label: "Connected providers" },
+        { id: "default-models", label: "Default models" },
+        { id: "on-this-computer", label: "On this computer" },
+        { id: "local-model-servers", label: "Local model servers" },
+        { id: "provider-catalog", label: "Provider catalog" },
+        ...(showProvidersAdvanced
+          ? [
+              { id: "custom-providers", label: "Custom endpoints" },
+              ...providerAdvancedGroups
+            ]
+          : [
+              {
+                id: "providers-advanced",
+                label: t("screens4_6.settings.sections.advanced")
+              }
+            ])
+      ],
+      general: [
+        { id: "appearance", label: "Appearance" },
+        { id: "notifications", label: "Notifications" },
+        { id: "autosave", label: "Autosave & version history" },
+        ...(isElectron
+          ? [{ id: "close-behavior", label: "Window behavior" }]
+          : []),
+        { id: "editor", label: "Editor" },
+        { id: "canvas-navigation", label: "Canvas & navigation" },
+        { id: "execution", label: "Execution" },
+        { id: "storage-history", label: "Storage & history" }
+      ],
+      agents: [
+        { id: "tool-permissions", label: "Tool permissions" },
+        ...(isLocalhost
+          ? [
+              { id: "mcp-integration", label: "MCP integration" },
+              { id: "agent-access", label: "Agent access" },
+              { id: "external-mcp-servers", label: "External MCP servers" }
+            ]
+          : []),
+        ...(session?.access_token && !isLocalhost
+          ? [{ id: "nodetool-api-token", label: "Nodetool API" }]
+          : [])
+      ],
+      integrations: [
+        { id: "connected-accounts", label: "Connected accounts" },
+        ...integrationsPrimaryGroups,
+        ...(isLocalhost
+          ? [{ id: "browser-extension", label: "Browser extension" }]
+          : []),
+        ...(!isCloudProfile()
+          ? [{ id: "rented-gpus", label: "Rented GPUs" }]
+          : []),
+        ...(!isCloudProfile() ? [{ id: "folders", label: "Folders" }] : []),
+        ...(integrationsAdvancedGroups.length > 0
+          ? showIntegrationsAdvanced
+            ? integrationsAdvancedGroups
+            : [
+                {
+                  id: "integrations-advanced",
+                  label: t("screens4_6.settings.sections.advanced")
+                }
+              ]
+          : [])
+      ],
+      account: [
+        ...(hasCloudAccount
+          ? [{ id: "cloud-account", label: "Cloud account" }]
+          : []),
+        ...(hasVaults ? [{ id: "vaults", label: "Vaults" }] : []),
+        ...(hasSignedInDevices
+          ? [{ id: "signed-in-devices", label: "Signed-in devices" }]
+          : [])
+      ],
+      privacy: [
+        ...(session
+          ? [{ id: "marketing-emails", label: "Marketing emails" }]
+          : []),
+        { id: "product-analytics", label: "Product analytics" },
+        { id: "what-is-collected", label: "What is collected" },
+        { id: "diagnostics", label: "Diagnostics" },
+        { id: "recent-events", label: "Recent events" }
+      ],
+      about: aboutItems
+    };
+  }, [
+    hasCloudAccount,
+    hasSignedInDevices,
+    hasVaults,
+    integrationsAdvancedGroups,
+    integrationsPrimaryGroups,
+    providerAdvancedGroups,
+    session,
+    showDesktopUpdates,
+    showIntegrationsAdvanced,
+    showProvidersAdvanced,
+    t
+  ]);
+
+  const activeRawItems = rawItemsByDestination[effectiveSection];
+  const activeRawItemIdsRef = useRef<ReadonlySet<string>>(new Set());
+  activeRawItemIdsRef.current = new Set(activeRawItems.map((item) => item.id));
+
+  const isCollapsedFoldAnchor = useCallback(
+    (id: string): boolean =>
+      (effectiveSection === "general" &&
+        GENERAL_ADVANCED_SECTION_IDS.has(id) &&
+        !showGeneralAdvanced) ||
+      (effectiveSection === "providers" &&
+        PROVIDER_ADVANCED_SECTION_IDS.has(id) &&
+        !showProvidersAdvanced) ||
+      (effectiveSection === "integrations" &&
+        INTEGRATIONS_ADVANCED_SECTION_IDS.has(id) &&
+        !showIntegrationsAdvanced),
+    [
+      effectiveSection,
+      showGeneralAdvanced,
+      showIntegrationsAdvanced,
+      showProvidersAdvanced
+    ]
+  );
+
+  const visibleActiveItems = useMemo(() => {
+    if (search) {
+      if (!renderedHeadingIds) {
+        return [];
+      }
+      return activeRawItems.filter((item) => renderedHeadingIds.has(item.id));
+    }
+    if (!renderedHeadingIds || renderedHeadingIds.size === 0) {
+      return activeRawItems;
+    }
+    return activeRawItems.filter(
+      (item) =>
+        renderedHeadingIds.has(item.id) || isCollapsedFoldAnchor(item.id)
+    );
+  }, [activeRawItems, isCollapsedFoldAnchor, renderedHeadingIds, search]);
+
+  // Deterministic scroll-spy & live DOM heading discovery across all destinations.
   useEffect(() => {
     const container = settingsContentRef.current;
     if (!container) {
       return;
     }
-    const panel = container.querySelector(".tab-panel:not([hidden])");
+    const panel = container.querySelector<HTMLElement>(
+      ".tab-panel:not([hidden])"
+    );
     if (!panel) {
       return;
     }
-    // A General section whose rows all miss the search is still in the DOM
-    // but hidden by CSS, so filter on rendered visibility.
-    const headings = [
-      ...panel.querySelectorAll<HTMLElement>(".settings-heading[id]")
-    ].filter((heading) => isRendered(heading));
-    const ids = search ? headings.map((heading) => heading.id) : null;
-    setVisibleSectionIds((prev) =>
-      sameIds(prev, ids) ? prev : ids && new Set(ids)
-    );
-    if (headings.length === 0) {
-      return;
-    }
-    setActiveSection(headings[0].id);
 
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (Date.now() < skipScrollSpyUntilRef.current) {
+    const collectVisibleHeadings = (): HTMLElement[] =>
+      [...panel.querySelectorAll<HTMLElement>(".settings-heading[id]")].filter(
+        (heading) => isRendered(heading)
+      );
+
+    const syncActiveHeading = (headings: HTMLElement[]) => {
+      if (
+        pendingAnchorRef.current ||
+        Date.now() < skipScrollSpyUntilRef.current
+      ) {
+        return;
+      }
+      const allowedIds = activeRawItemIdsRef.current;
+      const railHeadings = headings.filter((heading) =>
+        allowedIds.has(heading.id)
+      );
+      if (railHeadings.length === 0) {
+        return;
+      }
+
+      const containerRect = container.getBoundingClientRect();
+      const threshold = containerRect.top + 80;
+      const atBottom =
+        container.scrollHeight > container.clientHeight + 24 &&
+        container.scrollTop + container.clientHeight >=
+          container.scrollHeight - 24;
+
+      if (atBottom) {
+        const lastInView = [...railHeadings]
+          .reverse()
+          .find(
+            (heading) =>
+              heading.getBoundingClientRect().top <= containerRect.bottom
+          );
+        if (lastInView) {
+          setActiveSection(lastInView.id);
           return;
         }
-        const visible = entries
-          .filter((entry) => entry.isIntersecting)
-          .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
-        const id = visible[0]?.target.id;
-        if (id) {
-          setActiveSection(id);
-        }
-      },
-      {
-        root: container,
-        rootMargin: "-8% 0px -72% 0px",
-        threshold: 0
       }
-    );
-    headings.forEach((heading) => observer.observe(heading));
-    return () => observer.disconnect();
-  }, [section, search, remoteSettings]);
 
-  const settingsTabs = useMemo(
-    () =>
-      SETTINGS_TAB_ITEMS.map((tab) => ({
-        value: tab.value,
-        label: t(SETTINGS_TAB_KEYS[tab.value])
-      })),
+      let currentId = railHeadings[0].id;
+      for (const heading of railHeadings) {
+        if (heading.getBoundingClientRect().top <= threshold) {
+          currentId = heading.id;
+        } else {
+          break;
+        }
+      }
+      setActiveSection(currentId);
+    };
+
+    const refresh = () => {
+      const headings = collectVisibleHeadings();
+      const ids = headings.map((heading) => heading.id);
+      setRenderedHeadingIds((prev) =>
+        sameIds(prev, ids) ? prev : new Set(ids)
+      );
+      syncActiveHeading(headings);
+    };
+
+    refresh();
+
+    let scrollRafId: number | null = null;
+    const handleScroll = () => {
+      if (scrollRafId !== null) {
+        return;
+      }
+      scrollRafId = window.requestAnimationFrame(() => {
+        scrollRafId = null;
+        syncActiveHeading(collectVisibleHeadings());
+      });
+    };
+
+    container.addEventListener("scroll", handleScroll, { passive: true });
+
+    let mutationObserver: MutationObserver | null = null;
+    if (typeof MutationObserver !== "undefined") {
+      mutationObserver = new MutationObserver(() => {
+        refresh();
+      });
+      mutationObserver.observe(panel, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ["id", "class", "hidden", "style"]
+      });
+    }
+
+    return () => {
+      container.removeEventListener("scroll", handleScroll);
+      if (scrollRafId !== null) {
+        window.cancelAnimationFrame(scrollRafId);
+      }
+      mutationObserver?.disconnect();
+    };
+  }, [
+    effectiveSection,
+    search,
+    remoteSettings,
+    showGeneralAdvanced,
+    showProvidersAdvanced,
+    showIntegrationsAdvanced
+  ]);
+
+  const getDestinationLabel = useCallback(
+    (dest: SettingsDestination): string => {
+      const meta = DESTINATION_META[dest];
+      return t(meta.labelKey, { defaultValue: meta.defaultLabel });
+    },
     [t]
   );
+
+  const getDestinationIntro = useCallback(
+    (dest: SettingsDestination): string => {
+      if (dest === "about" && !showDesktopUpdates) {
+        return t("screens4_6.settings.intros.aboutBrowser", {
+          defaultValue:
+            "Check your version, copy system details for support, or open NodeTool links."
+        });
+      }
+      const meta = DESTINATION_META[dest];
+      return t(meta.introKey, { defaultValue: meta.defaultIntro });
+    },
+    [showDesktopUpdates, t]
+  );
+
+  const sidebarDestinations = useMemo<SidebarDestination[]>(
+    () =>
+      visibleDestinations.map((dest) => ({
+        id: dest,
+        label: getDestinationLabel(dest),
+        items: dest === effectiveSection ? visibleActiveItems : []
+      })),
+    [
+      effectiveSection,
+      getDestinationLabel,
+      visibleActiveItems,
+      visibleDestinations
+    ]
+  );
+
+  const mobileDestinationOptions = useMemo(
+    () =>
+      visibleDestinations.map((dest) => ({
+        value: dest,
+        label: getDestinationLabel(dest)
+      })),
+    [getDestinationLabel, visibleDestinations]
+  );
+
   const settingsSearchOptions = useMemo(
     () => ({
       includeDesktopUpdateSettings: supportsDesktopUpdateSettings,
-      includeDesktopUpdateCheck: desktopUpdates.supported
+      includeDesktopUpdateCheck: desktopUpdates.supported,
+      visibleDestinations
     }),
-    [desktopUpdates.supported, supportsDesktopUpdateSettings]
+    [
+      desktopUpdates.supported,
+      supportsDesktopUpdateSettings,
+      visibleDestinations
+    ]
   );
   const matchingOtherTabs = otherMatchingTabs(
-    section,
+    effectiveSection,
     searchTerm,
     settingsSearchOptions
   );
   const currentTabHasMatches = tabHasMatches(
-    section,
+    effectiveSection,
     searchTerm,
     settingsSearchOptions
   );
 
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
-  // The right sidebar is wider than the search/cards layout it sits next to;
-  // drop it one breakpoint earlier (`md`, ~900px) so the card list doesn't
-  // compress below the threshold where it becomes unreadable.
-  const isCompact = useMediaQuery(theme.breakpoints.down("md"));
 
   return (
     <FlexColumn
@@ -879,354 +1370,401 @@ function SettingsPage() {
       }}
     >
       <Box css={settingsStyles(theme)} sx={{ flex: 1, minHeight: 0 }}>
-        <header className="settings-page-header">
-          <div className="settings-page-header__titles">
-            <div className="settings-page-header__heading">
-              <h1 className="settings-page-header__title">{t("screens4_6.settings.title")}</h1>
-              <DocsHelpLink
-                topic={settingsDocsTopic(section)}
-                label={t(section === "providers"
-                  ? "screens4_6.settings.docs.modelsAndProviders"
-                  : "screens4_6.settings.docs.configuration")}
-              />
-            </div>
-          </div>
-          <div className="settings-page-header__search">
-            <SearchInput
-              placeholder={t("screens4_6.settings.searchPlaceholder")}
-              value={searchTerm}
-              onChange={setSearchTerm}
-              size="medium"
-              fullWidth
-              showClear
-              ariaLabel={t("screens4_6.settings.searchLabel")}
-            />
-          </div>
-        </header>
-
-          <div className="settings-menu">
-            <div className="sticky-header">
-              <TabGroup
-                className="settings-tabs"
-                aria-label={t("screens4_6.settings.tabsLabel")}
-                tabs={settingsTabs}
-                value={section}
-                onChange={handleSectionChange}
-                variant="standard"
+        <div className="settings-menu">
+          {isMobile && (
+            <div className="settings-mobile-nav">
+              <div className="settings-mobile-nav__row">
+                <SelectField
+                  label={t("screens4_6.settings.sidebar.ariaLabel")}
+                  value={effectiveSection}
+                  onChange={handleSectionChange}
+                  options={mobileDestinationOptions}
+                  size="small"
+                />
+                <DocsHelpLink
+                  topic={settingsDocsTopic(effectiveSection)}
+                  label={t(
+                    effectiveSection === "providers"
+                      ? "screens4_6.settings.docs.modelsAndProviders"
+                      : "screens4_6.settings.docs.configuration"
+                  )}
+                />
+              </div>
+              <SearchInput
+                placeholder={t("screens4_6.settings.searchPlaceholder")}
+                value={searchTerm}
+                onChange={setSearchTerm}
                 size="small"
+                fullWidth
+                showClear
+                ariaLabel={t("screens4_6.settings.searchLabel")}
               />
             </div>
+          )}
 
-            <div className={`settings-container${section === "providers" && !isCompact ? " settings-container--api-keys" : ""}`}>
-              {!isMobile && section !== "providers" && (
-                  <SettingsSidebar
-                    key={`sidebar-${section}`}
-                    activeSection={activeSection}
-                    sections={sidebarSections}
-                    onSectionClick={scrollToSection}
+          <div className="settings-container">
+            {!isMobile && (
+              <div className="settings-rail">
+                <div className="settings-rail-header">
+                  <SearchInput
+                    placeholder={t("screens4_6.settings.searchPlaceholder")}
+                    value={searchTerm}
+                    onChange={setSearchTerm}
+                    size="small"
+                    fullWidth
+                    showClear
+                    ariaLabel={t("screens4_6.settings.searchLabel")}
                   />
-                )}
+                  <DocsHelpLink
+                    topic={settingsDocsTopic(effectiveSection)}
+                    label={t(
+                      effectiveSection === "providers"
+                        ? "screens4_6.settings.docs.modelsAndProviders"
+                        : "screens4_6.settings.docs.configuration"
+                    )}
+                  />
+                </div>
+                <SettingsSidebar
+                  activeSection={activeSection}
+                  destinations={sidebarDestinations}
+                  activeDestination={effectiveSection}
+                  onDestinationClick={handleSectionChange}
+                  onSectionClick={scrollToSection}
+                />
+              </div>
+            )}
 
-              <div
-                className={`settings-content${section === "providers" ? " settings-content--api-keys" : ""}`}
-                ref={settingsContentRef}
-              >
-                {search && (
-                  <div className="settings-search-alts">
-                    {!currentTabHasMatches && (
+            <div className="settings-content" ref={settingsContentRef}>
+              {search && (
+                <div
+                  className="settings-search-alts"
+                  role="status"
+                  aria-live="polite"
+                >
+                  {!currentTabHasMatches && (
+                    <Caption>
+                      {t("screens4_6.settings.noMatchesInTab", {
+                        tab: getDestinationLabel(effectiveSection)
+                      })}
+                    </Caption>
+                  )}
+                  {matchingOtherTabs.length > 0 && (
+                    <>
                       <Caption>
-                        {t("screens4_6.settings.noMatchesInTab", {
-                          tab: t(SETTINGS_TAB_KEYS[section])
-                        })}
+                        {currentTabHasMatches
+                          ? t("screens4_6.settings.alsoIn")
+                          : t("screens4_6.settings.see")}
                       </Caption>
+                      {matchingOtherTabs.map((tab) => (
+                        <TextLink
+                          key={tab}
+                          asButton
+                          onClick={() => handleSectionChange(tab)}
+                        >
+                          {getDestinationLabel(tab)}
+                        </TextLink>
+                      ))}
+                    </>
+                  )}
+                </div>
+              )}
+
+              {/* 1. Models & providers */}
+              <TabPanel section="providers" current={effectiveSection} wide>
+                <DestinationHeader
+                  title={getDestinationLabel("providers")}
+                  intro={getDestinationIntro("providers")}
+                />
+                <div className="settings-destination-body providers-settings">
+                  <APIKeysTabContent
+                    searchTerm={searchTerm}
+                    activeAnchor={requestedAnchor}
+                    showCustomProviders={false}
+                  />
+                  <CollapsibleSection
+                    className="settings-advanced"
+                    title={
+                      <Text size="big" component="h2" id="providers-advanced">
+                        {t("screens4_6.settings.sections.advanced")}
+                      </Text>
+                    }
+                    open={showProvidersAdvanced}
+                    onToggle={setProvidersAdvancedOpen}
+                  >
+                    <FlexColumn gap={SPACING.xl}>
+                      <CustomProvidersSection searchTerm={search} />
+                      {providerAdvancedGroups.length > 0 && (
+                        <RemoteSettingsMenuComponent
+                          search={searchTerm}
+                          only={PROVIDER_ADVANCED_SECTIONS}
+                        />
+                      )}
+                    </FlexColumn>
+                  </CollapsibleSection>
+                  <Box sx={{ marginTop: theme.spacing(SPACING.xxl) }}>
+                    <SecurityNotice />
+                  </Box>
+                </div>
+              </TabPanel>
+
+              {/* 2. General */}
+              <TabPanel section="general" current={effectiveSection}>
+                <DestinationHeader
+                  title={getDestinationLabel("general")}
+                  intro={getDestinationIntro("general")}
+                />
+                <div className="settings-destination-body general-settings">
+                  <div className="settings-section">
+                    <Text
+                      size="big"
+                      id="appearance"
+                      className="settings-heading"
+                    >
+                      {t("screens4_6.settings.sections.appearance")}
+                    </Text>
+                    <SearchItem
+                      search={search}
+                      keywords="language English Chinese 简体中文 语言 appearance"
+                    >
+                      <LanguageSetting />
+                    </SearchItem>
+                    {resolvedThemeMode && (
+                      <SearchItem
+                        search={search}
+                        keywords="appearance theme dark light mode colors contrast readability"
+                      >
+                        <SelectField
+                          label={t(
+                            "screens4_6.settings.appearance.theme.label"
+                          )}
+                          value={resolvedThemeMode}
+                          onChange={handleThemeModeChange}
+                          options={themeModeOptions}
+                          description={t(
+                            "screens4_6.settings.appearance.theme.description"
+                          )}
+                        />
+                      </SearchItem>
                     )}
-                    {matchingOtherTabs.length > 0 && (
-                      <>
-                        <Caption>
-                          {currentTabHasMatches
-                            ? t("screens4_6.settings.alsoIn")
-                            : t("screens4_6.settings.see")}
-                        </Caption>
-                        {matchingOtherTabs.map((tab) => (
-                          <TextLink
-                            key={tab}
-                            asButton
-                            onClick={() => setSection(tab)}
-                          >
-                            {t(SETTINGS_TAB_KEYS[tab])}
-                          </TextLink>
-                        ))}
-                      </>
-                    )}
+                    <SearchItem
+                      search={search}
+                      keywords="appearance theme contrast soft dim dimmed brightness background colors readability eye strain"
+                    >
+                      <SelectField
+                        label={t(
+                          "screens4_6.settings.appearance.contrast.label"
+                        )}
+                        value={settings.themeContrast}
+                        onChange={handleThemeContrastChange}
+                        options={THEME_CONTRAST_OPTIONS}
+                        description={t(
+                          "screens4_6.settings.appearance.contrast.description"
+                        )}
+                      />
+                    </SearchItem>
+                    <SearchItem
+                      search={search}
+                      keywords="appearance text size font size zoom larger smaller bigger readability accessibility"
+                    >
+                      <SelectField
+                        label={t(
+                          "screens4_6.settings.appearance.textSize.label"
+                        )}
+                        value={settings.textSize}
+                        onChange={handleTextSizeChange}
+                        options={TEXT_SIZE_OPTIONS}
+                        description={t(
+                          "screens4_6.settings.appearance.textSize.description"
+                        )}
+                      />
+                    </SearchItem>
+                    <SearchItem
+                      search={search}
+                      keywords="appearance time format 12h 24h"
+                    >
+                      <SelectField
+                        label={t(
+                          "screens4_6.settings.appearance.timeFormat.label"
+                        )}
+                        value={settings.timeFormat}
+                        onChange={handleTimeFormatChange}
+                        options={timeFormatOptions}
+                        description={t(
+                          "screens4_6.settings.appearance.timeFormat.description"
+                        )}
+                      />
+                    </SearchItem>
                   </div>
-                )}
-                {/* Tab 0: General */}
-                <TabPanel section="general" current={section}>
-                  <Caption className="settings-autosave-note">
-                    {t("screens4_6.settings.changesApplyImmediately")}
-                  </Caption>
-                  <div className="general-settings">
+
+                  <div className="settings-section">
+                    <Text
+                      size="big"
+                      id="notifications"
+                      className="settings-heading"
+                    >
+                      {t("screens4_6.settings.sections.notifications")}
+                    </Text>
+                    {isElectron && (
+                      <SearchItem
+                        search={search}
+                        keywords="editor workspace sound notifications beep"
+                      >
+                        <LabeledSwitch
+                          label={t(
+                            "screens4_6.settings.editor.soundNotifications.label"
+                          )}
+                          checked={!!settings.soundNotifications}
+                          onChange={handleSoundNotificationsChange}
+                          description={t(
+                            "screens4_6.settings.editor.soundNotifications.description"
+                          )}
+                        />
+                      </SearchItem>
+                    )}
+                    <SearchItem
+                      search={search}
+                      keywords="editor workspace desktop system notifications alerts"
+                    >
+                      <LabeledSwitch
+                        label={t(
+                          "screens4_6.settings.editor.systemNotifications.label"
+                        )}
+                        checked={!!settings.systemNotifications}
+                        onChange={handleSystemNotificationsChange}
+                        description={t(
+                          "screens4_6.settings.editor.systemNotifications.description"
+                        )}
+                      />
+                    </SearchItem>
+                  </div>
+
+                  <div className="settings-section">
+                    <Text size="big" id="autosave" className="settings-heading">
+                      {t("screens4_6.settings.sections.autosave")}
+                    </Text>
+                    <SearchItem
+                      search={search}
+                      keywords="autosave version history enable"
+                    >
+                      <LabeledSwitch
+                        label={t("screens4_6.settings.autosave.enabled.label")}
+                        checked={settings.autosave?.enabled ?? true}
+                        onChange={(checked) =>
+                          updateAutosaveSettings({ enabled: checked })
+                        }
+                        description={t(
+                          "screens4_6.settings.autosave.enabled.description"
+                        )}
+                      />
+                    </SearchItem>
+
+                    <SearchItem
+                      search={search}
+                      keywords="autosave version history interval minutes"
+                    >
+                      <SelectField
+                        label={t(
+                          "screens4_6.settings.autosave.interval.label"
+                        )}
+                        value={settings.autosave?.intervalMinutes ?? 10}
+                        onChange={(v) =>
+                          updateAutosaveSettings({
+                            intervalMinutes: Number(v)
+                          })
+                        }
+                        options={autosaveIntervalOptions}
+                        disabled={!settings.autosave?.enabled}
+                        description={t(
+                          "screens4_6.settings.autosave.interval.description"
+                        )}
+                      />
+                    </SearchItem>
+
+                    <SearchItem
+                      search={search}
+                      keywords="autosave version history save before running checkpoint"
+                    >
+                      <LabeledSwitch
+                        label={t(
+                          "screens4_6.settings.autosave.saveBeforeRun.label"
+                        )}
+                        checked={settings.autosave?.saveBeforeRun ?? true}
+                        onChange={(checked) =>
+                          updateAutosaveSettings({
+                            saveBeforeRun: checked
+                          })
+                        }
+                        description={t(
+                          "screens4_6.settings.autosave.saveBeforeRun.description"
+                        )}
+                      />
+                    </SearchItem>
+
+                    <SearchItem
+                      search={search}
+                      keywords="autosave version history save on window close"
+                    >
+                      <LabeledSwitch
+                        label={t(
+                          "screens4_6.settings.autosave.saveOnClose.label"
+                        )}
+                        checked={settings.autosave?.saveOnClose ?? true}
+                        onChange={(checked) =>
+                          updateAutosaveSettings({
+                            saveOnClose: checked
+                          })
+                        }
+                        description={t(
+                          "screens4_6.settings.autosave.saveOnClose.description"
+                        )}
+                      />
+                    </SearchItem>
+                  </div>
+
+                  {isElectron && (
                     <div className="settings-section">
                       <Text
                         size="big"
-                        id="appearance"
+                        id="close-behavior"
                         className="settings-heading"
                       >
-                        {t("screens4_6.settings.sections.appearance")}
+                        {t("screens4_6.settings.sections.windowBehavior", {
+                          defaultValue: "Window behavior"
+                        })}
                       </Text>
                       <SearchItem
                         search={search}
-                        keywords="appearance simple mode simplified beginner flow media home full workspace advanced"
-                      >
-                        <LabeledSwitch
-                          label={t("simple_entry.setting.label")}
-                          checked={settings.simpleMode}
-                          onChange={handleSimpleModeChange}
-                          description={t("simple_entry.setting.description")}
-                        />
-                      </SearchItem>
-                      <SearchItem search={search} keywords="language English Chinese 简体中文 语言 appearance">
-                        <LanguageSetting />
-                      </SearchItem>
-                      {resolvedThemeMode && (
-                        <SearchItem
-                          search={search}
-                          keywords="appearance theme dark light mode colors contrast readability"
-                        >
-                          <SelectField
-                            label={t("screens4_6.settings.appearance.theme.label")}
-                            value={resolvedThemeMode}
-                            onChange={handleThemeModeChange}
-                            options={themeModeOptions}
-                            description={t("screens4_6.settings.appearance.theme.description")}
-                          />
-                        </SearchItem>
-                      )}
-                      <SearchItem
-                        search={search}
-                        keywords="appearance theme contrast soft dim dimmed brightness background colors readability eye strain"
+                        keywords="editor workspace on close behavior quit background tray window behavior"
                       >
                         <SelectField
-                          label={t("screens4_6.settings.appearance.contrast.label")}
-                          value={settings.themeContrast}
-                          onChange={handleThemeContrastChange}
-                          options={THEME_CONTRAST_OPTIONS}
-                          description={t("screens4_6.settings.appearance.contrast.description")}
-                        />
-                      </SearchItem>
-                      <SearchItem
-                        search={search}
-                        keywords="appearance text size font size zoom larger smaller bigger readability accessibility"
-                      >
-                        <SelectField
-                          label={t("screens4_6.settings.appearance.textSize.label")}
-                          value={settings.textSize}
-                          onChange={handleTextSizeChange}
-                          options={TEXT_SIZE_OPTIONS}
-                          description={t("screens4_6.settings.appearance.textSize.description")}
-                        />
-                      </SearchItem>
-                      <SearchItem
-                        search={search}
-                        keywords="appearance time format 12h 24h"
-                      >
-                        <SelectField
-                          label={t("screens4_6.settings.appearance.timeFormat.label")}
-                          value={settings.timeFormat}
-                          onChange={handleTimeFormatChange}
-                          options={timeFormatOptions}
-                          description={t("screens4_6.settings.appearance.timeFormat.description")}
+                          label={t(
+                            "screens4_6.settings.updates.closeBehavior.label"
+                          )}
+                          value={closeBehavior}
+                          onChange={(v) =>
+                            handleCloseBehaviorChange(
+                              v as "ask" | "quit" | "background"
+                            )
+                          }
+                          options={closeBehaviorOptions}
+                          description={t(
+                            "screens4_6.settings.updates.closeBehavior.description"
+                          )}
                         />
                       </SearchItem>
                     </div>
+                  )}
 
-                    <div className="settings-section">
-                      <Text size="big" id="notifications" className="settings-heading">
-                        {t("screens4_6.settings.sections.notifications")}
+                  <CollapsibleSection
+                    className="settings-advanced"
+                    title={
+                      <Text size="big" component="h2">
+                        {t("screens4_6.settings.sections.advanced")}
                       </Text>
-                      {isElectron && (
-                        <SearchItem
-                          search={search}
-                          keywords="editor workspace sound notifications beep"
-                        >
-                          <LabeledSwitch
-                            label={t("screens4_6.settings.editor.soundNotifications.label")}
-                            checked={!!settings.soundNotifications}
-                            onChange={handleSoundNotificationsChange}
-                            description={t("screens4_6.settings.editor.soundNotifications.description")}
-                          />
-                        </SearchItem>
-                      )}
-
-                      <SearchItem
-                        search={search}
-                        keywords="editor workspace desktop system notifications alerts"
-                      >
-                        <LabeledSwitch
-                          label={t("screens4_6.settings.editor.systemNotifications.label")}
-                          checked={!!settings.systemNotifications}
-                          onChange={handleSystemNotificationsChange}
-                          description={t("screens4_6.settings.editor.systemNotifications.description")}
-                        />
-                      </SearchItem>
-
-                    </div>
-
-                    {isElectron && (
-                      <div className="settings-section">
-                        <Text size="big" id="updates" className="settings-heading">
-                          {t("screens4_6.settings.sections.updates")}
-                        </Text>
-                        {supportsDesktopUpdateSettings && (
-                          <SearchItem
-                            search={search}
-                            keywords={DESKTOP_AUTO_UPDATES_KEYWORDS}
-                          >
-                            <LabeledSwitch
-                              label={t("screens4_6.settings.updates.automatic.label")}
-                              checked={autoUpdatesEnabled}
-                              onChange={handleAutoUpdatesChange}
-                              description={t("screens4_6.settings.updates.automatic.description")}
-                            />
-                          </SearchItem>
-                        )}
-                        {supportsDesktopUpdateSettings && (
-                          <SearchItem
-                            search={search}
-                            keywords={DESKTOP_UPDATE_CHANNEL_KEYWORDS}
-                          >
-                            <SelectField
-                              label={t("screens4_6.settings.updates.channel.label")}
-                              value={updateChannel}
-                              onChange={handleUpdateChannelChange}
-                              options={updateChannelOptions}
-                              description={t("screens4_6.settings.updates.channel.description")}
-                            />
-                          </SearchItem>
-                        )}
-                        {desktopUpdates.supported && (
-                          <SearchItem
-                            search={search}
-                            keywords={DESKTOP_UPDATE_CHECK_KEYWORDS}
-                          >
-                            <FlexColumn gap={GAP.tight}>
-                              <FlexRow
-                                justify="space-between"
-                                align="center"
-                                gap={GAP.normal}
-                              >
-                                <FlexColumn gap={GAP.tight}>
-                                  <Text size="normal" weight={500}>
-                                    {t("screens4_6.settings.updates.check.label")}
-                                  </Text>
-                                  <Caption>{desktopUpdateStatusText}</Caption>
-                                </FlexColumn>
-                                {desktopUpdates.state?.status === "downloaded" ||
-                                desktopUpdates.state?.status === "installing" ? (
-                                  <EditorButton
-                                    size="small"
-                                    variant="contained"
-                                    loading={
-                                      restartingForUpdate ||
-                                      desktopUpdates.state.status === "installing"
-                                    }
-                                    onClick={handleRestartToUpdate}
-                                  >
-                                    {desktopUpdates.state.status === "installing"
-                                      ? t("screens4_6.settings.updates.actions.installing")
-                                      : t("screens4_6.settings.updates.actions.restartToUpdate")}
-                                  </EditorButton>
-                                ) : (
-                                  <EditorButton
-                                    size="small"
-                                    variant="outlined"
-                                    loading={desktopUpdates.state?.status === "checking"}
-                                    disabled={
-                                      desktopUpdates.state?.status === "downloading" ||
-                                      desktopUpdates.state?.status === "unsupported"
-                                    }
-                                    onClick={handleCheckForUpdates}
-                                  >
-                                    {t("screens4_6.settings.updates.actions.checkNow")}
-                                  </EditorButton>
-                                )}
-                              </FlexRow>
-                              {desktopUpdates.state?.status === "downloading" && (
-                                <ProgressBar
-                                  size="small"
-                                  value={desktopUpdates.state.percent ?? 0}
-                                  showValue
-                                />
-                              )}
-                              {desktopUpdates.state?.status === "error" &&
-                                desktopUpdateBugReport && (
-                                  <ErrorBanner
-                                    report={desktopUpdateBugReport}
-                                    onRetry={handleCheckForUpdates}
-                                    retryLabel={t(
-                                      "screens4_6.settings.updates.actions.checkAgain"
-                                    )}
-                                    actions={
-                                      <EditorButton
-                                        size="small"
-                                        variant="text"
-                                        onClick={handleOpenUpdateReleaseUrl}
-                                      >
-                                        {t(
-                                          "screens4_6.settings.updates.actions.downloadFromGitHub"
-                                        )}
-                                      </EditorButton>
-                                    }
-                                  >
-                                    {t(
-                                      getUpdateErrorMessageKey(
-                                        desktopUpdates.state.errorCode
-                                      )
-                                    )}
-                                  </ErrorBanner>
-                                )}
-                            </FlexColumn>
-                          </SearchItem>
-                        )}
-                        <SearchItem
-                          search={search}
-                          keywords="editor workspace on close behavior quit background tray"
-                        >
-                          <SelectField
-                          label={t("screens4_6.settings.updates.closeBehavior.label")}
-                            value={closeBehavior}
-                            onChange={(v) =>
-                              handleCloseBehaviorChange(
-                                v as "ask" | "quit" | "background"
-                              )
-                            }
-                            options={closeBehaviorOptions}
-                            description={t("screens4_6.settings.updates.closeBehavior.description")}
-                          />
-                        </SearchItem>
-                      </div>
-                    )}
-
-                    {isElectron &&
-                      generalMatches("vaults isolated database") && (
-                        <VaultsSettings />
-                      )}
-
-                    {isElectron &&
-                      generalMatches("cloud account sign in sign out") && (
-                        <CloudAccountSettings />
-                      )}
-
-                    <CollapsibleSection
-                      className="settings-advanced"
-                      title={
-                        <Text size="big" component="h2">
-                          {t("screens4_6.settings.sections.advanced")}
-                        </Text>
-                      }
-                      open={showAdvanced}
-                      onToggle={setAdvancedOpen}
-                    >
+                    }
+                    open={showGeneralAdvanced}
+                    onToggle={setGeneralAdvancedOpen}
+                  >
                     <div className="settings-section">
                       <Text size="big" id="editor" className="settings-heading">
                         {t("i18n-next115.settings.editorHeading")}
@@ -1236,110 +1774,14 @@ function SettingsPage() {
                         keywords="editor workspace select nodes on drag selection"
                       >
                         <LabeledSwitch
-                          label={t("screens4_6.settings.editor.selectNodesOnDrag.label")}
+                          label={t(
+                            "screens4_6.settings.editor.selectNodesOnDrag.label"
+                          )}
                           checked={!!settings.selectNodesOnDrag}
                           onChange={handleSelectNodesOnDragChange}
-                          description={t("screens4_6.settings.editor.selectNodesOnDrag.description")}
-                        />
-                      </SearchItem>
-
-                    </div>
-
-                    <div className="settings-section">
-                      <Text
-                        size="big"
-                        id="execution"
-                        className="settings-heading"
-                      >
-                        {t("screens4_6.settings.sections.execution")}
-                      </Text>
-                      <SearchItem
-                        search={search}
-                        keywords="execution warn before large runs confirmation"
-                      >
-                        <LabeledSwitch
-                          label={t("screens4_6.settings.execution.warnLargeRuns.label")}
-                          checked={settings.confirmLargeRun ?? true}
-                          onChange={(checked) =>
-                            updateSettings({ confirmLargeRun: checked })
-                          }
-                          description={t("screens4_6.settings.execution.warnLargeRuns.description")}
-                        />
-                      </SearchItem>
-
-                      <SearchItem
-                        search={search}
-                        keywords="execution large-run threshold"
-                      >
-                        <NumberSetting
-                          id="large-run-threshold-input"
-                          label={t("screens4_6.settings.execution.largeRunThreshold.label")}
-                          value={settings.largeRunThreshold ?? 5}
-                          onCommit={handleLargeRunThresholdChange}
-                          min={1}
-                          max={100}
-                          fallback={5}
-                          disabled={!(settings.confirmLargeRun ?? true)}
-                          description={t("screens4_6.settings.execution.largeRunThreshold.description")}
-                        />
-                      </SearchItem>
-
-                      <SearchItem
-                        search={search}
-                        keywords="audio buffer latency realtime synth playback dropout"
-                      >
-                        <NumberSetting
-                          id="audio-buffer-ms-input"
-                          label={t("screens4_6.settings.execution.audioBuffer.label")}
-                          value={settings.audioBufferMs ?? 100}
-                          onCommit={handleAudioBufferMsChange}
-                          min={20}
-                          max={1000}
-                          step={10}
-                          fallback={100}
-                          description={t("screens4_6.settings.execution.audioBuffer.description")}
-                        />
-                      </SearchItem>
-
-                      <SearchItem
-                        search={search}
-                        keywords="timeline preview video decoder webcodecs frame exact"
-                      >
-                        <LabeledSwitch
-                          label={t("screens4_6.settings.execution.webCodecs.label")}
-                          checked={settings.timelinePreviewDecoder === "webcodecs"}
-                          onChange={(checked) =>
-                            updateSettings({ timelinePreviewDecoder: checked ? "webcodecs" : "element" })
-                          }
-                          description={t("screens4_6.settings.execution.webCodecs.description")}
-                        />
-                      </SearchItem>
-
-                      <SearchItem
-                        search={search}
-                        keywords="execution max concurrent jobs runs queue concurrency parallel"
-                      >
-                        <ServerNumberSetting
-                          envVar="MAX_CONCURRENT_JOBS"
-                          label={t("screens4_6.settings.execution.maxConcurrentRuns.label")}
-                          defaultValue={4}
-                          min={1}
-                          max={64}
-                          description={t("screens4_6.settings.execution.maxConcurrentRuns.description")}
-                        />
-                      </SearchItem>
-
-                      <SearchItem
-                        search={search}
-                        keywords="execution max concurrent runs per workflow same queue concurrency parallel"
-                      >
-                        <ServerNumberSetting
-                          envVar="MAX_CONCURRENT_RUNS_PER_WORKFLOW"
-                          label={t("screens4_6.settings.execution.maxConcurrentRunsPerWorkflow.label")}
-                          defaultValue={4}
-                          min={1}
-                          max={64}
-                          description={t("screens4_6.settings.execution.maxConcurrentRunsPerWorkflow.description")}
+                          description={t(
+                            "screens4_6.settings.editor.selectNodesOnDrag.description"
+                          )}
                         />
                       </SearchItem>
                     </div>
@@ -1357,11 +1799,15 @@ function SettingsPage() {
                         keywords="canvas navigation pan controls mouse select left click drag"
                       >
                         <SelectField
-                          label={t("screens4_6.settings.canvasNavigation.leftClickDrag.label")}
+                          label={t(
+                            "screens4_6.settings.canvasNavigation.leftClickDrag.label"
+                          )}
                           value={settings.panControls}
                           onChange={handlePanControlsChange}
                           options={panControlsOptions}
-                          description={t("screens4_6.settings.canvasNavigation.leftClickDrag.description")}
+                          description={t(
+                            "screens4_6.settings.canvasNavigation.leftClickDrag.description"
+                          )}
                         />
                       </SearchItem>
 
@@ -1370,11 +1816,15 @@ function SettingsPage() {
                         keywords="canvas navigation node selection mode full partial"
                       >
                         <SelectField
-                          label={t("screens4_6.settings.canvasNavigation.selectionMode.label")}
+                          label={t(
+                            "screens4_6.settings.canvasNavigation.selectionMode.label"
+                          )}
                           value={settings.selectionMode}
                           onChange={handleSelectionModeChange}
                           options={selectionModeOptions}
-                          description={t("screens4_6.settings.canvasNavigation.selectionMode.description")}
+                          description={t(
+                            "screens4_6.settings.canvasNavigation.selectionMode.description"
+                          )}
                         />
                       </SearchItem>
 
@@ -1383,10 +1833,14 @@ function SettingsPage() {
                         keywords="canvas navigation grid snap align nodes"
                       >
                         <LabeledSwitch
-                          label={t("screens4_6.settings.canvasNavigation.snapToGrid.label")}
+                          label={t(
+                            "screens4_6.settings.canvasNavigation.snapToGrid.label"
+                          )}
                           checked={!!settings.snapToGrid}
                           onChange={handleSnapToGridChange}
-                          description={t("screens4_6.settings.canvasNavigation.snapToGrid.description")}
+                          description={t(
+                            "screens4_6.settings.canvasNavigation.snapToGrid.description"
+                          )}
                         />
                       </SearchItem>
 
@@ -1396,14 +1850,18 @@ function SettingsPage() {
                       >
                         <NumberSetting
                           id="grid-snap-input"
-                          label={t("screens4_6.settings.canvasNavigation.gridSnapPrecision.label")}
+                          label={t(
+                            "screens4_6.settings.canvasNavigation.gridSnapPrecision.label"
+                          )}
                           value={settings.gridSnap}
                           onCommit={setGridSnap}
                           min={1}
                           max={100}
                           fallback={25}
                           disabled={!settings.snapToGrid}
-                          description={t("screens4_6.settings.canvasNavigation.gridSnapPrecision.description")}
+                          description={t(
+                            "screens4_6.settings.canvasNavigation.gridSnapPrecision.description"
+                          )}
                         />
                       </SearchItem>
 
@@ -1413,13 +1871,17 @@ function SettingsPage() {
                       >
                         <NumberSetting
                           id="connection-snap-input"
-                          label={t("screens4_6.settings.canvasNavigation.connectionSnapRange.label")}
+                          label={t(
+                            "screens4_6.settings.canvasNavigation.connectionSnapRange.label"
+                          )}
                           value={settings.connectionSnap}
                           onCommit={setConnectionSnap}
                           min={5}
                           max={30}
                           fallback={20}
-                          description={t("screens4_6.settings.canvasNavigation.connectionSnapRange.description")}
+                          description={t(
+                            "screens4_6.settings.canvasNavigation.connectionSnapRange.description"
+                          )}
                         />
                       </SearchItem>
                     </div>
@@ -1427,216 +1889,207 @@ function SettingsPage() {
                     <div className="settings-section">
                       <Text
                         size="big"
-                        id="autosave"
+                        id="execution"
                         className="settings-heading"
                       >
-                        {t("screens4_6.settings.sections.autosave")}
+                        {t("screens4_6.settings.sections.execution")}
                       </Text>
                       <SearchItem
                         search={search}
-                        keywords="autosave version history enable"
+                        keywords="execution warn before large runs confirmation"
                       >
                         <LabeledSwitch
-                          label={t("screens4_6.settings.autosave.enabled.label")}
-                          checked={settings.autosave?.enabled ?? true}
+                          label={t(
+                            "screens4_6.settings.execution.warnLargeRuns.label"
+                          )}
+                          checked={settings.confirmLargeRun ?? true}
                           onChange={(checked) =>
-                            updateAutosaveSettings({ enabled: checked })
+                            updateSettings({ confirmLargeRun: checked })
                           }
-                          description={t("screens4_6.settings.autosave.enabled.description")}
+                          description={t(
+                            "screens4_6.settings.execution.warnLargeRuns.description"
+                          )}
                         />
                       </SearchItem>
 
                       <SearchItem
                         search={search}
-                        keywords="autosave version history interval minutes"
+                        keywords="execution large-run threshold"
                       >
-                        <SelectField
-                          label={t("screens4_6.settings.autosave.interval.label")}
-                          value={settings.autosave?.intervalMinutes ?? 10}
-                          onChange={(v) =>
-                            updateAutosaveSettings({
-                              intervalMinutes: Number(v)
-                            })
-                          }
-                          options={autosaveIntervalOptions}
-                          disabled={!settings.autosave?.enabled}
-                          description={t("screens4_6.settings.autosave.interval.description")}
+                        <NumberSetting
+                          id="large-run-threshold-input"
+                          label={t(
+                            "screens4_6.settings.execution.largeRunThreshold.label"
+                          )}
+                          value={settings.largeRunThreshold ?? 5}
+                          onCommit={handleLargeRunThresholdChange}
+                          min={1}
+                          max={100}
+                          fallback={5}
+                          disabled={!(settings.confirmLargeRun ?? true)}
+                          description={t(
+                            "screens4_6.settings.execution.largeRunThreshold.description"
+                          )}
                         />
                       </SearchItem>
 
                       <SearchItem
                         search={search}
-                        keywords="autosave version history save before running checkpoint"
+                        keywords="audio buffer latency realtime synth playback dropout"
                       >
-                        <LabeledSwitch
-                          label={t("screens4_6.settings.autosave.saveBeforeRun.label")}
-                          checked={settings.autosave?.saveBeforeRun ?? true}
-                          onChange={(checked) =>
-                            updateAutosaveSettings({
-                              saveBeforeRun: checked
-                            })
-                          }
-                          description={t("screens4_6.settings.autosave.saveBeforeRun.description")}
+                        <NumberSetting
+                          id="audio-buffer-ms-input"
+                          label={t(
+                            "screens4_6.settings.execution.audioBuffer.label"
+                          )}
+                          value={settings.audioBufferMs ?? 100}
+                          onCommit={handleAudioBufferMsChange}
+                          min={20}
+                          max={1000}
+                          step={10}
+                          fallback={100}
+                          description={t(
+                            "screens4_6.settings.execution.audioBuffer.description"
+                          )}
                         />
                       </SearchItem>
 
                       <SearchItem
                         search={search}
-                        keywords="autosave version history save on window close"
+                        keywords="timeline preview video decoder webcodecs frame exact"
                       >
                         <LabeledSwitch
-                          label={t("screens4_6.settings.autosave.saveOnClose.label")}
-                          checked={settings.autosave?.saveOnClose ?? true}
+                          label={t(
+                            "screens4_6.settings.execution.webCodecs.label"
+                          )}
+                          checked={
+                            settings.timelinePreviewDecoder === "webcodecs"
+                          }
                           onChange={(checked) =>
-                            updateAutosaveSettings({
-                              saveOnClose: checked
+                            updateSettings({
+                              timelinePreviewDecoder: checked
+                                ? "webcodecs"
+                                : "element"
                             })
                           }
-                          description={t("screens4_6.settings.autosave.saveOnClose.description")}
+                          description={t(
+                            "screens4_6.settings.execution.webCodecs.description"
+                          )}
                         />
                       </SearchItem>
 
-                      {generalMatches(
-                        "autosave version history storage database cleanup limits runs compact"
-                      ) && <StorageHistorySettings />}
+                      <SearchItem
+                        search={search}
+                        keywords="execution max concurrent jobs runs queue concurrency parallel"
+                      >
+                        <ServerNumberSetting
+                          envVar="MAX_CONCURRENT_JOBS"
+                          label={t(
+                            "screens4_6.settings.execution.maxConcurrentRuns.label"
+                          )}
+                          defaultValue={4}
+                          min={1}
+                          max={64}
+                          description={t(
+                            "screens4_6.settings.execution.maxConcurrentRuns.description"
+                          )}
+                        />
+                      </SearchItem>
+
+                      <SearchItem
+                        search={search}
+                        keywords="execution max concurrent runs per workflow same queue concurrency parallel"
+                      >
+                        <ServerNumberSetting
+                          envVar="MAX_CONCURRENT_RUNS_PER_WORKFLOW"
+                          label={t(
+                            "screens4_6.settings.execution.maxConcurrentRunsPerWorkflow.label"
+                          )}
+                          defaultValue={4}
+                          min={1}
+                          max={64}
+                          description={t(
+                            "screens4_6.settings.execution.maxConcurrentRunsPerWorkflow.description"
+                          )}
+                        />
+                      </SearchItem>
                     </div>
-                    </CollapsibleSection>
-                  </div>
-                </TabPanel>
 
-                <TabPanel section="providers" current={section}>
-                  <APIKeysTabContent searchTerm={searchTerm} />
-                  <Box sx={{ marginTop: theme.spacing(SPACING.xxl) }}>
-                    <SecurityNotice />
-                  </Box>
-                </TabPanel>
-
-                <TabPanel section="permissions" current={section}>
-                  {section === "permissions" && (
-                    <ToolPermissionsSettings search={searchTerm} />
-                  )}
-                </TabPanel>
-
-                <TabPanel section="integrations" current={section}>
-                  <div className="integrations-settings">
-                  {/* Local model servers moved to Models & providers (review F1). */}
-                  <RemoteSettingsMenuComponent
-                    search={searchTerm}
-                    exclude={LOCAL_SERVER_SECTIONS}
-                  />
-
-                  {!isCloudProfile() &&
-                    matchesSearch(
-                    "folders assets project folder directory storage",
-                    search
-                  ) && (
-                    <>
-                      <Text size="big" id="folders" className="settings-heading">
-                        {t("screens4_6.settings.sidebar.items.folders")}
-                      </Text>
-                      <FoldersSettings />
-                    </>
-                  )}
-
-                  {matchesSearch(
-                    "connected accounts telegram discord messaging",
-                    search
-                  ) && (
-                    <>
-                      <Text
-                        size="big"
-                        id="connected-accounts"
-                        className="settings-heading"
-                      >
-                        {t("screens4_6.settings.sidebar.items.connectedAccounts")}
-                      </Text>
-                      <ConnectedAccountsSettings />
-                    </>
-                  )}
-
-                  {matchesSearch(
-                    "signed in devices desktop sessions sign out",
-                    search
-                  ) && <DeviceSessionsSettings />}
-
-                  {!isCloudProfile() &&
-                    matchesSearch(
-                      "rented gpus workers runpod vast pods gpu comfyui",
-                      search
+                    {generalMatches(
+                      "autosave version history storage database cleanup limits runs compact"
                     ) && (
-                    <>
-                      <Text size="big" id="rented-gpus" className="settings-heading">
-                        {t("screens4_6.settings.sidebar.items.rentedGpus")}
-                      </Text>
-                      <div className="settings-section rented-gpus">
-                        <WorkersPanel embedded />
+                      <div className="settings-section settings-section--custom">
+                        <Text
+                          size="big"
+                          id="storage-history"
+                          className="settings-heading"
+                        >
+                          {t("screens4_6.settings.sections.storageHistory", {
+                            defaultValue: "Storage & history"
+                          })}
+                        </Text>
+                        <StorageHistorySettings />
                       </div>
-                    </>
-                  )}
+                    )}
+                  </CollapsibleSection>
+                </div>
+              </TabPanel>
+
+              {/* 3. Agents & tools */}
+              <TabPanel section="agents" current={effectiveSection}>
+                <DestinationHeader
+                  title={getDestinationLabel("agents")}
+                  intro={getDestinationIntro("agents")}
+                />
+                <div className="settings-destination-body agents-settings">
+                  <ToolPermissionsSettings search={searchTerm} />
 
                   {isLocalhost &&
                     matchesSearch(
-                      "mcp servers claude desktop",
+                      "mcp servers claude desktop codex antigravity model context protocol integration agent access tokens oauth external",
                       search
                     ) && (
-                    <>
-                      <Text
-                        size="big"
-                        id="mcp-integration"
-                        className="settings-heading"
-                      >
-                        {t("screens4_6.settings.sidebar.items.mcpIntegration")}
-                      </Text>
-                      <MCPSettingsMenu />
-                    </>
-                  )}
-
-                  {isLocalhost &&
-                    matchesSearch(
-                      "browser extension chrome",
-                      search
-                    ) && (
-                    <>
-                      <Text
-                        size="big"
-                        id="browser-extension"
-                        className="settings-heading"
-                      >
-                        {t("screens4_6.settings.sidebar.items.browserExtension")}
-                      </Text>
-                      <BrowserExtensionSettingsMenu />
-                    </>
-                  )}
+                      <div className="settings-section">
+                        <Text
+                          size="big"
+                          id="mcp-integration"
+                          className="settings-heading"
+                        >
+                          {t("screens4_6.settings.sidebar.items.mcpIntegration")}
+                        </Text>
+                        <MCPSettingsMenu />
+                      </div>
+                    )}
 
                   {session?.access_token &&
                     !isLocalhost &&
                     matchesSearch("nodetool api token", search) && (
-                    <>
-                      <Text
-                        size="big"
-                        id="nodetool-api-token"
-                        className="settings-heading"
-                      >
-                        {t("screens4_6.settings.sidebar.items.nodetoolApi")}
-                      </Text>
                       <div className="settings-section">
+                        <Text
+                          size="big"
+                          id="nodetool-api-token"
+                          className="settings-heading"
+                        >
+                          {t("screens4_6.settings.sidebar.items.nodetoolApi")}
+                        </Text>
                         <div className="settings-item">
                           <Text>
-                            {t("screens4_6.settings.apiToken.intro")} {" "}
-                            programmatically.{" "}
+                            {t("screens4_6.settings.apiToken.intro")}{" "}
                             <TextLink
                               href="https://github.com/nodetool-ai/nodetool#using-the-workflow-api-"
                               target="_blank"
                               rel="noopener noreferrer"
                             >
-                              {t("screens4_6.settings.apiToken.documentationLink")}
+                              {t(
+                                "screens4_6.settings.apiToken.documentationLink"
+                              )}
                             </TextLink>
                           </Text>
                           <div className="secrets">
                             <WarningIcon
                               sx={{
-                                color: (theme) =>
-                                  theme.vars.palette.warning.main
+                                color: (muiTheme) =>
+                                  muiTheme.vars.palette.warning.main
                               }}
                             />
                             <Text component="span">
@@ -1644,10 +2097,15 @@ function SettingsPage() {
                             </Text>
                           </div>
                           <Box>
-                            <Tooltip title={t("screens4_6.settings.apiToken.copyTooltip")}>
+                            <Tooltip
+                              title={t(
+                                "screens4_6.settings.apiToken.copyTooltip"
+                              )}
+                            >
                               <EditorButton
                                 size="small"
                                 variant="outlined"
+                                color="inherit"
                                 startIcon={<ContentCopyIcon />}
                                 onClick={copyAuthToken}
                               >
@@ -1657,23 +2115,303 @@ function SettingsPage() {
                           </Box>
                         </div>
                       </div>
-                    </>
+                    )}
+                </div>
+              </TabPanel>
+
+              {/* 4. Connections & services */}
+              <TabPanel section="integrations" current={effectiveSection}>
+                <DestinationHeader
+                  title={getDestinationLabel("integrations")}
+                  intro={getDestinationIntro("integrations")}
+                />
+                <div className="settings-destination-body integrations-settings">
+                  {matchesSearch(
+                    "connected accounts telegram discord messaging",
+                    search
+                  ) && (
+                    <div className="settings-section">
+                      <Text
+                        size="big"
+                        id="connected-accounts"
+                        className="settings-heading"
+                      >
+                        {t(
+                          "screens4_6.settings.sidebar.items.connectedAccounts"
+                        )}
+                      </Text>
+                      <ConnectedAccountsSettings />
+                    </div>
                   )}
+
+                  <RemoteSettingsMenuComponent
+                    search={searchTerm}
+                    exclude={INTEGRATIONS_PRIMARY_EXCLUDED}
+                  />
+
+                  {isLocalhost &&
+                    matchesSearch("browser extension chrome", search) && (
+                      <div className="settings-section">
+                        <Text
+                          size="big"
+                          id="browser-extension"
+                          className="settings-heading"
+                        >
+                          {t(
+                            "screens4_6.settings.sidebar.items.browserExtension"
+                          )}
+                        </Text>
+                        <BrowserExtensionSettingsMenu />
+                      </div>
+                    )}
+
+                  {!isCloudProfile() &&
+                    matchesSearch(
+                      "rented gpus workers runpod vast pods gpu comfyui",
+                      search
+                    ) && (
+                      <div className="settings-section rented-gpus">
+                        <Text
+                          size="big"
+                          id="rented-gpus"
+                          className="settings-heading"
+                        >
+                          {t("screens4_6.settings.sidebar.items.rentedGpus")}
+                        </Text>
+                        <WorkersPanel embedded />
+                      </div>
+                    )}
+
+                  {!isCloudProfile() &&
+                    matchesSearch(
+                      "folders assets project folder directory storage font blender model",
+                      search
+                    ) && (
+                      <div className="settings-section">
+                        <Text
+                          size="big"
+                          id="folders"
+                          className="settings-heading"
+                        >
+                          {t("screens4_6.settings.sidebar.items.folders")}
+                        </Text>
+                        <FoldersSettings />
+                      </div>
+                    )}
+
+                  {integrationsAdvancedGroups.length > 0 && (
+                    <CollapsibleSection
+                      className="settings-advanced"
+                      title={
+                        <Text size="big" component="h2" id="integrations-advanced">
+                          {t("screens4_6.settings.sections.advanced")}
+                        </Text>
+                      }
+                      open={showIntegrationsAdvanced}
+                      onToggle={setIntegrationsAdvancedOpen}
+                    >
+                      <RemoteSettingsMenuComponent
+                        search={searchTerm}
+                        only={INTEGRATIONS_ADVANCED_SECTIONS}
+                      />
+                    </CollapsibleSection>
+                  )}
+                </div>
+              </TabPanel>
+
+              {/* 5. Account & access */}
+              {hasAccountSection && (
+                <TabPanel section="account" current={effectiveSection}>
+                  <DestinationHeader
+                    title={getDestinationLabel("account")}
+                    intro={getDestinationIntro("account")}
+                  />
+                  <div className="settings-destination-body account-settings">
+                    {hasCloudAccount &&
+                      matchesSearch("cloud account sign in sign out", search) && (
+                        <CloudAccountSettings />
+                      )}
+
+                    {hasVaults &&
+                      matchesSearch("vaults isolated database", search) && (
+                        <VaultsSettings />
+                      )}
+
+                    {hasSignedInDevices &&
+                      matchesSearch(
+                        "signed in devices desktop sessions sign out",
+                        search
+                      ) && <DeviceSessionsSettings />}
                   </div>
                 </TabPanel>
+              )}
 
-                <TabPanel section="privacy" current={section}>
+              {/* 6. Privacy */}
+              <TabPanel section="privacy" current={effectiveSection}>
+                <DestinationHeader
+                  title={getDestinationLabel("privacy")}
+                  intro={getDestinationIntro("privacy")}
+                />
+                <div className="settings-destination-body privacy-settings">
                   <MarketingEmailSettings />
                   <PrivacyMenu />
-                </TabPanel>
+                </div>
+              </TabPanel>
 
-                <TabPanel section="about" current={section}>
+              {/* 7. About & updates */}
+              <TabPanel section="about" current={effectiveSection}>
+                <DestinationHeader
+                  title={getDestinationLabel("about")}
+                  intro={getDestinationIntro("about")}
+                />
+                <div className="settings-destination-body about-settings">
+                  {showDesktopUpdates && (
+                    <div className="settings-section">
+                      <Text
+                        size="big"
+                        id="updates"
+                        className="settings-heading"
+                      >
+                        {t("screens4_6.settings.sections.updates")}
+                      </Text>
+                      {supportsDesktopUpdateSettings && (
+                        <SearchItem
+                          search={search}
+                          keywords={DESKTOP_AUTO_UPDATES_KEYWORDS}
+                        >
+                          <LabeledSwitch
+                            label={t(
+                              "screens4_6.settings.updates.automatic.label"
+                            )}
+                            checked={autoUpdatesEnabled}
+                            onChange={handleAutoUpdatesChange}
+                            description={t(
+                              "screens4_6.settings.updates.automatic.description"
+                            )}
+                          />
+                        </SearchItem>
+                      )}
+                      {supportsDesktopUpdateSettings && (
+                        <SearchItem
+                          search={search}
+                          keywords={DESKTOP_UPDATE_CHANNEL_KEYWORDS}
+                        >
+                          <SelectField
+                            label={t(
+                              "screens4_6.settings.updates.channel.label"
+                            )}
+                            value={updateChannel}
+                            onChange={handleUpdateChannelChange}
+                            options={updateChannelOptions}
+                            description={t(
+                              "screens4_6.settings.updates.channel.description"
+                            )}
+                          />
+                        </SearchItem>
+                      )}
+                      {desktopUpdates.supported && (
+                        <SearchItem
+                          search={search}
+                          keywords={DESKTOP_UPDATE_CHECK_KEYWORDS}
+                        >
+                          <FlexColumn gap={GAP.tight}>
+                            <FlexRow
+                              justify="space-between"
+                              align="center"
+                              gap={GAP.normal}
+                            >
+                              <FlexColumn gap={GAP.tight}>
+                                <Text size="normal" weight={500}>
+                                  {t("screens4_6.settings.updates.check.label")}
+                                </Text>
+                                <Caption>{desktopUpdateStatusText}</Caption>
+                              </FlexColumn>
+                              {desktopUpdates.state?.status === "downloaded" ||
+                              desktopUpdates.state?.status === "installing" ? (
+                                <EditorButton
+                                  size="small"
+                                  variant="contained"
+                                  loading={
+                                    restartingForUpdate ||
+                                    desktopUpdates.state.status === "installing"
+                                  }
+                                  onClick={handleRestartToUpdate}
+                                >
+                                  {desktopUpdates.state.status === "installing"
+                                    ? t(
+                                        "screens4_6.settings.updates.actions.installing"
+                                      )
+                                    : t(
+                                        "screens4_6.settings.updates.actions.restartToUpdate"
+                                      )}
+                                </EditorButton>
+                              ) : (
+                                <EditorButton
+                                  size="small"
+                                  variant="outlined"
+                                  color="inherit"
+                                  loading={
+                                    desktopUpdates.state?.status === "checking"
+                                  }
+                                  disabled={
+                                    desktopUpdates.state?.status ===
+                                      "downloading" ||
+                                    desktopUpdates.state?.status ===
+                                      "unsupported"
+                                  }
+                                  onClick={handleCheckForUpdates}
+                                >
+                                  {t(
+                                    "screens4_6.settings.updates.actions.checkNow"
+                                  )}
+                                </EditorButton>
+                              )}
+                            </FlexRow>
+                            {desktopUpdates.state?.status === "downloading" && (
+                              <ProgressBar
+                                size="small"
+                                value={desktopUpdates.state.percent ?? 0}
+                                showValue
+                              />
+                            )}
+                            {desktopUpdates.state?.status === "error" &&
+                              desktopUpdateBugReport && (
+                                <ErrorBanner
+                                  report={desktopUpdateBugReport}
+                                  onRetry={handleCheckForUpdates}
+                                  retryLabel={t(
+                                    "screens4_6.settings.updates.actions.checkAgain"
+                                  )}
+                                  actions={
+                                    <EditorButton
+                                      size="small"
+                                      variant="text"
+                                      onClick={handleOpenUpdateReleaseUrl}
+                                    >
+                                      {t(
+                                        "screens4_6.settings.updates.actions.downloadFromGitHub"
+                                      )}
+                                    </EditorButton>
+                                  }
+                                >
+                                  {t(
+                                    getUpdateErrorMessageKey(
+                                      desktopUpdates.state.errorCode
+                                    )
+                                  )}
+                                </ErrorBanner>
+                              )}
+                          </FlexColumn>
+                        </SearchItem>
+                      )}
+                    </div>
+                  )}
                   <AboutMenu />
-                </TabPanel>
-              </div>
-
+                </div>
+              </TabPanel>
             </div>
           </div>
+        </div>
       </Box>
     </FlexColumn>
   );

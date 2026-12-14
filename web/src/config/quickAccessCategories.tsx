@@ -1,5 +1,5 @@
 /** @jsxImportSource @emotion/react */
-import AppsOutlinedIcon from "@mui/icons-material/AppsOutlined";
+import GridViewOutlinedIcon from "@mui/icons-material/GridViewOutlined";
 /**
  * Left-panel sidebar (top-level) and node-browser sub-tabs.
  *
@@ -38,7 +38,6 @@ import CollectionsOutlinedIcon from "@mui/icons-material/CollectionsOutlined";
 import ForumOutlinedIcon from "@mui/icons-material/ForumOutlined";
 import PersonOutlineOutlinedIcon from "@mui/icons-material/PersonOutlineOutlined";
 import FolderOutlinedIcon from "@mui/icons-material/FolderOutlined";
-import FolderCopyOutlinedIcon from "@mui/icons-material/FolderCopyOutlined";
 import MoreHorizIcon from "@mui/icons-material/MoreHoriz";
 import ExploreOutlinedIcon from "@mui/icons-material/ExploreOutlined";
 
@@ -104,7 +103,7 @@ const LEFT_PANEL_CATEGORY_BY_ID: Readonly<
     label: "Documents",
     description: "Browse every document in the current project.",
     docsTopic: "workflows",
-    icon: <FolderCopyOutlinedIcon />
+    icon: <GridViewOutlinedIcon />
   },
   nodes: {
     id: "nodes",
@@ -208,8 +207,7 @@ const LEFT_PANEL_CATEGORY_BY_ID: Readonly<
   skills: {
     id: "skills",
     label: "Skills",
-    description:
-      "Agent skills — markdown instructions matched to the objective.",
+    description: "Reusable instructions that guide the assistant.",
     docsTopic: "agents",
     icon: <AutoAwesomeIcon />
   },
@@ -244,35 +242,32 @@ const LEFT_PANEL_CATEGORY_BY_ID: Readonly<
   }
 };
 
-export const LEFT_PANEL_DIRECT: readonly LeftPanelTopLevelCategory[] = [
+/** Rail and panel names that use `simple_entry.rail.*` translation keys. */
+export const RAIL_VIEW_LABEL_KEYS: Partial<Record<LeftPanelView, string>> = {
+  storyboards: "scenes",
+  files: "files"
+};
+
+/** Group 1 on the left rail: workspace tab destinations (close any drawer). */
+export const LEFT_PANEL_TAB_DESTINATIONS: readonly LeftPanelTopLevelCategory[] =
+  [LEFT_PANEL_CATEGORY_BY_ID.documents, LEFT_PANEL_CATEGORY_BY_ID.entities];
+
+/** Group 2 on the left rail: editor-feeding drawers. */
+export const LEFT_PANEL_DRAWERS: readonly LeftPanelTopLevelCategory[] = [
   LEFT_PANEL_CATEGORY_BY_ID.chats,
-  LEFT_PANEL_CATEGORY_BY_ID.files,
-  LEFT_PANEL_CATEGORY_BY_ID.library,
-  LEFT_PANEL_CATEGORY_BY_ID.entities,
-  LEFT_PANEL_CATEGORY_BY_ID.examples
+  LEFT_PANEL_CATEGORY_BY_ID.library
 ];
 
-/**
- * Simple mode's rail: the four nouns and Files. Library opens Home, the media
- * feed. Chats and the Library panel move under More.
- */
-export const SIMPLE_LEFT_PANEL_DIRECT: readonly LeftPanelTopLevelCategory[] = [
-  { ...LEFT_PANEL_CATEGORY_BY_ID.library, label: "Media" },
-  LEFT_PANEL_CATEGORY_BY_ID.entities,
-  { ...LEFT_PANEL_CATEGORY_BY_ID.storyboards, label: "Scenes" },
-  { ...LEFT_PANEL_CATEGORY_BY_ID.examples, label: "Tools", icon: <AppsOutlinedIcon /> },
-  { ...LEFT_PANEL_CATEGORY_BY_ID.files, label: "Files" }
+export const LEFT_PANEL_DIRECT: readonly LeftPanelTopLevelCategory[] = [
+  ...LEFT_PANEL_TAB_DESTINATIONS,
+  ...LEFT_PANEL_DRAWERS
 ];
 
 export const LEFT_PANEL_MORE_GROUPS: readonly LeftPanelSection[] = [
   {
-    id: "workflow-tools",
-    label: "Workflow tools",
-    categories: [
-      LEFT_PANEL_CATEGORY_BY_ID.favorites,
-      LEFT_PANEL_CATEGORY_BY_ID.history,
-      LEFT_PANEL_CATEGORY_BY_ID.settings
-    ]
+    id: "project",
+    label: "Project",
+    categories: [{ ...LEFT_PANEL_CATEGORY_BY_ID.files, label: "Files" }]
   },
   {
     id: "agent-tools",
@@ -280,21 +275,6 @@ export const LEFT_PANEL_MORE_GROUPS: readonly LeftPanelSection[] = [
     categories: [LEFT_PANEL_CATEGORY_BY_ID.skills]
   }
 ];
-
-/** Rail views that simple mode takes off the rail, listed first under More. */
-const SIMPLE_MORE_GROUP: LeftPanelSection = {
-  id: "simple-hidden",
-  label: "Panels",
-  categories: [LEFT_PANEL_CATEGORY_BY_ID.chats, LEFT_PANEL_CATEGORY_BY_ID.library]
-};
-
-export const SIMPLE_LEFT_PANEL_MORE_GROUPS: readonly LeftPanelSection[] = [
-  SIMPLE_MORE_GROUP,
-  ...LEFT_PANEL_MORE_GROUPS
-];
-
-export const leftPanelMoreGroups = (simple: boolean): readonly LeftPanelSection[] =>
-  simple ? SIMPLE_LEFT_PANEL_MORE_GROUPS : LEFT_PANEL_MORE_GROUPS;
 
 /**
  * Nodes shows only in the workflow and game editors, so it comes last: the
@@ -306,22 +286,12 @@ export const LEFT_PANEL_TOP_LEVEL: readonly LeftPanelTopLevelCategory[] = [
   LEFT_PANEL_CATEGORY_BY_ID.nodes
 ];
 
-/** Simple mode keeps More, so every panel it takes off the rail stays one click away. */
-export const SIMPLE_LEFT_PANEL_TOP_LEVEL: readonly LeftPanelTopLevelCategory[] = [
-  ...SIMPLE_LEFT_PANEL_DIRECT,
-  LEFT_PANEL_CATEGORY_BY_ID.more,
-  LEFT_PANEL_CATEGORY_BY_ID.nodes
-];
+export const isRailTabDestination = (view: LeftPanelView | ""): boolean =>
+  LEFT_PANEL_TAB_DESTINATIONS.some((category) => category.id === view);
 
-export const leftPanelTopLevel = (simple: boolean): readonly LeftPanelTopLevelCategory[] =>
-  simple ? SIMPLE_LEFT_PANEL_TOP_LEVEL : LEFT_PANEL_TOP_LEVEL;
-
-export const isMorePanelView = (
-  view: LeftPanelView | "",
-  simple = false
-): boolean =>
+export const isMorePanelView = (view: LeftPanelView | ""): boolean =>
   view === "more" ||
-  leftPanelMoreGroups(simple).some((group) =>
+  LEFT_PANEL_MORE_GROUPS.some((group) =>
     group.categories.some((category) => category.id === view)
   );
 

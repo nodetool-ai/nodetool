@@ -13,10 +13,12 @@ import { useTheme } from "@mui/material/styles";
 interface AssetFilesPanelProps {
   isHorizontal?: boolean;
   itemSpacing?: number;
+  compactDrawer?: boolean;
 }
 const AssetFilesPanel: React.FC<AssetFilesPanelProps> = ({
   isHorizontal,
-  itemSpacing
+  itemSpacing,
+  compactDrawer = false
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -91,7 +93,9 @@ const AssetFilesPanel: React.FC<AssetFilesPanelProps> = ({
         overflow: "hidden",
         display: "flex",
         flexDirection: "column",
-        backgroundColor: theme.vars.palette.c_editor_bg_color
+        backgroundColor: compactDrawer
+          ? "transparent"
+          : theme.vars.palette.c_editor_bg_color
       }}
     >
       <div
@@ -120,11 +124,14 @@ const AssetFilesPanel: React.FC<AssetFilesPanelProps> = ({
           </SearchErrorBoundary>
         ) : (
           <>
-            <AssetTypeFilterBar />
+            {!compactDrawer && (
+              <AssetTypeFilterBar compactDrawer={compactDrawer} />
+            )}
             <AssetGridContent
               isHorizontal={isHorizontal}
               itemSpacing={itemSpacing}
               onDoubleClick={handleDoubleClick}
+              hideSingleGroupHeader={compactDrawer}
             />
           </>
         )}
