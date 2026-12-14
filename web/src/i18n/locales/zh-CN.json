@@ -3255,7 +3255,11 @@
         "viewClipFullscreen": "全屏查看片段 {{number}}",
         "viewFullscreen": "全屏查看",
         "viewStillFullscreen": "全屏查看静帧 {{number}}",
-        "viewTakes": "查看版本"
+        "viewTakes": "查看版本",
+        "takeActions": "版本操作",
+        "takeActionsNumbered": "版本 {{number}} 操作",
+        "setAsCurrent": "设为当前",
+        "openAsWorkflow": "作为工作流打开"
       },
       "shotInspector": {
         "appearsIn": "出现在",
@@ -8301,7 +8305,9 @@
         "shots_one": "{{number}} 个镜头",
         "playTitle": "已渲染的片段",
         "playLabel": "场景片段",
-        "downloadClip": "下载片段"
+        "downloadClip": "下载片段",
+        "countSummary_one": "{{count}} 个场景片段",
+        "countSummary_other": "{{count}} 个场景片段"
       }
     }
   },
@@ -8366,7 +8372,10 @@
         "lastFrameFailed": "无法使用镜头 {{number}} 的最后一帧。{{error}}",
         "deleteTitle": "删除镜头？",
         "delete": "删除",
-        "deleteDescription": "从故事板中移除“{{shot}}”。已生成的静帧和视频片段仍会保留在素材库中。"
+        "deleteDescription": "从故事板中移除“{{shot}}”。已生成的静帧和视频片段仍会保留在素材库中。",
+        "generateStill": "生成静帧",
+        "generateStillTooltip": "生成静帧并选择模型",
+        "generateStillPricedTooltip": "生成静帧并选择模型 · 约 {{cost}}"
       }
     }
   },
@@ -8415,7 +8424,11 @@
         "duplicateShot": "复制镜头",
         "moveEarlier": "前移",
         "moveLater": "后移",
-        "deleteShot": "删除镜头"
+        "deleteShot": "删除镜头",
+        "editShot": "编辑镜头",
+        "play": "播放",
+        "uploadStill": "上传静帧",
+        "openAsWorkflow": "作为工作流打开"
       },
       "shotInsertPoint": {
         "insert": "插入镜头",
@@ -10523,7 +10536,13 @@
         "takes": "版本"
       },
       "title": "场景 {{scene}}，镜头 {{shot}}",
-      "untitledEntity": "未命名参考"
+      "untitledEntity": "未命名参考",
+      "closeEditor": "关闭镜头编辑器",
+      "generateStill": "生成静帧",
+      "editStill": "编辑静帧",
+      "closeEditStill": "关闭静帧编辑器",
+      "iterate": "继续迭代片段…",
+      "deleteShot": "删除镜头"
     },
     "shotEditTable": {
       "camera": {
@@ -10629,7 +10648,9 @@
       "sound": {
         "label": "声音",
         "placeholder": "描述声音或环境音"
-      }
+      },
+      "moreDirection": "+ 更多导演说明",
+      "cameraDetails": "镜头与机位详情"
     },
     "shotEditViewer": {
       "clip": "片段",
@@ -10663,7 +10684,10 @@
       "still": "静帧",
       "stillAlt": "镜头 {{shot}}的静帧",
       "stillName": "镜头 {{shot}}",
-      "versionPosition": "第 {{current}} 个版本，共 {{total}} 个"
+      "versionPosition": "第 {{current}} 个版本，共 {{total}} 个",
+      "noClip": "尚未渲染片段。",
+      "zoomMenu": "缩放",
+      "stageActions": "预览区操作"
     }
   },
   "i18n-cont-game-06": {
@@ -11152,7 +11176,14 @@
       "shotCountOption_6": "6 个镜头",
       "shotCountOption_8": "8 个镜头",
       "shotCountOption_10": "10 个镜头",
-      "shotCountOption_12": "12 个镜头"
+      "shotCountOption_12": "12 个镜头",
+      "briefAndStyle": "简介与风格",
+      "closeBriefAndStyle": "关闭简介与风格",
+      "closeSearch": "关闭搜索",
+      "renderStillsCount_one": "渲染 {{count}} 张静帧",
+      "renderStillsCount_other": "渲染 {{count}} 张静帧",
+      "renderClipsCount_one": "渲染 {{count}} 个片段",
+      "renderClipsCount_other": "渲染 {{count}} 个片段"
     },
     "storyboard": {
       "errors": {
@@ -22715,6 +22746,47 @@
         "grid": "网格视图",
         "list": "列表视图"
       }
+    }
+  },
+  "timelineRedesign": {
+    "layout": {
+      "simple": "简洁",
+      "edit": "剪辑",
+      "script": "脚本",
+      "audio": "音频",
+      "custom": "自定义",
+      "customDockable": "自定义（可停靠）",
+      "saveLayoutAs": "布局另存为…",
+      "resetLayout": "重置布局",
+      "resizeLeftPane": "调整左侧面板大小",
+      "resizeRightPane": "调整右侧面板大小",
+      "closePanel": "关闭面板",
+      "versionHistory": "版本历史"
+    },
+    "preview": {
+      "moreOptions": "预览选项",
+      "stepFrameHint": "←/→ 逐帧移动",
+      "volume": "音量"
+    },
+    "toolbar": {
+      "moreTools": "更多工具",
+      "view": "视图",
+      "barsRuler": "小节标尺",
+      "trackHeight": "轨道高度"
+    },
+    "trackHeader": {
+      "moreActions": "轨道操作",
+      "targetTrack": "目标轨道",
+      "syncLock": "同步锁定",
+      "effectsChain": "效果链",
+      "automation": "自动化"
+    },
+    "inspector": {
+      "effectControls": "效果控制",
+      "motion": "运动",
+      "color": "色彩",
+      "ai": "AI",
+      "shot": "镜头"
     }
   }
 }

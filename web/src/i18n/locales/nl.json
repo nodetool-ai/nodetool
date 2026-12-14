@@ -3255,7 +3255,11 @@
         "viewClipFullscreen": "Bekijk clip {{number}} op volledig scherm",
         "viewFullscreen": "Bekijk volledig scherm",
         "viewStillFullscreen": "Bekijk nog steeds {{number}} op volledig scherm",
-        "viewTakes": "Bekijk neemt"
+        "viewTakes": "Bekijk neemt",
+        "takeActions": "Take-acties",
+        "takeActionsNumbered": "Acties voor take {{number}}",
+        "setAsCurrent": "Als huidig instellen",
+        "openAsWorkflow": "Openen als workflow"
       },
       "shotInspector": {
         "appearsIn": "Verschijnt binnen",
@@ -8301,7 +8305,9 @@
         },
         "playTitle": "Teruggegeven clip",
         "playLabel": "Scèneclip",
-        "downloadClip": "Clip downloaden"
+        "downloadClip": "Clip downloaden",
+        "countSummary_one": "{{count}} scèneclip",
+        "countSummary_other": "{{count}} scèneclips"
       }
     }
   },
@@ -8366,7 +8372,10 @@
         "lastFrameFailed": "Het laatste frame van opname {{number}} kon niet worden gebruikt. {{error}}",
         "deleteTitle": "Schot verwijderen?",
         "delete": "Verwijderen",
-        "deleteDescription": "Verwijder “{{shot}}” van het bord. Gegenereerde foto's en clips blijven in uw itembibliotheek."
+        "deleteDescription": "Verwijder “{{shot}}” van het bord. Gegenereerde foto's en clips blijven in uw itembibliotheek.",
+        "generateStill": "Still genereren",
+        "generateStillTooltip": "Genereer een still en kies het model",
+        "generateStillPricedTooltip": "Genereer een still en kies het model · ongeveer {{cost}}"
       }
     }
   },
@@ -8415,7 +8424,11 @@
         "duplicateShot": "Dubbele opname",
         "moveEarlier": "Beweeg eerder",
         "moveLater": "Verhuis later",
-        "deleteShot": "Schot verwijderen"
+        "deleteShot": "Schot verwijderen",
+        "editShot": "Shot bewerken",
+        "play": "Afspelen",
+        "uploadStill": "Still uploaden",
+        "openAsWorkflow": "Openen als workflow"
       },
       "shotInsertPoint": {
         "insert": "Plaats een schot",
@@ -10523,7 +10536,13 @@
         "takes": "Neemt"
       },
       "title": "Scène {{scene}}, opname {{shot}}",
-      "untitledEntity": "Naamloze referentie"
+      "untitledEntity": "Naamloze referentie",
+      "closeEditor": "Shoteditor sluiten",
+      "generateStill": "Still genereren",
+      "editStill": "Still bewerken",
+      "closeEditStill": "Stilleditor sluiten",
+      "iterate": "Clip verfijnen…",
+      "deleteShot": "Shot verwijderen"
     },
     "shotEditTable": {
       "camera": {
@@ -10629,7 +10648,9 @@
       "sound": {
         "label": "Geluid",
         "placeholder": "Beschrijf geluid of sfeer"
-      }
+      },
+      "moreDirection": "+ Meer regie",
+      "cameraDetails": "Cameradetails"
     },
     "shotEditViewer": {
       "clip": "Klem",
@@ -10663,7 +10684,10 @@
       "still": "Nog steeds",
       "stillAlt": "Nog steeds voor opname {{shot}}",
       "stillName": "Schot {{shot}}",
-      "versionPosition": "Versie {{current}} van {{total}}"
+      "versionPosition": "Versie {{current}} van {{total}}",
+      "noClip": "Er is nog geen clip gerenderd.",
+      "zoomMenu": "Zoom",
+      "stageActions": "Voorbeeldacties"
     }
   },
   "i18n-cont-game-06": {
@@ -11152,7 +11176,14 @@
       "shotCountOption_6": "6 schoten",
       "shotCountOption_8": "8 schoten",
       "shotCountOption_10": "10 schoten",
-      "shotCountOption_12": "12 schoten"
+      "shotCountOption_12": "12 schoten",
+      "briefAndStyle": "Briefing en stijl",
+      "closeBriefAndStyle": "Briefing en stijl sluiten",
+      "closeSearch": "Zoeken sluiten",
+      "renderStillsCount_one": "{{count}} still renderen",
+      "renderStillsCount_other": "{{count}} stills renderen",
+      "renderClipsCount_one": "{{count}} clip renderen",
+      "renderClipsCount_other": "{{count}} clips renderen"
     },
     "storyboard": {
       "errors": {
@@ -22715,6 +22746,47 @@
         "grid": "Rasterweergave",
         "list": "Lijstweergave"
       }
+    }
+  },
+  "timelineRedesign": {
+    "layout": {
+      "simple": "Eenvoudig",
+      "edit": "Bewerken",
+      "script": "Script",
+      "audio": "Audio",
+      "custom": "Aangepast",
+      "customDockable": "Aangepast (koppelbaar)",
+      "saveLayoutAs": "Indeling opslaan als…",
+      "resetLayout": "Indeling herstellen",
+      "resizeLeftPane": "Linkerpaneel vergroten of verkleinen",
+      "resizeRightPane": "Rechterpaneel vergroten of verkleinen",
+      "closePanel": "Paneel sluiten",
+      "versionHistory": "Versiegeschiedenis"
+    },
+    "preview": {
+      "moreOptions": "Voorbeeldopties",
+      "stepFrameHint": "←/→ per frame",
+      "volume": "Volume"
+    },
+    "toolbar": {
+      "moreTools": "Meer gereedschappen",
+      "view": "Weergave",
+      "barsRuler": "Matenliniaal",
+      "trackHeight": "Spoorhoogte"
+    },
+    "trackHeader": {
+      "moreActions": "Spooracties",
+      "targetTrack": "Doelspoor",
+      "syncLock": "Synchronisatievergrendeling",
+      "effectsChain": "Effectketen",
+      "automation": "Automatisering"
+    },
+    "inspector": {
+      "effectControls": "Effectregelaars",
+      "motion": "Beweging",
+      "color": "Kleur",
+      "ai": "AI",
+      "shot": "Shot"
     }
   }
 }
