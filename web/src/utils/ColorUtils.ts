@@ -30,12 +30,6 @@ export function hexToRgba(hex: string, alphaValue: number): string {
   }
 }
 
-export function darkenHexColor(hex: string, amount: number): string {
-  if (isCssVar(hex)) {return hex;}
-
-  return toHex(darken(parse(hex), amount / 100));
-}
-
 /** Node categories for color coding in the minimap. */
 export enum NodeTypeCategory {
   /** Input nodes that accept user data */

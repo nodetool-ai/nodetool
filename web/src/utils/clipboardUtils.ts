@@ -209,26 +209,3 @@ export function isClipboardSupported(contentType: string): boolean {
   const type = getClipboardType(contentType);
   return type !== "unsupported";
 }
-
-export function getClipboardSupportMessage(contentType: string): string {
-  const type = getClipboardType(contentType);
-
-  switch (type) {
-    case "image":
-      return "Image can be pasted into any image editor";
-    case "html":
-      return "HTML content can be pasted into editors and browsers";
-    case "text":
-      if (
-        contentType.startsWith("video/") ||
-        contentType.startsWith("audio/")
-      ) {
-        return "Media URL and metadata will be copied as text";
-      }
-      return "Text content can be pasted anywhere";
-    case "unsupported":
-      return "This content type cannot be copied to clipboard";
-    default:
-      return "Unknown clipboard support";
-  }
-}
