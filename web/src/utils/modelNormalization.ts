@@ -113,25 +113,6 @@ export function modelDownloadId(target: ModelDownloadTarget): string {
   return target.path ? `${target.repoId}/${target.path}` : target.repoId;
 }
 
-export function executionLabelsByProvider(
-  models: readonly ModelSelectorModel[],
-  nodetoolHostIsLocal: boolean = isLocalhost
-): Map<string, Set<ModelExecutionAvailability["label"]>> {
-  const labels = new Map<
-    string,
-    Set<ModelExecutionAvailability["label"]>
-  >();
-  for (const model of models) {
-    if (!model.provider) continue;
-    const providerLabels = labels.get(model.provider) ?? new Set();
-    providerLabels.add(
-      executionForDisplay(model, nodetoolHostIsLocal).label
-    );
-    labels.set(model.provider, providerLabels);
-  }
-  return labels;
-}
-
 type NormalizedModelMeta = {
   sizeB?: number; // billions of params
   sizeBucket?: "1-2B" | "3-7B" | "8-15B" | "16-34B" | "35-70B" | "70B+";
