@@ -5,8 +5,9 @@ The web app uses i18next and react-i18next. `AppThemeRoot` supplies
 default and fallback. The language selector under Settings → General → Appearance
 includes German, Finnish, Russian, Simplified Chinese, Spanish, Portuguese,
 French, Italian, Polish, Swedish, Norwegian Bokmål, Dutch, Korean, Japanese,
-and Hindi. The choice persists in the existing settings store. Missing or
-unsupported saved locales use English.
+Hindi, and Arabic. The choice persists in the existing settings store. Missing
+or unsupported saved locales use English. The document direction follows the
+selected locale, including right-to-left text for Arabic.
 
 Add messages to [locales/en.json](locales/en.json), then add matching keys to
 each catalog in [locales/](locales/). Register supported languages in
@@ -14,10 +15,11 @@ each catalog in [locales/](locales/). Register supported languages in
 Catalog tests check that all locales have matching keys and interpolation names.
 A plural message also needs every form the locale's plural rules select.
 Russian and Polish add `_few` and `_many` next to `_one` and `_other`.
-French, Italian, Portuguese, and Spanish also need `_many`.
+French, Italian, Portuguese, and Spanish also need `_many`. Arabic uses
+`_zero`, `_one`, `_two`, `_few`, `_many`, and `_other`.
 The Spanish, Portuguese, French, Italian, Polish, Swedish, Norwegian Bokmål,
-Dutch, Korean, Japanese, and Hindi catalogs are machine translated and need
-native-speaker review for terminology and grammar.
+Dutch, Korean, Japanese, Hindi, and Arabic catalogs are machine translated
+and need native-speaker review for terminology and grammar.
 Product terms in the Korean, Japanese, and Simplified Chinese catalogs match
 the localized READMEs and the marketing pages under `/ko`, `/ja`, and `/zh`:
 

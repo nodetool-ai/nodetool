@@ -16,7 +16,8 @@ export const localeSchema = z.enum([
   "nl",
   "ko",
   "ja",
-  "hi"
+  "hi",
+  "ar"
 ]);
 export type Locale = z.infer<typeof localeSchema>;
 export const DEFAULT_LOCALE: Locale = "en";
@@ -37,7 +38,8 @@ export const LOCALE_OPTIONS = [
   { value: "nl", label: "Nederlands" },
   { value: "ko", label: "한국어" },
   { value: "ja", label: "日本語" },
-  { value: "hi", label: "हिन्दी" }
+  { value: "hi", label: "हिन्दी" },
+  { value: "ar", label: "العربية" }
 ] as const;
 
 export function resolveLocale(value: unknown): Locale {

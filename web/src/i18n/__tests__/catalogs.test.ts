@@ -15,6 +15,7 @@ import nl from "../locales/nl.json";
 import ko from "../locales/ko.json";
 import ja from "../locales/ja.json";
 import hi from "../locales/hi.json";
+import ar from "../locales/ar.json";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -84,7 +85,8 @@ it.each([
   ["nl", nl],
   ["ko", ko],
   ["ja", ja],
-  ["hi", hi]
+  ["hi", hi],
+  ["ar", ar]
 ])(
   "keeps English and %s catalog keys and interpolation names in sync",
   (locale, catalog) => {

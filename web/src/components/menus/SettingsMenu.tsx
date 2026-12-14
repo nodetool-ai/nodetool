@@ -66,13 +66,11 @@ import { NumberSetting } from "./NumberSetting";
 import {
   DEFAULT_TEXT_SIZE,
   TEXT_SIZES,
-  TEXT_SIZE_LABELS,
   isTextSize
 } from "../themes/textSizes";
 import {
   DEFAULT_THEME_CONTRAST,
   THEME_CONTRASTS,
-  THEME_CONTRAST_LABELS,
   isThemeContrast
 } from "../themes/themeContrasts";
 import LanguageSetting from "../settings/LanguageSetting";
@@ -122,16 +120,6 @@ const SETTINGS_TAB_KEYS = {
   privacy: "screens4_6.settings.tabs.privacy",
   about: "screens4_6.settings.tabs.about"
 } as const;
-
-const TEXT_SIZE_OPTIONS = TEXT_SIZES.map((size) => ({
-  value: size,
-  label: TEXT_SIZE_LABELS[size]
-}));
-
-const THEME_CONTRAST_OPTIONS = THEME_CONTRASTS.map((contrast) => ({
-  value: contrast,
-  label: THEME_CONTRAST_LABELS[contrast]
-}));
 
 interface TabPanelProps {
   children?: React.ReactNode;
@@ -239,6 +227,14 @@ function SettingsPage() {
   const autosaveIntervalOptions = [1, 5, 10, 15, 30, 60].map((value) => ({
     value,
     label: t("screens4_6.settings.options.minutes", { count: value })
+  }));
+  const textSizeOptions = TEXT_SIZES.map((value) => ({
+    value,
+    label: t(`batch2_20.appearance.textSize.${value}` as const)
+  }));
+  const themeContrastOptions = THEME_CONTRASTS.map((value) => ({
+    value,
+    label: t(`batch2_20.appearance.contrast.${value}` as const)
   }));
   const themeModeOptions = [
     { value: "dark", label: t("screens4_6.settings.options.dark") },
@@ -1010,7 +1006,7 @@ function SettingsPage() {
                           label={t("screens4_6.settings.appearance.contrast.label")}
                           value={settings.themeContrast}
                           onChange={handleThemeContrastChange}
-                          options={THEME_CONTRAST_OPTIONS}
+                          options={themeContrastOptions}
                           description={t("screens4_6.settings.appearance.contrast.description")}
                         />
                       </SearchItem>
@@ -1022,7 +1018,7 @@ function SettingsPage() {
                           label={t("screens4_6.settings.appearance.textSize.label")}
                           value={settings.textSize}
                           onChange={handleTextSizeChange}
-                          options={TEXT_SIZE_OPTIONS}
+                          options={textSizeOptions}
                           description={t("screens4_6.settings.appearance.textSize.description")}
                         />
                       </SearchItem>

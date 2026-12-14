@@ -16,6 +16,7 @@ import nl from "./locales/nl.json";
 import ko from "./locales/ko.json";
 import ja from "./locales/ja.json";
 import hi from "./locales/hi.json";
+import ar from "./locales/ar.json";
 import { DEFAULT_LOCALE, LOCALE_OPTIONS, type Locale } from "./locales";
 
 function appI18nOptions(locale: Locale) {
@@ -42,7 +43,8 @@ function appI18nOptions(locale: Locale) {
       nl: { translation: nl },
       ko: { translation: ko },
       ja: { translation: ja },
-      hi: { translation: hi }
+      hi: { translation: hi },
+      ar: { translation: ar }
     },
     returnNull: false,
     returnEmptyString: false,

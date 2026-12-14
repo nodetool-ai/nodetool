@@ -29,7 +29,8 @@ describe("translation resources", () => {
     ["nl", "Opslaan"],
     ["ko", "저장"],
     ["ja", "保存"],
-    ["hi", "सहेजें"]
+    ["hi", "सहेजें"],
+    ["ar", "حفظ"]
   ] as const)("loads and persists %s", (locale, save) => {
     expect(resolveLocale(locale)).toBe(locale);
     expect(createAppI18n(locale).t("common.save")).toBe(save);

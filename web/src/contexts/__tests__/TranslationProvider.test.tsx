@@ -17,7 +17,8 @@ it.each([
   ["zh-CN", "保存"],
   ["de", "Speichern"],
   ["fi", "Tallenna"],
-  ["ru", "Сохранить"]
+  ["ru", "Сохранить"],
+  ["ar", "حفظ"]
 ] as const)(
   "switches mounted consumers and document language and persists %s",
   (locale, saveLabel) => {
@@ -30,6 +31,7 @@ it.each([
     act(() => useSettingsStore.getState().updateSettings({ locale }));
     expect(screen.getByText(saveLabel)).toBeTruthy();
     expect(document.documentElement.lang).toBe(locale);
+    expect(document.documentElement.dir).toBe(locale === "ar" ? "rtl" : "ltr");
     expect(
       JSON.parse(localStorage.getItem("settings-storage") ?? "{}").state
         .settings.locale
@@ -37,6 +39,7 @@ it.each([
     act(() => useSettingsStore.getState().resetSettings());
     expect(screen.getByText("Save")).toBeTruthy();
     expect(document.documentElement.lang).toBe("en");
+    expect(document.documentElement.dir).toBe("ltr");
   }
 );
 
@@ -51,7 +54,8 @@ it.each([
   { locale: "zh-CN" },
   { locale: "de" },
   { locale: "fi" },
-  { locale: "ru" }
+  { locale: "ru" },
+  { locale: "ar" }
 ])(
   "rehydrates old and validated locale settings: %p",
   async (settings) => {
