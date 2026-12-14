@@ -91,7 +91,9 @@
     "render:heroflow:ko:vertical": "remotion render src/heroflow/index.tsx HeroFlow-ko-Vertical out/heroflow-ko-vertical.mp4",
     "font:cjk": "bash scripts/subset-cjk-font.sh",
     "studio:nodeshero": "remotion studio src/nodeshero/index.tsx",
-    "render:nodeshero": "remotion render src/nodeshero/index.tsx NodesHero out/nodes-hero.mp4 --concurrency=4 --crf=16"
+    "render:nodeshero": "remotion render src/nodeshero/index.tsx NodesHero out/nodes-hero.mp4 --concurrency=4 --crf=16",
+    "studio:showcase": "remotion studio src/showcase/index.tsx",
+    "render:showcase": "remotion render src/showcase/index.tsx NewDesignShowcase out/new-design-showcase.mp4 --concurrency=4 --crf=16 --muted"
   },
   "dependencies": {
     "@remotion/bundler": "^4.0.481",
