@@ -3,17 +3,22 @@
  * left panel, not here.
  */
 import { screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 
 import { renderOpenMenu } from "../openMenuTestHarness";
 
 const OPEN_ITEMS = ["Open workflow…", "Open asset…", "Open chat…"];
 
 describe("OpenMenu", () => {
-  it("offers creators and no open-existing entries", () => {
+  it("offers creators and no open-existing entries", async () => {
     renderOpenMenu();
 
-    expect(screen.getByText("New workflow")).toBeInTheDocument();
-    expect(screen.getByText("New chat")).toBeInTheDocument();
+    expect(screen.getByText("Workflow")).toBeInTheDocument();
+    expect(screen.getByText("Chat")).toBeInTheDocument();
+
+    await userEvent.click(screen.getByText("Blank document"));
+
+    expect(screen.getByText("New document")).toBeInTheDocument();
     expect(screen.getByText("New skill")).toBeInTheDocument();
     for (const label of OPEN_ITEMS) {
       expect(screen.queryByText(label)).not.toBeInTheDocument();

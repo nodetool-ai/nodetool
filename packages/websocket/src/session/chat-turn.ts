@@ -178,6 +178,7 @@ import {
   buildUiContextSection,
   buildUiGuidanceSection,
   focusedUiToolNames,
+  formatFocusedEntityContext,
   permissionModeSection,
   workflowGuidanceForTurn,
   normalizeToolCallName,
@@ -1687,6 +1688,34 @@ export class ChatTurnHandler {
         error: error instanceof Error ? error.message : String(error)
       });
       return "Generation history is temporarily unavailable. Check list_generations before retrying earlier renders.";
+    }
+  }
+
+  private async buildFocusedEntityBlock(
+    userId: string,
+    uiContext?: UiContext | null
+  ): Promise<string> {
+    if (uiContext?.focused?.type !== "entity") return "";
+    const entityId = uiContext.focused.id?.trim();
+    if (!entityId) return "";
+    const getEntity = this.store.getEntity;
+    if (!getEntity) {
+      this.noteMissingStoreMethod(
+        "getEntity",
+        "the prompt has no focused reference snapshot"
+      );
+      return "";
+    }
+    try {
+      const entity = await getEntity({ userId, id: entityId });
+      if (!entity) return "";
+      return formatFocusedEntityContext(entity);
+    } catch (err) {
+      log.warn("Failed to load focused entity context", {
+        entityId,
+        error: err instanceof Error ? err.message : String(err)
+      });
+      return "";
     }
   }
 
@@ -3218,6 +3247,10 @@ export class ChatTurnHandler {
       key: "ui",
       text: buildUiContextSection(uiContext, workflowId),
       cleared: "## What the user is looking at\n\nNo document is open."
+    });
+    turnCandidates.push({
+      key: "entity",
+      text: await this.buildFocusedEntityBlock(userId, uiContext)
     });
     turnCandidates.push({
       key: "ui_guidance",

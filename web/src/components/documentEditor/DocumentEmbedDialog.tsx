@@ -19,6 +19,7 @@ import UploadFileOutlinedIcon from "@mui/icons-material/UploadFileOutlined";
 import ViewInArOutlinedIcon from "@mui/icons-material/ViewInArOutlined";
 import {
   embedKindFromContentType,
+  isSystemEntityMetadata,
   resourceEmbedSrc,
   type DocumentEmbedKind,
   type Shot
@@ -134,7 +135,9 @@ const MediaTab = ({
         project_id: location.projectId ?? undefined
       });
       return (result.assets as Asset[]).filter(
-        (asset) => embedKindFromContentType(asset.content_type) !== null
+        (asset) =>
+          embedKindFromContentType(asset.content_type) !== null &&
+          !isSystemEntityMetadata(asset.metadata)
       );
     },
     staleTime: 30_000

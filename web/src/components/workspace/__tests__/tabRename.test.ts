@@ -17,8 +17,9 @@ describe("tabCanRename", () => {
     expect(tabCanRename("text")).toBe(true);
   });
 
-  it("blocks rename on page tabs", () => {
+  it("blocks rename on page and entity tabs", () => {
     expect(tabCanRename("page")).toBe(false);
+    expect(tabCanRename("entity")).toBe(false);
   });
 });
 

@@ -73,7 +73,8 @@ export const createMediaComposerStyles = (theme: Theme) =>
       overflowY: "hidden",
       transition: `padding ${MOTION.normal}`,
       "&::placeholder": {
-        color: theme.vars.palette.grey[500],
+        color: theme.vars.palette.text.secondary,
+        opacity: 1,
         fontStyle: "normal"
       }
     },
@@ -91,22 +92,34 @@ export const createMediaComposerStyles = (theme: Theme) =>
       flexWrap: "nowrap"
     },
 
-    // The cluster of mode/model chips + primary action. Fills the row
-    // horizontally (flex:1) so the trailing actions stay right-aligned, and
-    // wraps its own chips when they overflow.
+    // Left chip cluster (attach + permission mode). Keeps its intrinsic width
+    // so the permission mode label never shrinks, clips, or paints over the
+    // model/send cluster on narrow docks or phones.
     ".media-chip-main": {
-      flex: 1,
-      minWidth: 0,
+      flex: "0 0 auto",
       display: "flex",
       alignItems: "center",
       gap: theme.spacing(1),
-      flexWrap: "wrap"
+      flexWrap: "nowrap"
     },
 
-    // A narrow card keeps every chip on one line: the model chip shrinks and
-    // truncates instead of pushing the workspace chip onto a second row.
-    ".media-chip-row.narrow .media-chip-main": {
-      flexWrap: "nowrap"
+    // A narrow card keeps every chip on one line and trims chip padding so the
+    // permission label stays intact while leaving room for the model chip.
+    ".media-chip-row.narrow": {
+      gap: theme.spacing(0.5),
+      ".media-chip-main": {
+        gap: theme.spacing(0.5)
+      },
+      ".media-primary-action": {
+        gap: theme.spacing(0.5)
+      },
+      ".media-control-chip": {
+        padding: `0 ${theme.spacing(2)}`,
+        gap: theme.spacing(1)
+      },
+      ".media-primary-action .media-control-chip": {
+        minWidth: 48
+      }
     },
 
     // A mid-width card shrinks the truncating chips before it wraps: a row
@@ -153,14 +166,16 @@ export const createMediaComposerStyles = (theme: Theme) =>
     },
 
     // The primary send/generate action, a row sibling of the chip cluster.
-    // The model chip shares this cluster with Send and truncates before
-    // the button loses its place.
+    // Claims the remaining row width (flex: 1 1 0; minWidth: 0) and right-aligns
+    // its controls so ModelChip truncates cleanly with ellipsis before colliding
+    // with the left chip cluster or pushing Send off-edge.
     ".media-primary-action": {
+      flex: "1 1 0",
+      minWidth: 0,
       display: "inline-flex",
       alignItems: "center",
+      justifyContent: "flex-end",
       gap: theme.spacing(1),
-      minWidth: 0,
-      flexShrink: 1,
       "> :not(.media-control-chip-grow):not(.media-control-chip)": {
         flexShrink: 0
       }
@@ -286,24 +301,17 @@ export const createMediaComposerStyles = (theme: Theme) =>
         maxHeight: 140
       },
       ".media-chip-row": {
-        flexWrap: "wrap",
-        rowGap: theme.spacing(1),
+        flexWrap: "nowrap",
         padding: 0
       },
       ".media-file-preview-row, .mentioned-entities": {
         padding: `0 ${theme.spacing(3)}`
       },
-      // One scrolling strip, never a wrapped block: chips keep their touch
-      // size and the row keeps its height whatever the mode puts in it.
+      // Keep the left chip cluster unclipped at its natural width on phones;
+      // the trailing model chip truncates cleanly inside .media-primary-action.
       ".media-chip-main": {
+        flex: "0 0 auto",
         flexWrap: "nowrap",
-        overflowX: "auto",
-        overflowY: "hidden",
-        scrollbarWidth: "none",
-        WebkitOverflowScrolling: "touch",
-        "&::-webkit-scrollbar": {
-          display: "none"
-        },
         "> *": {
           flexShrink: 0
         }

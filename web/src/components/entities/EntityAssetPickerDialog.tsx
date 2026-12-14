@@ -15,6 +15,7 @@ import React, { memo, useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useQuery } from "@tanstack/react-query";
 import { useTheme } from "@mui/material/styles";
+import { isSystemEntityMetadata } from "@nodetool-ai/protocol";
 import {
   AutoGrid,
   BORDER_RADIUS,
@@ -92,8 +93,10 @@ const EntityAssetPickerDialogInternal: React.FC<
         page_size: 500,
         project_id: listedProjectId
       });
-      return (result.assets as Asset[]).filter((a) =>
-        (a.content_type ?? "").startsWith("image/")
+      return (result.assets as Asset[]).filter(
+        (a) =>
+          (a.content_type ?? "").startsWith("image/") &&
+          !isSystemEntityMetadata(a.metadata)
       );
     },
     enabled: open,

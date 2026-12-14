@@ -14,6 +14,7 @@ import AccountTreeOutlinedIcon from "@mui/icons-material/AccountTreeOutlined";
 import AutoAwesomeOutlinedIcon from "@mui/icons-material/AutoAwesomeOutlined";
 import DownloadOutlinedIcon from "@mui/icons-material/DownloadOutlined";
 import ErrorOutlineIcon from "@mui/icons-material/ErrorOutline";
+import ExtensionOutlinedIcon from "@mui/icons-material/ExtensionOutlined";
 import ImageOutlinedIcon from "@mui/icons-material/ImageOutlined";
 import MoreHorizIcon from "@mui/icons-material/MoreHoriz";
 import MovieOutlinedIcon from "@mui/icons-material/MovieOutlined";
@@ -26,12 +27,14 @@ import {
   Box,
   Caption,
   ContextMenu,
+  EditorButton,
   FlexColumn,
   FlexRow,
   MagicGenerationFill,
   MediaThumbnail,
   MenuItemPrimitive,
   MOTION,
+  reducedMotion,
   SPACING,
   StatusPill,
   Text,
@@ -41,6 +44,10 @@ import {
   type StatusPillTone
 } from "../ui_primitives";
 import type { GenerationActivityStatus } from "../../stores/GenerationActivityStore";
+import {
+  isChromeExtensionError,
+  openBrowserExtensionSettings
+} from "../../lib/chromeExtensionProvider";
 import { canOpenAsWorkflow } from "./createActions";
 import { canRetake, isRejectedKeyError, type CreateFeedItem } from "./createFeed";
 
@@ -91,7 +98,7 @@ interface CreateGridItemProps {
   item: CreateFeedItem;
   actions: CreateGridItemActions;
   /**
-   * Simple mode Home: the picture is the tile. No caption or
+   * Home feed: the picture is the tile. No caption or
    * button row; Edit and More sit on the picture, revealed on hover or focus
    * (always shown on touch screens), and More carries every other action.
    */
@@ -115,6 +122,8 @@ const CreateGridItem = memo(function CreateGridItem({
     item.prompt ||
     t("generations.untitled", { kind: t(`generations.kind.${item.kind}`) });
   const canStop = running && item.generation?.channel === "rpc";
+  const isExtensionFailure =
+    item.status === "failed" && isChromeExtensionError(item.error);
 
   const handleOpen = useCallback(() => {
     if (opens) {
@@ -169,10 +178,18 @@ const CreateGridItem = memo(function CreateGridItem({
         compact
           ? {
               minWidth: 0,
-              // A finished take shows its prompt on hover or focus, as its
-              // actions do.
-              "& .media-thumbnail-label": { opacity: item.status === "generated" ? 0 : 1, transition: MOTION.opacity },
+              // Audio tiles keep their title visible at rest so generated and
+              // uploaded clips are identifiable without hovering; images and
+              // videos reveal theirs on hover or focus.
+              "& .media-thumbnail-label": {
+                opacity: item.status === "generated" && !audio ? 0 : 1,
+                transition: MOTION.opacity,
+                ...reducedMotion({ transition: MOTION.none })
+              },
               "&:hover .media-thumbnail-label, &:focus-within .media-thumbnail-label": { opacity: 1 },
+              ...(isExtensionFailure && {
+                "& .media-thumbnail-actions": { opacity: 1 }
+              }),
               // Touch screens have no hover: keep Edit and More in view.
               "@media (hover: none)": {
                 "& .media-thumbnail-actions": { opacity: 1 }
@@ -200,6 +217,7 @@ const CreateGridItem = memo(function CreateGridItem({
           aspectRatio="16/10"
           borderRadius={BORDER_RADIUS.md}
           interactive={audio && done}
+          playVideoOnHover={done && !item.asset?.offline}
           icon={fallbackIcon}
           label={
             item.status === "generated" ? (
@@ -246,6 +264,21 @@ const CreateGridItem = memo(function CreateGridItem({
                   }}
                 />
               </FlexRow>
+            ) : compact && isExtensionFailure ? (
+              <FlexRow gap={SPACING.micro} sx={overlayPillSx}>
+                <EditorButton
+                  size="small"
+                  variant="text"
+                  color="inherit"
+                  startIcon={<ExtensionOutlinedIcon />}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    openBrowserExtensionSettings();
+                  }}
+                >
+                  {t("screens4_6.settings.sidebar.items.browserExtension")}
+                </EditorButton>
+              </FlexRow>
             ) : undefined
           }
         />
@@ -257,13 +290,26 @@ const CreateGridItem = memo(function CreateGridItem({
           {title}
         </Text>
         {item.status === "failed" && item.error ? (
-          <Tooltip title={item.error}>
-            <Caption color="error" noWrap>
-              {isRejectedKeyError(item.error)
-                ? t("create_view.item.keyRejected")
-                : item.error}
-            </Caption>
-          </Tooltip>
+          <FlexColumn gap={SPACING.micro} align="flex-start">
+            <Tooltip title={item.error}>
+              <Caption color="error" noWrap sx={{ maxWidth: "100%" }}>
+                {isRejectedKeyError(item.error)
+                  ? t("create_view.item.keyRejected")
+                  : item.error}
+              </Caption>
+            </Tooltip>
+            {isExtensionFailure && (
+              <EditorButton
+                size="small"
+                variant="text"
+                color="inherit"
+                startIcon={<ExtensionOutlinedIcon />}
+                onClick={openBrowserExtensionSettings}
+              >
+                {t("screens4_6.settings.sidebar.items.browserExtension")}
+              </EditorButton>
+            )}
+          </FlexColumn>
         ) : (
           <Caption color="secondary" noWrap>
             {[item.model, new Date(item.createdAt).toLocaleString()]

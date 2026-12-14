@@ -39,9 +39,22 @@ export const GITHUB_STAR_PROMPT_TIMEOUT = 20000; // 20 seconds on screen
 // LAYOUT
 export const HEADER_HEIGHT = 36; // Workspace app bar height in px
 // Vertical toolbar (workspace rail) width in px. Wide enough for a caption
-// label under each destination icon (study 26, D4).
-export const TOOLBAR_WIDTH = 88;
+// label under each destination icon while keeping a compact rail rhythm.
+export const TOOLBAR_WIDTH = 72;
 export const LEFT_PANEL_MIN_DRAWER_WIDTH = 250; // Min width of the left panel drawer (excludes toolbar) in px
+export const NODES_MIN_DRAWER_WIDTH = 380; // Two-column Nodes browser needs extra width so node names do not truncate
+
+/** Effective drawer width (excluding the icon rail) for the active left-panel view. */
+export const effectiveLeftDrawerWidth = (
+  panelSize: number,
+  activeView?: string
+): number => {
+  const minWidth =
+    activeView === "nodes"
+      ? NODES_MIN_DRAWER_WIDTH
+      : LEFT_PANEL_MIN_DRAWER_WIDTH;
+  return Math.max(panelSize - TOOLBAR_WIDTH, minWidth);
+};
 
 // EDITOR
 export const DUPLICATE_SPACING = 50;

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 import { BottomPanelView, useBottomPanelStore } from "../../stores/BottomPanelStore";
 import { useShallow } from "zustand/react/shallow";
 
@@ -7,21 +7,56 @@ const MIN_DRAG_SIZE = 40;
 const MIN_PANEL_SIZE = 200;
 const MAX_PANEL_SIZE = 600;
 
-/** The tab strip PanelBottom keeps docked while the panel is collapsed. */
+/** The tab strip PanelBottom keeps docked when collapsed with status content. */
 export const BOTTOM_PANEL_STRIP_HEIGHT = 32;
+
+let bottomStripVisible = false;
+const bottomStripListeners = new Set<() => void>();
+
+/** True while PanelBottom has collapsed status content to show in its 32px strip. */
+export const isBottomStripVisible = (): boolean => bottomStripVisible;
+
+/** Publishes whether PanelBottom's collapsed strip has content to display. */
+export const setBottomStripVisible = (visible: boolean): void => {
+  if (bottomStripVisible === visible) {
+    return;
+  }
+  bottomStripVisible = visible;
+  bottomStripListeners.forEach((listener) => listener());
+};
+
+export const subscribeBottomStripVisible = (
+  listener: () => void
+): (() => void) => {
+  bottomStripListeners.add(listener);
+  return () => {
+    bottomStripListeners.delete(listener);
+  };
+};
+
+export const useBottomStripVisible = (): boolean =>
+  useSyncExternalStore(
+    subscribeBottomStripVisible,
+    isBottomStripVisible,
+    () => false
+  );
 
 /**
  * The height the bottom panel takes on screen. An open panel never takes more
- * than 70% of the window, so the page above it keeps room to work in.
+ * than 70% of the window, so the page above it keeps room to work in. When
+ * collapsed, the strip collapses to 0px if nothing is shown in it.
  */
 export const bottomPanelHeight = (
   isVisible: boolean,
   panelSize: number,
-  viewportHeight: number
+  viewportHeight: number,
+  hasStripContent = false
 ): number =>
   isVisible
     ? Math.min(panelSize, Math.max(200, viewportHeight * 0.7))
-    : BOTTOM_PANEL_STRIP_HEIGHT;
+    : hasStripContent
+      ? BOTTOM_PANEL_STRIP_HEIGHT
+      : 0;
 
 /** Smallest and largest height a drag can set. */
 export const BOTTOM_PANEL_MIN_DRAG_SIZE = MIN_DRAG_SIZE;

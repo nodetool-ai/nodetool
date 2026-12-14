@@ -7,6 +7,7 @@ import userEvent from "@testing-library/user-event";
 import { ThemeProvider } from "@mui/material/styles";
 import mockTheme from "../../../__mocks__/themeMock";
 
+const createWorkflow = jest.fn(async () => undefined);
 const createDocument = jest.fn(async () => undefined);
 jest.mock("../newDocumentCatalog", () => ({
   TEXT_FILE_TEMPLATES: [],
@@ -17,6 +18,14 @@ jest.mock("../newDocumentCatalog", () => ({
         label: "Workflow",
         menuLabel: "New workflow",
         type: "workflow",
+        icon: null,
+        create: createWorkflow
+      },
+      {
+        key: "document",
+        label: "Document",
+        menuLabel: "New document",
+        type: "text",
         icon: null,
         create: createDocument
       }
@@ -62,9 +71,13 @@ describe("OpenMenu projects", () => {
     expect(screen.queryByText("Start a project…")).not.toBeInTheDocument();
   });
 
-  it("creates a blank document from the list", async () => {
+  it("creates a workflow from the root menu and a blank document from the submenu", async () => {
     renderMenu();
-    await userEvent.click(screen.getByText("New workflow"));
+    await userEvent.click(screen.getByText("Workflow"));
+    expect(createWorkflow).toHaveBeenCalled();
+
+    await userEvent.click(screen.getByText("Blank document"));
+    await userEvent.click(screen.getByText("New document"));
     expect(createDocument).toHaveBeenCalled();
   });
 });

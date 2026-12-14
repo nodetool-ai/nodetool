@@ -14,6 +14,10 @@ import { useShallow } from "zustand/react/shallow";
 import { useLocation } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { useBottomPanelStore } from "../../stores/BottomPanelStore";
+import {
+  BOTTOM_PANEL_STRIP_HEIGHT,
+  useBottomStripVisible
+} from "../../hooks/handlers/useResizeBottomPanel";
 import { ContextMenuProvider } from "../../providers/ContextMenuProvider";
 import { ReactFlowProvider } from "@xyflow/react";
 import FrontendToolRuntimeSync from "./FrontendToolRuntimeSync";
@@ -29,9 +33,6 @@ import {
   reducedMotion,
   ResizeHandle
 } from "../ui_primitives";
-
-// Matches HEADER_HEIGHT in PanelBottom — the bar still occupies this when collapsed.
-const BOTTOM_PANEL_HEADER_HEIGHT = 32;
 
 const styles = (theme: Theme, bottomOffset: number, isVisible: boolean) =>
   css({
@@ -111,16 +112,19 @@ const PanelRight: React.FC = () => {
       bottomPanelVisible: state.panel.isVisible
     }))
   );
+  const bottomStripVisible = useBottomStripVisible();
   // Mirror PanelBottom: it mounts under /editor and /workspace, collapsing to
-  // the header bar when not visible. Subtract whatever it actually occupies so
-  // the inspector's bottom (Runs section) isn't covered.
+  // 0px when empty or the header strip when status content is present.
+  // Subtract whatever it actually occupies so the inspector's bottom isn't covered.
   const editorChrome =
     pathname.startsWith("/editor") || pathname.startsWith("/workspace");
   const bottomOffset = !editorChrome
     ? 0
     : bottomPanelVisible
       ? bottomPanelSize
-      : BOTTOM_PANEL_HEADER_HEIGHT;
+      : bottomStripVisible
+        ? BOTTOM_PANEL_STRIP_HEIGHT
+        : 0;
   const panelRightStyles = useMemo(() => styles(theme, bottomOffset, isVisible), [theme, bottomOffset, isVisible]);
 
   const currentWorkflowId = useWorkflowManager(

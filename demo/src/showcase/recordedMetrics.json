@@ -1,0 +1,114 @@
+{
+  "capturedAt": "2026-12-14T15:43:56.158Z",
+  "viewport": {
+    "width": 1440,
+    "height": 900
+  },
+  "beats": {
+    "beat-01-setup": {
+      "durationSeconds": 15.07,
+      "marks": {
+        "start": 0,
+        "providers": 0,
+        "settingsOpen": 2.62,
+        "mcpAgents": 5.22,
+        "connections": 10.07
+      },
+      "highlights": {
+        "settingsRail": {
+          "x": 72,
+          "y": 36,
+          "width": 240,
+          "height": 864
+        }
+      }
+    },
+    "beat-02-create": {
+      "durationSeconds": 20.53,
+      "marks": {
+        "start": 0,
+        "promptFlow": 0,
+        "composerFocus": 3.14,
+        "switchMedium": 7.45,
+        "reviewMedia": 13.99,
+        "reviewAudio": 13.99,
+        "reviewVideo": 17.39
+      },
+      "highlights": {
+        "composer": {
+          "x": 397,
+          "y": 700,
+          "width": 718,
+          "height": 183
+        },
+        "audioTile": {
+          "x": 84,
+          "y": 92,
+          "width": 219,
+          "height": 137
+        },
+        "videoTile": {
+          "x": 309,
+          "y": 92,
+          "width": 219,
+          "height": 137
+        }
+      }
+    },
+    "beat-03-reference": {
+      "durationSeconds": 18.1,
+      "marks": {
+        "start": 0,
+        "openMarta": 0,
+        "martaOpen": 4.99,
+        "assistant": 7.49
+      },
+      "highlights": {
+        "martaHero": {
+          "x": 105,
+          "y": 106,
+          "width": 462,
+          "height": 260
+        },
+        "assistantPanel": {
+          "x": 1087,
+          "y": 36,
+          "width": 353,
+          "height": 864
+        }
+      }
+    },
+    "beat-04-organize": {
+      "durationSeconds": 21.7,
+      "marks": {
+        "start": 0,
+        "documents": 0,
+        "docToolbar": 3.68,
+        "library": 12.23,
+        "libraryScope": 14.67,
+        "newMenu": 17.68,
+        "newMenuOpen": 18.96
+      },
+      "highlights": {
+        "docToolbar": {
+          "x": 303,
+          "y": 122,
+          "width": 948,
+          "height": 30
+        },
+        "libraryScope": {
+          "x": 132,
+          "y": 41,
+          "width": 137,
+          "height": 26
+        },
+        "newMenu": {
+          "x": 409,
+          "y": 33,
+          "width": 310,
+          "height": 478
+        }
+      }
+    }
+  }
+}

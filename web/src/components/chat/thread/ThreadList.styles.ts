@@ -21,10 +21,11 @@ export const createStyles = (theme: Theme) =>
     flexDirection: "column",
     backgroundColor: "transparent",
 
-    // The caller wraps the list in a ScrollArea, which owns the scrolling.
+    // The caller wraps the list in a ScrollArea inside a 12px-padded drawer,
+    // so horizontal padding stays 0 and rows align cleanly with the controls above.
     ".thread-list": {
       flex: 1,
-      padding: `${theme.spacing(1)} ${theme.spacing(1)} ${theme.spacing(1.5)}`,
+      padding: `${theme.spacing(SPACING.xs)} 0 ${theme.spacing(SPACING.sm)}`,
       margin: 0,
       listStyle: "none"
     },
@@ -33,8 +34,8 @@ export const createStyles = (theme: Theme) =>
       display: "flex",
       alignItems: "baseline",
       justifyContent: "space-between",
-      gap: theme.spacing(1),
-      padding: `${theme.spacing(SPACING.xs)} ${theme.spacing(SPACING.md)}`,
+      gap: theme.spacing(SPACING.xs),
+      padding: `${theme.spacing(SPACING.xs)} 0`,
       marginTop: theme.spacing(SPACING.lg),
       ...EYEBROW,
       color: theme.vars.palette.text.secondary,
@@ -89,7 +90,7 @@ export const createStyles = (theme: Theme) =>
       justifyContent: "space-between",
       gap: theme.spacing(SPACING.xs),
       width: "100%",
-      padding: `${theme.spacing(SPACING.xs)} ${theme.spacing(SPACING.md)}`,
+      padding: `${theme.spacing(SPACING.sm)} ${theme.spacing(SPACING.xs)}`,
       border: "none",
       background: "transparent",
       font: "inherit",

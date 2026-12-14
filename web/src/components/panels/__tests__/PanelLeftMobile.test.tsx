@@ -1,19 +1,21 @@
 /**
- * PanelLeft — mobile bottom sheet tests
+ * PanelLeft — unified mobile Browse bottom sheet tests
  *
- * The sheet's tab row is the only way to reach a left-panel view on a phone,
- * so it must offer the same top-level views the desktop rail does, minus the
- * ones that only make sense while a workflow is open for editing.
+ * On mobile, tapping Browse opens ONE unified navigation surface containing:
+ * - Active project switcher (+ New project)
+ * - Current project destinations (Home, Documents, References, Chats, Library, Files, Examples)
+ * - More (Skills, Tutorials, Costs, Model manager, Settings, etc.)
+ * Tapping a tab destination closes the sheet cleanly; tapping a drawer
+ * destination drills in with a Back to Browse button.
  */
 
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ThemeProvider } from "@mui/material/styles";
 
 import PanelLeft from "../PanelLeft";
 import mockTheme from "../../../__mocks__/themeMock";
 import { usePanelStore } from "../../../stores/PanelStore";
-import { LEFT_PANEL_TOP_LEVEL } from "../../../config/quickAccessCategories";
 
 jest.mock("../../../serverState/useAdminUsers", () => ({
   useIsAdmin: () => false
@@ -29,7 +31,7 @@ jest.mock("../../../hooks/handlers/useResizePanel", () => ({
   useResizePanel: () => ({
     ref: { current: null },
     size: 300,
-    isVisible: true,
+    isVisible: usePanelStore((s) => s.panel.isVisible),
     isDragging: false,
     handleResizeStart: jest.fn(),
     handleResize: jest.fn(),
@@ -39,140 +41,83 @@ jest.mock("../../../hooks/handlers/useResizePanel", () => ({
   })
 }));
 
-jest.mock("../../../contexts/WorkflowManagerContext", () => ({
-  useWorkflowManager: () => null
-}));
-
 let mockActiveProject = "project-a";
+const mockOpenProject = jest.fn().mockResolvedValue(true);
+const mockOpenNewProjectTab = jest.fn();
 
 jest.mock("../../../hooks/useProjectFolder", () => ({
   useProjectFolder: (projectId: string) => ({
     folder: null,
-    projectName: { "project-a": "Project A", "project-b": "Project B" }[
-      projectId
-    ] ?? null,
+    projectName:
+      { "project-a": "Project A", "project-b": "Project B" }[projectId] ?? null,
     isLoading: false
   })
 }));
 
-jest.mock("../../../stores/WorkspaceTabsStore", () => ({
-  useWorkspaceTabsStore: <T,>(
-    selector: (state: {
-      tabs: unknown[];
-      activeTabId: string | null;
-      activeProjectId: string;
-      personalProjectId: string;
-      openTab: jest.Mock;
-    }) => T
-  ) =>
-    selector({
-      tabs: [],
-      activeTabId: null,
-      activeProjectId: mockActiveProject,
-      personalProjectId: "personal-project",
-      openTab: jest.fn()
-    }),
-  LOOSE_PROJECT_ID: "default"
+jest.mock("../../../hooks/useProjects", () => ({
+  useProjects: () => ({
+    data: [
+      { id: "project-a", name: "Project A", isPersonal: false },
+      { id: "project-b", name: "Project B", isPersonal: false },
+      { id: "personal-project", name: "Personal", isPersonal: true }
+    ]
+  }),
+  useOpenProject: () => mockOpenProject,
+  useOpenNewProjectTab: () => mockOpenNewProjectTab
 }));
 
-jest.mock("../../assets/AssetGrid", () => () => (
-  <div data-testid="asset-grid" />
-));
-jest.mock(
-  "../../workflows/WorkflowList",
-  () => (props: { projectId?: string }) => (
-    <div data-testid="workflow-list" data-project-id={props.projectId} />
-  )
-);
-jest.mock("../../workflows/WorkflowForm", () => () => (
-  <div data-testid="workflow-form" />
-));
-jest.mock(
-  "../../workflows/CreateWorkflowButton",
-  () => (props: { projectId?: string }) => (
-    <div data-testid="create-workflow" data-project-id={props.projectId} />
-  )
-);
-jest.mock("../../node_menu/NodeLibrary", () => () => (
-  <div data-testid="node-library" />
-));
-jest.mock("../../node_menu/HistoryTilesPanel", () => () => (
-  <div data-testid="history-tiles" />
-));
-jest.mock("../../node_menu/FavoritesTiles", () => () => (
-  <div data-testid="favorites-tiles" />
-));
+jest.mock("../../../stores/GlobalChatStore", () => ({
+  __esModule: true,
+  default: <T,>(selector: (state: { createNewThread: jest.Mock }) => T) =>
+    selector({ createNewThread: jest.fn().mockResolvedValue("chat-1") })
+}));
+
+const mockOpenTab = jest.fn();
+const mockResolvePersonalProject = jest.fn();
+jest.mock("../../../stores/WorkspaceTabsStore", () => {
+  const getState = () => ({
+    tabs: [],
+    activeTabId: null,
+    activeProjectId: mockActiveProject,
+    personalProjectId: "personal-project",
+    openTab: mockOpenTab,
+    resolvePersonalProject: mockResolvePersonalProject
+  });
+  return {
+    useWorkspaceTabsStore: Object.assign(
+      <T,>(selector: (state: ReturnType<typeof getState>) => T) =>
+        selector(getState()),
+      { getState }
+    ),
+    LOOSE_PROJECT_ID: "default"
+  };
+});
+
 const mockOpenPageTab = jest.fn();
 jest.mock("../../workspace/openPageTab", () => ({
   openPageTab: (key: string) => mockOpenPageTab(key)
 }));
-jest.mock("../../content/Help/Help", () => () => null);
+
+jest.mock("../../assets/AssetGrid", () => ({
+  __esModule: true,
+  default: ({ forceGlobalAssets }: { forceGlobalAssets?: boolean }) => (
+    <div
+      data-testid="asset-grid"
+      data-force-global={String(Boolean(forceGlobalAssets))}
+    />
+  )
+}));
+jest.mock("../../node_menu/NodeLibrary", () => () => (
+  <div data-testid="node-library" />
+));
 jest.mock("../../context_menus/ContextMenus", () => () => (
   <div data-testid="context-menus" />
 ));
-
-jest.mock("../../timeline/TimelineListPanel", () => ({
-  __esModule: true,
-  default: (props: { projectId?: string }) => (
-    <div data-testid="timeline-list" data-project-id={props.projectId} />
-  ),
-  CreateTimelineButton: () => <div data-testid="create-timeline" />
-}));
-jest.mock("../../sketch/SketchListPanel", () => ({
-  __esModule: true,
-  default: (props: { projectId?: string }) => (
-    <div data-testid="sketch-list" data-project-id={props.projectId} />
-  ),
-  CreateSketchButton: () => <div data-testid="create-sketch" />
-}));
-jest.mock("../../storyboard/StoryboardListPanel", () => ({
-  __esModule: true,
-  default: (props: { projectId?: string }) => (
-    <div data-testid="storyboard-list" data-project-id={props.projectId} />
-  ),
-  CreateStoryboardButton: () => <div data-testid="create-storyboard" />
-}));
-jest.mock("../../script/ScriptListPanel", () => ({
-  __esModule: true,
-  default: (props: { projectId?: string }) => (
-    <div data-testid="script-list" data-project-id={props.projectId} />
-  ),
-  CreateScriptButton: () => <div data-testid="create-script" />
-}));
 jest.mock("../../chat/ChatListPanel", () => ({
   __esModule: true,
   default: (props: { projectId?: string }) => (
     <div data-testid="chat-list" data-project-id={props.projectId} />
-  ),
-  CreateChatButton: (props: { projectId?: string }) => (
-    <div data-testid="create-chat" data-project-id={props.projectId} />
   )
-}));
-jest.mock("../../applications/ApplicationListPanel", () => ({
-  __esModule: true,
-  default: (props: { projectId?: string }) => (
-    <div data-testid="application-list" data-project-id={props.projectId} />
-  ),
-  CreateApplicationButton: () => <div data-testid="create-application" />,
-  CreateApplicationFromWorkflowButton: () => (
-    <div data-testid="create-application-from-workflow" />
-  )
-}));
-jest.mock("../../entities/EntityListPanel", () => ({
-  __esModule: true,
-  default: (props: { projectId?: string }) => (
-    <div data-testid="entity-list" data-project-id={props.projectId} />
-  ),
-  CreateEntityButton: (props: { projectId?: string }) => (
-    <div data-testid="create-entity" data-project-id={props.projectId} />
-  )
-}));
-jest.mock("../../jsScript/JsScriptListPanel", () => ({
-  __esModule: true,
-  default: (props: { projectId?: string }) => (
-    <div data-testid="jsscript-list" data-project-id={props.projectId} />
-  ),
-  CreateJsScriptButton: () => <div data-testid="create-jsscript" />
 }));
 jest.mock("../../skills/SkillListPanel", () => ({
   __esModule: true,
@@ -191,14 +136,11 @@ jest.mock("../../projects/ProjectFolderNotice", () => ({
     <div data-testid="project-folder-notice" data-project-id={props.projectId} />
   )
 }));
-jest.mock("../DocumentsTree", () => ({
+jest.mock("../../projects/NewProjectDialog", () => ({
   __esModule: true,
-  default: (props: { projectId?: string }) => (
-    <div data-testid="documents-tree" data-project-id={props.projectId} />
-  )
+  default: ({ open }: { open: boolean }) =>
+    open ? <div data-testid="new-project-dialog" /> : null
 }));
-
-const WORKFLOW_EDIT_ONLY = ["nodes", "settings", "history", "favorites"];
 
 const renderPanel = () =>
   render(
@@ -209,237 +151,153 @@ const renderPanel = () =>
 
 beforeEach(() => {
   mockActiveProject = "project-a";
-  usePanelStore.getState().setVisibility(true);
-  usePanelStore.getState().setActiveView("workflows");
-});
-
-it("offers every non-workflow-edit top-level view as a tab", () => {
-  renderPanel();
-
-  for (const category of LEFT_PANEL_TOP_LEVEL) {
-    const tab = screen.queryByLabelText(category.label);
-    if (WORKFLOW_EDIT_ONLY.includes(category.id)) {
-      expect(tab).not.toBeInTheDocument();
-    } else {
-      expect(tab).toBeInTheDocument();
-    }
-  }
-});
-
-it("keeps the consolidated document tree and utility views in the mobile tab row", () => {
-  renderPanel();
-
-  const groups = Array.from(document.querySelectorAll(".mobile-tab-group"));
-  expect(groups).toHaveLength(1);
-  expect(
-    groups.map((group) =>
-      Array.from(group.querySelectorAll("button")).map((button) =>
-        button.getAttribute("aria-label")
-      )
-    )
-  ).toEqual([
-    [
-      "Projects",
-      "Chats",
-      "Project files",
-      "Library",
-      "References",
-      "Examples",
-      "More"
-    ]
-  ]);
-  // Each destination shows its name under the icon, as on the desktop rail.
-  expect(
-    Array.from(groups[0].querySelectorAll("button")).map(
-      (button) => button.textContent
-    )
-  ).toEqual([
-    "Projects",
-    "Chats",
-    "Project files",
-    "Library",
-    "References",
-    "Examples",
-    "More"
-  ]);
-  expect(screen.queryByLabelText("Workflows")).not.toBeInTheDocument();
-  expect(screen.queryByLabelText("Apps")).not.toBeInTheDocument();
-  expect(screen.queryByLabelText("Sketches")).not.toBeInTheDocument();
-  expect(screen.queryByLabelText("Assets")).not.toBeInTheDocument();
-});
-
-it("offers Projects in the workspace shell", async () => {
-  const user = userEvent.setup();
-  renderPanel();
-
-  const projects = screen.getByLabelText("Projects");
-  expect(projects).toBeInTheDocument();
-
-  await user.click(projects);
-});
-
-it("reaches files directly and utility pages through More", async () => {
-  const user = userEvent.setup();
-  renderPanel();
-
-  expect(screen.getByLabelText("Project files")).toHaveAttribute(
-    "aria-pressed",
-    "true"
-  );
-  await user.click(screen.getByLabelText("More"));
-
-  // Downloads, Help and Tutorials live in More. Settings has the gear,
-  // Examples the rail icon, and the asset library the Library panel.
-  expect(screen.getByText("Downloads")).toBeInTheDocument();
-  expect(screen.getByText("Help")).toBeInTheDocument();
-  expect(screen.getByText("Tutorials")).toBeInTheDocument();
-  expect(screen.queryByText("Settings")).not.toBeInTheDocument();
-  expect(screen.queryByText("Assets")).not.toBeInTheDocument();
-  // Only the tab row's Examples button carries that name: no More row does.
-  expect(screen.getAllByText("Examples")).toHaveLength(1);
-  expect(screen.queryByText(/workspace/i)).not.toBeInTheDocument();
-  expect(screen.queryByTestId("workflow-list")).not.toBeInTheDocument();
-  expect(screen.queryByTestId("create-workflow")).not.toBeInTheDocument();
-
-  await user.click(screen.getByLabelText("Project files"));
-  expect(screen.getByTestId("workspace-tree")).toBeInTheDocument();
-  expect(screen.queryByText("Downloads")).not.toBeInTheDocument();
-});
-
-it("opens the Examples tab from the Examples icon and closes the sheet", async () => {
-  const user = userEvent.setup();
+  mockOpenTab.mockClear();
+  mockResolvePersonalProject.mockClear();
   mockOpenPageTab.mockClear();
+  mockOpenProject.mockClear();
+  mockOpenNewProjectTab.mockClear();
+  usePanelStore.getState().setVisibility(true);
+  usePanelStore.getState().setActiveView("files");
+});
+
+it("renders the unified Browse sheet with a collapsed project switcher, no redundant In Project heading or active dot, and Files under More", async () => {
+  const user = userEvent.setup();
   renderPanel();
 
-  await user.click(screen.getByLabelText("Examples"));
+  expect(screen.getByText("Browse")).toBeInTheDocument();
 
-  expect(mockOpenPageTab).toHaveBeenCalledWith("examples");
-  expect(usePanelStore.getState().panel.activeView).not.toBe("examples");
+  // Active project switcher starts collapsed so Home sits immediately near top.
+  expect(screen.getByText("Project")).toBeInTheDocument();
+  const switcher = screen.getByRole("button", { name: /Project A/ });
+  expect(switcher).toBeInTheDocument();
+  expect(screen.getByText("Switch")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /Project B/ })).toBeNull();
+  expect(screen.queryByRole("button", { name: /New project/ })).toBeNull();
+
+  // No redundant "In Project A" heading; Home is marked active by highlight only (no extra status dot).
+  expect(screen.queryByText("In Project A")).toBeNull();
+  const homeBtn = screen.getByRole("button", { name: /^Home$/ });
+  expect(homeBtn).toHaveClass("Mui-selected");
+  expect(homeBtn.querySelector('[role="status"]')).toBeNull();
+  expect(
+    screen.getByRole("button", { name: /^Documents$/ })
+  ).toBeInTheDocument();
+  expect(
+    screen.getByRole("button", { name: /^References$/ })
+  ).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /^Chats$/ })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /^Library$/ })).toBeInTheDocument();
+
+  // Global More section includes Files, Skills, Examples, Tutorials, Costs, Settings.
+  const moreHeading = screen.getByText("More");
+  expect(moreHeading).toBeInTheDocument();
+  const filesBtn = screen.getByRole("button", { name: /^Files$/ });
+  expect(filesBtn).toBeInTheDocument();
+  expect(
+    moreHeading.compareDocumentPosition(filesBtn) &
+      Node.DOCUMENT_POSITION_FOLLOWING
+  ).toBeTruthy();
+  expect(screen.getByRole("button", { name: /^Skills$/ })).toBeInTheDocument();
+  expect(
+    screen.getByRole("button", { name: /^Examples$/ })
+  ).toBeInTheDocument();
+  expect(
+    screen.getByRole("button", { name: /^Tutorials$/ })
+  ).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /^Costs$/ })).toBeInTheDocument();
+  expect(
+    screen.getByRole("button", { name: /^Settings$/ })
+  ).toBeInTheDocument();
+
+  // Expanding the project switcher reveals all projects and New project.
+  await user.click(switcher);
+  expect(screen.getByText("Active")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /Project B/ })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /New project/ })).toBeInTheDocument();
+});
+
+it("switches projects and closes the sheet cleanly", async () => {
+  const user = userEvent.setup();
+  renderPanel();
+
+  await user.click(screen.getByRole("button", { name: /Project A/ }));
+  await user.click(screen.getByRole("button", { name: /Project B/ }));
+  expect(mockOpenProject).toHaveBeenCalledWith({
+    id: "project-b",
+    name: "Project B"
+  });
   expect(usePanelStore.getState().panel.isVisible).toBe(false);
 });
 
-it("shows Chats in place of a persisted Examples panel view", () => {
-  usePanelStore.getState().setActiveView("examples");
-  renderPanel();
-
-  expect(screen.getByTestId("chat-list")).toBeInTheDocument();
-  expect(usePanelStore.getState().panel.activeView).toBe("chats");
-});
-
-it("switches the sheet to the view whose tab was tapped", async () => {
+it("opens New project dialog from the project switcher section", async () => {
   const user = userEvent.setup();
   renderPanel();
 
-  await user.click(screen.getByLabelText("Chats"));
-  expect(usePanelStore.getState().panel.activeView).toBe("chats");
-  expect(screen.getByTestId("chat-list")).toHaveAttribute(
-    "data-project-id",
-    "project-a"
-  );
-  expect(screen.queryByTestId("create-chat")).not.toBeInTheDocument();
-
-  await user.click(screen.getByLabelText("Project files"));
-  expect(usePanelStore.getState().panel.activeView).toBe("files");
-  expect(screen.getByTestId("workspace-tree")).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: /Project A/ }));
+  await user.click(screen.getByRole("button", { name: /New project/ }));
+  expect(usePanelStore.getState().panel.isVisible).toBe(false);
+  expect(screen.getByTestId("new-project-dialog")).toBeInTheDocument();
 });
 
-it("opens global skills from More without a create control", async () => {
+it("closes the sheet when tapping Home, Documents, References, Examples, or Settings", async () => {
   const user = userEvent.setup();
   renderPanel();
 
-  await user.click(screen.getByLabelText("More"));
-  await user.click(screen.getByRole("button", { name: /^Skills\b/ }));
+  await user.click(screen.getByRole("button", { name: /^Documents$/ }));
+  expect(mockOpenPageTab).toHaveBeenCalledWith("documents");
+  expect(usePanelStore.getState().panel.isVisible).toBe(false);
 
-  expect(screen.getByTestId("skill-list")).toBeInTheDocument();
-  expect(screen.queryByTestId("create-skill")).not.toBeInTheDocument();
+  act(() => {
+    usePanelStore.getState().setVisibility(true);
+  });
+  await user.click(screen.getByRole("button", { name: /^References$/ }));
+  expect(mockOpenPageTab).toHaveBeenCalledWith("entities");
+  expect(usePanelStore.getState().panel.isVisible).toBe(false);
+
+  act(() => {
+    usePanelStore.getState().setVisibility(true);
+  });
+  await user.click(screen.getByRole("button", { name: /^Home$/ }));
+  expect(mockOpenNewProjectTab).toHaveBeenCalled();
+  expect(usePanelStore.getState().panel.isVisible).toBe(false);
+
+  act(() => {
+    usePanelStore.getState().setVisibility(true);
+  });
+  await user.click(screen.getByRole("button", { name: /^Settings$/ }));
+  expect(mockOpenPageTab).toHaveBeenCalledWith("settings");
+  expect(usePanelStore.getState().panel.isVisible).toBe(false);
 });
 
-it("scopes the workspace tree to the active project", async () => {
+it("highlights Personal as active and resolves the personal project on mobile when activeProjectId is loose/unset", async () => {
+  const user = userEvent.setup();
+  mockActiveProject = "default";
+  renderPanel();
+
+  expect(mockResolvePersonalProject).toHaveBeenCalledWith("personal-project");
+  expect(screen.queryByText("In Personal")).toBeNull();
+  await user.click(screen.getByRole("button", { name: /Personal/ }));
+  expect(screen.getByText("Active")).toBeInTheDocument();
+});
+
+it("drills into Library, Chats, Files, and Skills with a Back to Browse button", async () => {
   const user = userEvent.setup();
   renderPanel();
 
-  await user.click(screen.getByLabelText("Project files"));
+  await user.click(screen.getByRole("button", { name: /^Library$/ }));
+  expect(screen.getByTestId("asset-grid")).toBeInTheDocument();
+  expect(usePanelStore.getState().panel.isVisible).toBe(true);
+
+  await user.click(screen.getByRole("button", { name: "Back to Browse" }));
+  expect(screen.getByRole("button", { name: /^Home$/ })).toBeInTheDocument();
+
+  await user.click(screen.getByRole("button", { name: /^Files$/ }));
   expect(screen.getByTestId("workspace-tree")).toHaveAttribute(
     "data-project-id",
     "project-a"
   );
-});
 
-describe("project sections", () => {
-  const sections = [
-    { tab: "Chats", testId: "chat-list" },
-    { tab: "Project files", testId: "workspace-tree" }
-  ];
-
-  it.each(sections)(
-    "shows the project name above $tab",
-    async ({ tab, testId }) => {
-      const user = userEvent.setup();
-      renderPanel();
-
-      await user.click(screen.getByLabelText(tab));
-
-      expect(
-        screen.getByRole("heading", { name: "Project A" })
-      ).toBeInTheDocument();
-      expect(screen.getByTestId(testId)).toHaveAttribute(
-        "data-project-id",
-        "project-a"
-      );
-    }
-  );
-
-  it("switches both sections to the other project", async () => {
-    const user = userEvent.setup();
-    const view = renderPanel();
-
-    mockActiveProject = "project-b";
-    view.rerender(
-      <ThemeProvider theme={mockTheme}>
-        <PanelLeft key="b" />
-      </ThemeProvider>
-    );
-
-    for (const { tab, testId } of sections) {
-      await user.click(screen.getByLabelText(tab));
-      expect(
-        screen.getByRole("heading", { name: "Project B" })
-      ).toBeInTheDocument();
-      expect(screen.getByTestId(testId)).toHaveAttribute(
-        "data-project-id",
-        "project-b"
-      );
-    }
-  });
-
-  it("leaves views outside the project sections without the name", async () => {
-    const user = userEvent.setup();
-    renderPanel();
-
-    await user.click(screen.getByLabelText("Library"));
-
-    expect(
-      screen.queryByRole("heading", { name: "Project A" })
-    ).not.toBeInTheDocument();
-  });
-});
-
-it("lists the active project's entities from the rail", async () => {
-  const user = userEvent.setup();
-  renderPanel();
-
-  await user.click(screen.getByLabelText("References"));
-  expect(screen.getByTestId("entity-list")).toHaveAttribute(
-    "data-project-id",
-    "project-a"
-  );
-  expect(screen.queryByTestId("documents-tree")).not.toBeInTheDocument();
-});
-
-it("maps a legacy document view to the files tree", () => {
-  usePanelStore.getState().setActiveView("storyboards");
-  renderPanel();
-
-  expect(screen.getByTestId("workspace-tree")).toBeInTheDocument();
-  expect(screen.queryByTestId("storyboard-list")).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Back to Browse" }));
+  await user.click(screen.getByRole("button", { name: /^Skills$/ }));
+  expect(screen.getByTestId("skill-list")).toBeInTheDocument();
 });

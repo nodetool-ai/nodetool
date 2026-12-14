@@ -32,7 +32,6 @@ import {
   TYPOGRAPHY
 } from "../ui_primitives";
 import { PROJECT_HOME_GLYPH, tabDisplayTitle } from "./tabTypeIdentity";
-import { useSimpleMode } from "../../hooks/useSimpleMode";
 import { PROJECT_COLOR } from "../projects/projectIdentity";
 
 interface MobileDocumentSelectorProps {
@@ -79,7 +78,6 @@ const styles = (theme: Theme) =>
     "&:active": {
       backgroundColor: theme.vars.palette.action.hover
     },
-    "& .glyph": { flexShrink: 0 },
     "& .doc-title": {
       flex: 1,
       minWidth: 0,
@@ -172,7 +170,6 @@ const MobileDocumentSelector = ({
   onRename
 }: MobileDocumentSelectorProps) => {
   const { t } = useTranslation();
-  const simple = useSimpleMode();
   const theme = useTheme();
   const buttonStyles = useMemo(() => styles(theme), [theme]);
   const listStyles = useMemo(() => sheetStyles(), []);
@@ -230,27 +227,16 @@ const MobileDocumentSelector = ({
         aria-expanded={open}
         aria-label={
           activeTab
-            ? t("i18n-next51.documents.openDocument", { title: tabDisplayTitle(activeTab, t, simple) })
+            ? t("i18n-next51.documents.openDocument", { title: tabDisplayTitle(activeTab, t) })
             : homeIsActive
               ? t("i18n-next51.documents.projectHomeSwitch")
               : t("i18n-next51.documents.openDocuments")
         }
         onClick={() => setOpen(true)}
       >
-        {activeTab ? (
-          <span className="glyph" style={{ color: typeColor[activeTab.type] }}>
-            {typeGlyph[activeTab.type]}
-          </span>
-        ) : (
-          homeIsActive && (
-            <span className="glyph" style={{ color: PROJECT_COLOR }}>
-              {PROJECT_HOME_GLYPH}
-            </span>
-          )
-        )}
         <span className="doc-title">
           {activeTab
-            ? tabDisplayTitle(activeTab, t, simple)
+            ? tabDisplayTitle(activeTab, t)
             : homeIsActive
               ? t("i18n-next51.documents.projectHome")
               : t("i18n-next51.documents.noDocumentOpen")}
@@ -317,12 +303,12 @@ const MobileDocumentSelector = ({
                     {typeGlyph[tab.type]}
                   </span>
                 }
-                primary={tabDisplayTitle(tab, t, simple)}
+                primary={tabDisplayTitle(tab, t)}
                 secondary={tab.type}
                 secondaryAction={
                   <CloseButton
                     className="row-close"
-                    tooltip={t("i18n-next51.documents.closeDocument", { title: tabDisplayTitle(tab, t, simple) })}
+                    tooltip={t("i18n-next51.documents.closeDocument", { title: tabDisplayTitle(tab, t) })}
                     onClick={() => onClose(tab)}
                   />
                 }
@@ -363,7 +349,7 @@ const MobileDocumentSelector = ({
                     buttonSx={ROW_SX}
                     icon={<DriveFileRenameOutlineOutlinedIcon fontSize="small" aria-hidden />}
                     primary={t("pass3_33.projects.documentCard.rename")}
-                    secondary={tabDisplayTitle(renameActive, t, simple)}
+                    secondary={tabDisplayTitle(renameActive, t)}
                   />
                 </ListGroup>
               )}

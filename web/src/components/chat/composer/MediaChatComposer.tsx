@@ -13,10 +13,15 @@ import { useTheme } from "@mui/material/styles";
 import useMediaQuery from "@mui/material/useMediaQuery";
 import AddIcon from "@mui/icons-material/AddOutlined";
 import ArrowUpwardIcon from "@mui/icons-material/ArrowUpward";
+import AttachFileOutlinedIcon from "@mui/icons-material/AttachFileOutlined";
 
 import {
+  ContextMenu,
   FlexRow,
+  ListSubheader,
   LoadingSpinner,
+  MenuItemPrimitive,
+  StatusDot,
   Text,
   Tooltip,
   SPACING
@@ -76,6 +81,9 @@ const MOBILE_TEXTAREA_MAX_HEIGHT = 140;
  *  the chips stay on one line in a narrow column (the project agent) as well
  *  as on a phone. */
 const NARROW_CARD_WIDTH = 520;
+/** Only drop the permission-mode chip label at extreme micro-widths so docks
+ *  (300–520px) and phones (390px) keep a legible mode label instead of `● ^`. */
+const PERMISSION_COMPACT_CARD_WIDTH = 260;
 /** From here up to this width the chip row shrinks its chips instead of wrapping. */
 const SHRINK_CARD_WIDTH = 900;
 /** Below this width a wrapped row serves better than shrunken chips. */
@@ -84,6 +92,34 @@ const WRAP_CARD_WIDTH = 720;
 const NO_COMMANDS: readonly ChatCommand[] = [];
 
 const PERMISSION_MODES: readonly PermissionMode[] = ["plan", "default", "auto"];
+
+interface PermissionModeOption {
+  readonly id: PermissionMode;
+  readonly labelKey: string;
+  readonly descriptionKey: string;
+  readonly tone: "info" | "warning" | "success";
+}
+
+const PERMISSION_MODE_OPTIONS: readonly PermissionModeOption[] = [
+  {
+    id: "plan",
+    labelKey: "plan",
+    descriptionKey: "planDescription",
+    tone: "info"
+  },
+  {
+    id: "default",
+    labelKey: "default",
+    descriptionKey: "defaultDescription",
+    tone: "warning"
+  },
+  {
+    id: "auto",
+    labelKey: "auto",
+    descriptionKey: "autoDescription",
+    tone: "success"
+  }
+];
 
 /** Split `/name argument` into its parts, or null for an ordinary prompt. */
 const parseCommand = (
@@ -168,22 +204,48 @@ const MediaChatComposer: React.FC<MediaChatComposerProps> = ({
   const [cardWidth, setCardWidth] = useState(0);
   const isBusy = isLoading || isStreaming;
 
-  // The composer is hosted in columns of very different widths, so the chip
-  // layout follows the card rather than the viewport.
+  const adjustHeight = useCallback(() => {
+    const el = textareaRef.current;
+    if (!el) {
+      return;
+    }
+    const max = isMobile
+      ? MOBILE_TEXTAREA_MAX_HEIGHT
+      : TEXTAREA_MAX_HEIGHT;
+    el.style.height = "auto";
+    const measured = el.scrollHeight;
+    if (measured <= 0) {
+      el.style.height = "";
+      el.style.overflowY = "hidden";
+      return;
+    }
+    el.style.height = `${Math.min(measured, max)}px`;
+    el.style.overflowY = measured > max ? "auto" : "hidden";
+  }, [isMobile]);
+
+  // The composer is hosted in columns of very different widths (and inside
+  // display:none tabs on mobile), so both chip layout and textarea height
+  // follow live container size changes via ResizeObserver.
   useLayoutEffect(() => {
     const el = composeCardRef.current;
     if (!el || typeof ResizeObserver === "undefined") {
       return;
     }
     const observer = new ResizeObserver(([entry]) => {
-      setCardWidth(entry.contentRect.width);
+      const nextWidth = entry.contentRect.width;
+      setCardWidth(nextWidth);
+      if (nextWidth > 0) {
+        adjustHeight();
+      }
     });
     observer.observe(el);
     return () => observer.disconnect();
-  }, []);
+  }, [adjustHeight]);
 
   /** Icon-first chips on one non-wrapping line. */
   const isCompact = isMobile || (cardWidth > 0 && cardWidth < NARROW_CARD_WIDTH);
+  const isPermissionCompact =
+    cardWidth > 0 && cardWidth < PERMISSION_COMPACT_CARD_WIDTH;
   const shrinksChips =
     !isMobile && cardWidth >= WRAP_CARD_WIDTH && cardWidth < SHRINK_CARD_WIDTH;
 
@@ -222,10 +284,25 @@ const MediaChatComposer: React.FC<MediaChatComposerProps> = ({
   const { isDragging, handleDragOver, handleDragLeave, handleDrop } =
     useDragAndDrop(uploadFiles, addDroppedFiles);
 
-  // The plus button opens one dialog for every kind of reference: library
-  // assets, entities, project documents, and local uploads.
+  // The plus button opens a compact composer menu (attach dialog + approval
+  // mode) when model controls are enabled, or the attach dialog directly when
+  // hidden in Studio.
+  const [attachMenuAnchor, setAttachMenuAnchor] = useState<HTMLElement | null>(
+    null
+  );
   const [attachDialogOpen, setAttachDialogOpen] = useState(false);
   const openAttachDialog = useCallback(() => setAttachDialogOpen(true), []);
+  const handlePlusClick = useCallback(
+    (event: React.MouseEvent<HTMLButtonElement>) => {
+      if (hideModelPicker) {
+        openAttachDialog();
+        return;
+      }
+      setAttachMenuAnchor(event.currentTarget);
+    },
+    [hideModelPicker, openAttachDialog]
+  );
+  const closeAttachMenu = useCallback(() => setAttachMenuAnchor(null), []);
   // The dialog does not hand focus back to the plus button: closing it, with
   // or without a pick, returns the user to the prompt they were writing.
   const attachFocusPending = useRef(false);
@@ -355,19 +432,6 @@ const MediaChatComposer: React.FC<MediaChatComposerProps> = ({
     resetNavigation: resetHistoryNavigation
   } = usePromptHistory({ value: prompt, setValue: setPrompt, textareaRef });
 
-  const adjustHeight = useCallback(() => {
-    const el = textareaRef.current;
-    if (!el) {
-      return;
-    }
-    const max = isMobile
-      ? MOBILE_TEXTAREA_MAX_HEIGHT
-      : TEXTAREA_MAX_HEIGHT;
-    el.style.height = "auto";
-    el.style.height = `${Math.min(el.scrollHeight, max)}px`;
-    el.style.overflowY = el.scrollHeight > max ? "auto" : "hidden";
-  }, [isMobile]);
-
   /** Set when a seed lands, so the caret follows it once React has rendered
    *  the new text — reading `el.value` any earlier gives the old prompt. */
   const seedCaretPending = useRef(false);
@@ -393,7 +457,7 @@ const MediaChatComposer: React.FC<MediaChatComposerProps> = ({
     // regardless of `autoFocusEnabled`.
     el.focus();
     el.setSelectionRange(el.value.length, el.value.length);
-  }, [prompt, adjustHeight]);
+  }, [prompt, placeholderOverride, adjustHeight]);
 
   // Skipped on touch, where the virtual keyboard would cover the composer.
   useEffect(() => {
@@ -810,7 +874,8 @@ const MediaChatComposer: React.FC<MediaChatComposerProps> = ({
         <div
           className={`media-chip-row${isCompact ? " narrow" : ""}${shrinksChips ? " shrink" : ""}`}
         >
-          {/* Chip cluster: attach and permission chips. */}
+          {/* Chip cluster: + menu (attach + approval mode), plus inline
+              permission pill only when switched away from default ("ask"). */}
           <div className="media-chip-main">
             <MediaControlChip
               icon={
@@ -820,16 +885,87 @@ const MediaChatComposer: React.FC<MediaChatComposerProps> = ({
                   <AddIcon fontSize="small" />
                 )
               }
-              title={isUploading ? t("i18n-next54.composer.uploading") : t("i18n-next54.composer.addToMessage")}
-              onClick={openAttachDialog}
+              title={
+                isUploading
+                  ? t("i18n-next54.composer.uploading")
+                  : t("i18n-next54.composer.addToMessage")
+              }
+              active={Boolean(attachMenuAnchor)}
+              onClick={handlePlusClick}
               disabled={disabled}
               showChevron={false}
             />
 
-            {!hideModelPicker && (
-              <PermissionSelector threadId={threadId} compact={isCompact} />
+            {!hideModelPicker && permissionMode !== "default" && (
+              <PermissionSelector
+                threadId={threadId}
+                compact={isPermissionCompact}
+              />
             )}
           </div>
+
+          {!hideModelPicker && (
+            <ContextMenu
+              open={Boolean(attachMenuAnchor)}
+              anchorEl={attachMenuAnchor}
+              onClose={closeAttachMenu}
+              anchorOrigin={{ vertical: "top", horizontal: "left" }}
+              transformOrigin={{ vertical: "bottom", horizontal: "left" }}
+              minWidth={260}
+              paperSx={{ maxWidth: 320 }}
+              slotProps={{
+                list: { "aria-label": t("i18n-next54.composer.addToMessage") }
+              }}
+            >
+              <MenuItemPrimitive
+                label={t("i18n-next54.composer.attachFilesAndReferences", {
+                  defaultValue: "Attach files or references…"
+                })}
+                icon={<AttachFileOutlinedIcon fontSize="small" />}
+                onClick={() => {
+                  closeAttachMenu();
+                  openAttachDialog();
+                }}
+              />
+              <ListSubheader>
+                {t("i18n-next22.chat.composer.permission.permissionMode")}
+              </ListSubheader>
+              {PERMISSION_MODE_OPTIONS.map((option) => {
+                const dotColor =
+                  option.tone === "info"
+                    ? theme.vars.palette.grey[500]
+                    : option.tone === "success"
+                      ? theme.vars.palette.grey[200]
+                      : theme.vars.palette.grey[400];
+                return (
+                  <MenuItemPrimitive
+                    key={option.id}
+                    label={t(
+                      `i18n-next22.chat.composer.permission.modes.${option.labelKey}`
+                    )}
+                    secondary={t(
+                      `i18n-next22.chat.composer.permission.modes.${option.descriptionKey}`
+                    )}
+                    icon={
+                      <StatusDot
+                        size="medium"
+                        sx={{
+                          bgcolor: dotColor,
+                          boxShadow: `0 0 6px ${dotColor}`
+                        }}
+                      />
+                    }
+                    checkable="radio"
+                    checked={permissionMode === option.id}
+                    onClick={() => {
+                      setPermissionMode(threadId ?? currentThreadId, option.id);
+                      closeAttachMenu();
+                    }}
+                  />
+                );
+              })}
+            </ContextMenu>
+          )}
 
           {/* Send, or Stop while a run is in flight. Send stays visible while
               the prompt is empty so the composer always shows where the

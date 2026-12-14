@@ -335,7 +335,7 @@ describe("ProviderOnboardingCard", () => {
     renderCard(anthropic, { configured: true });
 
     await userEvent.click(screen.getByRole("button", { name: /replace key/i }));
-    const input = screen.getByPlaceholderText(/paste your anthropic api key/i);
+    const input = screen.getByLabelText(/anthropic api key/i);
     expect(input).toHaveValue("");
     await userEvent.type(input, "sk-replacement");
     await userEvent.click(screen.getByRole("button", { name: /^replace$/i }));

@@ -68,6 +68,33 @@ describe("buildUiContext", () => {
     });
     expect(omitted?.document_edit_mode).toBeUndefined();
   });
+
+  it("includes open entity workspace tabs in ui_context", () => {
+    useWorkspaceTabsStore.setState({
+      tabs: [
+        {
+          id: "entity:ent-1",
+          type: "entity",
+          ref: "ent-1",
+          mode: "edit",
+          title: "Marta"
+        }
+      ],
+      activeTabId: "entity:ent-1"
+    } as Partial<ReturnType<typeof useWorkspaceTabsStore.getState>>);
+
+    const ctx = buildUiContext({ source: "entity_assistant" });
+    expect(ctx?.focused).toEqual({
+      type: "entity",
+      id: "ent-1",
+      title: "Marta"
+    });
+    expect(ctx?.open).toContainEqual({
+      type: "entity",
+      id: "ent-1",
+      title: "Marta"
+    });
+  });
 });
 
 describe("resolveUiContext", () => {

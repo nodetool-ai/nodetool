@@ -1,10 +1,14 @@
-import { render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ThemeProvider } from "@mui/material/styles";
 import mockTheme from "../../../__mocks__/themeMock";
 import CreateSurface from "../CreateSurface";
 import useMediaGenerationStore from "../../../stores/MediaGenerationStore";
+import { useAuth } from "../../../stores/useAuth";
+import { useOnboardingStore } from "../../../stores/OnboardingStore";
+import { useSettingsPageStore } from "../../../stores/SettingsPageStore";
+import { useWorkspaceTabsStore } from "../../../stores/WorkspaceTabsStore";
 import {
   EMPTY_CREATE_DRAFT,
   GLOBAL_CREATE_SESSION,
@@ -28,6 +32,10 @@ jest.mock("../../../lib/firstResult", () => ({
 }));
 let assetListData: { assets: unknown[] } | undefined = { assets: [] };
 let sessionRecords: unknown[] = [];
+const mockAssetListCalls: Array<{
+  input: { content_type: string; project_id?: string };
+  options?: { enabled?: boolean };
+}> = [];
 const mockNameSession = jest.fn(async (..._args: [string, string]) => undefined);
 // Only a media thread's messages are read, and these tabs have none.
 jest.mock("../../../stores/GlobalChatStore", () => {
@@ -55,16 +63,38 @@ jest.mock("../../../trpc/client", () => ({
     },
     assets: {
       list: {
-        useQuery: ({ content_type }: { content_type: string }) => ({
-          data: {
-            assets: (assetListData?.assets ?? []).filter((asset) =>
-              (asset as { content_type: string }).content_type.startsWith(content_type)
-            )
-          },
-          isLoading: false,
-          error: null,
-          refetch: jest.fn()
-        })
+        useQuery: (
+          input: { content_type: string; project_id?: string },
+          options?: { enabled?: boolean }
+        ) => {
+          mockAssetListCalls.push({ input, options });
+          const { content_type, project_id } = input;
+          return {
+            data: {
+              assets: (assetListData?.assets ?? []).filter((asset) => {
+                const record = asset as { content_type: string; project_id?: string | null };
+                if (!record.content_type.startsWith(content_type)) {
+                  return false;
+                }
+                if (!project_id) {
+                  return true;
+                }
+                if (project_id.startsWith("personal:")) {
+                  return (
+                    record.project_id === project_id ||
+                    record.project_id === "default" ||
+                    record.project_id === null ||
+                    record.project_id === undefined
+                  );
+                }
+                return record.project_id === project_id;
+              })
+            },
+            isLoading: false,
+            error: null,
+            refetch: jest.fn()
+          };
+        }
       }
     }
   }
@@ -79,6 +109,16 @@ jest.mock("../../chat/composer/ModeChips", () => ({
 jest.mock("../../chat/composer/MediaCostEstimate", () => ({
   __esModule: true,
   default: () => null
+}));
+const mockUseExtensionStatus = jest.fn((_enabled?: boolean) => ({
+  status: { connected: true, hostInstalled: true, distPath: "", distExists: true },
+  isLoading: false
+}));
+jest.mock("../../../serverState/useExtensionStatus", () => ({
+  useExtensionStatus: (enabled?: boolean) => mockUseExtensionStatus(enabled)
+}));
+jest.mock("../../../lib/appNavigation", () => ({
+  navigateTo: jest.fn()
 }));
 jest.mock("../../chat/composer/useModeProviderSetup", () => ({
   useModeProviderSetup: () => ({ needsSetup: false, reason: null, openSetup: jest.fn() })
@@ -117,7 +157,15 @@ const seedGenerations = (...items: GenerationActivity[]) =>
     generations: Object.fromEntries(items.map((item) => [item.id, item]))
   });
 
-const renderSurface = (props: { sessionId?: string; projectId?: string } = {}) =>
+const renderSurface = (
+  props: {
+    sessionId?: string;
+    projectId?: string;
+    home?: boolean;
+    projectName?: string;
+    headerAction?: React.ReactNode;
+  } = {}
+) =>
   render(
     <QueryClientProvider client={new QueryClient()}>
       <ThemeProvider theme={mockTheme}>
@@ -136,13 +184,32 @@ const draft = (sessionId: string = GLOBAL_CREATE_SESSION) =>
   createDraftOf(useCreateViewStore.getState(), sessionId);
 
 describe("CreateSurface", () => {
+  let pauseSpy: jest.SpyInstance;
+
+  beforeAll(() => {
+    pauseSpy = jest
+      .spyOn(HTMLMediaElement.prototype, "pause")
+      .mockImplementation(() => undefined);
+  });
+
+  afterAll(() => {
+    pauseSpy.mockRestore();
+  });
+
   beforeEach(() => {
     send.mockClear();
     mockNameSession.mockClear();
+    useOnboardingStore.setState({ firstResult: false });
+    mockAssetListCalls.length = 0;
     assetListData = { assets: [] };
     sessionRecords = [];
     seedGenerations();
     useCreateViewStore.setState({ drafts: {} });
+    useWorkspaceTabsStore.setState({
+      activeProjectId: null,
+      personalProjectId: null
+    });
+    useAuth.setState({ user: null });
     useMediaGenerationStore.setState({
       image: {
         ...useMediaGenerationStore.getState().image,
@@ -432,6 +499,508 @@ describe("CreateSurface", () => {
     it("has no scope choice in the Create view without a session", () => {
       renderSurface();
       expect(screen.queryByRole("group", { name: "Which takes to show" })).not.toBeInTheDocument();
+    });
+  });
+
+  describe("home feed", () => {
+    it("queries and displays assets and tracked generations scoped to the active project", () => {
+      useWorkspaceTabsStore.setState({
+        activeProjectId: "proj-a",
+        personalProjectId: "personal:u1"
+      });
+      seedGenerations(
+        generation("gen-a", {
+          startedAt: 300,
+          request: { mode: "image", provider: "fake", model: "flux", project_id: "proj-a" }
+        }),
+        generation("gen-b", {
+          startedAt: 400,
+          request: { mode: "image", provider: "fake", model: "flux", project_id: "proj-b" }
+        })
+      );
+      assetListData = {
+        assets: [
+          {
+            id: "asset-a",
+            name: "project-a-photo.png",
+            content_type: "image/png",
+            project_id: "proj-a",
+            created_at: new Date(200).toISOString(),
+            metadata: null
+          },
+          {
+            id: "asset-b",
+            name: "project-b-photo.png",
+            content_type: "image/png",
+            project_id: "proj-b",
+            created_at: new Date(250).toISOString(),
+            metadata: null
+          }
+        ]
+      };
+
+      renderSurface({ home: true });
+
+      const queriedTypes = mockAssetListCalls.slice(-3).map((call) => ({
+        content_type: call.input.content_type,
+        project_id: call.input.project_id,
+        enabled: call.options?.enabled
+      }));
+      expect(queriedTypes).toEqual([
+        { content_type: "image", project_id: "proj-a", enabled: true },
+        { content_type: "video", project_id: "proj-a", enabled: true },
+        { content_type: "audio", project_id: "proj-a", enabled: true }
+      ]);
+
+      const items = within(screen.getByRole("list", { name: "Generations" })).getAllByRole("listitem");
+      expect(items.map((item) => item.textContent)).toEqual([
+        expect.stringContaining("prompt gen-a"),
+        expect.stringContaining("project-a-photo.png")
+      ]);
+    });
+
+    it("switches cleanly between named projects and Personal and resets kind filter", async () => {
+      const user = userEvent.setup();
+      useWorkspaceTabsStore.setState({
+        activeProjectId: "proj-a",
+        personalProjectId: "personal:u1"
+      });
+      assetListData = {
+        assets: [
+          {
+            id: "a-img",
+            name: "alpha-still.png",
+            content_type: "image/png",
+            project_id: "proj-a",
+            created_at: new Date(200).toISOString(),
+            metadata: null
+          },
+          {
+            id: "a-vid",
+            name: "alpha-clip.mp4",
+            content_type: "video/mp4",
+            project_id: "proj-a",
+            created_at: new Date(210).toISOString(),
+            metadata: null
+          },
+          {
+            id: "p-img",
+            name: "personal-still.png",
+            content_type: "image/png",
+            project_id: "personal:u1",
+            created_at: new Date(220).toISOString(),
+            metadata: null
+          }
+        ]
+      };
+
+      renderSurface({ home: true });
+      await user.click(screen.getByRole("button", { name: "Videos" }));
+      expect(
+        within(screen.getByRole("list", { name: "Generations" }))
+          .getAllByRole("listitem")
+          .map((item) => item.textContent)
+      ).toEqual([expect.stringContaining("alpha-clip.mp4")]);
+
+      act(() => {
+        useWorkspaceTabsStore.getState().setActiveProjectId("personal:u1");
+      });
+
+      // Filter resets to All so Personal's image is immediately shown.
+      const items = within(screen.getByRole("list", { name: "Generations" })).getAllByRole("listitem");
+      expect(items.map((item) => item.textContent)).toEqual([
+        expect.stringContaining("personal-still.png")
+      ]);
+    });
+
+    it("falls back to personal:<userId> before personalProjectId is resolved", () => {
+      useAuth.setState({ user: { id: "u42" } as never });
+      renderSurface({ home: true });
+      const latestCalls = mockAssetListCalls.slice(-3);
+      expect(latestCalls.every((call) => call.input.project_id === "personal:u42")).toBe(true);
+    });
+
+    it("tags Home submissions with the active project id", async () => {
+      const user = userEvent.setup();
+      useWorkspaceTabsStore.setState({
+        activeProjectId: "proj-home",
+        personalProjectId: "personal:u1"
+      });
+      renderSurface({ home: true });
+      await user.type(screen.getByRole("textbox"), "harbor dawn");
+      await user.click(screen.getByRole("button", { name: "Generate" }));
+
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(send.mock.calls[0][0].data).toMatchObject({
+        prompt: "harbor dawn",
+        project_id: "proj-home"
+      });
+    });
+
+    it("starts compact while idle on Home, expands on focus, and keeps variable trays above mode controls", async () => {
+      const user = userEvent.setup();
+      const { container } = renderSurface({ home: true });
+
+      const floating = container.querySelector(".create-floating-prompt") as HTMLElement;
+      expect(floating).not.toBeNull();
+      expect(container.querySelector(".create-floating-fade")).not.toBeNull();
+      expect(window.getComputedStyle(floating).bottom).toBe(mockTheme.spacing(4));
+      expect(container.querySelector(".create-variable-tray")).toBeNull();
+      // Idle Home bar starts compact without mounting the secondary mode/settings rows.
+      expect(container.querySelector(".create-prompt-bar")).toHaveAttribute("data-compact", "true");
+      expect(container.querySelector(".create-mode-row")).toBeNull();
+
+      // Focusing the prompt expands the floating composer cleanly without losing focus.
+      const textbox = screen.getByRole("textbox");
+      await user.click(textbox);
+      expect(textbox).toHaveFocus();
+      expect(container.querySelector(".create-prompt-bar")).not.toHaveAttribute("data-compact");
+
+      // Switch to Image Edit, which mounts the references tray above mode controls.
+      const modes = screen.getByRole("group", { name: "How to create it" });
+      await user.click(within(modes).getByRole("button", { name: "Edit" }));
+
+      const tray = container.querySelector(".create-variable-tray");
+      const modeRow = container.querySelector(".create-mode-row");
+      const settingsRow = container.querySelector(".create-settings-row");
+      expect(tray).not.toBeNull();
+      expect(modeRow).not.toBeNull();
+      expect(settingsRow).not.toBeNull();
+
+      // In floating mode, the variable tray precedes the mode row so expanding
+      // upward keeps the mode buttons, prompt, and settings row stationary.
+      expect(
+        tray!.compareDocumentPosition(modeRow!) & Node.DOCUMENT_POSITION_FOLLOWING
+      ).toBeTruthy();
+
+      // Mode row and settings row stay single-line on desktop.
+      expect(window.getComputedStyle(modeRow!).flexWrap).toBe("nowrap");
+      expect(window.getComputedStyle(settingsRow!).flexWrap).toBe("nowrap");
+
+      // Primary Generate CTA stays prominent (semibold >= 600, large control height).
+      const generateBtn = screen.getByRole("button", { name: "Generate" });
+      expect(Number(window.getComputedStyle(generateBtn).fontWeight)).toBeGreaterThanOrEqual(600);
+    });
+
+    it("keeps mode controls at the top in a non-floating Create tab", async () => {
+      const user = userEvent.setup();
+      const { container } = renderSurface();
+      const modes = screen.getByRole("group", { name: "How to create it" });
+      await user.click(within(modes).getByRole("button", { name: "Edit" }));
+
+      const tray = container.querySelector(".create-variable-tray");
+      const modeRow = container.querySelector(".create-mode-row");
+      expect(tray).not.toBeNull();
+      expect(modeRow).not.toBeNull();
+      expect(
+        modeRow!.compareDocumentPosition(tray!) & Node.DOCUMENT_POSITION_FOLLOWING
+      ).toBeTruthy();
+    });
+
+    it("uses the hover waveform player on Home audio tiles with labels visible at rest", () => {
+      useWorkspaceTabsStore.setState({
+        activeProjectId: "proj-a",
+        personalProjectId: "personal:u1"
+      });
+      assetListData = {
+        assets: [
+          {
+            id: "audio-1",
+            name: "podcast.wav",
+            content_type: "audio/wav",
+            project_id: "proj-a",
+            get_url: "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQAAAAA=",
+            thumb_url: "data:image/gif;base64,R0lGODlhAQABAAAAACwAAAAAAQABAAA=",
+            created_at: new Date(200).toISOString(),
+            metadata: null
+          },
+          {
+            id: "img-1",
+            name: "still.png",
+            content_type: "image/png",
+            project_id: "proj-a",
+            get_url: "data:image/gif;base64,R0lGODlhAQABAAAAACwAAAAAAQABAAA=",
+            thumb_url: "data:image/gif;base64,R0lGODlhAQABAAAAACwAAAAAAQABAAA=",
+            created_at: new Date(100).toISOString(),
+            metadata: null
+          }
+        ]
+      };
+
+      const { container } = renderSurface({ home: true });
+      const items = container.querySelectorAll("[data-testid='create-grid-item']");
+      expect(items).toHaveLength(2);
+      const audioItem = items[0];
+      const imageItem = items[1];
+
+      const audio = audioItem.querySelector("audio");
+      expect(audio).not.toBeNull();
+      expect(audio!.hasAttribute("controls")).toBe(false);
+      expect(screen.getByRole("button", { name: "Play podcast.wav" })).toBeInTheDocument();
+
+      const audioLabel = audioItem.querySelector(".media-thumbnail-label");
+      expect(audioLabel).not.toBeNull();
+      expect(window.getComputedStyle(audioLabel!).bottom).toBe("0px");
+      expect(window.getComputedStyle(audioLabel!).opacity).toBe("1");
+
+      const imageLabel = imageItem.querySelector(".media-thumbnail-label");
+      expect(imageLabel).not.toBeNull();
+      expect(window.getComputedStyle(imageLabel!).opacity).toBe("0");
+    });
+
+    it("renders the deterministic waveform fallback and visible filename pill on Home audio tiles without a stored thumbnail", () => {
+      useWorkspaceTabsStore.setState({
+        activeProjectId: "proj-a",
+        personalProjectId: "personal:u1"
+      });
+      assetListData = {
+        assets: [
+          {
+            id: "audio-no-thumb",
+            name: "podcast_episode_12.mp3",
+            content_type: "audio/mpeg",
+            project_id: "proj-a",
+            get_url: "data:audio/mpeg;base64,SUQz",
+            thumb_url: null,
+            created_at: new Date(200).toISOString(),
+            metadata: null
+          }
+        ]
+      };
+
+      const { container } = renderSurface({ home: true });
+      const audioItem = container.querySelector("[data-testid='create-grid-item']") as HTMLElement;
+      expect(audioItem).not.toBeNull();
+      expect(within(audioItem).getByTestId("audio-waveform-fallback")).toBeInTheDocument();
+      expect(within(audioItem).getByTestId("audio-waveform-baseline")).toBeInTheDocument();
+      expect(within(audioItem).getByTestId("audio-waveform-badge")).toBeInTheDocument();
+      expect(within(audioItem).getByText("podcast_episode_12.mp3")).toBeInTheDocument();
+      const label = audioItem.querySelector(".media-thumbnail-label") as HTMLElement;
+      expect(window.getComputedStyle(label).opacity).toBe("1");
+    });
+
+    it("enables lazy hover video preview on Home video tiles", () => {
+      const playSpy = jest
+        .spyOn(HTMLMediaElement.prototype, "play")
+        .mockResolvedValue(undefined);
+      try {
+        useWorkspaceTabsStore.setState({
+          activeProjectId: "proj-a",
+          personalProjectId: "personal:u1"
+        });
+        assetListData = {
+          assets: [
+            {
+              id: "vid-1",
+              name: "clip.mp4",
+              content_type: "video/mp4",
+              project_id: "proj-a",
+              get_url: "https://example.test/clip.mp4",
+              proxy_status: "ready",
+              proxy_url: "https://example.test/clip_proxy.mp4",
+              thumb_url: "data:image/gif;base64,R0lGODlhAQABAAAAACwAAAAAAQABAAA=",
+              created_at: new Date(200).toISOString(),
+              metadata: null
+            }
+          ]
+        };
+
+        const { container } = renderSurface({ home: true });
+        expect(container.querySelector("video")).toBeNull();
+
+        const tile = container.querySelector("[data-testid='create-grid-item'] [role='button']")!;
+        const thumb = tile.firstElementChild as HTMLElement;
+        fireEvent.mouseEnter(thumb);
+        const video = container.querySelector("video");
+        expect(video).not.toBeNull();
+        expect(video!.getAttribute("src")).toBe("https://example.test/clip_proxy.mp4");
+
+        fireEvent.mouseLeave(thumb);
+        expect(container.querySelector("video")).toBeNull();
+      } finally {
+        playSpy.mockRestore();
+      }
+    });
+
+    it("shows headerAction until OnboardingStore.firstResult is true and hides it afterward", () => {
+      useWorkspaceTabsStore.setState({
+        activeProjectId: "proj-a",
+        personalProjectId: "personal:u1"
+      });
+      useOnboardingStore.setState({ firstResult: false });
+      const { container, unmount } = renderSurface({
+        home: true,
+        headerAction: <button type="button">Set up</button>
+      });
+      const emptyHeader = container.querySelector(".create-home-header");
+      expect(emptyHeader).not.toBeNull();
+      expect(within(emptyHeader as HTMLElement).getByRole("button", { name: "Set up" })).toBeInTheDocument();
+      expect(within(emptyHeader as HTMLElement).queryByRole("group")).not.toBeInTheDocument();
+      unmount();
+
+      assetListData = {
+        assets: [
+          {
+            id: "asset-a",
+            name: "still.png",
+            content_type: "image/png",
+            project_id: "proj-a",
+            created_at: new Date(200).toISOString(),
+            metadata: null
+          }
+        ]
+      };
+      const populatedBeforeFirstResult = renderSurface({
+        home: true,
+        headerAction: <button type="button">Set up</button>
+      });
+      const header = populatedBeforeFirstResult.container.querySelector(".create-home-header");
+      expect(header).not.toBeNull();
+      expect(within(header as HTMLElement).getByRole("button", { name: "Set up" })).toBeInTheDocument();
+      expect(within(header as HTMLElement).getByRole("button", { name: "Images" })).toBeInTheDocument();
+      populatedBeforeFirstResult.unmount();
+
+      // Once OnboardingStore.firstResult is true, Set up is hidden cleanly.
+      useOnboardingStore.setState({ firstResult: true });
+      const afterFirstResult = renderSurface({
+        home: true,
+        headerAction: <button type="button">Set up</button>
+      });
+      const afterHeader = afterFirstResult.container.querySelector(".create-home-header");
+      expect(afterHeader).not.toBeNull();
+      expect(within(afterHeader as HTMLElement).queryByRole("button", { name: "Set up" })).not.toBeInTheDocument();
+      expect(within(afterHeader as HTMLElement).getByRole("button", { name: "Images" })).toBeInTheDocument();
+    });
+
+    it("offers a quiet ready-made example link beneath HomeStarters that opens Examples", async () => {
+      const user = userEvent.setup();
+      useWorkspaceTabsStore.setState({
+        tabs: [],
+        activeTabId: null,
+        activeProjectId: "proj-a",
+        personalProjectId: "personal:u1"
+      });
+      renderSurface({ home: true });
+
+      await user.click(
+        screen.getByRole("button", { name: /Or open a ready-made example/ })
+      );
+
+      const state = useWorkspaceTabsStore.getState();
+      expect(state.activeTabId).toBe("page:examples");
+      expect(state.tabs).toContainEqual(
+        expect.objectContaining({
+          type: "page",
+          ref: "examples",
+          title: "Examples"
+        })
+      );
+    });
+
+    it("omits the redundant project scope eyebrow and opens the Documents tab from the mobile View all documents link", async () => {
+      const user = userEvent.setup();
+      useWorkspaceTabsStore.setState({
+        tabs: [],
+        activeTabId: null,
+        activeProjectId: "proj-a",
+        personalProjectId: "personal:u1"
+      });
+      const { container } = renderSurface({ home: true, projectName: "Launch Video" });
+
+      expect(screen.queryByText("Launch Video · Home")).not.toBeInTheDocument();
+      const documentsLinkWrapper = container.querySelector(".create-home-documents-link");
+      expect(documentsLinkWrapper).not.toBeNull();
+      await user.click(
+        screen.getByRole("button", { name: /View all documents/ })
+      );
+
+      const state = useWorkspaceTabsStore.getState();
+      expect(state.activeTabId).toBe("page:documents");
+      expect(state.tabs).toContainEqual(
+        expect.objectContaining({
+          type: "page",
+          ref: "documents",
+          title: "Documents"
+        })
+      );
+    });
+
+    it("warns with a Browser extension settings link when an extension-backed model is selected while disconnected", async () => {
+      const user = userEvent.setup();
+      useSettingsPageStore.setState({
+        section: "general",
+        anchor: null,
+        anchorRequestId: 0
+      });
+      mockUseExtensionStatus.mockReturnValue({
+        status: { connected: false, hostInstalled: false, distPath: "", distExists: false },
+        isLoading: false
+      });
+      useMediaGenerationStore.setState({
+        image: {
+          ...useMediaGenerationStore.getState().image,
+          model: {
+            type: "image_model",
+            id: "gemini-web-image",
+            provider: "gemini_web",
+            name: "Gemini Web",
+            path: ""
+          }
+        }
+      });
+
+      renderSurface({ home: true });
+
+      expect(screen.getByText("Extension not connected")).toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "Browser extension" }));
+      expect(useSettingsPageStore.getState()).toMatchObject({
+        section: "integrations",
+        anchor: "browser-extension"
+      });
+    });
+
+    it("exposes a Browser extension link on failed compact Home tiles when the extension is disconnected", async () => {
+      const user = userEvent.setup();
+      useSettingsPageStore.setState({
+        section: "general",
+        anchor: null,
+        anchorRequestId: 0
+      });
+      mockUseExtensionStatus.mockReturnValue({
+        status: { connected: true, hostInstalled: true, distPath: "", distExists: true },
+        isLoading: false
+      });
+      useWorkspaceTabsStore.setState({
+        activeProjectId: "proj-a",
+        personalProjectId: "personal:u1"
+      });
+      useGenerationActivityStore.setState({
+        generations: {
+          "gen-ext-fail": {
+            id: "gen-ext-fail",
+            channel: "rpc",
+            status: "failed",
+            kind: "image",
+            prompt: "Cabin in snow",
+            model: "chatgpt-image",
+            source: null,
+            threadId: null,
+            request: { project_id: "proj-a", provider: "chatgpt", mode: "image" },
+            startedAt: 500,
+            endedAt: 600,
+            assetIds: [],
+            error: "The NodeTool browser extension is not connected."
+          }
+        }
+      });
+
+      renderSurface({ home: true });
+
+      await user.click(screen.getByRole("button", { name: "Browser extension" }));
+      expect(useSettingsPageStore.getState()).toMatchObject({
+        section: "integrations",
+        anchor: "browser-extension"
+      });
     });
   });
 });

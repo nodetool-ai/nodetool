@@ -6,7 +6,7 @@
  * the composer that starts a run.
  */
 
-import { memo, useCallback } from "react";
+import { memo, useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useMediaQuery } from "@mui/material";
 import { useTheme } from "@mui/material/styles";
@@ -17,6 +17,7 @@ import LinearScaleIcon from "@mui/icons-material/LinearScale";
 import AccountTreeIcon from "@mui/icons-material/AccountTree";
 import DashboardCustomizeOutlinedIcon from "@mui/icons-material/DashboardCustomizeOutlined";
 import DataObjectOutlinedIcon from "@mui/icons-material/DataObjectOutlined";
+import SettingsOutlinedIcon from "@mui/icons-material/SettingsOutlined";
 import TerminalIcon from "@mui/icons-material/Terminal";
 import TuneOutlinedIcon from "@mui/icons-material/TuneOutlined";
 import HistoryIcon from "@mui/icons-material/History";
@@ -28,20 +29,29 @@ import { useWorkflowApp } from "../../hooks/useWorkflowApp";
 import { useWorkflowScriptExport } from "../../hooks/useWorkflowScriptExport";
 import { useCanvasConversation } from "../../hooks/useCanvasConversation";
 import { useSettingsStore } from "../../stores/SettingsStore";
+import { usePanelStore } from "../../stores/PanelStore";
 import { useRightPanelStore } from "../../stores/RightPanelStore";
 import { useBottomPanelStore } from "../../stores/BottomPanelStore";
 import useCanvasChatDockStore from "../../stores/CanvasChatDockStore";
 import { useNotificationStore } from "../../stores/NotificationStore";
 import type { WorkspaceTab } from "../../stores/WorkspaceTabsStore";
+import { effectiveLeftDrawerWidth } from "../../config/constants";
 import {
   AssistantToggle,
+  Box,
   MenuItemPrimitive,
   ModeSwitch,
+  MOTION,
+  PanelHeader,
+  Popover,
+  reducedMotion,
   SaveStatus,
+  SPACING,
   ToolbarIconButton,
   UndoRedoButtons
 } from "../ui_primitives";
 import type { SaveStatusValue } from "../ui_primitives";
+import WorkflowForm from "../workflows/WorkflowForm";
 import WorkspaceDocumentBar from "./WorkspaceDocumentBar";
 import { DocumentMoreMenu } from "./documentBarParts";
 
@@ -124,8 +134,40 @@ const WorkflowDocumentBar = ({ tab }: WorkflowDocumentBarProps) => {
   const { conversationCount } = useCanvasConversation(workflowId);
   const conversationOpen = !conversationCollapsed;
 
+  const { leftPanelVisible, leftPanelSize, leftPanelView, leftPanelDragging } =
+    usePanelStore(
+      useShallow((state) => ({
+        leftPanelVisible: state.panel.isVisible,
+        leftPanelSize: state.panel.panelSize,
+        leftPanelView: state.panel.activeView,
+        leftPanelDragging: state.panel.isDragging
+      }))
+    );
+  // Workflow edit tabs keep the canvas full-bleed under an open floating left
+  // drawer, so inset the document bar itself to clear the drawer's right edge.
+  const leftDrawerOffset =
+    !isMobile && leftPanelVisible
+      ? effectiveLeftDrawerWidth(leftPanelSize, leftPanelView)
+      : 0;
+
+  const [settingsAnchor, setSettingsAnchor] = useState<HTMLElement | null>(
+    null
+  );
+  const getWorkflow = useWorkflowManager((state) => state.getWorkflow);
   const workflowJSON = useNodes((state) => state.workflowJSON);
   const workflowName = useNodes((state) => state.workflow?.name);
+  const activeWorkflow = settingsAnchor
+    ? (getWorkflow(workflowId) ?? null)
+    : null;
+  const handleToggleSettings = useCallback(
+    (event: React.MouseEvent<HTMLElement>) => {
+      setSettingsAnchor((current) => (current ? null : event.currentTarget));
+    },
+    []
+  );
+  const handleCloseSettings = useCallback(() => {
+    setSettingsAnchor(null);
+  }, []);
   const { openWorkflowApp, hasApp, isPending: isAppPending } = useWorkflowApp();
   const { convertToJsScript, downloadNodeScript, isExporting } =
     useWorkflowScriptExport();
@@ -172,115 +214,153 @@ const WorkflowDocumentBar = ({ tab }: WorkflowDocumentBarProps) => {
     : t("i18n-cont-panels-12.toolbar.makeApp");
 
   return (
-    <WorkspaceDocumentBar
-      tab={tab}
-      status={<SaveStatus state={status} onRetry={retry} />}
-      history={
-        !isMobile && (
-          <UndoRedoButtons
-            canUndo={canUndo}
-            canRedo={canRedo}
-            onUndo={() => undo()}
-            onRedo={() => redo()}
-          />
-        )
-      }
-      mode={
-        <ModeSwitch<EditorViewMode>
-          ariaLabel={t("i18n-cont-panels-12.toolbar.viewMode")}
-          iconOnly={isMobile}
-          options={modeOptions}
-          value={editorViewMode}
-          onChange={setEditorViewMode}
-        />
-      }
-      view={
-        <>
-          <AssistantToggle
-            open={conversationOpen}
-            onToggle={toggleConversation}
-            count={conversationCount}
-          />
-          <ToolbarIconButton
-            icon={<TuneOutlinedIcon />}
-            tooltip={
-              inspectorVisible
-                ? t("i18n-cont-panels-12.toolbar.hideInspector")
-                : t("i18n-cont-panels-12.toolbar.showInspector")
-            }
-            ariaLabel={t("i18n-cont-panels-12.toolbar.toggleInspector")}
-            active={inspectorVisible}
-            onClick={toggleInspector}
-          />
-        </>
-      }
-      actions={
-        <DocumentMoreMenu
-          items={(close) => [
-            <MenuItemPrimitive
-              key="app"
-              label={appLabel}
-              icon={<DashboardCustomizeOutlinedIcon fontSize="small" />}
-              disabled={isAppPending}
-              onClick={() => {
-                close();
-                void openWorkflowApp();
-              }}
-            />,
-            <MenuItemPrimitive
-              key="instant"
-              label={t("i18n-cont-panels-12.toolbar.instantUpdate")}
-              icon={<BoltIcon fontSize="small" />}
-              checkable="checkbox"
-              checked={instantUpdate}
-              dividerAfter
-              onClick={() => {
-                close();
-                setInstantUpdate(!instantUpdate);
-              }}
-            />,
-            <MenuItemPrimitive
-              key="versions"
-              label={t("documentEditor.versions.toggle")}
-              icon={<HistoryIcon fontSize="small" />}
-              onClick={() => {
-                close();
-                openVersionHistory();
-              }}
-            />,
-            <MenuItemPrimitive
-              key="json"
-              label={t("i18n-cont-panels-12.toolbar.downloadJson")}
-              icon={<DownloadIcon fontSize="small" />}
-              onClick={() => {
-                close();
-                downloadJson();
-              }}
-            />,
-            <MenuItemPrimitive
-              key="js"
-              label={t("i18n-cont-panels-12.toolbar.convertToJsScript")}
-              icon={<DataObjectOutlinedIcon fontSize="small" />}
-              disabled={isExporting}
-              onClick={() => {
-                close();
-                void convertToJsScript();
-              }}
-            />,
-            <MenuItemPrimitive
-              key="node"
-              label={t("i18n-cont-panels-12.toolbar.downloadNodeScript")}
-              icon={<TerminalIcon fontSize="small" />}
-              disabled={isExporting}
-              onClick={() => {
-                close();
-                void downloadNodeScript();
-              }}
+    <>
+      <Box
+        style={{ paddingLeft: leftDrawerOffset }}
+        sx={{
+          flexShrink: 0,
+          backgroundColor: "background.paper",
+          borderBottom: 1,
+          borderColor: "divider",
+          transition: leftPanelDragging ? "none" : `padding-left ${MOTION.slow}`,
+          ...reducedMotion({ transition: MOTION.none }),
+          "& > .document-bar": { borderBottom: "none" }
+        }}
+      >
+        <WorkspaceDocumentBar
+          tab={tab}
+          status={<SaveStatus state={status} onRetry={retry} />}
+          history={
+            !isMobile && (
+              <UndoRedoButtons
+                canUndo={canUndo}
+                canRedo={canRedo}
+                onUndo={() => undo()}
+                onRedo={() => redo()}
+              />
+            )
+          }
+          mode={
+            <ModeSwitch<EditorViewMode>
+              ariaLabel={t("i18n-cont-panels-12.toolbar.viewMode")}
+              iconOnly={isMobile}
+              options={modeOptions}
+              value={editorViewMode}
+              onChange={setEditorViewMode}
             />
-          ]}
+          }
+          view={
+            <>
+              <AssistantToggle
+                open={conversationOpen}
+                onToggle={toggleConversation}
+                count={conversationCount}
+              />
+              <ToolbarIconButton
+                icon={<SettingsOutlinedIcon />}
+                tooltip={t("i18n-cont-panels-12.left.workflowSettings")}
+                ariaLabel={t("i18n-cont-panels-12.left.workflowSettings")}
+                active={Boolean(settingsAnchor)}
+                onClick={handleToggleSettings}
+              />
+              <ToolbarIconButton
+                icon={<TuneOutlinedIcon />}
+                tooltip={
+                  inspectorVisible
+                    ? t("i18n-cont-panels-12.toolbar.hideInspector")
+                    : t("i18n-cont-panels-12.toolbar.showInspector")
+                }
+                ariaLabel={t("i18n-cont-panels-12.toolbar.toggleInspector")}
+                active={inspectorVisible}
+                onClick={toggleInspector}
+              />
+            </>
+          }
+          actions={
+            <DocumentMoreMenu
+              items={(close) => [
+                <MenuItemPrimitive
+                  key="app"
+                  label={appLabel}
+                  icon={<DashboardCustomizeOutlinedIcon fontSize="small" />}
+                  disabled={isAppPending}
+                  onClick={() => {
+                    close();
+                    void openWorkflowApp();
+                  }}
+                />,
+                <MenuItemPrimitive
+                  key="instant"
+                  label={t("i18n-cont-panels-12.toolbar.instantUpdate")}
+                  icon={<BoltIcon fontSize="small" />}
+                  checkable="checkbox"
+                  checked={instantUpdate}
+                  dividerAfter
+                  onClick={() => {
+                    close();
+                    setInstantUpdate(!instantUpdate);
+                  }}
+                />,
+                <MenuItemPrimitive
+                  key="versions"
+                  label={t("documentEditor.versions.toggle")}
+                  icon={<HistoryIcon fontSize="small" />}
+                  onClick={() => {
+                    close();
+                    openVersionHistory();
+                  }}
+                />,
+                <MenuItemPrimitive
+                  key="json"
+                  label={t("i18n-cont-panels-12.toolbar.downloadJson")}
+                  icon={<DownloadIcon fontSize="small" />}
+                  onClick={() => {
+                    close();
+                    downloadJson();
+                  }}
+                />,
+                <MenuItemPrimitive
+                  key="js"
+                  label={t("i18n-cont-panels-12.toolbar.convertToJsScript")}
+                  icon={<DataObjectOutlinedIcon fontSize="small" />}
+                  disabled={isExporting}
+                  onClick={() => {
+                    close();
+                    void convertToJsScript();
+                  }}
+                />,
+                <MenuItemPrimitive
+                  key="node"
+                  label={t("i18n-cont-panels-12.toolbar.downloadNodeScript")}
+                  icon={<TerminalIcon fontSize="small" />}
+                  disabled={isExporting}
+                  onClick={() => {
+                    close();
+                    void downloadNodeScript();
+                  }}
+                />
+              ]}
+            />
+          }
         />
-      }
-    />
+      </Box>
+      <Popover
+        open={Boolean(settingsAnchor && activeWorkflow)}
+        anchorEl={settingsAnchor}
+        onClose={handleCloseSettings}
+        placement="bottom-right"
+        maxWidth={440}
+        maxHeight="75vh"
+      >
+        <PanelHeader
+          title={t("i18n-cont-panels-12.left.workflowSettings")}
+          onClose={handleCloseSettings}
+        />
+        <Box sx={{ p: SPACING.lg }}>
+          {activeWorkflow && <WorkflowForm workflow={activeWorkflow} />}
+        </Box>
+      </Popover>
+    </>
   );
 };
 

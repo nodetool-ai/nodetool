@@ -1,12 +1,12 @@
 /**
- * Simple mode: the Scenes page tab. Lists the project's
- * storyboards and timelines as one kind, and "New scene" starts the
- * storyboard flow, as + New > Scene does.
+ * The Scenes page tab. Lists the project's storyboards and timelines, with
+ * distinct New timeline and New storyboard actions matching the `+ New` menu.
  */
 import { useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import AddOutlinedIcon from "@mui/icons-material/AddOutlined";
+import DashboardOutlinedIcon from "@mui/icons-material/DashboardOutlined";
 import MovieCreationOutlinedIcon from "@mui/icons-material/MovieCreationOutlined";
+import MovieOutlinedIcon from "@mui/icons-material/MovieOutlined";
 
 import { LOOSE_PROJECT_ID, useWorkspaceTabsStore } from "../../stores/WorkspaceTabsStore";
 import { trpc } from "../../trpc/client";
@@ -15,12 +15,15 @@ import {
   EditorButton,
   EmptyState,
   FlexColumn,
+  FlexRow,
+  GAP,
   LoadingSpinner,
   ScrollArea,
   SPACING
 } from "../ui_primitives";
 import ProjectDocumentCard from "../projects/ProjectDocumentCard";
 import StartSection, { START_CARD_GRID_SX } from "../projects/StartSection";
+import { useNewDocumentCatalog } from "../workspace/newDocumentCatalog";
 import { useGuidedFlowStarters } from "../workspace/useGuidedFlowStarters";
 import type { ProjectDocument } from "../projects/projectStatus";
 
@@ -59,21 +62,44 @@ const ScenesPage = () => {
   );
   const { starters, starting } = useGuidedFlowStarters();
   const storyboardStarter = starters.find((s) => s.id === "storyboard");
-  const newScene = useCallback(() => {
+  const { entries, creating } = useNewDocumentCatalog({
+    projectId: projectId ?? undefined
+  });
+  const timelineEntry = entries.find((entry) => entry.key === "video");
+  const busy = starting !== null || creating !== null;
+
+  const newTimeline = useCallback(() => {
+    void timelineEntry?.create?.();
+  }, [timelineEntry]);
+
+  const newStoryboard = useCallback(() => {
     void storyboardStarter?.start(projectId ?? undefined);
   }, [storyboardStarter, projectId]);
 
-  const newSceneButton = (
-    <EditorButton
-      variant="contained"
-      density="compact"
-      startIcon={<AddOutlinedIcon />}
-      onClick={newScene}
-      loading={starting === "storyboard"}
-      disabled={!storyboardStarter}
-    >
-      {t("simple_entry.scenes.new")}
-    </EditorButton>
+  const renderCreateActions = (density: "compact" | "normal") => (
+    <FlexRow gap={GAP.normal} align="center" justify="center" wrap>
+      <EditorButton
+        variant="outlined"
+        color="inherit"
+        density={density}
+        startIcon={<MovieOutlinedIcon />}
+        onClick={newTimeline}
+        loading={creating === "timeline"}
+        disabled={busy || !timelineEntry?.create}
+      >
+        {t("simple_entry.scenes.newTimeline")}
+      </EditorButton>
+      <EditorButton
+        variant="contained"
+        density={density}
+        startIcon={<DashboardOutlinedIcon />}
+        onClick={newStoryboard}
+        loading={starting === "storyboard"}
+        disabled={busy || !storyboardStarter}
+      >
+        {t("simple_entry.scenes.newStoryboard")}
+      </EditorButton>
+    </FlexRow>
   );
 
   return (
@@ -86,18 +112,19 @@ const ScenesPage = () => {
           title={t("simple_entry.scenes.title")}
           ariaLabel={t("simple_entry.scenes.title")}
           subtitle={t("simple_entry.scenes.subtitle")}
-          action={newSceneButton}
+          action={renderCreateActions("compact")}
         >
           {documents.isLoading ? (
             <LoadingSpinner />
           ) : scenes.length === 0 ? (
-            <EmptyState
-              icon={<MovieCreationOutlinedIcon />}
-              title={t("simple_entry.scenes.emptyTitle")}
-              description={t("simple_entry.scenes.emptyDescription")}
-              actionText={t("simple_entry.scenes.new")}
-              onAction={newScene}
-            />
+            <FlexColumn align="center">
+              <EmptyState
+                icon={<MovieCreationOutlinedIcon />}
+                title={t("simple_entry.scenes.emptyTitle")}
+                description={t("simple_entry.scenes.emptyDescription")}
+              />
+              {renderCreateActions("normal")}
+            </FlexColumn>
           ) : (
             <Box sx={START_CARD_GRID_SX}>
               {scenes.map((d) => (

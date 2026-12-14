@@ -16,16 +16,28 @@ import { useToolPermissions } from "../../serverState/useToolPermissions";
 import ErrorBanner from "../support/ErrorBanner";
 import {
   Caption,
+  Card,
+  CollapsibleSection,
+  EditorButton,
   EmptyState,
   FlexColumn,
   FlexRow,
   GAP,
   LoadingSpinner,
+  SPACING,
   Text,
   ToggleGroup,
   ToggleOption
 } from "../ui_primitives";
 import { toolDisplayName } from "../../utils/toolDisplayName";
+
+/** How many groups open by default when no search filter is active. */
+const DEFAULT_OPEN_GROUPS = 2;
+
+/** Strip raw markdown inline-code backticks so descriptions read as plain text. */
+export function stripInlineCode(text: string): string {
+  return text.replace(/`([^`]+)`/g, "$1");
+}
 
 interface ToolPermissionsSettingsProps {
   /** The Settings page search, matched against tool names and descriptions. */
@@ -63,7 +75,41 @@ const ToolPermissionsSettings = ({ search = "" }: ToolPermissionsSettingsProps) 
   const { t } = useTranslation();
   const { groups, isLoading, error, refetch, setRule } = useToolPermissions();
   const [failure, setFailure] = useState<string | null>(null);
+  const [expandedOverrides, setExpandedOverrides] = useState<Record<string, boolean>>({});
   const visible = useMemo(() => filterGroups(groups, search), [groups, search]);
+  const isSearching = search.trim().length > 0;
+  const collapseByDefault = !isSearching && visible.length > 3;
+
+  const isGroupOpen = useCallback(
+    (groupId: string, index: number): boolean => {
+      if (!collapseByDefault) {
+        return true;
+      }
+      if (groupId in expandedOverrides) {
+        return expandedOverrides[groupId];
+      }
+      return index < DEFAULT_OPEN_GROUPS;
+    },
+    [collapseByDefault, expandedOverrides]
+  );
+
+  const allExpanded = useMemo(
+    () => visible.every((group, index) => isGroupOpen(group.id, index)),
+    [visible, isGroupOpen]
+  );
+
+  const handleToggleAll = useCallback(() => {
+    const next = !allExpanded;
+    const nextMap: Record<string, boolean> = {};
+    for (const group of visible) {
+      nextMap[group.id] = next;
+    }
+    setExpandedOverrides(nextMap);
+  }, [allExpanded, visible]);
+
+  const handleToggleGroup = useCallback((groupId: string, open: boolean) => {
+    setExpandedOverrides((prev) => ({ ...prev, [groupId]: open }));
+  }, []);
 
   const choose = useCallback(
     (name: string, rule: ToolPermissionRule | null) => {
@@ -81,14 +127,37 @@ const ToolPermissionsSettings = ({ search = "" }: ToolPermissionsSettingsProps) 
 
   return (
     <div className="settings-section tool-permissions">
-      <Text size="big" id="tool-permissions" className="settings-heading">
+      <Text
+        component="h2"
+        size="big"
+        id="tool-permissions"
+        className="settings-heading"
+      >
         {t("toolPermissions.title")}
       </Text>
-      <Caption className="description">{t("toolPermissions.intro")}</Caption>
-      <Caption className="description">{t("toolPermissions.modes")}</Caption>
+      <FlexRow align="flex-start" justify="space-between" gap={SPACING.lg} wrap sx={{ mb: SPACING.xl }}>
+        <FlexColumn gap={SPACING.xs} sx={{ flex: 1, minWidth: 0 }}>
+          <Caption color="secondary">{t("toolPermissions.intro")}</Caption>
+          <Caption color="secondary">{t("toolPermissions.modes")}</Caption>
+        </FlexColumn>
+        {collapseByDefault && (
+          <EditorButton
+            variant="text"
+            color="inherit"
+            density="compact"
+            onClick={handleToggleAll}
+            sx={{ flexShrink: 0 }}
+          >
+            {allExpanded
+              ? t("toolPermissions.collapseAll", "Collapse all")
+              : t("toolPermissions.expandAll", "Expand all")}
+          </EditorButton>
+        )}
+      </FlexRow>
 
       {failure !== null && (
         <ErrorBanner
+          sx={{ mb: SPACING.lg }}
           report={{
             source: "operation-failure",
             summary: "Saving a tool permission failed",
@@ -104,6 +173,7 @@ const ToolPermissionsSettings = ({ search = "" }: ToolPermissionsSettingsProps) 
 
       {error && (
         <ErrorBanner
+          sx={{ mb: SPACING.lg }}
           report={{
             source: "operation-failure",
             summary: "Loading tool permissions failed",
@@ -122,56 +192,110 @@ const ToolPermissionsSettings = ({ search = "" }: ToolPermissionsSettingsProps) 
         />
       )}
 
-      {visible.map((group) => (
-        <FlexColumn
-          key={group.id}
-          gap={GAP.normal}
-          className="settings-item"
-          component="section"
-          aria-labelledby={toolPermissionGroupAnchor(group.id)}
-        >
-          <Text
-            id={toolPermissionGroupAnchor(group.id)}
-            weight={600}
-            component="h3"
-          >
-            {group.title}
-          </Text>
-          {group.tools.map((tool) => {
-            const labelId = `tool-permission-${tool.name}`;
-            return (
-              <FlexRow
-                key={tool.name}
-                gap={GAP.normal}
-                align="center"
-                justify="space-between"
-                wrap
+      <FlexColumn gap={SPACING.md}>
+        {visible.map((group, index) => {
+          const allowedCount = group.tools.filter(
+            (tool) => tool.rule === "always_allow"
+          ).length;
+          const countLabel = t("toolPermissions.toolCount", {
+            count: group.tools.length,
+            defaultValue:
+              group.tools.length === 1 ? "{{count}} tool" : "{{count}} tools"
+          });
+          const statusLabel =
+            allowedCount === 0
+              ? t("toolPermissions.allAsk", "ask each time")
+              : allowedCount === group.tools.length
+                ? t("toolPermissions.allAllowed", "all allowed")
+                : t("toolPermissions.allowedCount", {
+                    count: allowedCount,
+                    defaultValue: "{{count}} allowed"
+                  });
+          const open = isGroupOpen(group.id, index);
+
+          return (
+            <Card
+              key={group.id}
+              variant="outlined"
+              padding="normal"
+              component="section"
+              aria-labelledby={toolPermissionGroupAnchor(group.id)}
+            >
+              <CollapsibleSection
+                open={open}
+                onToggle={(next) => handleToggleGroup(group.id, next)}
+                compact
+                title={
+                  <FlexRow align="center" justify="space-between" gap={SPACING.md} wrap>
+                    <Text
+                      id={toolPermissionGroupAnchor(group.id)}
+                      weight={600}
+                      component="h3"
+                    >
+                      {group.title}
+                    </Text>
+                    <Caption color="secondary">
+                      {`${countLabel} · ${statusLabel}`}
+                    </Caption>
+                  </FlexRow>
+                }
               >
-                <FlexColumn gap={GAP.none} sx={{ flex: 1, minWidth: 0 }}>
-                  <Text id={labelId} title={tool.name}>
-                    {toolDisplayName(tool.name)}
-                  </Text>
-                  {tool.description && <Caption>{tool.description}</Caption>}
+                <FlexColumn gap={SPACING.md} sx={{ pt: SPACING.md }}>
+                  {group.tools.map((tool, toolIndex) => {
+                    const labelId = `tool-permission-${tool.name}`;
+                    return (
+                      <FlexRow
+                        key={tool.name}
+                        gap={GAP.normal}
+                        align="center"
+                        justify="space-between"
+                        wrap
+                        sx={
+                          toolIndex > 0
+                            ? {
+                                pt: SPACING.md,
+                                borderTop: "1px solid",
+                                borderColor: "divider"
+                              }
+                            : undefined
+                        }
+                      >
+                        <FlexColumn gap={SPACING.micro} sx={{ flex: 1, minWidth: 0 }}>
+                          <Text id={labelId} title={tool.name}>
+                            {toolDisplayName(tool.name)}
+                          </Text>
+                          {tool.description && (
+                            <Caption color="secondary">
+                              {stripInlineCode(tool.description)}
+                            </Caption>
+                          )}
+                        </FlexColumn>
+                        <ToggleGroup
+                          value={tool.rule}
+                          exclusive
+                          segmented
+                          aria-labelledby={labelId}
+                          onChange={(_event, value: ToolPermissionRule | null) =>
+                            choose(tool.name, value)
+                          }
+                          sx={{ flexShrink: 0 }}
+                        >
+                          <ToggleOption value="always_allow">
+                            {t("toolPermissions.alwaysAllow")}
+                          </ToggleOption>
+                          <ToggleOption value="ask">
+                            {t("toolPermissions.ask")}
+                          </ToggleOption>
+                        </ToggleGroup>
+                      </FlexRow>
+                    );
+                  })}
                 </FlexColumn>
-                <ToggleGroup
-                  value={tool.rule}
-                  exclusive
-                  segmented
-                  aria-labelledby={labelId}
-                  onChange={(_event, value: ToolPermissionRule | null) =>
-                    choose(tool.name, value)
-                  }
-                >
-                  <ToggleOption value="always_allow">
-                    {t("toolPermissions.alwaysAllow")}
-                  </ToggleOption>
-                  <ToggleOption value="ask">{t("toolPermissions.ask")}</ToggleOption>
-                </ToggleGroup>
-              </FlexRow>
-            );
-          })}
-        </FlexColumn>
-      ))}
+              </CollapsibleSection>
+            </Card>
+          );
+        })}
+      </FlexColumn>
     </div>
   );
 };

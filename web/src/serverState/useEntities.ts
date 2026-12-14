@@ -29,8 +29,10 @@ import { trpcClient } from "../trpc/client";
 import { isObjectLike, isString } from "../utils/typePredicates";
 import {
   LOOSE_PROJECT_ID,
+  tabId,
   useWorkspaceTabsStore
 } from "../stores/WorkspaceTabsStore";
+import { useDocumentDraftStore } from "../stores/DocumentDraftStore";
 
 /** The Entity-without-images object stored on `metadata.nodetool_entity`. */
 interface EntityMarker {
@@ -171,6 +173,21 @@ export function useEntities(
   });
 }
 
+/** Fetch one entity by its asset id, or null when the asset has no entity marker. */
+export function useEntity(
+  entityId: string
+): UseQueryResult<Entity | null, Error> {
+  return useQuery({
+    queryKey: ["entities", "detail", entityId] as const,
+    queryFn: async (): Promise<Entity | null> => {
+      const asset = await trpcClient.assets.get.query({ id: entityId });
+      return assetToEntity(asset as Asset);
+    },
+    enabled: Boolean(entityId),
+    staleTime: 30_000
+  });
+}
+
 interface SaveEntityInput {
   /** The existing image asset to tag as an entity's reference. */
   assetId: string;
@@ -273,7 +290,12 @@ export function useSaveEntity(): UseMutationResult<
       }
       return assetToEntity(updated as Asset);
     },
-    onSuccess: () => {
+    onSuccess: (saved) => {
+      if (saved) {
+        useWorkspaceTabsStore
+          .getState()
+          .setTitle(saved.id, "entity", saved.name.trim() || "Untitled");
+      }
       queryClient.invalidateQueries({ queryKey: ["entities"] });
       invalidateProjectQueries(queryClient);
     }
@@ -297,7 +319,10 @@ export function useDeleteEntity(): UseMutationResult<void, Error, string> {
         metadata: nextMetadata
       });
     },
-    onSuccess: () => {
+    onSuccess: (_data, assetId) => {
+      const id = tabId("entity", assetId);
+      useDocumentDraftStore.getState().discardDraft(id);
+      useWorkspaceTabsStore.getState().closeTab(id);
       queryClient.invalidateQueries({ queryKey: ["entities"] });
       invalidateProjectQueries(queryClient);
     }

@@ -16,6 +16,7 @@ import { Asset } from "../../stores/ApiTypes";
 import AssetGridRow from "./AssetGridRow";
 import {
   calculateGridDimensions,
+  getAssetGroup,
   prepareItems,
   calculateRowCount,
   getItemsForRow,
@@ -36,7 +37,8 @@ import {
   MOTION,
   getSpacingPx,
   SPACING,
-  focusRing
+  focusRing,
+  thinScrollbarStyles
 } from "../ui_primitives";
 
 const styles = (theme: Theme) =>
@@ -55,7 +57,8 @@ const styles = (theme: Theme) =>
       flex: 1,
       minHeight: 0,
       marginTop: getSpacingPx(SPACING.sm),
-      overflow: "auto"
+      overflow: "auto",
+      ...thinScrollbarStyles(theme)
     },
     // Room below the last row for the background context menu and drops.
     // Padding also sets the list's smallest height: 14em kept the list taller
@@ -89,13 +92,16 @@ interface AssetGridContentProps {
   assets?: Asset[];
   isHorizontal?: boolean;
   onDoubleClick?: (asset: Asset) => void;
+  /** Hide the type group divider when only a single asset group is visible. */
+  hideSingleGroupHeader?: boolean;
 }
 
 const AssetGridContent: React.FC<AssetGridContentProps> = memo(({
   itemSpacing = 2,
   assets: propAssets,
   isHorizontal,
-  onDoubleClick
+  onDoubleClick,
+  hideSingleGroupHeader = false
 }) => {
   const { t } = useTranslation("translation", {
     keyPrefix: "i18n-next42-assets-grid"
@@ -134,11 +140,32 @@ const AssetGridContent: React.FC<AssetGridContentProps> = memo(({
     [collapsedAssetGroups]
   );
 
-  // With one type filtered in, a single group header adds nothing (and
-  // collapsing it would hide every asset), so the grid drops the headers.
+  const hasMultipleGroups = useMemo(() => {
+    if (!hideSingleGroupHeader) {
+      return true;
+    }
+    let firstGroup: string | null = null;
+    for (const asset of assets) {
+      const group = getAssetGroup(asset.content_type);
+      if (firstGroup === null) {
+        firstGroup = group;
+      } else if (group !== firstGroup) {
+        return true;
+      }
+    }
+    return false;
+  }, [assets, hideSingleGroupHeader]);
+
+  // With one type filtered in (or one type group in compact drawer mode), a
+  // single group header adds nothing (and collapsing it would hide every
+  // asset), so the grid drops the headers.
   const preparedItems = useMemo(() => {
-    return prepareItems(assets || [], collapsedGroups, typeFilter === "all");
-  }, [assets, collapsedGroups, typeFilter]);
+    return prepareItems(
+      assets || [],
+      collapsedGroups,
+      typeFilter === "all" && hasMultipleGroups
+    );
+  }, [assets, collapsedGroups, typeFilter, hasMultipleGroups]);
 
   // Extract visual order of assets excluding dividers – this is the order that
   // users actually see and therefore the order that shift-range selection must
@@ -472,6 +499,7 @@ export default React.memo(AssetGridContent, (prevProps, nextProps) => {
     prevProps.itemSpacing === nextProps.itemSpacing &&
     prevProps.isHorizontal === nextProps.isHorizontal &&
     prevProps.assets === nextProps.assets &&
-    prevProps.onDoubleClick === nextProps.onDoubleClick
+    prevProps.onDoubleClick === nextProps.onDoubleClick &&
+    prevProps.hideSingleGroupHeader === nextProps.hideSingleGroupHeader
   );
 });

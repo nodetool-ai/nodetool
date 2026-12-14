@@ -1,6 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import SettingsSidebar from "../SettingsSidebar";
+import SettingsSidebar, { type SidebarDestination } from "../SettingsSidebar";
 
 const sections = [
   {
@@ -16,6 +16,22 @@ const sections = [
   }
 ];
 
+const destinations: SidebarDestination[] = [
+  {
+    id: "providers",
+    label: "Models & providers",
+    items: [
+      { id: "connected-providers", label: "Connected providers" },
+      { id: "default-models", label: "Default models" }
+    ]
+  },
+  {
+    id: "general",
+    label: "General",
+    items: []
+  }
+];
+
 describe("SettingsSidebar", () => {
   it("lists sections as buttons, not collapsible folders", () => {
     render(
@@ -26,12 +42,16 @@ describe("SettingsSidebar", () => {
       />
     );
 
-    expect(screen.getByRole("navigation", { name: "Settings sections" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("navigation", { name: "Settings sections" })
+    ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Editor" })).toHaveAttribute(
       "aria-current",
       "true"
     );
-    expect(screen.queryByRole("button", { name: /workspace/i })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /workspace/i })
+    ).not.toBeInTheDocument();
     expect(screen.getByText("Workspace")).toBeInTheDocument();
   });
 
@@ -48,5 +68,62 @@ describe("SettingsSidebar", () => {
 
     await user.click(screen.getByRole("button", { name: "Appearance" }));
     expect(onSectionClick).toHaveBeenCalledWith("appearance");
+  });
+
+  it("renders unified destinations as nav items with nested active section anchors", async () => {
+    const user = userEvent.setup();
+    const onDestinationClick = jest.fn();
+    const onSectionClick = jest.fn();
+    render(
+      <SettingsSidebar
+        activeSection="default-models"
+        destinations={destinations}
+        activeDestination="providers"
+        onDestinationClick={onDestinationClick}
+        onSectionClick={onSectionClick}
+      />
+    );
+
+    const providersButton = screen.getByRole("button", {
+      name: "Models & providers"
+    });
+    const generalButton = screen.getByRole("button", { name: "General" });
+    expect(providersButton).toHaveAttribute("aria-current", "page");
+    expect(generalButton).not.toHaveAttribute("aria-current");
+
+    const defaultModelsButton = screen.getByRole("button", {
+      name: "Default models"
+    });
+    expect(defaultModelsButton).toHaveAttribute("aria-current", "true");
+
+    await user.click(
+      screen.getByRole("button", { name: "Connected providers" })
+    );
+    expect(onSectionClick).toHaveBeenCalledWith("connected-providers");
+
+    await user.click(generalButton);
+    expect(onDestinationClick).toHaveBeenCalledWith("general");
+  });
+
+  it("uses Web search label for the search-provider anchor", () => {
+    render(
+      <SettingsSidebar
+        activeSection="search-provider"
+        destinations={[
+          {
+            id: "integrations",
+            label: "Connections & services",
+            items: [{ id: "search-provider", label: "Search provider" }]
+          }
+        ]}
+        activeDestination="integrations"
+        onDestinationClick={jest.fn()}
+        onSectionClick={jest.fn()}
+      />
+    );
+
+    expect(
+      screen.getByRole("button", { name: "Web search" })
+    ).toBeInTheDocument();
   });
 });

@@ -1695,7 +1695,7 @@ describe("StoryboardBoard in the document bar", () => {
     expect(screen.queryByRole("button", { name: "Slideshow" })).toBeNull();
   });
 
-  it("swaps the grid for the preview in Preview mode", async () => {
+  it("swaps the grid for the preview in Cut mode", async () => {
     mockShots = [
       {
         ...makeShot("s1"),
@@ -1707,7 +1707,7 @@ describe("StoryboardBoard in the document bar", () => {
     const grid = screen.getByRole("group", { name: /shots/i });
     expect(grid).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Preview" }));
+    await user.click(screen.getByRole("button", { name: "Cut" }));
 
     expect(await screen.findByTestId("storyboard-preview")).toBeInTheDocument();
     expect(screen.queryByRole("group", { name: /shots/i })).toBeNull();

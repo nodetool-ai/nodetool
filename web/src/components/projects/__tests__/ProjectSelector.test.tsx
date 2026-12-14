@@ -221,7 +221,7 @@ describe("ProjectSelector", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("names the project in the app bar and opens its home on click", async () => {
+  it("names the project in the app bar with a Home icon and opens its home on click", async () => {
     const user = userEvent.setup();
     useWorkspaceTabsStore.getState().setActiveProjectId("b");
     renderSelector();
@@ -230,6 +230,7 @@ describe("ProjectSelector", () => {
       name: "Open project home: Beacon"
     });
     expect(home).toHaveTextContent("Beacon");
+    expect(home.querySelector(".selector-home-icon")).not.toBeNull();
     await user.click(home);
 
     expect(useWorkspaceTabsStore.getState().activeTabId).toBe(
@@ -340,73 +341,28 @@ describe("ProjectSelector", () => {
     expect(active).toMatchObject({ type: "project-list" });
   });
 
-  it("lists the active project's documents in the menu and opens one", async () => {
+  it("keeps the desktop popover focused on switching projects without duplicating documents or chats", async () => {
     const user = userEvent.setup();
     useWorkspaceTabsStore.getState().setActiveProjectId("b");
     renderSelector();
     await user.click(screen.getByRole("button", { name: "Select project" }));
 
-    const items = screen
-      .getAllByRole("menuitem")
-      .map((item) => item.textContent ?? "");
-    const voiceover = items.findIndex((text) => text.includes("Beacon voiceover"));
-    const cut = items.findIndex((text) => text.includes("Beacon cut"));
-    expect(voiceover).toBeGreaterThanOrEqual(0);
-    expect(voiceover).toBeLessThan(cut);
+    expect(screen.getByRole("menu", { name: "Projects" })).toBeInTheDocument();
+    expect(
+      screen.queryByRole("menu", { name: "Documents and chats" })
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText("Beacon cut")).not.toBeInTheDocument();
+    expect(screen.queryByText("Beacon tagline ideas")).not.toBeInTheDocument();
 
-    const search = screen.getByRole("textbox", {
-      name: "Search projects, documents and chats"
-    });
-    // "b" starts "Beacon": the menu type-ahead must not move focus there.
-    await user.type(search, "beacon cut");
+    const search = screen.getByRole("textbox", { name: "Search projects" });
+    // "a" starts "Aurora": the menu type-ahead must not move focus there.
+    await user.type(search, "aur");
     expect(search).toHaveFocus();
-    expect(search).toHaveValue("beacon cut");
+    expect(search).toHaveValue("aur");
+    expect(screen.getByRole("menuitem", { name: "Aurora" })).toBeInTheDocument();
     expect(
-      screen.getByRole("menu", { name: "Documents and chats" })
-    ).toBeInTheDocument();
-    expect(
-      screen.queryByRole("menuitem", { name: /Beacon voiceover/ })
+      screen.queryByRole("menuitem", { name: "Beacon" })
     ).not.toBeInTheDocument();
-    await user.click(screen.getByRole("menuitem", { name: /Beacon cut/ }));
-
-    const state = useWorkspaceTabsStore.getState();
-    const active = state.tabs.find((tab) => tab.id === state.activeTabId);
-    expect(active).toMatchObject({ type: "timeline", ref: "t1", projectId: "b" });
-  });
-
-  it("lists the active project's chats after its documents and opens one", async () => {
-    const user = userEvent.setup();
-    useWorkspaceTabsStore.getState().setActiveProjectId("b");
-    renderSelector();
-    await user.click(screen.getByRole("button", { name: "Select project" }));
-
-    const items = screen
-      .getAllByRole("menuitem")
-      .map((item) => item.textContent ?? "");
-    const cut = items.findIndex((text) => text.includes("Beacon cut"));
-    const tagline = items.findIndex((text) =>
-      text.includes("Beacon tagline ideas")
-    );
-    expect(tagline).toBeGreaterThan(cut);
-    // An untitled chat still gets a readable row, and more chats than the
-    // menu holds lead to the Chats panel.
-    expect(
-      screen.getByRole("menuitem", { name: /Untitled chat/ })
-    ).toBeInTheDocument();
-    expect(screen.getByRole("menuitem", { name: "All chats" })).toBeInTheDocument();
-
-    await user.type(
-      screen.getByRole("textbox", { name: "Search projects, documents and chats" }),
-      "tagline"
-    );
-    expect(
-      screen.queryByRole("menuitem", { name: /Beacon cut/ })
-    ).not.toBeInTheDocument();
-    await user.click(screen.getByRole("menuitem", { name: /Beacon tagline ideas/ }));
-
-    const state = useWorkspaceTabsStore.getState();
-    const active = state.tabs.find((tab) => tab.id === state.activeTabId);
-    expect(active).toMatchObject({ type: "chat", ref: "c1", projectId: "b" });
   });
 
   it("leads the phone menu with the project home, then the projects", async () => {

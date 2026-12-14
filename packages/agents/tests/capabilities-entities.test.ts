@@ -640,4 +640,25 @@ describe("entities and projects", () => {
       expect.arrayContaining([inProject.id, loose.id])
     );
   });
+
+  it("clears tags on null and accepts reference_asset_id as an alias for asset_id", async () => {
+    const mara = await makeEntity("Mara", "character", "red hair", {
+      tags: ["lead", "season-1"]
+    });
+    const replacement = await imageAsset("mara-v2.png");
+
+    const updated = (await run().invoke("update_entity", {
+      entity_id: mara.id,
+      tags: null,
+      reference_asset_id: replacement.id
+    })) as {
+      entity: {
+        tags?: string[];
+        reference_images: Array<{ asset_id?: string }>;
+      };
+    };
+
+    expect(updated.entity.tags ?? []).toEqual([]);
+    expect(updated.entity.reference_images[0]?.asset_id).toBe(replacement.id);
+  });
 });

@@ -195,6 +195,7 @@ describe("harness registry", () => {
       "demo/scripts/vibe-track.ts",
       "demo/scripts/build-pattern-cast-media.mjs",
       "demo/scripts/record-comfy-challenge.mjs",
+      "demo/scripts/record-new-design-showcase.mjs",
       "demo/webpack-stubs/"
     ]);
 
@@ -202,7 +203,8 @@ describe("harness registry", () => {
       "demo/src/components/FocusCamera.tsx",
       "demo/scripts/render-tutorials.ts",
       "demo/scripts/render-marketing.ts",
-      "demo/scripts/record-comfy-challenge.mjs"
+      "demo/scripts/record-comfy-challenge.mjs",
+      "demo/scripts/record-new-design-showcase.mjs"
     ]);
     expect(plan.unmappedFiles).toEqual([]);
     expect(plan.surfaces).toEqual([
@@ -212,7 +214,8 @@ describe("harness registry", () => {
           "demo/src/components/FocusCamera.tsx",
           "demo/scripts/render-tutorials.ts",
           "demo/scripts/render-marketing.ts",
-          "demo/scripts/record-comfy-challenge.mjs"
+          "demo/scripts/record-comfy-challenge.mjs",
+          "demo/scripts/record-new-design-showcase.mjs"
         ]
       }
     ]);

@@ -264,7 +264,7 @@ export const PROVIDER_META: ProviderMeta[] = [
     makes: ["chat", "pictures", "video"],
     docsUrl: "https://cloud.google.com/vertex-ai/generative-ai/docs/start/gcp-auth",
     icon: geminiColorIcon,
-    note: "Paste a service account key or a Vertex AI API key. On this computer you can instead run `gcloud auth application-default login` and leave both empty.",
+    note: "Paste a service account key or a Vertex AI API key. On this computer you can instead run gcloud auth application-default login and leave both empty.",
     fields: [
       { key: "GOOGLE_CLOUD_PROJECT", label: "Project ID" },
       { key: "GOOGLE_CLOUD_LOCATION", label: "Location (default: global)", optional: true },

@@ -1,4 +1,4 @@
-import React, { useCallback, useRef, useState } from "react";
+import React, { useCallback, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import TuneIcon from "@mui/icons-material/Tune";
 import ArrowDropDownIcon from "@mui/icons-material/ArrowDropDown";
@@ -8,6 +8,8 @@ import StarIcon from "@mui/icons-material/Star";
 import StarBorderIcon from "@mui/icons-material/StarBorder";
 import SmartToyOutlinedIcon from "@mui/icons-material/SmartToyOutlined";
 import TravelExploreIcon from "@mui/icons-material/TravelExplore";
+import UnfoldLessIcon from "@mui/icons-material/UnfoldLess";
+import UnfoldMoreIcon from "@mui/icons-material/UnfoldMore";
 import AssetSearchInput from "./AssetSearchInput";
 import AssetActions from "./AssetActions";
 import AssetProjectFilter from "./AssetProjectFilter";
@@ -16,6 +18,7 @@ import SearchErrorBoundary from "../SearchErrorBoundary";
 import { useAssetGridStore } from "../../stores/AssetGridStore";
 import { useAssetSelection } from "../../hooks/assets/useAssetSelection";
 import useAssets from "../../serverState/useAssets";
+import { ASSET_GROUP_KEYS } from "./assetGridUtils";
 import {
   ToolbarIconButton,
   UploadButton,
@@ -36,6 +39,10 @@ interface AssetActionsMenuProps {
   maxItemSize: number;
   onUploadFiles?: (files: File[]) => void;
   isFullscreenAssets?: boolean;
+  /** Hide the inner project dropdown when a parent scope switcher owns it. */
+  hideProjectFilter?: boolean;
+  /** Render the Collapse/Expand all groups toggle as a compact toolbar icon. */
+  showCollapseAll?: boolean;
 }
 
 /**
@@ -47,9 +54,14 @@ interface AssetActionsMenuProps {
 const AssetActionsMenu: React.FC<AssetActionsMenuProps> = ({
   maxItemSize,
   onUploadFiles,
-  isFullscreenAssets = false
+  isFullscreenAssets = false,
+  hideProjectFilter = false,
+  showCollapseAll = false
 }) => {
   const { t } = useTranslation("translation", { keyPrefix: "i18n-next9" });
+  const { t: tGrid } = useTranslation("translation", {
+    keyPrefix: "i18n-next42-assets-grid"
+  });
   const setAssetSearchTerm = useAssetGridStore(
     (state) => state.setAssetSearchTerm
   );
@@ -59,13 +71,39 @@ const AssetActionsMenu: React.FC<AssetActionsMenuProps> = ({
   );
   const modelFilter = useAssetGridStore((state) => state.modelFilter);
   const setModelFilter = useAssetGridStore((state) => state.setModelFilter);
+  const typeFilter = useAssetGridStore((state) => state.typeFilter);
+  const collapsedAssetGroups = useAssetGridStore(
+    (state) => state.collapsedAssetGroups
+  );
+  const setCollapsedAssetGroups = useAssetGridStore(
+    (state) => state.setCollapsedAssetGroups
+  );
   const [modelFilterAnchor, setModelFilterAnchor] =
     useState<HTMLElement | null>(null);
-  const { folderFiles, modelOptions } = useAssets();
+  const { folderFiles, modelOptions, typeCounts } = useAssets();
   const { handleSelectAllAssets } = useAssetSelection(folderFiles);
   const [expanded, setExpanded] = useState(false);
   const [openverseOpen, setOpenverseOpen] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const visibleGroups = useMemo(
+    () =>
+      ASSET_GROUP_KEYS.filter(
+        (key) => typeCounts[key] > 0 || key === typeFilter
+      ),
+    [typeCounts, typeFilter]
+  );
+  const anyExpanded = visibleGroups.some(
+    (key) => !collapsedAssetGroups.includes(key)
+  );
+  const handleToggleCollapseAll = useCallback(() => {
+    const others = collapsedAssetGroups.filter(
+      (key) => !(visibleGroups as string[]).includes(key)
+    );
+    setCollapsedAssetGroups(
+      anyExpanded ? [...others, ...visibleGroups] : others
+    );
+  }, [anyExpanded, collapsedAssetGroups, visibleGroups, setCollapsedAssetGroups]);
 
   // In fullscreen the search and view options are always visible; in the
   // sidebar they are toggled by the options button.
@@ -98,7 +136,7 @@ const AssetActionsMenu: React.FC<AssetActionsMenuProps> = ({
 
   const filters = (
     <>
-      <AssetProjectFilter />
+      {!hideProjectFilter && <AssetProjectFilter />}
       <Chip
         compact
         icon={favoritesOnly ? <StarIcon /> : <StarBorderIcon />}
@@ -165,6 +203,19 @@ const AssetActionsMenu: React.FC<AssetActionsMenuProps> = ({
         flexItem
         sx={{ my: SPACING.micro, mr: SPACING.micro }}
       />
+      {showCollapseAll && typeFilter === "all" && visibleGroups.length > 1 && (
+        <ToolbarIconButton
+          icon={anyExpanded ? <UnfoldLessIcon /> : <UnfoldMoreIcon />}
+          tooltip={
+            anyExpanded
+              ? tGrid("filters.collapseAll")
+              : tGrid("filters.expandAll")
+          }
+          onClick={handleToggleCollapseAll}
+          tooltipPlacement="top"
+          nodrag={false}
+        />
+      )}
       <ToolbarIconButton
         icon={<TravelExploreIcon />}
         tooltip={t("assets.openverseMediaTooltip")}

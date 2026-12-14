@@ -4,8 +4,10 @@
  *
  * Everything the flow needs is on the document, so any host — the New Project
  * tab, a workspace storyboard tab, a Studio page — builds the same config from
- * a board id and gets the same four steps back. `done` maps to no step: the
- * board belongs to the editor from there on (D3).
+ * a board id and gets the same three steps back (Idea, Story, References).
+ * Finishing opens the board directly without rendering stills. `done` (and any
+ * legacy removed stage such as `look`) maps to no step: the board belongs to
+ * the editor from there on (D3).
  *
  * The flow owns the one `useDirectScreenplay` instance the whole of step 2
  * runs on. The review step's `Rewrite from brief` is the same call as the
@@ -41,7 +43,6 @@ import type { SetupFlowConfig, SetupStep } from "../types";
 import { GenreFooterControls, GenreStep } from "./GenreStep";
 import { EntitiesStep, type EntityCreation } from "./EntitiesStep";
 import { IdeaStep } from "./IdeaStep";
-import { LookFooterControls, LookStep, useLookStep } from "./LookStep";
 import { ReviewStep } from "./ReviewStep";
 import {
   DEFAULT_SETUP_SHOT_COUNT,
@@ -53,27 +54,34 @@ import {
 } from "./setupChoices";
 import {
   boardDirectionFingerprint,
-  storyboardCreativeContextOf,
-  storyboardProductionOf
+  storyboardCreativeContextOf
 } from "../../../hooks/storyboard/directionFingerprint";
 import {
   productionAuthoringBlocker,
   productionBlockerText,
-  productionGenerationBlocker,
-  productionReviewFingerprint,
-  reviewFingerprintOf,
-  REVIEW_REQUIRED
+  productionReviewFingerprint
 } from "../video/productionAuthoring";
 import { noteFirstResult } from "../../../lib/firstResult";
 
+/** Stages that currently render a guided step. Legacy stages (e.g. `look`) open the board. */
+const ACTIVE_SETUP_STAGES: ReadonlySet<string> = new Set([
+  "idea",
+  "genre",
+  "review",
+  "entities"
+]);
+
 /**
- * A board's stage, with the field's absence read as `done` — an old board has
- * no stage and opens as the editor, as it always did (PRD § 6.4).
+ * A board's stage, with absent or retired stages (such as `look`) read as
+ * `done` — old boards and finished drafts open directly as the editor (D3).
  */
 export const useStoryboardSetupStage = (
   boardId: string
 ): StoryboardSetupStage =>
-  useStoryboardStore((state) => state.boards[boardId]?.setupStage ?? "done");
+  useStoryboardStore((state) => {
+    const stage = state.boards[boardId]?.setupStage;
+    return stage && ACTIVE_SETUP_STAGES.has(stage) ? stage : "done";
+  });
 
 /**
  * The document a board created from an entry card starts life with: the typed
@@ -122,7 +130,7 @@ export interface StoryboardSetupFlowOptions {
    */
   onFinish?: () => void;
   /**
-   * Runs when the creator leaves the review step, before the look step.
+   * Runs when the creator leaves the review step, before references.
    *
    * Studio extracts the board's linked script here (PRD D9, criterion 6): the
    * words come from the screenplay the creator actually reviewed, not from the
@@ -201,8 +209,6 @@ export const useStoryboardSetupFlow = ({
     (count: number) => setSetupShotCount(boardId, count),
     [boardId]
   );
-
-  const look = useLookStep(boardId);
 
   // The Director needs a language model. The footer's model field fills in
   // a default from the models this account can reach and says when there are
@@ -297,19 +303,6 @@ export const useStoryboardSetupFlow = ({
     creativeContext,
     shots
   });
-  const hasProductionContext =
-    creativeContext !== undefined ||
-    storyboardProductionOf(shots ?? []).length > 0;
-  const productionBlocker = productionBlockerText(
-    hasProductionContext && reviewFingerprintOf(screenplay) !== reviewKey
-      ? REVIEW_REQUIRED
-      : productionGenerationBlocker(
-          shots ?? [],
-          (creativeContext?.reference_bindings?.length ?? 0) > 0,
-          "stills"
-        ),
-    t
-  );
 
   /**
    * Run the Director, keeping the screenplay it replaces so the review step
@@ -425,8 +418,8 @@ export const useStoryboardSetupFlow = ({
         label: t("flowShell.common.idea"),
         // A board with no screenplay goes from the brief straight to shots:
         // genre is optional and the length and model have defaults, so asking
-        // for them first only added a step most boards stopped at. The genre
-        // step stays one click away as the skip action.
+        // for them first only added friction. Creators can still reach genre
+        // via Back from review if they want to re-direct with a genre.
         primaryLabel: hasScreenplay
           ? t("flowShell.common.continue")
           : t("flowShell.storyboard.writeShots"),
@@ -478,16 +471,6 @@ export const useStoryboardSetupFlow = ({
                 onShotCountChange: setShotCount,
                 hideShotCount: false
               }),
-        skipLabel: hasScreenplay
-          ? undefined
-          : t("flowShell.storyboard.chooseGenre"),
-        onSkip: hasScreenplay ? undefined : () => undefined,
-        // The genre step's button writes from the brief, and a file still
-        // being read lands on this step.
-        canSkip:
-          !importingFile &&
-          !contextError &&
-          (brief.trim().length > 0 || imported?.preserveWords === true),
         // The run moves the board from idea to review itself, so the shell
         // has no stage left to write.
         onAdvance: hasScreenplay
@@ -644,11 +627,11 @@ export const useStoryboardSetupFlow = ({
       {
         stage: "entities",
         label: t("flowShell.storyboard.references"),
-        primaryLabel: t("flowShell.storyboard.chooseLook"),
-        canAdvance: entityIds.length > 0,
-        blockedReason: t("flowShell.storyboard.selectReference"),
-        skipLabel: t("flowShell.storyboard.skipReferences"),
-        onSkip: () => undefined,
+        primaryLabel: t("flowShell.storyboard.openStoryboard"),
+        onAdvance: () => {
+          finish();
+          return false;
+        },
         pending: creatingEntities > 0,
         pendingLabel:
           creatingEntities === 1
@@ -663,40 +646,6 @@ export const useStoryboardSetupFlow = ({
             readOnly: context?.readOnly,
             onCreationStart: startEntityCreation
           })
-      },
-      {
-        stage: "look",
-        label: t("flowShell.common.look"),
-        // The price sits beside the button, not inside its name: a label that
-        // grows a dollar amount is a label nobody can scan (F23).
-        primaryLabel: t("flowShell.storyboard.generateStoryboard"),
-        primaryDetail: look.primaryDetail,
-        footerControls: (context) =>
-          createElement(LookFooterControls, {
-            boardId,
-            readOnly: context.readOnly
-          }),
-        canAdvance: !productionBlocker && look.canAdvance,
-        blockedReason: productionBlocker ?? look.blockedReason,
-        render: (context) =>
-          createElement(LookStep, {
-            boardId,
-            readOnly: context?.readOnly,
-            blockedReason: productionBlocker ?? look.blockedReason
-          }),
-        // `generate` writes the terminal stage itself, before it enqueues
-        // anything (PRD § 7.3, D3); the host opens the board once the jobs are
-        // away.
-        onAdvance: async () => {
-          if (productionBlocker) {
-            throw new Error(productionBlocker);
-          }
-          // `generate` writes `done` before the stills are away. The hand-off
-          // is this step's, once they are.
-          handingOverRef.current = true;
-          await look.generate();
-          onFinish?.();
-        }
       }
     ],
     [
@@ -714,17 +663,13 @@ export const useStoryboardSetupFlow = ({
       directing,
       directorModel,
       directorModelReason,
-      entityIds.length,
       finish,
       hasDirectorModel,
       hasScreenplay,
       imported?.preserveWords,
       importingFile,
-      look,
-      onFinish,
       onReviewed,
       openTutorial,
-      productionBlocker,
       reviewKey,
       rewriteRan,
       setSetup,

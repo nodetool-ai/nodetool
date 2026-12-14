@@ -279,6 +279,26 @@ export const LIBRARY_ASSET_GRID_STORE_KEY = "asset-grid-storage:library";
 
 const libraryStore = getOrCreateStore(LIBRARY_ASSET_GRID_STORE_KEY);
 
+/**
+ * Copy the Library sidebar's active filters and view mode into the fullscreen
+ * explorer store so expanding Library into a full tab keeps the user's view.
+ */
+export const syncLibraryFiltersToFullscreen = (): void => {
+  const source = libraryStore.getState();
+  singletonStore.setState({
+    scopeProjectId: source.scopeProjectId,
+    projectFilter: source.projectFilter,
+    typeFilter: source.typeFilter,
+    sizeFilter: source.sizeFilter,
+    viewMode: source.viewMode,
+    searchTerm: source.searchTerm,
+    assetSearchTerm: source.assetSearchTerm,
+    favoritesOnly: source.favoritesOnly,
+    modelFilter: source.modelFilter,
+    workflowFilter: source.workflowFilter
+  });
+};
+
 /** The two sidebar explorers have isolated stores, but timeline source edits
  * need to follow whichever explorer is visible. Keep that choice explicit so
  * source monitor UI and its keyboard actions use the same selection. */

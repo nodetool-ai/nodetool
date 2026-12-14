@@ -13,14 +13,17 @@ jest.mock("../WorkspaceDocumentBar", () => ({
   default: ({
     tab,
     status,
+    mode,
     actions
   }: {
     tab: { title: string };
     status?: React.ReactNode;
+    mode?: React.ReactNode;
     actions?: React.ReactNode;
   }) => (
     <div role="toolbar" aria-label={`${tab.title} document`}>
       {status}
+      {mode}
       {actions}
     </div>
   )
@@ -75,8 +78,11 @@ describe("ExampleAppSurface", () => {
 
     expect(await screen.findByText("Using sku-factory")).toBeInTheDocument();
     const bar = screen.getByRole("toolbar", { name: "SKU Factory document" });
-    expect(bar).toHaveTextContent("Read only");
-    await userEvent.click(within(bar).getByRole("button", { name: "Edit app" }));
+    expect(within(bar).getByRole("button", { name: "Use" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+    await userEvent.click(within(bar).getByRole("button", { name: "Edit" }));
 
     await waitFor(() =>
       expect(openTab).toHaveBeenCalledWith({
