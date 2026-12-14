@@ -216,7 +216,7 @@ async function generateAudioThumb(source: ThumbnailSource): Promise<Buffer> {
       const { openFilterComplex } = await loadMediaModule();
       const run = await openFilterComplex({
         inputs: [{ filePath: inputPath, kind: "audio", label: "0:a" }],
-        graph: `[0:a]showwavespic=s=${THUMB_MAX_DIM}x${Math.round(THUMB_MAX_DIM / 2)}:colors=0x4a90e2,format=rgba[out]`,
+        graph: `[0:a]showwavespic=s=${THUMB_MAX_DIM}x${Math.round(THUMB_MAX_DIM / 2)}:colors=0x4a90e2:scale=sqrt,format=rgba[out]`,
         output: "out",
         outputKind: "video"
       });
@@ -332,6 +332,18 @@ async function storedThumbnailSource(
     }
   }
   return null;
+}
+
+/** Whether a stored thumbnail object exists for `assetId` under either key layout. */
+export async function hasStoredThumbnail(
+  userId: string,
+  assetId: string,
+  adapter: StorageAdapter = getAssetAdapter()
+): Promise<boolean> {
+  for (const key of assetKeyCandidates(userId, thumbnailKey(assetId))) {
+    if (await adapter.exists(adapter.uriForKey(key))) return true;
+  }
+  return false;
 }
 
 /**

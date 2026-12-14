@@ -7,6 +7,7 @@ import {
   type ProjectDeleteResult
 } from "@nodetool-ai/project-services/project-delete";
 import { videoProxyQueue } from "./video-proxy.js";
+import { cancelThumbnailRepair } from "./thumbnail-repair.js";
 import { jobRunRegistry } from "../job-run-registry.js";
 import { chatTurnRegistry } from "../chat-turn-registry.js";
 
@@ -18,7 +19,10 @@ export function deleteProjectForUser(
 ): Promise<ProjectDeleteResult> {
   return deleteProject(userId, projectId, {
     cancelLiveWork: ({ jobIds, threadIds, assetIds }) => {
-      for (const assetId of assetIds) videoProxyQueue.cancel(assetId);
+      for (const assetId of assetIds) {
+        videoProxyQueue.cancel(assetId);
+        void cancelThumbnailRepair(assetId);
+      }
       jobRunRegistry.cancelJobs(userId, jobIds);
       chatTurnRegistry.abortThreads(userId, threadIds);
     }

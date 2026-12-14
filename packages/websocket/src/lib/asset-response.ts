@@ -21,6 +21,7 @@ import {
   isExternalAssetOffline
 } from "@nodetool-ai/asset-services/external-asset-lookup";
 import { videoProxyState } from "./video-proxy.js";
+import { getRepairedThumbnailVersion } from "./thumbnail-repair.js";
 import { sharedAssetUrlBuilder } from "./asset-url-builder.js";
 import { getAssetAdapter } from "@nodetool-ai/asset-services/storage";
 import {
@@ -119,10 +120,15 @@ export async function toAssetResponse(
   // URL keeps a cached thumbnail of the previous file from standing in for
   // the new one. `get_url` stays unversioned (D5).
   const fileMtime = externalAssetMtime(asset) ?? projectAssetMtime(asset);
-  const thumbUrl =
-    thumbKeyUrl && fileMtime !== null
-      ? `${thumbKeyUrl}?v=${Math.trunc(fileMtime)}`
-      : thumbKeyUrl;
+  const repairedVersion = getRepairedThumbnailVersion(asset.id);
+  let thumbUrl = thumbKeyUrl;
+  if (thumbUrl) {
+    if (fileMtime !== null) {
+      thumbUrl = `${thumbUrl}?v=${Math.trunc(fileMtime)}${repairedVersion !== null ? `-${repairedVersion}` : ""}`;
+    } else if (repairedVersion !== null && thumbUrl.startsWith("/api/storage/")) {
+      thumbUrl = `${thumbUrl}?v=${repairedVersion}`;
+    }
+  }
 
   const response: AssetResponse = {
     id: asset.id,

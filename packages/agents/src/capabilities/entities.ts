@@ -380,8 +380,8 @@ const createEntity: CapabilityExport = {
         ...(isString(marker["description"]) && {
           description: marker["description"]
         }),
-        ...(Array.isArray(marker["tags"]) && {
-          tags: marker["tags"] as string[]
+        ...(params["tags"] !== undefined && {
+          tags: params["tags"] === null ? [] : (marker["tags"] as string[])
         }),
         ...(params["voice_id"] !== undefined && {
           voiceId: params["voice_id"] as string | null
@@ -446,8 +446,13 @@ const updateEntity: CapabilityExport = {
 
     // A swap changes which picture the entity shows, never which asset carries
     // the marker: boards and scripts store the entity id, and moving it would
-    // leave every one of those references pointing at nothing.
-    const rawAssetId = params["asset_id"];
+    // leave every one of those references pointing at nothing. Accept
+    // `reference_asset_id` as an alias for `asset_id` so callers following the
+    // entity metadata shape succeed without a second round-trip.
+    const rawAssetId =
+      params["asset_id"] !== undefined
+        ? params["asset_id"]
+        : params["reference_asset_id"];
     let swapTo: string | null | undefined;
     if (rawAssetId !== undefined) {
       if (rawAssetId === null) {
@@ -536,8 +541,8 @@ const updateEntity: CapabilityExport = {
         ...(params["voice_id"] !== undefined && {
           voiceId: params["voice_id"] as string | null
         }),
-        ...(Array.isArray(marker["tags"]) && {
-          tags: marker["tags"] as string[]
+        ...(params["tags"] !== undefined && {
+          tags: params["tags"] === null ? [] : (marker["tags"] as string[])
         }),
         ...(params["lora"] !== undefined && {
           lora:

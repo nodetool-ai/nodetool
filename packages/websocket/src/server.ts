@@ -305,6 +305,7 @@ import {
   initWorkspaceChangeEvents,
   initWorkspaceStorage
 } from "./lib/workflow-workspace.js";
+import { startThumbnailBackfillSweep } from "./lib/thumbnail-repair.js";
 import filesRoutes from "./routes/files.js";
 import collectionsRoutes from "./routes/collections.js";
 import applicationsRoutes from "./routes/applications.js";
@@ -1935,6 +1936,10 @@ async function initializeDatabaseAndServices(
   registerStartupStopHandle(
     startErrorTraceMaintenance(),
     "error trace maintenance"
+  );
+  registerStartupStopHandle(
+    startThumbnailBackfillSweep(),
+    "thumbnail backfill"
   );
   // Files a transfer commit recorded and no placement wrote, after a crash
   // (WP2.4). Only a production server takes transfers.

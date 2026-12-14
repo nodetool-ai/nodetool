@@ -286,6 +286,31 @@ export const ensureProxyOutput = z.object({
 });
 export type EnsureProxyOutput = z.infer<typeof ensureProxyOutput>;
 
+// ── ensureThumbnail (background thumbnail repair for media assets) ─
+// Checks whether a raster-thumbnailed asset (video, audio, image, PDF) has its
+// stored thumbnail, enqueues a deduplicated background repair when missing,
+// and answers the current state.
+
+export const thumbnailStatus = z.enum([
+  "none",
+  "queued",
+  "running",
+  "ready",
+  "failed"
+]);
+export type ThumbnailStatus = z.infer<typeof thumbnailStatus>;
+
+export const ensureThumbnailInput = z.object({
+  id: z.string().min(1)
+});
+export type EnsureThumbnailInput = z.infer<typeof ensureThumbnailInput>;
+
+export const ensureThumbnailOutput = z.object({
+  status: thumbnailStatus,
+  thumb_url: z.string().nullable()
+});
+export type EnsureThumbnailOutput = z.infer<typeof ensureThumbnailOutput>;
+
 // ── update (PUT /api/assets/:id) ─────────────────────────────────
 // The `data` field (base64 or utf-8 content) is supported here for
 // small text/data writes; large binary uploads should go through the
