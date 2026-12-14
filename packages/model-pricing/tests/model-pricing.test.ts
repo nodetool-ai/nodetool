@@ -186,13 +186,38 @@ describe("getModelUnitPrice", () => {
 
   it("prices a nodetool model at its delegate's rate", () => {
     const direct = getModelUnitPrice({
-      id: "fal-ai/flux-1/schnell",
-      provider: "fal_ai"
+      id: "gemini-3.1-flash-image",
+      provider: "gemini"
     });
     expect(direct).not.toBeNull();
     expect(
-      getModelUnitPrice({ id: "nodetool/flux-schnell", provider: "nodetool" })
+      getModelUnitPrice({ id: "nodetool/nano-banana", provider: "nodetool" })
     ).toEqual(direct);
+  });
+
+  it("prices every managed image, video, and tts model with a positive USD rate", () => {
+    const managed = [
+      { id: "nodetool/nano-banana-lite", params: undefined },
+      { id: "nodetool/nano-banana", params: undefined },
+      { id: "nodetool/nano-banana-pro", params: undefined },
+      { id: "nodetool/seedream-flash", params: undefined },
+      { id: "nodetool/seedream", params: undefined },
+      { id: "nodetool/seedream-pro", params: undefined },
+      { id: "nodetool/seedance-mini", params: { seconds: 5 } },
+      { id: "nodetool/seedance-fast", params: { seconds: 5 } },
+      { id: "nodetool/seedance-2", params: { seconds: 5 } },
+      { id: "nodetool/seedance", params: { seconds: 5 } },
+      { id: "nodetool/kokoro", params: { characters: 500 } }
+    ];
+    for (const item of managed) {
+      const price = getModelUnitPrice(
+        { id: item.id, provider: "nodetool" },
+        item.params
+      );
+      expect(price, item.id).not.toBeNull();
+      expect(price?.declined, item.id).toBeUndefined();
+      expect(price?.unit_price, item.id).toBeGreaterThan(0);
+    }
   });
 
   it("returns null for an unknown nodetool model id", () => {

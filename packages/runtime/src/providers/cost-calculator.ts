@@ -202,6 +202,21 @@ export const LOCAL_TOKEN_PRICES: Readonly<Record<string, GenaiProvider>> = {
           cache_read_mtok: 0.075,
           output_mtok: 7.5
         }
+      },
+      {
+        id: "gemini-4-neon",
+        name: "Gemini 4 Neon",
+        match: {
+          or: [
+            { equals: "gemini-4-neon" },
+            { starts_with: "gemini-4-neon-" }
+          ]
+        },
+        prices: {
+          input_mtok: 1.5,
+          cache_read_mtok: 0.075,
+          output_mtok: 7.5
+        }
       }
     ]
   }
