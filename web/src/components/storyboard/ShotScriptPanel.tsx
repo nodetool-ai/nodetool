@@ -55,6 +55,7 @@ interface ShotScriptPanelProps {
   boardId: string;
   shot: Shot;
   readOnly?: boolean;
+  onEditInScript?: () => void;
 }
 
 const STATUS_META: Record<LineStatus, { status: StatusType; key: string }> = {
@@ -154,7 +155,8 @@ const ScriptLineEntry = ({
 const LinkedScriptSection: React.FC<ShotScriptPanelProps> = ({
   boardId,
   shot,
-  readOnly
+  readOnly,
+  onEditInScript
 }) => {
   const { t } = useTranslation();
   const { scriptId, source, draftLoaded } = useLinkedScript(boardId);
@@ -186,20 +188,27 @@ const LinkedScriptSection: React.FC<ShotScriptPanelProps> = ({
       <FlexColumn gap={SPACING.xs} fullWidth>
         <FlexRow align="center" justify="space-between" gap={SPACING.xs} wrap>
           <Caption color="secondary">{t("screens4_19.storyboard.shotScript.title")}</Caption>
-          {drifted && (
-            <FlexRow align="center" gap={SPACING.xs}>
-              <StatusIndicator
-                status="warning"
-                label={t("screens4_19.storyboard.shotScript.scriptChanged")}
-                tooltip={t("screens4_19.storyboard.shotScript.scriptChangedTooltip")}
-              />
-              {!readOnly && (
-                <EditorButton onClick={() => void onReproject()} disabled={reprojecting}>
-                  {t("screens4_19.storyboard.shotScript.reproject")}
-                </EditorButton>
-              )}
-            </FlexRow>
-          )}
+          <FlexRow align="center" gap={SPACING.xs}>
+            {onEditInScript && (
+              <EditorButton size="small" onClick={onEditInScript}>
+                {t("screens4_16.shotEditTable.dialogue.editInScript")}
+              </EditorButton>
+            )}
+            {drifted && (
+              <>
+                <StatusIndicator
+                  status="warning"
+                  label={t("screens4_19.storyboard.shotScript.scriptChanged")}
+                  tooltip={t("screens4_19.storyboard.shotScript.scriptChangedTooltip")}
+                />
+                {!readOnly && (
+                  <EditorButton onClick={() => void onReproject()} disabled={reprojecting}>
+                    {t("screens4_19.storyboard.shotScript.reproject")}
+                  </EditorButton>
+                )}
+              </>
+            )}
+          </FlexRow>
         </FlexRow>
 
         {lines.map((line) => (

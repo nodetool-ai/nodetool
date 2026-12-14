@@ -1,17 +1,23 @@
 /**
  * SceneClipControls
  *
- * The scene header's scene clip controls: one button per scene clip in the
- * scene, naming its shots and its state, and *Scene clip…* to set up a new
- * one. Each opens {@link SceneClipDialog}; nothing here spends money.
+ * Quiet scene header controls: `Scene clip…` reveals on scene-header hover
+ * when no scene clip exists yet, and any existing scene clips fold into one
+ * compact pill (opening the clip directly when there is one, or a menu of
+ * clips when there are several).
  */
 
-import React, { memo, useCallback } from "react";
+import React, { memo, useCallback, useState } from "react";
 import type { SceneClipDirection, Shot } from "@nodetool-ai/protocol";
 import { useTranslation } from "react-i18next";
 import MovieOutlinedIcon from "@mui/icons-material/MovieOutlined";
 
-import { EditorButton } from "../ui_primitives";
+import {
+  Chip,
+  EditorButton,
+  EditorMenu,
+  MenuItemPrimitive
+} from "../ui_primitives";
 import { sceneClipStatus } from "./sceneClips";
 
 export interface SceneClipControlsProps {
@@ -27,40 +33,6 @@ export interface SceneClipControlsProps {
   onOpen: (sceneId: string | null, clip: SceneClipDirection | null) => void;
 }
 
-interface ClipButtonProps {
-  sceneId: string | null;
-  clip: SceneClipDirection;
-  label: string;
-  status: string;
-  ariaLabel: string;
-  onOpen: SceneClipControlsProps["onOpen"];
-}
-
-const ClipButton: React.FC<ClipButtonProps> = ({
-  sceneId,
-  clip,
-  label,
-  status,
-  ariaLabel,
-  onOpen
-}) => {
-  const handleClick = useCallback(
-    () => onOpen(sceneId, clip),
-    [onOpen, sceneId, clip]
-  );
-  return (
-    <EditorButton
-      size="small"
-      variant="outlined"
-      onClick={handleClick}
-      aria-label={ariaLabel}
-      data-testid="scene-clip-button"
-    >
-      {`${label} · ${status}`}
-    </EditorButton>
-  );
-};
-
 const SceneClipControlsInner: React.FC<SceneClipControlsProps> = ({
   sceneId,
   sceneShots,
@@ -69,6 +41,7 @@ const SceneClipControlsInner: React.FC<SceneClipControlsProps> = ({
   onOpen
 }) => {
   const { t, i18n } = useTranslation();
+  const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null);
   const number = (value: number): string =>
     new Intl.NumberFormat(i18n.language).format(value);
   const handleNew = useCallback(
@@ -78,7 +51,8 @@ const SceneClipControlsInner: React.FC<SceneClipControlsProps> = ({
   if (sceneShots.length < 2) {
     return null;
   }
-  const clipButtons = clips.map((clip) => {
+
+  const describedClips = clips.map((clip) => {
     const positions = clip.shot_ids
       .map((id) => sceneShots.findIndex((shot) => shot.id === id))
       .filter((index) => index >= 0)
@@ -101,32 +75,102 @@ const SceneClipControlsInner: React.FC<SceneClipControlsProps> = ({
     const status = t(
       `screens4_14.storyboard.sceneClip.status.${sceneClipStatus(boardShots, clip)}`
     );
-    return (
-      <ClipButton
-        key={clip.id}
-        sceneId={sceneId}
-        clip={clip}
-        label={label}
-        status={status}
-        ariaLabel={t("screens4_14.storyboard.sceneClip.openClip", {
-          label,
-          status
-        })}
-        onOpen={onOpen}
-      />
-    );
+    return {
+      clip,
+      label,
+      status,
+      ariaLabel: t("screens4_14.storyboard.sceneClip.openClip", {
+        label,
+        status
+      })
+    };
   });
-  return (
-    <>
-      {clipButtons}
+
+  if (describedClips.length === 0) {
+    return (
       <EditorButton
         size="small"
         variant="text"
+        className="scene-header-hover-action"
         startIcon={<MovieOutlinedIcon />}
         onClick={handleNew}
       >
         {t("screens4_14.storyboard.sceneClip.new")}
       </EditorButton>
+    );
+  }
+
+  if (describedClips.length === 1) {
+    const single = describedClips[0];
+    return (
+      <>
+        <Chip
+          compact
+          variant="outlined"
+          label={`${single.label} · ${single.status}`}
+          aria-label={single.ariaLabel}
+          data-testid="scene-clip-button"
+          onClick={() => onOpen(sceneId, single.clip)}
+        />
+        <EditorButton
+          size="small"
+          variant="text"
+          className="scene-header-hover-action"
+          startIcon={<MovieOutlinedIcon />}
+          onClick={handleNew}
+        >
+          {t("screens4_14.storyboard.sceneClip.new")}
+        </EditorButton>
+      </>
+    );
+  }
+
+  const summaryLabel = t("screens4_14.storyboard.sceneClip.countSummary", {
+    count: describedClips.length,
+    defaultValue:
+      describedClips.length === 1
+        ? "{{count}} scene clip"
+        : "{{count}} scene clips"
+  });
+
+  return (
+    <>
+      <Chip
+        compact
+        variant="outlined"
+        label={summaryLabel}
+        data-testid="scene-clip-button"
+        aria-haspopup="menu"
+        aria-expanded={menuAnchor !== null}
+        onClick={(event) => setMenuAnchor(event.currentTarget)}
+      />
+      <EditorMenu
+        open={menuAnchor !== null}
+        anchorEl={menuAnchor}
+        onClose={() => setMenuAnchor(null)}
+        anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
+        transformOrigin={{ vertical: "top", horizontal: "right" }}
+      >
+        {describedClips.map((entry) => (
+          <MenuItemPrimitive
+            key={entry.clip.id}
+            label={`${entry.label} · ${entry.status}`}
+            onClick={() => {
+              setMenuAnchor(null);
+              onOpen(sceneId, entry.clip);
+            }}
+          />
+        ))}
+        <MenuItemPrimitive
+          dividerBefore
+          icon={<MovieOutlinedIcon fontSize="small" />}
+          label={t("screens4_14.storyboard.sceneClip.new")}
+          onClick={() => {
+            setMenuAnchor(null);
+            handleNew();
+          }}
+        />
+      </EditorMenu>
     </>
   );
 };

@@ -267,18 +267,84 @@ describe("ShotCard hover toolbar (criterion 11)", () => {
 });
 
 describe("ShotCard edit affordances", () => {
-  it("keeps every shot action in one top-left row, away from the video controls", () => {
+  it("shows 3 compact hover actions (contextual render, Edit, ⋮) without duplicating them in the menu", async () => {
     renderCard(seedShot());
 
     const toolbar = screen.getByTestId("shot-hover-toolbar");
-    expect(toolbar).toHaveStyle({ top: "1px", left: "1px" });
     expect(screen.queryByTestId("shot-card-footer")).not.toBeInTheDocument();
-    for (const name of ["Edit shot", "Regenerate still", "Render clip"]) {
+    for (const name of ["Generate still", "Edit shot", "Shot actions"]) {
       expect(toolbar).toContainElement(screen.getByRole("button", { name }));
     }
     expect(
+      screen.queryByRole("button", { name: "Render clip" })
+    ).not.toBeInTheDocument();
+    expect(
       screen.queryByRole("button", { name: "Iterate" })
     ).not.toBeInTheDocument();
+
+    await openShotActions();
+    // Generate still is inline, so the menu offers Render clip without duplicating Render still.
+    expect(
+      screen.queryByRole("menuitem", { name: "Render still…" })
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("menuitem", { name: "Render clip…" })
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("menuitem", { name: "Upload still" })
+    ).toBeInTheDocument();
+    // No generation record on this shot -> Open as workflow stays hidden.
+    expect(
+      screen.queryByRole("menuitem", { name: "Open as workflow" })
+    ).not.toBeInTheDocument();
+  });
+
+  it("switches the contextual inline button to Render clip once a still exists and reveals Open as workflow only with a generation record", async () => {
+    renderCard(
+      seedShot({
+        status: "keyframe_ready",
+        keyframe: {
+          ...image(4),
+          render_inputs: {
+            kind: "keyframe",
+            prompt_hash: "abc",
+            model: "flux",
+            aspect_ratio: "16:9",
+            style_entity_id: null,
+            reference_asset_ids: [],
+            recorded_at: "2026-01-01T00:00:00.000Z",
+            generation: {
+              mode: "image",
+              provider: "fal",
+              prompt: "Wide sunrise over harbor",
+              params: {}
+            }
+          }
+        }
+      }),
+      { onPlay: jest.fn() }
+    );
+
+    expect(
+      screen.getByRole("button", { name: "Render clip" })
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Generate still" })
+    ).not.toBeInTheDocument();
+
+    await openShotActions();
+    expect(
+      screen.getByRole("menuitem", { name: "Render still…" })
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("menuitem", { name: "Render clip…" })
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("menuitem", { name: "Play" })
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("menuitem", { name: "Open as workflow" })
+    ).toBeInTheDocument();
   });
 
   it("asks for the fields from Edit, without selecting the card", async () => {
@@ -304,15 +370,14 @@ describe("ShotCard edit affordances", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("keeps the scene and shot caption as the card title", () => {
+  it("shows Shot N · duration caption cleanly without repeating the scene header", () => {
     renderCard(seedShot(), {
-      caption: "Scene 2 | Shot 3",
+      caption: "Shot 3",
+      durationSeconds: 5,
       onSelect: jest.fn()
     });
-    expect(screen.getByRole("button", { name: "1. Opening" })).toHaveAttribute(
-      "title",
-      "Scene 2 | Shot 3"
-    );
+    expect(screen.getByText("Shot 3")).toBeInTheDocument();
+    expect(screen.getByTestId("shot-card-duration")).toHaveTextContent("5s");
   });
 });
 

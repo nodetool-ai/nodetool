@@ -22,11 +22,12 @@ import mockTheme from "../../../__mocks__/themeMock";
 
 const generateKeyframeMock = jest.fn(async () => undefined);
 const generateClipMock = jest.fn(async () => undefined);
+const generateRevisedClipMock = jest.fn(async () => undefined);
 jest.mock("../../../hooks/storyboard/useGenerateShot", () => ({
   useGenerateShot: () => ({
     generateKeyframe: generateKeyframeMock,
     generateClip: generateClipMock,
-    generateRevisedClip: jest.fn(async () => undefined)
+    generateRevisedClip: generateRevisedClipMock
   })
 }));
 
@@ -35,6 +36,9 @@ jest.mock("../../../hooks/storyboard/useGenerateShot", () => ({
 let lineIsVoiced = true;
 jest.mock("../../../trpc/client", () => ({
   trpc: {
+    timeline: {
+      get: { useQuery: () => ({ data: undefined }) }
+    },
     scripts: {
       get: {
         useQuery: (_input: { id: string }, options?: { enabled?: boolean }) =>
@@ -249,6 +253,7 @@ beforeEach(() => {
   onShotChange.mockClear();
   generateKeyframeMock.mockClear();
   generateClipMock.mockClear();
+  generateRevisedClipMock.mockClear();
   mockCostShot = null;
   lineIsVoiced = true;
 });
@@ -258,36 +263,62 @@ afterEach(() => {
 });
 
 describe("ShotEditPanel takes and still changes", () => {
-  it("switches the side column between the takes and the still changes", async () => {
-    seed([baseShot()]);
+  it("opens still editing from the Edit still dropdown and hides nested tabs", async () => {
+    seed([
+      baseShot({
+        status: "keyframe_ready",
+        keyframe: { type: "image", uri: "asset://still-1", asset_id: "still-1" },
+        keyframe_versions: [
+          { type: "image", uri: "asset://still-1", asset_id: "still-1" }
+        ]
+      })
+    ]);
     renderPanel();
-
-    expect(screen.getByTestId("takes-gallery")).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("tab", { name: "Change still" }));
-    expect(screen.getByTestId("still-modify")).toBeInTheDocument();
-    expect(screen.queryByTestId("takes-gallery")).not.toBeInTheDocument();
-  });
-
-  it("offers only the takes on a read-only board", () => {
-    seed([baseShot()]);
-    renderPanel({ readOnly: true });
 
     expect(screen.getByTestId("takes-gallery")).toBeInTheDocument();
     expect(
       screen.queryByRole("tab", { name: "Change still" })
     ).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Edit still" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Upscale" }));
+    expect(screen.getByTestId("still-modify")).toBeInTheDocument();
+    expect(screen.queryByTestId("takes-gallery")).not.toBeInTheDocument();
+  });
+
+  it("offers only the takes on a read-only board", () => {
+    seed([
+      baseShot({
+        status: "keyframe_ready",
+        keyframe: { type: "image", uri: "asset://still-1", asset_id: "still-1" },
+        keyframe_versions: [
+          { type: "image", uri: "asset://still-1", asset_id: "still-1" }
+        ]
+      })
+    ]);
+    renderPanel({ readOnly: true });
+
+    expect(screen.getByTestId("takes-gallery")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Edit still" })
+    ).not.toBeInTheDocument();
   });
 });
 
 describe("ShotEditPanel fields (criterion 14)", () => {
-  it("shows the derived numbering in the header", () => {
+  it("shows the derived numbering in the header without Back to storyboard, cost line, or Save button", () => {
     seed([baseShot(), baseShot({ id: "shot-2", index: 1, scene_id: "sc2" })]);
     renderPanel();
 
-    // Scene 1, Shot 1 — both derived from `shot.index`, neither editable.
     expect(screen.getByTestId("shot-edit-title")).toHaveTextContent(
       "Scene 1, Shot 1"
     );
+    expect(
+      screen.queryByRole("button", { name: "Back to storyboard" })
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Save" })
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText(/Still —/)).not.toBeInTheDocument();
   });
 
   it("prices the unsaved draft duration before rendering", async () => {
@@ -307,30 +338,50 @@ describe("ShotEditPanel fields (criterion 14)", () => {
     );
   });
 
-  // Eleven fields typed one key at a time exceed Jest's default on CI runners.
-  it("edits every § 7.7.2 field and saves them in one write", async () => {
+  it("folds More direction and Camera details when empty and opens them when populated", () => {
+    const { unmount } = renderPanel();
+    // No seeded board yet — seed empty shot
+    unmount();
+
+    seed([baseShot()]);
+    const first = renderPanel();
+    expect(screen.queryByLabelText("End state")).not.toBeVisible();
+    expect(screen.queryByLabelText("Focal length")).not.toBeVisible();
+    expect(screen.queryByLabelText("Dialogue")).not.toBeInTheDocument();
+    first.unmount();
+
+    seed([
+      baseShot({
+        end_state: "Fade to dust",
+        camera: { lens: "35mm" }
+      })
+    ]);
+    renderPanel();
+    expect(screen.getByLabelText("End state")).toBeVisible();
+    expect(screen.getByLabelText("Focal length")).toBeVisible();
+  });
+
+  it("edits fields across unfolded sections and autosaves on Cmd/Ctrl+S", async () => {
     seed([baseShot()]);
     renderPanel();
 
     await typeInto("Description", "A lighthouse at dawn");
     await typeInto("Shot motion", "Slow push-in");
+    await userEvent.click(screen.getByText("+ More direction"));
     await typeInto("End state", "The lamp fills the frame");
     await typeInto("Sound", "Gulls and surf");
-    await typeInto("Dialogue", "We are open.");
     await typeInto("Shot duration in seconds", "7");
     await choose("Shot size", "Wide");
-    await choose("Camera angle", "Low angle");
     await typeInto("Camera movement", "pan left");
+    await userEvent.click(screen.getByText("Camera details"));
+    await choose("Camera angle", "Low angle");
     await choose("Camera equipment", "Steadicam");
     await choose("Focal length", "35mm");
     await userEvent.click(screen.getByText("Advanced"));
     await typeInto("Notes", "Keep the gulls");
     await typeInto("Shot title", "Dawn");
 
-    // Nothing has reached the board yet — the rows are a draft (D11).
-    expect(storedShot().action).toBe("A lighthouse at dusk");
-
-    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await userEvent.keyboard("{Control>}s{/Control}");
 
     expect(storedShot()).toMatchObject({
       slug: "Dawn",
@@ -338,7 +389,6 @@ describe("ShotEditPanel fields (criterion 14)", () => {
       motion: "Slow push-in",
       end_state: "The lamp fills the frame",
       sound: "Gulls and surf",
-      dialogue: "We are open.",
       notes: "Keep the gulls",
       duration_seconds: 7,
       camera: {
@@ -351,7 +401,7 @@ describe("ShotEditPanel fields (criterion 14)", () => {
     });
   }, 30_000);
 
-  it("opens a pre-preset board with its movement card selected and unsaved", async () => {
+  it("opens a pre-preset board with its movement card selected and unchanged", async () => {
     seed([baseShot({ camera: { movement: "slow push in" } })]);
     renderPanel();
 
@@ -362,10 +412,6 @@ describe("ShotEditPanel fields (criterion 14)", () => {
     expect(
       within(dialog).getByRole("option", { name: "dolly in" })
     ).toHaveAttribute("aria-selected", "true");
-    // Looking at the card is not an edit: nothing to save, nothing written.
-    expect(
-      screen.getByRole("button", { name: "Save", hidden: true })
-    ).toBeDisabled();
     expect(storedShot().camera).toEqual({ movement: "slow push in" });
   });
 
@@ -385,24 +431,22 @@ describe("ShotEditPanel fields (criterion 14)", () => {
     );
     await userEvent.click(within(dialog).getByRole("button", { name: "Done" }));
     await waitForElementToBeRemoved(() => screen.queryByRole("dialog"));
-    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await userEvent.keyboard("{Control>}s{/Control}");
 
     expect(storedShot().camera).toEqual({
       movement: "dolly in, handheld",
       preset_ids: ["camera.dolly-in", "camera.handheld"]
     });
-    // The picker lists every camera preset, and role queries over its cards
-    // take most of the 10 s default on CI.
   }, 30_000);
 
-  it("puts every edited field back with a single undo", async () => {
+  it("puts edited fields back with undo after saving", async () => {
     seed([baseShot()]);
     renderPanel();
 
     await typeInto("Description", "A lighthouse at dawn");
     await choose("Shot size", "Wide");
     await typeInto("Shot duration in seconds", "7");
-    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await userEvent.keyboard("{Control>}s{/Control}");
     expect(storedShot().camera?.framing).toBe("wide");
 
     useStoryboardStore.getState().undo(BOARD);
@@ -411,7 +455,6 @@ describe("ShotEditPanel fields (criterion 14)", () => {
     expect(storedShot().duration_seconds).toBeUndefined();
     expect(storedShot().camera).toBeUndefined();
   });
-
 });
 
 describe("ShotEditPanel overflow actions", () => {
@@ -458,6 +501,35 @@ describe("ShotEditPanel overflow actions", () => {
       expect.objectContaining({ action: "A lighthouse at dawn" })
     );
   });
+
+  it("runs Iterate on clip from the overflow menu", async () => {
+    seed([
+      baseShot({
+        status: "rendered",
+        clip: { type: "video", uri: "asset://clip-1", asset_id: "clip-1" }
+      })
+    ]);
+    renderPanel();
+
+    await openOverflow();
+    await userEvent.click(
+      await screen.findByRole("menuitem", { name: "Iterate on clip…" })
+    );
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.type(
+      within(dialog).getByRole("textbox"),
+      "add heavy rain"
+    );
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Iterate" })
+    );
+
+    expect(generateRevisedClipMock).toHaveBeenCalledWith(
+      BOARD,
+      expect.objectContaining({ id: "shot-1" }),
+      "add heavy rain"
+    );
+  });
 });
 
 describe("ShotEditPanel save semantics", () => {
@@ -471,7 +543,7 @@ describe("ShotEditPanel save semantics", () => {
     });
     expect(storedShot().scene_id).toBe("sc2");
 
-    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await userEvent.keyboard("{Control>}s{/Control}");
 
     expect(storedShot()).toMatchObject({
       scene_id: "sc2",
@@ -485,60 +557,28 @@ describe("ShotEditPanel save semantics", () => {
     expect(storedShot().action).toBe("A lighthouse at dusk");
   });
 
-  it("asks before closing with unsaved edits, and discards on Discard", async () => {
+  it("autosaves dirty edits when closed without blocking on a discard modal", async () => {
     seed([baseShot()]);
     renderPanel();
 
     await typeInto("Description", "A lighthouse at dawn");
-    await userEvent.click(screen.getByRole("button", { name: "Back to storyboard" }));
-
-    expect(onClose).not.toHaveBeenCalled();
-    const confirm = await screen.findByText("Discard your changes?");
     await userEvent.click(
-      // SAFETY: the confirm button sits inside the rendered dialog.
-      within(confirm.closest("[role='dialog']") as HTMLElement).getByRole(
-        "button",
-        { name: "Discard changes" }
-      )
-    );
-
-    expect(onClose).toHaveBeenCalled();
-    expect(storedShot().action).toBe("A lighthouse at dusk");
-  });
-
-  it("saves and closes when the confirm's Save is taken", async () => {
-    seed([baseShot()]);
-    renderPanel();
-
-    await typeInto("Description", "A lighthouse at dawn");
-    await userEvent.click(screen.getByRole("button", { name: "Back to storyboard" }));
-    const confirm = await screen.findByText("Discard your changes?");
-    await userEvent.click(
-      // SAFETY: the confirm button sits inside the rendered dialog.
-      within(confirm.closest("[role='dialog']") as HTMLElement).getByRole(
-        "button",
-        { name: "Save" }
-      )
+      screen.getByRole("button", { name: "Close shot editor" })
     );
 
     expect(storedShot().action).toBe("A lighthouse at dawn");
     expect(onClose).toHaveBeenCalled();
-  });
-
-  it("closes without asking when nothing was edited", async () => {
-    seed([baseShot()]);
-    renderPanel();
-    await userEvent.click(screen.getByRole("button", { name: "Back to storyboard" }));
-    expect(onClose).toHaveBeenCalled();
     expect(screen.queryByText("Discard your changes?")).not.toBeInTheDocument();
   });
 
-  it("asks for the still model with the saved values, not the ones on screen before Save", async () => {
+  it("asks for the still model with the saved values on Generate still", async () => {
     seed([baseShot()]);
     renderPanel();
 
     await typeInto("Description", "A lighthouse at dawn");
-    await userEvent.click(screen.getByRole("button", { name: "Regenerate still" }));
+    await userEvent.click(
+      screen.getByRole("button", { name: "Generate still" })
+    );
 
     expect(storedShot().action).toBe("A lighthouse at dawn");
     expect(screen.getByTestId("shot-render-dialog")).toHaveAttribute(
@@ -560,9 +600,6 @@ describe("ShotEditPanel keyboard", () => {
     expect(storedShot().action).toBe("A lighthouse at dawn");
   });
 
-  // PRD § 7.5 gives the arrows to the version pager, which lives in the viewer
-  // (stubbed here). The shell must not also claim them: it used to step shots,
-  // which silently swapped the shot under an open draft.
   it("leaves the arrow keys to the viewer's pager", async () => {
     seed([
       baseShot(),
@@ -591,18 +628,14 @@ describe("ShotEditPanel keyboard", () => {
     );
   });
 
-  it("closes on Esc, asking when dirty", async () => {
+  it("autosaves and closes immediately on Esc", async () => {
     seed([baseShot()]);
     renderPanel();
 
-    await userEvent.keyboard("{Escape}");
-    expect(onClose).toHaveBeenCalled();
-
-    onClose.mockClear();
     await typeInto("Description", "A lighthouse at dawn");
     await userEvent.keyboard("{Escape}");
-    expect(onClose).not.toHaveBeenCalled();
-    expect(await screen.findByText("Discard your changes?")).toBeInTheDocument();
+    expect(storedShot().action).toBe("A lighthouse at dawn");
+    expect(onClose).toHaveBeenCalled();
   });
 });
 
@@ -651,14 +684,16 @@ describe("ShotEditPanel render guards", () => {
     ).toHaveAttribute("aria-disabled", "true");
   });
 
-  it("disables Regenerate while the shot is rendering", () => {
+  it("disables Generate still while the shot is rendering", () => {
     seed([baseShot()]);
     useStoryboardStore
       .getState()
       .setShotStatus(BOARD, "shot-1", "keyframe_generating");
     renderPanel();
 
-    expect(screen.getByRole("button", { name: "Regenerate still" })).toBeDisabled();
+    expect(
+      screen.getByRole("button", { name: "Generate still" })
+    ).toBeDisabled();
   });
 });
 
@@ -669,24 +704,20 @@ describe("ShotEditPanel on a linked board (PRD D9)", () => {
       { script_id: "script-1" }
     );
 
-  it("shows the dialogue read-only with a way into the script", () => {
+  it("shows the active script link chip in the header subtitle and omits the dead Dialogue box", () => {
     linked();
     renderPanel();
 
     expect(screen.queryByLabelText("Dialogue")).not.toBeInTheDocument();
-    expect(screen.getByTestId("shot-dialogue-readonly")).toHaveTextContent(
-      "We are closed."
+    expect(screen.getByTestId("shot-document-links")).toHaveTextContent(
+      "Script · line 1"
     );
-    expect(
-      screen.getByRole("button", { name: "Edit dialogue in script" })
-    ).toBeEnabled();
   });
 
   it("pins the length when one is typed, and unpins from the chip", async () => {
     linked();
     renderPanel();
 
-    // 3400 ms + 250 ms of silence, rounded up — the takes' own duration.
     expect(
       screen.getByLabelText("Shot duration in seconds")
     ).toHaveAttribute("placeholder", "4");
@@ -695,16 +726,14 @@ describe("ShotEditPanel on a linked board (PRD D9)", () => {
     await typeInto("Shot duration in seconds", "9");
     expect(screen.getByText("Manual")).toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await userEvent.keyboard("{Control>}s{/Control}");
     expect(storedShot()).toMatchObject({
       duration_seconds: 9,
       duration_source: "manual"
     });
 
-    // The chip hands timing back to the takes; the typed value stays put so
-    // it can be pinned again.
     await userEvent.click(screen.getByText("Manual"));
-    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await userEvent.keyboard("{Control>}s{/Control}");
     expect(storedShot().duration_source).toBe("audio");
     expect(
       screen.getByLabelText("Shot duration in seconds")
@@ -723,30 +752,20 @@ describe("ShotEditPanel placement (it is a row of the board, not a dialog)", () 
     await userEvent.click(screen.getByRole("button", { name: "Next shot" }));
 
     expect(onShotChange).toHaveBeenCalledWith("shot-2");
-    // Still on shot-1: where the panel sits is the board's call.
     expect(screen.getByLabelText("Description")).toHaveValue(
       "A lighthouse at dusk"
     );
   });
 
-  it("asks about an unsaved draft before stepping away", async () => {
+  it("autosaves dirty edits before stepping to the next shot", async () => {
     seed([baseShot(), baseShot({ id: "shot-2", index: 1, slug: "Second" })]);
     renderPanel();
 
     await typeInto("Description", "A lighthouse at dawn");
     await userEvent.click(screen.getByRole("button", { name: "Next shot" }));
 
-    expect(onShotChange).not.toHaveBeenCalled();
-    const confirm = await screen.findByText("Discard your changes?");
-    await userEvent.click(
-      // SAFETY: the confirm button sits inside the rendered dialog.
-      within(confirm.closest("[role='dialog']") as HTMLElement).getByRole(
-        "button",
-        { name: "Discard changes" }
-      )
-    );
+    expect(storedShot().action).toBe("A lighthouse at dawn");
     expect(onShotChange).toHaveBeenCalledWith("shot-2");
-    expect(storedShot().action).toBe("A lighthouse at dusk");
   });
 
   it("offers no stepping when the board cannot move it", () => {
@@ -767,13 +786,10 @@ describe("ShotEditPanel placement (it is a row of the board, not a dialog)", () 
     await userEvent.type(description, "Close on @mar");
     await userEvent.click(await screen.findByTestId("pick-entity"));
 
-    // The name reads in the draft. The entity joins the board and the shot.
     expect(description).toHaveValue("Close on Marta ");
     expect(storedShot().entity_ids).toEqual(["e1"]);
     expect(
       useStoryboardStore.getState().boards[BOARD]?.entityIds
     ).toEqual(["e1"]);
-    // The text is still a draft until Save.
-    expect(storedShot().action).toBe("A lighthouse at dusk");
   });
 });
