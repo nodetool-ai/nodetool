@@ -12,7 +12,8 @@ describe("settingsStyles", () => {
     expect(
       (styles[".settings-item"] as Record<string, CSSObject>)["ul"].padding
     ).toBe("0 0 0 24px");
-    expect(styles[".settings-sidebar"].width).toBe("240px");
+    expect(styles[".settings-rail"].width).toBe("240px");
+    expect(styles[".settings-sidebar"].width).toBe("100%");
     expect(styles[".settings-content"].margin).toBe(0);
     expect(styles[".settings-content"].overflowX).toBe("hidden");
     expect(styles[".tab-panel-content"].maxWidth).toBe("780px");

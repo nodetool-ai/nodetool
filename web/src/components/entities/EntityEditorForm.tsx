@@ -153,15 +153,24 @@ const areTagsEqual = (a: readonly string[], b: readonly string[]): boolean =>
 
 const normalizePalette = (
   palette: Entity["palette"]
-): readonly EntityPaletteSwatch[] =>
-  Array.isArray(palette)
-    ? palette
-        .filter((swatch) => Boolean(swatch && typeof swatch.hex === "string"))
-        .map((swatch) => ({
-          hex: swatch.hex.trim(),
-          ...(swatch.name?.trim() ? { name: swatch.name.trim() } : {})
-        }))
-    : [];
+): readonly EntityPaletteSwatch[] => {
+  if (!Array.isArray(palette)) {
+    return [];
+  }
+  const result: EntityPaletteSwatch[] = [];
+  for (const swatch of palette) {
+    if (!swatch || typeof swatch.hex !== "string") {
+      continue;
+    }
+    const trimmedName = swatch.name?.trim();
+    if (trimmedName) {
+      result.push({ hex: swatch.hex.trim(), name: trimmedName });
+    } else {
+      result.push({ hex: swatch.hex.trim() });
+    }
+  }
+  return result;
+};
 
 const arePalettesEqual = (
   a: readonly EntityPaletteSwatch[],

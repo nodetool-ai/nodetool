@@ -2,7 +2,7 @@
  * @jest-environment jsdom
  */
 import React from "react";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ThemeProvider } from "@mui/material/styles";
 import type { Entity } from "@nodetool-ai/protocol";
@@ -145,7 +145,42 @@ describe("EntitySurface", () => {
       isLoading: false,
       error: null
     });
-    mockSave.mockResolvedValue({ ...mara, name: "Mara Vance" });
+    mockSave.mockImplementation(
+      async (input: {
+        assetId: string;
+        projectId?: string;
+        kind: Entity["kind"];
+        name: string;
+        descriptor: string;
+        description?: string;
+        voice_id?: string | null;
+        tags?: string[];
+        palette?: Entity["palette"];
+        lora?: Entity["lora"];
+        reference_asset_id?: string;
+      }): Promise<Entity> => ({
+        ...mara,
+        id: input.assetId,
+        project_id: input.projectId ?? mara.project_id,
+        kind: input.kind,
+        name: input.name,
+        descriptor: input.descriptor,
+        description: input.description,
+        voice_id: input.voice_id ?? null,
+        tags: input.tags ?? [],
+        palette: input.palette ?? null,
+        lora: input.lora ?? mara.lora,
+        reference_images: input.reference_asset_id
+          ? [
+              {
+                type: "image",
+                asset_id: input.reference_asset_id,
+                uri: `asset://${input.reference_asset_id}`
+              }
+            ]
+          : mara.reference_images
+      })
+    );
     mockDelete.mockResolvedValue(undefined);
     mockCreateAsset.mockResolvedValue({ id: "asset-uploaded" });
     useDocumentDraftStore.setState({
@@ -200,22 +235,25 @@ describe("EntitySurface", () => {
     // Edit inline title (click -> clear shows validation error -> type new name -> Enter commits).
     await user.click(screen.getByRole("button", { name: "Rename Mara" }));
     const nameInput = screen.getByLabelText("Name");
-    await user.clear(nameInput);
+    fireEvent.change(nameInput, { target: { value: "" } });
     expect(screen.getByRole("alert")).toHaveTextContent("Name is required");
-    await user.type(nameInput, "Mara Vance{Enter}");
+    fireEvent.change(nameInput, { target: { value: "Mara Vance" } });
+    fireEvent.keyDown(nameInput, { key: "Enter" });
     expect(
       screen.getByRole("button", { name: "Rename Mara Vance" })
     ).toBeInTheDocument();
 
     // Add a tag via Enter and add a color swatch.
     const tagsInput = screen.getByLabelText("Tags");
-    await user.type(tagsInput, "veteran{Enter}");
+    fireEvent.change(tagsInput, { target: { value: "veteran" } });
+    fireEvent.keyDown(tagsInput, { key: "Enter" });
     expect(screen.getByText("veteran")).toBeInTheDocument();
 
     const hexInput = screen.getByPlaceholderText("#3b82f6");
-    await user.clear(hexInput);
-    await user.type(hexInput, "#1e293b");
-    await user.type(screen.getByPlaceholderText("Color name (optional)"), "Slate");
+    fireEvent.change(hexInput, { target: { value: "#1e293b" } });
+    fireEvent.change(screen.getByPlaceholderText("Color name (optional)"), {
+      target: { value: "Slate" }
+    });
     await user.click(screen.getByRole("button", { name: "Add color" }));
     expect(screen.getByText("Slate")).toBeInTheDocument();
     expect(screen.getByText("#1e293b")).toBeInTheDocument();
@@ -223,7 +261,7 @@ describe("EntitySurface", () => {
     expect(useDocumentDraftStore.getState().dirtyTabs[entityTab.id]).toBe(true);
 
     // Trigger immediate save with Cmd+S.
-    await user.keyboard("{Control>}s{/Control}");
+    fireEvent.keyDown(window, { key: "s", ctrlKey: true });
 
     await waitFor(() => {
       expect(mockSave).toHaveBeenCalledWith(
@@ -432,9 +470,8 @@ describe("EntitySurface", () => {
 
     await user.click(screen.getByRole("button", { name: "Rename Mara" }));
     const nameInput = screen.getByLabelText("Name");
-    await user.clear(nameInput);
-    await user.type(nameInput, "Mara Vance");
-    await user.keyboard("{Control>}s{/Control}");
+    fireEvent.change(nameInput, { target: { value: "Mara Vance" } });
+    fireEvent.keyDown(window, { key: "s", ctrlKey: true });
 
     await waitFor(() => {
       expect(mockSave).toHaveBeenCalledTimes(1);
@@ -442,24 +479,26 @@ describe("EntitySurface", () => {
 
     // Edit prompt description while the first save is still in flight.
     const descriptorInput = screen.getByLabelText(/Prompt description/);
-    await user.type(descriptorInput, " wearing a flight jacket");
+    fireEvent.change(descriptorInput, {
+      target: { value: "a tall woman with red hair wearing a flight jacket" }
+    });
 
     // Resolve the first save with the older snapshot.
-    resolveSave({ ...mara, name: "Mara Vance" });
-
-    await waitFor(() => {
-      expect(descriptorInput).toHaveValue(
-        "a tall woman with red hair wearing a flight jacket"
-      );
-      expect(useDocumentDraftStore.getState().dirtyTabs[entityTab.id]).toBe(
-        true
-      );
+    await act(async () => {
+      resolveSave({ ...mara, name: "Mara Vance" });
     });
+
+    expect(descriptorInput).toHaveValue(
+      "a tall woman with red hair wearing a flight jacket"
+    );
+    expect(useDocumentDraftStore.getState().dirtyTabs[entityTab.id]).toBe(true);
 
     // Editing while a stale save error is present resets the mutation error state.
     mockSaveError = true;
     renderSurface();
-    await user.type(screen.getAllByLabelText(/Prompt description/)[1], "!");
+    fireEvent.change(screen.getAllByLabelText(/Prompt description/)[1], {
+      target: { value: "a tall woman with red hair!" }
+    });
     expect(mockSaveReset).toHaveBeenCalled();
   });
 });

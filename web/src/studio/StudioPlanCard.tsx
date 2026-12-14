@@ -12,7 +12,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTheme } from "@mui/material/styles";
 import AutoAwesomeRoundedIcon from "@mui/icons-material/AutoAwesomeRounded";
 import CheckRoundedIcon from "@mui/icons-material/CheckRounded";
-import EditRoundedIcon from "@mui/icons-material/EditRounded";
+import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
 import MovieRoundedIcon from "@mui/icons-material/MovieRounded";
 import {
   AlertBanner,
@@ -486,8 +486,10 @@ export const StudioPlanCard = ({
                     bottom: 4,
                     px: 0.6,
                     borderRadius: BORDER_RADIUS.sm,
-                    backgroundColor: "rgba(0, 0, 0, 0.6)",
-                    color: "#fff",
+                    backgroundColor:
+                      theme.vars.palette.c_scrim ??
+                      theme.vars.palette.common.black,
+                    color: theme.vars.palette.common.white,
                     fontFamily: "var(--font-mono)",
                     fontSize: theme.typography.caption.fontSize
                   }}
@@ -711,7 +713,7 @@ export const StudioPlanCard = ({
           size="small"
           variant={unpaintedShots.length > 0 ? "outlined" : "contained"}
           color={unpaintedShots.length > 0 ? "inherit" : "primary"}
-          startIcon={<EditRoundedIcon />}
+          startIcon={<EditOutlinedIcon />}
           disabled={directing}
           onClick={() => onOpenEditor(boardId)}
           sx={

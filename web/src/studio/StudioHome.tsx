@@ -20,11 +20,11 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { useTheme } from "@mui/material/styles";
 import type { Preset } from "@nodetool-ai/presets";
-import AddRoundedIcon from "@mui/icons-material/AddRounded";
+import AddOutlinedIcon from "@mui/icons-material/AddOutlined";
 import ArrowUpwardRoundedIcon from "@mui/icons-material/ArrowUpwardRounded";
 import AttachFileRoundedIcon from "@mui/icons-material/AttachFileRounded";
 import AutoAwesomeRoundedIcon from "@mui/icons-material/AutoAwesomeRounded";
-import CloseRoundedIcon from "@mui/icons-material/CloseRounded";
+import CloseOutlinedIcon from "@mui/icons-material/CloseOutlined";
 import RecordVoiceOverRoundedIcon from "@mui/icons-material/RecordVoiceOverRounded";
 import TheatersRoundedIcon from "@mui/icons-material/TheatersRounded";
 import {
@@ -792,7 +792,7 @@ const StudioHome = () => {
                   cursor: "pointer"
                 }}
               >
-                <CloseRoundedIcon sx={{ fontSize: 12 }} />
+                <CloseOutlinedIcon sx={{ fontSize: 12 }} />
               </Box>
             </Box>
           ))}
@@ -1175,7 +1175,7 @@ const StudioHome = () => {
               <EditorButton
                 size="small"
                 variant="text"
-                startIcon={<AddRoundedIcon />}
+                startIcon={<AddOutlinedIcon />}
                 onClick={handleReset}
               >
                 Make something new
@@ -1369,11 +1369,13 @@ const StudioHome = () => {
           </FlexRow>
         }
       >
-        <PresetPicker
-          presets={MEDIA_PRESETS}
-          value={presetIds}
-          onChange={setPresetIds}
-        />
+        {presetsOpen ? (
+          <PresetPicker
+            presets={MEDIA_PRESETS}
+            value={presetIds}
+            onChange={setPresetIds}
+          />
+        ) : null}
       </Dialog>
     </StudioShell>
   );

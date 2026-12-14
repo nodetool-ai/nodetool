@@ -111,11 +111,13 @@ export const useNotificationStore = create<NotificationStore>()((set, get) => ({
             onClick: openBrowserExtensionSettings
           }
         : undefined;
-    const sanitizedNotification = {
+    const sanitizedNotification: Omit<Notification, "id" | "timestamp"> = {
       ...notification,
-      content,
-      ...(autoExtensionAction ? { action: autoExtensionAction } : {})
+      content
     };
+    if (autoExtensionAction) {
+      sanitizedNotification.action = autoExtensionAction;
+    }
 
     // Deduplicate: skip if an identical notification was added recently
     const now = new Date();

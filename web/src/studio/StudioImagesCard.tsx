@@ -199,26 +199,26 @@ export const StudioImagesCard = ({
                       : undefined
                   }
                   onClick={assetId ? () => setPreviewIndex(index) : undefined}
-                  sx={{
-                    position: "relative",
-                    aspectRatio: "1 / 1",
-                    p: 0,
-                    borderRadius: BORDER_RADIUS.md,
-                    backgroundColor: theme.vars.palette.action.hover,
-                    border: assetId
-                      ? `1px solid transparent`
-                      : `1px dashed ${theme.vars.palette.divider}`,
-                    overflow: "hidden",
-                    cursor: assetId ? "pointer" : "default",
-                    transition: `border-color ${MOTION.fast}`,
-                    ...(assetId
-                      ? {
-                          "&:hover": {
-                            borderColor: theme.vars.palette.primary.main
-                          }
-                        }
-                      : {})
-                  }}
+                  sx={[
+                    {
+                      position: "relative",
+                      aspectRatio: "1 / 1",
+                      p: 0,
+                      borderRadius: BORDER_RADIUS.md,
+                      backgroundColor: theme.vars.palette.action.hover,
+                      border: assetId
+                        ? "1px solid transparent"
+                        : `1px dashed ${theme.vars.palette.divider}`,
+                      overflow: "hidden",
+                      cursor: assetId ? "pointer" : "default",
+                      transition: `border-color ${MOTION.fast}`
+                    },
+                    Boolean(assetId) && {
+                      "&:hover": {
+                        borderColor: theme.vars.palette.primary.main
+                      }
+                    }
+                  ]}
                 >
                   {assetId ? (
                     <ResponsiveImage
@@ -236,8 +236,10 @@ export const StudioImagesCard = ({
                       bottom: 4,
                       px: 0.6,
                       borderRadius: BORDER_RADIUS.sm,
-                      backgroundColor: "rgba(0, 0, 0, 0.6)",
-                      color: "#fff",
+                      backgroundColor:
+                        theme.vars.palette.c_scrim ??
+                        theme.vars.palette.common.black,
+                      color: theme.vars.palette.common.white,
                       fontFamily: "var(--font-mono)",
                       fontSize: theme.typography.caption.fontSize
                     }}

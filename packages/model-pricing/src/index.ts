@@ -63,63 +63,87 @@ const PROVIDER_COMFY_CLOUD: string = PROVIDER_IDS.COMFY_CLOUD;
  * managed catalog. Per-second video rows are multiplied by the run's duration
  * via `priceScalarUnit`.
  */
-const COMFY_CLOUD_UNIT_PRICES: Readonly<Record<string, ModelUnitPricingLike>> = {
-  "byteplus/seedream-5-0-flash-260915": {
-    unit_price: 0.035,
-    billing_unit: "images",
-    currency: "USD",
-    source: "bundle"
-  },
-  "byteplus/seedream-4-5-251128": {
-    unit_price: 0.04,
-    billing_unit: "images",
-    currency: "USD",
-    source: "bundle"
-  },
-  "byteplus/seedream-5-0-pro-260628": {
-    unit_price: 0.0675,
-    billing_unit: "images",
-    currency: "USD",
-    source: "bundle"
-  },
-  "byteplus/dreamina-seedance-2-0-mini": {
-    unit_price: 0.07,
-    billing_unit: "seconds",
-    currency: "USD",
-    source: "bundle"
-  },
-  "byteplus/dreamina-seedance-2-0-fast-260128": {
-    unit_price: 0.12,
-    billing_unit: "seconds",
-    currency: "USD",
-    source: "bundle"
-  },
-  "byteplus/dreamina-seedance-2-0-260128": {
-    unit_price: 0.18,
-    billing_unit: "seconds",
-    currency: "USD",
-    source: "bundle"
-  },
-  "byteplus/dreamina-seedance-2-5-260628": {
-    unit_price: 0.231,
-    billing_unit: "seconds",
-    currency: "USD",
-    source: "bundle"
-  }
-};
+const COMFY_CLOUD_UNIT_PRICES = new Map<string, ModelUnitPricingLike>([
+  [
+    "byteplus/seedream-5-0-flash-260915",
+    {
+      unit_price: 0.035,
+      billing_unit: "images",
+      currency: "USD",
+      source: "bundle"
+    }
+  ],
+  [
+    "byteplus/seedream-4-5-251128",
+    {
+      unit_price: 0.04,
+      billing_unit: "images",
+      currency: "USD",
+      source: "bundle"
+    }
+  ],
+  [
+    "byteplus/seedream-5-0-pro-260628",
+    {
+      unit_price: 0.0675,
+      billing_unit: "images",
+      currency: "USD",
+      source: "bundle"
+    }
+  ],
+  [
+    "byteplus/dreamina-seedance-2-0-mini",
+    {
+      unit_price: 0.07,
+      billing_unit: "seconds",
+      currency: "USD",
+      source: "bundle"
+    }
+  ],
+  [
+    "byteplus/dreamina-seedance-2-0-fast-260128",
+    {
+      unit_price: 0.12,
+      billing_unit: "seconds",
+      currency: "USD",
+      source: "bundle"
+    }
+  ],
+  [
+    "byteplus/dreamina-seedance-2-0-260128",
+    {
+      unit_price: 0.18,
+      billing_unit: "seconds",
+      currency: "USD",
+      source: "bundle"
+    }
+  ],
+  [
+    "byteplus/dreamina-seedance-2-5-260628",
+    {
+      unit_price: 0.231,
+      billing_unit: "seconds",
+      currency: "USD",
+      source: "bundle"
+    }
+  ]
+]);
 
 /**
  * Managed TTS flat estimate when the delegate (Gemini TTS) declines scalar
  * unit pricing because it bills per generated audio token.
  */
-const NODETOOL_SCALAR_OVERRIDES: Readonly<Record<string, ModelUnitPricingLike>> = {
-  "nodetool/kokoro": {
-    unit_price: 0.02,
-    billing_unit: "1000 characters",
-    currency: "USD",
-    source: "bundle"
-  }
-};
+const NODETOOL_SCALAR_OVERRIDES = new Map<string, ModelUnitPricingLike>([
+  [
+    "nodetool/kokoro",
+    {
+      unit_price: 0.02,
+      billing_unit: "1000 characters",
+      currency: "USD",
+      source: "bundle"
+    }
+  ]
+]);
 
 interface CatalogPrice {
   unit_price?: unknown;
@@ -231,7 +255,7 @@ function ownScalarPrice(model: SelectedModel): ScalarPrice | null {
     return kiePrice(model.id);
   }
   if (provider === PROVIDER_COMFY_CLOUD) {
-    const comfy = COMFY_CLOUD_UNIT_PRICES[model.id];
+    const comfy = COMFY_CLOUD_UNIT_PRICES.get(model.id);
     if (comfy) {
       return { price: comfy };
     }
@@ -315,7 +339,7 @@ export function getModelUnitPrice(
     if (delegated && !delegated.declined && delegated.unit_price > 0) {
       return delegated;
     }
-    const override = NODETOOL_SCALAR_OVERRIDES[model.id];
+    const override = NODETOOL_SCALAR_OVERRIDES.get(model.id);
     if (override) {
       return priceScalarUnit(override, params) ?? {
         unit_price: override.unit_price,

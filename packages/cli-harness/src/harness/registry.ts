@@ -3111,6 +3111,7 @@ export const SURFACES: SurfaceEntry[] = [
       "demo/scripts/vibe-track.ts",
       "demo/scripts/build-pattern-cast-media.mjs",
       "demo/scripts/record-comfy-challenge.mjs",
+      "demo/scripts/record-new-design-showcase.mjs",
       "demo/webpack-stubs/"
     ]
   },

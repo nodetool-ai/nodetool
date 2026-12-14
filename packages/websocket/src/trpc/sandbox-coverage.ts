@@ -386,6 +386,11 @@ export const SANDBOX_API_COVERAGE: Readonly<
       "A preview proxy only speeds up seeking in the timeline editor's " +
       "preview. No headless consumer: renders and exports read the original."
   },
+  "assets.ensureThumbnail": {
+    gap:
+      "Background thumbnail repair only serves asset browser previews in the " +
+      "UI. No headless consumer: runs read the asset bytes directly."
+  },
   "assets.externalImportConfig": {
     gap:
       "Tells the desktop renderer when to reference a dropped file in " +

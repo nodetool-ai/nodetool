@@ -21,11 +21,22 @@ jest.mock("../../trpc/client", () => ({
 }));
 
 let activeProjectId: string | null = "project-a";
+const mockSetTitle = jest.fn();
+const mockCloseTab = jest.fn();
 jest.mock("../../stores/WorkspaceTabsStore", () => ({
   LOOSE_PROJECT_ID: "default",
-  useWorkspaceTabsStore: <T,>(
-    selector: (s: { activeProjectId: string | null }) => T
-  ): T => selector({ activeProjectId })
+  tabId: (type: string, ref: string) => `${type}:${ref}`,
+  useWorkspaceTabsStore: Object.assign(
+    <T,>(selector: (s: { activeProjectId: string | null }) => T): T =>
+      selector({ activeProjectId }),
+    {
+      getState: () => ({
+        activeProjectId,
+        setTitle: mockSetTitle,
+        closeTab: mockCloseTab
+      })
+    }
+  )
 }));
 
 import type { Asset } from "../../stores/ApiTypes";

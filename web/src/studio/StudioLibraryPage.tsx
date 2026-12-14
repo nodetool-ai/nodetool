@@ -105,12 +105,16 @@ const StudioLibraryPage = () => {
   const imagesQuery = useInfiniteQuery({
     queryKey: ["studio-library-images"],
     initialPageParam: undefined as string | undefined,
-    queryFn: ({ pageParam }) =>
-      trpcClient.assets.list.query({
+    queryFn: ({ pageParam }) => {
+      const input: Parameters<typeof trpcClient.assets.list.query>[0] = {
         content_type: "image",
-        page_size: ASSET_PAGE_SIZE,
-        ...(pageParam ? { cursor: pageParam } : {})
-      }),
+        page_size: ASSET_PAGE_SIZE
+      };
+      if (pageParam) {
+        input.cursor = pageParam;
+      }
+      return trpcClient.assets.list.query(input);
+    },
     getNextPageParam: (lastPage) => lastPage.next || undefined,
     staleTime: 30_000,
     retry: false,
@@ -120,12 +124,16 @@ const StudioLibraryPage = () => {
   const videosQuery = useInfiniteQuery({
     queryKey: ["studio-library-videos"],
     initialPageParam: undefined as string | undefined,
-    queryFn: ({ pageParam }) =>
-      trpcClient.assets.list.query({
+    queryFn: ({ pageParam }) => {
+      const input: Parameters<typeof trpcClient.assets.list.query>[0] = {
         content_type: "video",
-        page_size: ASSET_PAGE_SIZE,
-        ...(pageParam ? { cursor: pageParam } : {})
-      }),
+        page_size: ASSET_PAGE_SIZE
+      };
+      if (pageParam) {
+        input.cursor = pageParam;
+      }
+      return trpcClient.assets.list.query(input);
+    },
     getNextPageParam: (lastPage) => lastPage.next || undefined,
     staleTime: 30_000,
     retry: false,
@@ -473,8 +481,10 @@ const StudioLibraryPage = () => {
                           height: 20,
                           px: 1,
                           borderRadius: BORDER_RADIUS.pill,
-                          backgroundColor: "rgba(0, 0, 0, 0.6)",
-                          color: "#fff",
+                          backgroundColor:
+                            theme.vars.palette.c_scrim ??
+                            theme.vars.palette.common.black,
+                          color: theme.vars.palette.common.white,
                           fontSize: theme.typography.caption.fontSize,
                           display: "inline-flex",
                           alignItems: "center"

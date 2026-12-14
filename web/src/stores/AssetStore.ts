@@ -481,13 +481,17 @@ export const useAssetStore = create<AssetStore>((set, get) => ({
         (asset) => !isSystemEntityMetadata(asset.metadata)
       );
       const filteredOut = normalized.length - visible.length;
-      return {
+      const searchResult: AssetSearchResult = {
         ...result,
-        assets: visible,
-        ...(typeof result.total_count === "number" && filteredOut > 0
-          ? { total_count: Math.max(visible.length, result.total_count - filteredOut) }
-          : {})
+        assets: visible
       };
+      if (typeof result.total_count === "number" && filteredOut > 0) {
+        searchResult.total_count = Math.max(
+          visible.length,
+          result.total_count - filteredOut
+        );
+      }
+      return searchResult;
     } catch (error) {
       if (
         error instanceof Error &&
