@@ -21,6 +21,7 @@
 import { resolve } from "node:path";
 import type { Command } from "commander";
 import { formatSupervisedSummary } from "@nodetool-ai/execution/debug";
+import type { AppDebugReport } from "@nodetool-ai/execution/app-debug";
 import type {
   BuildJudgeOptions,
   BuildReport,
@@ -108,11 +109,10 @@ export function registerAppCommands(program: Command): void {
           // key only affects nodes that need secrets.
         }
 
-        const params = opts.params
-          ? (JSON.parse(opts.params) as Record<string, unknown>)
-          : undefined;
-        const interact = opts.interact
-          ? (JSON.parse(opts.interact) as InteractionSteps)
+        const params: Parameters<typeof runAppDebug>[1]["params"] =
+          opts.params ? JSON.parse(opts.params) : undefined;
+        const interact: InteractionSteps | undefined = opts.interact
+          ? JSON.parse(opts.interact)
           : undefined;
 
         const debugOptions: Parameters<typeof runAppDebug>[1] = {
@@ -359,13 +359,7 @@ async function runAppBuild(
             runOnServer({ ...input, supervisor: supervisorConfig })
         : runOnServer,
       loadWorkflow: async (id: string) => {
-        const workflow = (await Workflow.get(id)) as {
-          graph?: {
-            nodes: Array<Record<string, unknown>>;
-            edges: Array<Record<string, unknown>>;
-          };
-          name?: string;
-        } | null;
+        const workflow = await Workflow.get(id);
         if (!workflow?.graph) return null;
         type LoadedFields = {
           graph: NonNullable<typeof workflow.graph>;
@@ -515,7 +509,7 @@ function printAppSummary(report: {
     decision: string;
     timedOutMs: number | null;
   }>;
-  variables: Record<string, unknown>;
+  variables: AppDebugReport["variables"];
   widgets: Array<{
     id: string;
     type: string;
