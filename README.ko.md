@@ -1,6 +1,6 @@
 # NodeTool
 
-[English](README.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md) · 한국어
+[English](README.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md) · 한국어 · [العربية](README.ar.md)
 
 **오픈소스 AI 영화 스튜디오 · 에이전트 + 노드 워크플로**
 
