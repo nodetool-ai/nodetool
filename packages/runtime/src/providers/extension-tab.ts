@@ -1,8 +1,8 @@
 /**
  * A logged-in tab in the user's own Chrome, reached through the NodeTool
  * extension's native messaging bridge. Browser-driven providers (ChatGPT,
- * Gemini web, Google Flow and Dreamina) run their requests inside such tabs so
- * the site's own origin, cookies and anti-abuse checks apply.
+ * Gemini web, Google Flow, Suno and Dreamina) run their requests inside such
+ * tabs so the site's own origin, cookies and anti-abuse checks apply.
  */
 import { randomUUID } from "node:crypto";
 import { createLogger } from "@nodetool-ai/config";

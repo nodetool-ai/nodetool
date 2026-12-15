@@ -54,7 +54,7 @@ export const DEFAULT_MODELS_KEYWORDS =
  * the local model manager, Chrome extension status, and local model servers.
  */
 export const LOCAL_MODELS_KEYWORDS =
-  "on this computer local models model manager download ollama vllm llamacpp llama.cpp lmstudio whisper comfyui comfy server worker gguf browser extension chrome chatgpt gemini google flow";
+  "on this computer local models model manager download ollama vllm llamacpp llama.cpp lmstudio whisper comfyui comfy server worker gguf browser extension chrome chatgpt gemini google flow suno";
 
 /** Finds custom endpoints and advanced provider options on Models & providers. */
 const PROVIDER_EXTRA_KEYWORDS = [

@@ -210,6 +210,14 @@ itself loads generated media with the user's Google cookies, through
 image given as a URL is fetched server-side with `fetchExternalMedia`, which
 checks each redirect hop and sends no credentials.
 
+**Suno browser requests.**
+`packages/runtime/src/providers/suno-provider.ts` and
+`packages/runtime/src/providers/suno-visuals.ts` run every `suno.com` API
+request, presigned S3 media upload, and generated audio, image, or video
+download inside the user's logged-in Suno tab through `ExtensionTab.evaluate`
+and `ExtensionTab.download`. Cookies and the Clerk session token stay in that
+tab, and no server socket opens.
+
 **Fixed provider hosts.** The URL is a constant in this repo, at most
 with a path or query interpolated — `api.elevenlabs.io`, `fal.run`,
 `generativelanguage.googleapis.com`, the OAuth token endpoints, the codegen

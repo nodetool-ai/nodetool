@@ -529,6 +529,7 @@ const BROWSER_EXTENSION_KEYWORDS = [
   "chatgpt",
   "gemini",
   "google flow",
+  "suno",
   "dreamina"
 ];
 const SECTION_TITLE_KEYS = {

@@ -324,6 +324,7 @@ export type ProviderCapability =
   | "lip_sync"
   | "text_to_speech"
   | "text_to_music"
+  | "text_to_sound"
   | "music_cover"
   | "music_extend"
   | "music_inpaint"
@@ -536,6 +537,7 @@ export type ProviderPredictionResult = Awaited<
       | "matteVideo"
       | "lipSync"
       | "textToMusic"
+      | "textToSound"
       | "musicCover"
       | "musicExtend"
       | "musicInpaint"
@@ -3927,6 +3929,14 @@ export class ProcessingContext implements RuntimeNodeContext {
    */
   async textToMusic(req: GenerationRequest): Promise<EncodedAudioResult> {
     return generation.textToMusic(this.generationHost(), req);
+  }
+
+  /**
+   * Generate a sound effect, foley clip, one-shot, or loop as an encoded audio
+   * file (`text_to_sound`).
+   */
+  async textToSound(req: GenerationRequest): Promise<EncodedAudioResult> {
+    return generation.textToSound(this.generationHost(), req);
   }
 
   /**

@@ -259,6 +259,9 @@ export const NON_CLOUD_PROVIDER_IDS: readonly string[] = [
   // A logged-in flow.google.com tab in the user's own Chrome, reached through
   // the NodeTool extension.
   "google_flow",
+  // A logged-in suno.com tab in the user's own Chrome, reached through the
+  // NodeTool extension.
+  "suno",
   // Test double, dev-gated at registration.
   "fake"
 ];
