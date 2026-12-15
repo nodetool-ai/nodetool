@@ -3284,7 +3284,11 @@
         "viewClipFullscreen": "Voir le clip {{number}} en plein écran",
         "viewFullscreen": "Afficher en plein écran",
         "viewStillFullscreen": "Afficher toujours {{number}} en plein écran",
-        "viewTakes": "Voir les prises"
+        "viewTakes": "Voir les prises",
+        "takeActions": "Actions de la prise",
+        "takeActionsNumbered": "Actions de la prise {{number}}",
+        "setAsCurrent": "Définir comme actuelle",
+        "openAsWorkflow": "Ouvrir en workflow"
       },
       "shotInspector": {
         "appearsIn": "Apparaît dans",
@@ -8473,7 +8477,10 @@
         "playLabel": "Extrait de scène",
         "downloadClip": "Télécharger le clip",
         "shot_many": "Tir {{number}}",
-        "shots_many": "{{number}} coups"
+        "shots_many": "{{number}} coups",
+        "countSummary_one": "{{count}} clip de scène",
+        "countSummary_many": "{{count}} clips de scène",
+        "countSummary_other": "{{count}} clips de scène"
       }
     }
   },
@@ -8539,7 +8546,10 @@
         "deleteTitle": "Supprimer le plan ?",
         "delete": "Supprimer",
         "deleteDescription": "Supprimez « {{shot}} » du tableau. Les images fixes et les clips générés restent dans votre bibliothèque de ressources.",
-        "duration_many": "{{countLabel}} secondes"
+        "duration_many": "{{countLabel}} secondes",
+        "generateStill": "Générer une image",
+        "generateStillTooltip": "Générer une image fixe et choisir son modèle",
+        "generateStillPricedTooltip": "Générer une image fixe et choisir son modèle · env. {{cost}}"
       }
     }
   },
@@ -8588,7 +8598,11 @@
         "duplicateShot": "Prise de vue en double",
         "moveEarlier": "Déplacez-vous plus tôt",
         "moveLater": "Déménager plus tard",
-        "deleteShot": "Supprimer le plan"
+        "deleteShot": "Supprimer le plan",
+        "editShot": "Modifier le plan",
+        "play": "Lire",
+        "uploadStill": "Importer une image",
+        "openAsWorkflow": "Ouvrir en workflow"
       },
       "shotInsertPoint": {
         "insert": "Insérer une photo",
@@ -10727,7 +10741,13 @@
         "takes": "Prend"
       },
       "title": "Scène {{scene}}, plan {{shot}}",
-      "untitledEntity": "Référence sans titre"
+      "untitledEntity": "Référence sans titre",
+      "closeEditor": "Fermer l'éditeur de plan",
+      "generateStill": "Générer une image",
+      "editStill": "Modifier l'image",
+      "closeEditStill": "Fermer l'éditeur d'image",
+      "iterate": "Itérer sur le clip…",
+      "deleteShot": "Supprimer le plan"
     },
     "shotEditTable": {
       "camera": {
@@ -10833,7 +10853,9 @@
       "sound": {
         "label": "Son",
         "placeholder": "Décrire le son ou l'ambiance"
-      }
+      },
+      "moreDirection": "+ Plus de mise en scène",
+      "cameraDetails": "Détails caméra"
     },
     "shotEditViewer": {
       "clip": "Clip",
@@ -10867,7 +10889,10 @@
       "still": "Encore",
       "stillAlt": "Toujours pour la photo {{shot}}",
       "stillName": "Tir {{shot}}",
-      "versionPosition": "Version {{current}} de {{total}}"
+      "versionPosition": "Version {{current}} de {{total}}",
+      "noClip": "Aucun clip n'a encore été rendu.",
+      "zoomMenu": "Zoom",
+      "stageActions": "Actions de la scène"
     }
   },
   "i18n-cont-game-06": {
@@ -11363,7 +11388,16 @@
       "shotCountOption_6": "6 coups",
       "shotCountOption_8": "8 coups",
       "shotCountOption_10": "10 coups",
-      "shotCountOption_12": "12 coups"
+      "shotCountOption_12": "12 coups",
+      "briefAndStyle": "Brief et style",
+      "closeBriefAndStyle": "Fermer brief et style",
+      "closeSearch": "Fermer la recherche",
+      "renderStillsCount_one": "Rendre {{count}} image fixe",
+      "renderStillsCount_many": "Rendre {{count}} images fixes",
+      "renderStillsCount_other": "Rendre {{count}} images fixes",
+      "renderClipsCount_one": "Rendre {{count}} clip",
+      "renderClipsCount_many": "Rendre {{count}} clips",
+      "renderClipsCount_other": "Rendre {{count}} clips"
     },
     "storyboard": {
       "errors": {
@@ -23118,6 +23152,47 @@
         "grid": "Vue grille",
         "list": "Vue liste"
       }
+    }
+  },
+  "timelineRedesign": {
+    "layout": {
+      "simple": "Simple",
+      "edit": "Montage",
+      "script": "Script",
+      "audio": "Audio",
+      "custom": "Personnalisé",
+      "customDockable": "Personnalisé (ancrable)",
+      "saveLayoutAs": "Enregistrer la disposition sous…",
+      "resetLayout": "Réinitialiser la disposition",
+      "resizeLeftPane": "Redimensionner le panneau gauche",
+      "resizeRightPane": "Redimensionner le panneau droit",
+      "closePanel": "Fermer le panneau",
+      "versionHistory": "Historique des versions"
+    },
+    "preview": {
+      "moreOptions": "Options d'aperçu",
+      "stepFrameHint": "←/→ image par image",
+      "volume": "Volume"
+    },
+    "toolbar": {
+      "moreTools": "Plus d'outils",
+      "view": "Affichage",
+      "barsRuler": "Règle des mesures",
+      "trackHeight": "Hauteur des pistes"
+    },
+    "trackHeader": {
+      "moreActions": "Actions de piste",
+      "targetTrack": "Piste cible",
+      "syncLock": "Verrouillage synchro",
+      "effectsChain": "Chaîne d'effets",
+      "automation": "Automation"
+    },
+    "inspector": {
+      "effectControls": "Options d'effets",
+      "motion": "Mouvement",
+      "color": "Couleur",
+      "ai": "IA",
+      "shot": "Plan"
     }
   }
 }

@@ -3284,7 +3284,11 @@
         "viewClipFullscreen": "Visualizza il clip {{number}} a schermo intero",
         "viewFullscreen": "Visualizza a schermo intero",
         "viewStillFullscreen": "Visualizza ancora {{number}} a schermo intero",
-        "viewTakes": "Visualizza riprese"
+        "viewTakes": "Visualizza riprese",
+        "takeActions": "Azioni ripresa",
+        "takeActionsNumbered": "Azioni ripresa {{number}}",
+        "setAsCurrent": "Imposta come attuale",
+        "openAsWorkflow": "Apri come workflow"
       },
       "shotInspector": {
         "appearsIn": "Appare in",
@@ -8473,7 +8477,10 @@
         "playLabel": "Clip di scena",
         "downloadClip": "Scarica clip",
         "shot_many": "Tiro {{number}}",
-        "shots_many": "{{number}} scatti"
+        "shots_many": "{{number}} scatti",
+        "countSummary_one": "{{count}} clip di scena",
+        "countSummary_many": "{{count}} clip di scena",
+        "countSummary_other": "{{count}} clip di scena"
       }
     }
   },
@@ -8539,7 +8546,10 @@
         "deleteTitle": "Eliminare il tiro?",
         "delete": "Elimina",
         "deleteDescription": "Rimuovi \"{{shot}}\" dalla scheda. Le foto e i clip generati rimangono nella libreria delle risorse.",
-        "duration_many": "{{countLabel}} secondi"
+        "duration_many": "{{countLabel}} secondi",
+        "generateStill": "Genera fotogramma",
+        "generateStillTooltip": "Genera un fotogramma e scegli il modello",
+        "generateStillPricedTooltip": "Genera un fotogramma e scegli il modello · circa {{cost}}"
       }
     }
   },
@@ -8588,7 +8598,11 @@
         "duplicateShot": "Tiro duplicato",
         "moveEarlier": "Muoviti prima",
         "moveLater": "Muoviti più tardi",
-        "deleteShot": "Elimina il colpo"
+        "deleteShot": "Elimina il colpo",
+        "editShot": "Modifica inquadratura",
+        "play": "Riproduci",
+        "uploadStill": "Carica fotogramma",
+        "openAsWorkflow": "Apri come workflow"
       },
       "shotInsertPoint": {
         "insert": "Inserisci uno scatto",
@@ -10727,7 +10741,13 @@
         "takes": "Prende"
       },
       "title": "Scena {{scene}}, ripresa {{shot}}",
-      "untitledEntity": "Riferimento senza titolo"
+      "untitledEntity": "Riferimento senza titolo",
+      "closeEditor": "Chiudi editor inquadratura",
+      "generateStill": "Genera fotogramma",
+      "editStill": "Modifica fotogramma",
+      "closeEditStill": "Chiudi editor fotogramma",
+      "iterate": "Crea variante della clip…",
+      "deleteShot": "Elimina inquadratura"
     },
     "shotEditTable": {
       "camera": {
@@ -10833,7 +10853,9 @@
       "sound": {
         "label": "Suono",
         "placeholder": "Descrivi il suono o l'ambiente"
-      }
+      },
+      "moreDirection": "+ Altra regia",
+      "cameraDetails": "Dettagli camera"
     },
     "shotEditViewer": {
       "clip": "Clip",
@@ -10867,7 +10889,10 @@
       "still": "Ancora",
       "stillAlt": "Ancora per lo scatto {{shot}}",
       "stillName": "Tiro {{shot}}",
-      "versionPosition": "Versione {{current}} di {{total}}"
+      "versionPosition": "Versione {{current}} di {{total}}",
+      "noClip": "Nessuna clip è ancora stata renderizzata.",
+      "zoomMenu": "Zoom",
+      "stageActions": "Azioni anteprima"
     }
   },
   "i18n-cont-game-06": {
@@ -11363,7 +11388,16 @@
       "shotCountOption_6": "6 colpi",
       "shotCountOption_8": "8 colpi",
       "shotCountOption_10": "10 colpi",
-      "shotCountOption_12": "12 colpi"
+      "shotCountOption_12": "12 colpi",
+      "briefAndStyle": "Brief e stile",
+      "closeBriefAndStyle": "Chiudi brief e stile",
+      "closeSearch": "Chiudi ricerca",
+      "renderStillsCount_one": "Genera {{count}} fotogramma",
+      "renderStillsCount_many": "Genera {{count}} fotogrammi",
+      "renderStillsCount_other": "Genera {{count}} fotogrammi",
+      "renderClipsCount_one": "Genera {{count}} clip",
+      "renderClipsCount_many": "Genera {{count}} clip",
+      "renderClipsCount_other": "Genera {{count}} clip"
     },
     "storyboard": {
       "errors": {
@@ -23118,6 +23152,47 @@
         "grid": "Vista griglia",
         "list": "Vista elenco"
       }
+    }
+  },
+  "timelineRedesign": {
+    "layout": {
+      "simple": "Semplice",
+      "edit": "Montaggio",
+      "script": "Copione",
+      "audio": "Audio",
+      "custom": "Personalizzato",
+      "customDockable": "Personalizzato (ancorabile)",
+      "saveLayoutAs": "Salva layout come…",
+      "resetLayout": "Ripristina layout",
+      "resizeLeftPane": "Ridimensiona pannello sinistro",
+      "resizeRightPane": "Ridimensiona pannello destro",
+      "closePanel": "Chiudi pannello",
+      "versionHistory": "Cronologia versioni"
+    },
+    "preview": {
+      "moreOptions": "Opzioni anteprima",
+      "stepFrameHint": "←/→ fotogramma",
+      "volume": "Volume"
+    },
+    "toolbar": {
+      "moreTools": "Altri strumenti",
+      "view": "Vista",
+      "barsRuler": "Righello battute",
+      "trackHeight": "Altezza traccia"
+    },
+    "trackHeader": {
+      "moreActions": "Azioni traccia",
+      "targetTrack": "Traccia di destinazione",
+      "syncLock": "Blocco sincronizzazione",
+      "effectsChain": "Catena effetti",
+      "automation": "Automazione"
+    },
+    "inspector": {
+      "effectControls": "Controlli effetti",
+      "motion": "Movimento",
+      "color": "Colore",
+      "ai": "IA",
+      "shot": "Inquadratura"
     }
   }
 }

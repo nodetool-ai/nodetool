@@ -3255,7 +3255,11 @@
         "viewClipFullscreen": "Näytä leike {{number}} koko näytöllä",
         "viewFullscreen": "Näytä koko näytöllä",
         "viewStillFullscreen": "Näytä pysäytyskuva {{number}} koko näytöllä",
-        "viewTakes": "Näytä otot"
+        "viewTakes": "Näytä otot",
+        "takeActions": "Oton toiminnot",
+        "takeActionsNumbered": "Oton {{number}} toiminnot",
+        "setAsCurrent": "Aseta nykyiseksi",
+        "openAsWorkflow": "Avaa työnkulkuna"
       },
       "shotInspector": {
         "appearsIn": "Esiintyy kohteessa",
@@ -8350,7 +8354,9 @@
         },
         "playTitle": "Renderöity klippi",
         "playLabel": "Kohtauksen klippi",
-        "downloadClip": "Lataa klippi"
+        "downloadClip": "Lataa klippi",
+        "countSummary_one": "{{count}} kohtausklippi",
+        "countSummary_other": "{{count}} kohtausklippiä"
       }
     }
   },
@@ -8415,7 +8421,10 @@
         "lastFrameFailed": "Otoksen {{number}} viimeistä kuvaa ei voitu käyttää. {{error}}",
         "deleteTitle": "Poistetaanko otos?",
         "delete": "Poista",
-        "deleteDescription": "Poista ”{{shot}}” taulusta. Luodut stillkuvat ja leikkeet säilyvät aineistokirjastossasi."
+        "deleteDescription": "Poista ”{{shot}}” taulusta. Luodut stillkuvat ja leikkeet säilyvät aineistokirjastossasi.",
+        "generateStill": "Luo still-kuva",
+        "generateStillTooltip": "Luo still-kuva ja valitse sen malli",
+        "generateStillPricedTooltip": "Luo still-kuva ja valitse sen malli · noin {{cost}}"
       }
     }
   },
@@ -8464,7 +8473,11 @@
         "duplicateShot": "Monista otos",
         "moveEarlier": "Siirrä aiemmaksi",
         "moveLater": "Siirrä myöhemmäksi",
-        "deleteShot": "Poista otos"
+        "deleteShot": "Poista otos",
+        "editShot": "Muokkaa otosta",
+        "play": "Toista",
+        "uploadStill": "Lataa still-kuva",
+        "openAsWorkflow": "Avaa työnkulkuna"
       },
       "shotInsertPoint": {
         "insert": "Lisää otos",
@@ -10572,7 +10585,13 @@
         "takes": "Otot"
       },
       "title": "Kohtaus {{scene}}, otos {{shot}}",
-      "untitledEntity": "Nimetön referenssi"
+      "untitledEntity": "Nimetön referenssi",
+      "closeEditor": "Sulje otoseditori",
+      "generateStill": "Luo still-kuva",
+      "editStill": "Muokkaa still-kuvaa",
+      "closeEditStill": "Sulje still-editori",
+      "iterate": "Tee versio klipistä…",
+      "deleteShot": "Poista otos"
     },
     "shotEditTable": {
       "camera": {
@@ -10678,7 +10697,9 @@
       "sound": {
         "label": "Ääni",
         "placeholder": "Kuvaile ääntä tai äänimaisemaa"
-      }
+      },
+      "moreDirection": "+ Lisää ohjausta",
+      "cameraDetails": "Kameran tiedot"
     },
     "shotEditViewer": {
       "clip": "Leike",
@@ -10712,7 +10733,10 @@
       "still": "Pysäytyskuva",
       "stillAlt": "Pysäytyskuva otokselle {{shot}}",
       "stillName": "Otos {{shot}}",
-      "versionPosition": "Versio {{current}}/{{total}}"
+      "versionPosition": "Versio {{current}}/{{total}}",
+      "noClip": "Klippiä ei ole vielä renderöity.",
+      "zoomMenu": "Zoomaus",
+      "stageActions": "Näkymän toiminnot"
     }
   },
   "i18n-cont-game-06": {
@@ -11201,7 +11225,14 @@
       "shotCountOption_6": "6 otosta",
       "shotCountOption_8": "8 otosta",
       "shotCountOption_10": "10 otosta",
-      "shotCountOption_12": "12 otosta"
+      "shotCountOption_12": "12 otosta",
+      "briefAndStyle": "Kuvaus ja tyyli",
+      "closeBriefAndStyle": "Sulje kuvaus ja tyyli",
+      "closeSearch": "Sulje haku",
+      "renderStillsCount_one": "Renderöi {{count}} still-kuva",
+      "renderStillsCount_other": "Renderöi {{count}} still-kuvaa",
+      "renderClipsCount_one": "Renderöi {{count}} klippi",
+      "renderClipsCount_other": "Renderöi {{count}} klippiä"
     },
     "storyboard": {
       "errors": {
@@ -22781,6 +22812,47 @@
         "grid": "Ruudukkonäkymä",
         "list": "Luettelonäkymä"
       }
+    }
+  },
+  "timelineRedesign": {
+    "layout": {
+      "simple": "Yksinkertainen",
+      "edit": "Muokkaus",
+      "script": "Käsikirjoitus",
+      "audio": "Ääni",
+      "custom": "Mukautettu",
+      "customDockable": "Mukautettu (telakoitava)",
+      "saveLayoutAs": "Tallenna asettelu nimellä…",
+      "resetLayout": "Palauta asettelu",
+      "resizeLeftPane": "Muuta vasemman paneelin kokoa",
+      "resizeRightPane": "Muuta oikean paneelin kokoa",
+      "closePanel": "Sulje paneeli",
+      "versionHistory": "Versiohistoria"
+    },
+    "preview": {
+      "moreOptions": "Esikatselun asetukset",
+      "stepFrameHint": "←/→ ruutu kerrallaan",
+      "volume": "Äänenvoimakkuus"
+    },
+    "toolbar": {
+      "moreTools": "Lisää työkaluja",
+      "view": "Näkymä",
+      "barsRuler": "Tahtiasteikko",
+      "trackHeight": "Raidan korkeus"
+    },
+    "trackHeader": {
+      "moreActions": "Raidan toiminnot",
+      "targetTrack": "Kohderaita",
+      "syncLock": "Synkronointilukitus",
+      "effectsChain": "Tehosteketju",
+      "automation": "Automaatio"
+    },
+    "inspector": {
+      "effectControls": "Tehosteiden hallinta",
+      "motion": "Liike",
+      "color": "Väri",
+      "ai": "Tekoäly",
+      "shot": "Otos"
     }
   }
 }

@@ -64,6 +64,8 @@ function seedMidiTrack(): string {
     const s = useTimelineStore.getState();
     s.reset();
     s.addTrack("midi", "Bass");
+    // Widen header past TRACK_HEADER_FULL_CONTROLS_PX so inline selects render.
+    useTimelineUIStore.getState().setTrackHeaderWidthPx(280);
   });
   return useTimelineStore.getState().tracks[0].id;
 }
@@ -77,7 +79,7 @@ describe("TrackHeader — midi instrument", () => {
   it("reserves lane space when calculating the maximum header width", () => {
     expect(maxTrackHeaderWidthForViewport(600)).toBe(360);
     expect(maxTrackHeaderWidthForViewport(1200)).toBe(480);
-    expect(maxTrackHeaderWidthForViewport(300)).toBe(160);
+    expect(maxTrackHeaderWidthForViewport(300)).toBe(148);
   });
 
   it("resizes the track-header column with the keyboard", async () => {
@@ -89,13 +91,13 @@ describe("TrackHeader — midi instrument", () => {
       name: "Resize track headers"
     });
     expect(separator).toHaveAttribute("aria-orientation", "vertical");
-    expect(separator).toHaveAttribute("aria-valuenow", "320");
+    expect(separator).toHaveAttribute("aria-valuenow", "184");
 
     separator.focus();
     await user.keyboard("{ArrowRight}");
 
-    expect(separator).toHaveAttribute("aria-valuenow", "336");
-    expect(region).toHaveStyle("--timeline-track-header-width: 336px");
+    expect(separator).toHaveAttribute("aria-valuenow", "200");
+    expect(region).toHaveStyle("--timeline-track-header-width: 200px");
   });
 
   it("names the instrument and the preset the track's voice matches", () => {

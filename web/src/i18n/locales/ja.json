@@ -3255,7 +3255,11 @@
         "viewClipFullscreen": "クリップ {{number}} を全画面で表示",
         "viewFullscreen": "全画面表示",
         "viewStillFullscreen": "静止画 {{number}} 全画面表示",
-        "viewTakes": "テイクを表示する"
+        "viewTakes": "テイクを表示する",
+        "takeActions": "テイク操作",
+        "takeActionsNumbered": "テイク {{number}} の操作",
+        "setAsCurrent": "現在に設定",
+        "openAsWorkflow": "ワークフローとして開く"
       },
       "shotInspector": {
         "appearsIn": "に登場",
@@ -8350,7 +8354,9 @@
         },
         "playTitle": "レンダリングされたクリップ",
         "playLabel": "シーンクリップ",
-        "downloadClip": "クリップをダウンロード"
+        "downloadClip": "クリップをダウンロード",
+        "countSummary_one": "シーンクリップ {{count}}件",
+        "countSummary_other": "シーンクリップ {{count}}件"
       }
     }
   },
@@ -8415,7 +8421,10 @@
         "lastFrameFailed": "ショット {{number}} の最後のフレームは使用できませんでした。 {{error}}",
         "deleteTitle": "ショットを削除しますか?",
         "delete": "削除",
-        "deleteDescription": "「{{shot}}」をボードから削除します。生成された静止画とクリップはアセット ライブラリに残ります。"
+        "deleteDescription": "「{{shot}}」をボードから削除します。生成された静止画とクリップはアセット ライブラリに残ります。",
+        "generateStill": "静止画を生成",
+        "generateStillTooltip": "モデルを選んで静止画を生成",
+        "generateStillPricedTooltip": "モデルを選んで静止画を生成 · 約 {{cost}}"
       }
     }
   },
@@ -8464,7 +8473,11 @@
         "duplicateShot": "重複ショット",
         "moveEarlier": "早めに移動する",
         "moveLater": "後で移動",
-        "deleteShot": "ショットの削除"
+        "deleteShot": "ショットの削除",
+        "editShot": "ショットを編集",
+        "play": "再生",
+        "uploadStill": "静止画をアップロード",
+        "openAsWorkflow": "ワークフローとして開く"
       },
       "shotInsertPoint": {
         "insert": "ショットを挿入する",
@@ -10572,7 +10585,13 @@
         "takes": "かかる"
       },
       "title": "シーン {{scene}}、ショット {{shot}}",
-      "untitledEntity": "無題のリファレンス"
+      "untitledEntity": "無題のリファレンス",
+      "closeEditor": "ショットエディターを閉じる",
+      "generateStill": "静止画を生成",
+      "editStill": "静止画を編集",
+      "closeEditStill": "静止画エディターを閉じる",
+      "iterate": "クリップを再生成・調整…",
+      "deleteShot": "ショットを削除"
     },
     "shotEditTable": {
       "camera": {
@@ -10678,7 +10697,9 @@
       "sound": {
         "label": "サウンド",
         "placeholder": "音や雰囲気を説明する"
-      }
+      },
+      "moreDirection": "+ 演出の詳細",
+      "cameraDetails": "カメラ詳細"
     },
     "shotEditViewer": {
       "clip": "クリップ",
@@ -10712,7 +10733,10 @@
       "still": "それでも",
       "stillAlt": "まだショット用 {{shot}}",
       "stillName": "ショット {{shot}}",
-      "versionPosition": "{{total}} のバージョン {{current}}"
+      "versionPosition": "{{total}} のバージョン {{current}}",
+      "noClip": "クリップはまだレンダリングされていません。",
+      "zoomMenu": "ズーム",
+      "stageActions": "ステージ操作"
     }
   },
   "i18n-cont-game-06": {
@@ -11201,7 +11225,14 @@
       "shotCountOption_6": "6ショット",
       "shotCountOption_8": "8ショット",
       "shotCountOption_10": "10ショット",
-      "shotCountOption_12": "12ショット"
+      "shotCountOption_12": "12ショット",
+      "briefAndStyle": "ブリーフとスタイル",
+      "closeBriefAndStyle": "ブリーフとスタイルを閉じる",
+      "closeSearch": "検索を閉じる",
+      "renderStillsCount_one": "{{count}}枚の静止画をレンダリング",
+      "renderStillsCount_other": "{{count}}枚の静止画をレンダリング",
+      "renderClipsCount_one": "{{count}}本のクリップをレンダリング",
+      "renderClipsCount_other": "{{count}}本のクリップをレンダリング"
     },
     "storyboard": {
       "errors": {
@@ -22781,6 +22812,47 @@
         "grid": "グリッド表示",
         "list": "リスト表示"
       }
+    }
+  },
+  "timelineRedesign": {
+    "layout": {
+      "simple": "シンプル",
+      "edit": "編集",
+      "script": "スクリプト",
+      "audio": "オーディオ",
+      "custom": "カスタム",
+      "customDockable": "カスタム（ドッキング可）",
+      "saveLayoutAs": "レイアウトを別名で保存…",
+      "resetLayout": "レイアウトをリセット",
+      "resizeLeftPane": "左パネルのサイズを変更",
+      "resizeRightPane": "右パネルのサイズを変更",
+      "closePanel": "パネルを閉じる",
+      "versionHistory": "バージョン履歴"
+    },
+    "preview": {
+      "moreOptions": "プレビューオプション",
+      "stepFrameHint": "←/→ コマ送り",
+      "volume": "音量"
+    },
+    "toolbar": {
+      "moreTools": "その他のツール",
+      "view": "表示",
+      "barsRuler": "小節ルーラー",
+      "trackHeight": "トラックの高さ"
+    },
+    "trackHeader": {
+      "moreActions": "トラック操作",
+      "targetTrack": "ターゲットトラック",
+      "syncLock": "同期ロック",
+      "effectsChain": "エフェクトチェーン",
+      "automation": "オートメーション"
+    },
+    "inspector": {
+      "effectControls": "エフェクトコントロール",
+      "motion": "モーション",
+      "color": "カラー",
+      "ai": "AI",
+      "shot": "ショット"
     }
   }
 }

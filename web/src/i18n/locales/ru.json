@@ -3313,7 +3313,11 @@
         "viewClipFullscreen": "Открыть клип {{number}} на весь экран",
         "viewFullscreen": "Открыть на весь экран",
         "viewStillFullscreen": "Открыть стоп-кадр {{number}} на весь экран",
-        "viewTakes": "Показать дубли"
+        "viewTakes": "Показать дубли",
+        "takeActions": "Действия дубля",
+        "takeActionsNumbered": "Действия дубля {{number}}",
+        "setAsCurrent": "Сделать текущим",
+        "openAsWorkflow": "Открыть как процесс"
       },
       "shotInspector": {
         "appearsIn": "Встречается в",
@@ -8596,7 +8600,11 @@
         },
         "playTitle": "Отрендеренный клип",
         "playLabel": "Клип сцены",
-        "downloadClip": "Скачать клип"
+        "downloadClip": "Скачать клип",
+        "countSummary_one": "{{count}} клип сцены",
+        "countSummary_few": "{{count}} клипа сцены",
+        "countSummary_many": "{{count}} клипов сцены",
+        "countSummary_other": "{{count}} клипа сцены"
       }
     }
   },
@@ -8663,7 +8671,10 @@
         "lastFrameFailed": "Не удалось использовать последний кадр плана {{number}}. {{error}}",
         "deleteTitle": "Удалить план?",
         "delete": "Удалить",
-        "deleteDescription": "Удалить «{{shot}}» с доски. Созданные кадры и клипы останутся в вашей библиотеке ресурсов."
+        "deleteDescription": "Удалить «{{shot}}» с доски. Созданные кадры и клипы останутся в вашей библиотеке ресурсов.",
+        "generateStill": "Создать кадр",
+        "generateStillTooltip": "Создать кадр и выбрать модель",
+        "generateStillPricedTooltip": "Создать кадр и выбрать модель · около {{cost}}"
       }
     }
   },
@@ -8712,7 +8723,11 @@
         "duplicateShot": "Дублировать план",
         "moveEarlier": "Переместить раньше",
         "moveLater": "Переместить позже",
-        "deleteShot": "Удалить план"
+        "deleteShot": "Удалить план",
+        "editShot": "Редактировать кадр",
+        "play": "Воспроизвести",
+        "uploadStill": "Загрузить кадр",
+        "openAsWorkflow": "Открыть как процесс"
       },
       "shotInsertPoint": {
         "insert": "Вставить план",
@@ -10882,7 +10897,13 @@
         "takes": "Дубли"
       },
       "title": "Сцена {{scene}}, кадр {{shot}}",
-      "untitledEntity": "Референс без названия"
+      "untitledEntity": "Референс без названия",
+      "closeEditor": "Закрыть редактор кадра",
+      "generateStill": "Создать кадр",
+      "editStill": "Редактировать кадр",
+      "closeEditStill": "Закрыть редактор изображения",
+      "iterate": "Доработать клип…",
+      "deleteShot": "Удалить кадр"
     },
     "shotEditTable": {
       "camera": {
@@ -10988,7 +11009,9 @@
       "sound": {
         "label": "Звук",
         "placeholder": "Опишите звук или атмосферу"
-      }
+      },
+      "moreDirection": "+ Больше указаний",
+      "cameraDetails": "Параметры камеры"
     },
     "shotEditViewer": {
       "clip": "Клип",
@@ -11022,7 +11045,10 @@
       "still": "Кадр-превью",
       "stillAlt": "Кадр-превью для кадра {{shot}}",
       "stillName": "Кадр {{shot}}",
-      "versionPosition": "Версия {{current}} из {{total}}"
+      "versionPosition": "Версия {{current}} из {{total}}",
+      "noClip": "Клип ещё не отрендерен.",
+      "zoomMenu": "Масштаб",
+      "stageActions": "Действия области просмотра"
     }
   },
   "i18n-cont-game-06": {
@@ -11525,7 +11551,18 @@
       "shotCountOption_6": "6 кадров",
       "shotCountOption_8": "8 кадров",
       "shotCountOption_10": "10 кадров",
-      "shotCountOption_12": "12 кадров"
+      "shotCountOption_12": "12 кадров",
+      "briefAndStyle": "Бриф и стиль",
+      "closeBriefAndStyle": "Закрыть бриф и стиль",
+      "closeSearch": "Закрыть поиск",
+      "renderStillsCount_one": "Отрендерить {{count}} кадр",
+      "renderStillsCount_few": "Отрендерить {{count}} кадра",
+      "renderStillsCount_many": "Отрендерить {{count}} кадров",
+      "renderStillsCount_other": "Отрендерить {{count}} кадра",
+      "renderClipsCount_one": "Отрендерить {{count}} клип",
+      "renderClipsCount_few": "Отрендерить {{count}} клипа",
+      "renderClipsCount_many": "Отрендерить {{count}} клипов",
+      "renderClipsCount_other": "Отрендерить {{count}} клипа"
     },
     "storyboard": {
       "errors": {
@@ -23455,6 +23492,47 @@
         "grid": "Сетка",
         "list": "Список"
       }
+    }
+  },
+  "timelineRedesign": {
+    "layout": {
+      "simple": "Простой",
+      "edit": "Монтаж",
+      "script": "Сценарий",
+      "audio": "Аудио",
+      "custom": "Свой",
+      "customDockable": "Свой (с панелями)",
+      "saveLayoutAs": "Сохранить раскладку как…",
+      "resetLayout": "Сбросить раскладку",
+      "resizeLeftPane": "Изменить ширину левой панели",
+      "resizeRightPane": "Изменить ширину правой панели",
+      "closePanel": "Закрыть панель",
+      "versionHistory": "История версий"
+    },
+    "preview": {
+      "moreOptions": "Параметры предпросмотра",
+      "stepFrameHint": "←/→ шаг кадра",
+      "volume": "Громкость"
+    },
+    "toolbar": {
+      "moreTools": "Другие инструменты",
+      "view": "Вид",
+      "barsRuler": "Линейка тактов",
+      "trackHeight": "Высота дорожки"
+    },
+    "trackHeader": {
+      "moreActions": "Действия с дорожкой",
+      "targetTrack": "Целевая дорожка",
+      "syncLock": "Блокировка синхронизации",
+      "effectsChain": "Цепочка эффектов",
+      "automation": "Автоматизация"
+    },
+    "inspector": {
+      "effectControls": "Параметры эффектов",
+      "motion": "Движение",
+      "color": "Цвет",
+      "ai": "ИИ",
+      "shot": "Кадр"
     }
   }
 }

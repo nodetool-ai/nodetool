@@ -3313,7 +3313,11 @@
         "viewClipFullscreen": "Obejrzyj klip {{number}} na pełnym ekranie",
         "viewFullscreen": "Wyświetl na pełnym ekranie",
         "viewStillFullscreen": "Wyświetl jeszcze {{number}} na pełnym ekranie",
-        "viewTakes": "Wyświetlanie trwa"
+        "viewTakes": "Wyświetlanie trwa",
+        "takeActions": "Akcje ujęcia",
+        "takeActionsNumbered": "Akcje ujęcia {{number}}",
+        "setAsCurrent": "Ustaw jako bieżące",
+        "openAsWorkflow": "Otwórz jako workflow"
       },
       "shotInspector": {
         "appearsIn": "Pojawia się w",
@@ -8596,7 +8600,11 @@
         "shot_few": "Strzał {{number}}",
         "shot_many": "Strzał {{number}}",
         "shots_few": "{{number}} strzałów",
-        "shots_many": "{{number}} strzałów"
+        "shots_many": "{{number}} strzałów",
+        "countSummary_one": "{{count}} klip sceny",
+        "countSummary_few": "{{count}} klipy sceny",
+        "countSummary_many": "{{count}} klipów sceny",
+        "countSummary_other": "{{count}} klipu sceny"
       }
     }
   },
@@ -8663,7 +8671,10 @@
         "delete": "Usuń",
         "deleteDescription": "Usuń „{{shot}}” z planszy. Wygenerowane zdjęcia i klipy pozostają w Twojej bibliotece zasobów.",
         "duration_few": "{{countLabel}} sekund",
-        "duration_many": "{{countLabel}} sekund"
+        "duration_many": "{{countLabel}} sekund",
+        "generateStill": "Wygeneruj kadr",
+        "generateStillTooltip": "Wygeneruj kadr i wybierz model",
+        "generateStillPricedTooltip": "Wygeneruj kadr i wybierz model · ok. {{cost}}"
       }
     }
   },
@@ -8712,7 +8723,11 @@
         "duplicateShot": "Zduplikowany strzał",
         "moveEarlier": "Przenieś się wcześniej",
         "moveLater": "Przenieś później",
-        "deleteShot": "Usuń strzał"
+        "deleteShot": "Usuń strzał",
+        "editShot": "Edytuj ujęcie",
+        "play": "Odtwórz",
+        "uploadStill": "Prześlij kadr",
+        "openAsWorkflow": "Otwórz jako workflow"
       },
       "shotInsertPoint": {
         "insert": "Wstaw strzał",
@@ -10882,7 +10897,13 @@
         "takes": "Trwa"
       },
       "title": "Scena {{scene}}, ujęcie {{shot}}",
-      "untitledEntity": "Referencja bez nazwy"
+      "untitledEntity": "Referencja bez nazwy",
+      "closeEditor": "Zamknij edytor ujęcia",
+      "generateStill": "Wygeneruj kadr",
+      "editStill": "Edytuj kadr",
+      "closeEditStill": "Zamknij edytor kadru",
+      "iterate": "Utwórz wariant klipu…",
+      "deleteShot": "Usuń ujęcie"
     },
     "shotEditTable": {
       "camera": {
@@ -10988,7 +11009,9 @@
       "sound": {
         "label": "Dźwięk",
         "placeholder": "Opisz dźwięk lub atmosferę"
-      }
+      },
+      "moreDirection": "+ Więcej wskazówek",
+      "cameraDetails": "Szczegóły kamery"
     },
     "shotEditViewer": {
       "clip": "Klip",
@@ -11022,7 +11045,10 @@
       "still": "Nadal",
       "stillAlt": "Wciąż do zdjęcia {{shot}}",
       "stillName": "Strzał {{shot}}",
-      "versionPosition": "Wersja {{current}} z {{total}}"
+      "versionPosition": "Wersja {{current}} z {{total}}",
+      "noClip": "Żaden klip nie został jeszcze wyrenderowany.",
+      "zoomMenu": "Powiększenie",
+      "stageActions": "Akcje podglądu"
     }
   },
   "i18n-cont-game-06": {
@@ -11525,7 +11551,18 @@
       "shotCountOption_6": "6 strzałów",
       "shotCountOption_8": "8 strzałów",
       "shotCountOption_10": "10 strzałów",
-      "shotCountOption_12": "12 strzałów"
+      "shotCountOption_12": "12 strzałów",
+      "briefAndStyle": "Brief i styl",
+      "closeBriefAndStyle": "Zamknij brief i styl",
+      "closeSearch": "Zamknij wyszukiwanie",
+      "renderStillsCount_one": "Renderuj {{count}} kadr",
+      "renderStillsCount_few": "Renderuj {{count}} kadry",
+      "renderStillsCount_many": "Renderuj {{count}} kadrów",
+      "renderStillsCount_other": "Renderuj {{count}} kadru",
+      "renderClipsCount_one": "Renderuj {{count}} klip",
+      "renderClipsCount_few": "Renderuj {{count}} klipy",
+      "renderClipsCount_many": "Renderuj {{count}} klipów",
+      "renderClipsCount_other": "Renderuj {{count}} klipu"
     },
     "storyboard": {
       "errors": {
@@ -23455,6 +23492,47 @@
         "grid": "Widok siatki",
         "list": "Widok listy"
       }
+    }
+  },
+  "timelineRedesign": {
+    "layout": {
+      "simple": "Prosty",
+      "edit": "Montaż",
+      "script": "Scenariusz",
+      "audio": "Audio",
+      "custom": "Własny",
+      "customDockable": "Własny (dokowalny)",
+      "saveLayoutAs": "Zapisz układ jako…",
+      "resetLayout": "Przywróć układ",
+      "resizeLeftPane": "Zmień rozmiar lewego panelu",
+      "resizeRightPane": "Zmień rozmiar prawego panelu",
+      "closePanel": "Zamknij panel",
+      "versionHistory": "Historia wersji"
+    },
+    "preview": {
+      "moreOptions": "Opcje podglądu",
+      "stepFrameHint": "←/→ krok klatki",
+      "volume": "Głośność"
+    },
+    "toolbar": {
+      "moreTools": "Więcej narzędzi",
+      "view": "Widok",
+      "barsRuler": "Linijka taktów",
+      "trackHeight": "Wysokość ścieżki"
+    },
+    "trackHeader": {
+      "moreActions": "Akcje ścieżki",
+      "targetTrack": "Ścieżka docelowa",
+      "syncLock": "Blokada synchronizacji",
+      "effectsChain": "Łańcuch efektów",
+      "automation": "Automatyka"
+    },
+    "inspector": {
+      "effectControls": "Sterowanie efektami",
+      "motion": "Ruch",
+      "color": "Kolor",
+      "ai": "AI",
+      "shot": "Ujęcie"
     }
   }
 }

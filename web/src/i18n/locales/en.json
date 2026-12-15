@@ -3255,7 +3255,11 @@
         "viewClipFullscreen": "View clip {{number}} fullscreen",
         "viewFullscreen": "View fullscreen",
         "viewStillFullscreen": "View still {{number}} fullscreen",
-        "viewTakes": "View takes"
+        "viewTakes": "View takes",
+        "takeActions": "Take actions",
+        "takeActionsNumbered": "Take {{number}} actions",
+        "setAsCurrent": "Set as current",
+        "openAsWorkflow": "Open as workflow"
       },
       "shotInspector": {
         "appearsIn": "Appears in",
@@ -8350,7 +8354,9 @@
         },
         "playTitle": "Rendered clip",
         "playLabel": "Scene clip",
-        "downloadClip": "Download clip"
+        "downloadClip": "Download clip",
+        "countSummary_one": "{{count}} scene clip",
+        "countSummary_other": "{{count}} scene clips"
       }
     }
   },
@@ -8415,7 +8421,10 @@
         "lastFrameFailed": "The last frame of shot {{number}} could not be used. {{error}}",
         "deleteTitle": "Delete shot?",
         "delete": "Delete",
-        "deleteDescription": "Remove “{{shot}}” from the board. Generated stills and clips stay in your asset library."
+        "deleteDescription": "Remove “{{shot}}” from the board. Generated stills and clips stay in your asset library.",
+        "generateStill": "Generate still",
+        "generateStillTooltip": "Generate a still and pick its model",
+        "generateStillPricedTooltip": "Generate a still and pick its model · about {{cost}}"
       }
     }
   },
@@ -8464,7 +8473,11 @@
         "duplicateShot": "Duplicate shot",
         "moveEarlier": "Move earlier",
         "moveLater": "Move later",
-        "deleteShot": "Delete shot"
+        "deleteShot": "Delete shot",
+        "editShot": "Edit shot",
+        "play": "Play",
+        "uploadStill": "Upload still",
+        "openAsWorkflow": "Open as workflow"
       },
       "shotInsertPoint": {
         "insert": "Insert a shot",
@@ -10572,7 +10585,13 @@
         "takes": "Takes"
       },
       "title": "Scene {{scene}}, Shot {{shot}}",
-      "untitledEntity": "Untitled reference"
+      "untitledEntity": "Untitled reference",
+      "closeEditor": "Close shot editor",
+      "generateStill": "Generate still",
+      "editStill": "Edit still",
+      "closeEditStill": "Close still editor",
+      "iterate": "Iterate on clip…",
+      "deleteShot": "Delete shot"
     },
     "shotEditTable": {
       "camera": {
@@ -10678,7 +10697,9 @@
       "sound": {
         "label": "Sound",
         "placeholder": "Describe sound or ambience"
-      }
+      },
+      "moreDirection": "+ More direction",
+      "cameraDetails": "Camera details"
     },
     "shotEditViewer": {
       "clip": "Clip",
@@ -10712,7 +10733,10 @@
       "still": "Still",
       "stillAlt": "Still for shot {{shot}}",
       "stillName": "Shot {{shot}}",
-      "versionPosition": "Version {{current}} of {{total}}"
+      "versionPosition": "Version {{current}} of {{total}}",
+      "noClip": "No clip has been rendered yet.",
+      "zoomMenu": "Zoom",
+      "stageActions": "Stage actions"
     }
   },
   "i18n-cont-game-06": {
@@ -11201,7 +11225,14 @@
       "shotCountOption_6": "6 shots",
       "shotCountOption_8": "8 shots",
       "shotCountOption_10": "10 shots",
-      "shotCountOption_12": "12 shots"
+      "shotCountOption_12": "12 shots",
+      "briefAndStyle": "Brief & style",
+      "closeBriefAndStyle": "Close brief & style",
+      "closeSearch": "Close search",
+      "renderStillsCount_one": "Render {{count}} still",
+      "renderStillsCount_other": "Render {{count}} stills",
+      "renderClipsCount_one": "Render {{count}} clip",
+      "renderClipsCount_other": "Render {{count}} clips"
     },
     "storyboard": {
       "errors": {
@@ -22781,6 +22812,47 @@
         "grid": "Grid view",
         "list": "List view"
       }
+    }
+  },
+  "timelineRedesign": {
+    "layout": {
+      "simple": "Simple",
+      "edit": "Edit",
+      "script": "Script",
+      "audio": "Audio",
+      "custom": "Custom",
+      "customDockable": "Custom (dockable)",
+      "saveLayoutAs": "Save layout as…",
+      "resetLayout": "Reset layout",
+      "resizeLeftPane": "Resize left panel",
+      "resizeRightPane": "Resize right panel",
+      "closePanel": "Close panel",
+      "versionHistory": "Version history"
+    },
+    "preview": {
+      "moreOptions": "Preview options",
+      "stepFrameHint": "←/→ step frame",
+      "volume": "Volume"
+    },
+    "toolbar": {
+      "moreTools": "More tools",
+      "view": "View",
+      "barsRuler": "Bars ruler",
+      "trackHeight": "Track height"
+    },
+    "trackHeader": {
+      "moreActions": "Track actions",
+      "targetTrack": "Target track",
+      "syncLock": "Sync lock",
+      "effectsChain": "Effects chain",
+      "automation": "Automation"
+    },
+    "inspector": {
+      "effectControls": "Effect Controls",
+      "motion": "Motion",
+      "color": "Color",
+      "ai": "AI",
+      "shot": "Shot"
     }
   }
 }

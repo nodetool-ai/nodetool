@@ -3255,7 +3255,11 @@
         "viewClipFullscreen": "Visa klippet {{number}} i helskärmsläge",
         "viewFullscreen": "Visa helskärm",
         "viewStillFullscreen": "Visa stillbild {{number}} helskärm",
-        "viewTakes": "Utsikten tar"
+        "viewTakes": "Utsikten tar",
+        "takeActions": "Tagningsåtgärder",
+        "takeActionsNumbered": "Åtgärder för tagning {{number}}",
+        "setAsCurrent": "Ange som aktuell",
+        "openAsWorkflow": "Öppna som arbetsflöde"
       },
       "shotInspector": {
         "appearsIn": "Visas i",
@@ -8350,7 +8354,9 @@
         },
         "playTitle": "Rensat klipp",
         "playLabel": "Scenklipp",
-        "downloadClip": "Ladda ner klipp"
+        "downloadClip": "Ladda ner klipp",
+        "countSummary_one": "{{count}} scenklipp",
+        "countSummary_other": "{{count}} scenklipp"
       }
     }
   },
@@ -8415,7 +8421,10 @@
         "lastFrameFailed": "Den sista bilden av bilden {{number}} kunde inte användas. {{error}}",
         "deleteTitle": "Ta bort bilden?",
         "delete": "Ta bort",
-        "deleteDescription": "Ta bort \"{{shot}}\" från kortet. Genererade stillbilder och klipp finns kvar i ditt tillgångsbibliotek."
+        "deleteDescription": "Ta bort \"{{shot}}\" från kortet. Genererade stillbilder och klipp finns kvar i ditt tillgångsbibliotek.",
+        "generateStill": "Skapa stillbild",
+        "generateStillTooltip": "Skapa en stillbild och välj modell",
+        "generateStillPricedTooltip": "Skapa en stillbild och välj modell · ca {{cost}}"
       }
     }
   },
@@ -8464,7 +8473,11 @@
         "duplicateShot": "Dubblettbild",
         "moveEarlier": "Flytta tidigare",
         "moveLater": "Flytta senare",
-        "deleteShot": "Ta bort bild"
+        "deleteShot": "Ta bort bild",
+        "editShot": "Redigera tagning",
+        "play": "Spela",
+        "uploadStill": "Ladda upp stillbild",
+        "openAsWorkflow": "Öppna som arbetsflöde"
       },
       "shotInsertPoint": {
         "insert": "Sätt in ett skott",
@@ -10572,7 +10585,13 @@
         "takes": "Tar"
       },
       "title": "Scen {{scene}}, bild {{shot}}",
-      "untitledEntity": "Namnlös referens"
+      "untitledEntity": "Namnlös referens",
+      "closeEditor": "Stäng tagningsredigerare",
+      "generateStill": "Skapa stillbild",
+      "editStill": "Redigera stillbild",
+      "closeEditStill": "Stäng stillbildsredigerare",
+      "iterate": "Vidareutveckla klipp…",
+      "deleteShot": "Ta bort tagning"
     },
     "shotEditTable": {
       "camera": {
@@ -10678,7 +10697,9 @@
       "sound": {
         "label": "Ljud",
         "placeholder": "Beskriv ljud eller atmosfär"
-      }
+      },
+      "moreDirection": "+ Mer regi",
+      "cameraDetails": "Kameradetaljer"
     },
     "shotEditViewer": {
       "clip": "Klipp",
@@ -10712,7 +10733,10 @@
       "still": "Ändå",
       "stillAlt": "Fortfarande för skott {{shot}}",
       "stillName": "Skott {{shot}}",
-      "versionPosition": "Version {{current}} av {{total}}"
+      "versionPosition": "Version {{current}} av {{total}}",
+      "noClip": "Inget klipp har renderats än.",
+      "zoomMenu": "Zooma",
+      "stageActions": "Visningsåtgärder"
     }
   },
   "i18n-cont-game-06": {
@@ -11201,7 +11225,14 @@
       "shotCountOption_6": "6 skott",
       "shotCountOption_8": "8 skott",
       "shotCountOption_10": "10 skott",
-      "shotCountOption_12": "12 skott"
+      "shotCountOption_12": "12 skott",
+      "briefAndStyle": "Brief och stil",
+      "closeBriefAndStyle": "Stäng brief och stil",
+      "closeSearch": "Stäng sökning",
+      "renderStillsCount_one": "Rendera {{count}} stillbild",
+      "renderStillsCount_other": "Rendera {{count}} stillbilder",
+      "renderClipsCount_one": "Rendera {{count}} klipp",
+      "renderClipsCount_other": "Rendera {{count}} klipp"
     },
     "storyboard": {
       "errors": {
@@ -22781,6 +22812,47 @@
         "grid": "Rutnätsvy",
         "list": "Listvy"
       }
+    }
+  },
+  "timelineRedesign": {
+    "layout": {
+      "simple": "Enkel",
+      "edit": "Redigera",
+      "script": "Manus",
+      "audio": "Ljud",
+      "custom": "Anpassad",
+      "customDockable": "Anpassad (dockningsbar)",
+      "saveLayoutAs": "Spara layout som…",
+      "resetLayout": "Återställ layout",
+      "resizeLeftPane": "Ändra storlek på vänster panel",
+      "resizeRightPane": "Ändra storlek på höger panel",
+      "closePanel": "Stäng panel",
+      "versionHistory": "Versionshistorik"
+    },
+    "preview": {
+      "moreOptions": "Förhandsgranskningsalternativ",
+      "stepFrameHint": "←/→ bildruta",
+      "volume": "Volym"
+    },
+    "toolbar": {
+      "moreTools": "Fler verktyg",
+      "view": "Visa",
+      "barsRuler": "Taktlinjal",
+      "trackHeight": "Spårhöjd"
+    },
+    "trackHeader": {
+      "moreActions": "Spåråtgärder",
+      "targetTrack": "Målspår",
+      "syncLock": "Synklås",
+      "effectsChain": "Effektkedja",
+      "automation": "Automatisering"
+    },
+    "inspector": {
+      "effectControls": "Effektkontroller",
+      "motion": "Rörelse",
+      "color": "Färg",
+      "ai": "AI",
+      "shot": "Tagning"
     }
   }
 }

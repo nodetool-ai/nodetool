@@ -3255,7 +3255,11 @@
         "viewClipFullscreen": "Clip {{number}} im Vollbild ansehen",
         "viewFullscreen": "Vollbild anzeigen",
         "viewStillFullscreen": "Standbild {{number}} im Vollbild ansehen",
-        "viewTakes": "Takes ansehen"
+        "viewTakes": "Takes ansehen",
+        "takeActions": "Take-Aktionen",
+        "takeActionsNumbered": "Aktionen für Take {{number}}",
+        "setAsCurrent": "Als aktuell festlegen",
+        "openAsWorkflow": "Als Workflow öffnen"
       },
       "shotInspector": {
         "appearsIn": "Wird verwendet in",
@@ -8350,7 +8354,9 @@
         },
         "playTitle": "Gerenderter Clip",
         "playLabel": "Szenen-Clip",
-        "downloadClip": "Clip herunterladen"
+        "downloadClip": "Clip herunterladen",
+        "countSummary_one": "{{count}} Szenenclip",
+        "countSummary_other": "{{count}} Szenenclips"
       }
     }
   },
@@ -8415,7 +8421,10 @@
         "lastFrameFailed": "Das letzte Bild von Einstellung {{number}} konnte nicht verwendet werden. {{error}}",
         "deleteTitle": "Einstellung löschen?",
         "delete": "Löschen",
-        "deleteDescription": "„{{shot}}“ aus dem Storyboard entfernen. Generierte Standbilder und Clips bleiben in deiner Asset-Bibliothek."
+        "deleteDescription": "„{{shot}}“ aus dem Storyboard entfernen. Generierte Standbilder und Clips bleiben in deiner Asset-Bibliothek.",
+        "generateStill": "Standbild erzeugen",
+        "generateStillTooltip": "Standbild erzeugen und Modell wählen",
+        "generateStillPricedTooltip": "Standbild erzeugen und Modell wählen · ca. {{cost}}"
       }
     }
   },
@@ -8464,7 +8473,11 @@
         "duplicateShot": "Einstellung duplizieren",
         "moveEarlier": "Nach vorne verschieben",
         "moveLater": "Nach hinten verschieben",
-        "deleteShot": "Einstellung löschen"
+        "deleteShot": "Einstellung löschen",
+        "editShot": "Einstellung bearbeiten",
+        "play": "Abspielen",
+        "uploadStill": "Standbild hochladen",
+        "openAsWorkflow": "Als Workflow öffnen"
       },
       "shotInsertPoint": {
         "insert": "Einstellung einfügen",
@@ -10572,7 +10585,13 @@
         "takes": "Aufnahmen"
       },
       "title": "Szene {{scene}}, Einstellung {{shot}}",
-      "untitledEntity": "Unbenannte Referenz"
+      "untitledEntity": "Unbenannte Referenz",
+      "closeEditor": "Einstellungseditor schließen",
+      "generateStill": "Standbild erzeugen",
+      "editStill": "Standbild bearbeiten",
+      "closeEditStill": "Standbildeditor schließen",
+      "iterate": "Clip variieren…",
+      "deleteShot": "Einstellung löschen"
     },
     "shotEditTable": {
       "camera": {
@@ -10678,7 +10697,9 @@
       "sound": {
         "label": "Ton",
         "placeholder": "Beschreibe den Klang oder die Atmosphäre"
-      }
+      },
+      "moreDirection": "+ Weitere Regie",
+      "cameraDetails": "Kameradetails"
     },
     "shotEditViewer": {
       "clip": "Clip",
@@ -10712,7 +10733,10 @@
       "still": "Standbild",
       "stillAlt": "Standbild für Einstellung {{shot}}",
       "stillName": "Einstellung {{shot}}",
-      "versionPosition": "Version {{current}} von {{total}}"
+      "versionPosition": "Version {{current}} von {{total}}",
+      "noClip": "Es wurde noch kein Clip gerendert.",
+      "zoomMenu": "Zoom",
+      "stageActions": "Ansichtsaktionen"
     }
   },
   "i18n-cont-game-06": {
@@ -11201,7 +11225,14 @@
       "shotCountOption_6": "6 Einstellungen",
       "shotCountOption_8": "8 Einstellungen",
       "shotCountOption_10": "10 Einstellungen",
-      "shotCountOption_12": "12 Einstellungen"
+      "shotCountOption_12": "12 Einstellungen",
+      "briefAndStyle": "Briefing & Stil",
+      "closeBriefAndStyle": "Briefing & Stil schließen",
+      "closeSearch": "Suche schließen",
+      "renderStillsCount_one": "{{count}} Standbild rendern",
+      "renderStillsCount_other": "{{count}} Standbilder rendern",
+      "renderClipsCount_one": "{{count}} Clip rendern",
+      "renderClipsCount_other": "{{count}} Clips rendern"
     },
     "storyboard": {
       "errors": {
@@ -22781,6 +22812,47 @@
         "grid": "Rasteransicht",
         "list": "Listenansicht"
       }
+    }
+  },
+  "timelineRedesign": {
+    "layout": {
+      "simple": "Einfach",
+      "edit": "Bearbeiten",
+      "script": "Skript",
+      "audio": "Audio",
+      "custom": "Benutzerdefiniert",
+      "customDockable": "Benutzerdefiniert (andockbar)",
+      "saveLayoutAs": "Layout speichern unter…",
+      "resetLayout": "Layout zurücksetzen",
+      "resizeLeftPane": "Linken Bereich skalieren",
+      "resizeRightPane": "Rechten Bereich skalieren",
+      "closePanel": "Bereich schließen",
+      "versionHistory": "Versionsverlauf"
+    },
+    "preview": {
+      "moreOptions": "Vorschauoptionen",
+      "stepFrameHint": "←/→ Einzelbild",
+      "volume": "Lautstärke"
+    },
+    "toolbar": {
+      "moreTools": "Weitere Werkzeuge",
+      "view": "Ansicht",
+      "barsRuler": "Taktlineal",
+      "trackHeight": "Spurhöhe"
+    },
+    "trackHeader": {
+      "moreActions": "Spuraktionen",
+      "targetTrack": "Zielspur",
+      "syncLock": "Sync-Sperre",
+      "effectsChain": "Effektkette",
+      "automation": "Automation"
+    },
+    "inspector": {
+      "effectControls": "Effekteinstellungen",
+      "motion": "Bewegung",
+      "color": "Farbe",
+      "ai": "KI",
+      "shot": "Einstellung"
     }
   }
 }
