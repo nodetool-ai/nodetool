@@ -356,8 +356,9 @@ const VerticalToolbar = memo(function VerticalToolbar({
 });
 
 /**
- * Scoped body for the Library drawer: defaults to the active project
- * (`forceGlobalAssets={false}`) and places the compact `This project | All projects`
+ * Scoped body for the Library drawer: defaults to the active project through
+ * the grid store's project filter, never narrows to the open workflow
+ * (`forceGlobalAssets`), and places the compact `This project | All projects`
  * toggle inline on Row 1 (`PanelHeader`) on desktop so the entire drawer header
  * stays to 2 crisp rows.
  */
@@ -463,7 +464,7 @@ const LibraryDrawerBody = memo(function LibraryDrawerBody({
       <AssetGrid
         maxItemSize={5}
         isMobile={isMobile}
-        forceGlobalAssets={isAllProjects}
+        forceGlobalAssets
         compactDrawer
       />
     </>

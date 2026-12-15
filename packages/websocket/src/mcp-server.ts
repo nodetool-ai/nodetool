@@ -215,13 +215,20 @@ export async function forwardMcpStdioToLocalServer(
 
   let http = openTransport();
   let reconnection: Promise<void> | undefined;
+  // A closed transport aborts every send at once. A reconnect that gave up
+  // leaves `http` closed, so the next request opens a new session instead.
+  const closedTransports = new WeakSet<StreamableHTTPClientTransport>();
+  const closeTransport = (transport: StreamableHTTPClientTransport) => {
+    closedTransports.add(transport);
+    return transport.close();
+  };
 
   // One replacement session for every request that failed on the same one.
   // A restarting server refuses connections for a few seconds, so retry those.
   const reconnect = (failed: StreamableHTTPClientTransport): Promise<void> => {
     if (http !== failed) return reconnection ?? Promise.resolve();
     reconnection ??= (async () => {
-      void failed.close().catch(() => undefined);
+      void closeTransport(failed).catch(() => undefined);
       const deadline = Date.now() + MCP_FORWARDER_RECONNECT_WINDOW_MS;
       for (;;) {
         const next = openTransport();
@@ -232,7 +239,7 @@ export async function forwardMcpStdioToLocalServer(
           log.info("Reopened the local MCP session");
           return;
         } catch (error) {
-          await next.close().catch(() => undefined);
+          await closeTransport(next).catch(() => undefined);
           if (
             classifyForwardFailure(error) !== "unreachable" ||
             Date.now() >= deadline
@@ -255,6 +262,9 @@ export async function forwardMcpStdioToLocalServer(
   // that drops mid-call may have run the tool already, so that request fails.
   const forward = async (message: JSONRPCMessage): Promise<void> => {
     await reconnection?.catch(() => undefined);
+    if (initializeRequest && !isInitializeRequest(message) && closedTransports.has(http)) {
+      await reconnect(http);
+    }
     const transport = http;
     try {
       await transport.send(message);

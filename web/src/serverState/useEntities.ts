@@ -145,6 +145,9 @@ export function assetToEntity(asset: Asset): Entity | null {
   };
 }
 
+/** Pages of 200 a References listing reads at most. */
+const MAX_ENTITY_PAGES = 10;
+
 /** Fetch all assets tagged as entities, mapped to {@link Entity} objects. */
 export function useEntities(
   projectId?: string
@@ -155,17 +158,31 @@ export function useEntities(
   return useQuery({
     queryKey: entityQueryKey(scopedProjectId),
     queryFn: async (): Promise<Entity[]> => {
-      const result = await trpcClient.assets.search.query({
-        query: "",
-        page_size: 1000,
-        project_id: scopedProjectId
-      });
+      // Only entity rows, page by page: a search answers at most 200 rows,
+      // and unfiltered, the project's newer media filled them.
       const entities: Entity[] = [];
-      for (const asset of result.assets) {
-        const entity = assetToEntity(asset as Asset);
-        if (entity) {
-          entities.push(entity);
+      let cursor: string | undefined;
+      for (let page = 0; page < MAX_ENTITY_PAGES; page += 1) {
+        const input: Parameters<typeof trpcClient.assets.search.query>[0] = {
+          query: "",
+          kind: "entity",
+          page_size: 200,
+          project_id: scopedProjectId
+        };
+        if (cursor) {
+          input.cursor = cursor;
         }
+        const result = await trpcClient.assets.search.query(input);
+        for (const asset of result.assets) {
+          const entity = assetToEntity(asset as Asset);
+          if (entity) {
+            entities.push(entity);
+          }
+        }
+        if (!result.next_cursor) {
+          break;
+        }
+        cursor = result.next_cursor;
       }
       return entities;
     },

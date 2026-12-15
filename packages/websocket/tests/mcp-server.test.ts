@@ -911,6 +911,9 @@ describe("stdio HTTP forwarding", () => {
     const posts: Array<{ method: string; dispatcher: boolean }> = [];
     let fail: (() => Promise<Response>) | undefined;
     vi.stubGlobal("fetch", async (input: URL | Request, init?: RequestInit) => {
+      // As the real fetch does, a closed transport's aborted signal fails
+      // the request before it is sent.
+      init?.signal?.throwIfAborted();
       const request = new Request(input, init);
       if (request.method === "POST") {
         const body = (await request.clone().json()) as { method?: string };
@@ -1042,6 +1045,42 @@ describe("stdio HTTP forwarding", () => {
 
     expect(refusals).toBe(3);
     expect(reply.error).toBeUndefined();
+    expect(forwarder.isClosed()).toBe(false);
+    await forwarder.stdio.close();
+  });
+
+  it("opens a new session after a failed reconnect left the old one closed", async () => {
+    const forwarder = await startForwarder();
+    closeAllMcpHttpSessions();
+    let calls = 0;
+    // The server refuses the request, then answers the replayed handshake
+    // while it is still booting, so this reconnect gives up.
+    forwarder.setFail(async () => {
+      calls += 1;
+      if (calls === 1) {
+        throw new TypeError("fetch failed", {
+          cause: Object.assign(new Error("connect ECONNREFUSED"), {
+            code: "ECONNREFUSED"
+          })
+        });
+      }
+      forwarder.setFail(undefined);
+      return new Response("Starting", { status: 503 });
+    });
+
+    forwarder.write({ id: 2, method: "tools/list" });
+    expect((await forwarder.reply(2)).error).toMatchObject({
+      message: expect.stringContaining("NodeTool server request failed")
+    });
+
+    // The server is up again. The forwarder must not keep sending on the
+    // session it closed, which fails every request with an abort.
+    forwarder.write({ id: 3, method: "tools/list" });
+    const reply = await forwarder.reply(3);
+    expect(reply.error).toBeUndefined();
+    expect(
+      (reply.result as { tools: unknown[] }).tools.length
+    ).toBeGreaterThan(0);
     expect(forwarder.isClosed()).toBe(false);
     await forwarder.stdio.close();
   });
