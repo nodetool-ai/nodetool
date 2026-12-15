@@ -361,9 +361,6 @@ jest.mock("../ShotEditPanel", () => ({
     </div>
   )
 }));
-// The inspector reads the real store, the entity library and the linked
-// script; it has its own suite (ShotInspector.test.tsx).
-jest.mock("../ShotInspector", () => stub("shot-inspector"));
 // The real preview mounts the timeline compositor — not viable under jsdom.
 jest.mock("../StoryboardPreview", () => stub("storyboard-preview"));
 jest.mock("../StoryboardSlideshow", () => ({
@@ -1486,16 +1483,6 @@ describe("StoryboardBoard linked timeline", () => {
     await userEvent.click(screen.getByRole("button", { name: "Open timeline" }));
 
     expect(onOpenTimeline).toHaveBeenCalledWith("timeline-1");
-  });
-});
-
-describe("StoryboardBoard selection", () => {
-  it("does not mount the legacy ShotInspector bottom footer when a shot is selected", () => {
-    mockShots = [makeShot("s1")];
-    activeShot = "s1";
-    renderBoard(jest.fn());
-    expect(screen.queryByTestId("shot-inspector")).not.toBeInTheDocument();
-    activeShot = null;
   });
 });
 
