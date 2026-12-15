@@ -174,9 +174,11 @@ describe("PanelLeft desktop rail", () => {
       within(panelHeader).getByRole("button", { name: "All projects" })
     ).toBeInTheDocument();
     expect(screen.queryByText("Library · Project A")).not.toBeInTheDocument();
+    // The project scope must not also narrow to the open workflow, which
+    // left the Library empty in a project whose assets no workflow made.
     expect(screen.getByTestId("asset-grid")).toHaveAttribute(
       "data-force-global",
-      "false"
+      "true"
     );
 
     // Toggle to All projects in the segmented scope switcher
@@ -190,7 +192,7 @@ describe("PanelLeft desktop rail", () => {
     await user.click(screen.getByRole("button", { name: "This project" }));
     expect(screen.getByTestId("asset-grid")).toHaveAttribute(
       "data-force-global",
-      "false"
+      "true"
     );
 
     await user.click(libraryButton);
