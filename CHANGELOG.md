@@ -9,6 +9,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.29] - 2026-12-15
+
+### Changed
+
+- Removed open-workflow filtering from the Library and `AssetGrid` so `This project` always lists project assets rather than only outputs from the currently open workflow.
+- Cloud deployments hide local ComfyUI, `BROWSER_URL`, and observability addresses from user settings and resolve those operator values from the environment only.
+
+### Fixed
+
+- Paginated entity and asset listings across backend search, tRPC, web References and pickers, mobile `AssetsScreen`, CLI asset/search commands, and native daemon, timeline, media, and node-editor browsers so projects with more than 200 media rows still show all references and assets.
+- Updated search pagination to use `(created_at, id)` keyset cursors, filter by asset `kind` before limiting, and refill pages when stale index entries are skipped.
+- Reopened closed local MCP sessions after a failed reconnect instead of aborting later calls, bounded MCP handshake and shutdown timeouts, kept healthy sibling requests running when retiring transports, and preserved external MCP connections on JSON-RPC application errors.
+- Reset fullscreen Library destination state on project scope changes, scoped Select All to visible filtered or search results, and retargeted timeline reveal to the Library store.
+
 ## [0.8.28] - 2026-12-15
 
 ### Added
