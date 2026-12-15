@@ -6,6 +6,7 @@ import {
   getPortableDb,
   initTestDb,
   ModelObserver,
+  projects,
   searchChunks,
   searchItems,
   Workflow
@@ -195,6 +196,43 @@ describe.each(dialects)("library search on %s", (_name, init) => {
     expect(images.assets.map((asset) => asset.id)).toEqual([inside.id]);
     // The folder itself is not a library item.
     expect((await searchAssets(USER, "renders")).total).toBe(0);
+  });
+
+  it("lists a project's entities when newer media fills the first page", async () => {
+    await init();
+    const now = new Date().toISOString();
+    await getPortableDb()
+      .insert(projects)
+      .values({ id: "project-a", user_id: USER, name: "A", created_at: now, updated_at: now });
+    const entity = await Asset.create({
+      user_id: USER,
+      project_id: "project-a",
+      name: "hero.png",
+      content_type: "image/png",
+      created_at: "2026-01-01T00:00:00.000Z",
+      metadata: { nodetool_entity: { kind: "character", name: "Hero", descriptor: "a hero" } }
+    });
+    for (let index = 0; index < 205; index += 1) {
+      await Asset.create({
+        user_id: USER,
+        project_id: "project-a",
+        name: `shot-${index}.png`,
+        content_type: "image/png",
+        created_at: `2026-02-01T00:00:${String(index % 60).padStart(2, "0")}.${String(index).padStart(3, "0")}Z`
+      });
+    }
+
+    // A search is capped at 200 rows, so an unfiltered listing misses it.
+    const unfiltered = await searchAssets(USER, "", { projectId: "project-a", limit: 1000 });
+    expect(unfiltered.assets.map((asset) => asset.id)).not.toContain(entity.id);
+
+    const entities = await searchAssets(USER, "", {
+      projectId: "project-a",
+      kinds: ["entity"],
+      limit: 1000
+    });
+    expect(entities.assets.map((asset) => asset.id)).toEqual([entity.id]);
+    expect(entities.total).toBe(1);
   });
 
   it("updates the folder path of every asset under a renamed folder", async () => {

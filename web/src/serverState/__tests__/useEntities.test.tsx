@@ -42,11 +42,17 @@ jest.mock("../../stores/WorkspaceTabsStore", () => ({
 import type { Asset } from "../../stores/ApiTypes";
 import { asMock } from "../../test-utils/doubles";
 import { trpcClient } from "../../trpc/client";
-import { assetToEntity, useDeleteEntity, useSaveEntity } from "../useEntities";
+import {
+  assetToEntity,
+  useDeleteEntity,
+  useEntities,
+  useSaveEntity
+} from "../useEntities";
 
 const getQuery = asMock(trpcClient.assets.get.query);
 const updateMutate = asMock(trpcClient.assets.update.mutate);
 const assignDocument = asMock(trpcClient.projects.assignDocument.mutate);
+const searchQuery = asMock(trpcClient.assets.search.query);
 
 const asset = {
   id: "6b3cf9b582a144a58464b510a3fd934a",
@@ -97,6 +103,50 @@ beforeEach(() => {
       Promise.resolve({ ...asset, id, metadata })
   );
   assignDocument.mockResolvedValue({ ok: true });
+});
+
+describe("useEntities", () => {
+  const entityAsset = (id: string, name: string) => ({
+    ...asset,
+    id,
+    project_id: "project-a",
+    metadata: {
+      nodetool_entity: { kind: "character", name, descriptor: `${name}.` }
+    }
+  });
+
+  it("asks only for entity rows and reads every page", async () => {
+    searchQuery
+      .mockResolvedValueOnce({
+        assets: [entityAsset("a".repeat(32), "Ada")],
+        next_cursor: "200"
+      })
+      .mockResolvedValueOnce({
+        assets: [entityAsset("b".repeat(32), "Bo")],
+        next_cursor: null
+      });
+
+    const { result } = renderHook(() => useEntities("project-a"), { wrapper });
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(result.current.data?.map((entity) => entity.name)).toEqual([
+      "Ada",
+      "Bo"
+    ]);
+    expect(searchQuery).toHaveBeenNthCalledWith(1, {
+      query: "",
+      kind: "entity",
+      page_size: 200,
+      project_id: "project-a"
+    });
+    expect(searchQuery).toHaveBeenNthCalledWith(2, {
+      query: "",
+      kind: "entity",
+      page_size: 200,
+      project_id: "project-a",
+      cursor: "200"
+    });
+  });
 });
 
 describe("useSaveEntity", () => {

@@ -1915,6 +1915,7 @@ export const assetsRouter = router({
         options.projectId = input.project_id;
       }
       if (input.workflow_id) options.workflowId = input.workflow_id;
+      if (input.kind) options.kinds = [input.kind];
       if (input.cursor) options.cursor = input.cursor;
       const filter: NonNullable<AssetSearchOptions["filter"]> = {};
       if (input.favorite !== undefined) filter.favorite = input.favorite;
