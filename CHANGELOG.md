@@ -9,6 +9,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.28] - 2026-12-15
+
+### Added
+
+- Simplified workspace navigation, Settings layout, onboarding flows, and dedicated Apps, Workflows, and References views, with an assistant chat panel on Reference tabs.
+- Chrome extension `3.0.1` refactored to a minimal localhost WebSocket CDP relay with 1-click pairing, version mismatch notices, discarded-tab filtering, zero-window-focus tab activation, and automatic `"NodeTool"` Chrome tab grouping.
+- `@` mention autocomplete for references and library assets in the Create composer, plus multi-reference image forwarding across image and video generation.
+- Background regeneration for missing video thumbnails and audio waveforms, hover video playback on the start screen and library, and inline audio waveform playback progress.
+- Simplified Timeline editor chrome with a fixed default shell, opt-in dockable custom layouts, and a unified Inspector/Assistant panel.
+- Simplified Storyboard toolbar, edge-to-edge shot cards, click/double-click/Space interactions, and an autosaving Shot editor.
+
+### Fixed
+
+- Google Flow multi-reference image uploads, Flow home `Quick Flows` to `Projects` tab entry, background-tab upload and submission, and concurrent multi-tab project isolation.
+- ChatGPT `localStorage` draft bleed across sequential and concurrent multi-tab generations.
+- Gemini Web video aspect-ratio mount race and background image attachment reliability.
+- Extension dead-tab health-check failover, immediate multi-session activation, stale closed-tab session recovery in `browser_status`, and optional `url_match` tab targeting in `browser_restart`.
+- Missing desktop update translations across non-English locale catalogs, macOS `libicudata` bundling in the native timeline package, and Windows `npm.cmd` lookup for sidecar bundles.
+
 ## [0.8.27] - 2026-12-13
 
 ### Added
