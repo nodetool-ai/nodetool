@@ -66,17 +66,19 @@ export interface SketchDocumentView {
 export interface ResolvedSketchTarget {
   target: SketchDebugTarget;
   /** The document exactly as loaded — validation's input, unrepaired. */
-  raw: unknown;
+  raw: JsonValue;
   /** The same document, read as a canvas + layer stack. */
   document: SketchDocumentView;
   meta: SketchCanvasSettings;
 }
 
-const numberOr = (value: unknown): number | undefined =>
+const numberOr = (value: JsonValue | undefined): number | undefined =>
   isFiniteNumber(value) ? value : undefined;
 
 /** Read width/height/background off whatever wrapper carried the document. */
-function settingsOf(raw: unknown): SketchCanvasSettings {
+function settingsOf(
+  raw: JsonValue | ImageDocumentRecord | undefined
+): SketchCanvasSettings {
   if (!isRecord(raw)) return {};
   const settings: SketchCanvasSettings = {};
   const width = numberOr(raw.width);
@@ -99,7 +101,7 @@ const looksLikeDocument = (value: JsonValue): boolean =>
   isRecord(value.sketch) &&
   Array.isArray(value.layerBindings);
 
-const layerType = (value: unknown): SketchLayerView["type"] =>
+const layerType = (value: JsonValue | undefined): SketchLayerView["type"] =>
   value === "mask" || value === "group" ? value : "raster";
 
 /** Read a document as a canvas + layer stack, defaulting what is missing. */
@@ -132,11 +134,11 @@ export async function resolveSketchTarget(
   deps: SketchTargetDeps
 ): Promise<ResolvedSketchTarget> {
   if (existsSync(ref)) {
-    let parsed: unknown;
+    let parsed: JsonValue;
     try {
       parsed = JSON.parse(readFileSync(ref, "utf8"));
     } catch (e) {
-      throw new Error(`${ref} is not valid JSON: ${(e as Error).message}`);
+      throw new Error(`${ref} is not valid JSON: ${e instanceof Error ? e.message : String(e)}`);
     }
     const raw = documentOf(parsed);
     if (!looksLikeDocument(raw)) {
