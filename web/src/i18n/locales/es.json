@@ -8054,7 +8054,56 @@
       "connectedDescription": "La extensión de navegador de NodeTool permite que el Live Browser Agent controle tus pestañas de Chrome con sesión iniciada, guarde resultados como activos y suba activos a las páginas.",
       "connectedHint": "Conectado a Chrome. Haz clic en la extensión de NodeTool en cualquier pestaña para vincularla.",
       "setupStepsHeading": "Pasos de configuración y reinstalación",
-      "developerDetails": "Detalles para desarrolladores"
+      "developerDetails": "Detalles para desarrolladores",
+      "connectedHintWithVersion": "Conectado a Chrome (v{{version}}). Haz clic en la extensión de NodeTool en cualquier pestaña para vincularla.",
+      "updateAvailable": "Actualización disponible",
+      "updateAvailableHint": "Extensión v{{current}} conectada · v{{latest}} está disponible",
+      "updateAvailableLegacyHint": "Extensión anterior conectada · v{{latest}} está disponible",
+      "updateAvailableGenericHint": "Hay una versión más reciente de la extensión de NodeTool disponible.",
+      "updateSteps": {
+        "downloadOrReveal": "Descarga y descomprime la extensión actualizada, o usa «Mostrar carpeta de compilación» en Detalles para desarrolladores abajo.",
+        "downloadOrCopyPath": "Descarga y descomprime la extensión actualizada, o copia la ruta de compilación local en Detalles para desarrolladores abajo.",
+        "downloadOnly": "Descarga y descomprime la extensión actualizada.",
+        "openExtensions": "Abre chrome://extensions en Chrome.",
+        "reloadOrReplace": "Haz clic en el icono de recargar de la extensión de NodeTool si reemplazaste la carpeta en el mismo lugar, o elimina la entrada anterior y haz clic en «Cargar descomprimido» para seleccionar la nueva carpeta."
+      },
+      "versionMismatch": "Conflicto de versiones",
+      "reconnectRequired": "Reconexión requerida",
+      "aheadHint": "La extensión v{{current}} es más reciente que esta compilación de NodeTool (v{{latest}})",
+      "aheadGenericHint": "La extensión conectada es más reciente que esta compilación de NodeTool.",
+      "hostOutdatedHint": "El puente del navegador está ejecutando un proceso host anterior",
+      "hostOutdatedSteps": {
+        "reconnect": "Haz clic en «Conéctate a Chrome» abajo para actualizar el registro del puente del navegador de NodeTool.",
+        "reload": "Haz clic en el icono de recargar en la extensión de NodeTool para que Chrome reinicie el puente actualizado.",
+        "upgradeOrRepair": "Actualiza a la extensión incluida (o usa «Reparar puente nativo» en Detalles para desarrolladores abajo).",
+        "reloadAndConnect": "Haz clic en el icono de recargar de la extensión de NodeTool y luego haz clic en «Conectar extensión» abajo."
+      },
+      "aheadSteps": {
+        "choose": "Actualiza NodeTool para que coincida con tu extensión de Chrome, o carga abajo la extensión incluida en esta versión de NodeTool.",
+        "replace": "Elimina la entrada de la extensión más reciente y haz clic en «Cargar descomprimido» para seleccionar la carpeta correspondiente."
+      },
+      "wsDescription": "La extensión del navegador de NodeTool permite que el Agente de navegador en vivo controle tus pestañas de Chrome con sesión iniciada para generar medios, guardar resultados como recursos y subir recursos a páginas. Instala la extensión una vez y haz clic en «Conectar extensión».",
+      "wsInstallHint": "Instala la extensión en Chrome y luego haz clic en «Conectar extensión» abajo.",
+      "connectExtension": "Conectar extensión",
+      "pairedSuccess": "Extensión de Chrome conectada.",
+      "pairPageOpened": "Se abrió Chrome para terminar de conectar la extensión.",
+      "pairFailed": "No se pudo vincular la extensión del navegador",
+      "wsSteps": {
+        "installOrReveal": "Descarga y descomprime la extensión (o abre la carpeta incluida en Detalles para desarrolladores) y cárgala descomprimida en chrome://extensions con el modo de desarrollador activado.",
+        "installOrCopyPath": "Descarga y descomprime la extensión (o copia la ruta de compilación local en Detalles para desarrolladores) y cárgala descomprimida en chrome://extensions con el modo de desarrollador activado.",
+        "installOnly": "Descarga y descomprime la extensión y cárgala descomprimida en chrome://extensions con el modo de desarrollador activado.",
+        "connect": "Haz clic en «Conectar extensión» abajo para vincular Chrome con este servidor de NodeTool en un clic.",
+        "attach": "Abre un sitio para automatizar, haz clic en la extensión de NodeTool y vincula una pestaña cuando sea necesario.",
+        "pairAfterUpgrade": "Haz clic en «Conectar extensión» abajo tras recargar para vincular mediante el puente local directo."
+      },
+      "manualPairingHeading": "Vinculación manual",
+      "manualPairingHint": "Pega estos datos en la ventana emergente de la extensión bajo Configuración de conexión si la vinculación en un clic no puede conectar con Chrome.",
+      "serverUrlLabel": "URL del servidor",
+      "copyServerUrl": "Copiar URL del servidor",
+      "pairingTokenLabel": "Token de vinculación",
+      "copyPairingToken": "Copiar token de vinculación",
+      "legacyBridgeHint": "Puente nativo heredado (solo necesario para extensiones anteriores a 3.0).",
+      "repairNativeBridge": "Reparar puente nativo"
     },
     "apiKeys": {
       "unavailable": "No disponible",
@@ -13668,7 +13717,24 @@
       "step3": "Abra chrome://extensiones, active el modo Desarrollador, haga clic en Cargar descomprimido y elija esa carpeta.",
       "copyAddress": "Copiar dirección",
       "extensionAddressHelp": "Chrome no abre esta dirección desde un enlace, así que pégala en la barra de direcciones. Si NodeTool ya está en la lista, haga clic en su botón de recarga.",
-      "step4": "Inicie sesión en ChatGPT y Gemini en Chrome y mantenga esas pestañas abiertas."
+      "step4": "Inicie sesión en ChatGPT y Gemini en Chrome y mantenga esas pestañas abiertas.",
+      "updateExtension": "Actualizar extensión",
+      "updateAvailable": "Actualización de la extensión disponible",
+      "updateAvailableWithVersions": "Actualización de la extensión disponible (v{{current}} → v{{latest}})",
+      "updateAvailableToVersion": "Actualización de la extensión disponible (v{{latest}})",
+      "reconnectExtension": "Reconectar extensión",
+      "aheadWithVersions": "La extensión v{{current}} es más reciente que esta compilación de NodeTool (v{{latest}})",
+      "aheadGeneric": "La extensión conectada es más reciente que esta compilación de NodeTool",
+      "hostOutdated": "El puente del navegador requiere reconexión tras actualizar NodeTool",
+      "notice": {
+        "outdatedWithVersions": "Actualización de la extensión de Chrome disponible (v{{current}} → v{{latest}}). Recarga la extensión en Chrome para mantener sincronizados los proveedores del navegador.",
+        "outdatedGeneric": "Hay una versión más reciente de la extensión de Chrome de NodeTool disponible.",
+        "legacyWithVersion": "Tu extensión de Chrome conectada es una compilación anterior (v{{latest}} está disponible). Actualízala en Configuración → Extensión del navegador.",
+        "legacyGeneric": "Tu extensión de Chrome conectada es una compilación anterior. Actualízala en Configuración → Extensión del navegador.",
+        "aheadWithVersions": "La extensión de Chrome v{{current}} es más reciente que esta compilación de NodeTool (v{{latest}}). Actualiza NodeTool o carga la extensión incluida correspondiente.",
+        "aheadGeneric": "Tu extensión de Chrome conectada es más reciente que esta compilación de NodeTool.",
+        "hostOutdated": "El puente del navegador de NodeTool está ejecutando un proceso host anterior. Haz clic en «Conéctate a Chrome» en la configuración de Extensión del navegador y recarga la extensión."
+      }
     },
     "groupNode": {
       "defaultTitle": "grupo",

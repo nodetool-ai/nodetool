@@ -18,6 +18,7 @@ import {
   subscribeBottomStripVisible
 } from "../../hooks/handlers/useResizeBottomPanel";
 import { useGenerationActivityTracking } from "../../hooks/useGenerationActivityTracking";
+import { useExtensionVersionMismatchNotice } from "../../hooks/useExtensionVersionMismatchNotice";
 import { useWorkspaceMenuShortcuts } from "../../hooks/useWorkspaceMenuShortcuts";
 import { useWorkspaceDocumentTitle } from "../../hooks/useWorkspaceDocumentTitle";
 import {
@@ -243,6 +244,7 @@ const WorkspaceShell = () => {
   }, []);
 
   useGenerationActivityTracking();
+  useExtensionVersionMismatchNotice();
 
   // Auto-collapse any open left drawer when switching to Settings so the icon
   // rail, left drawer, and Settings sidebar never stack three rails deep.

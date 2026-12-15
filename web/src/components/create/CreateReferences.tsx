@@ -32,6 +32,11 @@ const TILE_SIZE = 9;
 
 type ReferenceRole = "source" | "startFrame" | "sourceClip" | "reference" | "unused";
 
+export interface ReferenceRoleOptions {
+  /** True when the selected `image` model supports `image_to_image` references. */
+  supportsImageReferences?: boolean;
+}
+
 /**
  * The role a reference plays in `mode`, by its place among the references of
  * its media family. Mirrors where `wireRequest` sends each one.
@@ -39,12 +44,17 @@ type ReferenceRole = "source" | "startFrame" | "sourceClip" | "reference" | "unu
 export const referenceRole = (
   mode: CreateMode,
   reference: CreateReference,
-  references: readonly CreateReference[]
+  references: readonly CreateReference[],
+  options?: ReferenceRoleOptions
 ): ReferenceRole => {
   const kind = referenceKind(reference);
   const sameKind = references.filter((item) => referenceKind(item) === kind);
   const first = sameKind[0]?.assetId === reference.assetId;
   switch (mode) {
+    case "image":
+      return options?.supportsImageReferences && kind === "image"
+        ? "reference"
+        : "unused";
     case "image_edit":
       return kind === "image" ? (first ? "source" : "reference") : "unused";
     case "image_to_video":
@@ -66,6 +76,7 @@ export const referenceRole = (
 interface CreateReferencesProps {
   mode: CreateMode;
   references: readonly CreateReference[];
+  supportsImageReferences?: boolean;
   uploading: boolean;
   onAdd: () => void;
   onRemove: (assetId: string) => void;
@@ -74,6 +85,7 @@ interface CreateReferencesProps {
 const CreateReferences = ({
   mode,
   references,
+  supportsImageReferences = false,
   uploading,
   onAdd,
   onRemove
@@ -89,7 +101,9 @@ const CreateReferences = ({
     <FlexColumn gap={SPACING.xs} aria-label={t("create_view.references.label")} role="group">
       <FlexRow gap={SPACING.sm} align="flex-end" wrap sx={{ rowGap: SPACING.sm }}>
         {references.map((reference) => {
-          const role = referenceRole(mode, reference, references);
+          const role = referenceRole(mode, reference, references, {
+            supportsImageReferences
+          });
           return (
             <FlexColumn
               key={reference.assetId}

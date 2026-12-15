@@ -4,13 +4,20 @@
  * channel and CDP client as the clients.
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import net from "node:net";
 import { PassThrough } from "node:stream";
 import { mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { NativeHost } from "../src/extension/native-host.js";
 import { NativeMessageDecoder, encodeNativeMessage } from "../src/extension/native-framing.js";
-import { createSocketChannel, isBridgeAvailable } from "../src/extension/socket-channel.js";
+import {
+  createSocketChannel,
+  detectExtensionVersionMismatch,
+  getBridgeStatus,
+  isBridgeAvailable,
+  notifyBridgeUpdate
+} from "../src/extension/socket-channel.js";
 import { ExtensionCdpClient } from "../src/extension/client.js";
 
 let dir: string;
@@ -328,5 +335,117 @@ describe("native bridge", () => {
     b.close();
     c.close();
     legacy.close();
+  });
+
+  it("tracks extension hello handshake version via getBridgeStatus and forwards update_available notifications", async () => {
+    // Legacy extension that never sent `hello` reports connected=true, version=null, hostSupportsVersion=true.
+    expect(await getBridgeStatus()).toEqual({
+      connected: true,
+      version: null,
+      hostSupportsVersion: true,
+      transport: "native"
+    });
+    expect(host.getConnectedVersion()).toBeNull();
+
+    // Extension announces its manifest version on connect.
+    extensionSend({ kind: "hello", version: "2.2.0" });
+    await wait(50);
+    expect(host.getConnectedVersion()).toBe("2.2.0");
+    expect(await getBridgeStatus()).toEqual({
+      connected: true,
+      version: "2.2.0",
+      hostSupportsVersion: true,
+      transport: "native"
+    });
+
+    // Host forwards update notifications to Chrome without requiring tab ownership.
+    expect(await notifyBridgeUpdate("2.3.0")).toBe(true);
+    expect(await notifyBridgeUpdate(null)).toBe(true);
+    await wait(50);
+    expect(received).toContainEqual({ kind: "update_available", bundledVersion: "2.3.0" });
+    expect(received).toContainEqual({ kind: "update_available", bundledVersion: null });
+
+    await host.close();
+    expect(await getBridgeStatus()).toEqual({
+      connected: false,
+      version: null,
+      hostSupportsVersion: false,
+      transport: null
+    });
+    expect(await notifyBridgeUpdate("2.3.0")).toBe(false);
+  });
+
+  it("identifies a legacy NativeHost that ignores bridge_status as hostSupportsVersion=false", async () => {
+    await host.close();
+    const legacySocketPath = path.join(dir, "legacy-host.sock");
+    process.env.NODETOOL_BROWSER_BRIDGE_SOCKET = legacySocketPath;
+
+    const legacyServer = net.createServer((socket) => {
+      let buf = "";
+      socket.setEncoding("utf8");
+      socket.on("data", (chunk: string) => {
+        buf += chunk;
+        for (let nl = buf.indexOf("\n"); nl >= 0; nl = buf.indexOf("\n")) {
+          const line = buf.slice(0, nl);
+          buf = buf.slice(nl + 1);
+          const msg = JSON.parse(line) as { kind?: string; ts?: number };
+          if (msg.kind === "ping") {
+            socket.write(`${JSON.stringify({ kind: "pong", ts: msg.ts })}\n`);
+          }
+        }
+      });
+    });
+    await new Promise<void>((resolve) => legacyServer.listen(legacySocketPath, () => resolve()));
+    try {
+      const status = await getBridgeStatus();
+      expect(status).toEqual({
+        connected: true,
+        version: null,
+        hostSupportsVersion: false,
+        transport: "native"
+      });
+      expect(detectExtensionVersionMismatch(status, "2.2.0")).toBe("host_outdated");
+    } finally {
+      await new Promise<void>((resolve) => legacyServer.close(() => resolve()));
+    }
+  });
+
+  it("classifies all extension version mismatch states", () => {
+    expect(
+      detectExtensionVersionMismatch(
+        { connected: false, version: null, hostSupportsVersion: false, transport: null },
+        "2.2.0"
+      )
+    ).toBeNull();
+    expect(
+      detectExtensionVersionMismatch(
+        { connected: true, version: null, hostSupportsVersion: false, transport: "native" },
+        "2.2.0"
+      )
+    ).toBe("host_outdated");
+    expect(
+      detectExtensionVersionMismatch(
+        { connected: true, version: null, hostSupportsVersion: true, transport: "native" },
+        "2.2.0"
+      )
+    ).toBe("legacy");
+    expect(
+      detectExtensionVersionMismatch(
+        { connected: true, version: "2.1.0", hostSupportsVersion: true, transport: "websocket" },
+        "2.2.0"
+      )
+    ).toBe("outdated");
+    expect(
+      detectExtensionVersionMismatch(
+        { connected: true, version: "2.3.0", hostSupportsVersion: true, transport: "websocket" },
+        "2.2.0"
+      )
+    ).toBe("ahead");
+    expect(
+      detectExtensionVersionMismatch(
+        { connected: true, version: "2.2.0", hostSupportsVersion: true, transport: "websocket" },
+        "2.2.0"
+      )
+    ).toBeNull();
   });
 });

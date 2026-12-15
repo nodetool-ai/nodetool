@@ -8054,7 +8054,56 @@
       "connectedDescription": "L'estensione del browser NodeTool consente al Live Browser Agent di controllare le schede di Chrome con accesso effettuato, salvare i risultati come asset e caricare asset nelle pagine.",
       "connectedHint": "Connesso a Chrome. Fai clic sull'estensione NodeTool in qualsiasi scheda per collegarla.",
       "setupStepsHeading": "Passaggi di configurazione e reinstallazione",
-      "developerDetails": "Dettagli sviluppatore"
+      "developerDetails": "Dettagli sviluppatore",
+      "connectedHintWithVersion": "Connesso a Chrome (v{{version}}). Fai clic sull'estensione NodeTool in qualsiasi scheda per collegarla.",
+      "updateAvailable": "Aggiornamento disponibile",
+      "updateAvailableHint": "Estensione v{{current}} connessa · v{{latest}} è disponibile",
+      "updateAvailableLegacyHint": "Estensione precedente connessa · v{{latest}} è disponibile",
+      "updateAvailableGenericHint": "È disponibile una versione più recente dell'estensione NodeTool.",
+      "updateSteps": {
+        "downloadOrReveal": "Scarica ed estrai l'estensione aggiornata, oppure usa «Mostra cartella di build» sotto Dettagli sviluppatore qui sotto.",
+        "downloadOrCopyPath": "Scarica ed estrai l'estensione aggiornata, oppure copia il percorso di build locale sotto Dettagli sviluppatore qui sotto.",
+        "downloadOnly": "Scarica ed estrai l'estensione aggiornata.",
+        "openExtensions": "Apri chrome://extensions in Chrome.",
+        "reloadOrReplace": "Fai clic sull'icona di ricarica sull'estensione NodeTool se hai sostituito la cartella sul posto, oppure rimuovi la vecchia voce e fai clic su «Carica decompresso» per selezionare la nuova cartella."
+      },
+      "versionMismatch": "Versioni non corrispondenti",
+      "reconnectRequired": "Riconnessione richiesta",
+      "aheadHint": "L'estensione v{{current}} è più recente di questa build di NodeTool (v{{latest}})",
+      "aheadGenericHint": "L'estensione connessa è più recente di questa build di NodeTool.",
+      "hostOutdatedHint": "Il bridge del browser sta eseguendo un processo host precedente",
+      "hostOutdatedSteps": {
+        "reconnect": "Fai clic su «Connettiti a Chrome» qui sotto per aggiornare la registrazione del bridge del browser di NodeTool.",
+        "reload": "Fai clic sull'icona di ricarica sull'estensione NodeTool in modo che Chrome riavvii il bridge aggiornato.",
+        "upgradeOrRepair": "Aggiorna all'estensione inclusa (oppure usa «Ripara bridge nativo» sotto Dettagli sviluppatore qui sotto).",
+        "reloadAndConnect": "Fai clic sull'icona di ricarica sull'estensione NodeTool, poi fai clic su «Connetti estensione» qui sotto."
+      },
+      "aheadSteps": {
+        "choose": "Aggiorna NodeTool per allinearlo alla tua estensione Chrome, oppure carica qui sotto l'estensione inclusa in questa versione di NodeTool.",
+        "replace": "Rimuovi la voce dell'estensione più recente e fai clic su «Carica decompresso» per selezionare la cartella corrispondente."
+      },
+      "wsDescription": "L'estensione del browser NodeTool consente all'Agente browser live di controllare le schede Chrome in cui hai effettuato l'accesso per la generazione di media, salvare i risultati come risorse e caricare risorse nelle pagine. Installa l'estensione una volta, poi fai clic su «Connetti estensione».",
+      "wsInstallHint": "Installa l'estensione in Chrome, poi fai clic su «Connetti estensione» qui sotto.",
+      "connectExtension": "Connetti estensione",
+      "pairedSuccess": "Estensione Chrome connessa.",
+      "pairPageOpened": "Chrome è stato aperto per completare la connessione dell'estensione.",
+      "pairFailed": "Impossibile associare l'estensione del browser",
+      "wsSteps": {
+        "installOrReveal": "Scarica ed estrai l'estensione (oppure apri la cartella inclusa sotto Dettagli sviluppatore), poi caricala decompressa in chrome://extensions con la modalità sviluppatore attiva.",
+        "installOrCopyPath": "Scarica ed estrai l'estensione (oppure copia il percorso di build locale sotto Dettagli sviluppatore), poi caricala decompressa in chrome://extensions con la modalità sviluppatore attiva.",
+        "installOnly": "Scarica ed estrai l'estensione, poi caricala decompressa in chrome://extensions con la modalità sviluppatore attiva.",
+        "connect": "Fai clic su «Connetti estensione» qui sotto per associare Chrome a questo server NodeTool con un clic.",
+        "attach": "Apri un sito da automatizzare, fai clic sull'estensione NodeTool e collega una scheda quando necessario.",
+        "pairAfterUpgrade": "Dopo il ricaricamento, fai clic su «Connetti estensione» qui sotto per associare tramite il bridge locale diretto."
+      },
+      "manualPairingHeading": "Associazione manuale",
+      "manualPairingHint": "Incolla questi valori nel popup dell'estensione sotto Impostazioni di connessione se l'associazione in un clic non riesce a raggiungere Chrome.",
+      "serverUrlLabel": "URL del server",
+      "copyServerUrl": "Copia URL del server",
+      "pairingTokenLabel": "Token di associazione",
+      "copyPairingToken": "Copia token di associazione",
+      "legacyBridgeHint": "Bridge nativo legacy (necessario solo per estensioni precedenti alla 3.0).",
+      "repairNativeBridge": "Ripara bridge nativo"
     },
     "apiKeys": {
       "unavailable": "Non disponibile",
@@ -13668,7 +13717,24 @@
       "step3": "Apri chrome://extensions, attiva la modalità sviluppatore, fai clic su Carica decompresso e scegli quella cartella.",
       "copyAddress": "Copia indirizzo",
       "extensionAddressHelp": "Chrome non apre questo indirizzo da un collegamento, quindi incollalo nella barra degli indirizzi. Se NodeTool è già nell'elenco, fai invece clic sul pulsante di ricarica.",
-      "step4": "Accedi a ChatGPT e Gemini in Chrome e mantieni aperte le schede."
+      "step4": "Accedi a ChatGPT e Gemini in Chrome e mantieni aperte le schede.",
+      "updateExtension": "Aggiorna estensione",
+      "updateAvailable": "Aggiornamento estensione disponibile",
+      "updateAvailableWithVersions": "Aggiornamento estensione disponibile (v{{current}} → v{{latest}})",
+      "updateAvailableToVersion": "Aggiornamento estensione disponibile (v{{latest}})",
+      "reconnectExtension": "Riconnetti estensione",
+      "aheadWithVersions": "L'estensione v{{current}} è più recente di questa build di NodeTool (v{{latest}})",
+      "aheadGeneric": "L'estensione connessa è più recente di questa build di NodeTool",
+      "hostOutdated": "Il bridge del browser richiede la riconnessione dopo l'aggiornamento di NodeTool",
+      "notice": {
+        "outdatedWithVersions": "Aggiornamento dell'estensione Chrome disponibile (v{{current}} → v{{latest}}). Ricarica l'estensione in Chrome per mantenere sincronizzati i provider del browser.",
+        "outdatedGeneric": "È disponibile una versione più recente dell'estensione Chrome di NodeTool.",
+        "legacyWithVersion": "L'estensione Chrome connessa è una build precedente (v{{latest}} è disponibile). Aggiornala in Impostazioni → Estensione del browser.",
+        "legacyGeneric": "L'estensione Chrome connessa è una build precedente. Aggiornala in Impostazioni → Estensione del browser.",
+        "aheadWithVersions": "L'estensione Chrome v{{current}} è più recente di questa build di NodeTool (v{{latest}}). Aggiorna NodeTool o carica l'estensione inclusa corrispondente.",
+        "aheadGeneric": "L'estensione Chrome connessa è più recente di questa build di NodeTool.",
+        "hostOutdated": "Il bridge del browser di NodeTool sta eseguendo un processo host precedente. Fai clic su «Connettiti a Chrome» nelle impostazioni di Estensione del browser e ricarica l'estensione."
+      }
     },
     "groupNode": {
       "defaultTitle": "Gruppo",

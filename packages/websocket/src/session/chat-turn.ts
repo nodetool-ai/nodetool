@@ -62,6 +62,7 @@ import type {
   TextToImageParams,
   ImageToImageParams,
   ImageToVideoParams,
+  NamedReferenceImage,
   ProcessingContextModelInterfaces,
   PromptAssetRef,
   Workspace
@@ -4408,14 +4409,23 @@ export class ChatTurnHandler {
       const settings = mediaPresetSettings(presets, presetMode);
       mediaGeneration = { ...mediaGeneration, ...settings,
         ...(typeof settings.duration_seconds === "number" && { duration: settings.duration_seconds }) };
-      const { prompt: expandedPrompt, referenceImages } =
-        await expandEntitiesForGeneration(
-          presets.prompt,
-          this.deps.entityRefResolver(userId)
-        );
+      const {
+        prompt: expandedPrompt,
+        referenceImages,
+        referenceNames
+      } = await expandEntitiesForGeneration(
+        presets.prompt,
+        this.deps.entityRefResolver(userId)
+      );
       const entityImageBytes = await this.deps.resolveEntityReferenceImages(
         userId,
         referenceImages
+      );
+      const entityVideoReferences: NamedReferenceImage[] = entityImageBytes.map(
+        (image, index) => ({
+          name: referenceNames[index] ?? "",
+          image
+        })
       );
 
       const provider = await this.session.resolveProvider(providerId, userId);
@@ -4489,10 +4499,35 @@ export class ChatTurnHandler {
 
         if (requestSeq !== undefined && requestSeq !== this.chatRequestSeq)
           return;
-        // A mentioned entity carries a reference image: the generation becomes
-        // an edit against those images, mirroring the generate_media RPC.
+        const attachedRefs = await this.deps.resolveReferenceMediaBytes(
+          data,
+          mediaGeneration,
+          userId
+        );
+        const imageReferenceBytes = [
+          ...attachedRefs.images.filter((bytes) => bytes.length > 0),
+          ...entityImageBytes
+        ];
+        // Attached images or a mentioned entity's reference images route the
+        // generation through imageToImages, mirroring the generate_media RPC.
+        const editParams: ImageToImageParams = {
+          model: imageModel,
+          prompt: expandedPrompt,
+          targetWidth: width ?? null,
+          targetHeight: height ?? null,
+          signal
+        };
+        if (typeof settings.seed === "number") {
+          editParams.seed = settings.seed;
+        }
+        if (typeof settings.aspect_ratio === "string") {
+          editParams.aspectRatio = settings.aspect_ratio;
+        }
+        if (typeof settings.resolution === "string") {
+          editParams.resolution = settings.resolution;
+        }
         const generated =
-          entityImageBytes.length > 0
+          imageReferenceBytes.length > 0
             ? await generate(
                 "image_to_image",
                 {
@@ -4500,22 +4535,13 @@ export class ChatTurnHandler {
                   target_width: width ?? null,
                   target_height: height ?? null,
                   num_images: variations,
-                  images: entityImageBytes
+                  images: imageReferenceBytes
                 },
                 {},
                 (abort) =>
                   provider.imageToImages(
-                    entityImageBytes,
-                    {
-                      model: imageModel,
-                      prompt: expandedPrompt,
-                      targetWidth: width ?? null,
-                      targetHeight: height ?? null,
-                      ...(typeof settings.seed === "number" && { seed: settings.seed }),
-                      ...(typeof settings.aspect_ratio === "string" && { aspectRatio: settings.aspect_ratio }),
-                      ...(typeof settings.resolution === "string" && { resolution: settings.resolution }),
-                      signal: abort
-                    },
+                    imageReferenceBytes,
+                    { ...editParams, signal: abort },
                     variations
                   )
               )
@@ -4617,6 +4643,10 @@ export class ChatTurnHandler {
                   provider.imageToVideo(sourceBytes, {
                     model: videoModel,
                     prompt: expandedPrompt,
+                    references:
+                      entityVideoReferences.length > 0
+                        ? entityVideoReferences
+                        : undefined,
                     aspectRatio,
                     resolution,
                     durationSeconds: duration,
@@ -4632,6 +4662,10 @@ export class ChatTurnHandler {
                   provider.textToVideo({
                     model: videoModel,
                     prompt: expandedPrompt,
+                    references:
+                      entityVideoReferences.length > 0
+                        ? entityVideoReferences
+                        : undefined,
                     aspectRatio,
                     resolution,
                     durationSeconds: duration,
@@ -4910,20 +4944,34 @@ export class ChatTurnHandler {
       }
 
       if (mode === "image_edit" || mode === "image_to_video") {
-        // Resolve the source image from either the message content (most
-        // common path: user dropped an image into the composer) or from the
-        // explicit `source_asset_id` echo on the media_generation payload.
-        const sourceBytes = await this.deps.resolveSourceImageBytes(
-          data,
-          mediaGeneration,
-          userId
-        );
+        // Resolve every attached image for image_edit so multi-image models
+        // receive 2nd+ references alongside the primary image; fall back to
+        // resolveSourceImageBytes when a caller only provides a single source.
+        let sourceImages: Uint8Array[] = [];
+        if (mode === "image_edit") {
+          const resolvedRefs = await this.deps.resolveReferenceMediaBytes(
+            data,
+            mediaGeneration,
+            userId
+          );
+          sourceImages = resolvedRefs.images.filter((bytes) => bytes.length > 0);
+        }
+        if (sourceImages.length === 0) {
+          const singleSource = await this.deps.resolveSourceImageBytes(
+            data,
+            mediaGeneration,
+            userId
+          );
+          if (singleSource && singleSource.length > 0) {
+            sourceImages = [singleSource];
+          }
+        }
         // A zero-length buffer (e.g. a storage read that resolved but came
         // back empty) is truthy — without the length check it sails past this
         // guard, then silently drops out of `attachAssets`'s image field
         // downstream, so fal gets a request with no image at all and rejects
         // it with an opaque 422 instead of the friendly error below.
-        if (!sourceBytes || sourceBytes.length === 0) {
+        if (sourceImages.length === 0) {
           await this.session.send({
             type: "error",
             message:
@@ -4932,6 +4980,7 @@ export class ChatTurnHandler {
           });
           return;
         }
+        const sourceBytes = sourceImages[0];
 
         await this.session.send({
           type: "chunk",
@@ -4973,13 +5022,20 @@ export class ChatTurnHandler {
             targetHeight: targetHeight ?? null,
             strength: strength ?? null,
             numInferenceSteps: numInferenceSteps ?? null,
-            signal,
-            ...(typeof settings.seed === "number" && { seed: settings.seed }),
-            ...(typeof settings.aspect_ratio === "string" && { aspectRatio: settings.aspect_ratio }),
-            ...(typeof settings.resolution === "string" && { resolution: settings.resolution }),
+            signal
           };
+          if (typeof settings.seed === "number") {
+            params.seed = settings.seed;
+          }
+          if (typeof settings.aspect_ratio === "string") {
+            params.aspectRatio = settings.aspect_ratio;
+          }
+          if (typeof settings.resolution === "string") {
+            params.resolution = settings.resolution;
+          }
           if (requestSeq !== undefined && requestSeq !== this.chatRequestSeq)
             return;
+          const editImages = [...sourceImages, ...entityImageBytes];
           const generated = await generate(
             "image_to_image",
             {
@@ -4989,12 +5045,12 @@ export class ChatTurnHandler {
               strength: strength ?? null,
               num_inference_steps: numInferenceSteps ?? null,
               num_images: variations,
-              images: [sourceBytes, ...entityImageBytes]
+              images: editImages
             },
             {},
             (abort) =>
               provider.imageToImages(
-                [sourceBytes, ...entityImageBytes],
+                editImages,
                 { ...params, signal: abort },
                 variations
               )
@@ -5060,6 +5116,10 @@ export class ChatTurnHandler {
         const params: ImageToVideoParams = {
           model: i2vModel,
           prompt: expandedPrompt,
+          references:
+            entityVideoReferences.length > 0
+              ? entityVideoReferences
+              : undefined,
           aspectRatio,
           resolution,
           durationSeconds: duration,

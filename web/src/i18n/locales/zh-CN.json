@@ -7947,7 +7947,56 @@
       "connectedDescription": "NodeTool 浏览器扩展可让实时浏览器智能体操控你已登录的 Chrome 标签页、将结果保存为素材，并将素材上传到网页。",
       "connectedHint": "已连接到 Chrome。在任意标签页点击 NodeTool 扩展即可关联该标签页。",
       "setupStepsHeading": "安装与重新安装步骤",
-      "developerDetails": "开发者详情"
+      "developerDetails": "开发者详情",
+      "connectedHintWithVersion": "已连接到 Chrome（v{{version}}）。在任意标签页点击 NodeTool 扩展即可关联该标签页。",
+      "updateAvailable": "有可用更新",
+      "updateAvailableHint": "已连接扩展 v{{current}} · 可更新至 v{{latest}}",
+      "updateAvailableLegacyHint": "已连接旧版扩展 · 可更新至 v{{latest}}",
+      "updateAvailableGenericHint": "NodeTool 扩展有新版本可用。",
+      "updateSteps": {
+        "downloadOrReveal": "下载并解压新版扩展，或在下方“开发者详情”中使用“显示构建文件夹”。",
+        "downloadOrCopyPath": "下载并解压新版扩展，或在下方“开发者详情”中复制本地构建路径。",
+        "downloadOnly": "下载并解压新版扩展。",
+        "openExtensions": "在 Chrome 中打开 chrome://extensions。",
+        "reloadOrReplace": "如果已直接替换原文件夹，请点击 NodeTool 扩展上的重新加载图标；否则请移除旧条目，点击“加载已解压的扩展程序”并选择新文件夹。"
+      },
+      "versionMismatch": "版本不匹配",
+      "reconnectRequired": "需要重新连接",
+      "aheadHint": "扩展 v{{current}} 比当前 NodeTool 版本（v{{latest}}）更新",
+      "aheadGenericHint": "已连接的扩展比当前 NodeTool 版本更新。",
+      "hostOutdatedHint": "浏览器桥接仍在运行旧版主机进程",
+      "hostOutdatedSteps": {
+        "reconnect": "点击下方的“连接到 Chrome”，刷新 NodeTool 浏览器桥接注册。",
+        "reload": "点击 NodeTool 扩展上的重新加载图标，让 Chrome 重启已更新的桥接。",
+        "upgradeOrRepair": "更新到内置扩展（或在下方“开发者详情”中使用“修复原生桥接”）。",
+        "reloadAndConnect": "点击 NodeTool 扩展上的重新加载图标，然后点击下方的“连接扩展”。"
+      },
+      "aheadSteps": {
+        "choose": "更新 NodeTool 以匹配你的 Chrome 扩展，或在下方加载随当前 NodeTool 版本附带的扩展。",
+        "replace": "移除较新版本的扩展条目，点击“加载已解压的扩展程序”并选择匹配的文件夹。"
+      },
+      "wsDescription": "NodeTool 浏览器扩展可让实时浏览器智能体操控你已登录的 Chrome 标签页，用于媒体生成、将结果保存为素材以及将素材上传到网页。安装扩展一次后，点击“连接扩展”即可。",
+      "wsInstallHint": "在 Chrome 中安装扩展，然后点击下方的“连接扩展”。",
+      "connectExtension": "连接扩展",
+      "pairedSuccess": "Chrome 扩展已连接。",
+      "pairPageOpened": "已打开 Chrome 以完成扩展连接。",
+      "pairFailed": "无法配对浏览器扩展",
+      "wsSteps": {
+        "installOrReveal": "下载并解压扩展（或在“开发者详情”中打开内置文件夹），然后在开启开发者模式的 chrome://extensions 中加载已解压的扩展程序。",
+        "installOrCopyPath": "下载并解压扩展（或在“开发者详情”中复制本地构建路径），然后在开启开发者模式的 chrome://extensions 中加载已解压的扩展程序。",
+        "installOnly": "下载并解压扩展，然后在开启开发者模式的 chrome://extensions 中加载已解压的扩展程序。",
+        "connect": "点击下方的“连接扩展”，一键将 Chrome 与此 NodeTool 服务器配对。",
+        "attach": "打开要自动化的网站，点击 NodeTool 扩展，按需关联标签页。",
+        "pairAfterUpgrade": "重新加载后点击下方的“连接扩展”，通过直连本地桥接完成配对。"
+      },
+      "manualPairingHeading": "手动配对",
+      "manualPairingHint": "如果一键配对无法连接到 Chrome，请将这些信息粘贴到扩展弹窗的“连接设置”中。",
+      "serverUrlLabel": "服务器 URL",
+      "copyServerUrl": "复制服务器 URL",
+      "pairingTokenLabel": "配对令牌",
+      "copyPairingToken": "复制配对令牌",
+      "legacyBridgeHint": "旧版原生消息桥接（仅 3.0 之前的扩展需要）。",
+      "repairNativeBridge": "修复原生桥接"
     },
     "apiKeys": {
       "unavailable": "不可用",
@@ -13467,7 +13516,24 @@
       "step3": "打开 chrome://extensions，启用开发者模式，点击“加载已解压的扩展程序”并选择该文件夹。",
       "copyAddress": "复制地址",
       "extensionAddressHelp": "Chrome 不会通过链接打开此地址，请将它粘贴到地址栏。如果列表中已有 NodeTool，请改为点击它的重新加载按钮。",
-      "step4": "在 Chrome 中登录 ChatGPT 和 Gemini，并保持这些标签页打开。"
+      "step4": "在 Chrome 中登录 ChatGPT 和 Gemini，并保持这些标签页打开。",
+      "updateExtension": "更新扩展",
+      "updateAvailable": "扩展有可用更新",
+      "updateAvailableWithVersions": "扩展有可用更新（v{{current}} → v{{latest}}）",
+      "updateAvailableToVersion": "扩展有可用更新（v{{latest}}）",
+      "reconnectExtension": "重新连接扩展",
+      "aheadWithVersions": "扩展 v{{current}} 比当前 NodeTool 版本（v{{latest}}）更新",
+      "aheadGeneric": "已连接的扩展比当前 NodeTool 版本更新",
+      "hostOutdated": "更新 NodeTool 后需要重新连接浏览器桥接",
+      "notice": {
+        "outdatedWithVersions": "Chrome 扩展有可用更新（v{{current}} → v{{latest}}）。请在 Chrome 中重新加载扩展，使浏览器提供方保持同步。",
+        "outdatedGeneric": "NodeTool Chrome 扩展有新版本可用。",
+        "legacyWithVersion": "你连接的 Chrome 扩展为旧版构建（可更新至 v{{latest}}）。请在 设置 → 浏览器扩展 中更新。",
+        "legacyGeneric": "你连接的 Chrome 扩展为旧版构建。请在 设置 → 浏览器扩展 中更新。",
+        "aheadWithVersions": "Chrome 扩展 v{{current}} 比当前 NodeTool 版本（v{{latest}}）更新。请更新 NodeTool 或加载匹配的内置扩展。",
+        "aheadGeneric": "你连接的 Chrome 扩展比当前 NodeTool 版本更新。",
+        "hostOutdated": "NodeTool 的浏览器桥接正在运行旧版主机进程。请在浏览器扩展设置中点击“连接到 Chrome”，然后重新加载扩展。"
+      }
     },
     "groupNode": {
       "defaultTitle": "分组",

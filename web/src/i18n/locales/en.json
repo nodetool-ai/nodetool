@@ -7947,7 +7947,56 @@
       "connectedDescription": "The NodeTool browser extension lets the Live Browser Agent drive your logged-in Chrome tabs, save results as assets, and upload assets into pages.",
       "connectedHint": "Connected to Chrome. Click the NodeTool extension on any tab to attach it.",
       "setupStepsHeading": "Setup & reinstall steps",
-      "developerDetails": "Developer details"
+      "developerDetails": "Developer details",
+      "connectedHintWithVersion": "Connected to Chrome (v{{version}}). Click the NodeTool extension on any tab to attach it.",
+      "updateAvailable": "Update available",
+      "updateAvailableHint": "Extension v{{current}} connected · v{{latest}} is available",
+      "updateAvailableLegacyHint": "Older extension connected · v{{latest}} is available",
+      "updateAvailableGenericHint": "A newer version of the NodeTool extension is available.",
+      "updateSteps": {
+        "downloadOrReveal": "Download and unzip the updated extension, or use Reveal build folder under Developer details below.",
+        "downloadOrCopyPath": "Download and unzip the updated extension, or copy the local build path under Developer details below.",
+        "downloadOnly": "Download and unzip the updated extension.",
+        "openExtensions": "Open chrome://extensions in Chrome.",
+        "reloadOrReplace": "Click the reload icon on the NodeTool extension if you replaced the folder in place, or remove the old entry and click “Load unpacked” to select the new folder."
+      },
+      "versionMismatch": "Version mismatch",
+      "reconnectRequired": "Reconnect required",
+      "aheadHint": "Extension v{{current}} is newer than this NodeTool build (v{{latest}})",
+      "aheadGenericHint": "The connected extension is newer than this NodeTool build.",
+      "hostOutdatedHint": "Browser bridge is running an older host process",
+      "hostOutdatedSteps": {
+        "reconnect": "Click “Connect to Chrome” below to refresh NodeTool’s browser bridge registration.",
+        "reload": "Click the reload icon on the NodeTool extension so Chrome restarts the updated bridge.",
+        "upgradeOrRepair": "Update to the bundled extension (or use Repair native bridge under Developer details below).",
+        "reloadAndConnect": "Click the reload icon on the NodeTool extension, then click “Connect extension” below."
+      },
+      "aheadSteps": {
+        "choose": "Update NodeTool to match your Chrome extension, or load the extension bundled with this NodeTool version below.",
+        "replace": "Remove the newer extension entry and click “Load unpacked” to select the matching folder."
+      },
+      "wsDescription": "The NodeTool browser extension lets the Live Browser Agent drive your logged-in Chrome tabs for media generation, saving results as assets, and uploading assets into pages. Install the extension once, then click Connect extension.",
+      "wsInstallHint": "Install the extension in Chrome, then click Connect extension below.",
+      "connectExtension": "Connect extension",
+      "pairedSuccess": "Chrome extension connected.",
+      "pairPageOpened": "Opened Chrome to finish connecting the extension.",
+      "pairFailed": "Could not pair browser extension",
+      "wsSteps": {
+        "installOrReveal": "Download and unzip the extension (or open the bundled folder under Developer details), then load it unpacked in chrome://extensions with Developer mode on.",
+        "installOrCopyPath": "Download and unzip the extension (or copy the local build path under Developer details), then load it unpacked in chrome://extensions with Developer mode on.",
+        "installOnly": "Download and unzip the extension, then load it unpacked in chrome://extensions with Developer mode on.",
+        "connect": "Click “Connect extension” below to pair Chrome with this NodeTool server in one click.",
+        "attach": "Open a site to automate, click the NodeTool extension, and attach a tab when needed.",
+        "pairAfterUpgrade": "Click “Connect extension” below after reloading to pair over the direct local bridge."
+      },
+      "manualPairingHeading": "Manual pairing",
+      "manualPairingHint": "Paste these into the extension popup under Connection settings if one-click pairing cannot reach Chrome.",
+      "serverUrlLabel": "Server URL",
+      "copyServerUrl": "Copy server URL",
+      "pairingTokenLabel": "Pairing token",
+      "copyPairingToken": "Copy pairing token",
+      "legacyBridgeHint": "Legacy native messaging bridge (only needed for pre-3.0 extensions).",
+      "repairNativeBridge": "Repair native bridge"
     },
     "apiKeys": {
       "unavailable": "Unavailable",
@@ -13467,7 +13516,24 @@
       "step3": "Open chrome://extensions, turn on Developer mode, click Load unpacked and choose that folder.",
       "copyAddress": "Copy address",
       "extensionAddressHelp": "Chrome does not open this address from a link, so paste it into the address bar. If NodeTool is already in the list, click its reload button instead.",
-      "step4": "Sign in to ChatGPT and Gemini in Chrome and keep those tabs open."
+      "step4": "Sign in to ChatGPT and Gemini in Chrome and keep those tabs open.",
+      "updateExtension": "Update extension",
+      "updateAvailable": "Extension update available",
+      "updateAvailableWithVersions": "Extension update available (v{{current}} → v{{latest}})",
+      "updateAvailableToVersion": "Extension update available (v{{latest}})",
+      "reconnectExtension": "Reconnect extension",
+      "aheadWithVersions": "Extension v{{current}} is newer than this NodeTool build (v{{latest}})",
+      "aheadGeneric": "Connected extension is newer than this NodeTool build",
+      "hostOutdated": "Browser bridge needs reconnect after NodeTool update",
+      "notice": {
+        "outdatedWithVersions": "Chrome extension update available (v{{current}} → v{{latest}}). Reload the extension in Chrome so browser providers stay in sync.",
+        "outdatedGeneric": "A newer version of the NodeTool Chrome extension is available.",
+        "legacyWithVersion": "Your connected Chrome extension is an older build (v{{latest}} is available). Update it in Settings → Browser extension.",
+        "legacyGeneric": "Your connected Chrome extension is an older build. Update it in Settings → Browser extension.",
+        "aheadWithVersions": "Chrome extension v{{current}} is newer than this NodeTool build (v{{latest}}). Update NodeTool or load the matching bundled extension.",
+        "aheadGeneric": "Your connected Chrome extension is newer than this NodeTool build.",
+        "hostOutdated": "NodeTool’s browser bridge is running an older host process. Click Connect to Chrome in Browser extension settings and reload the extension."
+      }
     },
     "groupNode": {
       "defaultTitle": "Group",

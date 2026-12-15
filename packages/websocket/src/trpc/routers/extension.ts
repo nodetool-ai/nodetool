@@ -17,12 +17,24 @@ import { z } from "zod";
 import { router } from "../index.js";
 import { protectedProcedure } from "../middleware.js";
 import {
+  detectExtensionVersionMismatch,
+  getBridgeStatus,
   installNativeHost,
-  isBridgeAvailable,
-  isNativeHostInstalled
+  isNativeHostInstalled,
+  notifyBridgeUpdate
 } from "@nodetool-ai/browser";
+import { buildExtensionPairInfo } from "../../lib/extension-bridge.js";
 import { resolveExtensionDist } from "../../lib/extension-dist.js";
 import { isCloudProfile } from "../../lib/cloud-profile.js";
+
+const extensionVersionMismatchSchema = z.enum([
+  "outdated",
+  "ahead",
+  "legacy",
+  "host_outdated"
+]);
+
+const extensionTransportSchema = z.enum(["websocket", "native"]);
 
 export const extensionRouter = router({
   status: protectedProcedure
@@ -31,20 +43,78 @@ export const extensionRouter = router({
         connected: z.boolean(),
         hostInstalled: z.boolean(),
         distPath: z.string(),
-        distExists: z.boolean()
+        distExists: z.boolean(),
+        connectedVersion: z.string().nullable(),
+        bundledVersion: z.string().nullable(),
+        updateAvailable: z.boolean(),
+        versionMismatch: extensionVersionMismatchSchema.nullable(),
+        transport: extensionTransportSchema.nullable()
       })
     )
     .query(async () => {
       const dist = resolveExtensionDist();
       const cloud = isCloudProfile();
+      const bridge = cloud
+        ? {
+            connected: false,
+            version: null,
+            hostSupportsVersion: false,
+            transport: null
+          }
+        : await getBridgeStatus();
+      const bundledVersion = dist.exists ? dist.version : null;
+      const versionMismatch = detectExtensionVersionMismatch(
+        bridge,
+        bundledVersion
+      );
+      const updateAvailable =
+        versionMismatch === "outdated" ||
+        versionMismatch === "legacy" ||
+        versionMismatch === "host_outdated";
+      if (
+        bridge.connected &&
+        bridge.hostSupportsVersion &&
+        bundledVersion !== null
+      ) {
+        const notifyVersion =
+          versionMismatch === "outdated" || versionMismatch === "legacy"
+            ? bundledVersion
+            : null;
+        void notifyBridgeUpdate(notifyVersion).catch(() => undefined);
+      }
       return {
-        connected: await isBridgeAvailable(),
+        connected: bridge.connected,
         hostInstalled: !cloud && isNativeHostInstalled(),
         // A host path means nothing to a cloud user and names the operator's
         // install layout.
         distPath: cloud ? "" : dist.path,
-        distExists: dist.exists
+        distExists: dist.exists,
+        connectedVersion: bridge.version,
+        bundledVersion,
+        updateAvailable,
+        versionMismatch,
+        transport: bridge.transport
       };
+    }),
+
+  pairInfo: protectedProcedure
+    .output(
+      z.object({
+        wsUrl: z.string(),
+        token: z.string(),
+        extensionId: z.string(),
+        pairUrl: z.string()
+      })
+    )
+    .query(() => {
+      if (isCloudProfile()) {
+        throw new TRPCError({
+          code: "FORBIDDEN",
+          message:
+            "The browser extension pairs only with a local NodeTool server"
+        });
+      }
+      return buildExtensionPairInfo();
     }),
 
   installHost: protectedProcedure

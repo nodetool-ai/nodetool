@@ -1,10 +1,12 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ThemeProvider } from "@mui/material/styles";
 import mockTheme from "../../../__mocks__/themeMock";
 import CreateSurface from "../CreateSurface";
+import { useAssetStore } from "../../../stores/AssetStore";
 import useMediaGenerationStore from "../../../stores/MediaGenerationStore";
+import { useRecentAssetsStore } from "../../../stores/RecentAssetsStore";
 import { useAuth } from "../../../stores/useAuth";
 import { useOnboardingStore } from "../../../stores/OnboardingStore";
 import { useSettingsPageStore } from "../../../stores/SettingsPageStore";
@@ -21,6 +23,7 @@ import {
   type GenerationActivity
 } from "../../../stores/GenerationActivityStore";
 import { globalWebSocketManager } from "../../../lib/websocket/GlobalWebSocketManager";
+import type { ExtensionStatus } from "../../../serverState/useExtensionStatus";
 
 jest.mock("../../../lib/websocket/GlobalWebSocketManager", () => ({
   globalWebSocketManager: { send: jest.fn().mockResolvedValue(undefined) }
@@ -32,10 +35,22 @@ jest.mock("../../../lib/firstResult", () => ({
 }));
 let assetListData: { assets: unknown[] } | undefined = { assets: [] };
 let sessionRecords: unknown[] = [];
+let mentionEntityAssets: Array<{
+  id: string;
+  name: string;
+  content_type: string;
+  project_id?: string | null;
+  metadata?: Record<string, unknown> | null;
+}> = [];
 const mockAssetListCalls: Array<{
   input: { content_type: string; project_id?: string };
   options?: { enabled?: boolean };
 }> = [];
+const mockProviderModelLookup = jest.fn<
+  { id: string; provider: string; name: string; supported_tasks?: string[] } | undefined,
+  [string, string | null | undefined, string | null | undefined]
+>(() => undefined);
+const mockAssetSearch = jest.fn(async () => ({ assets: [] as unknown[], next_cursor: null }));
 const mockNameSession = jest.fn(async (..._args: [string, string]) => undefined);
 // Only a media thread's messages are read, and these tabs have none.
 jest.mock("../../../stores/GlobalChatStore", () => {
@@ -46,6 +61,17 @@ jest.mock("../openCreateSession", () => ({
   nameSessionAfterPrompt: (...args: [string, string]) => mockNameSession(...args)
 }));
 jest.mock("../../../trpc/client", () => ({
+  trpcClient: {
+    assets: {
+      search: {
+        query: async () => ({ assets: mentionEntityAssets, next_cursor: null })
+      },
+      get: {
+        query: async ({ id }: { id: string }) =>
+          mentionEntityAssets.find((asset) => asset.id === id) ?? null
+      }
+    }
+  },
   trpc: {
     generations: {
       list: {
@@ -110,11 +136,23 @@ jest.mock("../../chat/composer/MediaCostEstimate", () => ({
   __esModule: true,
   default: () => null
 }));
-const mockUseExtensionStatus = jest.fn((_enabled?: boolean) => ({
-  status: { connected: true, hostInstalled: true, distPath: "", distExists: true },
+const mockUseExtensionStatus = jest.fn<
+  { status: ExtensionStatus | undefined; isLoading: boolean },
+  [boolean?]
+>(() => ({
+  status: {
+    connected: true,
+    hostInstalled: true,
+    distPath: "",
+    distExists: true,
+    connectedVersion: null,
+    bundledVersion: null,
+    updateAvailable: false
+  },
   isLoading: false
 }));
 jest.mock("../../../serverState/useExtensionStatus", () => ({
+  ...jest.requireActual("../../../serverState/useExtensionStatus"),
   useExtensionStatus: (enabled?: boolean) => mockUseExtensionStatus(enabled)
 }));
 jest.mock("../../../lib/appNavigation", () => ({
@@ -124,6 +162,13 @@ jest.mock("../../chat/composer/useModeProviderSetup", () => ({
   useModeProviderSetup: () => ({ needsSetup: false, reason: null, openSetup: jest.fn() })
 }));
 jest.mock("../useCreateModelDefaults", () => ({ useCreateModelDefaults: jest.fn() }));
+jest.mock("../../../hooks/useModelsByProvider", () => ({
+  useProviderModelLookup: (
+    kind: string,
+    provider: string | null | undefined,
+    id: string | null | undefined
+  ) => mockProviderModelLookup(kind, provider, id)
+}));
 jest.mock("../../../contexts/WorkflowManagerContext", () => ({
   useWorkflowManager: () => jest.fn()
 }));
@@ -202,7 +247,14 @@ describe("CreateSurface", () => {
     useOnboardingStore.setState({ firstResult: false });
     mockAssetListCalls.length = 0;
     assetListData = { assets: [] };
+    mentionEntityAssets = [];
     sessionRecords = [];
+    mockProviderModelLookup.mockReset();
+    mockProviderModelLookup.mockReturnValue(undefined);
+    mockAssetSearch.mockReset();
+    mockAssetSearch.mockResolvedValue({ assets: [], next_cursor: null });
+    useAssetStore.setState({ search: mockAssetSearch as never });
+    useRecentAssetsStore.setState({ recentAssets: [] });
     seedGenerations();
     useCreateViewStore.setState({ drafts: {} });
     useWorkspaceTabsStore.setState({
@@ -1000,6 +1052,418 @@ describe("CreateSurface", () => {
       expect(useSettingsPageStore.getState()).toMatchObject({
         section: "integrations",
         anchor: "browser-extension"
+      });
+    });
+
+    it("shows a non-blocking update banner with an Update extension link when an extension-backed model is connected on an older build", async () => {
+      const user = userEvent.setup();
+      useSettingsPageStore.setState({
+        section: "general",
+        anchor: null,
+        anchorRequestId: 0
+      });
+      mockUseExtensionStatus.mockReturnValue({
+        status: {
+          connected: true,
+          hostInstalled: true,
+          distPath: "",
+          distExists: true,
+          connectedVersion: "2.0.9",
+          bundledVersion: "2.1.0",
+          updateAvailable: true
+        },
+        isLoading: false
+      });
+      useMediaGenerationStore.setState({
+        image: {
+          ...useMediaGenerationStore.getState().image,
+          model: {
+            type: "image_model",
+            id: "nano-banana-3",
+            provider: "google_flow",
+            name: "Nano Banana 3",
+            path: ""
+          }
+        }
+      });
+
+      renderSurface({ home: true });
+
+      expect(
+        screen.getByText("Extension update available (v2.0.9 → v2.1.0)")
+      ).toBeInTheDocument();
+      // Notice is non-blocking: Generate remains enabled and submitting still works.
+      const promptBox = screen.getByRole("textbox");
+      await user.type(promptBox, "Desert skyline");
+      await user.click(screen.getByRole("button", { name: /Generate/i }));
+      await waitFor(() => {
+        expect(globalWebSocketManager.send).toHaveBeenCalled();
+      });
+
+      await user.click(screen.getByRole("button", { name: "Update extension" }));
+      expect(useSettingsPageStore.getState()).toMatchObject({
+        section: "integrations",
+        anchor: "browser-extension"
+      });
+    });
+
+    it("shows the bundled version update banner for legacy pre-handshake extensions without connectedVersion", () => {
+      mockUseExtensionStatus.mockReturnValue({
+        status: {
+          connected: true,
+          hostInstalled: true,
+          distPath: "",
+          distExists: true,
+          connectedVersion: null,
+          bundledVersion: "2.1.0",
+          updateAvailable: true
+        },
+        isLoading: false
+      });
+      useMediaGenerationStore.setState({
+        image: {
+          ...useMediaGenerationStore.getState().image,
+          model: {
+            type: "image_model",
+            id: "nano-banana-3",
+            provider: "google_flow",
+            name: "Nano Banana 3",
+            path: ""
+          }
+        }
+      });
+
+      renderSurface({ home: true });
+
+      expect(
+        screen.getByText("Extension update available (v2.1.0)")
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: "Update extension" })
+      ).toBeInTheDocument();
+    });
+
+    it("shows a non-blocking warning banner for ahead and host_outdated extension mismatches", async () => {
+      const user = userEvent.setup();
+      useSettingsPageStore.setState({
+        section: "general",
+        anchor: null,
+        anchorRequestId: 0
+      });
+      mockUseExtensionStatus.mockReturnValue({
+        status: {
+          connected: true,
+          hostInstalled: true,
+          distPath: "",
+          distExists: true,
+          connectedVersion: "2.3.0",
+          bundledVersion: "2.2.0",
+          updateAvailable: false,
+          versionMismatch: "ahead"
+        },
+        isLoading: false
+      });
+      useMediaGenerationStore.setState({
+        image: {
+          ...useMediaGenerationStore.getState().image,
+          model: {
+            type: "image_model",
+            id: "nano-banana-3",
+            provider: "google_flow",
+            name: "Nano Banana 3",
+            path: ""
+          }
+        }
+      });
+
+      const { unmount } = renderSurface({ home: true });
+      expect(
+        screen.getByText(
+          "Extension v2.3.0 is newer than this NodeTool build (v2.2.0)"
+        )
+      ).toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "Browser extension" }));
+      expect(useSettingsPageStore.getState()).toMatchObject({
+        section: "integrations",
+        anchor: "browser-extension"
+      });
+      unmount();
+
+      useSettingsPageStore.setState({
+        section: "general",
+        anchor: null,
+        anchorRequestId: 0
+      });
+      mockUseExtensionStatus.mockReturnValue({
+        status: {
+          connected: true,
+          hostInstalled: true,
+          distPath: "",
+          distExists: true,
+          connectedVersion: null,
+          bundledVersion: "2.2.0",
+          updateAvailable: true,
+          versionMismatch: "host_outdated"
+        },
+        isLoading: false
+      });
+
+      renderSurface({ home: true });
+      expect(
+        screen.getByText("Browser bridge needs reconnect after NodeTool update")
+      ).toBeInTheDocument();
+      await user.click(
+        screen.getByRole("button", { name: "Reconnect extension" })
+      );
+      expect(useSettingsPageStore.getState()).toMatchObject({
+        section: "integrations",
+        anchor: "browser-extension"
+      });
+    });
+  });
+
+  describe("@ mention picker and multi-reference forwarding", () => {
+    const martaEntityAsset = {
+      id: "entity-marta",
+      name: "Marta.png",
+      content_type: "image/png",
+      project_id: "proj-a",
+      metadata: {
+        nodetool_entity: {
+          kind: "character",
+          name: "Marta",
+          descriptor: "red-haired detective in a wool coat"
+        }
+      }
+    };
+
+    const photoAsset = {
+      id: "asset-photo-1",
+      name: "harbor-still.png",
+      content_type: "image/png",
+      project_id: "proj-a"
+    };
+
+    const secondPhotoAsset = {
+      id: "asset-photo-2",
+      name: "neon-alley.png",
+      content_type: "image/png",
+      project_id: "proj-a"
+    };
+
+    it("opens the @ menu on Home from compact idle, lists references and assets, and picks a reference with Enter without submitting", async () => {
+      const user = userEvent.setup();
+      useWorkspaceTabsStore.setState({
+        activeProjectId: "proj-a",
+        personalProjectId: "personal:u1"
+      });
+      mentionEntityAssets = [martaEntityAsset];
+      mockAssetSearch.mockResolvedValue({
+        assets: [photoAsset],
+        next_cursor: null
+      });
+
+      const { container } = renderSurface({ home: true });
+      expect(container.querySelector(".create-prompt-bar")).toHaveAttribute(
+        "data-compact",
+        "true"
+      );
+
+      const textbox = screen.getByRole("textbox");
+      await user.click(textbox);
+      await user.type(textbox, "Portrait of @");
+
+      expect(container.querySelector(".create-prompt-bar")).not.toHaveAttribute(
+        "data-compact"
+      );
+
+      // Menu shows BOTH the Reference entity (Marta) and the Saved project asset.
+      expect(await screen.findByText("Marta")).toBeInTheDocument();
+      expect(await screen.findByText("harbor-still.png")).toBeInTheDocument();
+      expect(document.querySelector(".asset-mention-menu")).not.toBeNull();
+
+      // Clicking inside the menu keeps the floating composer expanded.
+      fireEvent.blur(textbox, {
+        relatedTarget: document.querySelector(".asset-mention-menu")
+      });
+      expect(container.querySelector(".create-prompt-bar")).not.toHaveAttribute(
+        "data-compact"
+      );
+
+      // Enter selects Marta (entities come first) without submitting a generation.
+      await user.keyboard("{Enter}");
+      expect(send).not.toHaveBeenCalled();
+      expect(textbox).toHaveValue("Portrait of Marta ");
+      expect(draft().prompt).toBe("Portrait of Marta \n\nentity://entity-marta");
+      expect(document.querySelector(".asset-mention-menu")).toBeNull();
+
+      // MentionedEntities renders Marta's chip below the box, and Generate sends the entity:// token.
+      expect(await screen.findByText("Marta")).toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "Generate" }));
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(send.mock.calls[0][0].data).toMatchObject({
+        mode: "image",
+        prompt: "Portrait of Marta \n\nentity://entity-marta",
+        project_id: "proj-a"
+      });
+    });
+
+    it("attaches an @-picked image asset and forwards reference_images in image mode when the model supports image_to_image", async () => {
+      const user = userEvent.setup();
+      useWorkspaceTabsStore.setState({
+        activeProjectId: "proj-a",
+        personalProjectId: "personal:u1"
+      });
+      useMediaGenerationStore.setState({
+        image: {
+          ...useMediaGenerationStore.getState().image,
+          model: {
+            type: "image_model",
+            id: "nano-banana-3",
+            provider: "google_flow" as never,
+            name: "Nano Banana 3",
+            path: ""
+          }
+        }
+      });
+      mockProviderModelLookup.mockImplementation((kind, provider, id) => {
+        if (kind === "image" && provider === "google_flow" && id === "nano-banana-3") {
+          return {
+            id: "nano-banana-3",
+            provider: "google_flow",
+            name: "Nano Banana 3",
+            supported_tasks: ["text_to_image", "image_to_image"]
+          };
+        }
+        return undefined;
+      });
+      mockAssetSearch.mockResolvedValue({
+        assets: [photoAsset, secondPhotoAsset],
+        next_cursor: null
+      });
+
+      renderSurface({ home: true });
+      const textbox = screen.getByRole("textbox");
+      await user.type(textbox, "Scene in rain @");
+
+      const firstTile = await screen.findByRole("option", {
+        name: /harbor-still\.png/
+      });
+      await user.click(firstTile);
+
+      expect(draft().mode).toBe("image");
+      expect(draft().references).toEqual([
+        {
+          assetId: "asset-photo-1",
+          contentType: "image/png",
+          name: "harbor-still.png"
+        }
+      ]);
+      expect(screen.getByText("Reference")).toBeInTheDocument();
+      expect(screen.queryByText("Not used in this mode")).not.toBeInTheDocument();
+
+      // Pick a second reference image via keyboard navigation + Enter.
+      await user.type(textbox, " @");
+      await screen.findByText("neon-alley.png");
+      await user.keyboard("{ArrowDown}{Enter}");
+      expect(send).not.toHaveBeenCalled();
+
+      expect(draft().references).toHaveLength(2);
+      await user.click(screen.getByRole("button", { name: "Generate" }));
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(send.mock.calls[0][0].data).toMatchObject({
+        mode: "image",
+        provider: "google_flow",
+        model: "nano-banana-3",
+        prompt: "Scene in rain",
+        reference_images: [
+          { type: "image", asset_id: "asset-photo-1" },
+          { type: "image", asset_id: "asset-photo-2" }
+        ]
+      });
+    });
+
+    it("auto-switches video/image_to_video to reference_to_video when a 2nd image is attached on a reference_to_video model", async () => {
+      const user = userEvent.setup();
+      useWorkspaceTabsStore.setState({
+        activeProjectId: "proj-a",
+        personalProjectId: "personal:u1"
+      });
+      useMediaGenerationStore.setState({
+        video: {
+          ...useMediaGenerationStore.getState().video,
+          model: {
+            type: "video_model",
+            id: "veo-3.1-fast",
+            provider: "google_flow",
+            name: "Veo 3.1 Fast"
+          }
+        },
+        imageToVideo: {
+          ...useMediaGenerationStore.getState().imageToVideo,
+          model: null
+        },
+        referenceToVideo: {
+          ...useMediaGenerationStore.getState().referenceToVideo,
+          model: null
+        }
+      });
+      mockProviderModelLookup.mockImplementation((kind, provider, id) => {
+        if (kind === "video" && provider === "google_flow" && id === "veo-3.1-fast") {
+          return {
+            id: "veo-3.1-fast",
+            provider: "google_flow",
+            name: "Veo 3.1 Fast",
+            supported_tasks: ["text_to_video", "image_to_video", "reference_to_video"]
+          };
+        }
+        return undefined;
+      });
+      mockAssetSearch.mockResolvedValue({
+        assets: [photoAsset, secondPhotoAsset],
+        next_cursor: null
+      });
+      setDraft({ mode: "video" });
+
+      renderSurface({ home: true });
+      const textbox = screen.getByRole("textbox");
+
+      // 1st image switches video -> image_to_video and carries Veo into imageToVideo.
+      await user.type(textbox, "Camera tracks across @");
+      await user.click(
+        await screen.findByRole("option", { name: /harbor-still\.png/ })
+      );
+      expect(draft().mode).toBe("image_to_video");
+      expect(useMediaGenerationStore.getState().imageToVideo.model).toMatchObject({
+        id: "veo-3.1-fast",
+        provider: "google_flow"
+      });
+
+      // 2nd image switches image_to_video -> reference_to_video and carries Veo over.
+      await user.type(textbox, " @");
+      await user.click(
+        await screen.findByRole("option", { name: /neon-alley\.png/ })
+      );
+      await waitFor(() => expect(draft().mode).toBe("reference_to_video"));
+      expect(useMediaGenerationStore.getState().referenceToVideo.model).toMatchObject({
+        id: "veo-3.1-fast",
+        provider: "google_flow"
+      });
+      expect(screen.getAllByText("Reference")).toHaveLength(2);
+      expect(screen.queryByText("Not used in this mode")).not.toBeInTheDocument();
+
+      await user.click(screen.getByRole("button", { name: "Generate" }));
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(send.mock.calls[0][0].data).toMatchObject({
+        mode: "video",
+        capability: "reference_to_video",
+        provider: "google_flow",
+        model: "veo-3.1-fast",
+        prompt: "Camera tracks across",
+        reference_images: [
+          { type: "image", asset_id: "asset-photo-1" },
+          { type: "image", asset_id: "asset-photo-2" }
+        ]
       });
     });
   });

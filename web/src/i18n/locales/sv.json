@@ -7947,7 +7947,56 @@
       "connectedDescription": "Webbläsartillägget NodeTool låter Live Browser Agent styra dina inloggade Chrome-flikar, spara resultat som tillgångar och ladda upp tillgångar på sidor.",
       "connectedHint": "Ansluten till Chrome. Klicka på NodeTool-tillägget på valfri flik för att koppla den.",
       "setupStepsHeading": "Steg för installation och ominstallation",
-      "developerDetails": "Utvecklardetaljer"
+      "developerDetails": "Utvecklardetaljer",
+      "connectedHintWithVersion": "Ansluten till Chrome (v{{version}}). Klicka på NodeTool-tillägget på valfri flik för att koppla den.",
+      "updateAvailable": "Uppdatering tillgänglig",
+      "updateAvailableHint": "Tillägg v{{current}} anslutet · v{{latest}} är tillgänglig",
+      "updateAvailableLegacyHint": "Äldre tillägg anslutet · v{{latest}} är tillgänglig",
+      "updateAvailableGenericHint": "En nyare version av NodeTool-tillägget är tillgänglig.",
+      "updateSteps": {
+        "downloadOrReveal": "Ladda ner och packa upp det uppdaterade tillägget, eller använd ”Visa byggmapp” under Utvecklardetaljer nedan.",
+        "downloadOrCopyPath": "Ladda ner och packa upp det uppdaterade tillägget, eller kopiera den lokala byggsökvägen under Utvecklardetaljer nedan.",
+        "downloadOnly": "Ladda ner och packa upp det uppdaterade tillägget.",
+        "openExtensions": "Öppna chrome://extensions i Chrome.",
+        "reloadOrReplace": "Klicka på uppdatera-ikonen på NodeTool-tillägget om du ersatte mappen på plats, eller ta bort den gamla posten och klicka på ”Ladda uppackad” för att välja den nya mappen."
+      },
+      "versionMismatch": "Versionskonflikt",
+      "reconnectRequired": "Återanslutning krävs",
+      "aheadHint": "Tillägget v{{current}} är nyare än den här NodeTool-versionen (v{{latest}})",
+      "aheadGenericHint": "Det anslutna tillägget är nyare än den här NodeTool-versionen.",
+      "hostOutdatedHint": "Webbläsarbryggan kör en äldre värdprocess",
+      "hostOutdatedSteps": {
+        "reconnect": "Klicka på ”Anslut till Chrome” nedan för att uppdatera registreringen av NodeTools webbläsarbrygga.",
+        "reload": "Klicka på uppdatera-ikonen på NodeTool-tillägget så att Chrome startar om den uppdaterade bryggan.",
+        "upgradeOrRepair": "Uppdatera till det medföljande tillägget (eller använd ”Reparera lokal brygga” under Utvecklardetaljer nedan).",
+        "reloadAndConnect": "Klicka på uppdatera-ikonen på NodeTool-tillägget och klicka sedan på ”Anslut tillägg” nedan."
+      },
+      "aheadSteps": {
+        "choose": "Uppdatera NodeTool så att det matchar ditt Chrome-tillägg, eller ladda tillägget som följer med den här NodeTool-versionen nedan.",
+        "replace": "Ta bort den nyare tilläggsposten och klicka på ”Ladda uppackad” för att välja rätt mapp."
+      },
+      "wsDescription": "Webbläsartillägget för NodeTool låter Live-webbläsaragenten styra dina inloggade Chrome-flikar för mediagenerering, spara resultat som resurser och ladda upp resurser på sidor. Installera tillägget en gång och klicka sedan på ”Anslut tillägg”.",
+      "wsInstallHint": "Installera tillägget i Chrome och klicka sedan på ”Anslut tillägg” nedan.",
+      "connectExtension": "Anslut tillägg",
+      "pairedSuccess": "Chrome-tillägget anslutet.",
+      "pairPageOpened": "Öppnade Chrome för att slutföra anslutningen av tillägget.",
+      "pairFailed": "Det gick inte att parkoppla webbläsartillägget",
+      "wsSteps": {
+        "installOrReveal": "Ladda ner och packa upp tillägget (eller öppna den medföljande mappen under Utvecklardetaljer) och ladda det sedan uppackat på chrome://extensions med utvecklarläge på.",
+        "installOrCopyPath": "Ladda ner och packa upp tillägget (eller kopiera den lokala byggsökvägen under Utvecklardetaljer) och ladda det sedan uppackat på chrome://extensions med utvecklarläge på.",
+        "installOnly": "Ladda ner och packa upp tillägget och ladda det sedan uppackat på chrome://extensions med utvecklarläge på.",
+        "connect": "Klicka på ”Anslut tillägg” nedan för att parkoppla Chrome med den här NodeTool-servern med ett klick.",
+        "attach": "Öppna en webbplats att automatisera, klicka på NodeTool-tillägget och koppla en flik vid behov.",
+        "pairAfterUpgrade": "Klicka på ”Anslut tillägg” nedan efter omladdning för att parkoppla över den direkta lokala bryggan."
+      },
+      "manualPairingHeading": "Manuell parkoppling",
+      "manualPairingHint": "Klistra in dessa i tilläggets popup under Anslutningsinställningar om parkoppling med ett klick inte når Chrome.",
+      "serverUrlLabel": "Server-URL",
+      "copyServerUrl": "Kopiera server-URL",
+      "pairingTokenLabel": "Parkopplingstoken",
+      "copyPairingToken": "Kopiera parkopplingstoken",
+      "legacyBridgeHint": "Äldre native messaging-brygga (behövs bara för tillägg före 3.0).",
+      "repairNativeBridge": "Reparera lokal brygga"
     },
     "apiKeys": {
       "unavailable": "Ej tillgänglig",
@@ -13467,7 +13516,24 @@
       "step3": "Öppna chrome://extensions, aktivera utvecklarläget, klicka på Ladda upp packat och välj den mappen.",
       "copyAddress": "Kopiera adress",
       "extensionAddressHelp": "Chrome öppnar inte den här adressen från en länk, så klistra in den i adressfältet. Om NodeTool redan finns i listan, klicka på dess återladdningsknapp istället.",
-      "step4": "Logga in på ChatGPT och Gemini i Chrome och håll flikarna öppna."
+      "step4": "Logga in på ChatGPT och Gemini i Chrome och håll flikarna öppna.",
+      "updateExtension": "Uppdatera tillägg",
+      "updateAvailable": "Tilläggsuppdatering tillgänglig",
+      "updateAvailableWithVersions": "Tilläggsuppdatering tillgänglig (v{{current}} → v{{latest}})",
+      "updateAvailableToVersion": "Tilläggsuppdatering tillgänglig (v{{latest}})",
+      "reconnectExtension": "Återanslut tillägg",
+      "aheadWithVersions": "Tillägget v{{current}} är nyare än den här NodeTool-versionen (v{{latest}})",
+      "aheadGeneric": "Det anslutna tillägget är nyare än den här NodeTool-versionen",
+      "hostOutdated": "Webbläsarbryggan behöver återanslutas efter NodeTool-uppdatering",
+      "notice": {
+        "outdatedWithVersions": "Uppdatering för Chrome-tillägget är tillgänglig (v{{current}} → v{{latest}}). Ladda om tillägget i Chrome så att webbläsarleverantörerna hålls synkroniserade.",
+        "outdatedGeneric": "En nyare version av NodeTools Chrome-tillägg är tillgänglig.",
+        "legacyWithVersion": "Ditt anslutna Chrome-tillägg är en äldre version (v{{latest}} är tillgänglig). Uppdatera det under Inställningar → Webbläsartillägg.",
+        "legacyGeneric": "Ditt anslutna Chrome-tillägg är en äldre version. Uppdatera det under Inställningar → Webbläsartillägg.",
+        "aheadWithVersions": "Chrome-tillägget v{{current}} är nyare än den här NodeTool-versionen (v{{latest}}). Uppdatera NodeTool eller ladda det matchande medföljande tillägget.",
+        "aheadGeneric": "Ditt anslutna Chrome-tillägg är nyare än den här NodeTool-versionen.",
+        "hostOutdated": "NodeTools webbläsarbrygga kör en äldre värdprocess. Klicka på ”Anslut till Chrome” i inställningarna för Webbläsartillägg och ladda om tillägget."
+      }
     },
     "groupNode": {
       "defaultTitle": "Grupp",

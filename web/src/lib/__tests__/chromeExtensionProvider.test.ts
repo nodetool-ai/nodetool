@@ -45,6 +45,11 @@ describe("chromeExtensionProvider", () => {
       "tab 42 does not respond to the debugger. Reload the tab and try again",
       "CDP Page.navigate timed out after 30000ms. The tab may be frozen.",
       "Connected Chrome extension does not support multi-tab sessions yet",
+      "Browser extension did not acknowledge tab release. Update the NodeTool extension and reconnect it.",
+      "Update the NodeTool extension",
+      "Update the extension to use multi-tab sessions",
+      "Extension is outdated",
+      "Extension needs an update",
       "Reload it in chrome://extensions and attach again.",
       "Browser bridge registration failed",
       "No supported browser profile directory found (Chrome, Chromium, Brave, Edge or Arc)"
@@ -60,6 +65,7 @@ describe("chromeExtensionProvider", () => {
       "401 Incorrect API key provided",
       "429 Rate limit exceeded",
       "Unsupported file extension .xyz",
+      "Update the file extension to .png",
       "Video extension failed: invalid duration",
       "Request timed out",
       "ChatGPT is not signed in. Open https://chatgpt.com in Chrome, sign in, and try again"

@@ -7947,7 +7947,56 @@
       "connectedDescription": "Met de NodeTool-browserextensie kan de Live Browser Agent je ingelogde Chrome-tabbladen aansturen, resultaten als assets opslaan en assets naar pagina's uploaden.",
       "connectedHint": "Verbonden met Chrome. Klik op de NodeTool-extensie op een tabblad om dit te koppelen.",
       "setupStepsHeading": "Stappen voor installatie en herinstallatie",
-      "developerDetails": "Ontwikkelaarsdetails"
+      "developerDetails": "Ontwikkelaarsdetails",
+      "connectedHintWithVersion": "Verbonden met Chrome (v{{version}}). Klik op de NodeTool-extensie op een tabblad om dit te koppelen.",
+      "updateAvailable": "Update beschikbaar",
+      "updateAvailableHint": "Extensie v{{current}} verbonden · v{{latest}} is beschikbaar",
+      "updateAvailableLegacyHint": "Oudere extensie verbonden · v{{latest}} is beschikbaar",
+      "updateAvailableGenericHint": "Er is een nieuwere versie van de NodeTool-extensie beschikbaar.",
+      "updateSteps": {
+        "downloadOrReveal": "Download en pak de bijgewerkte extensie uit, of gebruik ‘Buildmap tonen’ onder Ontwikkelaarsdetails hieronder.",
+        "downloadOrCopyPath": "Download en pak de bijgewerkte extensie uit, of kopieer het lokale buildpad onder Ontwikkelaarsdetails hieronder.",
+        "downloadOnly": "Download en pak de bijgewerkte extensie uit.",
+        "openExtensions": "Open chrome://extensions in Chrome.",
+        "reloadOrReplace": "Klik op het herlaadpictogram bij de NodeTool-extensie als je de map op dezelfde plek hebt vervangen, of verwijder het oude item en klik op ‘Uitgepakt laden’ om de nieuwe map te kiezen."
+      },
+      "versionMismatch": "Versieverschil",
+      "reconnectRequired": "Opnieuw verbinden vereist",
+      "aheadHint": "Extensie v{{current}} is nieuwer dan deze NodeTool-build (v{{latest}})",
+      "aheadGenericHint": "De verbonden extensie is nieuwer dan deze NodeTool-build.",
+      "hostOutdatedHint": "De browserbridge draait nog op een ouder hostproces",
+      "hostOutdatedSteps": {
+        "reconnect": "Klik hieronder op ‘Maak verbinding met Chrome’ om de registratie van de NodeTool-browserbridge te vernieuwen.",
+        "reload": "Klik op het herlaadpictogram bij de NodeTool-extensie zodat Chrome de bijgewerkte bridge opnieuw start.",
+        "upgradeOrRepair": "Werk bij naar de meegeleverde extensie (of gebruik ‘Native bridge herstellen’ onder Ontwikkelaarsdetails hieronder).",
+        "reloadAndConnect": "Klik op het herlaadpictogram bij de NodeTool-extensie en klik daarna hieronder op ‘Extensie verbinden’."
+      },
+      "aheadSteps": {
+        "choose": "Werk NodeTool bij zodat deze overeenkomt met je Chrome-extensie, of laad hieronder de extensie die met deze NodeTool-versie wordt meegeleverd.",
+        "replace": "Verwijder het nieuwere extensie-item en klik op ‘Uitgepakt laden’ om de bijbehorende map te selecteren."
+      },
+      "wsDescription": "Met de NodeTool-browserextensie kan de Live Browser Agent je ingelogde Chrome-tabbladen aansturen voor mediageneratie, resultaten opslaan als assets en assets uploaden naar pagina's. Installeer de extensie eenmalig en klik daarna op ‘Extensie verbinden’.",
+      "wsInstallHint": "Installeer de extensie in Chrome en klik hieronder op ‘Extensie verbinden’.",
+      "connectExtension": "Extensie verbinden",
+      "pairedSuccess": "Chrome-extensie verbonden.",
+      "pairPageOpened": "Chrome is geopend om het verbinden van de extensie af te ronden.",
+      "pairFailed": "Kan browserextensie niet koppelen",
+      "wsSteps": {
+        "installOrReveal": "Download en pak de extensie uit (of open de meegeleverde map onder Ontwikkelaarsdetails) en laad deze uitgepakt in chrome://extensions met de ontwikkelaarsmodus ingeschakeld.",
+        "installOrCopyPath": "Download en pak de extensie uit (of kopieer het lokale buildpad onder Ontwikkelaarsdetails) en laad deze uitgepakt in chrome://extensions met de ontwikkelaarsmodus ingeschakeld.",
+        "installOnly": "Download en pak de extensie uit en laad deze uitgepakt in chrome://extensions met de ontwikkelaarsmodus ingeschakeld.",
+        "connect": "Klik hieronder op ‘Extensie verbinden’ om Chrome met één klik aan deze NodeTool-server te koppelen.",
+        "attach": "Open een site om te automatiseren, klik op de NodeTool-extensie en koppel zo nodig een tabblad.",
+        "pairAfterUpgrade": "Klik na het herladen hieronder op ‘Extensie verbinden’ om te koppelen via de directe lokale bridge."
+      },
+      "manualPairingHeading": "Handmatig koppelen",
+      "manualPairingHint": "Plak deze gegevens in de extensie-popup onder Verbindingsinstellingen als koppelen met één klik Chrome niet kan bereiken.",
+      "serverUrlLabel": "Server-URL",
+      "copyServerUrl": "Server-URL kopiëren",
+      "pairingTokenLabel": "Koppelingstoken",
+      "copyPairingToken": "Koppelingstoken kopiëren",
+      "legacyBridgeHint": "Verouderde native messaging-bridge (alleen nodig voor extensies vóór 3.0).",
+      "repairNativeBridge": "Native bridge herstellen"
     },
     "apiKeys": {
       "unavailable": "Niet beschikbaar",
@@ -13467,7 +13516,24 @@
       "step3": "Open chrome://extensions, schakel de ontwikkelaarsmodus in, klik op Uitgepakt laden en kies die map.",
       "copyAddress": "Kopieer adres",
       "extensionAddressHelp": "Chrome opent dit adres niet via een link, dus plak het in de adresbalk. Als NodeTool al in de lijst staat, klik dan op de herlaadknop.",
-      "step4": "Log in bij ChatGPT en Gemini in Chrome en houd die tabbladen open."
+      "step4": "Log in bij ChatGPT en Gemini in Chrome en houd die tabbladen open.",
+      "updateExtension": "Extensie bijwerken",
+      "updateAvailable": "Extensie-update beschikbaar",
+      "updateAvailableWithVersions": "Extensie-update beschikbaar (v{{current}} → v{{latest}})",
+      "updateAvailableToVersion": "Extensie-update beschikbaar (v{{latest}})",
+      "reconnectExtension": "Extensie opnieuw verbinden",
+      "aheadWithVersions": "Extensie v{{current}} is nieuwer dan deze NodeTool-build (v{{latest}})",
+      "aheadGeneric": "Verbonden extensie is nieuwer dan deze NodeTool-build",
+      "hostOutdated": "Browserbridge moet opnieuw worden verbonden na NodeTool-update",
+      "notice": {
+        "outdatedWithVersions": "Chrome-extensie-update beschikbaar (v{{current}} → v{{latest}}). Herlaad de extensie in Chrome zodat browserproviders synchroon blijven.",
+        "outdatedGeneric": "Er is een nieuwere versie van de NodeTool Chrome-extensie beschikbaar.",
+        "legacyWithVersion": "Je verbonden Chrome-extensie is een oudere build (v{{latest}} is beschikbaar). Werk deze bij via Instellingen → Browser-extensie.",
+        "legacyGeneric": "Je verbonden Chrome-extensie is een oudere build. Werk deze bij via Instellingen → Browser-extensie.",
+        "aheadWithVersions": "Chrome-extensie v{{current}} is nieuwer dan deze NodeTool-build (v{{latest}}). Werk NodeTool bij of laad de bijbehorende meegeleverde extensie.",
+        "aheadGeneric": "Je verbonden Chrome-extensie is nieuwer dan deze NodeTool-build.",
+        "hostOutdated": "De browserbridge van NodeTool draait op een ouder hostproces. Klik op ‘Maak verbinding met Chrome’ in de instellingen van Browser-extensie en herlaad de extensie."
+      }
     },
     "groupNode": {
       "defaultTitle": "Groep",

@@ -28,6 +28,8 @@ const CHROME_EXTENSION_ERROR_PATTERNS: readonly RegExp[] = [
   /\b(?:browser|chrome|nodetool)\s+extension\b/i,
   /\bextension\s+(?:is\s+)?not\s+connected\b/i,
   /\bextension\s+(?:detached|cdp|tab\s+pool)\b/i,
+  /\bupdate\s+(?:the\s+)?(?:nodetool\s+|chrome\s+|browser\s+)?extension\b/i,
+  /\bextension\s+(?:needs?\s+an?\s+update|is\s+out\s+of\s+date|is\s+outdated)\b/i,
   /\battaching\s+to\s+extension\b/i,
   /\battach\s+to\s+this\s+tab\b/i,
   /chrome:\/\/extensions/i,
