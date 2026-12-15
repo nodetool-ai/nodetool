@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   Asset,
   closeDb,
@@ -235,6 +235,191 @@ describe.each(dialects)("library search on %s", (_name, init) => {
     expect(entities.total).toBe(1);
   });
 
+  it("uses a stable chronological cursor that avoids duplicates when newer items arrive", async () => {
+    await init();
+    const entityMeta = (name: string) => ({
+      nodetool_entity: { kind: "character", name, descriptor: `${name} descriptor` }
+    });
+    const e1 = await Asset.create({
+      id: "00000000000000000000000000000001",
+      user_id: USER,
+      name: "e1.png",
+      content_type: "image/png",
+      created_at: "2026-01-01T00:00:01.000Z",
+      metadata: entityMeta("One")
+    });
+    const e2 = await Asset.create({
+      id: "00000000000000000000000000000002",
+      user_id: USER,
+      name: "e2.png",
+      content_type: "image/png",
+      created_at: "2026-01-01T00:00:02.000Z",
+      metadata: entityMeta("Two")
+    });
+    const e3 = await Asset.create({
+      id: "00000000000000000000000000000003",
+      user_id: USER,
+      name: "e3.png",
+      content_type: "image/png",
+      created_at: "2026-01-01T00:00:02.000Z",
+      metadata: entityMeta("Three")
+    });
+    const e4 = await Asset.create({
+      id: "00000000000000000000000000000004",
+      user_id: USER,
+      name: "e4.png",
+      content_type: "image/png",
+      created_at: "2026-01-01T00:00:03.000Z",
+      metadata: entityMeta("Four")
+    });
+
+    const page1 = await searchAssets(USER, "", { kinds: ["entity"], limit: 2 });
+    expect(page1.assets).toHaveLength(2);
+    expect(page1.assets[0]?.id).toBe(e4.id);
+    expect(page1.nextCursor).toEqual(expect.any(String));
+
+    // Insert a newer entity between pages: an offset cursor would repeat page 1's last row.
+    await Asset.create({
+      id: "00000000000000000000000000000005",
+      user_id: USER,
+      name: "e5.png",
+      content_type: "image/png",
+      created_at: "2026-01-01T00:00:04.000Z",
+      metadata: entityMeta("Five")
+    });
+
+    const page2 = await searchAssets(USER, "", {
+      kinds: ["entity"],
+      limit: 2,
+      cursor: page1.nextCursor
+    });
+    expect(page2.assets).toHaveLength(2);
+    expect(page2.nextCursor).toBeNull();
+
+    const combined = [...page1.assets, ...page2.assets].map((asset) => asset.id);
+    expect(new Set(combined).size).toBe(4);
+    expect(combined.sort()).toEqual([e1.id, e2.id, e3.id, e4.id].sort());
+  });
+
+  it("refills and preserves pagination order when a stale hit precedes the page boundary", async () => {
+    await init();
+    const oldest = await Asset.create({
+      user_id: USER,
+      name: "tile-c.png",
+      content_type: "image/png",
+      created_at: "2026-01-01T00:00:01.000Z"
+    });
+    const middle = await Asset.create({
+      user_id: USER,
+      name: "tile-b.png",
+      content_type: "image/png",
+      created_at: "2026-01-01T00:00:02.000Z"
+    });
+    const newer = await Asset.create({
+      user_id: USER,
+      name: "tile-a.png",
+      content_type: "image/png",
+      created_at: "2026-01-01T00:00:03.000Z"
+    });
+    const deletedChrono = await Asset.create({
+      user_id: USER,
+      name: "tile-deleted-chrono.png",
+      content_type: "image/png",
+      created_at: "2026-01-01T00:00:04.000Z"
+    });
+    const kwC = await Asset.create({
+      user_id: USER,
+      name: "stale-keyword-3.png",
+      content_type: "image/png",
+      created_at: "2026-02-01T00:00:01.000Z"
+    });
+    const kwB = await Asset.create({
+      user_id: USER,
+      name: "stale-keyword-2.png",
+      content_type: "image/png",
+      created_at: "2026-02-01T00:00:02.000Z"
+    });
+    const kwA = await Asset.create({
+      user_id: USER,
+      name: "stale-keyword-1.png",
+      content_type: "image/png",
+      created_at: "2026-02-01T00:00:03.000Z"
+    });
+    const deletedKeyword = await Asset.create({
+      user_id: USER,
+      name: "stale-keyword-0.png",
+      content_type: "image/png",
+      created_at: "2026-02-01T00:00:04.000Z"
+    });
+
+    await reconcileLibraryIndex({ userId: USER });
+    const db = getPortableDb();
+    // Fix exact updated_at ordering for equal-score keyword matches: [deletedKeyword, kwA, kwB, kwC].
+    await db
+      .update(searchItems)
+      .set({ updated_at: "2026-02-01T00:00:01.000Z" })
+      .where(eq(searchItems.resource_id, kwC.id));
+    await db
+      .update(searchItems)
+      .set({ updated_at: "2026-02-01T00:00:02.000Z" })
+      .where(eq(searchItems.resource_id, kwB.id));
+    await db
+      .update(searchItems)
+      .set({ updated_at: "2026-02-01T00:00:03.000Z" })
+      .where(eq(searchItems.resource_id, kwA.id));
+    await db
+      .update(searchItems)
+      .set({ updated_at: "2026-02-01T00:00:04.000Z" })
+      .where(eq(searchItems.resource_id, deletedKeyword.id));
+
+    setLibraryIndexMaintained(true);
+    try {
+      stopLibraryIndexWrites();
+      await deletedChrono.delete();
+      await deletedKeyword.delete();
+
+      // Chronological empty-query paging with stale hit at position 0.
+      const c1 = await searchLibrary({
+        userId: USER,
+        query: "",
+        filter: { createdBefore: "2026-01-02T00:00:00.000Z" },
+        limit: 2
+      });
+      expect(c1.hits.map((hit) => hit.resourceId)).toEqual([newer.id, middle.id]);
+      expect(c1.total).toBe(3);
+      expect(c1.nextCursor).toMatch(/^c:/);
+
+      const c2 = await searchLibrary({
+        userId: USER,
+        query: "",
+        filter: { createdBefore: "2026-01-02T00:00:00.000Z" },
+        limit: 2,
+        cursor: c1.nextCursor
+      });
+      expect(c2.hits.map((hit) => hit.resourceId)).toEqual([oldest.id]);
+      expect(c2.total).toBe(3);
+      expect(c2.nextCursor).toBeNull();
+
+      // Keyword offset paging with stale hit at position 0 (before the page boundary).
+      const k1 = await searchLibrary({ userId: USER, query: "stale-keyword", limit: 2 });
+      expect(k1.hits.map((hit) => hit.resourceId)).toEqual([kwA.id, kwB.id]);
+      expect(k1.total).toBe(3);
+      expect(k1.nextCursor).toBe("2");
+
+      const k2 = await searchLibrary({
+        userId: USER,
+        query: "stale-keyword",
+        limit: 2,
+        cursor: k1.nextCursor
+      });
+      expect(k2.hits.map((hit) => hit.resourceId)).toEqual([kwC.id]);
+      expect(k2.total).toBe(3);
+      expect(k2.nextCursor).toBeNull();
+    } finally {
+      setLibraryIndexMaintained(false);
+    }
+  });
+
   it("updates the folder path of every asset under a renamed folder", async () => {
     await init();
     const outer = await Asset.create({ user_id: USER, name: "Renders", content_type: "folder", parent_id: USER });
@@ -245,6 +430,46 @@ describe.each(dialects)("library search on %s", (_name, init) => {
     outer.name = "Archive";
     await outer.save();
     expect((await searchAssets(USER, "owl")).folderPaths.get(deep.id)).toBe("Home / Archive / Night");
+  });
+
+  it("resyncs descendants across multiple Asset.paginate pages when a folder is renamed", async () => {
+    await init();
+    const folder = await Asset.create({ user_id: USER, name: "Bulk", content_type: "folder", parent_id: USER });
+    const sub = await Asset.create({ user_id: USER, name: "Nested", content_type: "folder", parent_id: folder.id });
+    const created: Asset[] = [];
+    for (let i = 0; i < 5; i += 1) {
+      created.push(
+        await Asset.create({
+          user_id: USER,
+          name: `paged-desc-${i}.png`,
+          content_type: "image/png",
+          parent_id: i < 3 ? folder.id : sub.id
+        })
+      );
+    }
+    expect((await searchAssets(USER, "paged-desc")).total).toBe(5);
+
+    const realPaginate = Asset.paginate.bind(Asset);
+    let sawCursor = false;
+    const paginateSpy = vi.spyOn(Asset, "paginate").mockImplementation((userId, opts = {}) => {
+      if (opts.startKey) sawCursor = true;
+      return realPaginate(userId, { ...opts, limit: Math.min(opts.limit ?? 2, 2) });
+    });
+    try {
+      folder.name = "BulkRenamed";
+      await folder.save();
+      const updated = await searchAssets(USER, "paged-desc");
+      expect(sawCursor).toBe(true);
+      for (const asset of created) {
+        const expected =
+          asset.parent_id === folder.id
+            ? "Home / BulkRenamed"
+            : "Home / BulkRenamed / Nested";
+        expect(updated.folderPaths.get(asset.id)).toBe(expected);
+      }
+    } finally {
+      paginateSpy.mockRestore();
+    }
   });
 
   it("matches across accents in either direction", async () => {

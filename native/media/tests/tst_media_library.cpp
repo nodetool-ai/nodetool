@@ -152,6 +152,112 @@ private slots:
     QVERIFY(library.error().isEmpty());
     QCOMPARE(server_->reads(), std::size_t{2});
   }
+
+  void searchPushesFiltersAndPaginatesThroughCursor() {
+    QList<QJsonObject> inputs;
+    AssetLibrary library;
+    library.setRows(rows_, [&inputs](const QByteArray &method, const QString &name, const QJsonObject &input) {
+      Q_UNUSED(method);
+      Q_UNUSED(name);
+      inputs.append(input);
+      nodetool::Completion<QJsonValue> completion;
+      auto op = completion.operation();
+      const auto cursor = input.value("cursor").toString();
+      if (cursor.isEmpty()) {
+        completion.complete(QJsonValue(QJsonObject{
+            {"assets", QJsonArray{
+                QJsonObject{{"id", "nonmatch"}, {"name", "dog.png"}, {"content_type", "image/png"}, {"favorite", true}}
+            }},
+            {"next_cursor", "p2"}
+        }));
+      } else {
+        completion.complete(QJsonValue(QJsonObject{
+            {"assets", QJsonArray{
+                QJsonObject{{"id", "older-fav"}, {"name", "cat-old.png"}, {"content_type", "image/png"}, {"favorite", true},
+                            {"metadata", QJsonObject{{"tags", QJsonArray{"Hero"}}}}}
+            }},
+            {"next_cursor", QJsonValue::Null}
+        }));
+      }
+      return op;
+    }, "u1");
+    library.refresh();
+    QTRY_VERIFY(!library.busy());
+    library.setTypeFilter("image");
+    library.setFavoritesOnly(true);
+    library.setTagFilter("hero");
+    library.setSearchText("cat");
+    QTRY_VERIFY(!library.busy() && library.assetModel()->rowCount() == 1);
+    QCOMPARE(library.assetModel()->indexOf("older-fav"), 0);
+    QVERIFY(inputs.size() >= 2);
+    const auto &first = inputs.at(inputs.size() - 2);
+    const auto &second = inputs.last();
+    QCOMPARE(first.value("favorite").toBool(), true);
+    QCOMPARE(first.value("content_type").toString(), QString("image"));
+    QCOMPARE(first.value("tags").toArray(), QJsonArray{"hero"});
+    QCOMPARE(second.value("cursor").toString(), QString("p2"));
+  }
+
+  void folderListingPaginatesThroughRowsCursor() {
+    // Thread affinity: UI thread only (test double completing synchronously).
+    class PagingRows final : public rows::Rows {
+    public:
+      QStringList seenCursors;
+      nodetool::Op<nodetool::Bytes> get(rows::Kind, std::string_view, nodetool::Priority) override {
+        nodetool::Completion<nodetool::Bytes> c; auto op = c.operation();
+        c.complete(nodetool::Error{nodetool::Errc::NotFound, "unused", {}}); return op;
+      }
+      nodetool::Op<nodetool::Bytes> getMany(rows::Kind, std::span<const std::string>, nodetool::Priority) override {
+        nodetool::Completion<nodetool::Bytes> c; auto op = c.operation();
+        c.complete(nodetool::Bytes::fromString("[]")); return op;
+      }
+      nodetool::Op<nodetool::Bytes> list(rows::Kind, std::string, nodetool::Priority) override {
+        nodetool::Completion<nodetool::Bytes> c; auto op = c.operation();
+        c.complete(nodetool::Bytes::fromString("[]")); return op;
+      }
+      nodetool::Op<rows::RowPage> listPage(rows::Kind, rows::ListOptions options, nodetool::Priority) override {
+        const auto query = QJsonDocument::fromJson(QByteArray::fromStdString(options.rawQueryJson)).object();
+        const auto cursor = query.value("cursor").toString();
+        seenCursors.append(cursor);
+        nodetool::Completion<rows::RowPage> c; auto op = c.operation();
+        rows::RowPage page;
+        if (cursor.isEmpty()) {
+          page.body = nodetool::Bytes::fromString(
+              R"({"assets":[{"id":"a1","user_id":"u1","parent_id":"u1","name":"a1.png","content_type":"image/png","created_at":"2026-01-02T00:00:00Z"}],"next":"c2"})");
+          page.hasMore = true;
+          page.nextCursor = "c2";
+        } else {
+          page.body = nodetool::Bytes::fromString(
+              R"({"assets":[{"id":"a1","user_id":"u1","parent_id":"u1","name":"a1.png","content_type":"image/png","created_at":"2026-01-02T00:00:00Z"},{"id":"a2","user_id":"u1","parent_id":"u1","name":"a2.png","content_type":"image/png","created_at":"2026-01-01T00:00:00Z"}],"next":null})");
+          page.hasMore = false;
+        }
+        c.complete(std::move(page));
+        return op;
+      }
+      nodetool::Op<nodetool::Bytes> loadDocument(rows::DocumentKind, std::string_view, nodetool::Priority) override {
+        nodetool::Completion<nodetool::Bytes> c; auto op = c.operation();
+        c.complete(nodetool::Error{nodetool::Errc::NotFound, "unused", {}}); return op;
+      }
+      nodetool::Subscription watch(rows::Kind, std::shared_ptr<nodetool::Receiver>,
+                                   std::function<void(const rows::RowEvent &)>) override { return {}; }
+      std::string_view backend() const noexcept override { return "paging-fake"; }
+      std::string_view instanceId() const noexcept override { return "paging-fake"; }
+      rows::RowGrants grants() const override { return {}; }
+      void setProject(std::string) override {}
+      nodetool::ShutdownStatus shutdown(std::chrono::steady_clock::time_point) override { return nodetool::ShutdownStatus::Complete; }
+    };
+
+    // Shared between the test and AssetLibrary::setRows.
+    auto pagingRows = std::make_shared<PagingRows>();
+    AssetLibrary library;
+    library.setRows(pagingRows, call(), "u1");
+    library.refresh();
+    QTRY_VERIFY(!library.busy());
+    QCOMPARE(pagingRows->seenCursors, (QStringList{"", "c2"}));
+    QCOMPARE(library.assetModel()->rowCount(), 2);
+    QCOMPARE(library.assetModel()->indexOf("a1"), 0);
+    QCOMPARE(library.assetModel()->indexOf("a2"), 1);
+  }
 };
 
 QTEST_GUILESS_MAIN(AssetLibraryRowsTest)

@@ -11,8 +11,16 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPError } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import {
+  CallToolRequestSchema,
+  ErrorCode,
+  ListToolsRequestSchema,
+  McpError
+} from "@modelcontextprotocol/sdk/types.js";
 import {
   mcpCredentialSecretName,
   mcpToolName,
@@ -68,7 +76,7 @@ const config: McpServerConfig = {
   transport: { type: "stdio", command: "unused", args: [], env: {} }
 };
 
-let opened: McpServer[] = [];
+let opened: Array<{ close(): Promise<void> }> = [];
 
 function poolOver(server: McpServer): McpClientPool {
   return new McpClientPool({
@@ -513,6 +521,284 @@ describe("McpClientPool", () => {
     await pool.sync([{ ...config, enabled: false }]);
     expect(pool.serverIds()).toEqual([]);
     await pool.close();
+  });
+
+  it("keeps healthy sibling calls alive when one call returns a JSON-RPC application error (F39)", async () => {
+    const slowStarted = deferred<void>();
+    const releaseSlow = deferred<void>();
+    let slowAborted = false;
+    let connects = 0;
+
+    const server = new Server(
+      { name: "concurrent-app-error", version: "0.0.1" },
+      { capabilities: { tools: {} } }
+    );
+    server.setRequestHandler(ListToolsRequestSchema, async () => ({
+      tools: [
+        { name: "slow", inputSchema: { type: "object", properties: {} } },
+        { name: "bad", inputSchema: { type: "object", properties: {} } }
+      ]
+    }));
+    server.setRequestHandler(CallToolRequestSchema, async (req, extra) => {
+      if (req.params.name === "slow") {
+        extra.signal.addEventListener("abort", () => {
+          slowAborted = true;
+        });
+        slowStarted.resolve();
+        await releaseSlow.promise;
+        return { content: [{ type: "text", text: "slow-ok" }] };
+      }
+      if (req.params.name === "bad") {
+        throw new McpError(ErrorCode.InvalidParams, "invalid tool argument");
+      }
+      throw new McpError(ErrorCode.MethodNotFound, "unknown");
+    });
+
+    const pool = new McpClientPool({
+      connect: async () => {
+        connects += 1;
+        const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+        const client = new Client({ name: "test", version: "0" });
+        await Promise.all([
+          client.connect(clientSide),
+          server.connect(serverSide)
+        ]);
+        opened.push(server);
+        return client;
+      }
+    });
+
+    await pool.sync([config]);
+    await pool.discover();
+
+    const slowCall = pool.call("blender", "slow", {});
+    await slowStarted.promise;
+
+    await expect(pool.call("blender", "bad", {})).rejects.toThrow(
+      "invalid tool argument"
+    );
+    // The pooled connection must still be registered and open.
+    expect(pool.serverIds()).toEqual(["blender"]);
+    expect(slowAborted).toBe(false);
+
+    releaseSlow.resolve();
+    expect((await slowCall).text).toBe("slow-ok");
+
+    // Follow-up call reuses the same connection without reconnecting.
+    const followUp = await pool.call("blender", "slow", {});
+    expect(followUp.text).toBe("slow-ok");
+    expect(connects).toBe(1);
+    await pool.close();
+  });
+
+  it("evicts the pooled client on connection-level call failures (F39)", async () => {
+    let serverSideTransport: InMemoryTransport | null = null;
+    const server = new Server(
+      { name: "drop-mid-call", version: "0.0.1" },
+      { capabilities: { tools: {} } }
+    );
+    server.setRequestHandler(ListToolsRequestSchema, async () => ({
+      tools: [{ name: "hang", inputSchema: { type: "object", properties: {} } }]
+    }));
+    server.setRequestHandler(CallToolRequestSchema, async () => {
+      await serverSideTransport?.close();
+      return { content: [{ type: "text", text: "unreachable" }] };
+    });
+
+    const pool = new McpClientPool({
+      connect: async () => {
+        const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+        serverSideTransport = serverSide;
+        const client = new Client({ name: "test", version: "0" });
+        await Promise.all([
+          client.connect(clientSide),
+          server.connect(serverSide)
+        ]);
+        opened.push(server);
+        return client;
+      }
+    });
+
+    await pool.sync([config]);
+    await expect(pool.call("blender", "hang", {})).rejects.toThrow();
+    expect(pool.serverIds()).toEqual([]);
+    await pool.close();
+
+    // HTTP 503 outage also evicts the entry.
+    let closed = 0;
+    const httpPool = new McpClientPool({
+      connect: async () =>
+        ({
+          listTools: async () => ({ tools: [] }),
+          callTool: async () => {
+            throw new StreamableHTTPError(503, "Service unavailable");
+          },
+          close: async () => {
+            closed += 1;
+          }
+        }) as unknown as Client
+    });
+    await httpPool.sync([config]);
+    await expect(httpPool.call("blender", "anything", {})).rejects.toThrow(
+      "Service unavailable"
+    );
+    expect(httpPool.serverIds()).toEqual([]);
+    expect(closed).toBe(1);
+    await httpPool.close();
+  });
+
+  it("rejects repeated tools/list cursors and releases the pool queue (F40)", async () => {
+    let listCalls = 0;
+    const server = new Server(
+      { name: "cursor-loop", version: "0.0.1" },
+      { capabilities: { tools: {} } }
+    );
+    server.setRequestHandler(ListToolsRequestSchema, async () => {
+      listCalls += 1;
+      return {
+        tools: [{ name: "loop_tool", inputSchema: { type: "object", properties: {} } }],
+        nextCursor: "stuck-cursor"
+      };
+    });
+
+    const pool = new McpClientPool({
+      connect: async () => {
+        const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+        const client = new Client({ name: "test", version: "0" });
+        await Promise.all([
+          client.connect(clientSide),
+          server.connect(serverSide)
+        ]);
+        opened.push(server);
+        return client;
+      }
+    });
+
+    await pool.sync([config]);
+    const errors: string[] = [];
+    const tools = await getExternalMcpTools(pool, (id, err) =>
+      errors.push(`${id}:${err.message}`)
+    );
+    expect(tools).toEqual([]);
+    expect(listCalls).toBe(2);
+    expect(errors[0]).toMatch(/repeated.*cursor/i);
+    expect(pool.serverIds()).toEqual([]);
+
+    // Queue is released so subsequent sync completes immediately.
+    await pool.sync([]);
+    await pool.close();
+  });
+
+  it("collects multi-page tools/list results with distinct cursors (F40)", async () => {
+    const server = new Server(
+      { name: "paged", version: "0.0.1" },
+      { capabilities: { tools: {} } }
+    );
+    server.setRequestHandler(ListToolsRequestSchema, async (req) => {
+      if (!req.params?.cursor) {
+        return {
+          tools: [{ name: "page_one", inputSchema: { type: "object", properties: {} } }],
+          nextCursor: "page-2"
+        };
+      }
+      return {
+        tools: [{ name: "page_two", inputSchema: { type: "object", properties: {} } }]
+      };
+    });
+
+    const pool = new McpClientPool({
+      connect: async () => {
+        const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+        const client = new Client({ name: "test", version: "0" });
+        await Promise.all([
+          client.connect(clientSide),
+          server.connect(serverSide)
+        ]);
+        opened.push(server);
+        return client;
+      }
+    });
+
+    await pool.sync([config]);
+    const tools = await getExternalMcpTools(pool);
+    expect(tools.map((t) => t.name).sort()).toEqual([
+      "mcp_blender_page_one",
+      "mcp_blender_page_two"
+    ]);
+    await pool.close();
+  });
+
+  it("bounds hanging tools/list discovery by deadline and allows sync cancellation (F40)", async () => {
+    // 1. Discovery deadline expires after connect succeeds.
+    const timedOutServer = new Server(
+      { name: "slow-list", version: "0.0.1" },
+      { capabilities: { tools: {} } }
+    );
+    timedOutServer.setRequestHandler(
+      ListToolsRequestSchema,
+      () => new Promise(() => {})
+    );
+
+    const deadlinePool = new McpClientPool({
+      connectTimeoutMs: 5_000,
+      discoverTimeoutMs: 60,
+      connect: async () => {
+        const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+        const client = new Client({ name: "test", version: "0" });
+        await Promise.all([
+          client.connect(clientSide),
+          timedOutServer.connect(serverSide)
+        ]);
+        opened.push(timedOutServer);
+        return client;
+      }
+    });
+
+    await deadlinePool.sync([config]);
+    const errors: string[] = [];
+    const discovered = await getExternalMcpTools(deadlinePool, (id, err) =>
+      errors.push(`${id}:${err.message}`)
+    );
+    expect(discovered).toEqual([]);
+    expect(errors[0]).toContain("did not finish tool discovery within 60ms");
+    expect(deadlinePool.serverIds()).toEqual([]);
+    await deadlinePool.sync([]);
+    await deadlinePool.close();
+
+    // 2. Removing the server while tools/list is pending cancels discovery
+    // and unblocks the serialized queue immediately.
+    const listEntered = deferred<void>();
+    const cancelServer = new Server(
+      { name: "cancel-list", version: "0.0.1" },
+      { capabilities: { tools: {} } }
+    );
+    cancelServer.setRequestHandler(ListToolsRequestSchema, () => {
+      listEntered.resolve();
+      return new Promise(() => {});
+    });
+
+    const cancelPool = new McpClientPool({
+      connectTimeoutMs: 60_000,
+      discoverTimeoutMs: 60_000,
+      connect: async () => {
+        const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+        const client = new Client({ name: "test", version: "0" });
+        await Promise.all([
+          client.connect(clientSide),
+          cancelServer.connect(serverSide)
+        ]);
+        opened.push(cancelServer);
+        return client;
+      }
+    });
+
+    await cancelPool.sync([config]);
+    const discoveryPromise = getExternalMcpTools(cancelPool);
+    await listEntered.promise;
+    await cancelPool.sync([{ ...config, enabled: false }]);
+    expect(cancelPool.serverIds()).toEqual([]);
+    expect(await discoveryPromise).toEqual([]);
+    await cancelPool.close();
   });
 });
 

@@ -250,7 +250,7 @@ export function documentModelInterfaces(repository) {
   }
   function images(projectId) {
     return repository.query('assets', { prefix: { content_type: 'image' }, equals: projectId ? { project_id: projectId } : {},
-      orderBy: 'created_at', descending: true, limit: 1000 });
+      orderBy: 'created_at', descending: true });
   }
   function writeEntityMarker(target, args) {
     if (isSystemEntityMetadata(target.metadata)) {
@@ -373,11 +373,20 @@ export function documentModelInterfaces(repository) {
     async deleteTimelineSequence({ id }) { return repository.delete('timelines', id); },
     async getEntity({ id }) { return entityFromRow(repository.get('assets', id)); },
     async listEntities({ projectId, kind, tags, nameContains, limit }) {
+      const maxResults = limit !== undefined ? Math.max(limit, 0) : undefined;
+      if (maxResults === 0) return [];
       const wanted = nameContains ? norm(nameContains) : '';
-      const matched = images(projectId).map(entityFromRow).filter((entity) => entity !== null)
-        .filter((entity) => (!kind || entity.kind === kind) && (!wanted || norm(entity.name).includes(wanted))
-          && (!tags?.length || tags.every((tag) => (entity.tags ?? []).includes(tag))));
-      return limit !== undefined ? matched.slice(0, Math.max(limit, 0)) : matched;
+      const matched = [];
+      for (const asset of images(projectId)) {
+        const entity = entityFromRow(asset);
+        if (!entity) continue;
+        if (kind && entity.kind !== kind) continue;
+        if (wanted && !norm(entity.name).includes(wanted)) continue;
+        if (tags?.length && !tags.every((tag) => (entity.tags ?? []).includes(tag))) continue;
+        matched.push(entity);
+        if (maxResults !== undefined && matched.length >= maxResults) break;
+      }
+      return matched;
     },
     async upsertEntity(args) {
       const image = repository.get('assets', args.imageAssetId);

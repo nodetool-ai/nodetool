@@ -12,6 +12,7 @@
  * lower bound the caller can say so about (the `nodetool costs` convention).
  */
 
+import { and, desc, eq, like, lt, or, sql, type SQL } from "drizzle-orm";
 import {
   effectiveVoice,
   needsVoicing,
@@ -24,13 +25,16 @@ import type {
   Speaker as ProtocolSpeaker
 } from "@nodetool-ai/protocol/api-schemas/scripts.js";
 import {
+  ENTITY_METADATA_KEY,
   paceSpeed,
   readEntityMarker,
   type EntityMarker
 } from "@nodetool-ai/protocol";
 import { Application } from "./application.js";
+import { getPortableDb } from "./db-runtime.js";
 import { Game } from "./game.js";
-import { Asset } from "./asset.js";
+import { projectScopeCondition } from "./project-scope.js";
+import { assets } from "./schema/assets.js";
 import {
   listProjectTextFiles,
   listProjectWorkflows,
@@ -238,6 +242,8 @@ export interface ProjectSummary {
   documentsPartial: boolean;
   /** The project's entities, newest first. */
   entities: ProjectEntitySummary[];
+  /** True when the entity list hit {@link ENTITIES_PER_PROJECT}. */
+  entitiesPartial: boolean;
   spend: ProjectSpend;
 }
 
@@ -494,31 +500,100 @@ export function summarizeSpend(rows: SpendRow[], partial = false): ProjectSpend 
 // ── Entities ─────────────────────────────────────────────────────────────────
 
 /**
- * Image assets a project's entity read scans. An entity is an image asset
- * carrying the marker, and only the project's own assets are read — the
- * column is indexed, so this is not the library-wide scan the agent's
- * `list_entities` does.
+ * Entities a project overview keeps. Exported so tests can drive the overflow
+ * branch without writing 501 entity assets.
  */
-const PROJECT_ENTITY_ASSET_LIMIT = 500;
+export const ENTITIES_PER_PROJECT = 500;
+
+/** Candidate rows read per page when scanning marked entity images. */
+const ENTITY_SCAN_BATCH_SIZE = 500;
+
+const ENTITY_MARKER_PATTERN = `%${JSON.stringify(ENTITY_METADATA_KEY).replace(/[\\%_]/g, "\\$&")}%`;
+
+interface ProjectEntityRows {
+  entities: ProjectEntitySummary[];
+  partial: boolean;
+}
+
+/**
+ * Collect up to `limit` valid entities in a project, newest first, reporting
+ * whether more matching entities exist beyond `limit`.
+ *
+ * Filtering on the JSON marker pattern in SQL skips ordinary project images,
+ * and cursor pagination handles any number of false-positive text matches
+ * before applying the display bound to validated markers.
+ */
+async function loadProjectEntities(
+  userId: string,
+  projectId: string,
+  limit = ENTITIES_PER_PROJECT,
+  batchSizeOverride?: number
+): Promise<ProjectEntityRows> {
+  const maxEntities = Math.max(0, Math.trunc(limit));
+  const batchSize = Math.max(
+    1,
+    batchSizeOverride ?? Math.min(Math.max(maxEntities + 1, 50), ENTITY_SCAN_BATCH_SIZE)
+  );
+  const db = getPortableDb();
+  const baseConditions = [
+    eq(assets.user_id, userId),
+    projectScopeCondition(assets.project_id, userId, projectId),
+    like(assets.content_type, "image%"),
+    sql`${assets.metadata} LIKE ${ENTITY_MARKER_PATTERN} ESCAPE '\\'`
+  ];
+
+  const entities: ProjectEntitySummary[] = [];
+  let cursor: { updatedAt: string; id: string } | null = null;
+
+  for (;;) {
+    const where: SQL | undefined = cursor
+      ? and(
+          ...baseConditions,
+          or(
+            lt(assets.updated_at, cursor.updatedAt),
+            and(eq(assets.updated_at, cursor.updatedAt), lt(assets.id, cursor.id))
+          )!
+        )
+      : and(...baseConditions);
+    const rows: Array<{
+      id: string;
+      metadata: Record<string, unknown> | null;
+      updated_at: string;
+    }> = await db
+      .select({
+        id: assets.id,
+        metadata: assets.metadata,
+        updated_at: assets.updated_at
+      })
+      .from(assets)
+      .where(where)
+      .orderBy(desc(assets.updated_at), desc(assets.id))
+      .limit(batchSize);
+
+    for (const row of rows) {
+      const marker = readEntityMarker(row.metadata);
+      if (!marker) continue;
+      if (entities.length >= maxEntities) {
+        return { entities, partial: true };
+      }
+      entities.push({ ...marker, id: row.id, updatedAt: row.updated_at });
+    }
+    if (rows.length < batchSize) break;
+    const last = rows[rows.length - 1]!;
+    cursor = { updatedAt: last.updated_at, id: last.id };
+  }
+
+  return { entities, partial: false };
+}
 
 /** Every entity filed under this project, newest first. */
 export async function listProjectEntities(
   userId: string,
   projectId: string,
-  limit = PROJECT_ENTITY_ASSET_LIMIT
+  limit = ENTITIES_PER_PROJECT
 ): Promise<ProjectEntitySummary[]> {
-  const [rows] = await Asset.paginate(userId, {
-    contentType: "image",
-    projectId,
-    limit
-  });
-  const entities: ProjectEntitySummary[] = [];
-  for (const asset of rows) {
-    const marker = readEntityMarker(asset.metadata);
-    if (!marker) continue;
-    entities.push({ ...marker, id: asset.id, updatedAt: asset.updated_at });
-  }
-  return entities.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  const { entities } = await loadProjectEntities(userId, projectId, limit);
+  return entities;
 }
 
 // ── Gathering ────────────────────────────────────────────────────────────────
@@ -553,9 +628,10 @@ export const DOCUMENTS_PER_TYPE = 200;
  */
 export const LEDGER_CAP = 20_000;
 
-/** The caps a rollup reads with. Both are injectable so the overflow branches are testable. */
+/** The caps a rollup reads with. Injectable so the overflow branches are testable. */
 export interface ProjectSummaryLimits {
   documentsPerType?: number;
+  entitiesLimit?: number;
   ledgerCap?: number;
 }
 
@@ -800,11 +876,14 @@ export async function summarizeProject(
   projectId: string,
   limits: ProjectSummaryLimits = {}
 ): Promise<ProjectSummary> {
-  const { documentsPerType = DOCUMENTS_PER_TYPE, ledgerCap = LEDGER_CAP } =
-    limits;
-  const [rows, entities] = await Promise.all([
+  const {
+    documentsPerType = DOCUMENTS_PER_TYPE,
+    entitiesLimit = ENTITIES_PER_PROJECT,
+    ledgerCap = LEDGER_CAP
+  } = limits;
+  const [rows, entityRows] = await Promise.all([
     loadProjectDocuments(userId, projectId, documentsPerType),
-    listProjectEntities(userId, projectId)
+    loadProjectEntities(userId, projectId, entitiesLimit)
   ]);
   // Projected to the columns the rollup reads — a ledger row's `logs` and
   // `parameters` are never looked at here. One row past the cap, so a capped
@@ -847,7 +926,8 @@ export async function summarizeProject(
   return {
     documents,
     documentsPartial: rows.partial,
-    entities,
+    entities: entityRows.entities,
+    entitiesPartial: entityRows.partial,
     spend: summarizeSpend(ledger, ledgerPartial)
   };
 }
@@ -967,6 +1047,7 @@ export async function summarizeProjectList(
         ),
         documentsPartial: partial,
         entities: [],
+        entitiesPartial: false,
         spend: summarizeSpendGroups(projectGroups)
       });
     })

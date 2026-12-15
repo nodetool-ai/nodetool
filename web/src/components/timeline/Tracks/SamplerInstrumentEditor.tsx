@@ -56,15 +56,46 @@ export default function SamplerInstrumentEditor({
   const queryKey = ["sampler-assets", projectId];
   const assets = useQuery({
     queryKey,
-    queryFn: async () => {
-      const result = await trpcClient.assets.search.query({
-        query: "",
-        page_size: 500,
-        project_id: projectId
-      });
-      return result.assets.filter((asset) =>
-        asset.content_type?.startsWith("audio/")
-      );
+    queryFn: async ({ signal }) => {
+      const collected: Awaited<
+        ReturnType<typeof trpcClient.assets.search.query>
+      >["assets"] = [];
+      const seenIds = new Set<string>();
+      const seenCursors = new Set<string>();
+      let cursor: string | undefined;
+
+      while (true) {
+        if (signal.aborted) {
+          throw signal.reason ?? new Error("Aborted");
+        }
+        const input: Parameters<typeof trpcClient.assets.search.query>[0] = {
+          query: "",
+          content_type: "audio/",
+          page_size: 200,
+          project_id: projectId
+        };
+        if (cursor) {
+          input.cursor = cursor;
+        }
+        const result = await trpcClient.assets.search.query(input, { signal });
+        if (signal.aborted) {
+          throw signal.reason ?? new Error("Aborted");
+        }
+        for (const asset of result.assets) {
+          if (asset.content_type?.startsWith("audio/") && !seenIds.has(asset.id)) {
+            seenIds.add(asset.id);
+            collected.push(asset);
+          }
+        }
+        const nextCursor = result.next_cursor;
+        if (!nextCursor || seenCursors.has(nextCursor)) {
+          break;
+        }
+        seenCursors.add(nextCursor);
+        cursor = nextCursor;
+      }
+
+      return collected;
     },
     staleTime: 30000
   });

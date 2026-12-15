@@ -6,7 +6,9 @@
 #include <QMimeDatabase>
 #include <QTimer>
 #include <QUrlQuery>
+#include <algorithm>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <stop_token>
 #include <utility>
@@ -14,6 +16,137 @@
 #include "../host/HostCall.h"
 #include "../host/RowJson.h"
 namespace nodetool::node_editor {
+namespace {
+QVariantList filterAssetsForKind(const QString& kind, const QJsonArray& assets) { // json-boundary: asset rows
+ QVariantList rows;
+ for (const auto& entry : assets) {
+  const auto asset = entry.toObject();
+  const auto id = asset.value(QLatin1String("id")).toString();
+  const auto type = asset.value(QLatin1String("content_type")).toString();
+  if (id.isEmpty() || ((kind == QLatin1String("asset") || kind == QLatin1String("document"))
+                           ? type.isEmpty() || type == QLatin1String("folder")
+                           : !type.startsWith(kind + QLatin1Char('/')))) {
+   continue;
+  }
+  rows.append(asset.toVariantMap());
+ }
+ return rows;
+}
+
+// Shared between the async Rows::listPage forward chain and the completion stop callback
+// so cancellation reaches whichever page operation is currently in flight.
+struct LocalPickerSearch {
+ std::shared_ptr<nodetool::rows::Rows> rows;
+ nodetool::Completion<QJsonValue> completion;
+ QJsonObject baseQuery; // json-boundary: list query
+ QString needle;
+ bool excludeFolders = false;
+ QSet<QString> seenCursors;
+ QSet<QString> seenIds;
+ // Guards activeCancel across worker completion threads and caller stop-token threads.
+ std::mutex mutex;
+ std::function<void()> activeCancel;
+ std::optional<std::stop_callback<std::function<void()>>> stopCb;
+};
+
+void fetchLocalPickerSearchPage(const std::shared_ptr<LocalPickerSearch>& state, const QString& cursor) {
+ if (state->completion.stopToken().stop_requested()) {
+  state->completion.complete(nodetool::Error{nodetool::Errc::Cancelled, "cancelled", {}});
+  return;
+ }
+ QJsonObject listQuery = state->baseQuery; // json-boundary: list query
+ if (!cursor.isEmpty()) { listQuery.insert(QStringLiteral("cursor"), cursor); }
+ nodetool::rows::ListOptions options;
+ options.rawQueryJson = QJsonDocument(listQuery).toJson(QJsonDocument::Compact).toStdString(); // json-boundary: list query
+ auto call = state->rows->listPage(nodetool::rows::Kind::Asset, std::move(options))
+                 .forward([state](nodetool::Result<nodetool::rows::RowPage> page) mutable {
+                  {
+                   std::lock_guard lock(state->mutex);
+                   state->activeCancel = {};
+                  }
+                  if (!page) { state->completion.complete(page.error()); return; }
+                  auto assets = rowjson::assets(page.value());
+                  if (!assets) { state->completion.complete(assets.error()); return; }
+                  QJsonArray filtered; // json-boundary: asset rows
+                  for (const auto& entry : assets.value()) {
+                   const auto asset = entry.toObject();
+                   const auto id = asset.value(QLatin1String("id")).toString();
+                   if (!id.isEmpty() && state->seenIds.contains(id)) { continue; }
+                   if (state->excludeFolders) {
+                    const auto type = asset.value(QLatin1String("content_type")).toString();
+                    if (type.isEmpty() || type == QLatin1String("folder")) { continue; }
+                   }
+                   if (!state->needle.isEmpty() &&
+                       !asset.value(QLatin1String("name")).toString().contains(state->needle, Qt::CaseInsensitive)) {
+                    continue;
+                   }
+                   if (!id.isEmpty()) { state->seenIds.insert(id); }
+                   filtered.append(asset);
+                  }
+                  QString nextCursor = page.value().hasMore
+                                           ? QString::fromStdString(page.value().nextCursor)
+                                           : QString();
+                  if (!nextCursor.isEmpty() && state->seenCursors.contains(nextCursor)) {
+                   nextCursor.clear();
+                  }
+                  if (filtered.isEmpty() && !nextCursor.isEmpty() && !state->completion.stopToken().stop_requested()) {
+                   state->seenCursors.insert(nextCursor);
+                   fetchLocalPickerSearchPage(state, nextCursor);
+                   return;
+                  }
+                  state->completion.complete(QJsonValue(QJsonObject{
+                      {QStringLiteral("assets"), filtered},
+                      {QStringLiteral("next_cursor"), nextCursor.isEmpty() ? QJsonValue::Null : QJsonValue(nextCursor)}
+                  })); // json-boundary: tRPC wire response
+                 });
+ {
+  std::lock_guard lock(state->mutex);
+  state->activeCancel = [call] {
+   if (auto live = call.lock()) { live->cancel(false); }
+  };
+ }
+ if (state->completion.stopToken().stop_requested()) {
+  std::function<void()> cancelNow;
+  {
+   std::lock_guard lock(state->mutex);
+   cancelNow = std::exchange(state->activeCancel, {});
+  }
+  if (cancelNow) { cancelNow(); }
+ }
+}
+
+nodetool::Op<QJsonValue> localPickerSearch(std::shared_ptr<nodetool::rows::Rows> rows, const QJsonObject& obj) { // json-boundary: tRPC query input
+ auto state = std::make_shared<LocalPickerSearch>();
+ state->rows = std::move(rows);
+ state->needle = obj.value(QLatin1String("query")).toString().trimmed();
+ const QString contentType = obj.value(QLatin1String("content_type")).toString();
+ state->excludeFolders = contentType.isEmpty() || contentType == QLatin1String("document");
+ QJsonObject baseQuery{{"page_size", std::max(1, obj.value(QLatin1String("page_size")).toInt(100))}}; // json-boundary: list query
+ if (!contentType.isEmpty() && contentType != QLatin1String("document")) {
+  baseQuery.insert(QStringLiteral("content_type"), contentType);
+ }
+ if (!obj.value(QLatin1String("project_id")).toString().isEmpty()) {
+  baseQuery.insert(QStringLiteral("project_id"), obj.value(QLatin1String("project_id")));
+ }
+ state->baseQuery = std::move(baseQuery);
+ const QString initialCursor = obj.value(QLatin1String("cursor")).toString();
+ if (!initialCursor.isEmpty()) { state->seenCursors.insert(initialCursor); }
+ auto op = state->completion.operation();
+ std::weak_ptr<LocalPickerSearch> weakState = state;
+ state->stopCb.emplace(state->completion.stopToken(), std::function<void()>([weakState] {
+  if (auto live = weakState.lock()) {
+   std::function<void()> cancelNow;
+   {
+    std::lock_guard lock(live->mutex);
+    cancelNow = std::exchange(live->activeCancel, {});
+   }
+   if (cancelNow) { cancelNow(); }
+  }
+ }));
+ fetchLocalPickerSearchPage(state, initialCursor);
+ return op;
+}
+} // namespace
 AssetPickerController::AssetPickerController(QObject* parent) : QObject(parent) {}
 void AssetPickerController::cancel(const QString& key) {
  m_serials.remove(key);
@@ -50,15 +183,7 @@ void AssetPickerController::search(const QString& key, const QString& kind, cons
  searchRows(key, serial, kind, text, cursor);
 }
 void AssetPickerController::emitListed(const QString& key, const QString& kind, const QJsonArray& assets, const QString& next) {
- QVariantList rows;
- for (const auto& entry : assets) {
-  const auto asset = entry.toObject();
-  if (asset.value("id").toString().isEmpty() || ((kind == "asset" || kind == "document") ? asset.value("content_type").toString().isEmpty() || asset.value("content_type") == "folder" : !asset.value("content_type").toString().startsWith(kind + "/"))) {
-   continue;
-  }
-  rows.append(asset.toVariantMap());
- }
- emit listed(key, rows, next);
+ emit listed(key, filterAssetsForKind(kind, assets), next);
 }
 void AssetPickerController::setHost(const std::shared_ptr<EditorHost>& host) {
  if (!host) { setRows(nullptr, {}, {}); return; }
@@ -68,35 +193,7 @@ void AssetPickerController::setHost(const std::shared_ptr<EditorHost>& host) {
   auto live = weak.lock();
   if (!live) { return rowjson::failedOp<QJsonValue>(nodetool::Error{nodetool::Errc::Cancelled, "host closed", {}}); }
   if (live->isLocal() && procedure == QLatin1String("assets.search") && live->rows()) {
-   const auto obj = input.toObject();
-   const QString needle = obj.value(QLatin1String("query")).toString().trimmed();
-   QJsonObject listQuery{{"page_size", 1000}}; // json-boundary: list query
-   if (!obj.value(QLatin1String("content_type")).toString().isEmpty()) {
-    listQuery.insert(QStringLiteral("content_type"), obj.value(QLatin1String("content_type")));
-   }
-   nodetool::rows::ListOptions options;
-   options.rawQueryJson = QJsonDocument(listQuery).toJson(QJsonDocument::Compact).toStdString(); // json-boundary: list query
-   nodetool::Completion<QJsonValue> completion;
-   auto op = completion.operation();
-   auto stopCall = std::make_shared<std::optional<std::stop_callback<std::function<void()>>>>();
-   auto call = live->rows()->listPage(nodetool::rows::Kind::Asset, std::move(options))
-                   .forward([completion, stopCall, needle](nodetool::Result<nodetool::rows::RowPage> page) mutable {
-                    if (!page) { completion.complete(page.error()); return; }
-                    auto assets = rowjson::assets(page.value());
-                    if (!assets) { completion.complete(assets.error()); return; }
-                    QJsonArray filtered; // json-boundary: asset rows
-                    for (const auto& entry : assets.value()) {
-                     const auto asset = entry.toObject();
-                     if (needle.isEmpty() || asset.value(QLatin1String("name")).toString().contains(needle, Qt::CaseInsensitive)) {
-                      filtered.append(asset);
-                     }
-                    }
-                    completion.complete(QJsonValue(QJsonObject{{"assets", filtered}})); // json-boundary: tRPC wire response
-                   });
-   stopCall->emplace(completion.stopToken(), std::function<void()>([call] {
-    if (auto state = call.lock()) { state->cancel(false); }
-   }));
-   return op;
+   return localPickerSearch(live->rows(), input.toObject());
   }
   return live->rpc().query(procedure, input);
  }, host->baseUrl(), [weak](const QString& filePath, const QJsonObject& json) -> nodetool::Op<QByteArray> { // json-boundary: REST multipart metadata
@@ -113,25 +210,47 @@ void AssetPickerController::setRows(std::shared_ptr<nodetool::rows::Rows> rows, 
  const auto pending = std::exchange(m_pending, {});
  for (const auto& run : pending) { run(); }
 }
-void AssetPickerController::searchRows(const QString& key, quint64 serial, const QString& kind, const QString& text, const QString& cursor) {
- const auto finish = [self = QPointer(this), key, serial, kind](nodetool::Result<QJsonArray> assets, const QString& next) {
+void AssetPickerController::searchRows(const QString& key, quint64 serial, const QString& kind, const QString& text, const QString& cursor,
+                                       std::shared_ptr<QSet<QString>> seenCursors) {
+ // Shared across sequential UI-thread callbacks when local filtering empties a page and continues to the next cursor.
+ if (!seenCursors) { seenCursors = std::make_shared<QSet<QString>>(); }
+ if (!cursor.isEmpty()) { seenCursors->insert(cursor); }
+ const auto finish = [self = QPointer(this), key, serial, kind, text, seenCursors](nodetool::Result<QJsonArray> assets, const QString& next) {
   if (!self || !self->current(key, serial)) { return; }
+  if (!assets) {
+   self->m_tasks.remove(key); self->m_serials.remove(key);
+   emit self->failed(key, tr("Could not load assets (%1). Retry the search.").arg(QString::fromStdString(assets.error().message)));
+   return;
+  }
+  const auto filtered = filterAssetsForKind(kind, assets.value());
+  QString nextCursor = next;
+  if (!nextCursor.isEmpty() && seenCursors->contains(nextCursor)) { nextCursor.clear(); }
+  if (filtered.isEmpty() && !nextCursor.isEmpty()) {
+   seenCursors->insert(nextCursor);
+   QTimer::singleShot(0, self.data(), [self, key, serial, kind, text, nextCursor, seenCursors] {
+    if (self && self->current(key, serial)) {
+     self->searchRows(key, serial, kind, text, nextCursor, seenCursors);
+    }
+   });
+   return;
+  }
   self->m_tasks.remove(key); self->m_serials.remove(key);
-  if (!assets) { emit self->failed(key, tr("Could not load assets (%1). Retry the search.").arg(QString::fromStdString(assets.error().message))); return; }
-  self->emitListed(key, kind, assets.value(), next);
+  emit self->listed(key, filtered, nextCursor);
  };
+ // Shared with m_tasks and the async continuation so replacement or cancel() drops the active op.
  auto task = std::make_shared<nodetool::Task>();
  m_tasks.insert(key, task);
- // A plain list, which Rows serves on every backend, which Rows serves on every backend.
+ // A plain list, which Rows serves on every backend.
  const auto list = [this, task, kind, cursor, finish] {
   QJsonObject input{{"page_size", 100}}; // json-boundary: list query
-  if (kind != "asset") { input.insert("content_type", kind); }
+  if (kind != "asset" && kind != "document") { input.insert("content_type", kind); }
   if (!cursor.isEmpty()) { input.insert("cursor", cursor); }
   nodetool::rows::ListOptions options;
   options.rawQueryJson = QJsonDocument(input).toJson(QJsonDocument::Compact).toStdString(); // json-boundary: list query
   *task = m_rows->listPage(nodetool::rows::Kind::Asset, std::move(options)).then(m_receiver, [finish](nodetool::Result<nodetool::rows::RowPage> page) {
    if (!page) { finish(page.error(), {}); return; }
-   finish(rowjson::assets(page.value()), QString::fromStdString(page.value().nextCursor));
+   const QString next = page.value().hasMore ? QString::fromStdString(page.value().nextCursor) : QString();
+   finish(rowjson::assets(page.value()), next);
   });
  };
  // An unfiltered list is the home folder only, so browsing any asset or
@@ -153,7 +272,9 @@ void AssetPickerController::searchRows(const QString& key, quint64 serial, const
   }
   if (!data) { finish(data.error(), {}); return; }
   if (!object.value("assets").isArray()) { finish(nodetool::Error{nodetool::Errc::Corrupt, "search reply has no assets", {}}, {}); return; }
-  finish(object.value("assets").toArray(), object.value("next_cursor").toString());
+  QString next = object.value("next_cursor").toString();
+  if (next.isEmpty()) { next = object.value("next").toString(); }
+  finish(object.value("assets").toArray(), next);
  });
 }
 void AssetPickerController::describeRows(const QString& key, quint64 serial, const QString& id) {

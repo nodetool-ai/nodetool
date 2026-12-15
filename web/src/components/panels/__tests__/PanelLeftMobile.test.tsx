@@ -100,12 +100,7 @@ jest.mock("../../workspace/openPageTab", () => ({
 
 jest.mock("../../assets/AssetGrid", () => ({
   __esModule: true,
-  default: ({ forceGlobalAssets }: { forceGlobalAssets?: boolean }) => (
-    <div
-      data-testid="asset-grid"
-      data-force-global={String(Boolean(forceGlobalAssets))}
-    />
-  )
+  default: () => <div data-testid="asset-grid" />
 }));
 jest.mock("../../node_menu/NodeLibrary", () => () => (
   <div data-testid="node-library" />

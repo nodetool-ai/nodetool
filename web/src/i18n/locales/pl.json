@@ -16358,11 +16358,6 @@
       "newFolderName": "Nowa nazwa folderu",
       "newFolder": "Nowy folder…",
       "createError": "Nie można utworzyć folderu: {{error}}"
-    },
-    "workflowTree": {
-      "workflows": "Przepływy pracy",
-      "searchPlaceholder": "Przeszukaj przepływy pracy",
-      "noWorkflows": "Brak przepływów pracy"
     }
   },
   "i18n-next42-assets-grid": {
@@ -16402,10 +16397,6 @@
         "favorites": {
           "title": "Nie ma jeszcze ulubionych",
           "description": "Oznacz zasób gwiazdką, aby znaleźć go tutaj z dowolnego folderu."
-        },
-        "workflow": {
-          "title": "Nie ma jeszcze wyników tego przepływu pracy",
-          "description": "Uruchom przepływ pracy, aby wygenerować zasoby, lub upuść tutaj pliki, aby dodać dane wejściowe."
         },
         "folder": {
           "title": "Ten folder jest pusty",

@@ -52,8 +52,10 @@ import {
   MCP_MAX_SESSIONS_PER_USER,
   MCP_SCOPE_REQUIRED_MESSAGE,
   MCP_SESSION_IDLE_TTL_MS,
-  mcpHttpSessionCount
+  mcpHttpSessionCount,
+  type ForwardMcpStdioOptions
 } from "../src/mcp-server.js";
+import { probeMcpLaunch } from "../src/mcp-client-config.js";
 import {
   MCP_CAPABILITIES_RESOURCE_URI,
   MCP_SANDBOX_RESOURCE_URI,
@@ -907,43 +909,84 @@ describe("stdio HTTP forwarding", () => {
    * replace what the next fetches do; `posts` records each POST's JSON-RPC
    * method and whether it carried the no-timeout dispatcher.
    */
-  async function startForwarder() {
-    const posts: Array<{ method: string; dispatcher: boolean }> = [];
+  async function startForwarder(opts?: {
+    forwarderOptions?: ForwardMcpStdioOptions;
+    skipInitialized?: boolean;
+    useFactoryTransport?: boolean;
+  }) {
+    const posts: Array<{
+      method: string;
+      id?: string | number;
+      dispatcher: boolean;
+      sessionId: string | null;
+    }> = [];
+    const requests: Array<{ method: string; sessionId: string | null }> = [];
     let fail: (() => Promise<Response>) | undefined;
+    let intercept:
+      | ((context: {
+          request: Request;
+          init?: RequestInit;
+          body?: Record<string, unknown>;
+          proceed: () => Promise<Response>;
+        }) => Promise<Response>)
+      | undefined;
     vi.stubGlobal("fetch", async (input: URL | Request, init?: RequestInit) => {
       // As the real fetch does, a closed transport's aborted signal fails
       // the request before it is sent.
       init?.signal?.throwIfAborted();
       const request = new Request(input, init);
+      requests.push({
+        method: request.method,
+        sessionId: request.headers.get("mcp-session-id")
+      });
+      let body: Record<string, unknown> | undefined;
       if (request.method === "POST") {
-        const body = (await request.clone().json()) as { method?: string };
+        body = (await request.clone().json()) as Record<string, unknown>;
         posts.push({
-          method: body.method ?? "response",
-          dispatcher: Boolean((init as { dispatcher?: unknown })?.dispatcher)
+          method: typeof body.method === "string" ? body.method : "response",
+          id:
+            typeof body.id === "string" || typeof body.id === "number"
+              ? body.id
+              : undefined,
+          dispatcher: Boolean((init as { dispatcher?: unknown })?.dispatcher),
+          sessionId: request.headers.get("mcp-session-id")
         });
       }
-      if (fail && request.method === "POST") return fail();
-      const response = await handleMcpHttpRequest(request, {
-        agentToolsScope: { userId: "1", source: "local-dev-http" }
-      });
-      if (!response) throw new Error("Missing MCP response");
-      return response;
+      const proceed = async (): Promise<Response> => {
+        if (fail && request.method === "POST") return fail();
+        const response = await handleMcpHttpRequest(request, {
+          agentToolsScope: { userId: "1", source: "local-dev-http" }
+        });
+        if (!response) throw new Error("Missing MCP response");
+        return response;
+      };
+      if (intercept) {
+        return intercept({ request, init, body, proceed });
+      }
+      return proceed();
     });
     const input = new PassThrough();
     const output = new PassThrough();
-    const stdio = new StdioServerTransport(input, output);
+    const stdio = opts?.useFactoryTransport
+      ? createMcpStdioTransport(input, output)
+      : new StdioServerTransport(input, output);
     let closed = false;
     const lines: Array<Record<string, unknown>> = [];
     output.on("data", (chunk: Buffer) => {
       for (const line of chunk.toString().trim().split("\n")) {
-        lines.push(JSON.parse(line) as Record<string, unknown>);
+        if (line) lines.push(JSON.parse(line) as Record<string, unknown>);
       }
     });
     expect(
-      await forwardMcpStdioToLocalServer("http://127.0.0.1:7777/mcp", stdio)
+      await forwardMcpStdioToLocalServer(
+        "http://127.0.0.1:7777/mcp",
+        stdio,
+        opts?.forwarderOptions
+      )
     ).toBe(true);
     // Drop the probe handshake; only the forwarded session matters here.
     posts.length = 0;
+    requests.length = 0;
     const onclose = stdio.onclose;
     stdio.onclose = () => {
       closed = true;
@@ -969,14 +1012,18 @@ describe("stdio HTTP forwarding", () => {
       }
     });
     await reply(1);
-    write({ method: "notifications/initialized" });
-    await vi.waitFor(() =>
-      expect(posts.map((post) => post.method)).toContain(
-        "notifications/initialized"
-      )
-    );
+    if (!opts?.skipInitialized) {
+      write({ method: "notifications/initialized" });
+      await vi.waitFor(() =>
+        expect(posts.map((post) => post.method)).toContain(
+          "notifications/initialized"
+        )
+      );
+    }
     return {
+      input,
       posts,
+      requests,
       lines,
       stdio,
       write,
@@ -984,6 +1031,9 @@ describe("stdio HTTP forwarding", () => {
       isClosed: () => closed,
       setFail: (next: (() => Promise<Response>) | undefined) => {
         fail = next;
+      },
+      setIntercept: (next: typeof intercept) => {
+        intercept = next;
       }
     };
   }
@@ -1110,6 +1160,526 @@ describe("stdio HTTP forwarding", () => {
     forwarder.write({ id: 3, method: "tools/list" });
     expect((await forwarder.reply(3)).error).toBeUndefined();
     await forwarder.stdio.close();
+  });
+
+  // F1: queued request must not open another session or execute after stdio closes
+  it("does not execute a queued request or retain a session when stdio closes during a failing reconnect", async () => {
+    const forwarder = await startForwarder({
+      forwarderOptions: {
+        reconnectDelayMs: 20,
+        handshakeTimeoutMs: 500,
+        terminateTimeoutMs: 200
+      }
+    });
+    closeAllMcpHttpSessions();
+
+    let releaseReconnectInit: ((res: Response) => void) | undefined;
+    let initAttemptStarted!: () => void;
+    const initAttemptPromise = new Promise<void>((resolve) => {
+      initAttemptStarted = resolve;
+    });
+    let refusedOnce = false;
+
+    forwarder.setIntercept(async ({ request, body, proceed }) => {
+      if (request.method === "POST" && body?.method === "tools/list" && body.id === 2 && !refusedOnce) {
+        refusedOnce = true;
+        throw new TypeError("fetch failed", {
+          cause: Object.assign(new Error("connect ECONNREFUSED"), {
+            code: "ECONNREFUSED"
+          })
+        });
+      }
+      if (request.method === "POST" && body?.method === "initialize") {
+        initAttemptStarted();
+        return await new Promise<Response>((resolve) => {
+          releaseReconnectInit = resolve;
+        });
+      }
+      return proceed();
+    });
+
+    // Request A starts reconnecting.
+    forwarder.write({ id: 2, method: "tools/list" });
+    await initAttemptPromise;
+
+    // Request B queues behind A's in-flight reconnection.
+    forwarder.write({
+      id: 3,
+      method: "tools/call",
+      params: { name: "execute_code", arguments: { code: "return 1;" } }
+    });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    // Client disconnects while A's reconnect handshake is still pending.
+    const closing = forwarder.stdio.close();
+    // Server recovers right after A's handshake returns 503.
+    forwarder.setIntercept(undefined);
+    releaseReconnectInit?.(new Response("Starting", { status: 503 }));
+    await closing;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    expect(
+      forwarder.posts.filter((post) => post.method === "tools/call")
+    ).toHaveLength(0);
+    expect(mcpHttpSessionCount()).toBe(0);
+  });
+
+  // F1: replacement session completing during shutdown must be terminated, not retained
+  it("terminates a replacement session that finishes opening during shutdown", async () => {
+    const forwarder = await startForwarder({
+      forwarderOptions: {
+        reconnectDelayMs: 20,
+        handshakeTimeoutMs: 500,
+        terminateTimeoutMs: 200
+      }
+    });
+    closeAllMcpHttpSessions();
+
+    let releaseInit!: () => void;
+    let initReached!: () => void;
+    const initReachedPromise = new Promise<void>((resolve) => {
+      initReached = resolve;
+    });
+    let first404 = true;
+
+    forwarder.setIntercept(async ({ request, body, proceed }) => {
+      if (request.method === "POST" && body?.method === "tools/list" && first404) {
+        first404 = false;
+        return new Response("Session not found", { status: 404 });
+      }
+      if (request.method === "POST" && body?.method === "initialize") {
+        const realResponse = await proceed();
+        initReached();
+        await new Promise<void>((resolve) => {
+          releaseInit = resolve;
+        });
+        return realResponse;
+      }
+      return proceed();
+    });
+
+    forwarder.write({ id: 2, method: "tools/list" });
+    await initReachedPromise;
+    expect(mcpHttpSessionCount()).toBe(1);
+
+    const closing = forwarder.stdio.close();
+    releaseInit();
+    await closing;
+
+    expect(mcpHttpSessionCount()).toBe(0);
+  });
+
+  // F2: queued request + notifications/cancelled behind a failing reconnect
+  it("consumes cancellation for a queued request during reconnect without executing it or opening a session", async () => {
+    const forwarder = await startForwarder({
+      forwarderOptions: {
+        reconnectDelayMs: 20,
+        handshakeTimeoutMs: 500,
+        terminateTimeoutMs: 200
+      }
+    });
+    closeAllMcpHttpSessions();
+
+    let releaseReconnectInit: ((res: Response) => void) | undefined;
+    let initStarted!: () => void;
+    const initStartedPromise = new Promise<void>((resolve) => {
+      initStarted = resolve;
+    });
+    let refusedOnce = false;
+
+    forwarder.setIntercept(async ({ request, body, proceed }) => {
+      if (request.method === "POST" && body?.id === 2 && !refusedOnce) {
+        refusedOnce = true;
+        throw new TypeError("fetch failed", {
+          cause: Object.assign(new Error("connect ECONNREFUSED"), {
+            code: "ECONNREFUSED"
+          })
+        });
+      }
+      if (request.method === "POST" && body?.method === "initialize") {
+        initStarted();
+        return await new Promise<Response>((resolve) => {
+          releaseReconnectInit = resolve;
+        });
+      }
+      return proceed();
+    });
+
+    // Request A triggers reconnect.
+    forwarder.write({ id: 2, method: "tools/list" });
+    await initStartedPromise;
+
+    // Request B and its cancellation both arrive while A's reconnect is failing.
+    forwarder.write({
+      id: 3,
+      method: "tools/call",
+      params: { name: "execute_code", arguments: { code: "return 42;" } }
+    });
+    forwarder.write({
+      method: "notifications/cancelled",
+      params: { requestId: 3, reason: "user cancelled" }
+    });
+
+    // Server recovers as A's reconnect fails with 503.
+    forwarder.setIntercept(undefined);
+    releaseReconnectInit?.(new Response("Starting", { status: 503 }));
+
+    expect((await forwarder.reply(2)).error).toBeDefined();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    // Tool call B never executed and no session was opened just for cancellation.
+    expect(
+      forwarder.posts.filter((post) => post.method === "tools/call")
+    ).toHaveLength(0);
+    expect(
+      forwarder.posts.filter(
+        (post) => post.method === "notifications/cancelled"
+      )
+    ).toHaveLength(0);
+    expect(mcpHttpSessionCount()).toBe(0);
+
+    // A later uncancelled request still recovers cleanly.
+    forwarder.write({ id: 4, method: "tools/list" });
+    expect((await forwarder.reply(4)).error).toBeUndefined();
+    await forwarder.stdio.close();
+  });
+
+  // F29: JSON-RPC error or wrong server identity during initialize replay must be rejected
+  it("rejects a JSON-RPC error or wrong server identity during handshake replay", async () => {
+    const forwarder = await startForwarder({
+      forwarderOptions: {
+        reconnectDelayMs: 20,
+        handshakeTimeoutMs: 500,
+        terminateTimeoutMs: 200
+      }
+    });
+
+    let phase: "404" | "jsonrpc-error" | "wrong-server" | "normal" = "404";
+    forwarder.setIntercept(async ({ request, body, proceed }) => {
+      if (request.method === "POST" && body?.method === "tools/list" && phase === "404") {
+        phase = "jsonrpc-error";
+        return new Response("Session not found", { status: 404 });
+      }
+      if (request.method === "POST" && body?.method === "initialize" && phase === "jsonrpc-error") {
+        phase = "wrong-server";
+        return new Response(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            id: body.id,
+            error: { code: -32603, message: "init failed" }
+          }),
+          {
+            status: 200,
+            headers: {
+              "content-type": "application/json",
+              "mcp-session-id": "bad-init-error-session"
+            }
+          }
+        );
+      }
+      if (request.method === "POST" && body?.method === "initialize" && phase === "wrong-server") {
+        phase = "normal";
+        return new Response(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            id: body.id,
+            result: {
+              protocolVersion: "2025-06-18",
+              capabilities: {},
+              serverInfo: { name: "Not NodeTool", version: "1.0.0" }
+            }
+          }),
+          {
+            status: 200,
+            headers: {
+              "content-type": "application/json",
+              "mcp-session-id": "wrong-server-session"
+            }
+          }
+        );
+      }
+      return proceed();
+    });
+
+    forwarder.write({ id: 2, method: "tools/list" });
+    const errReply = await forwarder.reply(2);
+    expect(errReply.error).toMatchObject({
+      message: expect.stringContaining("Replaying MCP initialize failed")
+    });
+    expect(
+      forwarder.posts.filter(
+        (post) => post.sessionId === "bad-init-error-session"
+      )
+    ).toHaveLength(0);
+    expect(forwarder.requests).toContainEqual({
+      method: "DELETE",
+      sessionId: "bad-init-error-session"
+    });
+
+    // Next attempt gets wrong server identity and is also rejected & terminated.
+    forwarder.write({ id: 3, method: "tools/list" });
+    const wrongIdentityReply = await forwarder.reply(3);
+    expect(wrongIdentityReply.error).toMatchObject({
+      message: expect.stringContaining("Unexpected server identity")
+    });
+    expect(
+      forwarder.posts.filter(
+        (post) => post.sessionId === "wrong-server-session"
+      )
+    ).toHaveLength(0);
+    expect(forwarder.requests).toContainEqual({
+      method: "DELETE",
+      sessionId: "wrong-server-session"
+    });
+
+    // Once the real server answers, recovery succeeds.
+    forwarder.write({ id: 4, method: "tools/list" });
+    expect((await forwarder.reply(4)).error).toBeUndefined();
+    await forwarder.stdio.close();
+  });
+
+  // F30: notifications/initialized must be bounded by the handshake deadline and clean up the allocated session
+  it("bounds notifications/initialized during reconnect and terminates the leaked session on timeout", async () => {
+    const forwarder = await startForwarder({
+      forwarderOptions: {
+        reconnectWindowMs: 250,
+        reconnectDelayMs: 20,
+        handshakeTimeoutMs: 120,
+        terminateTimeoutMs: 200
+      }
+    });
+    closeAllMcpHttpSessions();
+
+    let first404 = true;
+    let stallInitialized = true;
+    let stalledSignalAborted = false;
+
+    forwarder.setIntercept(async ({ request, init, body, proceed }) => {
+      if (request.method === "POST" && body?.method === "tools/list" && first404) {
+        first404 = false;
+        return new Response("Session not found", { status: 404 });
+      }
+      if (
+        request.method === "POST" &&
+        body?.method === "notifications/initialized" &&
+        stallInitialized
+      ) {
+        stallInitialized = false;
+        return await new Promise<Response>((_, reject) => {
+          init?.signal?.addEventListener(
+            "abort",
+            () => {
+              stalledSignalAborted = true;
+              reject(new DOMException("Aborted", "AbortError"));
+            },
+            { once: true }
+          );
+        });
+      }
+      return proceed();
+    });
+
+    const started = performance.now();
+    forwarder.write({ id: 2, method: "tools/list" });
+    const reply = await forwarder.reply(2);
+    expect(performance.now() - started).toBeLessThan(2000);
+    expect(reply.error).toMatchObject({
+      message: expect.stringContaining("timed out")
+    });
+    expect(stalledSignalAborted).toBe(true);
+    expect(mcpHttpSessionCount()).toBe(0);
+
+    // Next request succeeds and closing leaves zero sessions.
+    forwarder.write({ id: 3, method: "tools/list" });
+    expect((await forwarder.reply(3)).error).toBeUndefined();
+    expect(mcpHttpSessionCount()).toBe(1);
+    await forwarder.stdio.close();
+    expect(mcpHttpSessionCount()).toBe(0);
+  });
+
+  // F31: notifications/initialized hitting 404 must not be sent twice on the replacement transport
+  it("does not send notifications/initialized twice when the initial notification triggers reconnect", async () => {
+    const forwarder = await startForwarder({ skipInitialized: true });
+
+    let failFirstInitialized = true;
+    forwarder.setIntercept(async ({ request, body, proceed }) => {
+      if (
+        request.method === "POST" &&
+        body?.method === "notifications/initialized" &&
+        failFirstInitialized
+      ) {
+        failFirstInitialized = false;
+        return new Response("Session not found", { status: 404 });
+      }
+      return proceed();
+    });
+
+    forwarder.write({ method: "notifications/initialized" });
+    forwarder.write({ id: 2, method: "tools/list" });
+    const reply = await forwarder.reply(2);
+    expect(reply.error).toBeUndefined();
+
+    // Wait briefly for the SDK's post-initialized GET probe to settle.
+    await new Promise((resolve) => setTimeout(resolve, 30));
+
+    // Exactly two notifications/initialized POSTs total: the initial 404 and the single replay.
+    const initializedPosts = forwarder.posts.filter(
+      (post) => post.method === "notifications/initialized"
+    );
+    expect(initializedPosts).toHaveLength(2);
+    const getRequests = forwarder.requests.filter((req) => req.method === "GET");
+    expect(getRequests).toHaveLength(1);
+    await forwarder.stdio.close();
+  });
+
+  // F32: retiring a failed transport must not abort an unrelated in-flight sibling call
+  it("retires a failed transport without aborting an unrelated in-flight sibling call", async () => {
+    const forwarder = await startForwarder({
+      forwarderOptions: {
+        reconnectDelayMs: 20,
+        drainTimeoutMs: 5_000,
+        terminateTimeoutMs: 200
+      }
+    });
+
+    let releaseSibling!: () => void;
+    let siblingStarted!: () => void;
+    const siblingStartedPromise = new Promise<void>((resolve) => {
+      siblingStarted = resolve;
+    });
+    let siblingSignal: AbortSignal | null | undefined;
+    let refusedReq3 = false;
+
+    forwarder.setIntercept(async ({ request, init, body, proceed }) => {
+      if (request.method === "POST" && body?.id === 2) {
+        siblingSignal = init?.signal;
+        siblingStarted();
+        await new Promise<void>((resolve) => {
+          releaseSibling = resolve;
+        });
+        init?.signal?.throwIfAborted();
+        return proceed();
+      }
+      if (request.method === "POST" && body?.id === 3 && !refusedReq3) {
+        refusedReq3 = true;
+        throw new TypeError("fetch failed", {
+          cause: Object.assign(new Error("connect ECONNREFUSED"), {
+            code: "ECONNREFUSED"
+          })
+        });
+      }
+      return proceed();
+    });
+
+    // Request 1 starts and stays in flight on the original transport.
+    forwarder.write({ id: 2, method: "tools/list" });
+    await siblingStartedPromise;
+
+    // Request 2 hits ECONNREFUSED and triggers reconnect onto a new session.
+    forwarder.write({ id: 3, method: "tools/list" });
+    const reply3 = await forwarder.reply(3);
+    expect(reply3.error).toBeUndefined();
+
+    // Request 1 must still not be aborted while Request 2 has already reconnected.
+    expect(siblingSignal?.aborted).toBe(false);
+
+    // Let Request 1 finish on the retired transport.
+    releaseSibling();
+    const reply2 = await forwarder.reply(2);
+    expect(reply2.error).toBeUndefined();
+
+    // Once drained, the retired transport releases its session, leaving only the new one.
+    await vi.waitFor(() => expect(mcpHttpSessionCount()).toBe(1));
+    await forwarder.stdio.close();
+    expect(mcpHttpSessionCount()).toBe(0);
+  });
+
+  // F36: stdin EOF closes the forwarder and terminates the HTTP session (both raw and factory transports)
+  it.each([false, true])(
+    "terminates the forwarded HTTP session on stdin EOF (useFactoryTransport=%s)",
+    async (useFactoryTransport) => {
+      const forwarder = await startForwarder({ useFactoryTransport });
+      forwarder.write({ id: 2, method: "tools/list" });
+      expect((await forwarder.reply(2)).error).toBeUndefined();
+      expect(mcpHttpSessionCount()).toBe(1);
+
+      forwarder.input.end();
+      await vi.waitFor(() => {
+        expect(forwarder.isClosed()).toBe(true);
+        expect(mcpHttpSessionCount()).toBe(0);
+      });
+      expect(
+        forwarder.requests.some((req) => req.method === "DELETE")
+      ).toBe(true);
+    }
+  );
+
+  // F36: probeMcpLaunch terminates its HTTP session on success, failure, and bounded hanging DELETE
+  it("probeMcpLaunch terminates its HTTP session on success, failure, and hanging DELETE", async () => {
+    const methods: string[] = [];
+    let failToolsList = false;
+    let hangDelete = false;
+    let deleteAborted = false;
+
+    vi.stubGlobal("fetch", async (input: URL | Request, init?: RequestInit) => {
+      init?.signal?.throwIfAborted();
+      const request = new Request(input, init);
+      methods.push(request.method);
+      if (request.method === "DELETE" && hangDelete) {
+        return await new Promise<Response>((_, reject) => {
+          init?.signal?.addEventListener(
+            "abort",
+            () => {
+              deleteAborted = true;
+              reject(new DOMException("Aborted", "AbortError"));
+            },
+            { once: true }
+          );
+        });
+      }
+      if (request.method === "POST" && failToolsList) {
+        const body = (await request.clone().json()) as { method?: string };
+        if (body.method === "tools/list") {
+          return new Response("Server error", { status: 500 });
+        }
+      }
+      const response = await handleMcpHttpRequest(request, {
+        agentToolsScope: { userId: "1", source: "local-dev-http" }
+      });
+      if (!response) throw new Error("Missing MCP response");
+      return response;
+    });
+
+    const result = await probeMcpLaunch(
+      { transport: "http", url: "http://127.0.0.1:7777/mcp" },
+      5_000
+    );
+    expect(result.serverName).toBe("NodeTool API Server");
+    expect(methods).toContain("DELETE");
+    expect(mcpHttpSessionCount()).toBe(0);
+
+    // Failure after connect still terminates the opened session.
+    methods.length = 0;
+    failToolsList = true;
+    await expect(
+      probeMcpLaunch(
+        { transport: "http", url: "http://127.0.0.1:7777/mcp" },
+        5_000
+      )
+    ).rejects.toThrow();
+    expect(methods).toContain("DELETE");
+    expect(mcpHttpSessionCount()).toBe(0);
+
+    // Hanging DELETE is bounded by timeout and aborted on close.
+    failToolsList = false;
+    hangDelete = true;
+    const started = performance.now();
+    await probeMcpLaunch(
+      { transport: "http", url: "http://127.0.0.1:7777/mcp" },
+      150
+    );
+    expect(performance.now() - started).toBeLessThan(2000);
+    expect(deleteAborted).toBe(true);
   });
 });
 
@@ -1530,6 +2100,213 @@ describe("session scope", () => {
     const body = (await response!.json()) as { error: { message: string } };
     expect(body.error.message).toBe(MCP_SCOPE_REQUIRED_MESSAGE);
     expect(body.error.message).toContain("nodetool mcp serve");
+  });
+
+  // F33: explicit notifications/cancelled settles the original HTTP request and clears busy state
+  it("settles an in-flight HTTP request on explicit notifications/cancelled and allows idle eviction", async () => {
+    const sessionId = await openHttpSession("alice");
+    const alice = {
+      agentToolsScope: { userId: "alice", source: "http-session" as const }
+    };
+
+    const callPromise = handleMcpHttpRequest(
+      new Request("http://localhost/mcp", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+          "mcp-session-id": sessionId
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 42,
+          method: "tools/call",
+          params: {
+            name: "execute_code",
+            arguments: { code: "while (true) {}" }
+          }
+        })
+      }),
+      alice
+    );
+
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    const cancelResponse = await handleMcpHttpRequest(
+      new Request("http://localhost/mcp", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+          "mcp-session-id": sessionId
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          method: "notifications/cancelled",
+          params: { requestId: 42, reason: "user cancelled" }
+        })
+      }),
+      alice
+    );
+    expect(cancelResponse!.status).toBe(202);
+
+    const callResponse = await callPromise;
+    expect(callResponse).not.toBeNull();
+    const callBody = (await callResponse!.json()) as {
+      id: number;
+      error?: { code: number; message: string };
+    };
+    expect(callBody.id).toBe(42);
+    expect(callBody.error?.code).toBe(-32800);
+
+    // Session is no longer busy, so advancing past the idle TTL evicts it.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.now() + MCP_SESSION_IDLE_TTL_MS + 1);
+    await openHttpSession("bob");
+    expect(mcpHttpSessionCount()).toBe(1);
+  });
+
+  // F34: already-aborted HTTP request must be rejected before dispatch without executing the tool
+  it("rejects an already-aborted HTTP request before dispatch without executing the tool", async () => {
+    const sessionId = await openHttpSession("1");
+    const userScope = {
+      agentToolsScope: { userId: "1", source: "http-session" as const }
+    };
+
+    const aborted = new AbortController();
+    aborted.abort();
+    const response = await handleMcpHttpRequest(
+      new Request("http://localhost/mcp", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+          "mcp-session-id": sessionId
+        },
+        signal: aborted.signal,
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 55,
+          method: "tools/call",
+          params: {
+            name: "upload_asset",
+            arguments: {
+              name: "should-never-exist.txt",
+              content_base64: Buffer.from("nope").toString("base64")
+            }
+          }
+        })
+      }),
+      userScope
+    );
+
+    expect(response!.status).toBe(499);
+    const body = (await response!.json()) as { error?: { code: number } };
+    expect(body.error?.code).toBe(-32800);
+
+    // Verify upload_asset never ran.
+    const [listed] = await Asset.paginate("1", { limit: 50 });
+    expect(
+      listed.some((asset) => asset.name === "should-never-exist.txt")
+    ).toBe(false);
+
+    // Also verify aborting during body read (setup phase) never executes the tool.
+    const setupAbort = new AbortController();
+    let streamController!: ReadableStreamDefaultController<Uint8Array>;
+    const bodyStream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        streamController = controller;
+      }
+    });
+    const inSetup = handleMcpHttpRequest(
+      new Request("http://localhost/mcp", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+          "mcp-session-id": sessionId
+        },
+        signal: setupAbort.signal,
+        body: bodyStream,
+        ...{ duplex: "half" }
+      } as RequestInit),
+      userScope
+    );
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    setupAbort.abort();
+    streamController.enqueue(
+      new TextEncoder().encode(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: 56,
+          method: "tools/call",
+          params: {
+            name: "upload_asset",
+            arguments: {
+              name: "setup-aborted.txt",
+              content_base64: Buffer.from("nope").toString("base64")
+            }
+          }
+        })
+      )
+    );
+    streamController.close();
+
+    const setupResponse = await inSetup;
+    expect(setupResponse!.status).toBe(499);
+    const [listedAfter] = await Asset.paginate("1", { limit: 50 });
+    expect(
+      listedAfter.some((asset) => asset.name === "setup-aborted.txt")
+    ).toBe(false);
+  });
+
+  // F35: concurrent initialization must not exceed per-user capacity, and failed reservations release cleanly
+  it("enforces per-user session capacity under concurrent initialization and releases failed reservations", async () => {
+    const alice = {
+      agentToolsScope: { userId: "alice", source: "http-session" as const }
+    };
+    const count = MCP_MAX_SESSIONS_PER_USER + 2;
+    const responses = await Promise.all(
+      Array.from({ length: count }, () =>
+        handleMcpHttpRequest(
+          new Request("http://localhost/mcp", {
+            method: "POST",
+            headers: {
+              "content-type": "application/json",
+              accept: "application/json, text/event-stream"
+            },
+            body: initializeBody
+          }),
+          alice
+        )
+      )
+    );
+    const statuses = responses.map((r) => r!.status);
+    expect(statuses.filter((status) => status === 200)).toHaveLength(
+      MCP_MAX_SESSIONS_PER_USER
+    );
+    expect(statuses.filter((status) => status === 503)).toHaveLength(2);
+    expect(mcpHttpSessionCount()).toBe(MCP_MAX_SESSIONS_PER_USER);
+
+    // Failed initialize (e.g. 406 missing Accept) releases its reservation.
+    closeAllMcpHttpSessions();
+    for (let i = 0; i < MCP_MAX_SESSIONS_PER_USER - 1; i += 1) {
+      await openHttpSession("alice");
+    }
+    const rejectedInit = await handleMcpHttpRequest(
+      new Request("http://localhost/mcp", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: initializeBody
+      }),
+      alice
+    );
+    expect(rejectedInit!.status).toBe(406);
+    expect(mcpHttpSessionCount()).toBe(MCP_MAX_SESSIONS_PER_USER - 1);
+
+    // The released slot is still available.
+    await openHttpSession("alice");
+    expect(mcpHttpSessionCount()).toBe(MCP_MAX_SESSIONS_PER_USER);
   });
 });
 

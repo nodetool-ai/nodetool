@@ -53,9 +53,6 @@ export { ENTITY_KINDS, ENTITY_METADATA_KEY };
  */
 export const REFERENCE_ASSET_KEY = "reference_asset_id";
 
-/** Assets the library scans for markers. Entities are always image assets. */
-const ENTITY_ASSET_LIMIT = 1000;
-
 type ToolError = { error: string };
 
 const stringArray = (value: unknown): string[] | undefined =>
@@ -111,25 +108,45 @@ export function entityFromAsset(asset: {
   return entity;
 }
 
+/** Optional filters pushed into `listEntities` when loading the library. */
+export interface LoadEntitiesFilter {
+  projectId?: string;
+  kind?: EntityKind;
+  tags?: string[];
+  nameContains?: string;
+  limit?: number;
+}
+
 /**
- * Every entity in the caller's library, or only one project's when
- * `projectId` is given. The library is shared across projects on purpose — an
- * entity is reusable, and seasoning a prompt must find one wherever it was
- * made — so nothing here filters unless a caller asks.
+ * Every entity in the caller's library, or only those matching `filter`.
+ * The library is shared across projects on purpose — an entity is reusable,
+ * and seasoning a prompt must find one wherever it was made — so nothing here
+ * filters unless a caller asks.
  */
 export async function loadEntities(
   run: CapabilityRun,
-  projectId?: string
+  filter?: string | LoadEntitiesFilter
 ): Promise<Entity[] | ToolError> {
   const userId = userIdOf(run.context);
   if (!userId) return { error: "No user is bound to this session." };
   const listEntitiesFn = await requireCapabilityMethod(run, "listEntities");
-  const listArgs: Parameters<typeof listEntitiesFn>[0] = {
-    userId,
-    limit: ENTITY_ASSET_LIMIT
-  };
-  if (projectId !== undefined) {
-    listArgs.projectId = projectId;
+  const normalized: LoadEntitiesFilter =
+    typeof filter === "string" ? { projectId: filter } : (filter ?? {});
+  const listArgs: Parameters<typeof listEntitiesFn>[0] = { userId };
+  if (normalized.projectId !== undefined) {
+    listArgs.projectId = normalized.projectId;
+  }
+  if (normalized.kind !== undefined) {
+    listArgs.kind = normalized.kind;
+  }
+  if (normalized.tags !== undefined) {
+    listArgs.tags = normalized.tags;
+  }
+  if (normalized.nameContains !== undefined) {
+    listArgs.nameContains = normalized.nameContains;
+  }
+  if (normalized.limit !== undefined) {
+    listArgs.limit = normalized.limit;
   }
   return listEntitiesFn(listArgs);
 }
@@ -154,12 +171,6 @@ const listEntities: CapabilityExport = {
     if (scoped !== undefined && !isString(scoped)) {
       return { error: "project_id must be a string." };
     }
-    const entities = await loadEntities(
-      run,
-      isString(scoped) && scoped.trim() !== "" ? scoped.trim() : undefined
-    );
-    if (isError(entities)) return entities;
-
     const requested = Number(params["limit"] ?? DEFAULT_LIMIT);
     const limit = Number.isFinite(requested)
       ? Math.min(Math.max(Math.trunc(requested), 1), MAX_LIMIT)
@@ -168,6 +179,20 @@ const listEntities: CapabilityExport = {
     const query = isString(params["query"])
       ? params["query"].trim().toLowerCase()
       : "";
+    if (kind && !ENTITY_KINDS.has(kind)) {
+      return { entities: [], count: 0, total: 0 };
+    }
+
+    const filter: LoadEntitiesFilter = {};
+    if (isString(scoped) && scoped.trim() !== "") {
+      filter.projectId = scoped.trim();
+    }
+    if (kind) {
+      filter.kind = kind as EntityKind;
+    }
+
+    const entities = await loadEntities(run, filter);
+    if (isError(entities)) return entities;
 
     const matched = entities.filter((entity) => {
       if (kind && entity.kind !== kind) return false;
@@ -213,14 +238,48 @@ const applyEntities: CapabilityExport = {
     }
     const entityIds = stringArray(params["entity_ids"]);
 
-    const entities = await loadEntities(run);
-    if (isError(entities)) return entities;
-
     const { injectEntities } = await import("@nodetool-ai/protocol");
-    const injection = injectEntities(text, entities, entityIds);
-    const missing = (entityIds ?? []).filter(
-      (id) => !entities.some((entity) => entity.id === id)
-    );
+    let entities: Entity[];
+    let resolvedIds: string[] | undefined;
+    const missing: string[] = [];
+
+    if (entityIds && entityIds.length > 0) {
+      const userId = userIdOf(run.context);
+      if (!userId) return { error: "No user is bound to this session." };
+      const getEntityFn = await requireCapabilityMethod(run, "getEntity");
+      const uniqueIds = [...new Set(entityIds.map((id) => id.trim()))];
+      const fetched = await Promise.all(
+        uniqueIds.map(async (id) => ({
+          requestedId: id,
+          entity: id ? await getEntityFn({ userId, id }) : null
+        }))
+      );
+      const byRequested = new Map<string, Entity | null>(
+        fetched.map((entry) => [entry.requestedId, entry.entity])
+      );
+      const seenEntityIds = new Set<string>();
+      entities = [];
+      resolvedIds = [];
+      for (const rawId of entityIds) {
+        const trimmed = rawId.trim();
+        const found = byRequested.get(trimmed) ?? null;
+        if (!found) {
+          missing.push(rawId);
+          continue;
+        }
+        if (!seenEntityIds.has(found.id)) {
+          seenEntityIds.add(found.id);
+          entities.push(found);
+          resolvedIds.push(found.id);
+        }
+      }
+    } else {
+      const loaded = await loadEntities(run);
+      if (isError(loaded)) return loaded;
+      entities = loaded;
+    }
+
+    const injection = injectEntities(text, entities, resolvedIds);
     const result: Record<string, unknown> = {
       prompt: injection.prompt,
       referenceAssetIds: injection.referenceAssetIds,

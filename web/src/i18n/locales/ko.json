@@ -15814,11 +15814,6 @@
       "newFolderName": "새 폴더 이름",
       "newFolder": "새 폴더…",
       "createError": "폴더를 생성할 수 없습니다: {{error}}"
-    },
-    "workflowTree": {
-      "workflows": "워크플로",
-      "searchPlaceholder": "워크플로 검색",
-      "noWorkflows": "워크플로 없음"
     }
   },
   "i18n-next42-assets-grid": {
@@ -15856,10 +15851,6 @@
         "favorites": {
           "title": "아직 즐겨찾기가 없습니다.",
           "description": "어떤 폴더에서든 여기에서 찾으려면 에셋에 별표를 표시하세요."
-        },
-        "workflow": {
-          "title": "아직 이 워크플로의 출력이 없습니다.",
-          "description": "워크플로를 실행하여 에셋을 생성하거나 여기에 파일을 놓아 입력을 추가하세요."
         },
         "folder": {
           "title": "이 폴더는 비어 있습니다.",

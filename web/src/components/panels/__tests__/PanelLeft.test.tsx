@@ -1,9 +1,12 @@
-import { act, render, screen, within } from "@testing-library/react";
+import React from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ThemeProvider } from "@mui/material/styles";
 
 import PanelLeft from "../PanelLeft";
 import mockTheme from "../../../__mocks__/themeMock";
+import type { Asset } from "../../../stores/ApiTypes";
 import { usePanelStore } from "../../../stores/PanelStore";
 import {
   ALL_PROJECTS,
@@ -12,6 +15,43 @@ import {
   useAssetGridStore,
   useAssetGridStoreApi
 } from "../../../stores/AssetGridStore";
+import { useSettingsStore } from "../../../stores/SettingsStore";
+
+const mockRecursiveQuery = jest.fn();
+const mockListQuery = jest.fn();
+
+jest.mock("../../../trpc/client", () => ({
+  trpcClient: {
+    assets: {
+      recursive: { query: (...args: unknown[]) => mockRecursiveQuery(...args) },
+      list: { query: (...args: unknown[]) => mockListQuery(...args) }
+    }
+  }
+}));
+
+jest.mock("../../../stores/useAuth", () => {
+  const useAuth = <T,>(selector: (state: { user: { id: string } }) => T) =>
+    selector({ user: { id: "user-1" } });
+  return {
+    __esModule: true,
+    default: useAuth,
+    useAuth
+  };
+});
+
+jest.mock("../../../stores/NotificationStore", () => ({
+  useNotificationStore: <T,>(
+    selector: (state: { addNotification: jest.Mock }) => T
+  ) => selector({ addNotification: jest.fn() })
+}));
+
+jest.mock("../../../serverState/useAssetUpload", () => ({
+  useAssetUpload: () => ({ uploadAsset: jest.fn(), isUploading: false })
+}));
+
+jest.mock("../../../lib/websocket/openProjectSignal", () => ({
+  useOpenProjectConnection: jest.fn()
+}));
 
 jest.mock("../../../serverState/useAdminUsers", () => ({
   useIsAdmin: () => false
@@ -54,14 +94,18 @@ let mockTabs: Array<{
   title: string;
 }> = [];
 let mockActiveTabId: string | null = null;
+let mockActiveProjectId = "project-a";
 
 jest.mock("../../../stores/WorkspaceTabsStore", () => {
   const getState = () => ({
     tabs: mockTabs,
     activeTabId: mockActiveTabId,
-    activeProjectId: "project-a",
+    activeProjectId: mockActiveProjectId,
     personalProjectId: "personal-project",
-    openTab: mockOpenTab
+    openTab: mockOpenTab,
+    setActiveProjectId: (id: string) => {
+      mockActiveProjectId = id;
+    }
   });
   return {
     useWorkspaceTabsStore: Object.assign(
@@ -81,14 +125,72 @@ jest.mock("../../workspace/openPageTab", () => ({
 jest.mock("../AppShortcuts", () => () => null);
 jest.mock("../HidePanelOnAssetOpen", () => () => null);
 jest.mock("../../context_menus/ContextMenus", () => () => null);
-jest.mock("../../assets/AssetGrid", () => ({
+jest.mock("../../assets/AssetItem", () => ({
   __esModule: true,
-  default: ({ forceGlobalAssets }: { forceGlobalAssets?: boolean }) => (
-    <div
-      data-testid="asset-grid"
-      data-force-global={String(Boolean(forceGlobalAssets))}
-    />
+  default: ({ asset }: { asset: Asset }) => (
+    <div data-testid="asset-tile">{asset.name}</div>
   )
+}));
+jest.mock("../../assets/AssetViewer", () => ({
+  __esModule: true,
+  default: () => null
+}));
+jest.mock("../../assets/AssetDeleteConfirmation", () => ({
+  __esModule: true,
+  default: () => null
+}));
+jest.mock("../../assets/AssetRenameConfirmation", () => ({
+  __esModule: true,
+  default: () => null
+}));
+jest.mock("../../assets/ImageCompareDialog", () => ({
+  __esModule: true,
+  default: () => null
+}));
+jest.mock("../../assets/TransformWithWorkflowDialog", () => ({
+  __esModule: true,
+  default: () => null
+}));
+jest.mock("../../assets/AssetUploadOverlay", () => ({
+  __esModule: true,
+  default: () => null
+}));
+jest.mock("../../assets/AssetImportDialog", () => ({
+  __esModule: true,
+  default: () => null
+}));
+jest.mock("../../assets/OpenverseDialog", () => ({
+  __esModule: true,
+  default: () => null
+}));
+jest.mock("../../context_menus/AssetItemContextMenu", () => ({
+  __esModule: true,
+  default: () => null
+}));
+jest.mock("../../context_menus/AssetGridContextMenu", () => ({
+  __esModule: true,
+  default: () => null
+}));
+jest.mock("../../audio/AudioPlayer", () => ({
+  __esModule: true,
+  default: () => null
+}));
+jest.mock("../../assets/Dropzone", () => ({
+  __esModule: true,
+  default: ({ children }: { children: React.ReactNode }) => <>{children}</>
+}));
+jest.mock("@tanstack/react-virtual", () => ({
+  useVirtualizer: ({ count }: { count: number }) => ({
+    getTotalSize: () => count * 100,
+    getVirtualItems: () =>
+      Array.from({ length: count }, (_, index) => ({
+        key: index,
+        index,
+        start: index * 100,
+        size: 100
+      })),
+    measure: jest.fn()
+  })
 }));
 jest.mock("../../node_menu/NodeLibrary", () => () => (
   <div data-testid="node-library" />
@@ -111,19 +213,64 @@ jest.mock("../../projects/ProjectFolderNotice", () => ({
 }));
 jest.mock("../../projects/NewProjectDialog", () => () => null);
 
-const renderPanel = () =>
-  render(
-    <ThemeProvider theme={mockTheme}>
-      <PanelLeft />
-    </ThemeProvider>
-  );
+const makeAsset = (
+  id: string,
+  name: string,
+  contentType: string,
+  workflowId: string | null = null
+): Asset => ({
+  id,
+  name,
+  content_type: contentType,
+  user_id: "user-1",
+  parent_id: "user-1",
+  workflow_id: workflowId,
+  size: 1024,
+  created_at: "2026-12-14T00:00:00Z",
+  get_url: `/assets/${id}`,
+  thumb_url: null,
+  duration: null,
+  metadata: null
+});
 
-const resetLibraryProjectFilter = () => {
+const renderPanel = (queryClient?: QueryClient) => {
+  const client =
+    queryClient ??
+    new QueryClient({
+      defaultOptions: { queries: { retry: false } }
+    });
+  return render(
+    <QueryClientProvider client={client}>
+      <ThemeProvider theme={mockTheme}>
+        <PanelLeft />
+      </ThemeProvider>
+    </QueryClientProvider>
+  );
+};
+
+const resetLibraryStore = () => {
   let reset: (() => void) | null = null;
   const ResetStore = () => {
     const api = useAssetGridStoreApi();
     reset = () => {
-      api.setState({ projectFilter: null });
+      api.setState({
+        scopeProjectId: null,
+        projectFilter: null,
+        typeFilter: "all",
+        sizeFilter: "all",
+        viewMode: "grid",
+        searchTerm: "",
+        assetSearchTerm: null,
+        favoritesOnly: false,
+        modelFilter: null,
+        selectedAssetIds: [],
+        selectedAssets: [],
+        openAsset: null,
+        isGlobalSearchActive: false,
+        isGlobalSearchMode: false,
+        globalSearchQuery: "",
+        globalSearchResults: []
+      });
     };
     return null;
   };
@@ -143,16 +290,82 @@ describe("PanelLeft desktop rail", () => {
     mockOpenTab.mockClear();
     mockOpenPageTab.mockClear();
     mockCreateNewThread.mockClear();
+    mockRecursiveQuery.mockReset();
+    mockListQuery.mockReset();
+    mockRecursiveQuery.mockResolvedValue({ assets: [], next: null });
+    mockListQuery.mockResolvedValue({ assets: [], next: null });
     mockTabs = [];
     mockActiveTabId = null;
+    mockActiveProjectId = "project-a";
     usePanelStore.getState().setVisibility(false);
     usePanelStore.getState().setActiveView("files");
-    resetLibraryProjectFilter();
+    useSettingsStore.setState((state) => ({
+      ...state,
+      settings: {
+        ...state.settings,
+        assetsOrder: "name",
+        assetItemSize: 2
+      }
+    }));
+    resetLibraryStore();
   });
 
-  it("opens Library scoped to the active project by default and toggles to All projects", async () => {
+  it("opens Library scoped to the active project regardless of the open workflow and switches between This project and All projects", async () => {
     const user = userEvent.setup();
-    const { container } = renderPanel();
+    const projectAStandalone = makeAsset(
+      "proj-a-1",
+      "project-a-photo.png",
+      "image/png",
+      null
+    );
+    const projectAOtherWorkflow = makeAsset(
+      "proj-a-2",
+      "other-workflow-render.png",
+      "image/png",
+      "wf-other"
+    );
+    const projectBAsset = makeAsset(
+      "proj-b-1",
+      "project-b-clip.mp4",
+      "video/mp4",
+      null
+    );
+
+    // An open workflow tab is active in Project A.
+    mockTabs = [
+      {
+        id: "workflow:wf-1",
+        type: "workflow",
+        ref: "wf-1",
+        mode: "edit",
+        title: "Workflow 1"
+      }
+    ];
+    mockActiveTabId = "workflow:wf-1";
+
+    mockRecursiveQuery.mockImplementation(
+      async (input: { id: string; project_id?: string }) => {
+        if (input.project_id === "project-a") {
+          return {
+            assets: [projectAStandalone, projectAOtherWorkflow],
+            next: null
+          };
+        }
+        if (input.project_id === undefined) {
+          return {
+            assets: [projectAStandalone, projectAOtherWorkflow, projectBAsset],
+            next: null
+          };
+        }
+        return { assets: [], next: null };
+      }
+    );
+
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } }
+    });
+    const view = renderPanel(queryClient);
+    const { container } = view;
 
     const libraryButton = screen.getByRole("button", { name: "Library" });
     expect(libraryButton).toHaveAttribute("aria-pressed", "false");
@@ -167,33 +380,71 @@ describe("PanelLeft desktop rail", () => {
     const panelHeader = container.querySelector(".panel-header") as HTMLElement;
     expect(panelHeader).not.toBeNull();
     expect(within(panelHeader).getByText("Library")).toBeInTheDocument();
-    expect(
-      within(panelHeader).getByRole("button", { name: "This project" })
-    ).toBeInTheDocument();
-    expect(
-      within(panelHeader).getByRole("button", { name: "All projects" })
-    ).toBeInTheDocument();
+    const thisProjectButton = within(panelHeader).getByRole("button", {
+      name: "This project"
+    });
+    const allProjectsButton = within(panelHeader).getByRole("button", {
+      name: "All projects"
+    });
+    expect(thisProjectButton).toHaveAttribute("aria-pressed", "true");
+    expect(allProjectsButton).toHaveAttribute("aria-pressed", "false");
     expect(screen.queryByText("Library · Project A")).not.toBeInTheDocument();
-    // The project scope must not also narrow to the open workflow, which
-    // left the Library empty in a project whose assets no workflow made.
-    expect(screen.getByTestId("asset-grid")).toHaveAttribute(
-      "data-force-global",
-      "true"
-    );
 
-    // Toggle to All projects in the segmented scope switcher
-    await user.click(screen.getByRole("button", { name: "All projects" }));
-    expect(screen.getByTestId("asset-grid")).toHaveAttribute(
-      "data-force-global",
-      "true"
-    );
+    // Real grid renders Project A assets created outside wf-1 and requests project-a scope.
+    expect(await screen.findByText("project-a-photo.png")).toBeInTheDocument();
+    expect(screen.getByText("other-workflow-render.png")).toBeInTheDocument();
+    expect(screen.queryByText("project-b-clip.mp4")).not.toBeInTheDocument();
+    expect(mockRecursiveQuery).toHaveBeenCalledWith({
+      id: "user-1",
+      project_id: "project-a",
+      page_size: 200
+    });
+    expect(mockListQuery).not.toHaveBeenCalled();
 
-    // Toggle back to the active project via explicit "This project" label
-    await user.click(screen.getByRole("button", { name: "This project" }));
-    expect(screen.getByTestId("asset-grid")).toHaveAttribute(
-      "data-force-global",
-      "true"
+    // Toggle to All projects: requests unscoped listing and reveals Project B asset.
+    mockRecursiveQuery.mockClear();
+    await user.click(allProjectsButton);
+    expect(allProjectsButton).toHaveAttribute("aria-pressed", "true");
+    expect(thisProjectButton).toHaveAttribute("aria-pressed", "false");
+    expect(await screen.findByText("project-b-clip.mp4")).toBeInTheDocument();
+    expect(screen.getByText("project-a-photo.png")).toBeInTheDocument();
+    expect(mockRecursiveQuery).toHaveBeenCalledWith({
+      id: "user-1",
+      page_size: 200
+    });
+
+    // Toggle back to This project: restores project-a scope and hides Project B asset.
+    await user.click(thisProjectButton);
+    expect(thisProjectButton).toHaveAttribute("aria-pressed", "true");
+    expect(allProjectsButton).toHaveAttribute("aria-pressed", "false");
+    await waitFor(() => {
+      expect(screen.queryByText("project-b-clip.mp4")).not.toBeInTheDocument();
+    });
+    expect(screen.getByText("project-a-photo.png")).toBeInTheDocument();
+    expect(screen.getByText("other-workflow-render.png")).toBeInTheDocument();
+    expect(mockListQuery).not.toHaveBeenCalled();
+
+    // Changing the open workflow keeps the active project's assets visible.
+    mockTabs = [
+      {
+        id: "workflow:wf-2",
+        type: "workflow",
+        ref: "wf-2",
+        mode: "edit",
+        title: "Workflow 2"
+      }
+    ];
+    mockActiveTabId = "workflow:wf-2";
+    view.rerender(
+      <QueryClientProvider client={queryClient}>
+        <ThemeProvider theme={mockTheme}>
+          <PanelLeft />
+        </ThemeProvider>
+      </QueryClientProvider>
     );
+    expect(screen.getByText("project-a-photo.png")).toBeInTheDocument();
+    expect(screen.getByText("other-workflow-render.png")).toBeInTheDocument();
+    expect(mockListQuery).not.toHaveBeenCalled();
 
     await user.click(libraryButton);
     expect(usePanelStore.getState().panel.isVisible).toBe(false);
@@ -203,10 +454,10 @@ describe("PanelLeft desktop rail", () => {
   it("keeps a persisted Library view and remaps legacy assets to Library", () => {
     usePanelStore.getState().setVisibility(true);
     usePanelStore.getState().setActiveView("library");
-    renderPanel();
+    const { container } = renderPanel();
 
     expect(usePanelStore.getState().panel.activeView).toBe("library");
-    expect(screen.getByTestId("asset-grid")).toBeInTheDocument();
+    expect(container.querySelector(".asset-grid-container")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Library" })).toHaveAttribute(
       "aria-pressed",
       "true"
@@ -217,7 +468,7 @@ describe("PanelLeft desktop rail", () => {
     });
 
     expect(usePanelStore.getState().panel.activeView).toBe("library");
-    expect(screen.getByTestId("asset-grid")).toBeInTheDocument();
+    expect(container.querySelector(".asset-grid-container")).toBeInTheDocument();
   });
 
   it("opens Documents and References tabs and always closes any open drawer", async () => {
@@ -353,13 +604,28 @@ describe("PanelLeft desktop rail", () => {
     expect(screen.getByRole("button", { name: "Nodes" })).toBeInTheDocument();
   });
 
-  it("opens the Library full-page tab titled Library and preserves Library filters", async () => {
+  it("opens the Library full-page tab titled Library, preserves Library filters, and clears stale fullscreen state from another project", async () => {
     const user = userEvent.setup();
+    const staleAsset = makeAsset("stale-a", "stale-project-a.png", "image/png");
+    const staleSearchHit = {
+      ...staleAsset,
+      folder_path: "/project-a",
+      folder_name: "Project A",
+      folder_id: "folder-a"
+    };
     useAssetGridStore.setState({
+      scopeProjectId: "project-a",
       projectFilter: null,
       typeFilter: "all",
       viewMode: "grid",
-      searchTerm: ""
+      searchTerm: "",
+      selectedAssetIds: [staleAsset.id],
+      selectedAssets: [staleAsset],
+      openAsset: staleAsset,
+      isGlobalSearchMode: true,
+      isGlobalSearchActive: true,
+      globalSearchQuery: "stale",
+      globalSearchResults: [staleSearchHit]
     });
 
     let setLibraryFilters: (() => void) | null = null;
@@ -367,6 +633,7 @@ describe("PanelLeft desktop rail", () => {
       const api = useAssetGridStoreApi();
       setLibraryFilters = () => {
         api.setState({
+          scopeProjectId: ALL_PROJECTS,
           projectFilter: ALL_PROJECTS,
           typeFilter: "audio",
           viewMode: "list",
@@ -399,9 +666,16 @@ describe("PanelLeft desktop rail", () => {
       mode: "view",
       title: "Library"
     });
-    expect(useAssetGridStore.getState().projectFilter).toBe(ALL_PROJECTS);
-    expect(useAssetGridStore.getState().typeFilter).toBe("audio");
-    expect(useAssetGridStore.getState().viewMode).toBe("list");
-    expect(useAssetGridStore.getState().searchTerm).toBe("podcast");
+    const fullscreen = useAssetGridStore.getState();
+    expect(fullscreen.projectFilter).toBe(ALL_PROJECTS);
+    expect(fullscreen.typeFilter).toBe("audio");
+    expect(fullscreen.viewMode).toBe("list");
+    expect(fullscreen.searchTerm).toBe("podcast");
+    expect(fullscreen.selectedAssetIds).toEqual([]);
+    expect(fullscreen.selectedAssets).toEqual([]);
+    expect(fullscreen.openAsset).toBeNull();
+    expect(fullscreen.isGlobalSearchActive).toBe(false);
+    expect(fullscreen.isGlobalSearchMode).toBe(false);
+    expect(fullscreen.globalSearchResults).toEqual([]);
   });
 });

@@ -16086,11 +16086,6 @@
       "newFolderName": "Nuovo nome della cartella",
       "newFolder": "Nuova cartella...",
       "createError": "Impossibile creare la cartella: {{error}}"
-    },
-    "workflowTree": {
-      "workflows": "Flussi di lavoro",
-      "searchPlaceholder": "Cerca flussi di lavoro",
-      "noWorkflows": "Nessun flusso di lavoro"
     }
   },
   "i18n-next42-assets-grid": {
@@ -16129,10 +16124,6 @@
         "favorites": {
           "title": "Nessun preferito ancora",
           "description": "Contrassegna una risorsa per trovarla qui da qualsiasi cartella."
-        },
-        "workflow": {
-          "title": "Nessun output ancora da questo flusso di lavoro",
-          "description": "Esegui il flusso di lavoro per generare risorse o trascina qui i file per aggiungere input."
         },
         "folder": {
           "title": "Questa cartella è vuota",

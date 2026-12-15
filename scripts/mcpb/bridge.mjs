@@ -24,7 +24,10 @@
  */
 
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import {
+  StreamableHTTPClientTransport,
+  StreamableHTTPError
+} from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { McpError, ErrorCode } from "@modelcontextprotocol/sdk/types.js";
@@ -36,6 +39,21 @@ const BRIDGE_VERSION =
   typeof __BRIDGE_VERSION__ !== "undefined" ? __BRIDGE_VERSION__ : "dev";
 const DEFAULT_URL = "http://127.0.0.1:7777/mcp";
 const RETRY_MS = Number(process.env.NODETOOL_MCP_RETRY_MS) || 5000;
+const SHUTDOWN_TERMINATE_TIMEOUT_MS =
+  Number(process.env.NODETOOL_MCP_SHUTDOWN_TIMEOUT_MS) || 2000;
+
+const OFFLINE_HTTP_STATUSES = new Set([404, 502, 503, 504]);
+const CONNECTION_ERROR_CODES = new Set([
+  "ECONNREFUSED",
+  "ECONNRESET",
+  "EPIPE",
+  "ETIMEDOUT",
+  "EHOSTUNREACH",
+  "ENETUNREACH",
+  "UND_ERR_SOCKET",
+  "UND_ERR_CONNECT_TIMEOUT",
+  "UND_ERR_CLOSED"
+]);
 
 // Forwarded results are validated by the remote server; the bridge passes
 // them through untouched.
@@ -68,10 +86,81 @@ function isConnectionError(error) {
   if (error instanceof McpError) {
     return error.code === ErrorCode.ConnectionClosed;
   }
+  if (error instanceof StreamableHTTPError) {
+    return (
+      typeof error.code === "number" && OFFLINE_HTTP_STATUSES.has(error.code)
+    );
+  }
+  if (error && typeof error === "object") {
+    const code = error.code ?? error.cause?.code;
+    if (typeof code === "string" && CONNECTION_ERROR_CODES.has(code)) {
+      return true;
+    }
+  }
   const message = error instanceof Error ? error.message : String(error);
-  return /fetch failed|ECONNREFUSED|ECONNRESET|socket hang up|Not connected|terminated|Session not found|HTTP 404|HTTP 502|HTTP 503/i.test(
+  return /fetch failed|ECONNREFUSED|ECONNRESET|socket hang up|Not connected|terminated|Session not found|HTTP 404|HTTP 502|HTTP 503|HTTP 504/i.test(
     message
   );
+}
+
+function cancelledRequestError(signal) {
+  return new McpError(
+    ErrorCode.ConnectionClosed,
+    signal?.reason ? String(signal.reason) : "Request was cancelled"
+  );
+}
+
+function throwIfAborted(signal) {
+  if (signal?.aborted) {
+    throw cancelledRequestError(signal);
+  }
+}
+
+function waitWithSignal(promise, signal) {
+  if (!signal) {
+    return promise;
+  }
+  if (signal.aborted) {
+    return Promise.reject(cancelledRequestError(signal));
+  }
+  return new Promise((resolve, reject) => {
+    const onAbort = () => {
+      reject(cancelledRequestError(signal));
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(value);
+      },
+      (error) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(error);
+      }
+    );
+  });
+}
+
+async function terminateAndClose(entry, timeoutMs) {
+  const { client, transport } = entry;
+  try {
+    if (transport.sessionId) {
+      let timer = null;
+      try {
+        await Promise.race([
+          transport.terminateSession().catch(() => {}),
+          new Promise((resolve) => {
+            timer = setTimeout(resolve, timeoutMs);
+            timer.unref?.();
+          })
+        ]);
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
+    }
+  } finally {
+    await client.close().catch(() => {});
+  }
 }
 
 function offlineHelp(url) {
@@ -110,12 +199,16 @@ async function main() {
     }
   );
 
-  /** Connected Client, or null while offline. */
+  /** Connected { client, transport } pair, or null while offline. */
   let remote = null;
   let connecting = null;
+  let pendingConnect = null;
   let retryTimer = null;
+  let shuttingDown = false;
+  let shutdownPromise = null;
 
   const notifyListsChanged = () => {
+    if (shuttingDown) return;
     for (const method of [
       "notifications/tools/list_changed",
       "notifications/resources/list_changed",
@@ -128,11 +221,12 @@ async function main() {
   };
 
   const scheduleRetry = () => {
-    if (retryTimer) return;
+    if (shuttingDown || retryTimer) return;
     retryTimer = setTimeout(() => {
       retryTimer = null;
-      void ensureRemote().then((c) => {
-        if (!c) scheduleRetry();
+      if (shuttingDown) return;
+      void ensureRemote().then((entry) => {
+        if (!entry && !shuttingDown) scheduleRetry();
       });
     }, RETRY_MS);
     // Don't hold the process open just to retry — stdio keeps it alive.
@@ -140,6 +234,7 @@ async function main() {
   };
 
   const tryConnect = async () => {
+    if (shuttingDown) return null;
     const client = new Client(
       { name: "nodetool-mcpb-bridge", version: BRIDGE_VERSION },
       { capabilities: {} }
@@ -147,9 +242,24 @@ async function main() {
     const transportOptions = token
       ? { requestInit: { headers: { Authorization: `Bearer ${token}` } } }
       : {};
-    await client.connect(
-      new StreamableHTTPClientTransport(new URL(url), transportOptions)
+    const transport = new StreamableHTTPClientTransport(
+      new URL(url),
+      transportOptions
     );
+    const entry = { client, transport };
+    pendingConnect = entry;
+    try {
+      await client.connect(transport);
+    } finally {
+      if (pendingConnect === entry) {
+        pendingConnect = null;
+      }
+    }
+
+    if (shuttingDown) {
+      await terminateAndClose(entry, SHUTDOWN_TERMINATE_TIMEOUT_MS);
+      return null;
+    }
 
     // Remote-to-client notifications (tools/list_changed, logging, ...).
     client.fallbackNotificationHandler = async (notification) => {
@@ -163,40 +273,48 @@ async function main() {
       log(
         `remote transport error: ${error instanceof Error ? error.message : String(error)}`
       );
-    client.onclose = () => dropRemote(client);
-    return client;
+    client.onclose = () => dropRemote(entry);
+    return entry;
   };
 
-  /** Detach a dead client and go back to offline mode. */
-  const dropRemote = (client) => {
-    if (remote !== client) return false;
+  /** Detach a dead client and go back to offline mode. Idempotent. */
+  const dropRemote = (entry) => {
+    if (shuttingDown || remote !== entry) return false;
     remote = null;
-    void client.close().catch(() => {});
+    void entry.client.close().catch(() => {});
     log("NodeTool server connection lost — switching to offline mode.");
     notifyListsChanged();
     scheduleRetry();
     return true;
   };
 
-  /** Return the connected client, attempting one (deduped) connect if offline. */
+  /** Return the connected entry, attempting one (deduped) connect if offline. */
   const ensureRemote = async () => {
+    if (shuttingDown) return null;
     if (remote) return remote;
     if (!connecting) {
       connecting = tryConnect()
-        .then((client) => {
-          remote = client;
-          const info = client.getServerVersion();
+        .then(async (entry) => {
+          if (!entry) return null;
+          if (shuttingDown) {
+            await terminateAndClose(entry, SHUTDOWN_TERMINATE_TIMEOUT_MS);
+            return null;
+          }
+          remote = entry;
+          const info = entry.client.getServerVersion();
           log(
             `connected to NodeTool server at ${url}` +
               (info ? ` (${info.name} ${info.version})` : "")
           );
           notifyListsChanged();
-          return client;
+          return entry;
         })
         .catch((error) => {
-          log(
-            `NodeTool server not reachable at ${url}: ${error instanceof Error ? error.message : String(error)}`
-          );
+          if (!shuttingDown) {
+            log(
+              `NodeTool server not reachable at ${url}: ${error instanceof Error ? error.message : String(error)}`
+            );
+          }
           return null;
         })
         .finally(() => {
@@ -206,9 +324,9 @@ async function main() {
     return connecting;
   };
 
-  const statusResult = () => {
-    const info = remote?.getServerVersion();
-    const text = remote
+  const statusResult = (entry = remote) => {
+    const info = entry?.client.getServerVersion();
+    const text = entry
       ? `NodeTool server is running at ${url}` +
         (info ? ` (${info.name} ${info.version})` : "") +
         ". All NodeTool tools are available."
@@ -241,28 +359,43 @@ async function main() {
     }
   };
 
-  server.fallbackRequestHandler = async (request) => {
+  server.fallbackRequestHandler = async (request, extra) => {
     const method = request.method;
+    const signal = extra?.signal;
+    throwIfAborted(signal);
+
     if (method === "tools/call" && request.params?.name === STATUS_TOOL.name) {
       // Actively verify the connection — a quit app doesn't always close the
       // HTTP session, so trust a ping, not the cached client.
-      const client = await ensureRemote();
-      if (client) {
+      const entry = await waitWithSignal(ensureRemote(), signal);
+      throwIfAborted(signal);
+      if (entry) {
         try {
-          await client.ping();
+          await entry.client.ping(signal ? { signal } : undefined);
         } catch (error) {
-          if (isConnectionError(error)) dropRemote(client);
+          if (signal?.aborted) {
+            throw error;
+          }
+          if (isConnectionError(error)) {
+            dropRemote(entry);
+            return statusResult(null);
+          }
         }
       }
-      return statusResult();
+      return statusResult(remote);
     }
 
-    const client = await ensureRemote();
-    if (client) {
+    const entry = await waitWithSignal(ensureRemote(), signal);
+    throwIfAborted(signal);
+    if (entry) {
       const progressToken = request.params?._meta?.progressToken;
-      const options = { ...FORWARD_REQUEST_OPTIONS };
+      const options = {
+        ...FORWARD_REQUEST_OPTIONS,
+        ...(signal ? { signal } : {})
+      };
       if (progressToken !== undefined) {
         options.onprogress = (progress) => {
+          if (signal?.aborted) return;
           void server
             .notification({
               method: "notifications/progress",
@@ -274,7 +407,7 @@ async function main() {
         };
       }
       try {
-        const result = await client.request(
+        const result = await entry.client.request(
           request,
           PassthroughResultSchema,
           options
@@ -284,10 +417,14 @@ async function main() {
         }
         return result;
       } catch (error) {
+        if (signal?.aborted) {
+          throw error;
+        }
         // The server died mid-session (app quit/restart). Fall back to the
         // offline surface instead of surfacing raw fetch errors; real errors
         // from a live server propagate unchanged.
-        if (isConnectionError(error) && dropRemote(client)) {
+        if (isConnectionError(error)) {
+          dropRemote(entry);
           return offlineResult(method);
         }
         throw error;
@@ -300,26 +437,77 @@ async function main() {
   // Client-to-remote notifications the Server core doesn't consume itself.
   server.fallbackNotificationHandler = async (notification) => {
     try {
-      await remote?.notification(notification);
+      await remote?.client.notification(notification);
     } catch {
       // Remote session gone; the onclose handler flips to offline mode.
     }
   };
 
+  const shutdown = (reason) => {
+    if (shutdownPromise) return shutdownPromise;
+    shuttingDown = true;
+    if (retryTimer) {
+      clearTimeout(retryTimer);
+      retryTimer = null;
+    }
+    log(`${reason} — shutting down.`);
+    const active = remote;
+    remote = null; // keep dropRemote from re-entering offline mode mid-exit
+    const inFlight = pendingConnect;
+    pendingConnect = null;
+    shutdownPromise = (async () => {
+      try {
+        const cleanups = [];
+        if (active) {
+          cleanups.push(
+            terminateAndClose(active, SHUTDOWN_TERMINATE_TIMEOUT_MS)
+          );
+        }
+        if (inFlight && inFlight !== active) {
+          cleanups.push(
+            terminateAndClose(inFlight, SHUTDOWN_TERMINATE_TIMEOUT_MS)
+          );
+        }
+        await Promise.all(cleanups);
+        await server.close().catch(() => {});
+      } finally {
+        process.exit(0);
+      }
+    })();
+    return shutdownPromise;
+  };
+
+  process.stdin.once("end", () => {
+    void shutdown("stdin ended");
+  });
+  process.stdin.once("close", () => {
+    void shutdown("stdin closed");
+  });
+  process.once("SIGINT", () => {
+    void shutdown("received SIGINT");
+  });
+  process.once("SIGTERM", () => {
+    void shutdown("received SIGTERM");
+  });
+
   // First connect attempt before serving, so a running server is bridged
   // from the very first request; an offline server just means offline mode.
   await ensureRemote();
+  if (shuttingDown) {
+    await shutdownPromise;
+    return;
+  }
 
   await server.connect(new StdioServerTransport());
   // connect() installs the Protocol's own transport.onclose, so hook the
   // Protocol-level callback (set after connect) rather than the transport's.
   server.onclose = () => {
-    log("stdio client disconnected — shutting down.");
-    const client = remote;
-    remote = null; // keep dropRemote from re-entering offline mode mid-exit
-    void client?.close().catch(() => {});
-    process.exit(0);
+    void shutdown("stdio client disconnected");
   };
+  if (process.stdin.readableEnded || process.stdin.destroyed) {
+    void shutdown("stdin already closed");
+    return;
+  }
 
   log(
     remote

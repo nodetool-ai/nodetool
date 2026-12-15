@@ -44,6 +44,8 @@ import { asMock } from "../../test-utils/doubles";
 import { trpcClient } from "../../trpc/client";
 import {
   assetToEntity,
+  fetchEntitiesByIds,
+  fetchProjectEntities,
   useDeleteEntity,
   useEntities,
   useSaveEntity
@@ -115,7 +117,7 @@ describe("useEntities", () => {
     }
   });
 
-  it("asks only for entity rows and reads every page", async () => {
+  it("asks only for entity rows and reads every page with abort signal", async () => {
     searchQuery
       .mockResolvedValueOnce({
         assets: [entityAsset("a".repeat(32), "Ada")],
@@ -133,19 +135,98 @@ describe("useEntities", () => {
       "Ada",
       "Bo"
     ]);
-    expect(searchQuery).toHaveBeenNthCalledWith(1, {
-      query: "",
-      kind: "entity",
-      page_size: 200,
-      project_id: "project-a"
+    expect(searchQuery).toHaveBeenNthCalledWith(
+      1,
+      {
+        query: "",
+        kind: "entity",
+        page_size: 200,
+        project_id: "project-a"
+      },
+      { signal: expect.any(AbortSignal) }
+    );
+    expect(searchQuery).toHaveBeenNthCalledWith(
+      2,
+      {
+        query: "",
+        kind: "entity",
+        page_size: 200,
+        project_id: "project-a",
+        cursor: "200"
+      },
+      { signal: expect.any(AbortSignal) }
+    );
+  });
+
+  it("follows cursors past 10 pages without truncating at 2,000 entities", async () => {
+    for (let page = 0; page < 12; page += 1) {
+      const id = page.toString(16).padStart(32, "0");
+      searchQuery.mockResolvedValueOnce({
+        assets: [entityAsset(id, `Entity ${page}`)],
+        next_cursor: page < 11 ? `cursor-${page + 1}` : null
+      });
+    }
+
+    const { result } = renderHook(() => useEntities("project-a"), { wrapper });
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(result.current.data).toHaveLength(12);
+    expect(result.current.data?.[11].name).toBe("Entity 11");
+    expect(searchQuery).toHaveBeenCalledTimes(12);
+  });
+
+  it("stops on a repeated cursor and deduplicates entities across pages", async () => {
+    const idA = "a".repeat(32);
+    const idB = "b".repeat(32);
+    searchQuery
+      .mockResolvedValueOnce({
+        assets: [entityAsset(idA, "Ada"), entityAsset(idB, "Bo")],
+        next_cursor: "cursor-1"
+      })
+      .mockResolvedValueOnce({
+        assets: [entityAsset(idB, "Bo")],
+        next_cursor: "cursor-1"
+      });
+
+    const entities = await fetchProjectEntities("project-a");
+
+    expect(entities.map((entity) => entity.id)).toEqual([idA, idB]);
+    expect(searchQuery).toHaveBeenCalledTimes(2);
+  });
+
+  it("stops fetching subsequent pages when aborted", async () => {
+    const controller = new AbortController();
+    searchQuery.mockImplementationOnce(
+      async (_input: unknown, opts?: { signal?: AbortSignal }) => {
+        expect(opts?.signal).toBe(controller.signal);
+        controller.abort(new Error("cancelled"));
+        return {
+          assets: [entityAsset("a".repeat(32), "Ada")],
+          next_cursor: "cursor-2"
+        };
+      }
+    );
+
+    await expect(
+      fetchProjectEntities("project-a", { signal: controller.signal })
+    ).rejects.toThrow("cancelled");
+    expect(searchQuery).toHaveBeenCalledTimes(1);
+  });
+
+  it("resolves explicit entity ids directly and skips missing ones", async () => {
+    const idA = "a".repeat(32);
+    const missing = "f".repeat(32);
+    getQuery.mockImplementation(async ({ id }: { id: string }) => {
+      if (id === idA) {
+        return entityAsset(idA, "Ada");
+      }
+      throw new Error("Asset not found");
     });
-    expect(searchQuery).toHaveBeenNthCalledWith(2, {
-      query: "",
-      kind: "entity",
-      page_size: 200,
-      project_id: "project-a",
-      cursor: "200"
-    });
+
+    const resolved = await fetchEntitiesByIds([idA, missing, idA]);
+
+    expect(resolved.map((entity) => entity.id)).toEqual([idA]);
+    expect(getQuery).toHaveBeenCalledTimes(2);
   });
 });
 

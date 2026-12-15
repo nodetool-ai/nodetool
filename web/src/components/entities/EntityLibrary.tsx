@@ -113,12 +113,26 @@ const EntityLibraryInternal: React.FC = () => {
     },
     []
   );
+  const uniqueEntities = useMemo(() => {
+    if (!entities) {
+      return undefined;
+    }
+    const seen = new Set<string>();
+    return entities.filter((entity) => {
+      if (seen.has(entity.id)) {
+        return false;
+      }
+      seen.add(entity.id);
+      return true;
+    });
+  }, [entities]);
+
   const shown = useMemo(
     () =>
       kindFilter === "all"
-        ? entities
-        : entities?.filter((entity) => entity.kind === kindFilter),
-    [entities, kindFilter]
+        ? uniqueEntities
+        : uniqueEntities?.filter((entity) => entity.kind === kindFilter),
+    [uniqueEntities, kindFilter]
   );
 
   // Leaving without creating discards the draft.

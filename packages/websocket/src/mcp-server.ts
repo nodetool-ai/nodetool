@@ -19,13 +19,16 @@ import {
   ErrorCode,
   isInitializedNotification,
   isInitializeRequest,
+  isJSONRPCErrorResponse,
   isJSONRPCRequest,
   isJSONRPCResultResponse,
   LATEST_PROTOCOL_VERSION,
+  SUPPORTED_PROTOCOL_VERSIONS,
   type JSONRPCMessage,
   type JSONRPCRequest,
   type RequestId
 } from "@modelcontextprotocol/sdk/types.js";
+import type { Readable, Writable } from "node:stream";
 import { Agent as UndiciAgent } from "undici";
 import { MCP_SERVER_INSTRUCTIONS } from "@nodetool-ai/agents";
 import { createLogger } from "@nodetool-ai/config";
@@ -86,6 +89,8 @@ function sharedJsonSchemaValidator(): AjvJsonSchemaValidator {
   return jsonSchemaValidator;
 }
 
+const MCP_SERVER_NAME = "NodeTool API Server";
+
 /**
  * Create a configured MCP server: `execute_code`, `view_image`, the
  * capabilities and sandbox resources, and the guest-contract instructions.
@@ -100,7 +105,7 @@ export function createMcpServer(options?: McpServerOptions): McpServer {
 
   const server = new McpServer(
     {
-      name: "NodeTool API Server",
+      name: MCP_SERVER_NAME,
       version: "1.0.0"
     },
     {
@@ -114,22 +119,209 @@ export function createMcpServer(options?: McpServerOptions): McpServer {
   return server;
 }
 
+const eofWiredTransports = new WeakSet<StdioServerTransport>();
+
+/**
+ * Turn stdin `end`/`close` into one idempotent `transport.close()`.
+ * The SDK's `StdioServerTransport` listens only to `data` and `error`, so EOF
+ * on stdin otherwise leaves the transport and any forwarded HTTP session open.
+ */
+function wireStdioEofClose(
+  transport: StdioServerTransport,
+  stdin: Readable | undefined
+): void {
+  if (eofWiredTransports.has(transport)) return;
+  eofWiredTransports.add(transport);
+
+  let closePromise: Promise<void> | undefined;
+  const originalStart = transport.start.bind(transport);
+  const originalClose = transport.close.bind(transport);
+
+  const onInputEnded = (): void => {
+    void transport.close();
+  };
+
+  const detach = (): void => {
+    stdin?.off("end", onInputEnded);
+    stdin?.off("close", onInputEnded);
+  };
+
+  transport.start = async () => {
+    await originalStart();
+    if (!stdin || closePromise) return;
+    stdin.on("end", onInputEnded);
+    stdin.on("close", onInputEnded);
+    if (stdin.readableEnded || stdin.destroyed) {
+      queueMicrotask(onInputEnded);
+    }
+  };
+
+  transport.close = () => {
+    if (closePromise) return closePromise;
+    detach();
+    closePromise = originalClose();
+    return closePromise;
+  };
+}
+
 /**
  * Create a stdio transport for CLI mode.
  */
-export function createMcpStdioTransport(): StdioServerTransport {
-  return new StdioServerTransport();
+export function createMcpStdioTransport(
+  stdin: Readable = process.stdin,
+  stdout: Writable = process.stdout
+): StdioServerTransport {
+  const transport = new StdioServerTransport(stdin, stdout);
+  wireStdioEofClose(transport, stdin);
+  return transport;
+}
+
+function getCancelledRequestId(message: JSONRPCMessage): RequestId | undefined {
+  if (
+    !("id" in message) &&
+    "method" in message &&
+    message.method === "notifications/cancelled" &&
+    message.params &&
+    typeof message.params === "object"
+  ) {
+    const requestId = (message.params as { requestId?: unknown }).requestId;
+    if (typeof requestId === "string" || typeof requestId === "number") {
+      return requestId;
+    }
+  }
+  return undefined;
+}
+
+function validateInitializeReplayResult(
+  message: JSONRPCMessage
+): { ok: true; protocolVersion: string } | { ok: false; error: Error } {
+  if (isJSONRPCErrorResponse(message)) {
+    return {
+      ok: false,
+      error: new Error(
+        `Replaying MCP initialize failed (${message.error.code}): ${message.error.message}`
+      )
+    };
+  }
+  if (!isJSONRPCResultResponse(message)) {
+    return {
+      ok: false,
+      error: new Error("Unexpected response while replaying MCP initialize")
+    };
+  }
+  const result = message.result;
+  const protocolVersion = result.protocolVersion;
+  if (
+    typeof protocolVersion !== "string" ||
+    !(SUPPORTED_PROTOCOL_VERSIONS as readonly string[]).includes(protocolVersion)
+  ) {
+    return {
+      ok: false,
+      error: new Error(
+        `Unsupported protocol version in replayed MCP initialize: ${String(protocolVersion)}`
+      )
+    };
+  }
+  const serverInfo = result.serverInfo;
+  if (
+    typeof serverInfo !== "object" ||
+    serverInfo === null ||
+    (serverInfo as { name?: unknown }).name !== MCP_SERVER_NAME
+  ) {
+    return {
+      ok: false,
+      error: new Error("Unexpected server identity in replayed MCP initialize")
+    };
+  }
+  const capabilities = result.capabilities;
+  if (
+    typeof capabilities !== "object" ||
+    capabilities === null ||
+    Array.isArray(capabilities)
+  ) {
+    return {
+      ok: false,
+      error: new Error("Missing capabilities in replayed MCP initialize")
+    };
+  }
+  return { ok: true, protocolVersion };
+}
+
+async function terminateTransportSessionBounded(
+  transport: StreamableHTTPClientTransport,
+  timeoutMs: number
+): Promise<void> {
+  if (!transport.sessionId) return;
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    await Promise.race([
+      transport.terminateSession().catch(() => undefined),
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, timeoutMs);
+        timer.unref?.();
+      })
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+async function sendFallbackSessionDelete(
+  endpoint: URL,
+  sessionId: string,
+  protocolVersion: string | undefined,
+  timeoutMs: number
+): Promise<void> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  timer.unref?.();
+  try {
+    const headers = new Headers({ "mcp-session-id": sessionId });
+    if (protocolVersion) {
+      headers.set("mcp-protocol-version", protocolVersion);
+    }
+    const response = await fetchWithoutTimeouts(endpoint, {
+      method: "DELETE",
+      headers,
+      signal: controller.signal
+    });
+    await response.body?.cancel().catch(() => undefined);
+  } catch {
+    // Best-effort cleanup when a session ID arrived right as transport closed.
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export interface ForwardMcpStdioOptions {
+  reconnectWindowMs?: number;
+  reconnectDelayMs?: number;
+  handshakeTimeoutMs?: number;
+  terminateTimeoutMs?: number;
+  drainTimeoutMs?: number;
 }
 
 /** Connect stdio to the local API process when its MCP mount is available. */
 export async function forwardMcpStdioToLocalServer(
   url: string = getLocalMcpServerUrl(),
-  stdio: StdioServerTransport = createMcpStdioTransport()
+  stdio: StdioServerTransport = createMcpStdioTransport(),
+  options: ForwardMcpStdioOptions = {}
 ): Promise<boolean> {
   const endpoint = new URL(url);
   if (endpoint.hostname !== "127.0.0.1" && endpoint.hostname !== "localhost") {
     throw new Error("The stdio MCP forwarder only connects to loopback");
   }
+
+  const reconnectWindowMs =
+    options.reconnectWindowMs ?? MCP_FORWARDER_RECONNECT_WINDOW_MS;
+  const reconnectDelayMs =
+    options.reconnectDelayMs ?? MCP_FORWARDER_RECONNECT_DELAY_MS;
+  const handshakeTimeoutMs =
+    options.handshakeTimeoutMs ?? MCP_FORWARDER_HANDSHAKE_TIMEOUT_MS;
+  const terminateTimeoutMs =
+    options.terminateTimeoutMs ?? MCP_FORWARDER_TERMINATE_TIMEOUT_MS;
+  const drainTimeoutMs =
+    options.drainTimeoutMs ?? MCP_FORWARDER_DRAIN_TIMEOUT_MS;
 
   // An MCP handshake proves that the port belongs to a reachable NodeTool MCP
   // mount. A health check alone could select an unrelated process on this port.
@@ -137,17 +329,21 @@ export async function forwardMcpStdioToLocalServer(
   const probeTransport = new StreamableHTTPClientTransport(endpoint);
   try {
     await probe.connect(probeTransport, { timeout: 5000 });
-    if (probe.getServerVersion()?.name !== "NodeTool API Server") {
+    if (probe.getServerVersion()?.name !== MCP_SERVER_NAME) {
       return false;
     }
   } catch {
     return false;
   } finally {
-    if (probeTransport.sessionId) {
-      await probeTransport.terminateSession().catch(() => undefined);
-    }
-    await probe.close();
+    await terminateTransportSessionBounded(
+      probeTransport,
+      Math.min(terminateTimeoutMs, 5000)
+    );
+    await probe.close().catch(() => undefined);
   }
+
+  const stdioStdin = (stdio as unknown as { _stdin?: Readable })._stdin;
+  wireStdioEofClose(stdio, stdioStdin);
 
   // The client's own handshake, kept so a replacement session can replay it.
   let initializeRequest: JSONRPCRequest | undefined;
@@ -155,27 +351,129 @@ export async function forwardMcpStdioToLocalServer(
   // While a replacement session replays `initialize`, its response belongs to
   // the forwarder, not to the client, which already received one.
   let replayResponse:
-    | { transport: StreamableHTTPClientTransport; id: RequestId; resolve: () => void }
+    | {
+        transport: StreamableHTTPClientTransport;
+        id: RequestId;
+        resolve: () => void;
+        reject: (error: Error) => void;
+      }
     | undefined;
+
+  let stopping = false;
+  let shutdownPromise: Promise<void> | undefined;
+  const shutdownController = new AbortController();
+
+  const activeTransports = new Set<StreamableHTTPClientTransport>();
+  const retiredTransports = new WeakSet<StreamableHTTPClientTransport>();
+  const initializedOnTransport = new WeakSet<StreamableHTTPClientTransport>();
+  const transportInFlight = new Map<StreamableHTTPClientTransport, number>();
+  const drainTimers = new Map<StreamableHTTPClientTransport, NodeJS.Timeout>();
+
+  const requestStates = new Map<
+    RequestId,
+    "queued" | "dispatched" | "cancelled"
+  >();
+  const dispatchedTransports = new Map<
+    RequestId,
+    StreamableHTTPClientTransport
+  >();
+  const cancelledRequestIds = new Set<RequestId>();
+
+  const terminateAndCloseTransport = async (
+    transport: StreamableHTTPClientTransport,
+    timeoutMs: number
+  ): Promise<void> => {
+    activeTransports.delete(transport);
+    const timer = drainTimers.get(transport);
+    if (timer) {
+      clearTimeout(timer);
+      drainTimers.delete(transport);
+    }
+    const triedSessionId = transport.sessionId;
+    if (triedSessionId) {
+      await terminateTransportSessionBounded(transport, timeoutMs);
+    }
+    await transport.close().catch(() => undefined);
+    if (transport.sessionId && transport.sessionId !== triedSessionId) {
+      await sendFallbackSessionDelete(
+        endpoint,
+        transport.sessionId,
+        transport.protocolVersion,
+        timeoutMs
+      );
+    }
+  };
+
+  const beginTransportCall = (
+    transport: StreamableHTTPClientTransport
+  ): void => {
+    transportInFlight.set(
+      transport,
+      (transportInFlight.get(transport) ?? 0) + 1
+    );
+  };
+
+  const endTransportCall = (transport: StreamableHTTPClientTransport): void => {
+    const remaining = (transportInFlight.get(transport) ?? 1) - 1;
+    if (remaining > 0) {
+      transportInFlight.set(transport, remaining);
+      return;
+    }
+    transportInFlight.delete(transport);
+    if (retiredTransports.has(transport)) {
+      void terminateAndCloseTransport(transport, terminateTimeoutMs);
+    }
+  };
+
+  const retireTransport = (transport: StreamableHTTPClientTransport): void => {
+    if (retiredTransports.has(transport)) return;
+    retiredTransports.add(transport);
+    const inFlight = transportInFlight.get(transport) ?? 0;
+    if (stopping || inFlight === 0) {
+      // No calls are still running on this transport. When nothing is in flight
+      // because the session was lost or unreachable, close locally without
+      // stalling on an extra DELETE; shutdown handles full termination.
+      activeTransports.delete(transport);
+      void transport.close().catch(() => undefined);
+      return;
+    }
+    if (!drainTimers.has(transport)) {
+      const timer = setTimeout(() => {
+        drainTimers.delete(transport);
+        void terminateAndCloseTransport(transport, terminateTimeoutMs);
+      }, drainTimeoutMs);
+      timer.unref?.();
+      drainTimers.set(transport, timer);
+    }
+  };
 
   const openTransport = (): StreamableHTTPClientTransport => {
     const transport = new StreamableHTTPClientTransport(endpoint, {
       fetch: fetchWithoutTimeouts
     });
+    activeTransports.add(transport);
     transport.onmessage = (message) => {
-      if (isJSONRPCResultResponse(message) && "protocolVersion" in message.result) {
-        const version = message.result.protocolVersion;
-        if (typeof version === "string") transport.setProtocolVersion(version);
-      }
       if (
         replayResponse?.transport === transport &&
         "id" in message &&
         message.id === replayResponse.id
       ) {
+        const validation = validateInitializeReplayResult(message);
+        if (!validation.ok) {
+          replayResponse.reject(validation.error);
+          return;
+        }
+        transport.setProtocolVersion(validation.protocolVersion);
         replayResponse.resolve();
         return;
       }
-      void stdio.send(message);
+      if (isJSONRPCResultResponse(message) && "protocolVersion" in message.result) {
+        const version = message.result.protocolVersion;
+        if (typeof version === "string") transport.setProtocolVersion(version);
+      }
+      if (!stopping) {
+        void stdio.send(message);
+      }
     };
     transport.onerror = (error) => {
       log.warn("Local MCP HTTP transport failed", { error: error.message });
@@ -183,71 +481,138 @@ export async function forwardMcpStdioToLocalServer(
     return transport;
   };
 
+  const waitWithAbort = (ms: number): Promise<void> => {
+    if (ms <= 0 || stopping) return Promise.resolve();
+    return new Promise<void>((resolve) => {
+      const onAbort = (): void => {
+        clearTimeout(timer);
+        resolve();
+      };
+      const timer = setTimeout(() => {
+        shutdownController.signal.removeEventListener("abort", onAbort);
+        resolve();
+      }, ms);
+      timer.unref?.();
+      shutdownController.signal.addEventListener("abort", onAbort, {
+        once: true
+      });
+    });
+  };
+
   const replayHandshake = async (
-    transport: StreamableHTTPClientTransport
+    transport: StreamableHTTPClientTransport,
+    deadline: number
   ): Promise<void> => {
     if (!initializeRequest) {
       throw new Error("The client never initialized the MCP session");
     }
+    if (stopping) {
+      throw new Error("MCP stdio forwarder closed");
+    }
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) {
+      throw new Error("Replaying the MCP handshake timed out");
+    }
+    const timeoutMs = Math.min(handshakeTimeoutMs, remaining);
     const request = initializeRequest;
+    const notifToReplay = initializedNotification;
+
     let timer: NodeJS.Timeout | undefined;
+    let onShutdownAbort: (() => void) | undefined;
+    const runHandshake = async (): Promise<void> => {
+      await new Promise<void>((resolve, reject) => {
+        replayResponse = { transport, id: request.id, resolve, reject };
+        transport.send(request).catch(reject);
+      });
+      if (replayResponse?.transport === transport) {
+        replayResponse = undefined;
+      }
+      if (stopping) {
+        throw new Error("MCP stdio forwarder closed");
+      }
+      if (notifToReplay) {
+        await transport.send(notifToReplay);
+        initializedOnTransport.add(transport);
+      }
+    };
+
+    const handshakePromise = runHandshake();
+    // Prevent an unhandled rejection if the timeout/abort branch wins the race
+    // and closing the transport subsequently aborts an in-flight `send`.
+    handshakePromise.catch(() => undefined);
+
     try {
       await Promise.race([
-        new Promise<void>((resolve, reject) => {
-          replayResponse = { transport, id: request.id, resolve };
-          transport.send(request).catch(reject);
-        }),
+        handshakePromise,
         new Promise<never>((_, reject) => {
           timer = setTimeout(
             () => reject(new Error("Replaying the MCP handshake timed out")),
-            MCP_FORWARDER_HANDSHAKE_TIMEOUT_MS
+            timeoutMs
           );
+          timer.unref?.();
+          onShutdownAbort = () =>
+            reject(new Error("MCP stdio forwarder closed"));
+          if (shutdownController.signal.aborted) {
+            onShutdownAbort();
+            return;
+          }
+          shutdownController.signal.addEventListener("abort", onShutdownAbort, {
+            once: true
+          });
         })
       ]);
     } finally {
-      clearTimeout(timer);
-      replayResponse = undefined;
-    }
-    if (initializedNotification) {
-      await transport.send(initializedNotification);
+      if (timer) clearTimeout(timer);
+      if (onShutdownAbort) {
+        shutdownController.signal.removeEventListener("abort", onShutdownAbort);
+      }
+      if (replayResponse?.transport === transport) {
+        replayResponse = undefined;
+      }
     }
   };
 
   let http = openTransport();
   let reconnection: Promise<void> | undefined;
-  // A closed transport aborts every send at once. A reconnect that gave up
-  // leaves `http` closed, so the next request opens a new session instead.
-  const closedTransports = new WeakSet<StreamableHTTPClientTransport>();
-  const closeTransport = (transport: StreamableHTTPClientTransport) => {
-    closedTransports.add(transport);
-    return transport.close();
-  };
 
   // One replacement session for every request that failed on the same one.
   // A restarting server refuses connections for a few seconds, so retry those.
   const reconnect = (failed: StreamableHTTPClientTransport): Promise<void> => {
+    if (stopping) {
+      return Promise.reject(new Error("MCP stdio forwarder closed"));
+    }
     if (http !== failed) return reconnection ?? Promise.resolve();
     reconnection ??= (async () => {
-      void closeTransport(failed).catch(() => undefined);
-      const deadline = Date.now() + MCP_FORWARDER_RECONNECT_WINDOW_MS;
+      retireTransport(failed);
+      const deadline = Date.now() + reconnectWindowMs;
       for (;;) {
+        if (stopping) {
+          throw new Error("MCP stdio forwarder closed");
+        }
         const next = openTransport();
         try {
           await next.start();
-          await replayHandshake(next);
+          if (stopping) {
+            throw new Error("MCP stdio forwarder closed");
+          }
+          await replayHandshake(next, deadline);
+          if (stopping) {
+            throw new Error("MCP stdio forwarder closed");
+          }
           http = next;
           log.info("Reopened the local MCP session");
           return;
         } catch (error) {
-          await closeTransport(next).catch(() => undefined);
+          await terminateAndCloseTransport(next, terminateTimeoutMs);
           if (
+            stopping ||
             classifyForwardFailure(error) !== "unreachable" ||
             Date.now() >= deadline
           ) {
             throw error;
           }
-          await new Promise((resolve) =>
-            setTimeout(resolve, MCP_FORWARDER_RECONNECT_DELAY_MS)
+          await waitWithAbort(
+            Math.min(reconnectDelayMs, Math.max(0, deadline - Date.now()))
           );
         }
       }
@@ -257,45 +622,225 @@ export async function forwardMcpStdioToLocalServer(
     return reconnection;
   };
 
+  const isRequestCancelled = (message: JSONRPCMessage): boolean =>
+    isJSONRPCRequest(message) &&
+    (requestStates.get(message.id) === "cancelled" ||
+      cancelledRequestIds.has(message.id));
+
+  const clearRequestTracking = (message: JSONRPCMessage): void => {
+    if (!isJSONRPCRequest(message)) return;
+    requestStates.delete(message.id);
+    dispatchedTransports.delete(message.id);
+    cancelledRequestIds.delete(message.id);
+  };
+
+  const sendOnTransport = async (
+    transport: StreamableHTTPClientTransport,
+    message: JSONRPCMessage
+  ): Promise<void> => {
+    if (isJSONRPCRequest(message)) {
+      requestStates.set(message.id, "dispatched");
+      dispatchedTransports.set(message.id, transport);
+    }
+    beginTransportCall(transport);
+    try {
+      await transport.send(message);
+      if (isInitializedNotification(message)) {
+        initializedOnTransport.add(transport);
+      }
+    } finally {
+      endTransportCall(transport);
+      if (isJSONRPCRequest(message)) {
+        if (dispatchedTransports.get(message.id) === transport) {
+          dispatchedTransports.delete(message.id);
+        }
+      }
+    }
+  };
+
   // A request is resent only when the server provably never ran it: its
   // session was gone (404) or nothing accepted the connection. A connection
   // that drops mid-call may have run the tool already, so that request fails.
   const forward = async (message: JSONRPCMessage): Promise<void> => {
-    await reconnection?.catch(() => undefined);
-    if (initializeRequest && !isInitializeRequest(message) && closedTransports.has(http)) {
-      await reconnect(http);
+    if (stopping) {
+      clearRequestTracking(message);
+      return;
     }
+
+    const cancelledTargetId = getCancelledRequestId(message);
+    if (cancelledTargetId !== undefined) {
+      const targetTransport = dispatchedTransports.get(cancelledTargetId);
+      if (targetTransport && activeTransports.has(targetTransport)) {
+        beginTransportCall(targetTransport);
+        try {
+          await targetTransport.send(message);
+        } finally {
+          endTransportCall(targetTransport);
+        }
+        return;
+      }
+      if (
+        requestStates.has(cancelledTargetId) ||
+        reconnection ||
+        retiredTransports.has(http)
+      ) {
+        // The request was never dispatched, already settled, or no live session
+        // exists. Never open a replacement session solely to send cancellation.
+        return;
+      }
+      beginTransportCall(http);
+      try {
+        await http.send(message);
+      } finally {
+        endTransportCall(http);
+      }
+      return;
+    }
+
+    if (isRequestCancelled(message)) {
+      clearRequestTracking(message);
+      return;
+    }
+
+    while (
+      reconnection ||
+      (initializeRequest &&
+        !isInitializeRequest(message) &&
+        retiredTransports.has(http))
+    ) {
+      if (reconnection) {
+        await reconnection.catch(() => undefined);
+      }
+      if (stopping || isRequestCancelled(message)) {
+        clearRequestTracking(message);
+        return;
+      }
+      if (
+        initializeRequest &&
+        !isInitializeRequest(message) &&
+        retiredTransports.has(http)
+      ) {
+        await reconnect(http);
+        if (stopping || isRequestCancelled(message)) {
+          clearRequestTracking(message);
+          return;
+        }
+      }
+    }
+
+    if (stopping || isRequestCancelled(message)) {
+      clearRequestTracking(message);
+      return;
+    }
+
     const transport = http;
+    if (
+      isInitializedNotification(message) &&
+      initializedOnTransport.has(transport)
+    ) {
+      return;
+    }
+
     try {
-      await transport.send(message);
+      await sendOnTransport(transport, message);
+      clearRequestTracking(message);
     } catch (error) {
+      if (stopping || isRequestCancelled(message)) {
+        clearRequestTracking(message);
+        return;
+      }
       if (
         !initializeRequest ||
         isInitializeRequest(message) ||
         classifyForwardFailure(error) === "other"
       ) {
+        clearRequestTracking(message);
         throw error;
+      }
+      if (isJSONRPCRequest(message)) {
+        requestStates.set(message.id, "queued");
       }
       log.info("Local MCP session lost; reconnecting", {
         error: error instanceof Error ? error.message : String(error)
       });
       await reconnect(transport);
-      await http.send(message);
+      if (stopping || isRequestCancelled(message)) {
+        clearRequestTracking(message);
+        return;
+      }
+      const nextTransport = http;
+      if (
+        isInitializedNotification(message) &&
+        initializedOnTransport.has(nextTransport)
+      ) {
+        return;
+      }
+      try {
+        await sendOnTransport(nextTransport, message);
+      } finally {
+        clearRequestTracking(message);
+      }
     }
+  };
+
+  const shutdown = (): Promise<void> => {
+    stopping = true;
+    if (!shutdownController.signal.aborted) {
+      shutdownController.abort(new Error("MCP stdio forwarder closed"));
+    }
+    if (shutdownPromise) return shutdownPromise;
+    shutdownPromise = (async () => {
+      for (const timer of drainTimers.values()) {
+        clearTimeout(timer);
+      }
+      drainTimers.clear();
+      await reconnection?.catch(() => undefined);
+      const transports = [...activeTransports];
+      activeTransports.clear();
+      await Promise.all(
+        transports.map((transport) =>
+          terminateAndCloseTransport(transport, terminateTimeoutMs)
+        )
+      );
+    })();
+    return shutdownPromise;
   };
 
   let initialization = Promise.resolve();
   stdio.onmessage = (message) => {
+    if (stopping) return;
     if (isInitializeRequest(message)) {
       initializeRequest = message as JSONRPCRequest;
     } else if (isInitializedNotification(message)) {
       initializedNotification = message;
+    } else {
+      const cancelledId = getCancelledRequestId(message);
+      if (cancelledId !== undefined) {
+        const state = requestStates.get(cancelledId);
+        if (state === "queued") {
+          requestStates.set(cancelledId, "cancelled");
+          cancelledRequestIds.add(cancelledId);
+          return;
+        }
+        if (state === "cancelled") {
+          return;
+        }
+        if (state === "dispatched") {
+          cancelledRequestIds.add(cancelledId);
+        } else if (reconnection || retiredTransports.has(http)) {
+          return;
+        }
+      } else if (isJSONRPCRequest(message)) {
+        requestStates.set(message.id, "queued");
+        cancelledRequestIds.delete(message.id);
+      }
     }
     const send = initialization.then(() => forward(message));
     if (isInitializeRequest(message)) {
       initialization = send;
     }
     void send.catch((error: unknown) => {
+      if (stopping) return;
       const reason = error instanceof Error ? error.message : String(error);
       log.warn("Forwarding MCP request failed", { error: reason });
       // Without a session there is nothing to keep open.
@@ -306,6 +851,7 @@ export async function forwardMcpStdioToLocalServer(
       // Fail this one request and keep stdio open: the next request
       // reconnects once the local server is back.
       if (isJSONRPCRequest(message)) {
+        if (cancelledRequestIds.has(message.id)) return;
         void stdio.send({
           jsonrpc: "2.0",
           id: message.id,
@@ -318,13 +864,12 @@ export async function forwardMcpStdioToLocalServer(
     });
   };
   stdio.onclose = () => {
-    void (async () => {
-      await reconnection?.catch(() => undefined);
-      if (http.sessionId) {
-        await http.terminateSession().catch(() => undefined);
-      }
-      await http.close();
-    })();
+    void shutdown();
+  };
+  const closeStdio = stdio.close.bind(stdio);
+  stdio.close = async () => {
+    await closeStdio();
+    await shutdown();
   };
   await http.start();
   await stdio.start();
@@ -335,6 +880,8 @@ export async function forwardMcpStdioToLocalServer(
 export const MCP_FORWARDER_RECONNECT_WINDOW_MS = 30_000;
 const MCP_FORWARDER_RECONNECT_DELAY_MS = 500;
 const MCP_FORWARDER_HANDSHAKE_TIMEOUT_MS = 10_000;
+const MCP_FORWARDER_TERMINATE_TIMEOUT_MS = 5_000;
+const MCP_FORWARDER_DRAIN_TIMEOUT_MS = 30_000;
 
 /**
  * The mount answers with JSON (`enableJsonResponse`), so response headers
@@ -404,6 +951,139 @@ const sessionLastSeen = new Map<string, number>();
 // call in flight, because closing its transport drops that call's response.
 const sessionInFlight = new Map<string, number>();
 
+// Capacity slots reserved synchronously while an initialize or revival is still
+// opening asynchronously, so concurrent callers cannot overshoot per-user or
+// server-wide caps before `onsessioninitialized` runs.
+const pendingSessionReservations = new Map<symbol, string>();
+
+interface PendingHttpRequest {
+  settled: boolean;
+  registered: boolean;
+  cancelReason?: string;
+}
+
+interface SessionCancellationState {
+  pendingRequests: Map<RequestId, PendingHttpRequest>;
+  deliverMessage: (
+    message: JSONRPCMessage,
+    extra?: Parameters<
+      NonNullable<WebStandardStreamableHTTPServerTransport["onmessage"]>
+    >[1]
+  ) => void;
+  settleCancelled: (requestId: RequestId) => void;
+}
+
+const transportCancellationStates = new WeakMap<
+  WebStandardStreamableHTTPServerTransport,
+  SessionCancellationState
+>();
+
+function attachCancellationCoordination(
+  transport: WebStandardStreamableHTTPServerTransport
+): SessionCancellationState {
+  const pendingRequests = new Map<RequestId, PendingHttpRequest>();
+  const originalSend = transport.send.bind(transport);
+  const originalOnMessage = transport.onmessage;
+
+  const settleCancelled = (requestId: RequestId): void => {
+    const entry = pendingRequests.get(requestId);
+    if (!entry || entry.settled) return;
+    entry.settled = true;
+    pendingRequests.delete(requestId);
+    void originalSend({
+      jsonrpc: "2.0",
+      id: requestId,
+      error: { code: REQUEST_CANCELLED_CODE, message: "Request cancelled" }
+    }).catch(() => {
+      // Already answered or transport closed.
+    });
+  };
+
+  const deliverMessage: SessionCancellationState["deliverMessage"] = (
+    message,
+    extra
+  ) => {
+    originalOnMessage?.(message, extra);
+  };
+
+  transport.send = async (message, options) => {
+    if (
+      (isJSONRPCResultResponse(message) || isJSONRPCErrorResponse(message)) &&
+      message.id !== undefined
+    ) {
+      const entry = pendingRequests.get(message.id);
+      if (entry) {
+        if (entry.settled) {
+          return;
+        }
+        entry.settled = true;
+        pendingRequests.delete(message.id);
+      }
+    }
+    return originalSend(message, options);
+  };
+
+  transport.onmessage = (message, extra) => {
+    if (isJSONRPCRequest(message)) {
+      const entry = pendingRequests.get(message.id);
+      if (entry?.cancelReason !== undefined) {
+        settleCancelled(message.id);
+        return;
+      }
+      deliverMessage(message, extra);
+      if (entry) {
+        entry.registered = true;
+        if (entry.cancelReason !== undefined) {
+          deliverMessage({
+            jsonrpc: "2.0",
+            method: "notifications/cancelled",
+            params: { requestId: message.id, reason: entry.cancelReason }
+          });
+          void Promise.resolve().then(() => settleCancelled(message.id));
+        }
+      }
+      return;
+    }
+
+    const cancelledId = getCancelledRequestId(message);
+    if (cancelledId !== undefined) {
+      const entry = pendingRequests.get(cancelledId);
+      if (entry && !entry.registered) {
+        const reason =
+          "params" in message &&
+          message.params &&
+          typeof message.params === "object" &&
+          typeof (message.params as { reason?: unknown }).reason === "string"
+            ? (message.params as { reason: string }).reason
+            : "Request cancelled";
+        entry.cancelReason = reason;
+        return;
+      }
+      deliverMessage(message, extra);
+      if (entry && !entry.settled) {
+        void Promise.resolve().then(() => settleCancelled(cancelledId));
+      }
+      return;
+    }
+
+    deliverMessage(message, extra);
+  };
+
+  const originalOnClose = transport.onclose;
+  transport.onclose = () => {
+    pendingRequests.clear();
+    originalOnClose?.();
+  };
+
+  const state: SessionCancellationState = {
+    pendingRequests,
+    deliverMessage,
+    settleCancelled
+  };
+  transportCancellationStates.set(transport, state);
+  return state;
+}
+
 function forgetSession(sessionId: string): void {
   sessionTransports.delete(sessionId);
   sessionOwners.delete(sessionId);
@@ -440,48 +1120,28 @@ export async function jsonRpcRequestIds(
   return ids;
 }
 
-/**
- * When the client drops the HTTP request before its response is sent, cancel
- * the calls it carried as if the client had sent `notifications/cancelled`
- * for each. The SDK aborts each handler's `extra.signal` on that
- * notification, and the transport does not watch the request's own signal.
- * Returns the function that removes the listener.
- */
-async function cancelOnDisconnect(
-  transport: WebStandardStreamableHTTPServerTransport,
+async function readRequestIdsUntilAborted(
   request: Request
-): Promise<() => void> {
-  const signal = request.signal;
-  const ids = await jsonRpcRequestIds(request);
-  if (ids.length === 0) return () => {};
-  const cancel = (): void => {
-    for (const requestId of ids) {
-      transport.onmessage?.({
-        jsonrpc: "2.0",
-        method: "notifications/cancelled",
-        params: { requestId, reason: "The client disconnected." }
-      });
-      // The SDK sends nothing for a cancelled call, and a JSON-response
-      // transport waits for every id in the batch before it answers. This
-      // error settles the pending response so the request (and its in-flight
-      // count) completes instead of hanging.
-      void transport
-        .send({
-          jsonrpc: "2.0",
-          id: requestId,
-          error: { code: REQUEST_CANCELLED_CODE, message: "Request cancelled" }
-        })
-        .catch(() => {
-          // Already answered: the call finished as the client left.
-        });
+): Promise<Array<string | number> | null> {
+  if (request.signal.aborted) return null;
+  let onAbort: (() => void) | undefined;
+  try {
+    return await Promise.race([
+      jsonRpcRequestIds(request),
+      new Promise<null>((resolve) => {
+        onAbort = () => resolve(null);
+        request.signal.addEventListener("abort", onAbort, { once: true });
+      })
+    ]);
+  } finally {
+    if (onAbort) {
+      request.signal.removeEventListener("abort", onAbort);
     }
-  };
-  if (signal.aborted) {
-    cancel();
-    return () => {};
   }
-  signal.addEventListener("abort", cancel, { once: true });
-  return () => signal.removeEventListener("abort", cancel);
+}
+
+function cancelledRequestResponse(): Response {
+  return jsonRpcError(499, REQUEST_CANCELLED_CODE, "Request cancelled");
 }
 
 /**
@@ -494,12 +1154,56 @@ async function handleSessionRequest(
   transport: WebStandardStreamableHTTPServerTransport,
   request: Request
 ): Promise<Response> {
+  if (request.signal.aborted) {
+    return cancelledRequestResponse();
+  }
   sessionInFlight.set(sessionId, (sessionInFlight.get(sessionId) ?? 0) + 1);
-  const stopOnDisconnect = await cancelOnDisconnect(transport, request);
+  const ownedEntries: Array<[RequestId, PendingHttpRequest]> = [];
+  const state = transportCancellationStates.get(transport);
+  let removeAbortListener: (() => void) | undefined;
   try {
+    const ids = await readRequestIdsUntilAborted(request);
+    if (ids === null || request.signal.aborted) {
+      return cancelledRequestResponse();
+    }
+    if (ids.length > 0 && state) {
+      for (const id of ids) {
+        const entry: PendingHttpRequest = {
+          settled: false,
+          registered: false
+        };
+        state.pendingRequests.set(id, entry);
+        ownedEntries.push([id, entry]);
+      }
+      const onDisconnect = (): void => {
+        for (const [requestId, entry] of ownedEntries) {
+          if (entry.settled) continue;
+          if (!entry.registered) {
+            entry.cancelReason = "The client disconnected.";
+            continue;
+          }
+          state.deliverMessage({
+            jsonrpc: "2.0",
+            method: "notifications/cancelled",
+            params: { requestId, reason: "The client disconnected." }
+          });
+          void Promise.resolve().then(() => state.settleCancelled(requestId));
+        }
+      };
+      request.signal.addEventListener("abort", onDisconnect, { once: true });
+      removeAbortListener = () =>
+        request.signal.removeEventListener("abort", onDisconnect);
+    }
     return await transport.handleRequest(request);
   } finally {
-    stopOnDisconnect();
+    removeAbortListener?.();
+    if (state) {
+      for (const [id, entry] of ownedEntries) {
+        if (state.pendingRequests.get(id) === entry) {
+          state.pendingRequests.delete(id);
+        }
+      }
+    }
     const remaining = (sessionInFlight.get(sessionId) ?? 1) - 1;
     if (remaining > 0) sessionInFlight.set(sessionId, remaining);
     else sessionInFlight.delete(sessionId);
@@ -539,35 +1243,63 @@ function sweepIdleSessions(now: number): void {
 }
 
 /**
- * Close a user's oldest idle sessions until opening one more keeps them at the
- * cap. Returns false when their busy sessions alone fill it: those are never
- * closed, so the new session must be refused instead.
+ * Reserve one session slot synchronously for `userId` before opening a
+ * transport, evicting their oldest idle sessions only when the admission
+ * checks succeed. Returns a reservation token that must be released on failure
+ * or converted on `onsessioninitialized`.
  */
-function evictOverflowForUser(userId: string): boolean {
-  const owned = [...sessionOwners]
+function reserveSessionCapacity(
+  userId: string
+): { token: symbol } | { refusal: Response } {
+  const ownedIdle = [...sessionOwners]
     .filter(([sessionId, owner]) => owner === userId && !isSessionBusy(sessionId))
     .map(([sessionId]) => sessionId);
-  const busy = [...sessionOwners].filter(
+  const ownedBusy = [...sessionOwners].filter(
     ([sessionId, owner]) => owner === userId && isSessionBusy(sessionId)
   ).length;
-  const overflow = owned.length + busy - (MCP_MAX_SESSIONS_PER_USER - 1);
-  if (overflow <= 0) return true;
-  const oldestFirst = owned.sort(
-    (a, b) => (sessionLastSeen.get(a) ?? 0) - (sessionLastSeen.get(b) ?? 0)
-  );
-  for (const sessionId of oldestFirst.slice(0, overflow)) {
-    log.debug("Evicting oldest MCP session for user over cap", {
-      userId,
-      sessionId
-    });
-    closeSession(sessionId);
+  let ownedReserved = 0;
+  for (const owner of pendingSessionReservations.values()) {
+    if (owner === userId) ownedReserved += 1;
   }
-  return owned.length >= overflow;
+  const evictCount = Math.max(
+    0,
+    ownedIdle.length + ownedBusy + ownedReserved - (MCP_MAX_SESSIONS_PER_USER - 1)
+  );
+  if (evictCount > ownedIdle.length) {
+    log.warn("Refusing MCP session: user's sessions are all busy", {
+      cap: MCP_MAX_SESSIONS_PER_USER
+    });
+    return { refusal: sessionsExhausted(USER_SESSIONS_BUSY_MESSAGE) };
+  }
+  const projectedGlobal =
+    sessionTransports.size + pendingSessionReservations.size - evictCount;
+  if (projectedGlobal >= MCP_MAX_SESSIONS) {
+    log.warn("Refusing MCP session: server session cap reached", {
+      cap: MCP_MAX_SESSIONS
+    });
+    return { refusal: sessionsExhausted() };
+  }
+  if (evictCount > 0) {
+    const oldestFirst = ownedIdle.sort(
+      (a, b) => (sessionLastSeen.get(a) ?? 0) - (sessionLastSeen.get(b) ?? 0)
+    );
+    for (const sessionId of oldestFirst.slice(0, evictCount)) {
+      log.debug("Evicting oldest MCP session for user over cap", {
+        userId,
+        sessionId
+      });
+      closeSession(sessionId);
+    }
+  }
+  const token = Symbol("mcp-session-reservation");
+  pendingSessionReservations.set(token, userId);
+  return { token };
 }
 
 /** Close every open HTTP session. For shutdown, and for tests that need a
  * clean process-wide session table. */
 export function closeAllMcpHttpSessions(): void {
+  pendingSessionReservations.clear();
   for (const sessionId of [...sessionTransports.keys()]) {
     closeSession(sessionId);
   }
@@ -685,13 +1417,17 @@ async function openSessionTransport(
   options: McpServerOptions & {
     agentToolsScope: NonNullable<McpServerOptions["agentToolsScope"]>;
   },
-  sessionId?: string
+  sessionId?: string,
+  reservationToken?: symbol
 ): Promise<WebStandardStreamableHTTPServerTransport> {
   const ownerUserId = options.agentToolsScope.userId;
   const transport = new WebStandardStreamableHTTPServerTransport({
     enableJsonResponse: true,
     sessionIdGenerator: () => sessionId ?? crypto.randomUUID(),
     onsessioninitialized: (id) => {
+      if (reservationToken) {
+        pendingSessionReservations.delete(reservationToken);
+      }
       sessionTransports.set(id, transport);
       sessionOwners.set(id, ownerUserId);
       sessionLastSeen.set(id, Date.now());
@@ -707,6 +1443,7 @@ async function openSessionTransport(
   };
   const server = createMcpServer(options);
   await server.connect(transport);
+  attachCancellationCoordination(transport);
   return transport;
 }
 
@@ -731,56 +1468,67 @@ async function reviveSession(
   sessionId: string,
   options: McpServerOptions & {
     agentToolsScope: NonNullable<McpServerOptions["agentToolsScope"]>;
-  }
+  },
+  reservationToken: symbol
 ): Promise<WebStandardStreamableHTTPServerTransport | Response> {
-  const transport = await openSessionTransport(options, sessionId);
-  const protocolVersion =
-    request.headers.get("mcp-protocol-version") ?? LATEST_PROTOCOL_VERSION;
-  const post = (body: unknown, withSession: boolean): Promise<Response> => {
-    const headers = new Headers({
-      "content-type": "application/json",
-      accept: "application/json, text/event-stream"
-    });
-    if (withSession) {
-      headers.set("mcp-session-id", sessionId);
-      headers.set("mcp-protocol-version", protocolVersion);
-    }
-    return transport.handleRequest(
-      new Request(request.url, {
-        method: "POST",
-        headers,
-        body: JSON.stringify(body)
-      })
-    );
-  };
-  const initialized = await post(
-    {
-      jsonrpc: "2.0",
-      id: "nodetool-session-revival",
-      method: "initialize",
-      params: {
-        protocolVersion,
-        capabilities: {},
-        clientInfo: { name: "nodetool-session-revival", version: "1.0.0" }
-      }
-    },
-    false
-  );
-  if (!initialized.ok || transport.sessionId !== sessionId) {
-    void transport.close().catch(() => undefined);
-    if (transport.sessionId === sessionId) forgetSession(sessionId);
-    log.warn("Could not revive MCP session", {
-      sessionId,
-      status: initialized.status
-    });
-    return sessionNotFound();
+  let transport: WebStandardStreamableHTTPServerTransport;
+  try {
+    transport = await openSessionTransport(options, sessionId, reservationToken);
+  } catch (err) {
+    pendingSessionReservations.delete(reservationToken);
+    throw err;
   }
-  await post({ jsonrpc: "2.0", method: "notifications/initialized" }, true);
-  log.info("Revived MCP session", {
-    sessionId,
-    userId: options.agentToolsScope.userId
-  });
-  return transport;
+  try {
+    const protocolVersion =
+      request.headers.get("mcp-protocol-version") ?? LATEST_PROTOCOL_VERSION;
+    const post = (body: unknown, withSession: boolean): Promise<Response> => {
+      const headers = new Headers({
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream"
+      });
+      if (withSession) {
+        headers.set("mcp-session-id", sessionId);
+        headers.set("mcp-protocol-version", protocolVersion);
+      }
+      return transport.handleRequest(
+        new Request(request.url, {
+          method: "POST",
+          headers,
+          body: JSON.stringify(body)
+        })
+      );
+    };
+    const initialized = await post(
+      {
+        jsonrpc: "2.0",
+        id: "nodetool-session-revival",
+        method: "initialize",
+        params: {
+          protocolVersion,
+          capabilities: {},
+          clientInfo: { name: "nodetool-session-revival", version: "1.0.0" }
+        }
+      },
+      false
+    );
+    if (!initialized.ok || transport.sessionId !== sessionId) {
+      void transport.close().catch(() => undefined);
+      if (transport.sessionId === sessionId) forgetSession(sessionId);
+      log.warn("Could not revive MCP session", {
+        sessionId,
+        status: initialized.status
+      });
+      return sessionNotFound();
+    }
+    await post({ jsonrpc: "2.0", method: "notifications/initialized" }, true);
+    log.info("Revived MCP session", {
+      sessionId,
+      userId: options.agentToolsScope.userId
+    });
+    return transport;
+  } finally {
+    pendingSessionReservations.delete(reservationToken);
+  }
 }
 
 // Revivals in flight, so concurrent requests on one lost id share one session.
@@ -856,24 +1604,14 @@ async function routeMcpHttpRequest(
       );
     }
 
+    if (request.signal.aborted) {
+      return cancelledRequestResponse();
+    }
+
     // One user's clients cannot crowd out everyone else's: their oldest
     // session goes first. The global cap is what is left after that, and it
     // refuses rather than evicting a stranger's live session.
     const ownerUserId = scoped.agentToolsScope.userId;
-    if (!(sessionId && pendingRevivals.has(sessionId))) {
-      if (!evictOverflowForUser(ownerUserId)) {
-        log.warn("Refusing MCP session: user's sessions are all busy", {
-          cap: MCP_MAX_SESSIONS_PER_USER
-        });
-        return sessionsExhausted(USER_SESSIONS_BUSY_MESSAGE);
-      }
-      if (sessionTransports.size >= MCP_MAX_SESSIONS) {
-        log.warn("Refusing MCP session: server session cap reached", {
-          cap: MCP_MAX_SESSIONS
-        });
-        return sessionsExhausted();
-      }
-    }
 
     if (sessionId) {
       // A session id this process does not hold: another replica minted it,
@@ -881,7 +1619,14 @@ async function routeMcpHttpRequest(
       // the cap. Bring it back instead of making the client reconnect.
       let pending = pendingRevivals.get(sessionId);
       if (!pending) {
-        pending = reviveSession(request, sessionId, scoped).finally(() => {
+        const reserved = reserveSessionCapacity(ownerUserId);
+        if ("refusal" in reserved) return reserved.refusal;
+        pending = reviveSession(
+          request,
+          sessionId,
+          scoped,
+          reserved.token
+        ).finally(() => {
           pendingRevivals.delete(sessionId);
         });
         pendingRevivals.set(sessionId, pending);
@@ -889,12 +1634,31 @@ async function routeMcpHttpRequest(
       const revived = await pending;
       if (revived instanceof Response) return revived;
       if (isForeignSession(sessionId, options)) return sessionNotFound();
+      if (request.signal.aborted) return cancelledRequestResponse();
       touchSession(sessionId, Date.now());
       return handleSessionRequest(sessionId, revived, request);
     }
 
-    const transport = await openSessionTransport(scoped);
-    return transport.handleRequest(request);
+    const reserved = reserveSessionCapacity(ownerUserId);
+    if ("refusal" in reserved) return reserved.refusal;
+    let transport: WebStandardStreamableHTTPServerTransport | undefined;
+    try {
+      transport = await openSessionTransport(scoped, undefined, reserved.token);
+      if (request.signal.aborted) {
+        void transport.close().catch(() => undefined);
+        return cancelledRequestResponse();
+      }
+      const response = await transport.handleRequest(request);
+      if (!transport.sessionId) {
+        void transport.close().catch(() => undefined);
+      }
+      return response;
+    } catch (err) {
+      void transport?.close().catch(() => undefined);
+      throw err;
+    } finally {
+      pendingSessionReservations.delete(reserved.token);
+    }
   }
 
   if (method === "GET") {
