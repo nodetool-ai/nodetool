@@ -18,6 +18,7 @@ import SearchErrorBoundary from "../SearchErrorBoundary";
 import { useAssetGridStore } from "../../stores/AssetGridStore";
 import { useAssetSelection } from "../../hooks/assets/useAssetSelection";
 import useAssets from "../../serverState/useAssets";
+import type { Asset } from "../../stores/ApiTypes";
 import { ASSET_GROUP_KEYS } from "./assetGridUtils";
 import {
   ToolbarIconButton,
@@ -43,6 +44,8 @@ interface AssetActionsMenuProps {
   hideProjectFilter?: boolean;
   /** Render the Collapse/Expand all groups toggle as a compact toolbar icon. */
   showCollapseAll?: boolean;
+  /** Visible assets currently rendered by the grid, used for Select All. */
+  visibleAssets?: Asset[];
 }
 
 /**
@@ -56,7 +59,8 @@ const AssetActionsMenu: React.FC<AssetActionsMenuProps> = ({
   onUploadFiles,
   isFullscreenAssets = false,
   hideProjectFilter = false,
-  showCollapseAll = false
+  showCollapseAll = false,
+  visibleAssets
 }) => {
   const { t } = useTranslation("translation", { keyPrefix: "i18n-next9" });
   const { t: tGrid } = useTranslation("translation", {
@@ -78,10 +82,33 @@ const AssetActionsMenu: React.FC<AssetActionsMenuProps> = ({
   const setCollapsedAssetGroups = useAssetGridStore(
     (state) => state.setCollapsedAssetGroups
   );
+  const isGlobalSearchActive = useAssetGridStore(
+    (state) => state.isGlobalSearchActive
+  );
+  const isGlobalSearchMode = useAssetGridStore(
+    (state) => state.isGlobalSearchMode
+  );
+  const globalSearchResults = useAssetGridStore(
+    (state) => state.globalSearchResults
+  );
   const [modelFilterAnchor, setModelFilterAnchor] =
     useState<HTMLElement | null>(null);
-  const { folderFiles, modelOptions, typeCounts } = useAssets();
-  const { handleSelectAllAssets } = useAssetSelection(folderFiles);
+  const { folderFilesFiltered, modelOptions, typeCounts } = useAssets();
+  const selectableAssets = useMemo(
+    () =>
+      visibleAssets ??
+      (isGlobalSearchMode && isGlobalSearchActive
+        ? globalSearchResults
+        : folderFilesFiltered),
+    [
+      visibleAssets,
+      isGlobalSearchMode,
+      isGlobalSearchActive,
+      globalSearchResults,
+      folderFilesFiltered
+    ]
+  );
+  const { handleSelectAllAssets } = useAssetSelection(selectableAssets);
   const [expanded, setExpanded] = useState(false);
   const [openverseOpen, setOpenverseOpen] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);

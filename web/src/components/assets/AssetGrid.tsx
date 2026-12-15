@@ -20,16 +20,18 @@ import {
   ContextMenu,
   EditorButton,
   FieldDensityContext,
+  FlexColumn,
   FlexRow,
   MenuItemPrimitive,
   SearchInput,
   SPACING,
+  SPACING_PX,
   UploadButton,
   getSpacingPx,
   ToolbarIconButton,
   ICON_SIZE
 } from "../ui_primitives";
-import { useTheme } from "@mui/material/styles";
+import { useColorScheme, useTheme } from "@mui/material/styles";
 import useMediaQuery from "@mui/material/useMediaQuery";
 
 import AudioPlayer from "../audio/AudioPlayer";
@@ -51,6 +53,7 @@ import assetGridStyles from "./assetGridStyles";
 import useClickOutsideDeselect from "./hooks/useClickOutsideDeselect";
 import { useImportModeChoice } from "./hooks/useImportModeChoice";
 import { useAssetGridShortcuts } from "../../hooks/assets/useAssetGridShortcuts";
+import { useAssetProjectScope } from "../../hooks/assets/useAssetProjectScope";
 import { useAssetSelection } from "../../hooks/assets/useAssetSelection";
 import { ASSET_GROUP_KEYS } from "./assetGridUtils";
 
@@ -63,7 +66,6 @@ import type { ImportMode } from "../../stores/AssetStore";
 import AssetViewer from "./AssetViewer";
 import { useAssetGridStore } from "../../stores/AssetGridStore";
 import { useShallow } from "zustand/react/shallow";
-import { useWorkflowManager } from "../../contexts/WorkflowManagerContext";
 import useContextMenuStore from "../../stores/ContextMenuStore";
 import PanelErrorBoundary from "../common/PanelErrorBoundary";
 import { formatFileSize } from "../../utils/formatUtils";
@@ -87,7 +89,8 @@ const COMPACT_SORT_OPTIONS: readonly {
  */
 const CompactLibraryToolbar: React.FC<{
   onUploadFiles?: (files: File[]) => void;
-}> = memo(({ onUploadFiles }) => {
+  visibleAssets?: Asset[];
+}> = memo(({ onUploadFiles, visibleAssets }) => {
   const { t } = useTranslation("translation", {
     keyPrefix: "i18n-next42-assets-grid"
   });
@@ -95,8 +98,7 @@ const CompactLibraryToolbar: React.FC<{
     keyPrefix: "i18n-next9"
   });
   const { t: tSort } = useTranslation(undefined, { keyPrefix: "i18n-next57" });
-  const { folderFiles, typeCounts } = useAssets();
-  const { handleSelectAllAssets } = useAssetSelection(folderFiles);
+  const { folderFilesFiltered, typeCounts } = useAssets();
 
   const {
     assetSearchTerm,
@@ -107,7 +109,10 @@ const CompactLibraryToolbar: React.FC<{
     viewMode,
     setViewMode,
     collapsedAssetGroups,
-    setCollapsedAssetGroups
+    setCollapsedAssetGroups,
+    isGlobalSearchActive,
+    isGlobalSearchMode,
+    globalSearchResults
   } = useAssetGridStore(
     useShallow((state) => ({
       assetSearchTerm: state.assetSearchTerm,
@@ -118,9 +123,27 @@ const CompactLibraryToolbar: React.FC<{
       viewMode: state.viewMode,
       setViewMode: state.setViewMode,
       collapsedAssetGroups: state.collapsedAssetGroups,
-      setCollapsedAssetGroups: state.setCollapsedAssetGroups
+      setCollapsedAssetGroups: state.setCollapsedAssetGroups,
+      isGlobalSearchActive: state.isGlobalSearchActive,
+      isGlobalSearchMode: state.isGlobalSearchMode,
+      globalSearchResults: state.globalSearchResults
     }))
   );
+  const selectableAssets = useMemo(
+    () =>
+      visibleAssets ??
+      (isGlobalSearchMode && isGlobalSearchActive
+        ? globalSearchResults
+        : folderFilesFiltered),
+    [
+      visibleAssets,
+      isGlobalSearchMode,
+      isGlobalSearchActive,
+      globalSearchResults,
+      folderFilesFiltered
+    ]
+  );
+  const { handleSelectAllAssets } = useAssetSelection(selectableAssets);
   const [assetsOrder, setAssetsOrder] = useSettingsStore(
     useShallow(
       (state) => [state.settings.assetsOrder, state.setAssetsOrder] as const
@@ -362,12 +385,6 @@ interface AssetGridProps {
   isFullscreenAssets?: boolean;
   isMobile?: boolean;
   /**
-   * Force the global (all-workflows) asset scope regardless of the currently
-   * open workflow, without adopting the fullscreen page's toolbar layout.
-   * Used by the "Library" sidebar panel.
-   */
-  forceGlobalAssets?: boolean;
-  /**
    * Compact drawer mode: hides the inner project dropdown (when an outer
    * scope toggle owns project scope), folds Collapse all into the toolbar,
    * keeps type chips to one scrollable row, and removes inner chrome padding.
@@ -377,12 +394,11 @@ interface AssetGridProps {
 
 const AssetGrid: React.FC<AssetGridProps> = ({
   maxItemSize = 100,
-  itemSpacing = 5,
+  itemSpacing = SPACING_PX.xs,
   isHorizontal,
   sortedAssets,
   isFullscreenAssets,
   isMobile = false,
-  forceGlobalAssets = false,
   compactDrawer = false
 }) => {
   const { t } = useTranslation("translation", {
@@ -396,41 +412,39 @@ const AssetGrid: React.FC<AssetGridProps> = ({
     projectId,
     refetchAssets
   } = useAssets();
+  const { scopeKey } = useAssetProjectScope();
   const {
     setOpenAsset,
     setSelectedAssetIds,
     setRenameDialogOpen,
-    setWorkflowFilter,
     openAsset,
     selectedAssetIds,
-    currentAudioAsset
+    currentAudioAsset,
+    isGlobalSearchActive,
+    isGlobalSearchMode,
+    globalSearchResults,
+    gridScopeProjectId
   } = useAssetGridStore(
     useShallow((state) => ({
       setOpenAsset: state.setOpenAsset,
       setSelectedAssetIds: state.setSelectedAssetIds,
       setRenameDialogOpen: state.setRenameDialogOpen,
-      setWorkflowFilter: state.setWorkflowFilter,
       openAsset: state.openAsset,
       selectedAssetIds: state.selectedAssetIds,
-      currentAudioAsset: state.currentAudioAsset
+      currentAudioAsset: state.currentAudioAsset,
+      isGlobalSearchActive: state.isGlobalSearchActive,
+      isGlobalSearchMode: state.isGlobalSearchMode,
+      globalSearchResults: state.globalSearchResults,
+      gridScopeProjectId: state.scopeProjectId
     }))
   );
-  const currentWorkflowId = useWorkflowManager(
-    (state) => state.currentWorkflowId
-  );
-  // Default asset scope per surface: the in-editor sidebar follows the current
-  // workflow (re-asserted whenever the open workflow changes), while the
-  // fullscreen page opens on the global/all-assets view.
-  useEffect(() => {
-    if (forceGlobalAssets) {
-      setWorkflowFilter(null);
-      return;
-    }
-    setWorkflowFilter(isFullscreenAssets ? null : currentWorkflowId ?? null);
-  }, [isFullscreenAssets, currentWorkflowId, setWorkflowFilter, forceGlobalAssets]);
   const openMenuType = useContextMenuStore((state) => state.openMenuType);
 
   const theme = useTheme();
+  const { mode, systemMode } = useColorScheme();
+  const activeColorMode =
+    mode === "system" ? (systemMode ?? "dark") : (mode ?? "dark");
+  const activeSchemePalette = theme.colorSchemes?.[activeColorMode]?.palette;
 
   // The fullscreen page shows the wide single-row toolbar. On a narrow
   // viewport fall back to the compact toolbar.
@@ -477,12 +491,20 @@ const AssetGrid: React.FC<AssetGridProps> = ({
 
   // File-manager shortcuts (select-all, delete, deselect, open) on the
   // fullscreen page, where there's no workflow canvas to collide with. The
-  // list mirrors what the grid displays so Cmd+A selects the visible assets.
-  const shortcutAssets = useMemo(
-    () => sortedAssets ?? folderFilesFiltered ?? [],
-    [sortedAssets, folderFilesFiltered]
+  // list mirrors what the grid displays so Cmd+A and toolbar Select All
+  // target the visible assets (including active global search results).
+  const isGlobalSearchInScope =
+    isGlobalSearchMode &&
+    isGlobalSearchActive &&
+    (gridScopeProjectId === null || gridScopeProjectId === scopeKey);
+  const visibleAssets = useMemo(
+    () =>
+      isGlobalSearchInScope
+        ? globalSearchResults
+        : (sortedAssets ?? folderFilesFiltered ?? []),
+    [isGlobalSearchInScope, globalSearchResults, sortedAssets, folderFilesFiltered]
   );
-  useAssetGridShortcuts(shortcutAssets, Boolean(isFullscreenAssets));
+  useAssetGridShortcuts(visibleAssets, Boolean(isFullscreenAssets));
 
   const startUploads = useCallback(
     (files: File[], importMode?: ImportMode) => {
@@ -505,6 +527,7 @@ const AssetGrid: React.FC<AssetGridProps> = ({
   const filesPanel = (
     <PanelErrorBoundary panelName="Assets">
       <AssetFilesPanel
+        assets={sortedAssets}
         isHorizontal={isHorizontal}
         itemSpacing={itemSpacing}
         compactDrawer={compactDrawer}
@@ -525,13 +548,16 @@ const AssetGrid: React.FC<AssetGridProps> = ({
       {openAsset && (
         <AssetViewer
           asset={openAsset}
-          sortedAssets={sortedAssets}
+          sortedAssets={visibleAssets}
           open={openAsset !== null}
           onClose={() => setOpenAsset(null)}
         />
       )}
       {compactDrawer ? (
-        <CompactLibraryToolbar onUploadFiles={uploadFiles} />
+        <CompactLibraryToolbar
+          onUploadFiles={uploadFiles}
+          visibleAssets={visibleAssets}
+        />
       ) : (
         !isMobile && (
           <AssetActionsMenu
@@ -540,6 +566,7 @@ const AssetGrid: React.FC<AssetGridProps> = ({
             isFullscreenAssets={isFullscreenWide}
             hideProjectFilter={false}
             showCollapseAll={false}
+            visibleAssets={visibleAssets}
           />
         )
       )}
@@ -570,25 +597,23 @@ const AssetGrid: React.FC<AssetGridProps> = ({
       {!isMobile && (!compactDrawer || selectedAssetIds.length > 0) && (
         <SelectedItemsInfo
           selectedAssetIds={selectedAssetIds}
-          assets={sortedAssets || folderFilesFiltered || []}
+          assets={visibleAssets}
           onClear={() => setSelectedAssetIds([])}
         />
       )}
       {/* Drag-and-drop enabled region; upload button now in toolbar */}
       <Dropzone onDrop={uploadFiles}>
-        <div
+        <FlexColumn
           className="asset-dropzone-fill"
-          style={{
+          sx={{
             height: "100%",
             minHeight: 0,
             overflow: "hidden",
-            display: "flex",
-            flexDirection: "column",
             flex: 1
           }}
         >
           {filesPanel}
-        </div>
+        </FlexColumn>
       </Dropzone>
       {!compactDrawer && <Divider />}
       {currentAudioAsset && (
@@ -602,8 +627,8 @@ const AssetGrid: React.FC<AssetGridProps> = ({
           barHeight={0.8}
           minimapHeight={20}
           minimapBarHeight={1.0}
-          waveColor="#ddd"
-          progressColor="#666"
+          waveColor={activeSchemePalette?.grey[400]}
+          progressColor={activeSchemePalette?.primary.main}
           minPxPerSec={1}
           playOnLoad={spaceKeyPressed}
         />

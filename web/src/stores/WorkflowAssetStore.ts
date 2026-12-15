@@ -25,15 +25,18 @@ interface WorkflowAssetStore extends WorkflowAssetState {
   getWorkflowError: (workflowId: string) => Error | null;
 }
 
-// Per-workflow request token: only the most recent in-flight request
-// for a given workflow may write back. Earlier requests bail silently so
-// a slow response can't clobber newer data.
+// Per-workflow request session: only the most recent in-flight request
+// for a given workflow may write back, and starting a new load or clearing
+// the workflow aborts any in-flight page fetch immediately.
 //
 // Tokens are unique object references (not counters) so the map can be
 // safely pruned on `clearWorkflowAssets` without risking that a freshly
 // minted counter value collides with one captured by an earlier
 // in-flight call against the same workflowId.
-const loadTokens = new Map<string, object>();
+const loadSessions = new Map<
+  string,
+  { token: object; controller: AbortController }
+>();
 
 export const useWorkflowAssetStore = create<WorkflowAssetStore>(
   (set, get) => ({
@@ -42,10 +45,12 @@ export const useWorkflowAssetStore = create<WorkflowAssetStore>(
     errorsByWorkflow: {},
 
     loadWorkflowAssets: async (workflowId: string): Promise<Asset[]> => {
+      loadSessions.get(workflowId)?.controller.abort();
       const token = {};
-      loadTokens.set(workflowId, token);
+      const controller = new AbortController();
+      loadSessions.set(workflowId, { token, controller });
 
-      const isCurrent = () => loadTokens.get(workflowId) === token;
+      const isCurrent = () => loadSessions.get(workflowId)?.token === token;
 
       // Set loading state via functional setter so concurrent loads for
       // different workflows don't drop each other's entries.
@@ -61,15 +66,44 @@ export const useWorkflowAssetStore = create<WorkflowAssetStore>(
       }));
 
       try {
-        const data = await trpcClient.assets.list.query({
-          workflow_id: workflowId
-        });
-        const assets = normalizeAssetList(data.assets ?? []);
+        const assets: Asset[] = [];
+        const seenIds = new Set<string>();
+        const seenCursors = new Set<string>();
+        let cursor: string | undefined;
+
+        while (true) {
+          if (!isCurrent() || controller.signal.aborted) {
+            return assets;
+          }
+          const input: Parameters<typeof trpcClient.assets.list.query>[0] =
+            cursor
+              ? { workflow_id: workflowId, cursor }
+              : { workflow_id: workflowId };
+          const data = await trpcClient.assets.list.query(input, {
+            signal: controller.signal
+          });
+          if (!isCurrent() || controller.signal.aborted) {
+            return assets;
+          }
+          for (const asset of normalizeAssetList(data.assets ?? [])) {
+            if (!seenIds.has(asset.id)) {
+              seenIds.add(asset.id);
+              assets.push(asset);
+            }
+          }
+          const nextCursor = data.next;
+          if (!nextCursor || seenCursors.has(nextCursor)) {
+            break;
+          }
+          seenCursors.add(nextCursor);
+          cursor = nextCursor;
+        }
 
         if (!isCurrent()) {
           return assets;
         }
 
+        loadSessions.delete(workflowId);
         set((state) => ({
           assetsByWorkflow: {
             ...state.assetsByWorkflow,
@@ -85,9 +119,10 @@ export const useWorkflowAssetStore = create<WorkflowAssetStore>(
       } catch (error) {
         const err =
           error instanceof Error ? error : new Error("Failed to load assets");
-        console.error("Failed to load workflow assets:", err);
 
         if (isCurrent()) {
+          loadSessions.delete(workflowId);
+          console.error("Failed to load workflow assets:", err);
           set((state) => ({
             loadingByWorkflow: {
               ...state.loadingByWorkflow,
@@ -109,10 +144,9 @@ export const useWorkflowAssetStore = create<WorkflowAssetStore>(
     },
 
     clearWorkflowAssets: (workflowId: string) => {
-      // Drop the in-flight token entirely. Bumping a counter only would
-      // leave loadTokens growing unbounded across long sessions, which
-      // would just relocate the lifecycle leak we're trying to fix.
-      loadTokens.delete(workflowId);
+      // Abort and drop the in-flight session entirely so loadSessions stays bounded.
+      loadSessions.get(workflowId)?.controller.abort();
+      loadSessions.delete(workflowId);
       set((state) => {
         const assetsByWorkflow = { ...state.assetsByWorkflow };
         delete assetsByWorkflow[workflowId];
@@ -128,7 +162,10 @@ export const useWorkflowAssetStore = create<WorkflowAssetStore>(
     },
 
     clearAllWorkflowAssets: () => {
-      loadTokens.clear();
+      for (const session of loadSessions.values()) {
+        session.controller.abort();
+      }
+      loadSessions.clear();
       set({
         assetsByWorkflow: {},
         loadingByWorkflow: {},

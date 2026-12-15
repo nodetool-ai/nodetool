@@ -15814,11 +15814,6 @@
       "newFolderName": "Nytt mappenavn",
       "newFolder": "Ny mappe...",
       "createError": "Kunne ikke opprette mappen: {{error}}"
-    },
-    "workflowTree": {
-      "workflows": "Arbeidsflyter",
-      "searchPlaceholder": "Søk arbeidsflyter",
-      "noWorkflows": "Ingen arbeidsflyter"
     }
   },
   "i18n-next42-assets-grid": {
@@ -15856,10 +15851,6 @@
         "favorites": {
           "title": "Ingen favoritter ennå",
           "description": "Stjernemerk et innholdselement for å finne det her fra en hvilken som helst mappe."
-        },
-        "workflow": {
-          "title": "Ingen utganger fra denne arbeidsflyten ennå",
-          "description": "Kjør arbeidsflyten for å generere eiendeler, eller slipp filer her for å legge til input."
         },
         "folder": {
           "title": "Denne mappen er tom",

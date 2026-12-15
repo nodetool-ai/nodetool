@@ -126,7 +126,6 @@ export const useAssets = () => {
   const assetSearchTerm = useAssetGridStore((state) => state.assetSearchTerm);
   const sizeFilter = useAssetGridStore((state) => state.sizeFilter);
   const typeFilter = useAssetGridStore((state) => state.typeFilter);
-  const workflowFilter = useAssetGridStore((state) => state.workflowFilter);
   const favoritesOnly = useAssetGridStore((state) => state.favoritesOnly);
   const modelFilter = useAssetGridStore((state) => state.modelFilter);
   const gridScopeProjectId = useAssetGridStore(
@@ -141,15 +140,14 @@ export const useAssets = () => {
   const addNotification = useNotificationStore(
     (state) => state.addNotification
   );
-  // A workflow scope or the Favorites view narrows the listing on the server.
-  const isFilteredScope = Boolean(workflowFilter) || favoritesOnly;
+  // The Favorites view narrows the listing on the server.
+  const isFilteredScope = favoritesOnly;
   const filteredScopeKey = useMemo(
     () => ({
-      workflow_id: workflowFilter ?? undefined,
       favorite: favoritesOnly || undefined,
       project_id: scopeProjectId
     }),
-    [workflowFilter, favoritesOnly, scopeProjectId]
+    [favoritesOnly, scopeProjectId]
   );
   // The library lists every asset of the project, in every directory.
   const libraryKey = useMemo(

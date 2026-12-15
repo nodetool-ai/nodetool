@@ -47,11 +47,6 @@ jest.mock("../../../serverState/useAssetUpload", () => ({
 jest.mock("../../../lib/websocket/openProjectSignal", () => ({
   useOpenProjectConnection: jest.fn()
 }));
-jest.mock("../../../contexts/WorkflowManagerContext", () => ({
-  useWorkflowManager: <T,>(
-    selector: (state: { currentWorkflowId: null }) => T
-  ) => selector({ currentWorkflowId: null })
-}));
 jest.mock("../../../stores/ContextMenuStore", () => ({
   __esModule: true,
   default: <T,>(
@@ -277,5 +272,76 @@ describe("AssetGrid compactDrawer mode", () => {
       "image",
       "audio"
     ]);
+  });
+
+  it("Select all in the compact overflow menu selects only visible filtered assets, excluding hidden types", async () => {
+    const user = userEvent.setup();
+    const img1 = makeAsset("img-1", "hero.png", "image/png");
+    const vid1 = makeAsset("vid-1", "hidden-clip.mp4", "video/mp4");
+    mockAssetsData = {
+      ...mockAssetsData,
+      folderFiles: [img1, vid1],
+      folderFilesFiltered: [img1],
+      typeCounts: {
+        image: 1,
+        video: 1,
+        audio: 0,
+        model_3d: 0,
+        text: 0,
+        application: 0,
+        other: 0
+      }
+    };
+    useAssetGridStore.setState({ typeFilter: "image" });
+
+    render(
+      <ThemeProvider theme={mockTheme}>
+        <AssetGrid compactDrawer maxItemSize={5} />
+      </ThemeProvider>
+    );
+
+    await user.click(
+      screen.getByRole("button", { name: "More library options" })
+    );
+    await user.click(screen.getByRole("menuitem", { name: "Select all" }));
+
+    expect(useAssetGridStore.getState().selectedAssetIds).toEqual(["img-1"]);
+    expect(useAssetGridStore.getState().selectedAssets).toEqual([img1]);
+  });
+
+  it("Select all targets active global search results instead of folder assets", async () => {
+    const user = userEvent.setup();
+    const folderAsset = makeAsset("img-1", "folder-only.png", "image/png");
+    const searchHit = {
+      ...makeAsset("search-1", "global-hit.png", "image/png"),
+      folder_path: "/other",
+      folder_name: "Other",
+      folder_id: "folder-other"
+    };
+    mockAssetsData = {
+      ...mockAssetsData,
+      folderFiles: [folderAsset],
+      folderFilesFiltered: [folderAsset]
+    };
+    useAssetGridStore.setState({
+      isGlobalSearchMode: true,
+      isGlobalSearchActive: true,
+      globalSearchQuery: "global",
+      globalSearchResults: [searchHit]
+    });
+
+    render(
+      <ThemeProvider theme={mockTheme}>
+        <AssetGrid compactDrawer maxItemSize={5} />
+      </ThemeProvider>
+    );
+
+    await user.click(
+      screen.getByRole("button", { name: "More library options" })
+    );
+    await user.click(screen.getByRole("menuitem", { name: "Select all" }));
+
+    expect(useAssetGridStore.getState().selectedAssetIds).toEqual(["search-1"]);
+    expect(useAssetGridStore.getState().selectedAssets).toEqual([searchHit]);
   });
 });

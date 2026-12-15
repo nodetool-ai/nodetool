@@ -37,18 +37,59 @@ export { assetToOutputValue };
 
 const EMPTY_ASSETS: Asset[] = [];
 
+const throwIfAborted = (signal?: AbortSignal): void => {
+  if (!signal?.aborted) {
+    return;
+  }
+  if (signal.reason !== undefined) {
+    throw signal.reason;
+  }
+  const error = new Error("The operation was aborted.");
+  error.name = "AbortError";
+  throw error;
+};
+
 // Node ids are copied when a workflow is duplicated, so the query is scoped to
 // the workflow too. Otherwise a node shows the copy's outputs.
-const fetchNodeAssets = async (
+export const fetchNodeAssets = async (
   workflowId: string | null,
-  nodeId: string
+  nodeId: string,
+  signal?: AbortSignal
 ): Promise<Asset[]> => {
-  const data = await trpcClient.assets.list.query(
-    workflowId
+  const collected: Asset[] = [];
+  const seenIds = new Set<string>();
+  const seenCursors = new Set<string>();
+  let cursor: string | undefined;
+
+  while (true) {
+    throwIfAborted(signal);
+    const input: Parameters<typeof trpcClient.assets.list.query>[0] = workflowId
       ? { node_id: nodeId, workflow_id: workflowId }
-      : { node_id: nodeId }
-  );
-  return normalizeAssetList((data.assets as Asset[]) ?? []);
+      : { node_id: nodeId };
+    if (cursor) {
+      input.cursor = cursor;
+    }
+    const data = signal
+      ? await trpcClient.assets.list.query(input, { signal })
+      : await trpcClient.assets.list.query(input);
+    throwIfAborted(signal);
+
+    for (const asset of normalizeAssetList((data.assets as Asset[]) ?? [])) {
+      if (!seenIds.has(asset.id)) {
+        seenIds.add(asset.id);
+        collected.push(asset);
+      }
+    }
+
+    const nextCursor = data.next;
+    if (!nextCursor || seenCursors.has(nextCursor)) {
+      break;
+    }
+    seenCursors.add(nextCursor);
+    cursor = nextCursor;
+  }
+
+  return collected;
 };
 
 export const nodeAssetsQueryKey = (
@@ -88,9 +129,9 @@ export const useNodeResultHistory = (
   const enabled = Boolean(nodeId);
   const query = useQuery({
     queryKey: nodeAssetsQueryKey(workflowId, nodeId),
-    queryFn: () =>
+    queryFn: ({ signal }) =>
       nodeId
-        ? fetchNodeAssets(workflowId, nodeId)
+        ? fetchNodeAssets(workflowId, nodeId, signal)
         : Promise.resolve(EMPTY_ASSETS),
     enabled,
     staleTime: 60_000

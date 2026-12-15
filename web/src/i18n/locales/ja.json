@@ -15814,11 +15814,6 @@
       "newFolderName": "新しいフォルダー名",
       "newFolder": "新しいフォルダ…",
       "createError": "フォルダーを作成できませんでした: {{error}}"
-    },
-    "workflowTree": {
-      "workflows": "ワークフロー",
-      "searchPlaceholder": "ワークフローを検索",
-      "noWorkflows": "ワークフローなし"
     }
   },
   "i18n-next42-assets-grid": {
@@ -15856,10 +15851,6 @@
         "favorites": {
           "title": "まだお気に入りはありません",
           "description": "アセットにスターを付けると、どのフォルダーからでもここでアセットを見つけることができます。"
-        },
-        "workflow": {
-          "title": "このワークフローからの出力はまだありません",
-          "description": "ワークフローを実行してアセットを生成するか、ここにファイルをドロップして入力を追加します。"
         },
         "folder": {
           "title": "このフォルダは空です",

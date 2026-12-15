@@ -16086,11 +16086,6 @@
       "newFolderName": "Novo nome de pasta",
       "newFolder": "Nova pasta…",
       "createError": "Não foi possível criar a pasta: {{error}}"
-    },
-    "workflowTree": {
-      "workflows": "Fluxos de trabalho",
-      "searchPlaceholder": "Fluxos de trabalho de pesquisa",
-      "noWorkflows": "Sem fluxos de trabalho"
     }
   },
   "i18n-next42-assets-grid": {
@@ -16129,10 +16124,6 @@
         "favorites": {
           "title": "Ainda não há favoritos",
           "description": "Marque um ativo com estrela para encontrá-lo aqui em qualquer pasta."
-        },
-        "workflow": {
-          "title": "Nenhuma saída deste fluxo de trabalho ainda",
-          "description": "Execute o fluxo de trabalho para gerar ativos ou solte arquivos aqui para adicionar entradas."
         },
         "folder": {
           "title": "Esta pasta está vazia",

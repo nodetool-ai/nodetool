@@ -84,7 +84,11 @@ export const useStoryboardAgentBridge = (boardId: string): void => {
   const { extract } = useExtractScriptFromBoard();
   const { reproject } = useReprojectShots();
   const { direct, errorRef: directErrorRef } = useDirectScreenplay();
-  const { data: allEntities } = useEntities();
+  const {
+    data: allEntities,
+    isLoading: entitiesLoading,
+    error: entitiesError
+  } = useEntities();
   const { data: stylePresets } = useStylePresets();
 
   const handler = useMemo<StoryboardAgentHandler>(() => {
@@ -490,6 +494,16 @@ export const useStoryboardAgentBridge = (boardId: string): void => {
         if (entityId !== undefined) {
           const entity = entities.find((e) => e.id === entityId);
           if (!entity) {
+            if (entitiesError) {
+              throw new Error(
+                `Could not load the entity library to resolve "${entityId}": ${entitiesError.message}`
+              );
+            }
+            if (entitiesLoading) {
+              throw new Error(
+                `Entity library is still loading; retry applying style "${entityId}" once it finishes.`
+              );
+            }
             throw new Error(
               `No entity "${entityId}" is in the library. Call ui_entity_list, or pass a descriptor instead.`
             );
@@ -598,6 +612,8 @@ export const useStoryboardAgentBridge = (boardId: string): void => {
   }, [
     boardId,
     allEntities,
+    entitiesLoading,
+    entitiesError,
     stylePresets,
     direct,
     directErrorRef,

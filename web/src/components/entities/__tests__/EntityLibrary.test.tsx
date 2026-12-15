@@ -249,4 +249,32 @@ describe("EntityLibrary", () => {
     renderLibrary();
     expect(mockUseEntities).toHaveBeenCalledWith("personal:u1");
   });
+
+  it("renders each entity once when the listing contains duplicate ids", () => {
+    const consoleError = jest
+      .spyOn(console, "error")
+      .mockImplementation(() => {});
+    const mara: Entity = {
+      type: "entity",
+      id: "entity-dup",
+      project_id: "project-a",
+      kind: "character",
+      name: "Mara",
+      descriptor: "a tall woman with red hair",
+      reference_images: [
+        { type: "image", asset_id: "entity-dup", uri: "asset://entity-dup" }
+      ]
+    };
+    mockUseEntities.mockReturnValue({ data: [mara, mara], isLoading: false });
+    useWorkspaceTabsStore.setState({ activeProjectId: "project-a" });
+    renderLibrary();
+
+    expect(screen.getAllByText("Mara")).toHaveLength(1);
+    expect(consoleError).not.toHaveBeenCalledWith(
+      expect.stringContaining("same key"),
+      expect.anything(),
+      expect.anything()
+    );
+    consoleError.mockRestore();
+  });
 });

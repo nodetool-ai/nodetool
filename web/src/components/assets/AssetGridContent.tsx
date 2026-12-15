@@ -33,10 +33,13 @@ import { assetTypeLabel } from "./assetTypeLabels";
 import {
   BORDER_RADIUS,
   EmptyState,
+  FlexColumn,
   LoadingSpinner,
   MOTION,
   getSpacingPx,
+  snapSpacing,
   SPACING,
+  SPACING_PX,
   focusRing,
   thinScrollbarStyles
 } from "../ui_primitives";
@@ -97,12 +100,13 @@ interface AssetGridContentProps {
 }
 
 const AssetGridContent: React.FC<AssetGridContentProps> = memo(({
-  itemSpacing = 2,
+  itemSpacing = SPACING_PX.micro,
   assets: propAssets,
   isHorizontal,
   onDoubleClick,
   hideSingleGroupHeader = false
 }) => {
+  const resolvedItemSpacing = snapSpacing(itemSpacing / 4) * 4;
   const { t } = useTranslation("translation", {
     keyPrefix: "i18n-next42-assets-grid"
   });
@@ -116,7 +120,6 @@ const AssetGridContent: React.FC<AssetGridContentProps> = memo(({
   const assetItemSize = useSettingsStore(
     (state) => state.settings.assetItemSize
   );
-  const workflowFilter = useAssetGridStore((state) => state.workflowFilter);
   const favoritesOnly = useAssetGridStore((state) => state.favoritesOnly);
 
   // Base asset list (without dividers)
@@ -200,7 +203,7 @@ const AssetGridContent: React.FC<AssetGridContentProps> = memo(({
         const dimensions = calculateGridDimensions(
           width,
           assetItemSize,
-          itemSpacing
+          resolvedItemSpacing
         );
         setGridDimensions((prevDimensions) => {
           if (
@@ -214,7 +217,7 @@ const AssetGridContent: React.FC<AssetGridContentProps> = memo(({
         });
       }
     },
-    [assetItemSize, itemSpacing]
+    [assetItemSize, resolvedItemSpacing]
   );
 
   const rowCount = useMemo(
@@ -262,9 +265,9 @@ const AssetGridContent: React.FC<AssetGridContentProps> = memo(({
       if (rowItems[0]?.isDivider) {
         return DIVIDER_HEIGHT;
       }
-      return gridDimensions.itemHeight + itemSpacing * 2;
+      return gridDimensions.itemHeight + resolvedItemSpacing * 2;
     },
-    [preparedItems, gridDimensions, itemSpacing]
+    [preparedItems, gridDimensions, resolvedItemSpacing]
   );
 
   // Separate stable data from selection state to prevent unnecessary re-renders
@@ -273,7 +276,7 @@ const AssetGridContent: React.FC<AssetGridContentProps> = memo(({
       getItemsForRow: (index: number) =>
         getItemsForRow(preparedItems, index, gridDimensions.columns),
       gridDimensions,
-      itemSpacing,
+      itemSpacing: resolvedItemSpacing,
       handleSelectAsset,
       onDragStart,
       onDoubleClick: onDoubleClick || (() => {}),
@@ -283,7 +286,7 @@ const AssetGridContent: React.FC<AssetGridContentProps> = memo(({
   }, [
     preparedItems,
     gridDimensions,
-    itemSpacing,
+    resolvedItemSpacing,
     handleSelectAsset,
     onDragStart,
     onDoubleClick,
@@ -378,18 +381,15 @@ const AssetGridContent: React.FC<AssetGridContentProps> = memo(({
   // matches nothing on the pages so far may still match on a later page.
   if (assets.length === 0) {
     return (
-      <div
+      <FlexColumn
         className="asset-grid-content"
         css={cssStyles}
         ref={containerRef}
         onContextMenu={handleContextMenu}
-        style={{
-          width: "100%",
-          height: "100%",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center"
-        }}
+        align="center"
+        justify="center"
+        fullWidth
+        fullHeight
       >
         {isLoading || (isLoadingMore && !propAssets) ? (
           <LoadingSpinner size="small" text={t("states.loading")} />
@@ -421,21 +421,17 @@ const AssetGridContent: React.FC<AssetGridContentProps> = memo(({
             title={
               favoritesOnly
                 ? t("states.empty.favorites.title")
-                : workflowFilter
-                  ? t("states.empty.workflow.title")
-                  : t("states.empty.folder.title")
+                : t("states.empty.folder.title")
             }
             description={
               favoritesOnly
                 ? t("states.empty.favorites.description")
-                : workflowFilter
-                  ? t("states.empty.workflow.description")
-                  : t("states.empty.folder.description")
+                : t("states.empty.folder.description")
             }
             size="small"
           />
         )}
-      </div>
+      </FlexColumn>
     );
   }
 
