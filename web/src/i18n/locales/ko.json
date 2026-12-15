@@ -7943,7 +7943,56 @@
       "connectedDescription": "NodeTool 브라우저 확장 프로그램을 사용하면 Live Browser Agent가 로그인된 Chrome 탭을 제어하고 결과를 에셋으로 저장하거나 페이지에 업로드할 수 있습니다.",
       "connectedHint": "Chrome에 연결되었습니다. 연결할 탭에서 NodeTool 확장 프로그램을 클릭하세요.",
       "setupStepsHeading": "설치 및 재설치 단계",
-      "developerDetails": "개발자 세부 정보"
+      "developerDetails": "개발자 세부 정보",
+      "connectedHintWithVersion": "Chrome에 연결되었습니다 (v{{version}}). 연결할 탭에서 NodeTool 확장 프로그램을 클릭하세요.",
+      "updateAvailable": "업데이트 가능",
+      "updateAvailableHint": "확장 프로그램 v{{current}} 연결됨 · v{{latest}} 사용 가능",
+      "updateAvailableLegacyHint": "이전 확장 프로그램 연결됨 · v{{latest}} 사용 가능",
+      "updateAvailableGenericHint": "NodeTool 확장 프로그램의 새 버전을 사용할 수 있습니다.",
+      "updateSteps": {
+        "downloadOrReveal": "업데이트된 확장 프로그램을 다운로드해 압축을 풀거나, 아래 개발자 세부 정보에서 빌드 폴더 열기를 사용하세요.",
+        "downloadOrCopyPath": "업데이트된 확장 프로그램을 다운로드해 압축을 풀거나, 아래 개발자 세부 정보에서 로컬 빌드 경로를 복사하세요.",
+        "downloadOnly": "업데이트된 확장 프로그램을 다운로드해 압축을 푸세요.",
+        "openExtensions": "Chrome에서 chrome://extensions를 여세요.",
+        "reloadOrReplace": "기존 폴더를 덮어썼다면 NodeTool 확장 프로그램의 새로고침 아이콘을 클릭하거나, 이전 항목을 제거한 뒤 “압축해제된 파일 로드”를 클릭해 새 폴더를 선택하세요."
+      },
+      "versionMismatch": "버전 불일치",
+      "reconnectRequired": "다시 연결 필요",
+      "aheadHint": "확장 프로그램 v{{current}} 버전이 현재 NodeTool 빌드(v{{latest}})보다 최신입니다",
+      "aheadGenericHint": "연결된 확장 프로그램이 현재 NodeTool 빌드보다 최신입니다.",
+      "hostOutdatedHint": "브라우저 브리지가 이전 호스트 프로세스로 실행 중입니다",
+      "hostOutdatedSteps": {
+        "reconnect": "아래의 “크롬에 연결”을 클릭하여 NodeTool 브라우저 브리지 등록을 새로 고치세요.",
+        "reload": "Chrome이 업데이트된 브리지를 다시 시작하도록 NodeTool 확장 프로그램의 새로고침 아이콘을 클릭하세요.",
+        "upgradeOrRepair": "번들된 확장 프로그램으로 업데이트하세요(또는 아래 개발자 세부 정보의 “네이티브 브리지 복구” 사용).",
+        "reloadAndConnect": "NodeTool 확장 프로그램의 새로고침 아이콘을 클릭한 뒤 아래의 “확장 프로그램 연결”을 클릭하세요."
+      },
+      "aheadSteps": {
+        "choose": "Chrome 확장 프로그램에 맞게 NodeTool을 업데이트하거나 아래에서 현재 NodeTool 버전에 포함된 확장 프로그램을 불러오세요.",
+        "replace": "최신 확장 프로그램 항목을 제거한 뒤 “압축해제된 파일 로드”를 클릭해 일치하는 폴더를 선택하세요."
+      },
+      "wsDescription": "NodeTool 브라우저 확장 프로그램을 사용하면 라이브 브라우저 에이전트가 로그인된 Chrome 탭을 제어해 미디어 생성, 결과를 에셋으로 저장, 페이지에 에셋 업로드 작업을 수행할 수 있습니다. 확장 프로그램을 한 번 설치한 뒤 “확장 프로그램 연결”을 클릭하세요.",
+      "wsInstallHint": "Chrome에 확장 프로그램을 설치한 다음 아래의 “확장 프로그램 연결”을 클릭하세요.",
+      "connectExtension": "확장 프로그램 연결",
+      "pairedSuccess": "Chrome 확장 프로그램이 연결되었습니다.",
+      "pairPageOpened": "확장 프로그램 연결을 완료하기 위해 Chrome을 열었습니다.",
+      "pairFailed": "브라우저 확장 프로그램을 페어링할 수 없습니다",
+      "wsSteps": {
+        "installOrReveal": "확장 프로그램을 다운로드해 압축을 풀고(또는 개발자 세부 정보에서 번들 폴더 열기) 개발자 모드를 켠 chrome://extensions에서 압축해제된 파일로 불러오세요.",
+        "installOrCopyPath": "확장 프로그램을 다운로드해 압축을 풀고(또는 개발자 세부 정보에서 로컬 빌드 경로 복사) 개발자 모드를 켠 chrome://extensions에서 압축해제된 파일로 불러오세요.",
+        "installOnly": "확장 프로그램을 다운로드해 압축을 푼 뒤 개발자 모드를 켠 chrome://extensions에서 압축해제된 파일로 불러오세요.",
+        "connect": "아래의 “확장 프로그램 연결”을 클릭해 한 번의 클릭으로 Chrome을 이 NodeTool 서버와 페어링하세요.",
+        "attach": "자동화할 사이트를 열고 NodeTool 확장 프로그램을 클릭해 필요할 때 탭을 연결하세요.",
+        "pairAfterUpgrade": "새로고침 후 아래의 “확장 프로그램 연결”을 클릭해 직접 로컬 브리지로 페어링하세요."
+      },
+      "manualPairingHeading": "수동 페어링",
+      "manualPairingHint": "원클릭 페어링이 Chrome에 연결되지 않으면 확장 프로그램 팝업의 연결 설정에 아래 값을 붙여 넣으세요.",
+      "serverUrlLabel": "서버 URL",
+      "copyServerUrl": "서버 URL 복사",
+      "pairingTokenLabel": "페어링 토큰",
+      "copyPairingToken": "페어링 토큰 복사",
+      "legacyBridgeHint": "레거시 네이티브 메시징 브리지(3.0 이전 확장 프로그램에만 필요).",
+      "repairNativeBridge": "네이티브 브리지 복구"
     },
     "apiKeys": {
       "unavailable": "이용 불가",
@@ -13436,7 +13485,24 @@
       "step3": "chrome://extensions를 열고 개발자 모드를 켠 다음 압축이 풀린 항목 로드를 클릭하고 해당 폴더를 선택합니다.",
       "copyAddress": "주소 복사",
       "extensionAddressHelp": "Chrome은 링크에서 이 주소를 열지 않으므로 주소 표시줄에 붙여넣습니다. NodeTool이 이미 목록에 있으면 대신 다시 로드 버튼을 클릭하세요.",
-      "step4": "Chrome에서 ChatGPT 및 Gemini에 로그인하고 해당 탭을 열어두세요."
+      "step4": "Chrome에서 ChatGPT 및 Gemini에 로그인하고 해당 탭을 열어두세요.",
+      "updateExtension": "확장 프로그램 업데이트",
+      "updateAvailable": "확장 프로그램 업데이트 가능",
+      "updateAvailableWithVersions": "확장 프로그램 업데이트 가능 (v{{current}} → v{{latest}})",
+      "updateAvailableToVersion": "확장 프로그램 업데이트 가능 (v{{latest}})",
+      "reconnectExtension": "확장 프로그램 다시 연결",
+      "aheadWithVersions": "확장 프로그램 v{{current}} 버전이 현재 NodeTool 빌드(v{{latest}})보다 최신입니다",
+      "aheadGeneric": "연결된 확장 프로그램이 현재 NodeTool 빌드보다 최신입니다",
+      "hostOutdated": "NodeTool 업데이트 후 브라우저 브리지를 다시 연결해야 합니다",
+      "notice": {
+        "outdatedWithVersions": "Chrome 확장 프로그램 업데이트 가능 (v{{current}} → v{{latest}}). 브라우저 공급자가 동기화되도록 Chrome에서 확장 프로그램을 새로고침하세요.",
+        "outdatedGeneric": "NodeTool Chrome 확장 프로그램의 새 버전을 사용할 수 있습니다.",
+        "legacyWithVersion": "연결된 Chrome 확장 프로그램이 이전 빌드입니다 (v{{latest}} 사용 가능). 설정 → 브라우저 확장에서 업데이트하세요.",
+        "legacyGeneric": "연결된 Chrome 확장 프로그램이 이전 빌드입니다. 설정 → 브라우저 확장에서 업데이트하세요.",
+        "aheadWithVersions": "Chrome 확장 프로그램 v{{current}} 버전이 현재 NodeTool 빌드(v{{latest}})보다 최신입니다. NodeTool을 업데이트하거나 일치하는 번들 확장 프로그램을 불러오세요.",
+        "aheadGeneric": "연결된 Chrome 확장 프로그램이 현재 NodeTool 빌드보다 최신입니다.",
+        "hostOutdated": "NodeTool의 브라우저 브리지가 이전 호스트 프로세스로 실행 중입니다. 브라우저 확장 설정에서 “크롬에 연결”을 클릭하고 확장 프로그램을 새로고침하세요."
+      }
     },
     "groupNode": {
       "defaultTitle": "그룹",

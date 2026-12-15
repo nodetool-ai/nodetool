@@ -7943,7 +7943,56 @@
       "connectedDescription": "Mit der NodeTool-Browsererweiterung kann der Live-Browser-Agent deine angemeldeten Chrome-Tabs steuern, Ergebnisse als Assets speichern und Assets auf Seiten hochladen.",
       "connectedHint": "Mit Chrome verbunden. Klicke in einem beliebigen Tab auf die NodeTool-Erweiterung, um ihn zu verbinden.",
       "setupStepsHeading": "Einrichtungs- & Neuinstallationsschritte",
-      "developerDetails": "Entwicklerdetails"
+      "developerDetails": "Entwicklerdetails",
+      "connectedHintWithVersion": "Mit Chrome verbunden (v{{version}}). Klicke in einem beliebigen Tab auf die NodeTool-Erweiterung, um ihn zu verbinden.",
+      "updateAvailable": "Update verfügbar",
+      "updateAvailableHint": "Erweiterung v{{current}} verbunden · v{{latest}} ist verfügbar",
+      "updateAvailableLegacyHint": "Ältere Erweiterung verbunden · v{{latest}} ist verfügbar",
+      "updateAvailableGenericHint": "Eine neuere Version der NodeTool-Erweiterung ist verfügbar.",
+      "updateSteps": {
+        "downloadOrReveal": "Lade die aktualisierte Erweiterung herunter und entpacke sie, oder nutze unten unter Entwicklerdetails „Build-Ordner anzeigen“.",
+        "downloadOrCopyPath": "Lade die aktualisierte Erweiterung herunter und entpacke sie, oder kopiere unten unter Entwicklerdetails den lokalen Build-Pfad.",
+        "downloadOnly": "Lade die aktualisierte Erweiterung herunter und entpacke sie.",
+        "openExtensions": "Öffne chrome://extensions in Chrome.",
+        "reloadOrReplace": "Klicke bei der NodeTool-Erweiterung auf das Neu-laden-Symbol, wenn du den Ordner direkt ersetzt hast, oder entferne den alten Eintrag und klicke auf „Entpackte Erweiterung laden“, um den neuen Ordner auszuwählen."
+      },
+      "versionMismatch": "Versionskonflikt",
+      "reconnectRequired": "Neuverbindung erforderlich",
+      "aheadHint": "Erweiterung v{{current}} ist neuer als dieser NodeTool-Build (v{{latest}})",
+      "aheadGenericHint": "Die verbundene Erweiterung ist neuer als dieser NodeTool-Build.",
+      "hostOutdatedHint": "Die Browserbrücke läuft noch mit einem älteren Host-Prozess",
+      "hostOutdatedSteps": {
+        "reconnect": "Klicke unten auf „Mit Chrome verbinden“, um die Registrierung der NodeTool-Browserbrücke zu aktualisieren.",
+        "reload": "Klicke bei der NodeTool-Erweiterung auf das Neu-laden-Symbol, damit Chrome die aktualisierte Brücke neu startet.",
+        "upgradeOrRepair": "Aktualisiere auf die gebündelte Erweiterung (oder nutze unten unter Entwicklerdetails „Native Brücke reparieren“).",
+        "reloadAndConnect": "Klicke bei der NodeTool-Erweiterung auf das Neu-laden-Symbol und klicke dann unten auf „Erweiterung verbinden“."
+      },
+      "aheadSteps": {
+        "choose": "Aktualisiere NodeTool passend zur Chrome-Erweiterung oder lade unten die mit dieser NodeTool-Version gebündelte Erweiterung.",
+        "replace": "Entferne den neueren Erweiterungseintrag und klicke auf „Entpackte Erweiterung laden“, um den passenden Ordner auszuwählen."
+      },
+      "wsDescription": "Mit der NodeTool-Browsererweiterung kann der Live-Browser-Agent deine angemeldeten Chrome-Tabs zur Mediengenerierung steuern, Ergebnisse als Assets speichern und Assets auf Seiten hochladen. Installiere die Erweiterung einmalig und klicke dann auf „Erweiterung verbinden“.",
+      "wsInstallHint": "Installiere die Erweiterung in Chrome und klicke unten auf „Erweiterung verbinden“.",
+      "connectExtension": "Erweiterung verbinden",
+      "pairedSuccess": "Chrome-Erweiterung verbunden.",
+      "pairPageOpened": "Chrome wurde geöffnet, um die Verbindung der Erweiterung abzuschließen.",
+      "pairFailed": "Browsererweiterung konnte nicht gekoppelt werden",
+      "wsSteps": {
+        "installOrReveal": "Lade die Erweiterung herunter und entpacke sie (oder öffne den gebündelten Ordner unter Entwicklerdetails) und lade sie dann in chrome://extensions bei aktiviertem Entwicklermodus entpackt.",
+        "installOrCopyPath": "Lade die Erweiterung herunter und entpacke sie (oder kopiere den lokalen Build-Pfad unter Entwicklerdetails) und lade sie dann in chrome://extensions bei aktiviertem Entwicklermodus entpackt.",
+        "installOnly": "Lade die Erweiterung herunter und entpacke sie und lade sie dann in chrome://extensions bei aktiviertem Entwicklermodus entpackt.",
+        "connect": "Klicke unten auf „Erweiterung verbinden“, um Chrome mit einem Klick mit diesem NodeTool-Server zu koppeln.",
+        "attach": "Öffne eine Seite zur Automatisierung, klicke auf die NodeTool-Erweiterung und verbinde bei Bedarf einen Tab.",
+        "pairAfterUpgrade": "Klicke nach dem Neuladen unten auf „Erweiterung verbinden“, um über die direkte lokale Brücke zu koppeln."
+      },
+      "manualPairingHeading": "Manuelles Koppeln",
+      "manualPairingHint": "Füge diese Werte im Erweiterungs-Popup unter Verbindungseinstellungen ein, falls das Ein-Klick-Koppeln Chrome nicht erreicht.",
+      "serverUrlLabel": "Server-URL",
+      "copyServerUrl": "Server-URL kopieren",
+      "pairingTokenLabel": "Kopplungstoken",
+      "copyPairingToken": "Kopplungstoken kopieren",
+      "legacyBridgeHint": "Ältere Native-Messaging-Brücke (nur für Erweiterungen vor Version 3.0 erforderlich).",
+      "repairNativeBridge": "Native Brücke reparieren"
     },
     "apiKeys": {
       "unavailable": "Nicht verfügbar",
@@ -13436,7 +13485,24 @@
       "step3": "Öffne chrome://extensions, aktiviere den Entwicklermodus, klicke auf „Entpackte Erweiterung laden“ und wähle diesen Ordner aus.",
       "copyAddress": "Adresse kopieren",
       "extensionAddressHelp": "Chrome öffnet diese Adresse nicht über einen Link. Füge sie in die Adressleiste ein. Wenn NodeTool bereits in der Liste steht, klicke stattdessen auf die Schaltfläche zum Neuladen.",
-      "step4": "Melde dich in Chrome bei ChatGPT und Gemini an und lass diese Tabs geöffnet."
+      "step4": "Melde dich in Chrome bei ChatGPT und Gemini an und lass diese Tabs geöffnet.",
+      "updateExtension": "Erweiterung aktualisieren",
+      "updateAvailable": "Erweiterungs-Update verfügbar",
+      "updateAvailableWithVersions": "Erweiterungs-Update verfügbar (v{{current}} → v{{latest}})",
+      "updateAvailableToVersion": "Erweiterungs-Update verfügbar (v{{latest}})",
+      "reconnectExtension": "Erweiterung neu verbinden",
+      "aheadWithVersions": "Erweiterung v{{current}} ist neuer als dieser NodeTool-Build (v{{latest}})",
+      "aheadGeneric": "Verbundene Erweiterung ist neuer als dieser NodeTool-Build",
+      "hostOutdated": "Browserbrücke muss nach NodeTool-Update neu verbunden werden",
+      "notice": {
+        "outdatedWithVersions": "Chrome-Erweiterungs-Update verfügbar (v{{current}} → v{{latest}}). Lade die Erweiterung in Chrome neu, damit Browser-Anbieter synchron bleiben.",
+        "outdatedGeneric": "Eine neuere Version der NodeTool-Chrome-Erweiterung ist verfügbar.",
+        "legacyWithVersion": "Deine verbundene Chrome-Erweiterung ist ein älterer Build (v{{latest}} ist verfügbar). Aktualisiere sie unter Einstellungen → Browsererweiterung.",
+        "legacyGeneric": "Deine verbundene Chrome-Erweiterung ist ein älterer Build. Aktualisiere sie unter Einstellungen → Browsererweiterung.",
+        "aheadWithVersions": "Chrome-Erweiterung v{{current}} ist neuer als dieser NodeTool-Build (v{{latest}}). Aktualisiere NodeTool oder lade die passende gebündelte Erweiterung.",
+        "aheadGeneric": "Deine verbundene Chrome-Erweiterung ist neuer als dieser NodeTool-Build.",
+        "hostOutdated": "Die NodeTool-Browserbrücke läuft mit einem älteren Host-Prozess. Klicke in den Einstellungen unter Browsererweiterung auf „Mit Chrome verbinden“ und lade die Erweiterung neu."
+      }
     },
     "groupNode": {
       "defaultTitle": "Gruppieren",

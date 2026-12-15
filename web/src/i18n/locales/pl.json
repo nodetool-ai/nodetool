@@ -8157,7 +8157,56 @@
       "connectedDescription": "Rozszerzenie przeglądarki NodeTool pozwala agentowi Live Browser Agent obsługiwać zalogowane karty Chrome, zapisywać wyniki jako zasoby i przesyłać zasoby na strony.",
       "connectedHint": "Połączono z Chrome. Kliknij rozszerzenie NodeTool na dowolnej karcie, aby ją podłączyć.",
       "setupStepsHeading": "Kroki konfiguracji i ponownej instalacji",
-      "developerDetails": "Szczegóły dla programistów"
+      "developerDetails": "Szczegóły dla programistów",
+      "connectedHintWithVersion": "Połączono z Chrome (v{{version}}). Kliknij rozszerzenie NodeTool na dowolnej karcie, aby ją podłączyć.",
+      "updateAvailable": "Dostępna aktualizacja",
+      "updateAvailableHint": "Połączono rozszerzenie v{{current}} · dostępna jest wersja v{{latest}}",
+      "updateAvailableLegacyHint": "Połączono starsze rozszerzenie · dostępna jest wersja v{{latest}}",
+      "updateAvailableGenericHint": "Dostępna jest nowsza wersja rozszerzenia NodeTool.",
+      "updateSteps": {
+        "downloadOrReveal": "Pobierz i rozpakuj zaktualizowane rozszerzenie lub użyj opcji „Pokaż folder kompilacji” w sekcji Szczegóły dla programistów poniżej.",
+        "downloadOrCopyPath": "Pobierz i rozpakuj zaktualizowane rozszerzenie lub skopiuj lokalną ścieżkę kompilacji z sekcji Szczegóły dla programistów poniżej.",
+        "downloadOnly": "Pobierz i rozpakuj zaktualizowane rozszerzenie.",
+        "openExtensions": "Otwórz chrome://extensions w przeglądarce Chrome.",
+        "reloadOrReplace": "Kliknij ikonę ponownego załadowania przy rozszerzeniu NodeTool, jeśli zastąpiłeś ten sam folder, albo usuń stary wpis i kliknij „Załaduj rozpakowane”, aby wybrać nowy folder."
+      },
+      "versionMismatch": "Niezgodność wersji",
+      "reconnectRequired": "Wymagane ponowne połączenie",
+      "aheadHint": "Rozszerzenie v{{current}} jest nowsze niż ta kompilacja NodeTool (v{{latest}})",
+      "aheadGenericHint": "Połączone rozszerzenie jest nowsze niż ta kompilacja NodeTool.",
+      "hostOutdatedHint": "Mostek przeglądarki działa na starszym procesie hosta",
+      "hostOutdatedSteps": {
+        "reconnect": "Kliknij „Połącz się z Chrome” poniżej, aby odświeżyć rejestrację mostka przeglądarki NodeTool.",
+        "reload": "Kliknij ikonę ponownego załadowania przy rozszerzeniu NodeTool, aby Chrome uruchomił zaktualizowany mostek.",
+        "upgradeOrRepair": "Zaktualizuj do dołączonego rozszerzenia (lub użyj opcji „Napraw mostek natywny” w sekcji Szczegóły dla programistów poniżej).",
+        "reloadAndConnect": "Kliknij ikonę ponownego załadowania przy rozszerzeniu NodeTool, a następnie kliknij „Połącz rozszerzenie” poniżej."
+      },
+      "aheadSteps": {
+        "choose": "Zaktualizuj NodeTool do wersji pasującej do rozszerzenia Chrome albo załaduj poniżej rozszerzenie dołączone do tej wersji NodeTool.",
+        "replace": "Usuń wpis nowszego rozszerzenia i kliknij „Załaduj rozpakowane”, aby wybrać pasujący folder."
+      },
+      "wsDescription": "Rozszerzenie przeglądarki NodeTool pozwala agentowi przeglądarki na żywo sterować zalogowanymi kartami Chrome do generowania mediów, zapisywania wyników jako zasobów i przesyłania zasobów na strony. Zainstaluj rozszerzenie raz, a potem kliknij „Połącz rozszerzenie”.",
+      "wsInstallHint": "Zainstaluj rozszerzenie w Chrome, a następnie kliknij „Połącz rozszerzenie” poniżej.",
+      "connectExtension": "Połącz rozszerzenie",
+      "pairedSuccess": "Połączono rozszerzenie Chrome.",
+      "pairPageOpened": "Otwarto Chrome, aby dokończyć łączenie rozszerzenia.",
+      "pairFailed": "Nie udało się sparować rozszerzenia przeglądarki",
+      "wsSteps": {
+        "installOrReveal": "Pobierz i rozpakuj rozszerzenie (lub otwórz dołączony folder w sekcji Szczegóły dla programistów), a następnie załaduj je jako rozpakowane w chrome://extensions z włączonym trybem programisty.",
+        "installOrCopyPath": "Pobierz i rozpakuj rozszerzenie (lub skopiuj lokalną ścieżkę kompilacji z sekcji Szczegóły dla programistów), a następnie załaduj je jako rozpakowane w chrome://extensions z włączonym trybem programisty.",
+        "installOnly": "Pobierz i rozpakuj rozszerzenie, a następnie załaduj je jako rozpakowane w chrome://extensions z włączonym trybem programisty.",
+        "connect": "Kliknij „Połącz rozszerzenie” poniżej, aby jednym kliknięciem sparować Chrome z tym serwerem NodeTool.",
+        "attach": "Otwórz stronę do automatyzacji, kliknij rozszerzenie NodeTool i podłącz kartę w razie potrzeby.",
+        "pairAfterUpgrade": "Po ponownym załadowaniu kliknij „Połącz rozszerzenie” poniżej, aby sparować przez bezpośredni mostek lokalny."
+      },
+      "manualPairingHeading": "Parowanie ręczne",
+      "manualPairingHint": "Wklej te wartości w oknie rozszerzenia w sekcji Ustawienia połączenia, jeśli parowanie jednym kliknięciem nie może połączyć się z Chrome.",
+      "serverUrlLabel": "Adres URL serwera",
+      "copyServerUrl": "Kopiuj adres URL serwera",
+      "pairingTokenLabel": "Token parowania",
+      "copyPairingToken": "Kopiuj token parowania",
+      "legacyBridgeHint": "Starszy mostek komunikacji natywnej (wymagany tylko dla rozszerzeń starszych niż 3.0).",
+      "repairNativeBridge": "Napraw mostek natywny"
     },
     "apiKeys": {
       "unavailable": "Niedostępne",
@@ -13832,7 +13881,24 @@
       "step3": "Otwórz chrome://extensions, włącz tryb programisty, kliknij Załaduj rozpakowane i wybierz ten folder.",
       "copyAddress": "Skopiuj adres",
       "extensionAddressHelp": "Chrome nie otwiera tego adresu z linku, więc wklej go w pasku adresu. Jeśli NodeTool znajduje się już na liście, kliknij zamiast tego przycisk ponownego ładowania.",
-      "step4": "Zaloguj się do ChatGPT i Gemini w Chrome i nie zamykaj tych kart."
+      "step4": "Zaloguj się do ChatGPT i Gemini w Chrome i nie zamykaj tych kart.",
+      "updateExtension": "Zaktualizuj rozszerzenie",
+      "updateAvailable": "Dostępna aktualizacja rozszerzenia",
+      "updateAvailableWithVersions": "Dostępna aktualizacja rozszerzenia (v{{current}} → v{{latest}})",
+      "updateAvailableToVersion": "Dostępna aktualizacja rozszerzenia (v{{latest}})",
+      "reconnectExtension": "Połącz rozszerzenie ponownie",
+      "aheadWithVersions": "Rozszerzenie v{{current}} jest nowsze niż ta kompilacja NodeTool (v{{latest}})",
+      "aheadGeneric": "Połączone rozszerzenie jest nowsze niż ta kompilacja NodeTool",
+      "hostOutdated": "Mostek przeglądarki wymaga ponownego połączenia po aktualizacji NodeTool",
+      "notice": {
+        "outdatedWithVersions": "Dostępna aktualizacja rozszerzenia Chrome (v{{current}} → v{{latest}}). Załaduj ponownie rozszerzenie w Chrome, aby dostawcy przeglądarkowi pozostali zsynchronizowani.",
+        "outdatedGeneric": "Dostępna jest nowsza wersja rozszerzenia NodeTool dla Chrome.",
+        "legacyWithVersion": "Połączone rozszerzenie Chrome to starsza kompilacja (dostępna wersja v{{latest}}). Zaktualizuj je w Ustawienia → Rozszerzenie przeglądarki.",
+        "legacyGeneric": "Połączone rozszerzenie Chrome to starsza kompilacja. Zaktualizuj je w Ustawienia → Rozszerzenie przeglądarki.",
+        "aheadWithVersions": "Rozszerzenie Chrome v{{current}} jest nowsze niż ta kompilacja NodeTool (v{{latest}}). Zaktualizuj NodeTool lub załaduj pasujące dołączone rozszerzenie.",
+        "aheadGeneric": "Połączone rozszerzenie Chrome jest nowsze niż ta kompilacja NodeTool.",
+        "hostOutdated": "Mostek przeglądarki NodeTool działa na starszym procesie hosta. Kliknij „Połącz się z Chrome” w ustawieniach Rozszerzenie przeglądarki i ponownie załaduj rozszerzenie."
+      }
     },
     "groupNode": {
       "defaultTitle": "Grupa",

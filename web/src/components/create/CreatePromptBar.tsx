@@ -13,6 +13,7 @@ import { useTranslation } from "react-i18next";
 import AppsIcon from "@mui/icons-material/Apps";
 import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
 import ExtensionOutlinedIcon from "@mui/icons-material/ExtensionOutlined";
+import type { Entity } from "@nodetool-ai/protocol";
 
 import useMediaGenerationStore from "../../stores/MediaGenerationStore";
 import type { Asset } from "../../stores/ApiTypes";
@@ -22,13 +23,18 @@ import {
   CREATE_KINDS,
   createDraftOf,
   createKindOf,
+  referenceKind,
   useCreateViewStore,
   type CreateKind,
   type CreateMode,
   type CreateReference
 } from "../../stores/CreateViewStore";
 import useAssetUpload from "../../serverState/useAssetUpload";
-import { useExtensionStatus } from "../../serverState/useExtensionStatus";
+import {
+  resolveExtensionVersionMismatch,
+  useExtensionStatus
+} from "../../serverState/useExtensionStatus";
+import { useProviderModelLookup } from "../../hooks/useModelsByProvider";
 import { useNotificationStore } from "../../stores/NotificationStore";
 import ModeChips from "../chat/composer/ModeChips";
 import { MEDIA_MODES } from "../chat/composer/mediaModes";
@@ -37,7 +43,9 @@ import MediaCostEstimate from "../chat/composer/MediaCostEstimate";
 import ModeProviderSetupBanner from "../chat/composer/ModeProviderSetupBanner";
 import SelectModelBanner from "../chat/composer/SelectModelBanner";
 import { ComposerAttachDialog } from "../chat/composer/ComposerAttachDialog";
+import { videoModelPatch } from "../chat/composer/modelSelection";
 import { useModeProviderSetup } from "../chat/composer/useModeProviderSetup";
+import { useTextareaAssetMention } from "../chat/composer/useTextareaAssetMention";
 import { useDragAndDrop } from "../chat/hooks/useDragAndDrop";
 import { parseAssetUri } from "../node_types/editing/promptComposer/promptTokens";
 import { MentionedEntities } from "../chat/composer/MentionedEntities";
@@ -103,22 +111,67 @@ const droppedReference = (file: DroppedFile): CreateReference | null => {
   };
 };
 
+const modelTasks = (
+  listed: { supported_tasks?: string[] } | undefined,
+  selected: { supported_tasks?: string[] } | null | undefined
+): readonly string[] => {
+  if (Array.isArray(listed?.supported_tasks) && listed.supported_tasks.length > 0) {
+    return listed.supported_tasks;
+  }
+  if (Array.isArray(selected?.supported_tasks) && selected.supported_tasks.length > 0) {
+    return selected.supported_tasks;
+  }
+  return [];
+};
+
+const countUniqueImages = (items: readonly CreateReference[]): number => {
+  const seen = new Set<string>();
+  let count = 0;
+  for (const item of items) {
+    if (referenceKind(item) === "image" && !seen.has(item.assetId)) {
+      seen.add(item.assetId);
+      count += 1;
+    }
+  }
+  return count;
+};
+
 /**
- * The mode an attachment moves a prompt-only mode to: a picture added to
- * Generate image makes an edit, one added to a text video animates it.
+ * The mode an attachment moves a composer mode to:
+ * - A picture added to text-only `image` makes an `image_edit` (models that
+ *   support `image_to_image` keep `image` mode and forward `reference_images`).
+ * - A single picture added to `video` animates it (`image_to_video`).
+ * - A 2nd+ picture in `video` or `image_to_video` switches to
+ *   `reference_to_video` when the selected model supports it.
  */
 const modeForAttachment = (
   mode: CreateMode,
-  added: readonly CreateReference[]
+  existing: readonly CreateReference[],
+  added: readonly CreateReference[],
+  options: {
+    supportsImageReferences: boolean;
+    supportsReferenceToVideo: boolean;
+  }
 ): CreateMode | null => {
-  if (!added.some((item) => item.contentType.startsWith("image/"))) {
+  if (!added.some((item) => referenceKind(item) === "image")) {
     return null;
   }
+  const totalImages = countUniqueImages([...existing, ...added]);
   if (mode === "image") {
-    return "image_edit";
+    return options.supportsImageReferences ? null : "image_edit";
   }
   if (mode === "video") {
+    if (totalImages >= 2 && options.supportsReferenceToVideo) {
+      return "reference_to_video";
+    }
     return "image_to_video";
+  }
+  if (
+    mode === "image_to_video" &&
+    totalImages >= 2 &&
+    options.supportsReferenceToVideo
+  ) {
+    return "reference_to_video";
   }
   return null;
 };
@@ -181,13 +234,46 @@ const CreatePromptBar = ({
     (assetId: string) => removeReferenceAction(sessionId, assetId),
     [removeReferenceAction, sessionId]
   );
-  const selectedProvider = useMediaGenerationStore(
-    (s) => createModelFor(mode, s)?.provider ?? null
+  const selectedModel = useMediaGenerationStore((s) => createModelFor(mode, s));
+  const selectedProvider = selectedModel?.provider ?? null;
+  const hasModel = Boolean(selectedModel?.id && selectedModel.provider);
+  const listedImageModel = useProviderModelLookup(
+    "image",
+    mode === "image" ? selectedModel?.provider : null,
+    mode === "image" ? selectedModel?.id : null
   );
-  const hasModel = useMediaGenerationStore((s) => {
-    const model = createModelFor(mode, s);
-    return Boolean(model?.id && model.provider);
-  });
+  const listedVideoModel = useProviderModelLookup(
+    "video",
+    mode === "video" || mode === "image_to_video"
+      ? selectedModel?.provider
+      : null,
+    mode === "video" || mode === "image_to_video" ? selectedModel?.id : null
+  );
+  const imageModelTasks = modelTasks(
+    listedImageModel,
+    mode === "image" ? selectedModel : null
+  );
+  const videoModelTasks = modelTasks(
+    listedVideoModel,
+    mode === "video" || mode === "image_to_video" ? selectedModel : null
+  );
+  const supportsImageReferences =
+    mode === "image" && imageModelTasks.includes("image_to_image");
+  const supportsReferenceToVideo =
+    (mode === "video" || mode === "image_to_video") &&
+    videoModelTasks.includes("reference_to_video");
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const assignTextareaRef = useCallback(
+    (node: HTMLTextAreaElement | null) => {
+      textareaRef.current = node;
+      if (typeof promptRef === "function") {
+        promptRef(node);
+      } else if (promptRef) {
+        (promptRef as { current: HTMLTextAreaElement | null }).current = node;
+      }
+    },
+    [promptRef]
+  );
   const modelPickerRef = useRef<ModelPickerHandle>(null);
   const setup = useModeProviderSetup(mode);
   const needsExtensionCheck =
@@ -199,6 +285,11 @@ const CreatePromptBar = ({
     !extensionLoading &&
     extensionStatus !== undefined &&
     !extensionStatus.connected;
+  const extensionMismatch =
+    needsExtensionCheck && !extensionLoading
+      ? resolveExtensionVersionMismatch(extensionStatus)
+      : null;
+  const hasExtensionMismatch = extensionMismatch !== null;
   const uploadAsset = useAssetUpload((s) => s.uploadAsset);
   const addNotification = useNotificationStore((s) => s.addNotification);
   const [submitting, setSubmitting] = useState(false);
@@ -253,16 +344,60 @@ const CreatePromptBar = ({
       if (added.length === 0) {
         return;
       }
-      const { mode: current } = createDraftOf(useCreateViewStore.getState(), sessionId);
+      const { mode: current, references: existing } = createDraftOf(
+        useCreateViewStore.getState(),
+        sessionId
+      );
       addReferences(added);
       clearMessages();
-      const next = modeForAttachment(current, added);
+      const next = modeForAttachment(current, existing, added, {
+        supportsImageReferences,
+        supportsReferenceToVideo
+      });
       if (next) {
+        const mediaState = useMediaGenerationStore.getState();
+        const activeVideoModel =
+          current === "video"
+            ? mediaState.video.model
+            : current === "image_to_video"
+              ? mediaState.imageToVideo.model
+              : null;
+        if (next === "reference_to_video" && activeVideoModel) {
+          if (listedVideoModel) {
+            mediaState.setReferenceToVideoParams(
+              videoModelPatch(listedVideoModel, mediaState.referenceToVideo)
+            );
+          } else {
+            mediaState.setReferenceToVideoParams({ model: activeVideoModel });
+          }
+        } else if (
+          next === "image_to_video" &&
+          activeVideoModel &&
+          !mediaState.imageToVideo.model &&
+          videoModelTasks.includes("image_to_video")
+        ) {
+          if (listedVideoModel) {
+            mediaState.setImageToVideoParams(
+              videoModelPatch(listedVideoModel, mediaState.imageToVideo)
+            );
+          } else {
+            mediaState.setImageToVideoParams({ model: activeVideoModel });
+          }
+        }
         setMode(next);
         setSwitchedFrom(current);
       }
     },
-    [addReferences, clearMessages, sessionId, setMode]
+    [
+      addReferences,
+      clearMessages,
+      listedVideoModel,
+      sessionId,
+      setMode,
+      supportsImageReferences,
+      supportsReferenceToVideo,
+      videoModelTasks
+    ]
   );
 
   const undoSwitch = useCallback(() => {
@@ -278,9 +413,8 @@ const CreatePromptBar = ({
     (files: File[]) => {
       for (const file of files) {
         setUploads((count) => count + 1);
-        uploadAsset({
+        const uploadOptions: Parameters<typeof uploadAsset>[0] = {
           file,
-          ...(uploadProjectId && { project_id: uploadProjectId }),
           onCompleted: (asset) => {
             setUploads((count) => Math.max(0, count - 1));
             attach([assetReference(asset)]);
@@ -293,7 +427,11 @@ const CreatePromptBar = ({
               content: t("create_view.references.uploadFailed", { name: file.name, reason: error })
             });
           }
-        });
+        };
+        if (uploadProjectId) {
+          uploadOptions.project_id = uploadProjectId;
+        }
+        uploadAsset(uploadOptions);
       }
     },
     [addNotification, attach, t, uploadAsset, uploadProjectId]
@@ -330,6 +468,49 @@ const CreatePromptBar = ({
     [setPrompt, clearMessages, promptEntityIds]
   );
 
+  const handleMentionValue = useCallback(
+    (nextText: string) => {
+      const current = createDraftOf(
+        useCreateViewStore.getState(),
+        sessionId
+      ).prompt;
+      const { entityIds } = splitPromptEntities(current);
+      setPrompt(joinPromptEntities(nextText, entityIds));
+      clearMessages();
+    },
+    [sessionId, setPrompt, clearMessages]
+  );
+
+  const handleSelectEntity = useCallback(
+    (entity: Entity) => {
+      const current = createDraftOf(
+        useCreateViewStore.getState(),
+        sessionId
+      ).prompt;
+      const { text, entityIds } = splitPromptEntities(current);
+      const nextEntityIds = entityIds.includes(entity.id)
+        ? entityIds
+        : [...entityIds, entity.id];
+      setPrompt(joinPromptEntities(text, nextEntityIds));
+      clearMessages();
+    },
+    [sessionId, setPrompt, clearMessages]
+  );
+
+  const {
+    mentionMenu,
+    handleKeyDown: handleMentionKeyDown,
+    isOpen: isMentionOpen
+  } = useTextareaAssetMention({
+    textareaRef,
+    value: promptText,
+    setValue: handleMentionValue,
+    onSelectAsset: handleSelectAsset,
+    onSelectEntity: handleSelectEntity,
+    includeEntities: true,
+    projectId: uploadProjectId
+  });
+
   const setPromptEntities = useCallback(
     (next: string) =>
       setPrompt(joinPromptEntities(promptText, splitPromptEntities(next).entityIds)),
@@ -349,9 +530,15 @@ const CreatePromptBar = ({
     setSubmitting(true);
     setSendError(null);
     const text = prompt.trim();
-    const requests = buildCreateBatch(mode, settings, text, batch, references).map(
-      (request) => ({ ...request, ...requestTags })
-    );
+    const requests = buildCreateBatch(
+      mode,
+      settings,
+      text,
+      batch,
+      references,
+      undefined,
+      { imageReferences: supportsImageReferences }
+    ).map((request) => ({ ...request, ...requestTags }));
     const result = await submitCreateBatch(requests);
     setSubmitting(false);
     if (result.sent.length > 0) {
@@ -365,16 +552,31 @@ const CreatePromptBar = ({
         })
       );
     }
-  }, [mode, prompt, batch, references, requestTags, onSent, t]);
+  }, [
+    mode,
+    prompt,
+    batch,
+    references,
+    supportsImageReferences,
+    requestTags,
+    onSent,
+    t
+  ]);
 
   const handleKeyDown = useCallback(
-    (event: React.KeyboardEvent) => {
+    (event: React.KeyboardEvent<HTMLDivElement>) => {
+      if (event.nativeEvent.isComposing || event.keyCode === 229) {
+        return;
+      }
+      if (handleMentionKeyDown(event)) {
+        return;
+      }
       if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
         event.preventDefault();
         void handleGenerate();
       }
     },
-    [handleGenerate]
+    [handleMentionKeyDown, handleGenerate]
   );
 
   const subModes = CREATE_KIND_MODES[kind];
@@ -385,7 +587,7 @@ const CreatePromptBar = ({
   const hasVariableTray = Boolean(
     (setup.needsSetup && setup.reason) ||
     (!setup.needsSetup && !hasModel) ||
-    (!setup.needsSetup && hasModel && needsExtension) ||
+    (!setup.needsSetup && hasModel && (needsExtension || hasExtensionMismatch)) ||
     CREATE_INPUT_NEEDS[mode] ||
     references.length > 0 ||
     inputBlocker ||
@@ -402,6 +604,7 @@ const CreatePromptBar = ({
     !sendError &&
     !isDragging &&
     !attachOpen &&
+    !isMentionOpen &&
     !submitting;
   const isCompactIdle = canCollapse && !expanded;
 
@@ -420,10 +623,10 @@ const CreatePromptBar = ({
       if (nextTarget && event.currentTarget.contains(nextTarget)) {
         return;
       }
-      // Keep the bar expanded while a model or option popover/dialog is open.
+      // Keep the bar expanded while a model, option, or @-mention popover/dialog is open.
       if (
         typeof document !== "undefined" &&
-        document.querySelector(".MuiPopover-root, .MuiDialog-root")
+        document.querySelector(".MuiPopover-root, .MuiDialog-root, .asset-mention-menu")
       ) {
         return;
       }
@@ -557,9 +760,71 @@ const CreatePromptBar = ({
           {t("i18n-next7.chromeExtension.notConnected")}
         </AlertBanner>
       )}
+      {!setup.needsSetup && hasModel && extensionMismatch !== null && (
+        <AlertBanner
+          severity="warning"
+          compact
+          icon={<ExtensionOutlinedIcon fontSize="small" />}
+          action={
+            <EditorButton
+              variant="outlined"
+              color="inherit"
+              size="small"
+              onClick={openBrowserExtensionSettings}
+            >
+              {extensionMismatch === "host_outdated"
+                ? t("i18n-next7.chromeExtension.reconnectExtension", {
+                    defaultValue: "Reconnect extension"
+                  })
+                : extensionMismatch === "ahead"
+                  ? t("screens4_6.settings.sidebar.items.browserExtension")
+                  : t("i18n-next7.chromeExtension.updateExtension", {
+                      defaultValue: "Update extension"
+                    })}
+            </EditorButton>
+          }
+          sx={{ alignItems: "center" }}
+        >
+          {extensionMismatch === "host_outdated"
+            ? t("i18n-next7.chromeExtension.hostOutdated", {
+                defaultValue:
+                  "Browser bridge needs reconnect after NodeTool update"
+              })
+            : extensionMismatch === "ahead"
+              ? extensionStatus?.connectedVersion &&
+                extensionStatus?.bundledVersion
+                ? t("i18n-next7.chromeExtension.aheadWithVersions", {
+                    current: extensionStatus.connectedVersion,
+                    latest: extensionStatus.bundledVersion,
+                    defaultValue:
+                      "Extension v{{current}} is newer than this NodeTool build (v{{latest}})"
+                  })
+                : t("i18n-next7.chromeExtension.aheadGeneric", {
+                    defaultValue:
+                      "Connected extension is newer than this NodeTool build"
+                  })
+              : extensionStatus?.connectedVersion &&
+                  extensionStatus?.bundledVersion
+                ? t("i18n-next7.chromeExtension.updateAvailableWithVersions", {
+                    current: extensionStatus.connectedVersion,
+                    latest: extensionStatus.bundledVersion,
+                    defaultValue:
+                      "Extension update available (v{{current}} → v{{latest}})"
+                  })
+                : extensionStatus?.bundledVersion
+                  ? t("i18n-next7.chromeExtension.updateAvailableToVersion", {
+                      latest: extensionStatus.bundledVersion,
+                      defaultValue: "Extension update available (v{{latest}})"
+                    })
+                  : t("i18n-next7.chromeExtension.updateAvailable", {
+                      defaultValue: "Extension update available"
+                    })}
+        </AlertBanner>
+      )}
       <CreateReferences
         mode={mode}
         references={references}
+        supportsImageReferences={supportsImageReferences}
         uploading={uploads > 0}
         onAdd={() => setAttachOpen(true)}
         onRemove={removeReference}
@@ -665,7 +930,7 @@ const CreatePromptBar = ({
           value={promptText}
           onChange={handlePrompt}
           onKeyDown={handleKeyDown}
-          inputRef={promptRef}
+          inputRef={assignTextareaRef}
           placeholder={t(`create_view.placeholder.${mode}`)}
           error={blocker === "no-prompt"}
           helperText={blocker === "no-prompt" ? t("create_view.blocker.noPrompt") : undefined}
@@ -764,6 +1029,7 @@ const CreatePromptBar = ({
         onSelectAsset={handleSelectAsset}
         onUploadFiles={uploadFiles}
       />
+      {mentionMenu}
     </FlexColumn>
   );
 };
