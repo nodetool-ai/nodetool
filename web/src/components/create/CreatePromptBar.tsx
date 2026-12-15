@@ -677,7 +677,14 @@ const CreatePromptBar = ({
         value={kind}
         onChange={handleKind}
         aria-label={t("create_view.kindLabel")}
-        sx={{ flexShrink: 0 }}
+        // On a phone the kind switch spans the bar like the mode switch below.
+        sx={(theme) => ({
+          flexShrink: 0,
+          [theme.breakpoints.down("sm")]: {
+            flexBasis: "100%",
+            "& .MuiToggleButton-root": { flex: 1 }
+          }
+        })}
       >
         {CREATE_KINDS.map((item) => (
           <ToggleOption key={item} value={item} icon={kindIcon(item)}>
@@ -908,15 +915,23 @@ const CreatePromptBar = ({
             startIcon={kindIcon(kind)}
             onClick={() => setExpanded(true)}
             aria-expanded={false}
-            sx={{
+            aria-label={t(`create_view.kinds.${kind}`)}
+            sx={(theme) => ({
               ...TYPOGRAPHY.sans.label,
               flexShrink: 0,
               height: CONTROL.height.lg,
               borderRadius: BORDER_RADIUS.pill,
-              px: SPACING.md
-            }}
+              px: SPACING.md,
+              // A phone keeps the width for the prompt: the kind shows as
+              // its icon only.
+              [theme.breakpoints.down("sm")]: {
+                px: SPACING.sm,
+                "& .MuiButton-startIcon": { m: 0 },
+                "& .create-kind-label": { display: "none" }
+              }
+            })}
           >
-            {t(`create_view.kinds.${kind}`)}
+            <span className="create-kind-label">{t(`create_view.kinds.${kind}`)}</span>
           </EditorButton>
         )}
         <TextInput
@@ -936,14 +951,27 @@ const CreatePromptBar = ({
           helperText={blocker === "no-prompt" ? t("create_view.blocker.noPrompt") : undefined}
           sx={
             isCompactIdle
-              ? {
+              ? (theme) => ({
                   flex: 1,
                   minWidth: 0,
                   "& .MuiOutlinedInput-root": {
                     minHeight: CONTROL.height.lg,
                     py: SPACING.xs
+                  },
+                  // The idle bar is always empty, so its one line is the
+                  // placeholder. It ends in an ellipsis instead of wrapping
+                  // the bar to two or three lines on a phone.
+                  "& textarea, & textarea::placeholder": {
+                    whiteSpace: "nowrap",
+                    overflow: "hidden",
+                    textOverflow: "ellipsis"
+                  },
+                  // Level with the kind and Generate buttons, which take the
+                  // 44px touch height on a phone.
+                  [theme.breakpoints.down("sm")]: {
+                    "& .MuiOutlinedInput-root": { minHeight: CONTROL.height.xl }
                   }
-                }
+                })
               : undefined
           }
         />

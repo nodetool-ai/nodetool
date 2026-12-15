@@ -533,7 +533,8 @@ const CreateSurface = ({
           flex: 1,
           minHeight: 0,
           px: SPACING.lg,
-          pt: floatingPrompt ? SPACING.lg : 0,
+          // A phone already has the header gap above the grid.
+          pt: floatingPrompt ? { xs: SPACING.sm, sm: SPACING.lg } : 0,
           // On a phone the bar docks below the grid instead of over it.
           pb: floatingPrompt
             ? { xs: SPACING.lg, sm: FLOATING_PROMPT_CLEARANCE }

@@ -729,10 +729,12 @@ const DocumentsPageInternal = () => {
           role="group"
           aria-label={t("portal.documentsPage.filterLabel", "Document type filters")}
           sx={{
-            flex: { xs: "1 1 auto", md: "1 1 0%" },
+            flex: { xs: "1 1 100%", sm: "1 1 auto", md: "1 1 0%" },
             minWidth: 0,
-            flexWrap: { xs: "wrap", md: "nowrap" },
-            overflowX: { xs: "visible", md: "auto" },
+            // A phone keeps the chips on one strip that scrolls sideways
+            // instead of stacking two rows above the list.
+            flexWrap: { xs: "nowrap", sm: "wrap", md: "nowrap" },
+            overflowX: { xs: "auto", sm: "visible", md: "auto" },
             scrollbarWidth: "none",
             "&::-webkit-scrollbar": { display: "none" },
             "& > *": { flexShrink: 0 }
@@ -745,6 +747,8 @@ const DocumentsPageInternal = () => {
               <Chip
                 key={itemCategory}
                 compact
+                // A phone gives each filter a 36px tap height.
+                sx={isMobile ? { height: CONTROL.height.lg } : undefined}
                 active={category === itemCategory}
                 onClick={() => setCategory(itemCategory)}
                 label={
