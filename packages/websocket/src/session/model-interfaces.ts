@@ -158,17 +158,28 @@ export function serverModelInterfaces(): ProcessingContextModelInterfaces {
       const visit = async (parentId: string): Promise<void> => {
         if (seen.has(parentId)) return; // guard against cyclic parent links
         seen.add(parentId);
-        const children = await Asset.getChildren(userId, parentId, 1000);
-        for (const child of children) {
-          if (child.content_type === "folder") {
-            await visit(child.id);
-          } else {
-            out.push({
-              id: child.id,
-              content_type: child.content_type,
-              name: child.name
-            });
+        const seenCursors = new Set<string>();
+        let startKey: string | undefined;
+        for (;;) {
+          const [children, nextCursor] = await Asset.paginate(userId, {
+            parentId,
+            limit: 1000,
+            startKey
+          });
+          for (const child of children) {
+            if (child.content_type === "folder") {
+              await visit(child.id);
+            } else {
+              out.push({
+                id: child.id,
+                content_type: child.content_type,
+                name: child.name
+              });
+            }
           }
+          if (!nextCursor || seenCursors.has(nextCursor)) break;
+          seenCursors.add(nextCursor);
+          startKey = nextCursor;
         }
       };
       await visit(folderId);

@@ -385,12 +385,13 @@ export function chatModelInterfaces(): ChatModelInterfaces {
       await renamed?.commit();
       return toAssetRow(asset);
     },
-    searchAssets: async ({ userId, query, projectId, contentType, limit }) => {
+    searchAssets: async ({ userId, query, projectId, contentType, limit, cursor }) => {
       const { searchAssets } = await import("@nodetool-ai/search-services");
       const result = await searchAssets(userId, query, {
         ...(projectId !== undefined && { projectId }),
         ...(contentType !== undefined && { contentType }),
-        ...(limit !== undefined && { limit })
+        ...(limit !== undefined && { limit }),
+        ...(cursor !== undefined && { cursor })
       });
       const matchedFields: Record<string, string> = {};
       for (const asset of result.assets) {
@@ -400,7 +401,8 @@ export function chatModelInterfaces(): ChatModelInterfaces {
       return {
         assets: result.assets.map(toAssetRow),
         total: result.total,
-        matchedFields
+        matchedFields,
+        nextCursor: result.nextCursor
       };
     },
     getJsScript: async ({ userId, id }) => {
