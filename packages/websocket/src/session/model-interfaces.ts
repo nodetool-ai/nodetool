@@ -5,13 +5,11 @@ import {
   Setting,
   Thread,
   clearSecretCache,
-  entityFromAsset
+  entityFromAsset,
+  isOperatorOnlySetting
 } from "@nodetool-ai/models";
 import { ENTITY_METADATA_KEY } from "@nodetool-ai/protocol";
-import {
-  getDefaultAssetsPath,
-  isServerEnvOnlySetting
-} from "@nodetool-ai/config";
+import { getDefaultAssetsPath } from "@nodetool-ai/config";
 import {
   DAEMON_STORE_CALLS,
   DAEMON_STORE_GENERIC_CALLS,
@@ -93,9 +91,10 @@ export function serverModelInterfaces(): ProcessingContextModelInterfaces {
   return {
     getSetting: async ({ userId, key }) => {
       // A program the host starts is the operator's to name on a shared
-      // server: a user's stored row is never read, and the caller falls back
-      // to the environment.
-      if (isServerEnvOnlySetting(key)) return null;
+      // server, and a host group is the operator's on the cloud profile: a
+      // user's stored row is never read, and the caller falls back to the
+      // environment.
+      if (isOperatorOnlySetting(key)) return null;
       const setting = await Setting.find(userId, key);
       return setting && setting.value.length > 0 ? setting.value : null;
     },
@@ -284,7 +283,7 @@ export function createDaemonServerModelInterfaces(
   if (daemon.getSetting) {
     const daemonGetSetting = daemon.getSetting;
     merged.getSetting = async (args) => {
-      if (isServerEnvOnlySetting(args.key)) return null;
+      if (isOperatorOnlySetting(args.key)) return null;
       return daemonGetSetting(args);
     };
   }
