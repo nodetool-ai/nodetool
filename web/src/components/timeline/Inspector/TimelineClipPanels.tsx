@@ -187,18 +187,23 @@ const AdjustmentEffectControls: React.FC<{ clip: TimelineClip }> = memo(
 );
 AdjustmentEffectControls.displayName = "AdjustmentEffectControls";
 
+export const ClipEffectControlsBody: React.FC<{ clip: TimelineClip }> = ({
+  clip
+}) =>
+  clip.mediaType === "adjustment" ? (
+    <AdjustmentEffectControls clip={clip} />
+  ) : (
+    <>
+      <ClipAdjustments clip={clip} part="effectControls" />
+      {clip.mediaType !== "midi" && clip.mediaType !== "group" && (
+        <ClipTimeRemapSection clip={clip} />
+      )}
+    </>
+  );
+
 const renderEffectControls = (clip: TimelineClip): React.ReactNode => (
   <PanelFrame testId="timeline-effect-controls">
-    {clip.mediaType === "adjustment" ? (
-      <AdjustmentEffectControls clip={clip} />
-    ) : (
-      <>
-        <ClipAdjustments clip={clip} part="effectControls" />
-        {clip.mediaType !== "midi" && clip.mediaType !== "group" && (
-          <ClipTimeRemapSection clip={clip} />
-        )}
-      </>
-    )}
+    <ClipEffectControlsBody clip={clip} />
   </PanelFrame>
 );
 
@@ -223,15 +228,21 @@ export const TimelineEffectControlsPanel: React.FC = () => {
 
 // ── Motion ─────────────────────────────────────────────────────────────────
 
-const supportsMotion = (clip: TimelineClip): boolean =>
+export const supportsMotion = (clip: TimelineClip): boolean =>
   clip.mediaType !== "midi";
 
-const renderMotion = (clip: TimelineClip): React.ReactNode => (
-  <PanelFrame testId="timeline-motion">
+export const ClipMotionBody: React.FC<{ clip: TimelineClip }> = ({ clip }) => (
+  <>
     <ClipAnimations clip={clip} />
     {clip.mediaType !== "group" && clip.mediaType !== "adjustment" && (
       <ClipAudioDrive key={`audio-drive-${clip.id}`} clip={clip} />
     )}
+  </>
+);
+
+const renderMotion = (clip: TimelineClip): React.ReactNode => (
+  <PanelFrame testId="timeline-motion">
+    <ClipMotionBody clip={clip} />
   </PanelFrame>
 );
 
@@ -254,14 +265,18 @@ export const TimelineMotionPanel: React.FC = () => {
 
 // ── Color ──────────────────────────────────────────────────────────────────
 
-const supportsColor = (clip: TimelineClip): boolean =>
+export const supportsColor = (clip: TimelineClip): boolean =>
   clip.mediaType !== "audio" &&
   clip.mediaType !== "midi" &&
   clip.mediaType !== "adjustment";
 
+export const ClipColorBody: React.FC<{ clip: TimelineClip }> = ({ clip }) => (
+  <ClipAdjustments clip={clip} part="color" />
+);
+
 const renderColor = (clip: TimelineClip): React.ReactNode => (
   <PanelFrame testId="timeline-color">
-    <ClipAdjustments clip={clip} part="color" />
+    <ClipColorBody clip={clip} />
   </PanelFrame>
 );
 
@@ -325,9 +340,8 @@ const AiToolSections: React.FC<{ clip: TimelineClip }> = ({ clip }) => (
   </>
 );
 
-const renderAi = (clip: TimelineClip): React.ReactNode => {
+export const ClipAiBody: React.FC<{ clip: TimelineClip }> = ({ clip }) => {
   if (clip.sourceType === "generated") {
-    // The generation form leads, since it made the clip.
     return clip.bindingKind && DIRECT_GEN_BINDINGS.has(clip.bindingKind) ? (
       <DirectGenClipPanel
         clipId={clip.id}
@@ -340,9 +354,16 @@ const renderAi = (clip: TimelineClip): React.ReactNode => {
       />
     );
   }
+  return <AiToolSections clip={clip} />;
+};
+
+const renderAi = (clip: TimelineClip): React.ReactNode => {
+  if (clip.sourceType === "generated") {
+    return <ClipAiBody clip={clip} />;
+  }
   return (
     <PanelFrame testId="timeline-ai">
-      <AiToolSections clip={clip} />
+      <ClipAiBody clip={clip} />
     </PanelFrame>
   );
 };

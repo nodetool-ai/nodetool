@@ -1,5 +1,5 @@
 /** @jsxImportSource @emotion/react */
-import React, { memo } from "react";
+import React, { memo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { css } from "@emotion/react";
 import { useTheme } from "@mui/material/styles";
@@ -7,6 +7,7 @@ import type { Theme } from "@mui/material/styles";
 import AddIcon from "@mui/icons-material/AddOutlined";
 import RemoveIcon from "@mui/icons-material/Remove";
 import FitScreenIcon from "@mui/icons-material/FitScreen";
+import UnfoldMoreIcon from "@mui/icons-material/UnfoldMore";
 
 import {
   DEFAULT_MS_PER_PX,
@@ -16,7 +17,16 @@ import {
   MIN_VERTICAL_ZOOM,
   useTimelineUIStore
 } from "../../../stores/timeline/TimelineUIStore";
-import { BORDER_RADIUS, SPACING, Slider, Tooltip, getSpacingPx } from "../../ui_primitives";
+import {
+  BORDER_RADIUS,
+  Caption,
+  FlexRow,
+  Popover,
+  SPACING,
+  Slider,
+  Tooltip,
+  getSpacingPx
+} from "../../ui_primitives";
 
 const TIME_ZOOM_RANGE = Math.log(MAX_MS_PER_PX / MIN_MS_PER_PX);
 
@@ -68,16 +78,21 @@ interface TimelineZoomControlsProps {
   compact: boolean;
   /** Fits all content to the viewport (the Shift+Z handler). */
   onZoomToFit?: () => void;
+  /** Fold track-height control into the zoom group (T4/T6). */
+  showTrackHeight?: boolean;
 }
 
-/** Horizontal zoom, inline in the timeline toolbar. */
+/** Horizontal zoom and optional track-height popover, inline in the timeline toolbar. */
 export const TimelineZoomControls: React.FC<TimelineZoomControlsProps> = memo(
-  ({ compact, onZoomToFit }) => {
+  ({ compact, onZoomToFit, showTrackHeight = false }) => {
     const theme = useTheme();
     const { t } = useTranslation();
     const msPerPx = useTimelineUIStore((state) => state.msPerPx);
     const setZoom = useTimelineUIStore((state) => state.setZoom);
+    const verticalZoom = useTimelineUIStore((state) => state.verticalZoom);
+    const [heightAnchor, setHeightAnchor] = useState<HTMLElement | null>(null);
     const zoomPercent = Math.round((DEFAULT_MS_PER_PX / msPerPx) * 100);
+    const heightPercent = `${Math.round(verticalZoom * 100)}%`;
 
     return (
       <div
@@ -139,6 +154,48 @@ export const TimelineZoomControls: React.FC<TimelineZoomControlsProps> = memo(
               <FitScreenIcon />
             </button>
           </Tooltip>
+        )}
+        {showTrackHeight && (
+          <>
+            <Tooltip
+              title={`${t("timelineRedesign.toolbar.trackHeight", {
+                defaultValue: "Track height"
+              })} (${heightPercent})`}
+            >
+              <button
+                type="button"
+                css={stepButtonStyles(theme)}
+                onClick={(event) => setHeightAnchor(event.currentTarget)}
+                aria-label={t("timelineRedesign.toolbar.trackHeight", {
+                  defaultValue: "Track height"
+                })}
+                aria-haspopup="dialog"
+                aria-expanded={Boolean(heightAnchor)}
+                data-testid="track-height-button"
+              >
+                <UnfoldMoreIcon />
+              </button>
+            </Tooltip>
+            <Popover
+              open={Boolean(heightAnchor)}
+              anchorEl={heightAnchor}
+              onClose={() => setHeightAnchor(null)}
+              placement="top-right"
+              paperSx={{ px: SPACING.md, py: SPACING.sm, minWidth: 180 }}
+            >
+              <FlexRow align="center" gap={SPACING.sm}>
+                <Caption sx={{ whiteSpace: "nowrap" }}>
+                  {t("timelineRedesign.toolbar.trackHeight", {
+                    defaultValue: "Track height"
+                  })}
+                </Caption>
+                <TrackHeightSlider />
+                <Caption sx={{ minWidth: 34, textAlign: "right" }}>
+                  {heightPercent}
+                </Caption>
+              </FlexRow>
+            </Popover>
+          </>
         )}
       </div>
     );

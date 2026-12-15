@@ -3255,7 +3255,11 @@
         "viewClipFullscreen": "클립 {{number}} 전체 화면 보기",
         "viewFullscreen": "전체 화면으로 보기",
         "viewStillFullscreen": "{{number}} 전체 화면으로 계속 보기",
-        "viewTakes": "테이크 보기"
+        "viewTakes": "테이크 보기",
+        "takeActions": "테이크 작업",
+        "takeActionsNumbered": "테이크 {{number}} 작업",
+        "setAsCurrent": "현재 항목으로 설정",
+        "openAsWorkflow": "워크플로로 열기"
       },
       "shotInspector": {
         "appearsIn": "다음에 나타납니다",
@@ -8301,7 +8305,9 @@
         },
         "playTitle": "렌더링된 클립",
         "playLabel": "장면 클립",
-        "downloadClip": "클립 다운로드"
+        "downloadClip": "클립 다운로드",
+        "countSummary_one": "장면 클립 {{count}}개",
+        "countSummary_other": "장면 클립 {{count}}개"
       }
     }
   },
@@ -8366,7 +8372,10 @@
         "lastFrameFailed": "{{number}} 샷의 마지막 프레임을 사용할 수 없습니다. {{error}}",
         "deleteTitle": "샷을 삭제하시겠습니까?",
         "delete": "삭제",
-        "deleteDescription": "보드에서 \"{{shot}}\"을 제거합니다. 생성된 스틸과 클립은 에셋 라이브러리에 유지됩니다."
+        "deleteDescription": "보드에서 \"{{shot}}\"을 제거합니다. 생성된 스틸과 클립은 에셋 라이브러리에 유지됩니다.",
+        "generateStill": "스틸 생성",
+        "generateStillTooltip": "스틸을 생성하고 모델 선택",
+        "generateStillPricedTooltip": "스틸을 생성하고 모델 선택 · 약 {{cost}}"
       }
     }
   },
@@ -8415,7 +8424,11 @@
         "duplicateShot": "중복 촬영",
         "moveEarlier": "더 일찍 이동하세요",
         "moveLater": "나중에 이동",
-        "deleteShot": "샷 삭제"
+        "deleteShot": "샷 삭제",
+        "editShot": "샷 편집",
+        "play": "재생",
+        "uploadStill": "스틸 업로드",
+        "openAsWorkflow": "워크플로로 열기"
       },
       "shotInsertPoint": {
         "insert": "샷 삽입",
@@ -10523,7 +10536,13 @@
         "takes": "소요"
       },
       "title": "장면 {{scene}}, 샷 {{shot}}",
-      "untitledEntity": "제목 없는 레퍼런스"
+      "untitledEntity": "제목 없는 레퍼런스",
+      "closeEditor": "샷 편집기 닫기",
+      "generateStill": "스틸 생성",
+      "editStill": "스틸 편집",
+      "closeEditStill": "스틸 편집기 닫기",
+      "iterate": "클립 반복 개선…",
+      "deleteShot": "샷 삭제"
     },
     "shotEditTable": {
       "camera": {
@@ -10629,7 +10648,9 @@
       "sound": {
         "label": "소리",
         "placeholder": "소리나 분위기 설명하기"
-      }
+      },
+      "moreDirection": "+ 추가 연출",
+      "cameraDetails": "카메라 세부 설정"
     },
     "shotEditViewer": {
       "clip": "클립",
@@ -10663,7 +10684,10 @@
       "still": "아직도",
       "stillAlt": "아직 촬영용 {{shot}}",
       "stillName": "샷 {{shot}}",
-      "versionPosition": "{{total}}의 버전 {{current}}"
+      "versionPosition": "{{total}}의 버전 {{current}}",
+      "noClip": "아직 렌더링된 클립이 없습니다.",
+      "zoomMenu": "확대/축소",
+      "stageActions": "스테이지 작업"
     }
   },
   "i18n-cont-game-06": {
@@ -11152,7 +11176,14 @@
       "shotCountOption_6": "6발",
       "shotCountOption_8": "8발",
       "shotCountOption_10": "10발",
-      "shotCountOption_12": "12발"
+      "shotCountOption_12": "12발",
+      "briefAndStyle": "브리프 및 스타일",
+      "closeBriefAndStyle": "브리프 및 스타일 닫기",
+      "closeSearch": "검색 닫기",
+      "renderStillsCount_one": "스틸 {{count}}개 렌더링",
+      "renderStillsCount_other": "스틸 {{count}}개 렌더링",
+      "renderClipsCount_one": "클립 {{count}}개 렌더링",
+      "renderClipsCount_other": "클립 {{count}}개 렌더링"
     },
     "storyboard": {
       "errors": {
@@ -22715,6 +22746,47 @@
         "grid": "그리드 보기",
         "list": "목록 보기"
       }
+    }
+  },
+  "timelineRedesign": {
+    "layout": {
+      "simple": "간편",
+      "edit": "편집",
+      "script": "스크립트",
+      "audio": "오디오",
+      "custom": "사용자 지정",
+      "customDockable": "사용자 지정(도킹 가능)",
+      "saveLayoutAs": "레이아웃 다른 이름으로 저장…",
+      "resetLayout": "레이아웃 재설정",
+      "resizeLeftPane": "왼쪽 패널 크기 조절",
+      "resizeRightPane": "오른쪽 패널 크기 조절",
+      "closePanel": "패널 닫기",
+      "versionHistory": "버전 기록"
+    },
+    "preview": {
+      "moreOptions": "미리보기 옵션",
+      "stepFrameHint": "←/→ 프레임 이동",
+      "volume": "볼륨"
+    },
+    "toolbar": {
+      "moreTools": "추가 도구",
+      "view": "보기",
+      "barsRuler": "마디 눈금자",
+      "trackHeight": "트랙 높이"
+    },
+    "trackHeader": {
+      "moreActions": "트랙 작업",
+      "targetTrack": "대상 트랙",
+      "syncLock": "동기화 잠금",
+      "effectsChain": "이펙트 체인",
+      "automation": "오토메이션"
+    },
+    "inspector": {
+      "effectControls": "이펙트 컨트롤",
+      "motion": "모션",
+      "color": "색상",
+      "ai": "AI",
+      "shot": "샷"
     }
   }
 }

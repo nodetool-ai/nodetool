@@ -88,9 +88,9 @@ const lifecyclePill = (
     const clipQueued = jobStatus === "queued" || jobStatus === "running";
     return clipQueued
       ? { tone: "neutral", label: "still · clip queued" }
-      : { tone: "neutral", label: "still" };
+      : null;
   }
-  return { tone: "neutral", label: "planned" };
+  return null;
 };
 
 interface ShotStatusPillProps {

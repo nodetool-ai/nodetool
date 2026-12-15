@@ -1,32 +1,30 @@
 /**
  * ShotHoverToolbar
  *
- * The actions that live on a shot's still and only appear under the pointer
- * (PRD § 7.4). The row sits top left: the drag grip first, then the card's
- * own actions (passed as children), then fullscreen. The rest
- * (render still, render clip, download, send to workflow, duplicate, delete)
- * sit behind one "Shot actions" menu, so a narrow card is not covered by a row of icons. The row
- * swallows clicks and keys before they reach the card and the board grid:
- * the card's click selects the shot, and the grid's arrow keys move between
- * shots, which would otherwise hijack the menu's own keyboard navigation.
- * The fullscreen viewer shows the same controls `inline`, as a group in its
- * own toolbar, for the shot on screen.
+ * The compact hover actions on a shot card: up to two inline primary icons
+ * (contextual render + edit) and one "Shot actions" ⋮ menu for everything else
+ * (alternate render step, play, upload still, open as workflow, download,
+ * duplicate, reorder, delete), with zero duplicates between inline and menu.
+ *
+ * On coarse pointers (touch), only the ⋮ trigger stays visible so cards stay
+ * legible while every action stays reachable inside the menu.
  */
 
 import React, { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import AccountTreeOutlinedIcon from "@mui/icons-material/AccountTreeOutlined";
-import ImageOutlinedIcon from "@mui/icons-material/ImageOutlined";
-import MovieOutlinedIcon from "@mui/icons-material/MovieOutlined";
-import LastPageIcon from "@mui/icons-material/LastPage";
-import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
-import ContentCopyIcon from "@mui/icons-material/ContentCopy";
 import ArrowBackIcon from "@mui/icons-material/ArrowBack";
 import ArrowForwardIcon from "@mui/icons-material/ArrowForward";
+import ContentCopyIcon from "@mui/icons-material/ContentCopy";
+import DeleteOutlinedIcon from "@mui/icons-material/DeleteOutlined";
 import DownloadIcon from "@mui/icons-material/Download";
-import DragIndicatorIcon from "@mui/icons-material/DragIndicator";
-import FullscreenIcon from "@mui/icons-material/Fullscreen";
+import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
+import ImageOutlinedIcon from "@mui/icons-material/ImageOutlined";
+import LastPageIcon from "@mui/icons-material/LastPage";
 import MoreVertIcon from "@mui/icons-material/MoreVert";
+import MovieOutlinedIcon from "@mui/icons-material/MovieOutlined";
+import PlayArrowOutlinedIcon from "@mui/icons-material/PlayArrowOutlined";
+import UploadOutlinedIcon from "@mui/icons-material/UploadOutlined";
 
 import { useInStudio } from "../../studio/StudioContext";
 import { SendToWorkflowMenu } from "../workflows/SendToWorkflowMenu";
@@ -47,17 +45,23 @@ interface ShotHoverToolbarProps {
    * card's hover row.
    */
   inline?: boolean;
-  /** Shown when the card is draggable; the card itself carries the drag. */
-  showDragHandle?: boolean;
-  /** Opens the fullscreen viewer. Omitted when the shot has no media yet. */
-  onFullscreen?: (event: React.SyntheticEvent) => void;
-  /** "View clip fullscreen" or "View still fullscreen" — what is on the card. */
-  fullscreenLabel?: string;
+  /** Opens the shot editor from the menu (used on coarse pointers). */
+  onEditMenu?: () => void;
+  /** Plays the storyboard slideshow starting from this shot. */
+  onPlay?: () => void;
+  /** Triggers file selection to upload a custom still. */
+  onUploadStill?: () => void;
+  /** Opens the shot's generation record as a workflow (only when available). */
+  onOpenAsWorkflow?: () => void;
   /** Opens the still render dialog, where the model is picked. */
   onRenderStill?: () => void;
+  /** Optional custom label for the still render menu item. */
+  renderStillLabel?: string;
   /** Opens the clip render dialog, where the model is picked. */
   onRenderClip?: () => void;
-  /** Disables both render items while the shot is rendering. */
+  /** Disables the clip render menu item independently (e.g., still required). */
+  renderClipDisabled?: boolean;
+  /** Disables render items while the shot is rendering. */
   renderDisabled?: boolean;
   /** Takes the previous shot's last frame as this shot's still. */
   useLastFrame?: { label: string; disabled: boolean; onSelect: () => void };
@@ -68,11 +72,7 @@ interface ShotHoverToolbarProps {
   /** The still and clip a workflow can take. Empty or omitted hides the item. */
   sendToWorkflowItems?: readonly WorkflowMediaItem[];
   onDuplicate?: () => void;
-  /**
-   * Moves the shot one place within its scene. The menu is where people look
-   * for a reorder before they find the drag grip, which a tall card can hold
-   * above the window.
-   */
+  /** Moves the shot one place within its scene. */
   move?: {
     earlierDisabled: boolean;
     laterDisabled: boolean;
@@ -80,7 +80,7 @@ interface ShotHoverToolbarProps {
     onLater: () => void;
   };
   onDelete?: () => void;
-  /** The card's own actions, placed after the drag grip. */
+  /** The card's inline primary actions (hidden on coarse pointers). */
   children?: React.ReactNode;
 }
 
@@ -88,31 +88,39 @@ interface ShotHoverToolbarProps {
 const rowSx = {
   position: "absolute",
   top: SPACING.xs,
-  left: SPACING.xs,
+  right: SPACING.xs,
   opacity: 0,
   ".shot-card:hover &": { opacity: 1 },
   "&:focus-within": { opacity: 1 },
-  // Touch devices cannot hover; keep the actions reachable.
+  // Touch devices cannot hover; keep the menu trigger reachable.
   "@media (pointer: coarse)": { opacity: 1 }
 } as const;
 
 /** A menu anchored to the row must not lose its anchor when the pointer leaves. */
 const pinnedRowSx = { ...rowSx, opacity: 1 } as const;
 
+/** On coarse pointers only the ⋮ menu stays visible on the card thumbnail. */
+const coarseHiddenInlineSx = {
+  "@media (pointer: coarse)": { display: "none" }
+} as const;
+
 const iconSx = { fontSize: "1em" } as const;
 
-/** Selecting the shot is the card's click. These are their own actions. */
+/** Selecting or opening the shot belongs to the card. These are their own actions. */
 const swallowEvent = (event: React.SyntheticEvent): void => {
   event.stopPropagation();
 };
 
 export const ShotHoverToolbar: React.FC<ShotHoverToolbarProps> = ({
   inline,
-  showDragHandle,
-  onFullscreen,
-  fullscreenLabel,
+  onEditMenu,
+  onPlay,
+  onUploadStill,
+  onOpenAsWorkflow,
   onRenderStill,
+  renderStillLabel,
   onRenderClip,
+  renderClipDisabled,
   renderDisabled,
   useLastFrame,
   onDownload,
@@ -143,55 +151,50 @@ export const ShotHoverToolbar: React.FC<ShotHoverToolbarProps> = ({
 
   const sendItems =
     !inStudio && sendToWorkflowItems?.length ? sendToWorkflowItems : null;
-  const hasRender = Boolean(onRenderStill || onRenderClip || useLastFrame);
+  const workflowAction = !inStudio ? onOpenAsWorkflow : undefined;
+  const hasPrimary = Boolean(
+    onEditMenu ||
+      onPlay ||
+      onRenderStill ||
+      onRenderClip ||
+      onUploadStill ||
+      useLastFrame
+  );
+  const hasMediaOrWorkflow = Boolean(
+    onDownload || workflowAction || sendItems
+  );
   const hasMenu = Boolean(
-    hasRender || onDownload || sendItems || onDuplicate || move || onDelete
+    hasPrimary || hasMediaOrWorkflow || onDuplicate || move || onDelete
   );
   // A row with nothing in it would still catch the eye as a scrim on hover.
-  if (!showDragHandle && !children && !onFullscreen && !hasMenu) {
+  if (!children && !hasMenu) {
     return null;
   }
   const what =
     downloadLabel === "clip"
       ? t("screens4_17.storyboard.shotHoverToolbar.media.clip")
       : t("screens4_17.storyboard.shotHoverToolbar.media.still");
-  const translatedFullscreenLabel = fullscreenLabel
-    ?.toLowerCase()
-    .includes("clip")
-    ? t("screens4_17.storyboard.shotHoverToolbar.viewClipFullscreen")
-    : fullscreenLabel?.toLowerCase().includes("still")
-      ? t("screens4_17.storyboard.shotHoverToolbar.viewStillFullscreen")
-      : fullscreenLabel;
   const rowProps = {
     onClick: swallowEvent,
+    onDoubleClick: swallowEvent,
     onKeyDown: swallowEvent,
     "data-testid": "shot-hover-toolbar"
   };
   const content = (
     <>
-      {showDragHandle && (
-        // A grip, not a control: the drag lives on the card, so a button here
-        // would be a tab stop that does nothing.
-        <FlexRow
-          align="center"
-          aria-hidden
-          data-testid="shot-drag-handle"
-          sx={{ cursor: "grab", color: "text.secondary" }}
-        >
-          <DragIndicatorIcon sx={iconSx} />
-        </FlexRow>
-      )}
-      {children}
-      {onFullscreen && (
-        <ToolbarIconButton
-          icon={<FullscreenIcon sx={iconSx} />}
-          tooltip={t(
-            "screens4_17.storyboard.shotHoverToolbar.viewFullscreenTooltip"
-          )}
-          ariaLabel={translatedFullscreenLabel}
-          onClick={onFullscreen}
-        />
-      )}
+      {children &&
+        (inline ? (
+          children
+        ) : (
+          <FlexRow
+            align="center"
+            gap={SPACING.micro}
+            sx={coarseHiddenInlineSx}
+            data-testid="shot-hover-inline-actions"
+          >
+            {children}
+          </FlexRow>
+        ))}
       {hasMenu && (
         <ToolbarIconButton
           ref={setMoreButton}
@@ -215,9 +218,30 @@ export const ShotHoverToolbar: React.FC<ShotHoverToolbarProps> = ({
           }
         }}
       >
+        {onEditMenu && (
+          <MenuItemPrimitive
+            label={t("screens4_17.storyboard.shotHoverToolbar.editShot", {
+              defaultValue: "Edit shot"
+            })}
+            icon={<EditOutlinedIcon fontSize="small" />}
+            onClick={runAndClose(onEditMenu)}
+          />
+        )}
+        {onPlay && (
+          <MenuItemPrimitive
+            label={t("screens4_17.storyboard.shotHoverToolbar.play", {
+              defaultValue: "Play"
+            })}
+            icon={<PlayArrowOutlinedIcon fontSize="small" />}
+            onClick={runAndClose(onPlay)}
+          />
+        )}
         {onRenderStill && (
           <MenuItemPrimitive
-            label={t("screens4_17.storyboard.shotHoverToolbar.renderStill")}
+            label={
+              renderStillLabel ??
+              t("screens4_17.storyboard.shotHoverToolbar.renderStill")
+            }
             icon={<ImageOutlinedIcon fontSize="small" />}
             disabled={renderDisabled}
             onClick={runAndClose(onRenderStill)}
@@ -227,8 +251,18 @@ export const ShotHoverToolbar: React.FC<ShotHoverToolbarProps> = ({
           <MenuItemPrimitive
             label={t("screens4_17.storyboard.shotHoverToolbar.renderClip")}
             icon={<MovieOutlinedIcon fontSize="small" />}
-            disabled={renderDisabled}
+            disabled={renderDisabled || renderClipDisabled}
             onClick={runAndClose(onRenderClip)}
+          />
+        )}
+        {onUploadStill && (
+          <MenuItemPrimitive
+            label={t("screens4_17.storyboard.shotHoverToolbar.uploadStill", {
+              defaultValue: "Upload still"
+            })}
+            icon={<UploadOutlinedIcon fontSize="small" />}
+            disabled={renderDisabled}
+            onClick={runAndClose(onUploadStill)}
           />
         )}
         {useLastFrame && (
@@ -241,7 +275,7 @@ export const ShotHoverToolbar: React.FC<ShotHoverToolbarProps> = ({
         )}
         {onDownload && (
           <MenuItemPrimitive
-            dividerBefore={hasRender}
+            dividerBefore={hasPrimary}
             label={t("screens4_17.storyboard.shotHoverToolbar.download", {
               media: what
             })}
@@ -249,9 +283,20 @@ export const ShotHoverToolbar: React.FC<ShotHoverToolbarProps> = ({
             onClick={runAndClose(onDownload)}
           />
         )}
+        {workflowAction && (
+          <MenuItemPrimitive
+            dividerBefore={hasPrimary && !onDownload}
+            label={t(
+              "screens4_17.storyboard.shotHoverToolbar.openAsWorkflow",
+              { defaultValue: "Open as workflow" }
+            )}
+            icon={<AccountTreeOutlinedIcon fontSize="small" />}
+            onClick={runAndClose(workflowAction)}
+          />
+        )}
         {sendItems && (
           <MenuItemPrimitive
-            dividerBefore={hasRender && !onDownload}
+            dividerBefore={hasPrimary && !onDownload && !workflowAction}
             label={t("screens4_17.storyboard.shotHoverToolbar.sendToWorkflow")}
             icon={<AccountTreeOutlinedIcon fontSize="small" />}
             onClick={openSend}
@@ -259,7 +304,7 @@ export const ShotHoverToolbar: React.FC<ShotHoverToolbarProps> = ({
         )}
         {onDuplicate && (
           <MenuItemPrimitive
-            dividerBefore={hasRender && !onDownload && !sendItems}
+            dividerBefore={hasPrimary && !hasMediaOrWorkflow}
             label={t("screens4_17.storyboard.shotHoverToolbar.duplicateShot")}
             icon={<ContentCopyIcon fontSize="small" />}
             onClick={runAndClose(onDuplicate)}
@@ -268,7 +313,7 @@ export const ShotHoverToolbar: React.FC<ShotHoverToolbarProps> = ({
         {move && (
           <MenuItemPrimitive
             dividerBefore={
-              (hasRender || Boolean(onDownload || sendItems)) && !onDuplicate
+              (hasPrimary || hasMediaOrWorkflow) && !onDuplicate
             }
             label={t("screens4_17.storyboard.shotHoverToolbar.moveEarlier")}
             icon={<ArrowBackIcon fontSize="small" />}
@@ -288,10 +333,10 @@ export const ShotHoverToolbar: React.FC<ShotHoverToolbarProps> = ({
           <MenuItemPrimitive
             color="error"
             dividerBefore={Boolean(
-              hasRender || onDownload || sendItems || onDuplicate || move
+              hasPrimary || hasMediaOrWorkflow || onDuplicate || move
             )}
             label={t("screens4_17.storyboard.shotHoverToolbar.deleteShot")}
-            icon={<DeleteOutlineIcon fontSize="small" />}
+            icon={<DeleteOutlinedIcon fontSize="small" />}
             onClick={runAndClose(onDelete)}
           />
         )}

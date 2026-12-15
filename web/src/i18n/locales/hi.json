@@ -3255,7 +3255,11 @@
         "viewClipFullscreen": "क्लिप देखें {{number}} पूर्ण स्क्रीन",
         "viewFullscreen": "फुलस्क्रीन देखें",
         "viewStillFullscreen": "अभी देखें {{number}} पूर्ण स्क्रीन",
-        "viewTakes": "देखें"
+        "viewTakes": "देखें",
+        "takeActions": "टेक क्रियाएँ",
+        "takeActionsNumbered": "टेक {{number}} क्रियाएँ",
+        "setAsCurrent": "वर्तमान के रूप में सेट करें",
+        "openAsWorkflow": "वर्कफ़्लो के रूप में खोलें"
       },
       "shotInspector": {
         "appearsIn": "में दिखाई देता है",
@@ -8301,7 +8305,9 @@
         },
         "playTitle": "रेंडर क्लिप",
         "playLabel": "दृश्य क्लिप",
-        "downloadClip": "डाउनलोड क्लिप"
+        "downloadClip": "डाउनलोड क्लिप",
+        "countSummary_one": "{{count}} सीन क्लिप",
+        "countSummary_other": "{{count}} सीन क्लिप"
       }
     }
   },
@@ -8366,7 +8372,10 @@
         "lastFrameFailed": "शॉट का अंतिम फ्रेम {{number}} इस्तेमाल नहीं किया जा सकता। {{error}}",
         "deleteTitle": "गोली मार दी?",
         "delete": "हटाएँ",
-        "deleteDescription": "\" निकालें\"{{shot}}बोर्ड से। उत्पन्न हुआ और क्लिप आपके परिसंपत्ति पुस्तकालय में रहती हैं।"
+        "deleteDescription": "\" निकालें\"{{shot}}बोर्ड से। उत्पन्न हुआ और क्लिप आपके परिसंपत्ति पुस्तकालय में रहती हैं।",
+        "generateStill": "स्टिल बनाएँ",
+        "generateStillTooltip": "स्टिल बनाएँ और उसका मॉडल चुनें",
+        "generateStillPricedTooltip": "स्टिल बनाएँ और उसका मॉडल चुनें · लगभग {{cost}}"
       }
     }
   },
@@ -8415,7 +8424,11 @@
         "duplicateShot": "डुप्लिकेट शॉट",
         "moveEarlier": "पहले कदम",
         "moveLater": "बाद में चलें",
-        "deleteShot": "गोली मारना"
+        "deleteShot": "गोली मारना",
+        "editShot": "शॉट संपादित करें",
+        "play": "चलाएँ",
+        "uploadStill": "स्टिल अपलोड करें",
+        "openAsWorkflow": "वर्कफ़्लो के रूप में खोलें"
       },
       "shotInsertPoint": {
         "insert": "एक शॉट डालें",
@@ -10523,7 +10536,13 @@
         "takes": "लेना"
       },
       "title": "दृश्य {{scene}}, शॉट {{shot}}",
-      "untitledEntity": "बिना नाम का संदर्भ"
+      "untitledEntity": "बिना नाम का संदर्भ",
+      "closeEditor": "शॉट एडिटर बंद करें",
+      "generateStill": "स्टिल बनाएँ",
+      "editStill": "स्टिल संपादित करें",
+      "closeEditStill": "स्टिल एडिटर बंद करें",
+      "iterate": "क्लिप पर नया संस्करण बनाएँ…",
+      "deleteShot": "शॉट हटाएँ"
     },
     "shotEditTable": {
       "camera": {
@@ -10629,7 +10648,9 @@
       "sound": {
         "label": "ध्वनि",
         "placeholder": "ध्वनि या अस्पष्टता का वर्णन करें"
-      }
+      },
+      "moreDirection": "+ अतिरिक्त निर्देशन",
+      "cameraDetails": "कैमरा विवरण"
     },
     "shotEditViewer": {
       "clip": "क्लिप",
@@ -10663,7 +10684,10 @@
       "still": "अभी भी",
       "stillAlt": "अभी भी शॉट के लिए {{shot}}",
       "stillName": "शॉट {{shot}}",
-      "versionPosition": "संस्करण {{current}} of {{total}}"
+      "versionPosition": "संस्करण {{current}} of {{total}}",
+      "noClip": "अभी तक कोई क्लिप रेंडर नहीं हुई है।",
+      "zoomMenu": "ज़ूम",
+      "stageActions": "व्यूअर क्रियाएँ"
     }
   },
   "i18n-cont-game-06": {
@@ -11152,7 +11176,14 @@
       "shotCountOption_6": "6 शॉट्स",
       "shotCountOption_8": "8 शॉट्स",
       "shotCountOption_10": "10 शॉट्स",
-      "shotCountOption_12": "12 शॉट्स"
+      "shotCountOption_12": "12 शॉट्स",
+      "briefAndStyle": "ब्रीफ़ और स्टाइल",
+      "closeBriefAndStyle": "ब्रीफ़ और स्टाइल बंद करें",
+      "closeSearch": "खोज बंद करें",
+      "renderStillsCount_one": "{{count}} स्टिल रेंडर करें",
+      "renderStillsCount_other": "{{count}} स्टिल रेंडर करें",
+      "renderClipsCount_one": "{{count}} क्लिप रेंडर करें",
+      "renderClipsCount_other": "{{count}} क्लिप रेंडर करें"
     },
     "storyboard": {
       "errors": {
@@ -22715,6 +22746,47 @@
         "grid": "ग्रिड दृश्य",
         "list": "सूची दृश्य"
       }
+    }
+  },
+  "timelineRedesign": {
+    "layout": {
+      "simple": "सरल",
+      "edit": "संपादन",
+      "script": "स्क्रिप्ट",
+      "audio": "ऑडियो",
+      "custom": "कस्टम",
+      "customDockable": "कस्टम (डॉक करने योग्य)",
+      "saveLayoutAs": "लेआउट इस रूप में सहेजें…",
+      "resetLayout": "लेआउट रीसेट करें",
+      "resizeLeftPane": "बाएँ पैनल का आकार बदलें",
+      "resizeRightPane": "दाएँ पैनल का आकार बदलें",
+      "closePanel": "पैनल बंद करें",
+      "versionHistory": "संस्करण इतिहास"
+    },
+    "preview": {
+      "moreOptions": "प्रीव्यू विकल्प",
+      "stepFrameHint": "←/→ फ़्रेम दर फ़्रेम",
+      "volume": "वॉल्यूम"
+    },
+    "toolbar": {
+      "moreTools": "अधिक टूल",
+      "view": "दृश्य",
+      "barsRuler": "बार रूलर",
+      "trackHeight": "ट्रैक ऊँचाई"
+    },
+    "trackHeader": {
+      "moreActions": "ट्रैक क्रियाएँ",
+      "targetTrack": "लक्ष्य ट्रैक",
+      "syncLock": "सिंक लॉक",
+      "effectsChain": "इफ़ेक्ट्स श्रृंखला",
+      "automation": "ऑटोमेशन"
+    },
+    "inspector": {
+      "effectControls": "इफ़ेक्ट नियंत्रण",
+      "motion": "मोशन",
+      "color": "रंग",
+      "ai": "AI",
+      "shot": "शॉट"
     }
   }
 }
