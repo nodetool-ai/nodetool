@@ -1,28 +1,28 @@
 {
   "manifest_version": 3,
   "name": "Nodetool",
-  "version": "2.1.0",
-  "description": "Chat with your Nodetool agent, and let local Nodetool clients drive your logged-in Chrome over the Chrome DevTools Protocol.",
+  "version": "3.0.1",
+  "description": "Connect your logged-in Chrome browser to your local Nodetool server over the Chrome DevTools Protocol.",
   "minimum_chrome_version": "116",
   "permissions": [
     "storage",
     "activeTab",
     "tabs",
+    "tabGroups",
     "alarms",
-    "scripting",
-    "debugger",
-    "downloads",
-    "sidePanel",
-    "nativeMessaging"
+    "debugger"
   ],
   "host_permissions": [
     "http://localhost:*/*",
     "http://127.0.0.1:*/*",
     "https://*/*"
   ],
-  "optional_host_permissions": [
-    "http://*/*"
-  ],
+  "externally_connectable": {
+    "matches": [
+      "http://localhost:*/*",
+      "http://127.0.0.1:*/*"
+    ]
+  },
   "background": {
     "service_worker": "background/service-worker.js",
     "type": "module"
@@ -34,9 +34,6 @@
       "48": "assets/icons/icon48.png",
       "128": "assets/icons/icon128.png"
     }
-  },
-  "side_panel": {
-    "default_path": "sidepanel/sidepanel.html"
   },
   "icons": {
     "16": "assets/icons/icon16.png",
