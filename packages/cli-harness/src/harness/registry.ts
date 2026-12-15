@@ -2279,6 +2279,7 @@ export const SURFACES: SurfaceEntry[] = [
     paths: [
       "chrome-extension/",
       "packages/browser/",
+      "packages/websocket/src/lib/extension-bridge.ts",
       "packages/agents/src/capabilities/browser.ts",
       "packages/agents/src/capabilities/browser.specs.ts"
     ]

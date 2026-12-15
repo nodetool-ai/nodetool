@@ -36,6 +36,11 @@ import {
 import { corsOriginDelegate } from "./cors.js";
 import { zipExtensionDist } from "./lib/extension-dist.js";
 import {
+  isExtensionBridgeRoute,
+  registerExtensionBridgeRoutes,
+  setExtensionBridgePort
+} from "./lib/extension-bridge.js";
+import {
   isPublicAuthExemptRoute,
   isStaticAppRequest,
   routedPathname
@@ -2732,6 +2737,7 @@ app.addHook("onRequest", async (req, reply) => {
   if (
     pathname !== null &&
     (isPublicAuthExemptRoute(pathname, req.method) ||
+      (!isCloudProfile() && isExtensionBridgeRoute(pathname, req.method)) ||
       (isSdkV1DiscoveryRequest(pathname, req.method) &&
         !isSdkV1AuthenticationRequired(process.env, enforceAuth)))
   ) {
@@ -3657,6 +3663,11 @@ app.get("/api/extension/download", async (_req, reply) => {
   }
 });
 
+// Local-only direct WebSocket hub + 1-click pairing page for the Chrome extension.
+if (!isCloudProfile()) {
+  registerExtensionBridgeRoutes(app);
+}
+
 // Log all 404s so we can identify missing routes
 app.setNotFoundHandler((req, reply) => {
   const pathname = req.url.split("?")[0] ?? "/";
@@ -3732,6 +3743,9 @@ try {
   const boundAddress = app.server.address();
   const actualPort =
     boundAddress && typeof boundAddress === "object" ? boundAddress.port : port;
+  if (!isCloudProfile()) {
+    setExtensionBridgePort(actualPort);
+  }
   const loopbackBaseUrl = `${proto}://127.0.0.1:${actualPort}`;
   log.info(`Server listening on ${proto}://${host}:${actualPort} [${startupMs()}]`);
   log.info(
