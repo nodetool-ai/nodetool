@@ -57,8 +57,11 @@ signals:
  void verified(QString key, QString id, bool available);
  void failed(QString key, QString message);
 private:
+ struct RemainingPages;
  // Runs `op` for `key`, replacing its earlier request, and delivers it while it is current.
  template<class T> void run(const QString& key, nodetool::Op<T> op, std::function<void(nodetool::Result<T>)> done);
+ void remainingFolderPage(std::shared_ptr<RemainingPages> state, const QString& cursor);
+ void remainingEntityPage(std::shared_ptr<RemainingPages> state, const QString& cursor);
  // A tRPC query through the call. `done` gets the data (an array as {"models": [...]})
  // and 200, or {} and 404 for a missing or refused target.
  void query(const QString& key, const QString& procedure, const QJsonObject& input, std::function<void(QJsonObject, int)> done); // json-boundary: tRPC wire values

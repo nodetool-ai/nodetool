@@ -139,7 +139,8 @@ private slots:
         QVERIFY(server.base().port() != 7777);
         server.setJson([](const QByteArray& path, const QUrl& url) {
             if (path != "/trpc/assets.search" || input(url).value("project_id") != "project-one"
-                || input(url).value("page_size") != 1000 || input(url).value("query") != "")
+                || input(url).value("page_size") != 200 || input(url).value("query") != ""
+                || input(url).value("kind") != "entity")
                 return QByteArray(R"({"error":{"message":"unexpected search","data":{"code":"BAD_REQUEST"}}})");
             const QJsonObject marker{
                 {"kind", "character"}, {"name", "Mara"}, {"descriptor", "Red coat"},
@@ -188,6 +189,66 @@ private slots:
         }
         QTRY_VERIFY_WITH_TIMEOUT(answered.load(), 5000);
         QCoreApplication::processEvents();
+    }
+
+    // F14: EntityReferenceController requests kind:"entity", follows next_cursor,
+    // and preserves selected IDs across failed or incomplete refreshes.
+    void paginatesEntitiesAndPreservesSelectionsOnIncompleteOrFailedRefresh() {
+        TestHttpServer server;
+        QVERIFY(server.base().port() > 0);
+        enum class Mode { CompleteTwoPages, Fail, RepeatedCursor, OnlyFirstComplete };
+        std::atomic<int> mode{static_cast<int>(Mode::CompleteTwoPages)};
+        const QJsonObject entityOne{
+            {"id", "entity-1"},
+            {"metadata", QJsonObject{{"nodetool_entity", QJsonObject{{"kind", "character"}, {"name", "Mara"}, {"descriptor", "Coat"}}}}}
+        };
+        const QJsonObject entityTwo{
+            {"id", "entity-2"},
+            {"metadata", QJsonObject{{"nodetool_entity", QJsonObject{{"kind", "style"}, {"name", "Ink"}, {"descriptor", "Wash"}}}}}
+        };
+        server.setJson([&](const QByteArray& path, const QUrl& url) {
+            const auto query = input(url);
+            if (path != "/trpc/assets.search" || query.value("kind") != "entity") {
+                return QByteArray(R"({"error":{"message":"missing kind:entity","data":{"code":"BAD_REQUEST"}}})");
+            }
+            const auto currentMode = static_cast<Mode>(mode.load());
+            if (currentMode == Mode::Fail) {
+                return QByteArray(R"({"error":{"message":"server unavailable","data":{"code":"INTERNAL_SERVER_ERROR"}}})");
+            }
+            const auto cursor = query.value("cursor").toString();
+            if (currentMode == Mode::CompleteTwoPages) {
+                if (cursor.isEmpty()) {
+                    return answer(QJsonObject{{"assets", QJsonArray{entityOne}}, {"next_cursor", "page-2"}});
+                }
+                return answer(QJsonObject{{"assets", QJsonArray{entityOne, entityTwo}}, {"next_cursor", QJsonValue::Null}});
+            }
+            if (currentMode == Mode::RepeatedCursor) {
+                return answer(QJsonObject{{"assets", QJsonArray{entityOne}}, {"next_cursor", "stuck-cursor"}});
+            }
+            return answer(QJsonObject{{"assets", QJsonArray{entityOne}}, {"next_cursor", QJsonValue::Null}});
+        });
+        EntityReferenceController controller;
+        controller.setProjectId("proj");
+        controller.configure(server.base());
+        QTRY_VERIFY_WITH_TIMEOUT(!controller.loading() && controller.entities().size() == 2, 10000);
+        controller.toggleEntity("entity-2");
+        QCOMPARE(controller.selectedIds(), QVariantList{"entity-2"});
+
+        mode.store(static_cast<int>(Mode::Fail));
+        controller.reload();
+        QTRY_VERIFY_WITH_TIMEOUT(!controller.loading() && !controller.error().isEmpty(), 10000);
+        QCOMPARE(controller.selectedIds(), QVariantList{"entity-2"});
+        QCOMPARE(controller.entities().size(), 2);
+
+        mode.store(static_cast<int>(Mode::RepeatedCursor));
+        controller.reload();
+        QTRY_VERIFY_WITH_TIMEOUT(!controller.loading() && controller.error().isEmpty(), 10000);
+        QCOMPARE(controller.selectedIds(), QVariantList{"entity-2"});
+
+        mode.store(static_cast<int>(Mode::OnlyFirstComplete));
+        controller.reload();
+        QTRY_VERIFY_WITH_TIMEOUT(!controller.loading() && controller.entities().size() == 1, 10000);
+        QVERIFY(controller.selectedIds().isEmpty());
     }
 };
 QTEST_GUILESS_MAIN(CatalogServerTest)
