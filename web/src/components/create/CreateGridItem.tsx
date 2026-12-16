@@ -9,7 +9,8 @@
  */
 import { memo, useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { Theme } from "@mui/material/styles";
+import { useMediaQuery } from "@mui/material";
+import { useTheme, type Theme } from "@mui/material/styles";
 import AccountTreeOutlinedIcon from "@mui/icons-material/AccountTreeOutlined";
 import AutoAwesomeOutlinedIcon from "@mui/icons-material/AutoAwesomeOutlined";
 import DownloadOutlinedIcon from "@mui/icons-material/DownloadOutlined";
@@ -68,22 +69,16 @@ const overlayPillSx = (theme: Theme) => ({
 });
 
 /**
- * The pill behind a compact tile's buttons. A touch screen shows them on
- * every tile, at the 44px touch size, so each button draws its own 32px disc
- * instead of one wide pill over the picture.
+ * A touch screen keeps a compact tile's buttons in view on every tile, so
+ * only More sits on the picture there, as a 32px disc inside its 44px touch
+ * target. More then also carries Use and Edit.
  */
-const actionsPillSx = (theme: Theme) => ({
-  ...overlayPillSx(theme),
-  "@media (hover: none)": {
-    bgcolor: "transparent",
-    px: 0,
-    "& .MuiIconButton-root": {
-      p: SPACING.sm,
-      backgroundClip: "content-box",
-      bgcolor: `rgb(${theme.vars.palette.background.defaultChannel} / 0.8)`,
-      borderRadius: BORDER_RADIUS.circle
-    }
-  }
+const touchMorePillSx = (theme: Theme) => ({
+  bgcolor: `rgb(${theme.vars.palette.background.defaultChannel} / 0.8)`,
+  color: theme.vars.palette.text.primary,
+  borderRadius: BORDER_RADIUS.circle,
+  backgroundClip: "content-box",
+  p: SPACING.sm
 });
 
 const PILL_TONE: Record<GenerationActivityStatus, StatusPillTone> = {
@@ -138,6 +133,8 @@ const CreateGridItem = memo(function CreateGridItem({
   const { t } = useTranslation();
   const [stopping, setStopping] = useState(false);
   const [moreAnchor, setMoreAnchor] = useState<HTMLElement | null>(null);
+  const theme = useTheme();
+  const touch = useMediaQuery("(hover: none)");
   const running = item.status === "generating";
   const done = item.assetId !== null && item.status === "generated";
   const audio = item.kind === "audio";
@@ -199,7 +196,7 @@ const CreateGridItem = memo(function CreateGridItem({
     <FlexColumn
       gap={SPACING.xs}
       data-testid="create-grid-item"
-      sx={(theme) =>
+      sx={(tileTheme) =>
         compact
           ? {
               minWidth: 0,
@@ -220,7 +217,7 @@ const CreateGridItem = memo(function CreateGridItem({
                 "& .media-thumbnail-actions": { opacity: 1 }
               }
             }
-          : { ...selectableTileStyles(theme), p: SPACING.xs, minWidth: 0 }
+          : { ...selectableTileStyles(tileTheme), p: SPACING.xs, minWidth: 0 }
       }
     >
       <Box
@@ -265,6 +262,17 @@ const CreateGridItem = memo(function CreateGridItem({
                 ariaLabel={t("generations.stop")}
                 loading={stopping}
                 onClick={handleStop}
+              />
+            ) : compact && done && touch ? (
+              <ToolbarIconButton
+                icon={<MoreHorizIcon fontSize="inherit" />}
+                tooltip={t("create_view.item.more")}
+                ariaLabel={t("create_view.item.moreLabel", { title })}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  setMoreAnchor(event.currentTarget);
+                }}
+                sx={touchMorePillSx(theme)}
               />
             ) : compact && done ? (
               <FlexRow gap={SPACING.micro} align="center" sx={overlayPillSx}>
@@ -456,6 +464,20 @@ const CreateGridItem = memo(function CreateGridItem({
       {done && (
         <ContextMenu open={moreAnchor !== null} anchorEl={moreAnchor} onClose={closeMore}>
           {compact && [
+            touch && canUseFeedItem(item) && (
+              <MenuItemPrimitive
+                key="use"
+                label={t("simple_entry.modes.use")}
+                onClick={runMore(() => actions.onUse(item))}
+              />
+            ),
+            touch && canEditFeedItem(item) && (
+              <MenuItemPrimitive
+                key="edit"
+                label={t("simple_entry.modes.edit")}
+                onClick={runMore(() => actions.onEdit(item))}
+              />
+            ),
             <MenuItemPrimitive
               key="download"
               label={t("create_view.item.download")}
