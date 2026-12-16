@@ -1,32 +1,21 @@
 ---
 layout: page
 title: "Chrome Extension"
-description: "Chat with NodeTool from Chrome's side panel, and drive your real, logged-in browser from NodeTool workflows."
+description: "Drive your real, logged-in Chrome browser from NodeTool workflows and agents."
 ---
 
-The Chrome extension adds a chat side panel and a CDP proxy to your browser. The panel runs NodeTool's agent beside the current tab and shares threads with the desktop and web apps. The proxy relays the Chrome DevTools Protocol, so a workflow or agent can click, type, scroll, and screenshot inside a tab you are already signed in to. Opening the panel attaches the proxy to the current tab.
+The Chrome extension adds a CDP proxy to your browser. It relays the Chrome DevTools Protocol between your local NodeTool server and a tab you are already signed in to, so a workflow or agent can click, type, scroll, and screenshot inside that tab.
 
-> **Runs:** in desktop Chrome 116 or newer, on the machine that runs the NodeTool server or native host (the proxy is local-only). **Needs:** the extension loaded unpacked from source (it is not in the Chrome Web Store). The chat panel needs a running NodeTool server. The proxy needs the native host (`nodetool extension install`) and no server. **Not available on nodetool.ai.**
+> **Runs:** in desktop Chrome 116 or newer, on the machine that runs the NodeTool server (the proxy is local-only). **Needs:** the extension loaded unpacked from source (it is not in the Chrome Web Store) and a running local NodeTool server. **Not available on nodetool.ai.**
 {: .callout-note}
 
 For headless browsing that needs no login, use the regular [Browser node](developer/node-reference.md). Use the proxy when a site requires your signed-in session.
 
 ---
 
-## Overview
-
-| | Chat side panel | CDP proxy |
-|---|---|---|
-| **What it is** | NodeTool's chat, in Chrome's side panel | A relay between local NodeTool clients and `chrome.debugger` |
-| **What you get** | Ask an agent about the current page; the same threads as the app | Workflows and agents drive your logged-in tab |
-| **Transport** | `/trpc` and the `/ws` chat socket, msgpack frames | Chrome native messaging to a local host, then a unix socket. No server involved |
-| **Scope** | One conversation at a time, any thread on the server | One tab at a time, attached explicitly — never automatic |
-
----
-
 ## Installing
 
-On a local install, the first launch with no API key stored opens a two-step onboarding. It signs in to ChatGPT and Claude, then sets up the extension with a live connection status. The app registers the native host itself, and the desktop app points Load unpacked at the extension folder it ships, so no terminal step is needed. **Settings → Integrations → Browser extension** has the same **Connect to Chrome** button. ChatGPT image generation and every Gemini request (chat, images, Veo video) run through the extension.
+On a local install, the first launch with no API key stored opens a two-step onboarding. It signs in to ChatGPT and Claude, then sets up the extension with a live connection status. The desktop app points Load unpacked at the extension folder it ships. **Settings → Integrations → Browser extension** has the same **Connect to Chrome** button. ChatGPT image generation and every Gemini request (chat, images, Veo video) run through the extension.
 
 ```bash
 git clone https://github.com/nodetool-ai/nodetool.git
@@ -41,9 +30,14 @@ Then load it into Chrome:
 2. Enable **Developer mode** (top right).
 3. Click **Load unpacked** and select `chrome-extension/dist`.
 
-The extension icon appears in your toolbar. Click it to open the popup: **Open chat** opens the side panel, and below it the CDP proxy's controls — a connection-status dot (disconnected / connecting / connected / error), an editable server WebSocket URL, and **Attach** / **Detach** buttons.
+The extension icon appears in your toolbar. Click it to open the popup: a connection status (*Not paired*, *Waiting for NodeTool*, *Connected to NodeTool* or *Token rejected*), **Attach current tab** and **Detach** buttons, and a collapsible **Connection settings** form with the server WebSocket URL and pairing token.
+
+### Pairing
+
+The extension connects to `ws://127.0.0.1:<port>/ws/extension` on your local server and authenticates with a pairing token the server keeps in `~/.nodetool/extension-bridge-token`. Click **Connect extension** (or **Connect to Chrome**) in **Settings → Integrations → Browser extension** to pair in one step. To pair by hand, paste the WebSocket URL and token into **Connection settings** in the popup and click **Connect**. The extension accepts only `ws://localhost` and `ws://127.0.0.1` URLs, and stops reconnecting when the server rejects its token until you pair again.
 
 > **Standalone package**: `chrome-extension/` is intentionally outside the root npm workspace, Turbo pipeline, and CI — it has its own `package.json` and is built on demand. `npm run build:packages` at the repo root does **not** build it.
+
 
 ### Downloading a prebuilt copy
 
@@ -66,56 +60,6 @@ npm run dev         # vite build --watch, for iterating on the extension itself
 npm run clean       # remove dist/
 ```
 
----
-
-## Chat in the side panel
-
-Click the toolbar icon, then **Open chat**. The side panel opens and the extension attaches the CDP proxy to the current tab in the same gesture. The empty state offers three starters: *Summarize this page*, *Pull the key facts out of this page into a list*, and *What can I do with this page?*
-
-### What's in the panel
-
-| Control | Behavior |
-|---|---|
-| **Model picker** | Every language model from every provider your server has configured, grouped by provider, with a search box once the list is long. Nothing is picked for you — sending stays blocked until you choose one, and the composer says why. |
-| **Permission mode** | **Ask**, **Auto** or **Plan**, persisted across sessions. See [Permission modes](#permission-modes) below. |
-| **Conversations** | The thread list, shared with the desktop and web apps. Start something in the panel and finish it in the app, or the reverse. |
-| **Transcript** | Streamed replies with the agent's tool calls listed as it works. An `execute_code` call renders its program as a titled code block rather than escaped JSON, and a call still running is marked at the tail of the turn. |
-| **Server settings** | The gear icon — see [Pointing the panel at a server](#pointing-the-panel-at-a-server). |
-
-The panel is chat only. Media generation and the workflow editor live in the full app.
-
-### Permission modes {#permission-modes}
-
-| Mode | Behavior |
-|---|---|
-| **Ask** | Reads run automatically; a write, execute or external call parks on an approval card. This is the default. |
-| **Auto** | Everything runs unasked. |
-| **Plan** | Read and propose only. No actions taken. |
-
-These are the same modes the full app offers, where **Ask** is labelled *Default*. [Chat & Agents](global-chat.md#agent-mode) explains what each one does to the agent loop.
-
-Auto points a running agent at whatever your server can reach, inside your signed-in browser session. Pick it only for a server you trust.
-
-### Approvals
-
-Three requests park in the transcript as cards rather than failing the turn:
-
-- **A gated tool call** asks *Run this action?*, *Make this change?* or *Allow this action?* depending on whether the call is classified `execute`, `write` or `external`. The card names the tool, expands to show the code or the arguments, and offers **Allow**, **Allow for chat** (stops the asking for the rest of the thread) or **Deny**.
-- **A proposed plan** shows its title and tasks, and takes an approval or a rejection with feedback on what should change.
-- **A missing credential** asks for the key by name. The value is saved to the server's secret store from the card; it never travels over the chat socket.
-
-### Pointing the panel at a server
-
-The gear icon holds the panel's own server setting, separate from the proxy's relay URL:
-
-| Field | Notes |
-|---|---|
-| **NodeTool server URL** | HTTP base, e.g. `http://localhost:7777`. The panel calls `/trpc` and the `/ws` chat socket on this host. |
-| **Access token** | Only for a server that enforces authentication. Leave it empty for a local server — it maps loopback requests to the local user. |
-
-**The host has to be one Chrome lets the extension reach.** `localhost`, `127.0.0.1` and any HTTPS host are granted in the manifest. Anything else — a LAN box over plain HTTP — prompts for permission when you save it; decline, and every request to that server is blocked by CORS even though the chat socket still connects. A green connection dot with failing requests is exactly this case: WebSockets are not CORS-gated, the HTTP calls are.
-
----
 
 ## Driving your logged-in browser
 
@@ -125,15 +69,15 @@ Sites such as Midjourney, Sora, Runway, and ElevenLabs often block headless Chro
 
 1. **Install** the extension ([Installing](#installing)) and pin it to your toolbar.
 2. **Sign in** to the target site (e.g. Midjourney) in a normal Chrome tab.
-3. **Register the native host once**: click **Connect to Chrome** in the app (onboarding or **Settings → Integrations → Browser extension**), or run `nodetool extension install`. Then reload the extension in `chrome://extensions`. Check it with `nodetool extension status`. No server needs to run.
-4. **Open the extension popup** on the signed-in tab and click **Attach to this tab**. Chrome shows its standard "Nodetool is debugging this browser" banner while attached.
+3. **Pair once** with a running local server: click **Connect to Chrome** in the app (onboarding or **Settings → Integrations → Browser extension**), then reload the extension in `chrome://extensions` if the popup asks for it. The popup shows *Connected to NodeTool* when it works.
+4. **Open the extension popup** on the signed-in tab and click **Attach current tab**. Chrome shows its standard "Nodetool is debugging this browser" banner while attached.
 5. **Ask the agent**, run a workflow, or call a provider such as `nodetool generate dreamina …`. The `browser_*` tools drive the attached tab — `browser_status` first to confirm the extension is connected, then `browser_restart` with `transport: "extension"` if the process is still on its headless Chrome (or set `NODETOOL_BROWSER_TRANSPORT=extension` before starting it — see [Transport selection](#transport-selection)).
 6. **Run it**. The action loop drives your attached tab: it types the prompt, submits the form, waits for the result, and captures a screenshot or the generated asset into your library.
 7. **Detach** from the popup (or just close the tab) when you're done — an attachment lasts only for the current browser session.
 
 ### Example: the Dreamina provider
 
-The `dreamina` provider generates images, videos and music through your own logged-in Dreamina tab, so it needs no API key and exists on local installs only. Keep a signed-in `dreamina.capcut.com` tab open and the extension connected (`nodetool extension status`). The provider asks the extension for that tab by URL, so the active tab does not matter.
+The `dreamina` provider generates images, videos and music through your own logged-in Dreamina tab, so it needs no API key and exists on local installs only. Keep a signed-in `dreamina.capcut.com` tab open and the extension connected (the popup shows *Connected to NodeTool*). The provider asks the extension for that tab by URL, so the active tab does not matter.
 
 ```bash
 nodetool generate dreamina --list-models
@@ -142,33 +86,14 @@ nodetool generate dreamina high_aes_general_v50p_large "a red apple" --aspect-ra
 
 Images go through `textToImage` and `imageToImage`. Image-to-image uses the site's blend mode, takes up to nine source images and a `strength` from 0 to 1, and works on models that list `byte_edit`. Video goes through the provider API: `textToVideo` for every model Dreamina lists, `imageToVideo` for models that list `first_frame` (the image is the first frame, and `endImage` is the last frame on models that list `end_frame`), and `referenceToVideo` for the Seedance 2.x models (up to nine reference images, three reference videos and three reference audios, placed in the prompt with `[Image N]`, `[Video N]` and `[Audio N]` markers). A reference audio needs an image or video beside it. Multiframes, smart edit and long video are not supported. Music goes through `textToMusic`. The `instrumental` model needs no model key and returns a WAV track (44.1 kHz stereo) of the length you ask for in whole seconds, 10 seconds by default. Vocal models, with optional lyrics, appear in `getAvailableMusicModels` only when your Dreamina account lists them. The calls spend your Dreamina credits.
 
-### Windows setup
-
-Settings → Integrations → Browser extension registers the host for the current
-Windows user. It detects Chrome, Chromium, Brave and Edge profiles under
-`LOCALAPPDATA`, writes a manifest for each browser, and registers it under that
-browser's `HKCU\Software\…\NativeMessagingHosts\ai.nodetool.browser_bridge`
-key in both registry views. Administrator rights are not required.
-
-The launcher in `~/.nodetool/browser-bridge/native-host.cmd` pins the Node
-executable and host script. Run setup again if either moves. Installation status
-checks the registry entries, manifest, launcher and target files. Loading the
-extension unpacked in Chrome remains a separate step.
-
-### The native host
-
-Chrome starts the host when the extension connects and ends it when the connection closes. On macOS and Linux, it listens on a per-user unix socket (`<tmp>/nodetool-browser-bridge-<user>/<pid>.sock`, mode 0600 in a 0700 directory), so only your OS user reaches the extension. On Windows it uses a named pipe instead. Several clients can share one extension: the host rewrites command ids per client, sends events to all, and keeps the debugger attached until the last client lets go. `nodetool extension install` writes the host manifest for Chrome, Chromium, Brave, Edge and Arc. The extension ID is fixed by the `key` in `chrome-extension/manifest.json`.
 
 ### How it works
 
-The extension has no CDP logic. Browser-automation semantics (element selection, waiting, the action loop) live in the client process, and the extension carries the bytes.
+The extension has no CDP logic. Browser-automation semantics (element selection, waiting, the action loop) live in the server process, and the extension carries the bytes.
 
 ```
-NodeTool backend / CLI / provider
-        │  CDP commands/events, NDJSON on a unix socket or Windows named pipe
-        ▼
-   native host  (started by Chrome)
-        │  native messaging, length-prefixed JSON
+NodeTool server (in-process extension hub)
+        │  JSON frames over WebSocket, ws://127.0.0.1:<port>/ws/extension
         ▼
 Chrome Extension (service worker)
         │  chrome.debugger.sendCommand / onEvent
@@ -176,10 +101,11 @@ Chrome Extension (service worker)
    Your real, logged-in Chrome tab
 ```
 
-- **Background service worker** (`src/background/service-worker.ts`) owns the relay. It restarts the relay on `chrome.runtime.onInstalled`/`onStartup` because Manifest V3 service workers get evicted and need to reconnect, and it uses a `chrome.alarms` keepalive (roughly every 24 seconds) to stop the worker idling out while a debugger session is attached.
-- **CDP relay** (`src/lib/cdp-relay.ts`) holds a native messaging port to the host with exponential backoff (1–30s) if it drops. A missing host shows up as the popup's error text.
-- **Attach is a user gesture, with one exception**: `chrome.debugger.attach` is never called on page load. The popup's **Attach to this tab** button is the intended path, but a host `attach` frame on an unattached relay also attaches the *currently active* tab as a convenience (`handleAttachRequest` in `src/lib/cdp-relay.ts`). Any process running as your OS user can reach the host socket and so start driving whatever tab is focused. Filesystem permissions on the socket are the access control. Attaching is mutually exclusive with having Chrome DevTools open on the same tab.
-- **Wire protocol**: JSON frames (native messaging between Chrome and the host, newline-delimited JSON on the socket). Five frame kinds are live: `cdp` / `cdp_result` / `cdp_event` (command/response/event relay), `attach` / `attached` / `detach` (session lifecycle), `ping` / `pong` (heartbeat), and `error` (fatal — e.g. the user closed the tab or DevTools banner). Three more are **declared but not implemented on either side**: `asset_chunk` (server → extension, a file-upload injection) and `media_chunk` / `media_end` (extension → server, a `chrome.downloads` capture). Uploads reach a file input through an in-page `DataTransfer` injection instead, and media is captured with `Network.getResponseBody` or an in-page `fetch`; the three frames are the shape a `chrome.downloads` fallback would take if a site defeats both.
+- **Background service worker** (`src/background/service-worker.ts`) owns the relay. It restarts the relay on `chrome.runtime.onInstalled`/`onStartup` because Manifest V3 service workers get evicted and need to reconnect, and it uses a `chrome.alarms` keepalive (about every 25 seconds) that sends a `ping` heartbeat and reconnects while paired.
+- **CDP relay** (`src/lib/cdp-relay.ts`) holds the WebSocket to the server and reconnects with exponential backoff (1–30s) if it drops. It sends a `hello` frame with the extension version, protocol version `2` and its capabilities (`cdp`, `multi-session`, and `tab-groups` when Chrome's tab group API is available).
+- **Attach is a user gesture, with exceptions**: `chrome.debugger.attach` is never called on page load. The popup's **Attach current tab** button is the intended path, but a server `attach` frame also attaches a tab: the active debuggable tab, or the most recently used one, or a tab it opens itself when the frame carries `createUrl`. Tabs the server opens, and tabs matched by `urlMatch`, go into a cyan **NodeTool** tab group. Anything that holds the pairing token and reaches `/ws/extension` on loopback can drive those tabs. Attaching is mutually exclusive with having Chrome DevTools open on the same tab.
+- **Wire protocol**: JSON frames over the WebSocket. The frames in use are `hello`, `cdp` / `cdp_result` / `cdp_event` (command/response/event relay), `attach` / `attached` / `detach` (session lifecycle), `ping` / `pong` (heartbeat), `update_available` (a newer bundled build exists), and `error` (fatal, such as the user closing the tab or the DevTools banner). Three more are **declared but not implemented**: `asset_chunk` (server → extension, a file-upload injection) and `media_chunk` / `media_end` (extension → server, a `chrome.downloads` capture). Uploads reach a file input through an in-page `DataTransfer` injection instead, and media is captured with `Network.getResponseBody` or an in-page `fetch`.
+- **Older builds**: an extension from before the WebSocket relay talked to a native messaging host over a unix socket. The server still falls back to that host when no WebSocket extension is connected, and `nodetool extension install` still registers it. The current extension does not request the `nativeMessaging` permission, so it never uses the host.
 
 #### Transport selection
 
@@ -191,8 +117,6 @@ Set the default before the server starts:
 # Use the extension-attached browser instead of a headless one
 NODETOOL_BROWSER_TRANSPORT=extension nodetool serve
 
-# Or pin a specific host socket (rarely needed)
-NODETOOL_BROWSER_BRIDGE_SOCKET=/path/to/host.sock nodetool serve
 ```
 
 Or switch a running server from the agent side:
@@ -203,7 +127,7 @@ Or switch a running server from the agent side:
 
 Restarting is the only point the transport can change, because the session is a process singleton: switching tears the current one down first. On the local transport that kills Chrome and relaunches it (cookies and history gone); on the extension transport it only detaches and re-attaches the debugger, leaving your browser alone.
 
-When the extension transport is selected but no native host is running, the attach fails at once with *"The NodeTool browser bridge is not running. Install the native host with `nodetool extension install` …"*. `browser_status` is how an agent finds this out first.
+When the extension transport is selected but no extension is connected, the attach fails at once with *"The NodeTool browser extension is not connected. Set it up in Settings → Integrations → Browser extension: …"*. `browser_status` is how an agent finds this out first.
 
 ### As an agent capability
 
@@ -231,7 +155,7 @@ Element indexes are rebuilt on every `browser_view`, so an agent views before it
   "extension_connected": false,
   "url": null,
   "title": null,
-  "hint": "No NodeTool browser bridge is running. Ask the user to run `nodetool extension install`, load the NodeTool extension in Chrome and reload it; until then every browser action fails to attach."
+  "hint": "The NodeTool browser extension is not connected. Set it up in Settings → Integrations → Browser extension:\n1. Install or load the NodeTool Chrome extension.\n2. Click Connect extension in Browser extension settings to pair Chrome.\n3. Open the site in Chrome and sign in.\nIf it is already installed, reload it in chrome://extensions and reconnect."
 }
 ```
 
@@ -250,31 +174,29 @@ Permission-wise: reading the page (`browser_status`, `browser_view`, `browser_co
 
 ## Limitations
 
-- **Some pages cannot be attached.** `chrome.debugger` refuses `chrome://`, `chrome-untrusted://`, `devtools://`, `edge://` and `about:` pages, other extensions' pages, and the Chrome Web Store. **Open chat** attaches first, so on one of these pages it shows the error and does not open the panel. Switch to a normal page and retry.
+- **Some pages cannot be attached.** `chrome.debugger` refuses `chrome://`, `chrome-untrusted://`, `devtools://`, `edge://` and `about:` pages, other extensions' pages, and the Chrome Web Store. The popup shows the error. Switch to a normal page and retry.
 - **One tab at a time.** The extension proxies a single `chrome.debugger` session; attach a different tab and the previous one is implicitly detached.
 - **Mutually exclusive with DevTools.** Both use `chrome.debugger`, so DevTools cannot be open on an attached tab.
 - **Session-only.** Attaching does not persist across Chrome restarts — reattach after restarting your browser.
-- **Exclusive tab ownership.** The native host queues clients across server and CLI processes. Each browser provider holds the tab through submission, response polling, and downloads, then releases it. Update the extension alongside the native host so release acknowledgments can advance the queue. The popup cannot change tabs while a client owns the debugger.
+- **Exclusive tab ownership.** The server queues clients that want the same tab. Each browser provider holds the tab through submission, response polling, and downloads, then releases it. Update the extension together with NodeTool so release acknowledgments can advance the queue. The popup cannot change tabs while a client owns the debugger.
 - **Parallel generations use separate tabs.** The ChatGPT, Gemini web and Google Flow providers open up to four tabs and run generations in parallel, serializing only the submit step. Raise or lower the cap with `NODETOOL_BROWSER_CONCURRENCY`, or per provider with `NODETOOL_CHATGPT_CONCURRENCY`, `NODETOOL_GEMINI_WEB_CONCURRENCY` and `NODETOOL_GOOGLE_FLOW_CONCURRENCY` (see [Environment Variables](environment-variables.md)). Run `NODETOOL_BROWSER_CONCURRENCY=1` to keep everything on one tab.
-- **Manual build.** A diff touching it does run the `live-browser` surface's selfcheck through `nodetool harness gate`, but that covers the capability seam, not the relay: the extension → `chrome.debugger` → page round trip runs only in `npm run test:integration --workspace=packages/browser`, which needs Chrome and port 7777. Keep the two protocol definitions (`chrome-extension/src/lib/protocol.ts` and `packages/browser/src/extension/protocol.ts`) in sync by hand if you change the wire format, and likewise `chrome-extension/src/lib/chat-socket.ts` with `packages/sdk/src/chat.ts` for the chat panel.
+- **Manual build.** A diff touching it does run the `live-browser` surface's selfcheck through `nodetool harness gate`, but that covers the capability seam, not the relay: the extension → `chrome.debugger` → page round trip runs only in `npm run test:integration --workspace=packages/browser`, which needs Chrome and port 7777. Keep the two protocol definitions (`chrome-extension/src/lib/protocol.ts` and `packages/browser/src/extension/protocol.ts`) in sync by hand if you change the wire format.
+
 
 ---
 
 ## Troubleshooting
 
-### The chat panel shows "Cannot reach …"
+### Popup shows "Waiting for NodeTool" or "Not paired"
 
-Check the permission grant in [Pointing the panel at a server](#pointing-the-panel-at-a-server).
-
-### Popup shows "disconnected"
-
-- The popup shows the Chrome error when the native host is missing ("Specified native messaging host not found"). Click **Connect to Chrome** in the app (or run `nodetool extension install`) and reload the extension.
-- The host is registered for one extension ID. If you loaded the extension from another folder, check that its ID matches `nodetool extension install` output.
+- *Not paired* means no token is stored. Pair from **Settings → Integrations → Browser extension**, or paste the URL and token into **Connection settings**.
+- *Waiting for NodeTool* means the extension is paired but cannot reach the server. Start the local server and check that the URL in **Connection settings** matches its port.
+- *Token rejected* means the server refused the token. Pair again.
 
 ### "No browser extension is connected" error from a workflow
 
-- The extension must be **attached** to a tab before running a workflow that uses the extension transport — attaching is never automatic. Open the popup and click **Attach to this tab**.
-- Verify `NODETOOL_BROWSER_TRANSPORT=extension` is set on the process running the workflow.
+- Pair the extension and keep the server running. Attach a tab with **Attach current tab**, or let a browser provider open its own tabs.
+- Verify `NODETOOL_BROWSER_TRANSPORT=extension` is set on the process running the workflow, or call `browser_restart` with `transport: "extension"`.
 
 ### Chrome shows "Nodetool is debugging this browser" and I can't open DevTools
 
@@ -282,7 +204,7 @@ Check the permission grant in [Pointing the panel at a server](#pointing-the-pan
 
 ### Attach fails or the tab appears frozen
 
-- Close any open DevTools panel on that tab first, then retry **Attach to this tab**.
+- Close any open DevTools panel on that tab first, then retry **Attach current tab**.
 - If the tab was closed or navigated away unexpectedly, the relay reports a fatal error and tears down the session — reopen the target page and reattach.
 
 ---
