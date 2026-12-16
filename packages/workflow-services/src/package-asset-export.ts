@@ -18,25 +18,42 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { basename, extname, join } from "node:path";
 import { buildPackageAssetUri } from "@nodetool-ai/protocol";
-import {
-  isNonEmptyString,
-  isObjectLike,
-  isRecord,
-  isString
-} from "@nodetool-ai/protocol";
+import { isNonEmptyString, isRecord, isString } from "@nodetool-ai/protocol";
 
-export interface WorkflowGraphLike {
-  nodes: Array<Record<string, unknown>>;
-  edges: Array<Record<string, unknown>>;
+/** Decoded JSON: what a stored workflow graph holds. */
+export type GraphJson =
+  | string
+  | number
+  | boolean
+  | null
+  | GraphJson[]
+  | GraphJsonObject;
+
+export interface GraphJsonObject {
+  [key: string]: GraphJson;
 }
 
-const MEDIA_TYPE_EXTENSIONS: Record<string, string> = {
+/** A media ref object found in a node's `data` / `dynamic_properties`. */
+export type MediaRef = GraphJsonObject;
+
+export interface WorkflowGraphLike {
+  nodes: GraphJsonObject[];
+  edges: GraphJsonObject[];
+}
+
+const MEDIA_TYPE_EXTENSIONS = {
   image: ".png",
   audio: ".mp3",
   video: ".mp4",
   document: ".bin",
   model3d: ".glb"
-};
+} satisfies Record<string, string>;
+
+function isMediaTypeKey(
+  value: string
+): value is keyof typeof MEDIA_TYPE_EXTENSIONS {
+  return Object.hasOwn(MEDIA_TYPE_EXTENSIONS, value);
+}
 
 /** True for refs that must be materialized to ship (per-install identifiers). */
 export function isLocalAssetUri(uri: string): boolean {
@@ -59,7 +76,10 @@ export function isRemoteOrFileUri(uri: string): boolean {
 }
 
 /** Best-effort extension for an asset, from the source URI then the ref type. */
-export function mediaExtension(source: string, refType: unknown): string {
+export function mediaExtension(
+  source: string,
+  refType: GraphJson | undefined
+): string {
   let raw = source;
   if (raw.startsWith("asset://")) {
     raw = raw.slice("asset://".length);
@@ -72,13 +92,16 @@ export function mediaExtension(source: string, refType: unknown): string {
     return ext;
   }
   if (isString(refType)) {
-    return MEDIA_TYPE_EXTENSIONS[refType] ?? ".bin";
+    return isMediaTypeKey(refType) ? MEDIA_TYPE_EXTENSIONS[refType] : ".bin";
   }
   return ".bin";
 }
 
 /** Strip query/fragment and return a safe flat file name for the asset. */
-function deriveFileName(source: string, refType: unknown): string {
+function deriveFileName(
+  source: string,
+  refType: GraphJson | undefined
+): string {
   let raw = source;
   if (raw.startsWith("asset://")) {
     raw = raw.slice("asset://".length);
@@ -102,14 +125,17 @@ function deriveFileName(source: string, refType: unknown): string {
  * A media ref is a plain object carrying at least one asset locator
  * (`uri`/`asset_id`/`temp_id`). We rewrite these in place.
  */
-function asMediaRef(value: unknown): Record<string, unknown> | null {
-  if (!isRecord(value) || value instanceof Uint8Array) {
+function asMediaRef(value: GraphJson): MediaRef | null {
+  if (!isJsonObject(value)) {
     return null;
   }
-  const obj = value as Record<string, unknown>;
   const hasLocator =
-    isString(obj.uri) || isString(obj.asset_id) || isString(obj.temp_id);
-  return hasLocator ? obj : null;
+    isString(value.uri) || isString(value.asset_id) || isString(value.temp_id);
+  return hasLocator ? value : null;
+}
+
+function isJsonObject(value: GraphJson): value is GraphJsonObject {
+  return isRecord(value) && !(value instanceof Uint8Array);
 }
 
 /**
@@ -119,11 +145,11 @@ function asMediaRef(value: unknown): Record<string, unknown> | null {
  */
 export async function transformMediaRefs(
   graph: WorkflowGraphLike,
-  visit: (ref: Record<string, unknown>) => Promise<void> | void
+  visit: (ref: MediaRef) => Promise<void> | void
 ): Promise<WorkflowGraphLike> {
   const clone = structuredClone(graph);
 
-  const walk = async (value: unknown): Promise<void> => {
+  const walk = async (value: GraphJson): Promise<void> => {
     if (Array.isArray(value)) {
       for (const item of value) {
         await walk(item);
@@ -134,8 +160,8 @@ export async function transformMediaRefs(
     if (ref) {
       await visit(ref);
     }
-    if (isObjectLike(value)) {
-      for (const child of Object.values(value as Record<string, unknown>)) {
+    if (isJsonObject(value)) {
+      for (const child of Object.values(value)) {
         await walk(child);
       }
     }
@@ -155,7 +181,7 @@ export async function transformMediaRefs(
 
 /** The locator to feed `fetchAssetBytes`, or null when not materializable. */
 function materializableSource(
-  ref: Record<string, unknown>,
+  ref: MediaRef,
   includeRemote: boolean
 ): string | null {
   const uri = isString(ref.uri) ? ref.uri : "";
@@ -190,7 +216,7 @@ export interface CollectOptions {
   fileNameFor: (input: {
     source: string;
     bytes: Uint8Array;
-    refType: unknown;
+    refType: GraphJson | undefined;
   }) => string;
   /** Build the rewritten ref uri from the chosen file name. */
   uriFor: (fileName: string) => string;
