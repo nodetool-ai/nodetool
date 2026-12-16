@@ -132,6 +132,8 @@ export interface CreateSessionSeed {
 
 interface CreateViewState {
   drafts: Record<string, CreateDraft>;
+  /** Ephemeral counter incremented when an entry point focuses the project feed prompt. */
+  focusRequest: number;
   startSession: (sessionId: string, seed?: CreateSessionSeed) => void;
   dropSession: (sessionId: string) => void;
   setMode: (sessionId: string, mode: CreateMode) => void;
@@ -143,6 +145,7 @@ interface CreateViewState {
   addReferences: (sessionId: string, references: readonly CreateReference[]) => void;
   removeReference: (sessionId: string, assetId: string) => void;
   clearReferences: (sessionId: string) => void;
+  requestFocus: () => void;
 }
 
 /** A session's draft, or the empty one. */
@@ -221,6 +224,7 @@ export const useCreateViewStore = create<CreateViewState>()(
         });
       return {
         drafts: {},
+        focusRequest: 0,
         startSession: (sessionId, seed = {}) =>
           update(sessionId, (draft) => {
             const mode = seed.mode ?? draft.mode;
@@ -252,7 +256,8 @@ export const useCreateViewStore = create<CreateViewState>()(
           update(sessionId, (draft) => ({
             references: draft.references.filter((item) => item.assetId !== assetId)
           })),
-        clearReferences: (sessionId) => update(sessionId, () => ({ references: [] }))
+        clearReferences: (sessionId) => update(sessionId, () => ({ references: [] })),
+        requestFocus: () => set((state) => ({ focusRequest: state.focusRequest + 1 }))
       };
     },
     {

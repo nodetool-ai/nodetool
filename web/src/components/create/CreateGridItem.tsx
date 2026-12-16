@@ -48,7 +48,11 @@ import {
   isChromeExtensionError,
   openBrowserExtensionSettings
 } from "../../lib/chromeExtensionProvider";
-import { canOpenAsWorkflow } from "./createActions";
+import {
+  canEditFeedItem,
+  canOpenAsWorkflow,
+  canUseFeedItem
+} from "./createActions";
 import { canRetake, isRejectedKeyError, type CreateFeedItem } from "./createFeed";
 
 /**
@@ -63,25 +67,6 @@ const overlayPillSx = (theme: Theme) => ({
   "& .MuiIconButton-root, & .MuiTypography-root": { color: theme.vars.palette.text.primary }
 });
 
-/**
- * The pill behind a compact tile's buttons. A touch screen shows them on
- * every tile, at the 44px touch size, so each button draws its own 32px disc
- * instead of one wide pill over the picture.
- */
-const actionsPillSx = (theme: Theme) => ({
-  ...overlayPillSx(theme),
-  "@media (hover: none)": {
-    bgcolor: "transparent",
-    px: 0,
-    "& .MuiIconButton-root": {
-      p: SPACING.sm,
-      backgroundClip: "content-box",
-      bgcolor: `rgb(${theme.vars.palette.background.defaultChannel} / 0.8)`,
-      borderRadius: BORDER_RADIUS.circle
-    }
-  }
-});
-
 const PILL_TONE: Record<GenerationActivityStatus, StatusPillTone> = {
   generating: "rendering",
   generated: "done",
@@ -91,6 +76,8 @@ const PILL_TONE: Record<GenerationActivityStatus, StatusPillTone> = {
 
 export interface CreateGridItemActions {
   onOpen: (item: CreateFeedItem) => void;
+  onUse: (item: CreateFeedItem) => void;
+  onEdit: (item: CreateFeedItem) => void;
   onDownload: (item: CreateFeedItem) => void;
   onRetake: (item: CreateFeedItem) => void;
   onSendToTimeline: (item: CreateFeedItem) => void;
@@ -261,18 +248,56 @@ const CreateGridItem = memo(function CreateGridItem({
                 onClick={handleStop}
               />
             ) : compact && done ? (
-              <FlexRow gap={SPACING.micro} sx={actionsPillSx}>
-                {canOpenAsWorkflow(item) && (
-                  <ToolbarIconButton
-                    icon={<AccountTreeOutlinedIcon fontSize="inherit" />}
-                    tooltip={t("simple_entry.take.edit")}
-                    ariaLabel={t("create_view.item.openAsWorkflowLabel", { title })}
+              <FlexRow gap={SPACING.micro} align="center" sx={overlayPillSx}>
+                {canUseFeedItem(item) && (
+                  <EditorButton
+                    size="small"
+                    variant="text"
+                    color="inherit"
+                    density="compact"
+                    aria-label={t("simple_entry.take.useLabel", {
+                      title,
+                      defaultValue: `Use ${title}`
+                    })}
                     onClick={(event) => {
                       event.stopPropagation();
-                      actions.onOpenAsWorkflow(item);
+                      actions.onUse(item);
                     }}
-                  />
+                  >
+                    {t("simple_entry.modes.use")}
+                  </EditorButton>
                 )}
+                {canEditFeedItem(item) && (
+                  <EditorButton
+                    size="small"
+                    variant="text"
+                    color="inherit"
+                    density="compact"
+                    aria-label={
+                      canOpenAsWorkflow(item)
+                        ? t("create_view.item.openAsWorkflowLabel", { title })
+                        : t("simple_entry.take.editLabel", {
+                            title,
+                            defaultValue: `Edit ${title}`
+                          })
+                    }
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      actions.onEdit(item);
+                    }}
+                  >
+                    {t("simple_entry.modes.edit")}
+                  </EditorButton>
+                )}
+                <ToolbarIconButton
+                  icon={<DownloadOutlinedIcon fontSize="inherit" />}
+                  tooltip={t("create_view.item.download")}
+                  ariaLabel={t("create_view.item.downloadLabel", { title })}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    actions.onDownload(item);
+                  }}
+                />
                 <ToolbarIconButton
                   icon={<MoreHorizIcon fontSize="inherit" />}
                   tooltip={t("create_view.item.more")}
@@ -338,8 +363,43 @@ const CreateGridItem = memo(function CreateGridItem({
         )}
       </FlexColumn>
       )}
-      {!compact && (done || canRetake(item)) && (
-        <FlexRow gap={SPACING.xs} sx={{ px: SPACING.micro }}>
+      {!compact && (done || canRetake(item) || canUseFeedItem(item)) && (
+        <FlexRow gap={SPACING.xs} align="center" sx={{ px: SPACING.micro }}>
+          {canUseFeedItem(item) && (
+            <EditorButton
+              size="small"
+              variant="outlined"
+              color="inherit"
+              density="compact"
+              aria-label={t("simple_entry.take.useLabel", {
+                title,
+                defaultValue: `Use ${title}`
+              })}
+              onClick={() => actions.onUse(item)}
+            >
+              {t("simple_entry.modes.use")}
+            </EditorButton>
+          )}
+          {done && canEditFeedItem(item) && (
+            <EditorButton
+              size="small"
+              variant="outlined"
+              color="inherit"
+              density="compact"
+              startIcon={<AccountTreeOutlinedIcon fontSize="inherit" />}
+              aria-label={
+                canOpenAsWorkflow(item)
+                  ? t("create_view.item.openAsWorkflowLabel", { title })
+                  : t("simple_entry.take.editLabel", {
+                      title,
+                      defaultValue: `Edit ${title}`
+                    })
+              }
+              onClick={() => actions.onEdit(item)}
+            >
+              {t("simple_entry.modes.edit")}
+            </EditorButton>
+          )}
           {done && (
             <ToolbarIconButton
               icon={<DownloadOutlinedIcon fontSize="inherit" />}
@@ -362,14 +422,6 @@ const CreateGridItem = memo(function CreateGridItem({
               tooltip={t("create_view.item.sendToTimeline")}
               ariaLabel={t("create_view.item.sendToTimelineLabel", { title })}
               onClick={() => actions.onSendToTimeline(item)}
-            />
-          )}
-          {done && canOpenAsWorkflow(item) && (
-            <ToolbarIconButton
-              icon={<AccountTreeOutlinedIcon fontSize="inherit" />}
-              tooltip={t("create_view.item.openAsWorkflow")}
-              ariaLabel={t("create_view.item.openAsWorkflowLabel", { title })}
-              onClick={() => actions.onOpenAsWorkflow(item)}
             />
           )}
           {done && (

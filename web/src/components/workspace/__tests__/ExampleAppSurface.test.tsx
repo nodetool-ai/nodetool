@@ -72,8 +72,27 @@ const renderSurface = () =>
   );
 
 describe("ExampleAppSurface", () => {
-  it("runs the app and installs a copy into its own tab", async () => {
-    installExampleApp.mockResolvedValue({ id: "app-2", name: "SKU Factory" });
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it("opens the installed example app's backing workflow in Edit mode", async () => {
+    installExampleApp.mockResolvedValue({
+      id: "app-2",
+      name: "SKU Factory",
+      document: {
+        schemaVersion: 3,
+        operations: [
+          {
+            id: "op-1",
+            name: "Run",
+            kind: "workflow",
+            workflowId: "wf-installed-1"
+          }
+        ],
+        ui: { root: {}, content: [], zones: {} }
+      }
+    });
     renderSurface();
 
     expect(await screen.findByText("Using sku-factory")).toBeInTheDocument();
@@ -86,13 +105,32 @@ describe("ExampleAppSurface", () => {
 
     await waitFor(() =>
       expect(openTab).toHaveBeenCalledWith({
-        type: "application",
-        ref: "app-2",
-        mode: "view",
+        type: "workflow",
+        ref: "wf-installed-1",
+        mode: "edit",
         title: "SKU Factory",
         projectId: "proj-1"
       })
     );
     expect(installExampleApp).toHaveBeenCalledWith("sku-factory", "proj-1");
+  });
+
+  it("falls back to opening the installed app in Edit mode when it has no bound workflow", async () => {
+    installExampleApp.mockResolvedValue({ id: "app-2", name: "SKU Factory" });
+    renderSurface();
+
+    expect(await screen.findByText("Using sku-factory")).toBeInTheDocument();
+    const bar = screen.getByRole("toolbar", { name: "SKU Factory document" });
+    await userEvent.click(within(bar).getByRole("button", { name: "Edit" }));
+
+    await waitFor(() =>
+      expect(openTab).toHaveBeenCalledWith({
+        type: "application",
+        ref: "app-2",
+        mode: "edit",
+        title: "SKU Factory",
+        projectId: "proj-1"
+      })
+    );
   });
 });

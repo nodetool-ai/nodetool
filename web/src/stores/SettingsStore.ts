@@ -99,6 +99,12 @@ export interface Settings {
    * default, so the node menu and library list only nodes that can run.
    */
   showNodesWithoutKey: boolean;
+  /**
+   * Keep tabs, the bottom panel, logs, and node tools visible everywhere.
+   * Off by default for fresh installs so workbench chrome appears only inside
+   * Edit; existing persisted installs migrate to true to keep their layout.
+   */
+  workbenchLayout: boolean;
   autosave: AutosaveSettings;
 }
 
@@ -123,6 +129,7 @@ interface SettingsStore {
   setSystemNotifications: (value: boolean) => void;
   setInstantUpdate: (value: boolean) => void;
   setEditorViewMode: (value: "graph" | "chain") => void;
+  setWorkbenchLayout: (value: boolean) => void;
   updateAutosaveSettings: (newSettings: Partial<AutosaveSettings>) => void;
 }
 
@@ -157,6 +164,7 @@ export const defaultSettings: Settings = {
   timelineKeyboardPreset: "premiere",
   timelinePreviewDecoder: "element",
   showNodesWithoutKey: false,
+  workbenchLayout: false,
   autosave: { ...defaultAutosaveSettings }
 };
 
@@ -304,6 +312,13 @@ export const useSettingsStore = create<SettingsStore>()(
             editorViewMode: value
           }
         })),
+      setWorkbenchLayout: (value: boolean) =>
+        set((state) => ({
+          settings: {
+            ...state.settings,
+            workbenchLayout: value
+          }
+        })),
       updateAutosaveSettings: (newSettings: Partial<AutosaveSettings>) =>
         set((state) => ({
           settings: {
@@ -329,6 +344,11 @@ export const useSettingsStore = create<SettingsStore>()(
           persistedSettings !== undefined &&
           persistedSettings.snapToGrid === undefined &&
           persistedSettings.gridSnap === 1;
+        // Existing installs created before the workbenchLayout setting existed
+        // keep today's full workbench layout on unless the user turns it off.
+        const preserveExistingWorkbench =
+          persistedSettings !== undefined &&
+          persistedSettings.workbenchLayout === undefined;
         const settings: Settings = {
           ...defaultSettings,
           ...persistedSettings,
@@ -338,6 +358,9 @@ export const useSettingsStore = create<SettingsStore>()(
             ...persistedSettings?.autosave
           }
         };
+        if (preserveExistingWorkbench) {
+          settings.workbenchLayout = true;
+        }
         if (legacyGridSnap) {
           settings.gridSnap = defaultSettings.gridSnap;
         }

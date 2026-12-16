@@ -1594,6 +1594,25 @@ function SettingsPage() {
                         )}
                       />
                     </SearchItem>
+                    <SearchItem
+                      search={search}
+                      keywords="workbench layout tabs bottom panel logs nodes simple edit mode"
+                    >
+                      <LabeledSwitch
+                        label={t(
+                          "screens4_6.settings.appearance.workbenchLayout.label",
+                          "Workbench layout"
+                        )}
+                        checked={settings.workbenchLayout}
+                        onChange={(checked) =>
+                          updateSettings({ workbenchLayout: checked })
+                        }
+                        description={t(
+                          "screens4_6.settings.appearance.workbenchLayout.description",
+                          "Keep tabs, the bottom panel, logs, and node tools visible everywhere instead of only inside Edit."
+                        )}
+                      />
+                    </SearchItem>
                   </div>
 
                   <div className="settings-section">
