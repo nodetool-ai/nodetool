@@ -67,6 +67,25 @@ const overlayPillSx = (theme: Theme) => ({
   "& .MuiIconButton-root, & .MuiTypography-root": { color: theme.vars.palette.text.primary }
 });
 
+/**
+ * The pill behind a compact tile's buttons. A touch screen shows them on
+ * every tile, at the 44px touch size, so each button draws its own 32px disc
+ * instead of one wide pill over the picture.
+ */
+const actionsPillSx = (theme: Theme) => ({
+  ...overlayPillSx(theme),
+  "@media (hover: none)": {
+    bgcolor: "transparent",
+    px: 0,
+    "& .MuiIconButton-root": {
+      p: SPACING.sm,
+      backgroundClip: "content-box",
+      bgcolor: `rgb(${theme.vars.palette.background.defaultChannel} / 0.8)`,
+      borderRadius: BORDER_RADIUS.circle
+    }
+  }
+});
+
 const PILL_TONE: Record<GenerationActivityStatus, StatusPillTone> = {
   generating: "rendering",
   generated: "done",

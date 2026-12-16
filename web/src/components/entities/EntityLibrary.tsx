@@ -6,6 +6,8 @@
 
 import React, { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useMediaQuery } from "@mui/material";
+import { useTheme } from "@mui/material/styles";
 import AddIcon from "@mui/icons-material/AddOutlined";
 import ArrowBackIcon from "@mui/icons-material/ArrowBack";
 import type { Entity, EntityKind } from "@nodetool-ai/protocol";
@@ -48,6 +50,8 @@ const TILE_MIN_WIDTH = 180;
 
 const EntityLibraryInternal: React.FC = () => {
   const { t } = useTranslation();
+  const theme = useTheme();
+  const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
   const activeProjectId = useWorkspaceTabsStore(
     (state) => state.activeProjectId
   );
@@ -176,7 +180,19 @@ const EntityLibraryInternal: React.FC = () => {
       );
     }
     return (
-      <AutoGrid minItemWidth={TILE_MIN_WIDTH} gap={SPACING.lg} sx={{ width: "100%" }}>
+      <AutoGrid
+        minItemWidth={TILE_MIN_WIDTH}
+        gap={SPACING.lg}
+        // Two columns on a phone, as Home shows takes, instead of one
+        // full-width picture per screen.
+        sx={(tTheme) => ({
+          width: "100%",
+          [tTheme.breakpoints.down("sm")]: {
+            gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+            gap: tTheme.spacing(SPACING.md)
+          }
+        })}
+      >
         {(shown ?? []).map((entity) => (
           <ReferenceTile
             key={entity.id}
@@ -216,11 +232,13 @@ const EntityLibraryInternal: React.FC = () => {
   }
 
   return (
-    <FlexColumn gap={SPACING.xl} sx={PROJECT_PAGE_CONTAINER_SX}>
+    <FlexColumn gap={isMobile ? SPACING.lg : SPACING.xl} sx={PROJECT_PAGE_CONTAINER_SX}>
       <ProjectPageHeader
         kicker={projectName}
         title={t("screens4_22.entities.entitiesLabel")}
         description={t("screens4_22.entities.librarySubtitle")}
+        // The top bar already names the page on a phone, as on Documents.
+        compactMobile={isMobile}
         actions={
           <EditorButton
             variant="contained"
@@ -233,7 +251,7 @@ const EntityLibraryInternal: React.FC = () => {
       />
 
       {entities && entities.length > 0 && (
-        <FlexRow>
+        <FlexRow sx={{ minWidth: 0 }}>
           <ToggleGroup
             segmented
             exclusive
@@ -241,6 +259,14 @@ const EntityLibraryInternal: React.FC = () => {
             value={kindFilter}
             onChange={handleKindFilter}
             aria-label={t("simple_entry.filter.label")}
+            // Five kinds can pass a narrow phone: the switch scrolls sideways.
+            sx={{
+              maxWidth: "100%",
+              overflowX: "auto",
+              scrollbarWidth: "none",
+              "&::-webkit-scrollbar": { display: "none" },
+              "& > *": { flexShrink: 0, whiteSpace: "nowrap" }
+            }}
           >
             <ToggleOption value="all">{t("simple_entry.filter.all")}</ToggleOption>
             {ENTITY_KINDS.map((kind) => (

@@ -1665,6 +1665,12 @@ const PromptBar: React.FC<PromptBarProps> = ({
               startIcon={promptKindIcon(kind)}
               onClick={() => setExpanded(true)}
               aria-expanded={false}
+              aria-label={
+                kind === "chat"
+                  ? t("i18n-next54.composer.mode.chat")
+                  : t(`create_view.kinds.${kind}`)
+              }
+              className="prompt-kind-button"
               sx={{
                 ...TYPOGRAPHY.sans.label,
                 flexShrink: 0,
@@ -1673,9 +1679,11 @@ const PromptBar: React.FC<PromptBarProps> = ({
                 px: SPACING.md
               }}
             >
-              {kind === "chat"
-                ? t("i18n-next54.composer.mode.chat")
-                : t(`create_view.kinds.${kind}`)}
+              <span className="prompt-kind-label">
+                {kind === "chat"
+                  ? t("i18n-next54.composer.mode.chat")
+                  : t(`create_view.kinds.${kind}`)}
+              </span>
             </EditorButton>
           )}
           <textarea
