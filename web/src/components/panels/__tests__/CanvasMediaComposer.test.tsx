@@ -63,7 +63,9 @@ jest.mock("../../../contexts/NodeContext", () => {
   };
 });
 
-import CanvasMediaComposer from "../CanvasMediaComposer";
+import CanvasMediaComposer, {
+  WORKFLOW_TOOL_BUILDER_SYSTEM_PROMPT
+} from "../CanvasMediaComposer";
 
 beforeEach(() => {
   capturedProps = null;
@@ -137,5 +139,8 @@ describe("CanvasMediaComposer", () => {
       "node-1",
       "node-2"
     ]);
+    expect((sendMessage.mock.calls[0][0] as { system_prompt?: string }).system_prompt).toBe(
+      WORKFLOW_TOOL_BUILDER_SYSTEM_PROMPT
+    );
   });
 });

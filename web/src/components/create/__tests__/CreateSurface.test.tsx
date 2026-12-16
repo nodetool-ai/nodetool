@@ -423,12 +423,18 @@ describe("CreateSurface", () => {
       expect(data.seed).not.toBe(5);
     });
 
-    it("hides Send to timeline on an image and Open as workflow without presets", () => {
+    it("hides Send to timeline on an image and offers Use and Edit on every generated take", async () => {
+      const user = userEvent.setup();
       seedGenerations(generation("a"));
       renderSurface();
       expect(screen.queryByRole("button", { name: /Send .* to a timeline/ })).not.toBeInTheDocument();
-      expect(screen.queryByRole("button", { name: /as a workflow/ })).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /^Use prompt a/ })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /Open prompt a as a workflow/ })).toBeInTheDocument();
       expect(screen.getByRole("button", { name: /^Download prompt a/ })).toBeInTheDocument();
+
+      await user.click(screen.getByRole("button", { name: /^Use prompt a/ }));
+      expect(draft().prompt).toBe("prompt a");
+      expect(draft().mode).toBe("image");
     });
 
     it("offers Send to timeline on a video and Open as workflow on a preset generation", () => {
