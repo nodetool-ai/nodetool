@@ -428,20 +428,37 @@ describe("CreateSurface", () => {
   });
 
   describe("item actions", () => {
-    it("retakes with the same settings and a new seed", async () => {
+    it("retakes from More with the same settings and a new seed", async () => {
       const user = userEvent.setup();
       seedGenerations(
         generation("a", { request: { mode: "image", provider: "fake", model: "flux", seed: 5, width: 512 } })
       );
       renderSurface();
-      await user.click(screen.getByRole("button", { name: /^Retake prompt a/ }));
+      expect(screen.queryByRole("button", { name: /^Retake prompt a/ })).not.toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "More actions for prompt a" }));
+      await user.click(screen.getByRole("menuitem", { name: "Retake with the same settings" }));
       expect(send).toHaveBeenCalledTimes(1);
       const data = send.mock.calls[0][0].data as Record<string, unknown>;
       expect(data).toMatchObject({ mode: "image", model: "flux", width: 512, prompt: "prompt a" });
       expect(data.seed).not.toBe(5);
     });
 
-    it("hides Send to timeline on an image and offers Use, Edit, and Download on every take", async () => {
+    it("keeps Retake up front on a failed take", async () => {
+      const user = userEvent.setup();
+      seedGenerations(
+        generation("failed-a", {
+          status: "failed",
+          assetIds: [],
+          error: "provider error",
+          request: { mode: "image", provider: "fake", model: "flux", seed: 5 }
+        })
+      );
+      renderSurface();
+      await user.click(screen.getByRole("button", { name: /^Retake prompt failed-a/ }));
+      expect(send).toHaveBeenCalledTimes(1);
+    });
+
+    it("keeps Use, Edit, Download, and More up front without duplicating Download in More", async () => {
       const user = userEvent.setup();
       seedGenerations(generation("a"));
       renderSurface();
@@ -449,6 +466,12 @@ describe("CreateSurface", () => {
       expect(screen.getByRole("button", { name: /^Use prompt a/ })).toBeInTheDocument();
       expect(screen.getByRole("button", { name: /Open prompt a as a workflow/ })).toBeInTheDocument();
       expect(screen.getByRole("button", { name: /^Download prompt a/ })).toBeInTheDocument();
+
+      await user.click(screen.getByRole("button", { name: "More actions for prompt a" }));
+      expect(screen.queryByRole("menuitem", { name: "Download" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("menuitem", { name: "Send to timeline" })).not.toBeInTheDocument();
+      expect(screen.getByRole("menuitem", { name: "Retake with the same settings" })).toBeInTheDocument();
+      await user.keyboard("{Escape}");
 
       await user.click(screen.getByRole("button", { name: /^Use prompt a/ }));
       expect(draft().prompt).toBe("prompt a");
@@ -485,7 +508,8 @@ describe("CreateSurface", () => {
       );
     });
 
-    it("offers Send to timeline on a video and Open as workflow on a preset generation", () => {
+    it("puts Send to timeline under More on a video and keeps Open as workflow up front", async () => {
+      const user = userEvent.setup();
       seedGenerations(
         generation("v", {
           kind: "video",
@@ -494,8 +518,11 @@ describe("CreateSurface", () => {
         })
       );
       renderSurface();
-      expect(screen.getByRole("button", { name: /Send prompt v to a timeline/ })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /Send prompt v to a timeline/ })).not.toBeInTheDocument();
       expect(screen.getByRole("button", { name: /Open prompt v as a workflow/ })).toBeInTheDocument();
+
+      await user.click(screen.getByRole("button", { name: "More actions for prompt v" }));
+      expect(screen.getByRole("menuitem", { name: "Send to timeline" })).toBeInTheDocument();
     });
 
     it("animates a picture from its More menu", async () => {
@@ -518,7 +545,8 @@ describe("CreateSurface", () => {
       );
       renderSurface();
       expect(screen.queryByRole("button", { name: "Open prompt s" })).not.toBeInTheDocument();
-      expect(screen.getByRole("button", { name: /^Retake prompt s/ })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /^Download prompt s/ })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "More actions for prompt s" })).toBeInTheDocument();
     });
   });
   describe("session tab", () => {
