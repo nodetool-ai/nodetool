@@ -6,10 +6,12 @@ import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { mockOpenMenu, renderOpenMenu } from "../openMenuTestHarness";
+import { useSettingsStore } from "../../../stores/SettingsStore";
 
 describe("OpenMenu skills", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    useSettingsStore.getState().setWorkbenchLayout(true);
     mockOpenMenu.createSkill.mockResolvedValue({
       id: "skill-1",
       name: "skill-abc"

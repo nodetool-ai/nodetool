@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { ThemeProvider } from "@mui/material/styles";
 
 import mockTheme from "../../../__mocks__/themeMock";
+import { useSettingsStore } from "../../../stores/SettingsStore";
 import MorePanel from "../MorePanel";
 
 const mockOpenPageTab = jest.fn();
@@ -30,9 +31,25 @@ const renderPanel = (
 describe("MorePanel", () => {
   beforeEach(() => {
     mockOpenPageTab.mockClear();
+    useSettingsStore.getState().setWorkbenchLayout(false);
   });
 
-  it("holds Files, Skills, and global app pages while omitting removed document, chat, and workflow-tool groups", () => {
+  it("hides Files and Skills sections when Workbench layout is off while keeping Application pages", () => {
+    renderPanel();
+
+    expect(screen.queryByText("Project")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Files/ })).toBeNull();
+    expect(screen.queryByText("Agent tools")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Skills/ })).toBeNull();
+
+    expect(screen.getByRole("button", { name: /^Examples$/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Tutorials$/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Costs$/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Help$/ })).toBeInTheDocument();
+  });
+
+  it("holds Files, Skills, and global app pages when Workbench layout is on while omitting removed groups", () => {
+    useSettingsStore.getState().setWorkbenchLayout(true);
     renderPanel();
 
     expect(screen.getByText("Project")).toBeInTheDocument();
@@ -77,7 +94,8 @@ describe("MorePanel", () => {
     expect(screen.queryByRole("button", { name: /^Assets$/ })).toBeNull();
   });
 
-  it("opens Files and Skills as nested panels and opens Examples as a workspace tab", async () => {
+  it("opens Files and Skills as nested panels when Workbench layout is on and opens Examples as a workspace tab", async () => {
+    useSettingsStore.getState().setWorkbenchLayout(true);
     const user = userEvent.setup();
     const onSelectView = jest.fn();
     const onAppPageAction = jest.fn();

@@ -54,6 +54,7 @@ jest.mock("../../../stores/WorkspaceTabsStore", () => ({
 }));
 
 import OpenMenu from "../OpenMenu";
+import { useSettingsStore } from "../../../stores/SettingsStore";
 
 const onClose = jest.fn();
 const renderMenu = () =>
@@ -63,7 +64,10 @@ const renderMenu = () =>
     </ThemeProvider>
   );
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => {
+  jest.clearAllMocks();
+  useSettingsStore.getState().setWorkbenchLayout(true);
+});
 
 describe("OpenMenu projects", () => {
   it("does not start a project from the New menu", () => {

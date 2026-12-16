@@ -10,6 +10,7 @@ import {
   mockOpenMenu,
   renderOpenMenu
 } from "../openMenuTestHarness";
+import { useSettingsStore } from "../../../stores/SettingsStore";
 
 const startStoryboard = jest.fn(async () => undefined);
 const startApp = jest.fn(async () => undefined);
@@ -17,6 +18,7 @@ const startApp = jest.fn(async () => undefined);
 describe("OpenMenu storyboards and examples", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    useSettingsStore.getState().setWorkbenchLayout(true);
     mockGuidedStarters.value = [
       {
         id: "storyboard",

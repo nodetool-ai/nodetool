@@ -3,6 +3,8 @@ import { useTranslation } from "react-i18next";
 import AccountTreeOutlinedIcon from "@mui/icons-material/AccountTreeOutlined";
 import ArrowBackRoundedIcon from "@mui/icons-material/ArrowBackRounded";
 import DescriptionOutlinedIcon from "@mui/icons-material/DescriptionOutlined";
+import ExpandLessOutlinedIcon from "@mui/icons-material/ExpandLessOutlined";
+import ExpandMoreOutlinedIcon from "@mui/icons-material/ExpandMoreOutlined";
 import ExploreOutlinedIcon from "@mui/icons-material/ExploreOutlined";
 
 import {
@@ -21,6 +23,7 @@ import {
 import { openPageTab } from "./openPageTab";
 import { useGuidedFlowStarters } from "./useGuidedFlowStarters";
 import useOnboardingStore from "../../stores/OnboardingStore";
+import { useSettingsStore } from "../../stores/SettingsStore";
 
 interface RootStarterCopy {
   labelKey: string;
@@ -78,6 +81,12 @@ const ROOT_STARTER_COPY: Record<string, RootStarterCopy> = {
     labelDefault: "Chat",
     secondaryKey: "simple_entry.newMenu.chatSecondary",
     secondaryDefault: "Ask questions or build with an assistant."
+  },
+  sketch: {
+    labelKey: "simple_entry.newMenu.sketchLabel",
+    labelDefault: "Sketch",
+    secondaryKey: "simple_entry.newMenu.sketchSecondary",
+    secondaryDefault: "Draw or edit an image on a canvas."
   }
 };
 
@@ -146,10 +155,15 @@ export const menuMaxHeight = (anchorEl: HTMLElement | null): string => {
  */
 const OpenMenu = ({ anchorEl, open, onClose }: OpenMenuProps) => {
   const { t } = useTranslation();
+  const workbenchLayout = useSettingsStore(
+    (state) => state.settings.workbenchLayout
+  );
   const [view, setView] = useState<MenuView>("root");
+  const [showMoreFormats, setShowMoreFormats] = useState(false);
 
   const close = useCallback(() => {
     setView("root");
+    setShowMoreFormats(false);
     onClose();
   }, [onClose]);
 
@@ -169,8 +183,13 @@ const OpenMenu = ({ anchorEl, open, onClose }: OpenMenuProps) => {
 
   const busy = creating !== null || starting !== null;
   const blankEntries = useMemo(
-    () => entries.filter((entry) => !PROMOTED_BLANK_KEYS.has(entry.key)),
-    [entries]
+    () =>
+      entries.filter(
+        (entry) =>
+          !PROMOTED_BLANK_KEYS.has(entry.key) &&
+          (workbenchLayout || entry.key !== "image")
+      ),
+    [entries, workbenchLayout]
   );
 
   // Switching views swaps the rows under the focused one. Put focus back on
@@ -263,6 +282,111 @@ const OpenMenu = ({ anchorEl, open, onClose }: OpenMenuProps) => {
     ];
   };
 
+  const blankSubmenuRow = (
+    <MenuItemPrimitive
+      key="blank-submenu"
+      label={t("simple_entry.newMenu.blankLabel", "Blank document")}
+      icon={<DescriptionOutlinedIcon fontSize="small" />}
+      secondary={
+        workbenchLayout
+          ? t(
+              "simple_entry.newMenu.blankTypesSecondary",
+              "Sketch, text, 3D model, script"
+            )
+          : t(
+              "simple_entry.newMenu.blankTypesCompactSecondary",
+              "Text, 3D model, script, skill"
+            )
+      }
+      hasSubmenu
+      onClick={() => setView("blank")}
+      disabled={busy}
+    />
+  );
+
+  const examplesRow = (
+    <MenuItemPrimitive
+      key="start-from-example"
+      className="open-menu-example-row"
+      label={t("simple_entry.newMenu.startFromExample", "Start from an example")}
+      icon={<ExploreOutlinedIcon fontSize="small" />}
+      onClick={handleOpenExamples}
+      disabled={busy}
+    />
+  );
+
+  const buildRootItems = (): ReactNode[] => {
+    if (workbenchLayout) {
+      return [
+        ...renderGuidedStarter("image"),
+        ...renderGuidedStarter("entity"),
+        ...renderCatalogStarter("video", "timeline", "timeline"),
+        ...renderGuidedStarter("storyboard"),
+        ...renderCatalogStarter(
+          "workflow",
+          "workflow",
+          "workflow",
+          <AccountTreeOutlinedIcon fontSize="small" />
+        ),
+        ...renderGuidedStarter("app"),
+        ...renderGuidedStarter("game"),
+        ...renderCatalogStarter("chat", "chat", "chat"),
+        <Divider key="blank-divider" />,
+        blankSubmenuRow,
+        <Divider key="examples-divider" />,
+        examplesRow
+      ];
+    }
+
+    const items: ReactNode[] = [
+      ...renderGuidedStarter("image"),
+      ...renderCatalogStarter("chat", "chat", "chat"),
+      ...renderGuidedStarter("storyboard"),
+      ...renderGuidedStarter("app"),
+      ...renderCatalogStarter("image", "sketch", "sketch"),
+      <Divider key="more-formats-divider" />,
+      <MenuItemPrimitive
+        key="more-formats-toggle"
+        label={t("simple_entry.newMenu.moreFormats", "More formats")}
+        icon={
+          showMoreFormats ? (
+            <ExpandLessOutlinedIcon fontSize="small" />
+          ) : (
+            <ExpandMoreOutlinedIcon fontSize="small" />
+          )
+        }
+        secondary={
+          showMoreFormats
+            ? undefined
+            : t(
+                "simple_entry.newMenu.moreFormatsSecondary",
+                "Workflow, timeline, game, reference, blank document"
+              )
+        }
+        onClick={() => setShowMoreFormats((expanded) => !expanded)}
+        disabled={busy}
+      />
+    ];
+
+    if (showMoreFormats) {
+      items.push(
+        ...renderGuidedStarter("entity"),
+        ...renderCatalogStarter("video", "timeline", "timeline"),
+        ...renderCatalogStarter(
+          "workflow",
+          "workflow",
+          "workflow",
+          <AccountTreeOutlinedIcon fontSize="small" />
+        ),
+        ...renderGuidedStarter("game"),
+        blankSubmenuRow
+      );
+    }
+
+    items.push(<Divider key="examples-divider" />, examplesRow);
+    return items;
+  };
+
   return (
     <ContextMenu
       open={open}
@@ -299,46 +423,7 @@ const OpenMenu = ({ anchorEl, open, onClose }: OpenMenuProps) => {
         }
       }}
     >
-      {view === "root" && [
-        ...renderGuidedStarter("image"),
-        ...renderGuidedStarter("entity"),
-        ...renderCatalogStarter("video", "timeline", "timeline"),
-        ...renderGuidedStarter("storyboard"),
-        ...renderCatalogStarter(
-          "workflow",
-          "workflow",
-          "workflow",
-          <AccountTreeOutlinedIcon fontSize="small" />
-        ),
-        ...renderGuidedStarter("app"),
-        ...renderGuidedStarter("game"),
-        ...renderCatalogStarter("chat", "chat", "chat"),
-        <Divider key="blank-divider" />,
-        <MenuItemPrimitive
-          key="blank-submenu"
-          label={t("simple_entry.newMenu.blankLabel", "Blank document")}
-          icon={<DescriptionOutlinedIcon fontSize="small" />}
-          secondary={t(
-            "simple_entry.newMenu.blankTypesSecondary",
-            "Sketch, text, 3D model, script"
-          )}
-          hasSubmenu
-          onClick={() => setView("blank")}
-          disabled={busy}
-        />,
-        <Divider key="examples-divider" />,
-        <MenuItemPrimitive
-          key="start-from-example"
-          className="open-menu-example-row"
-          label={t(
-            "simple_entry.newMenu.startFromExample",
-            "Start from an example"
-          )}
-          icon={<ExploreOutlinedIcon fontSize="small" />}
-          onClick={handleOpenExamples}
-          disabled={busy}
-        />
-      ]}
+      {view === "root" && buildRootItems()}
       {view === "blank" && [
         backRow,
         ...blankEntries.map((entry) => (

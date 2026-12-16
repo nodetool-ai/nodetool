@@ -12,6 +12,7 @@ import {
   mockOpenMenu,
   renderOpenMenu
 } from "../openMenuTestHarness";
+import { useSettingsStore } from "../../../stores/SettingsStore";
 
 const startImage = jest.fn(async () => undefined);
 const startEntity = jest.fn(async () => undefined);
@@ -22,6 +23,7 @@ const startGame = jest.fn(async () => undefined);
 describe("OpenMenu guided flows", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    useSettingsStore.getState().setWorkbenchLayout(true);
     mockCreationProjectId.value = "p1";
     mockOpenMenu.createNew.mockResolvedValue({
       id: "wf-1",
@@ -91,7 +93,57 @@ describe("OpenMenu guided flows", () => {
     ).toBeNull();
   });
 
-  it("uses unified root nouns in order and offers Start from an example", () => {
+  it("shows concise everyday actions and folds developer formats behind More formats when Workbench layout is off", async () => {
+    useSettingsStore.getState().setWorkbenchLayout(false);
+    const user = userEvent.setup();
+    renderOpenMenu();
+
+    const collapsedItems = screen
+      .getAllByRole("menuitem")
+      .map((item) => item.querySelector(".MuiListItemText-primary")?.textContent);
+
+    expect(collapsedItems).toEqual([
+      "Image, video or audio",
+      "Chat",
+      "Storyboard",
+      "App",
+      "Sketch",
+      "More formats",
+      "Start from an example"
+    ]);
+    expect(screen.queryByText("Workflow")).toBeNull();
+    expect(screen.queryByText("Game")).toBeNull();
+    expect(screen.queryByText("Timeline")).toBeNull();
+    expect(screen.queryByText("Reference")).toBeNull();
+    expect(screen.queryByText("Blank document")).toBeNull();
+
+    await user.click(screen.getByText("More formats"));
+
+    const expandedItems = screen
+      .getAllByRole("menuitem")
+      .map((item) => item.querySelector(".MuiListItemText-primary")?.textContent);
+
+    expect(expandedItems).toEqual([
+      "Image, video or audio",
+      "Chat",
+      "Storyboard",
+      "App",
+      "Sketch",
+      "More formats",
+      "Reference",
+      "Timeline",
+      "Workflow",
+      "Game",
+      "Blank document",
+      "Start from an example"
+    ]);
+
+    await user.click(screen.getByText("More formats"));
+    expect(screen.queryByText("Workflow")).toBeNull();
+    expect(screen.queryByText("Blank document")).toBeNull();
+  });
+
+  it("uses unified root nouns in order and offers Start from an example when Workbench layout is on", () => {
     renderOpenMenu();
 
     const items = screen

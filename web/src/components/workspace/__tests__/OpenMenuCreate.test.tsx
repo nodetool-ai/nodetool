@@ -12,6 +12,7 @@ import {
   renderOpenMenu
 } from "../openMenuTestHarness";
 import useOnboardingStore from "../../../stores/OnboardingStore";
+import { useSettingsStore } from "../../../stores/SettingsStore";
 
 const stubCanvas = () => {
   Object.defineProperty(HTMLCanvasElement.prototype, "getContext", {
@@ -29,6 +30,7 @@ const stubCanvas = () => {
 describe("OpenMenu create into the selected project", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    useSettingsStore.getState().setWorkbenchLayout(false);
     mockCreationProjectId.value = "p1";
     mockOpenMenu.createNewThread.mockResolvedValue("thread-1");
     mockOpenMenu.createAsset.mockResolvedValue({
@@ -79,6 +81,7 @@ describe("OpenMenu create into the selected project", () => {
   it("offers no chat mode submenu and no separate Create row", async () => {
     const user = userEvent.setup();
     renderOpenMenu();
+    await user.click(screen.getByText("More formats"));
     await user.click(screen.getByText("Blank document"));
     // Generating media starts from Image or video, which opens Create;
     // a chat is only a chat.
@@ -87,7 +90,32 @@ describe("OpenMenu create into the selected project", () => {
     expect(screen.queryByText("Generate videos")).not.toBeInTheDocument();
   });
 
-  it("opens a new sketch in the selected project", async () => {
+  it("opens a new sketch directly from the root menu when Workbench layout is off", async () => {
+    const user = userEvent.setup();
+    renderOpenMenu();
+    await user.click(screen.getByText("Sketch"));
+
+    await waitFor(() =>
+      expect(mockOpenMenu.createAsset).toHaveBeenCalledWith(
+        expect.any(File),
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        "p1"
+      )
+    );
+    expect(mockOpenMenu.openTab).toHaveBeenCalledWith({
+      type: "image",
+      ref: "img-1",
+      mode: "edit",
+      title: "Untitled.png",
+      projectId: "p1"
+    });
+  });
+
+  it("opens a new sketch from Blank document when Workbench layout is on", async () => {
+    useSettingsStore.getState().setWorkbenchLayout(true);
     const user = userEvent.setup();
     renderOpenMenu();
     await user.click(screen.getByText("Blank document"));

@@ -304,7 +304,8 @@ describe("PanelLeft desktop rail", () => {
       settings: {
         ...state.settings,
         assetsOrder: "name",
-        assetItemSize: 2
+        assetItemSize: 2,
+        workbenchLayout: false
       }
     }));
     resetLibraryStore();
@@ -471,23 +472,23 @@ describe("PanelLeft desktop rail", () => {
     expect(container.querySelector(".asset-grid-container")).toBeInTheDocument();
   });
 
-  it("opens Documents and References tabs and always closes any open drawer", async () => {
+  it("opens Docs and Refs tabs and always closes any open drawer", async () => {
     const user = userEvent.setup();
     usePanelStore.getState().setVisibility(true);
-    usePanelStore.getState().setActiveView("files");
+    usePanelStore.getState().setActiveView("more");
     renderPanel();
 
     expect(usePanelStore.getState().panel.isVisible).toBe(true);
 
-    await user.click(screen.getByRole("button", { name: "Documents" }));
+    await user.click(screen.getByRole("button", { name: "Docs" }));
     expect(mockOpenPageTab).toHaveBeenCalledWith("documents");
     expect(usePanelStore.getState().panel.isVisible).toBe(false);
 
-    // Open a drawer again, then click References -> closes drawer too
+    // Open a drawer again, then click Refs -> closes drawer too
     await user.click(screen.getByRole("button", { name: "Chats" }));
     expect(usePanelStore.getState().panel.isVisible).toBe(true);
 
-    await user.click(screen.getByRole("button", { name: "References" }));
+    await user.click(screen.getByRole("button", { name: "Refs" }));
     expect(mockOpenPageTab).toHaveBeenCalledWith("entities");
     expect(usePanelStore.getState().panel.isVisible).toBe(false);
   });
@@ -507,16 +508,16 @@ describe("PanelLeft desktop rail", () => {
     const { container } = renderPanel();
 
     const toolbar = container.querySelector(".vertical-toolbar") as HTMLElement;
-    const documentsBtn = screen.getByRole("button", { name: "Documents" });
+    const documentsBtn = screen.getByRole("button", { name: "Docs" });
     const chatsBtn = screen.getByRole("button", { name: "Chats" });
 
-    // No drawer open -> Documents tab rail button is highlighted
+    // No drawer open -> Docs tab rail button is highlighted
     expect(toolbar).toHaveAttribute("data-active-page", "documents");
     expect(toolbar).not.toHaveAttribute("data-drawer-open");
     expect(documentsBtn).toHaveAttribute("aria-pressed", "true");
     expect(chatsBtn).toHaveAttribute("aria-pressed", "false");
 
-    // Open Chats drawer -> Chats gets drawer-open state while Documents stays marked as active page
+    // Open Chats drawer -> Chats gets drawer-open state while Docs stays marked as active page
     await user.click(chatsBtn);
     expect(toolbar).toHaveAttribute("data-active-page", "documents");
     expect(toolbar).toHaveAttribute("data-drawer-open", "true");
@@ -547,7 +548,24 @@ describe("PanelLeft desktop rail", () => {
     expect(usePanelStore.getState().panel.isVisible).toBe(false);
   });
 
-  it("opens More, navigates to Files and Skills with Back to More buttons, and opens Examples tab", async () => {
+  it("hides Files and Skills inside More when Workbench layout is off and falls back from persisted Files view", async () => {
+    const user = userEvent.setup();
+    usePanelStore.getState().setVisibility(true);
+    usePanelStore.getState().setActiveView("files");
+    renderPanel();
+
+    expect(usePanelStore.getState().panel.activeView).toBe("more");
+    expect(screen.queryByTestId("workspace-tree")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Files/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Skills/ })).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: /^Examples$/ }));
+    expect(mockOpenPageTab).toHaveBeenCalledWith("examples");
+    expect(usePanelStore.getState().panel.isVisible).toBe(false);
+  });
+
+  it("opens More, navigates to Files and Skills with Back to More buttons, and opens Examples tab when Workbench layout is on", async () => {
+    useSettingsStore.getState().setWorkbenchLayout(true);
     const user = userEvent.setup();
     renderPanel();
 
@@ -586,6 +604,15 @@ describe("PanelLeft desktop rail", () => {
     await user.click(screen.getByRole("button", { name: /^Examples$/ }));
     expect(mockOpenPageTab).toHaveBeenCalledWith("examples");
     expect(usePanelStore.getState().panel.isVisible).toBe(false);
+  });
+
+  it("renders concise visible 1-word labels under each desktop rail icon", () => {
+    renderPanel();
+
+    for (const label of ["Docs", "Refs", "Chats", "Library", "More"]) {
+      const button = screen.getByRole("button", { name: label });
+      expect(within(button).getByText(label, { exact: true })).toBeVisible();
+    }
   });
 
   it("shows contextual Nodes only in workflow and game edit tabs", () => {

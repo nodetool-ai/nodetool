@@ -3,10 +3,12 @@ import { useTranslation } from "react-i18next";
 import ChevronRightOutlinedIcon from "@mui/icons-material/ChevronRightOutlined";
 
 import {
+  isWorkbenchOnlyLeftPanelView,
   LEFT_PANEL_MORE_GROUPS,
   type LeftPanelTopLevelCategory
 } from "../../config/quickAccessCategories";
 import type { LeftPanelView } from "../../stores/PanelStore";
+import { useSettingsStore } from "../../stores/SettingsStore";
 import {
   BORDER_RADIUS,
   CONTROL,
@@ -101,6 +103,9 @@ const MorePanel: React.FC<MorePanelProps> = ({
   isMobile = false
 }) => {
   const { t } = useTranslation();
+  const workbenchLayout = useSettingsStore(
+    (state) => state.settings.workbenchLayout
+  );
   const filteredGroups = LEFT_PANEL_MORE_GROUPS.map((group) => {
     const groupKey = GROUP_LABEL_KEYS[group.id];
     const translatedGroup = groupKey
@@ -123,7 +128,11 @@ const MorePanel: React.FC<MorePanelProps> = ({
             : category.description
         };
       })
-      .filter((category) => !hiddenViews.includes(category.id));
+      .filter(
+        (category) =>
+          !hiddenViews.includes(category.id) &&
+          (workbenchLayout || !isWorkbenchOnlyLeftPanelView(category.id))
+      );
     return { ...group, label: translatedGroup, categories };
   }).filter((group) => group.categories.length > 0);
 
