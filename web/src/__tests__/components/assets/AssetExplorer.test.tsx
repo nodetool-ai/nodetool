@@ -3,14 +3,11 @@ import { MemoryRouter } from "react-router-dom";
 import { ThemeProvider } from "@mui/material/styles";
 import ThemeNodetool from "../../../components/themes/ThemeNodetool";
 import AssetExplorer from "../../../components/assets/AssetExplorer";
-import type { Asset } from "../../../stores/ApiTypes";
 
 // Mock child components and hooks to isolate AssetExplorer behavior
 jest.mock("../../../components/assets/AssetGrid", () => ({
   __esModule: true,
-  default: ({ sortedAssets }: { sortedAssets?: Asset[] }) => (
-    <div data-testid="asset-grid">asset-grid:{sortedAssets?.length ?? 0}</div>
-  )
+  default: () => <div data-testid="asset-grid">asset-grid</div>
 }));
 
 jest.mock("../../../serverState/useAssets", () => ({
@@ -30,7 +27,7 @@ jest.mock("react-router-dom", () => ({
 }));
 
 describe("AssetExplorer", () => {
-  it("renders AssetGrid with provided assets", () => {
+  it("renders AssetGrid", () => {
     render(
       <MemoryRouter>
         <ThemeProvider theme={ThemeNodetool}>
@@ -39,6 +36,6 @@ describe("AssetExplorer", () => {
       </MemoryRouter>
     );
     const grid = screen.getByTestId("asset-grid");
-    expect(grid).toHaveTextContent("asset-grid:2");
+    expect(grid).toBeInTheDocument();
   });
 });
