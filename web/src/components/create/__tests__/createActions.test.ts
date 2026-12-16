@@ -54,6 +54,16 @@ describe("open as workflow", () => {
   it("is offered for every generated take (with or without presets) and plain library media supports Use/Edit", () => {
     expect(canOpenAsWorkflow(item())).toBe(true);
     expect(canOpenAsWorkflow(item({ presetIds: ["camera.arc"] }))).toBe(true);
+    expect(
+      canOpenAsWorkflow(
+        item({ kind: "audio", request: { mode: "audio", provider: "openai", model: "tts-1" } })
+      )
+    ).toBe(true);
+    expect(
+      canOpenAsWorkflow(
+        item({ kind: "audio", request: { mode: "music", provider: "fal_ai", model: "musicgen" } })
+      )
+    ).toBe(true);
     expect(canOpenAsWorkflow(item({ presetIds: ["camera.arc"], request: null }))).toBe(false);
 
     const libraryImage = item({
@@ -75,12 +85,13 @@ describe("open as workflow", () => {
       })
     );
     expect(imgGraph.nodes.find((n) => n.id === "generate")?.type).toBe("nodetool.image.TextToImage");
+    expect((imgGraph.nodes.find((n) => n.id === "prompt")?.data as Record<string, unknown>).value).toBe("a red fox");
 
     const ttsGraph = generationToWorkflowGraph(
       item({
         kind: "audio",
-        prompt: "hello",
-        request: { mode: "audio", provider: "openai", model: "tts-1", voice: "nova" }
+        prompt: "hello world",
+        request: { mode: "audio", provider: "openai", model: "tts-1", voice: "nova", speed: 1.1 }
       })
     );
     expect(ttsGraph.nodes.find((n) => n.id === "generate")?.type).toBe("nodetool.audio.TextToSpeech");
@@ -88,7 +99,7 @@ describe("open as workflow", () => {
     const musicGraph = generationToWorkflowGraph(
       item({
         kind: "audio",
-        prompt: "ambient",
+        prompt: "ambient synth",
         request: { mode: "music", provider: "fal_ai", model: "musicgen", duration: 15 }
       })
     );
@@ -96,17 +107,22 @@ describe("open as workflow", () => {
   });
 
   it("loads a take's prompt, mode, model, and references back into the prompt bar on Use", () => {
-    applyTakeToPrompt(
-      item({
-        kind: "image",
-        prompt: "stormy coast",
-        request: { mode: "image_edit", provider: "fal_ai", model: "kontext", source_asset_id: "src-1" }
-      }),
-      "session-use"
-    );
-    const draft = createDraftOf(useCreateViewStore.getState(), "session-use");
+    const take = item({
+      kind: "image",
+      prompt: "stormy lighthouse",
+      request: {
+        mode: "image_edit",
+        provider: "fal_ai",
+        model: "kontext",
+        source_asset_id: "src-1"
+      }
+    });
+    expect(canUseFeedItem(take)).toBe(true);
+    applyTakeToPrompt(take, "session-use-test");
+
+    const draft = createDraftOf(useCreateViewStore.getState(), "session-use-test");
     expect(draft.mode).toBe("image_edit");
-    expect(draft.prompt).toBe("stormy coast");
+    expect(draft.prompt).toBe("stormy lighthouse");
     expect(draft.references).toEqual([
       { assetId: "src-1", contentType: "image/png", name: "src-1" }
     ]);

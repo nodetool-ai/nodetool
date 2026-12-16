@@ -344,6 +344,7 @@ export const generationToWorkflowGraph = (item: CreateFeedItem): Graph => {
   };
 };
 
+/** Resolve the CreateMode matching a recorded generation request. */
 const createModeFromRequest = (
   request: GenerationRequestSettings | null,
   fallbackKind: CreateFeedItem["kind"]

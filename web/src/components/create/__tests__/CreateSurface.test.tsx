@@ -313,6 +313,23 @@ describe("CreateSurface", () => {
       await user.click(screen.getByRole("button", { name: "Generate" }));
       expect(await screen.findByText(/Started 0 of 2 takes/)).toBeInTheDocument();
     });
+
+    it("submits on Enter and inserts a newline on Shift+Enter", async () => {
+      const user = userEvent.setup();
+      renderSurface();
+      const textbox = screen.getByRole("textbox");
+      await user.click(textbox);
+      await user.keyboard("first line{Shift>}{Enter}{/Shift}second line");
+      expect(send).not.toHaveBeenCalled();
+      expect(textbox).toHaveValue("first line\nsecond line");
+
+      await user.keyboard("{Enter}");
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(send.mock.calls[0][0].data).toMatchObject({
+        mode: "image",
+        prompt: "first line\nsecond line"
+      });
+    });
   });
 
   describe("modes", () => {
