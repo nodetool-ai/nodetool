@@ -3,6 +3,7 @@ import { useShallow } from "zustand/react/shallow";
 
 import MediaChatComposer from "../chat/composer/MediaChatComposer";
 import useGlobalChatStore from "../../stores/GlobalChatStore";
+import useThreadModel from "../../hooks/chat/useThreadModel";
 import { useNodeStoreRef } from "../../contexts/NodeContext";
 import { useAutoAddGeneratedMediaToCanvas } from "../../hooks/handlers/useAutoAddGeneratedMediaToCanvas";
 import { buildUiContext } from "../../lib/chat/uiContext";
@@ -37,19 +38,17 @@ const CanvasMediaComposer: React.FC = () => {
     status,
     sendMessage,
     stopGeneration,
-    selectedModel,
-    setSelectedModel,
     currentThreadId
   } = useGlobalChatStore(
     useShallow((state) => ({
       currentThreadId: state.currentThreadId,
       status: state.status,
       sendMessage: state.sendMessage,
-      stopGeneration: state.stopGeneration,
-      selectedModel: state.selectedModel,
-      setSelectedModel: state.setSelectedModel
+      stopGeneration: state.stopGeneration
     }))
   );
+  const { model: selectedModel, setModel: setSelectedModel } =
+    useThreadModel(currentThreadId);
 
   // Drop each finished generation onto the canvas automatically.
   useAutoAddGeneratedMediaToCanvas();

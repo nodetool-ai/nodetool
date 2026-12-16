@@ -24,11 +24,15 @@ jest.mock("../../chat/composer/MediaChatComposer", () => ({
 const sendMessage = jest.fn();
 const connect = jest.fn();
 const gcState = {
+  currentThreadId: "canvas-thread-1",
+  messageCache: {},
   status: "connected" as const,
   sendMessage,
   stopGeneration: jest.fn(),
   selectedModel: { id: "m1", provider: "openai" },
+  getSelectedModel: () => ({ id: "m1", provider: "openai" }),
   setSelectedModel: jest.fn(),
+  pinThreadModel: jest.fn(),
   setMemoryEnabled: jest.fn(),
   connect
 };
