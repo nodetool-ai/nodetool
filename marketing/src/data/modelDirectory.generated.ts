@@ -11457,7 +11457,7 @@ export const modelDirectory: ModelDirectoryGroup[] = [
   },
   {
     "kind": "audio",
-    "total": 276,
+    "total": 277,
     "providers": [
       {
         "provider": "fal_ai",
@@ -12355,6 +12355,10 @@ export const modelDirectory: ModelDirectoryGroup[] = [
           {
             "id": "lyria-3.5",
             "name": "Lyria 3.5"
+          },
+          {
+            "id": "lyria-4",
+            "name": "Lyria 4"
           }
         ]
       },

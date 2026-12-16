@@ -196,6 +196,182 @@ describe("GeminiProvider – textToMusic (Lyria)", () => {
   });
 });
 
+describe("GeminiProvider – Lyria 4 music editing", () => {
+  const LYRIA_4 = { id: "lyria-4", name: "Lyria 4", provider: "gemini" as const };
+  const WAV = new Uint8Array([
+    0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x41, 0x56, 0x45, 1, 2
+  ]);
+  const MP3 = new Uint8Array([0x49, 0x44, 0x33, 4, 0, 0]);
+
+  function audioReply(): Response {
+    return jsonResponse({
+      id: "i2",
+      status: "completed",
+      steps: [
+        {
+          type: "model_output",
+          content: [
+            { type: "text", text: "[Verse] plan" },
+            {
+              type: "audio",
+              data: Buffer.from("ID3 out").toString("base64"),
+              mime_type: "audio/mpeg"
+            }
+          ]
+        }
+      ]
+    });
+  }
+
+  function editInput(fetchFn: ReturnType<typeof vi.fn>): Array<{
+    type: string;
+    text?: string;
+    data?: string;
+    mime_type?: string;
+  }> {
+    return requestBody(fetchFn).input as Array<{
+      type: string;
+      text?: string;
+      data?: string;
+      mime_type?: string;
+    }>;
+  }
+
+  it("asks Lyria 4 for WAV with the audio mime type, and passes tempo and key", async () => {
+    const fetchFn = vi.fn().mockResolvedValue(audioReply());
+    await provider(fetchFn).textToMusic({
+      model: LYRIA_4,
+      prompt: "Synthwave",
+      audioFormat: "wav",
+      bpm: 112,
+      key: "A minor"
+    });
+    expect(requestBody(fetchFn)).toEqual({
+      model: "lyria-4",
+      input: "Synthwave\n\nTempo: 112 BPM.\n\nKey: A minor.",
+      response_format: { type: "audio", mime_type: "audio/wav" }
+    });
+  });
+
+  it("sends the source song inline with a section rewrite", async () => {
+    const fetchFn = vi.fn().mockResolvedValue(audioReply());
+    const result = await provider(fetchFn).musicInpaint(WAV, {
+      model: LYRIA_4,
+      prompt: "a soaring electric guitar solo",
+      startSeconds: 40,
+      endSeconds: 55
+    });
+
+    expect(fetchFn.mock.calls[0][0]).toBe(
+      "https://generativelanguage.googleapis.com/v1beta/interactions"
+    );
+    const input = editInput(fetchFn);
+    expect(input[0]).toEqual({
+      type: "audio",
+      data: Buffer.from(WAV).toString("base64"),
+      mime_type: "audio/wav"
+    });
+    expect(input[1]).toEqual({
+      type: "text",
+      text:
+        "Between 0:40 and 0:55, regenerate the music: a soaring electric guitar solo\n\n" +
+        "Keep everything outside that section identical."
+    });
+    expect(Buffer.from(result.data).toString()).toBe("ID3 out");
+    expect(result.mimeType).toBe("audio/mpeg");
+  });
+
+  it("isolates one stem and adds one part", async () => {
+    const fetchFn = vi.fn().mockResolvedValue(audioReply());
+    const gemini = provider(fetchFn);
+    await gemini.musicInpaint(MP3, { model: LYRIA_4, mode: "extract", track: "drums" });
+    await gemini.musicInpaint(MP3, {
+      model: LYRIA_4,
+      mode: "layer",
+      track: "bass",
+      startSeconds: 60
+    });
+
+    expect(editInput(fetchFn)[1].text).toBe(
+      "Isolate the drums stem across the whole track and remove every other part."
+    );
+    const layer = (JSON.parse(fetchFn.mock.calls[1][1].body) as RequestBody)
+      .input as Array<{ text?: string }>;
+    expect(layer[1].text).toBe(
+      "Add a bass part from 1:00 to the end.\n\nKeep every other part unchanged."
+    );
+  });
+
+  it("needs a track to add or isolate a part", async () => {
+    const fetchFn = vi.fn();
+    await expect(
+      provider(fetchFn).musicInpaint(MP3, { model: LYRIA_4, mode: "extract" })
+    ).rejects.toThrow("needs a track");
+    expect(fetchFn).not.toHaveBeenCalled();
+  });
+
+  it("extends a song after its end and before its start", async () => {
+    const fetchFn = vi.fn().mockResolvedValue(audioReply());
+    await provider(fetchFn).musicExtend(MP3, {
+      model: LYRIA_4,
+      extendAfterSeconds: 30,
+      extendBeforeSeconds: 8,
+      prompt: "big brass outro"
+    });
+    expect(editInput(fetchFn)[1].text).toBe(
+      [
+        "Extend this track by about 30 seconds after its end, continuing it naturally.",
+        "Add an intro of about 8 seconds before its start that leads into it.",
+        "New section: big brass outro",
+        "Keep the existing audio unchanged."
+      ].join("\n\n")
+    );
+  });
+
+  it("branches a song at a point inside it", async () => {
+    const fetchFn = vi.fn().mockResolvedValue(audioReply());
+    await provider(fetchFn).musicExtend(MP3, {
+      model: LYRIA_4,
+      continueAtSeconds: 75
+    });
+    expect(editInput(fetchFn)[1].text).toBe(
+      "Keep everything before 1:15 identical and replace the rest with a new continuation."
+    );
+  });
+
+  it("makes an instrumental cover in a new style", async () => {
+    const fetchFn = vi.fn().mockResolvedValue(audioReply());
+    await provider(fetchFn).musicCover(MP3, {
+      model: LYRIA_4,
+      prompt: "bossa nova",
+      instrumental: true
+    });
+    expect(editInput(fetchFn)[1].text).toBe(
+      "Make a cover of this track in this style: bossa nova.\n\n" +
+        "Keep its melody and song structure.\n\nInstrumental only, no vocals."
+    );
+  });
+
+  it("rejects a style reference, a non-WAV/MP3 source and older Lyria models", async () => {
+    const fetchFn = vi.fn();
+    const gemini = provider(fetchFn);
+    await expect(
+      gemini.musicCover(MP3, { model: LYRIA_4, styleReference: MP3 })
+    ).rejects.toThrow("one audio file per call");
+    await expect(
+      gemini.musicCover(new Uint8Array([0x66, 0x4c, 0x61, 0x43, 0]), {
+        model: LYRIA_4
+      })
+    ).rejects.toThrow("WAV or MP3");
+    await expect(
+      gemini.musicCover(MP3, {
+        model: { id: "lyria-3.5", name: "Lyria 3.5", provider: "gemini" }
+      })
+    ).rejects.toThrow("does not support music_cover");
+    expect(fetchFn).not.toHaveBeenCalled();
+  });
+});
+
 describe("GeminiProvider – Veo 3.1 controls", () => {
   it("sends the end image as lastFrame in an 8-second clip", async () => {
     const fetchFn = veoFetch();
