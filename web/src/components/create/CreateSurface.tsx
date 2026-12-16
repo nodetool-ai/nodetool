@@ -61,7 +61,13 @@ import {
 } from "../ui_primitives";
 import CreateGridItem, { type CreateGridItemActions } from "./CreateGridItem";
 import CreatePromptBar from "./CreatePromptBar";
-import { generationToWorkflowGraph, referenceFromItem, retakeRequest } from "./createActions";
+import {
+  applyTakeToPrompt,
+  canOpenAsWorkflow,
+  generationToWorkflowGraph,
+  referenceFromItem,
+  retakeRequest
+} from "./createActions";
 import type { CreateFeedItem } from "./createFeed";
 import { nameSessionAfterPrompt } from "./openCreateSession";
 import { submitCreateBatch } from "./submitCreateBatch";
@@ -146,13 +152,27 @@ const CreateSurface = ({
       : authUserId
         ? `personal:${authUserId}`
         : LOOSE_PROJECT_ID;
-  const scopedProjectId = home ? (projectId ?? activeProjectId) : undefined;
+  const scopedProjectId =
+    projectId ??
+    (workspaceProjectId && workspaceProjectId !== LOOSE_PROJECT_ID
+      ? workspaceProjectId
+      : home
+        ? activeProjectId
+        : undefined);
   const effectiveProjectId = projectId ?? scopedProjectId;
   const showsSession = sessionId !== null && scope === "session";
+  // Both Home and Create's "All takes" merge generated takes with the project's
+  // Library assets so every result lands in one unified media feed.
   const feed = useCreateFeed(showsSession ? sessionId : null, {
-    includeUploads: home,
+    includeUploads: !showsSession,
     projectId: scopedProjectId
   });
+  const focusRequest = useCreateViewStore((s) => (home ? s.focusRequest : 0));
+  useEffect(() => {
+    if (home && focusRequest > 0) {
+      promptRef.current?.focus();
+    }
+  }, [home, focusRequest]);
   const floatingPrompt = home;
   // Home only: show one kind of media, or all of it. Reset when switching projects.
   const [kindFilter, setKindFilter] = useState<CreateKind | "all">("all");
@@ -168,11 +188,15 @@ const CreateSurface = ({
         : feed.items.filter((item) => item.kind === kindFilter),
     [feed.items, kindFilter]
   );
-  // A finished take in this tab is a first result, as a chat reply is: it
-  // retires Home's first-run starters (UX review, Home F1). Only this tab's
-  // own takes count, never the older library assets the "All takes" view lists.
+  // A finished take in this tab — or a freshly generated take on Home — is a
+  // first result: it retires Home's first-run starters (UX review, Home F1).
+  // Older library uploads (which carry no live `generation`) never trigger it.
   const hasFinishedTake =
-    showsSession && feed.items.some((item) => item.status === "generated");
+    (showsSession && feed.items.some((item) => item.status === "generated")) ||
+    (home &&
+      feed.items.some(
+        (item) => item.generation !== null && item.status === "generated"
+      ));
   useEffect(() => {
     if (hasFinishedTake) {
       noteFirstResult("create");
@@ -221,6 +245,55 @@ const CreateSurface = ({
     () => ({
       onOpen: (item) => {
         void loadAsset(item).then((asset) => asset && setViewing(asset));
+      },
+      onUse: (item) => {
+        if (item.request !== null) {
+          applyTakeToPrompt(item, draftId);
+        } else {
+          const reference = referenceFromItem(item, t);
+          if (reference) {
+            useCreateViewStore.getState().addReferences(draftId, [reference]);
+          } else if (item.prompt) {
+            useCreateViewStore.getState().setPrompt(draftId, item.prompt);
+          }
+        }
+        promptRef.current?.focus();
+      },
+      onEdit: (item) => {
+        if (canOpenAsWorkflow(item)) {
+          void (async () => {
+            try {
+              const targetProjectId = creationProjectId();
+              const workflow = await createWorkflow(targetProjectId, {
+                name: item.prompt?.slice(0, 60) || t("create_view.item.workflowName"),
+                graph: generationToWorkflowGraph(item)
+              });
+              openForegroundTab({
+                type: "workflow",
+                ref: workflow.id,
+                mode: "edit",
+                title: workflow.name,
+                projectId: targetProjectId
+              });
+            } catch (cause) {
+              fail(t("create_view.item.workflowFailed", { reason: errorText(cause) }));
+            }
+          })();
+          return;
+        }
+        if (item.kind === "video") {
+          void loadAsset(item).then((asset) => asset && editVideoAsset(asset));
+          return;
+        }
+        if (item.assetId && item.kind === "image") {
+          openForegroundTab({
+            type: "image",
+            ref: item.assetId,
+            mode: "edit",
+            title: item.prompt?.slice(0, 40) || t("create_view.item.sketchTitle"),
+            projectId: creationProjectId()
+          });
+        }
       },
       onDownload: (item) => {
         const assetId = item.assetId;

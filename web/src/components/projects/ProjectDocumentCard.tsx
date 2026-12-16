@@ -4,7 +4,7 @@
  * the project's group.
  */
 
-import { memo, useCallback, useState, type MouseEvent } from "react";
+import { memo, useCallback, useState, type MouseEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { Theme } from "@mui/material/styles";
 
@@ -45,6 +45,8 @@ interface ProjectDocumentCardProps {
   onOpen: (document: ProjectDocument) => void;
   /** Saves a new name. Without it, or for a kind with no rename, the card has no menu. */
   onRename?: (document: ProjectDocument, name: string) => void;
+  /** Optional footer actions (e.g. Use / Edit buttons). Clicks do not trigger card `onOpen`. */
+  actions?: ReactNode;
   compact?: boolean;
 }
 
@@ -62,6 +64,7 @@ const ProjectDocumentCard = ({
   sourceProjectId,
   onOpen,
   onRename,
+  actions,
   compact = false
 }: ProjectDocumentCardProps) => {
   const { t } = useTranslation();
@@ -203,6 +206,15 @@ const ProjectDocumentCard = ({
               document={document}
               sourceProjectId={sourceProjectId}
             />
+          )}
+          {actions && (
+            <FlexRow
+              gap={SPACING.xs}
+              onClick={(event) => event.stopPropagation()}
+              sx={{ pt: SPACING.xs }}
+            >
+              {actions}
+            </FlexRow>
           )}
         </FlexColumn>
       </Card>

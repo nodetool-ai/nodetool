@@ -313,6 +313,23 @@ describe("CreateSurface", () => {
       await user.click(screen.getByRole("button", { name: "Generate" }));
       expect(await screen.findByText(/Started 0 of 2 takes/)).toBeInTheDocument();
     });
+
+    it("submits on Enter and inserts a newline on Shift+Enter", async () => {
+      const user = userEvent.setup();
+      renderSurface();
+      const textbox = screen.getByRole("textbox");
+      await user.click(textbox);
+      await user.keyboard("first line{Shift>}{Enter}{/Shift}second line");
+      expect(send).not.toHaveBeenCalled();
+      expect(textbox).toHaveValue("first line\nsecond line");
+
+      await user.keyboard("{Enter}");
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(send.mock.calls[0][0].data).toMatchObject({
+        mode: "image",
+        prompt: "first line\nsecond line"
+      });
+    });
   });
 
   describe("modes", () => {
@@ -365,7 +382,7 @@ describe("CreateSurface", () => {
   });
 
   describe("grid feed", () => {
-    it("lists tracked generations, newest first, with older renders after them", () => {
+    it("lists tracked generations merged with Library assets, newest first", () => {
       seedGenerations(
         generation("old", { startedAt: 100 }),
         generation("new", { startedAt: 300 })
@@ -389,6 +406,7 @@ describe("CreateSurface", () => {
       const items = within(screen.getByRole("list", { name: "Generations" })).getAllByRole("listitem");
       expect(items.map((item) => item.textContent)).toEqual([
         expect.stringContaining("prompt new"),
+        expect.stringContaining("photo"),
         expect.stringContaining("prompt render"),
         expect.stringContaining("prompt old")
       ]);
@@ -423,12 +441,48 @@ describe("CreateSurface", () => {
       expect(data.seed).not.toBe(5);
     });
 
-    it("hides Send to timeline on an image and Open as workflow without presets", () => {
+    it("hides Send to timeline on an image and offers Use, Edit, and Download on every take", async () => {
+      const user = userEvent.setup();
       seedGenerations(generation("a"));
       renderSurface();
       expect(screen.queryByRole("button", { name: /Send .* to a timeline/ })).not.toBeInTheDocument();
-      expect(screen.queryByRole("button", { name: /as a workflow/ })).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /^Use prompt a/ })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /Open prompt a as a workflow/ })).toBeInTheDocument();
       expect(screen.getByRole("button", { name: /^Download prompt a/ })).toBeInTheDocument();
+
+      await user.click(screen.getByRole("button", { name: /^Use prompt a/ }));
+      expect(draft().prompt).toBe("prompt a");
+      expect(draft().mode).toBe("image");
+    });
+
+    it("merges Library assets into All takes and shows Use, Edit, and Download on hover/tap in Home", async () => {
+      const user = userEvent.setup();
+      useWorkspaceTabsStore.setState({
+        activeProjectId: "proj-a",
+        personalProjectId: "personal:u1"
+      });
+      assetListData = {
+        assets: [
+          {
+            id: "upload-1",
+            name: "studio-shot.png",
+            content_type: "image/png",
+            project_id: "proj-a",
+            created_at: "2026-06-02T00:00:00Z",
+            metadata: {}
+          }
+        ]
+      };
+      renderSurface({ home: true });
+
+      expect(screen.getByRole("button", { name: /^Use studio-shot\.png/ })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /^Edit studio-shot\.png/ })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /^Download studio-shot\.png/ })).toBeInTheDocument();
+
+      await user.click(screen.getByRole("button", { name: /^Use studio-shot\.png/ }));
+      expect(draft().references).toContainEqual(
+        expect.objectContaining({ assetId: "upload-1" })
+      );
     });
 
     it("offers Send to timeline on a video and Open as workflow on a preset generation", () => {

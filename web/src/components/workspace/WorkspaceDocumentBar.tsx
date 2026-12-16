@@ -21,7 +21,7 @@ export const SUPPORTS_BOTH_MODES = {
   svg: true,
   sketch: false,
   timeline: true,
-  storyboard: false,
+  storyboard: true,
   script: false,
   jsscript: false,
   skill: true,
