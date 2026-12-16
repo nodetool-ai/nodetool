@@ -7,6 +7,7 @@ import { useTranslation } from "react-i18next";
 import { useQuery } from "@tanstack/react-query";
 import { BASE_URL } from "../../stores/BASE_URL";
 import { useOpenExampleApp } from "../../hooks/useOpenExampleApp";
+import { useInstallExampleApp } from "../../hooks/useInstallExampleApp";
 import {
   listExampleApps,
   type ExampleAppSummary
@@ -17,6 +18,7 @@ import {
   AutoGrid,
   EditorButton,
   EmptyState,
+  FlexRow,
   GAP,
   LoadingSpinner,
   SPACING,
@@ -129,44 +131,95 @@ const thumbSrc = (url: string | null): string | null => {
 interface ExampleAppCardProps {
   app: ExampleAppSummary;
   onUse: (app: ExampleAppSummary) => void;
+  onEdit: (app: ExampleAppSummary) => void;
+  editing?: boolean;
 }
 
 const ExampleAppCard = memo(function ExampleAppCard({
   app,
-  onUse
+  onUse,
+  onEdit,
+  editing = false
 }: ExampleAppCardProps) {
   const { t } = useTranslation();
   const [thumbFailed, setThumbFailed] = useState(false);
   const src = thumbSrc(app.thumbnailUrl);
   const workflows = app.workflows.length;
   return (
-    <Tooltip
-      title={t("pass3_16.portal.apps.useApp", { name: app.name })}
-      describeChild
-    >
-      <button type="button" className="app-card" onClick={() => onUse(app)}>
-        <span className="app-thumb" aria-hidden>
-          {src && !thumbFailed ? (
-            <img
-              src={src}
-              alt=""
-              loading="lazy"
-              onError={() => setThumbFailed(true)}
-            />
-          ) : (
-            appGlyph
-          )}
-        </span>
-        <span className="app-body">
-          <span className="app-name">{app.name}</span>
-          <span className="app-desc">{app.description}</span>
-          <ExampleNeedsPill needs={app.needs} />
-          <span className="app-meta">
-            {t("pass3_16.portal.apps.workflowCount", { count: workflows })}
+    <div className="app-card" role="group" aria-label={app.name}>
+      <Tooltip
+        title={t("pass3_16.portal.apps.useApp", { name: app.name })}
+        describeChild
+      >
+        <button
+          type="button"
+          onClick={() => onUse(app)}
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            flex: 1,
+            width: "100%",
+            padding: 0,
+            border: "none",
+            background: "transparent",
+            color: "inherit",
+            textAlign: "left",
+            cursor: "pointer"
+          }}
+        >
+          <span className="app-thumb" aria-hidden>
+            {src && !thumbFailed ? (
+              <img
+                src={src}
+                alt=""
+                loading="lazy"
+                onError={() => setThumbFailed(true)}
+              />
+            ) : (
+              appGlyph
+            )}
           </span>
-        </span>
-      </button>
-    </Tooltip>
+          <span className="app-body">
+            <span className="app-name">{app.name}</span>
+            <span className="app-desc">{app.description}</span>
+            <ExampleNeedsPill needs={app.needs} />
+            <span className="app-meta">
+              {t("pass3_16.portal.apps.workflowCount", { count: workflows })}
+            </span>
+          </span>
+        </button>
+      </Tooltip>
+      <FlexRow
+        gap={SPACING.xs}
+        sx={{
+          px: SPACING.md,
+          pb: SPACING.md,
+          pt: SPACING.xs,
+          borderTop: "1px solid",
+          borderColor: "divider"
+        }}
+      >
+        <EditorButton
+          variant="contained"
+          color="primary"
+          density="compact"
+          onClick={() => onUse(app)}
+          sx={{ flex: 1 }}
+        >
+          {t("simple_entry.modes.use")}
+        </EditorButton>
+        <EditorButton
+          variant="outlined"
+          color="inherit"
+          density="compact"
+          loading={editing}
+          onClick={() => onEdit(app)}
+          sx={{ flex: 1 }}
+        >
+          {t("simple_entry.modes.edit")}
+        </EditorButton>
+      </FlexRow>
+    </div>
   );
 });
 
@@ -188,6 +241,7 @@ const DashboardExampleApps: React.FC<DashboardExampleAppsProps> = ({
   const { t } = useTranslation();
   const sectionWrap = useSectionWrap();
   const handleUse = useOpenExampleApp();
+  const installExampleApp = useInstallExampleApp();
   const [query, setQuery] = useState("");
 
   const { data, isLoading, isError, refetch } = useQuery({
@@ -292,7 +346,21 @@ const DashboardExampleApps: React.FC<DashboardExampleAppsProps> = ({
             gap={compact ? GAP.comfortable : SPACING.xl}
           >
             {visibleApps.map((app) => (
-              <ExampleAppCard key={app.slug} app={app} onUse={handleUse} />
+              <ExampleAppCard
+                key={app.slug}
+                app={app}
+                onUse={handleUse}
+                onEdit={(target) =>
+                  installExampleApp.mutate({
+                    slug: target.slug,
+                    name: target.name
+                  })
+                }
+                editing={
+                  installExampleApp.isPending &&
+                  installExampleApp.variables?.slug === app.slug
+                }
+              />
             ))}
           </AutoGrid>
         )}

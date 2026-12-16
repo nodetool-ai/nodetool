@@ -52,10 +52,30 @@ const ScenesPage = () => {
       ),
     [documents.data]
   );
-  const open = useCallback(
+  const openUse = useCallback(
     (d: ProjectDocument) => {
       if (projectId) {
-        openTab({ type: d.type, ref: d.ref, title: d.name, projectId });
+        openTab({
+          type: d.type,
+          ref: d.ref,
+          mode: "view",
+          title: d.name,
+          projectId
+        });
+      }
+    },
+    [openTab, projectId]
+  );
+  const openEdit = useCallback(
+    (d: ProjectDocument) => {
+      if (projectId) {
+        openTab({
+          type: d.type,
+          ref: d.ref,
+          mode: "edit",
+          title: d.name,
+          projectId
+        });
       }
     },
     [openTab, projectId]
@@ -132,8 +152,30 @@ const ScenesPage = () => {
                   key={`${d.type}:${d.ref}`}
                   document={d}
                   sourceProjectId={projectId ?? ""}
-                  onOpen={open}
+                  onOpen={openUse}
                   onRename={() => undefined}
+                  actions={
+                    <>
+                      <EditorButton
+                        variant="contained"
+                        color="primary"
+                        density="compact"
+                        onClick={() => openUse(d)}
+                        sx={{ flex: 1 }}
+                      >
+                        {t("simple_entry.modes.use")}
+                      </EditorButton>
+                      <EditorButton
+                        variant="outlined"
+                        color="inherit"
+                        density="compact"
+                        onClick={() => openEdit(d)}
+                        sx={{ flex: 1 }}
+                      >
+                        {t("simple_entry.modes.edit")}
+                      </EditorButton>
+                    </>
+                  }
                 />
               ))}
             </Box>
