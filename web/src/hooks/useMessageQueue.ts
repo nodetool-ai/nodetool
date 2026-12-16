@@ -1,10 +1,12 @@
 import { useState, useCallback, useEffect, useRef } from "react";
 import { MessageContent } from "../stores/ApiTypes";
+import type { MediaGenerationRequest } from "../stores/MediaGenerationStore";
 import { useAutoFocusEnabled } from "./useAutoFocusEnabled";
 
 interface QueuedMessage {
   content: MessageContent[];
   prompt: string;
+  mediaGeneration?: MediaGenerationRequest;
 }
 
 interface UseMessageQueueOptions {
@@ -12,7 +14,8 @@ interface UseMessageQueueOptions {
   isStreaming: boolean;
   onSendMessage: (
     content: MessageContent[],
-    prompt: string
+    prompt: string,
+    mediaGeneration?: MediaGenerationRequest
   ) => void | boolean | Promise<void | boolean>;
   onStop?: () => void;
   textareaRef?: React.RefObject<HTMLTextAreaElement | null>;
@@ -25,7 +28,11 @@ interface UseMessageQueueReturn {
    * queued, `false` when a send failed or another turn is already pending.
    * The caller keeps its prompt and attachments until this resolves.
    */
-  sendMessage: (content: MessageContent[], prompt: string) => Promise<boolean>;
+  sendMessage: (
+    content: MessageContent[],
+    prompt: string,
+    mediaGeneration?: MediaGenerationRequest
+  ) => Promise<boolean>;
   cancelQueued: () => void;
   sendQueuedNow: () => void;
 }
@@ -53,14 +60,19 @@ export function useMessageQueue({
   const sendMessageNow = useCallback(
     async (
       content: MessageContent[],
-      messagePrompt: string
+      messagePrompt: string,
+      mediaGeneration?: MediaGenerationRequest
     ): Promise<boolean> => {
       if (sending.current) {
         return false;
       }
       sending.current = true;
       try {
-        const accepted = sendMessageRef.current(content, messagePrompt);
+        const accepted = sendMessageRef.current(
+          content,
+          messagePrompt,
+          mediaGeneration
+        );
         if (textareaRef?.current && keepFocusAfterSend) {
           // Keep focus in the textarea after sending
           requestAnimationFrame(() => {
@@ -86,7 +98,8 @@ export function useMessageQueue({
   const sendMessage = useCallback(
     async (
       content: MessageContent[],
-      messagePrompt: string
+      messagePrompt: string,
+      mediaGeneration?: MediaGenerationRequest
     ): Promise<boolean> => {
       // A queued message is already pending; drop this one and report it so
       // the caller does not clear the prompt/attachments it still holds.
@@ -95,11 +108,12 @@ export function useMessageQueue({
       }
 
       if (!isLoading && !isStreaming) {
-        return sendMessageNow(content, messagePrompt);
+        return sendMessageNow(content, messagePrompt, mediaGeneration);
       } else {
         setQueuedMessage({
           content,
-          prompt: messagePrompt
+          prompt: messagePrompt,
+          mediaGeneration
         });
       }
       return true;
@@ -110,7 +124,13 @@ export function useMessageQueue({
   const sendQueued = useCallback(
     async (message: QueuedMessage) => {
       attemptedQueuedMessage.current = message;
-      if (await sendMessageNow(message.content, message.prompt)) {
+      if (
+        await sendMessageNow(
+          message.content,
+          message.prompt,
+          message.mediaGeneration
+        )
+      ) {
         setQueuedMessage((current) => (current === message ? null : current));
       }
     },

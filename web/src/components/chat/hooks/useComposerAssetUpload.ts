@@ -14,7 +14,8 @@ import { useNotificationStore } from "../../../stores/NotificationStore";
  * first file appears in the composer without waiting for the rest.
  */
 export const useComposerAssetUpload = (
-  onAssetsUploaded: (files: DroppedFile[]) => void
+  onAssetsUploaded: (files: DroppedFile[]) => void,
+  projectId?: string
 ) => {
   const [pending, setPending] = useState(0);
   const uploadAsset = useAssetUpload((state) => state.uploadAsset);
@@ -31,6 +32,7 @@ export const useComposerAssetUpload = (
       for (const file of files) {
         uploadAsset({
           file,
+          ...(projectId ? { project_id: projectId } : {}),
           onCompleted: (asset) => {
             settle();
             onAssetsUploaded([assetToDroppedFile(asset)]);
@@ -46,7 +48,7 @@ export const useComposerAssetUpload = (
         });
       }
     },
-    [uploadAsset, onAssetsUploaded, addNotification]
+    [uploadAsset, onAssetsUploaded, addNotification, projectId]
   );
 
   return { uploadFiles, isUploading: pending > 0 };

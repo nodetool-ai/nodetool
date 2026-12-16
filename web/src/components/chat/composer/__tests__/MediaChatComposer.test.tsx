@@ -1,5 +1,5 @@
 import "@testing-library/jest-dom";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ThemeProvider } from "@mui/material/styles";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -7,6 +7,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import MediaChatComposer from "../MediaChatComposer";
 import mockTheme from "../../../../__mocks__/themeMock";
 import useGlobalChatStore from "../../../../stores/GlobalChatStore";
+import useMediaGenerationStore from "../../../../stores/MediaGenerationStore";
 import { useChatDraftStore } from "../../../../stores/ChatDraftStore";
 import { useProvidersByCapability } from "../../../../hooks/useProviders";
 import { asTextArea, stub } from "../../../../test-utils/doubles";
@@ -203,20 +204,95 @@ describe("MediaChatComposer", () => {
     useGlobalChatStore.setState({ selectedModel: CHAT_MODEL });
   });
 
-  it("renders the attach and model chips cleanly in default approval mode and hides the inline permission pill", () => {
+  it("renders the mode switch, attach and model chips in default approval mode and hides the inline permission pill", () => {
     useGlobalChatStore.getState().setPermissionMode(THREAD_ID, "default");
     const { container } = renderComposer(jest.fn());
 
     expect(
       screen.getByRole("button", { name: "Add to message" })
     ).toBeVisible();
-    expect(
-      screen.queryByRole("button", { name: "Chat" })
-    ).not.toBeInTheDocument();
+    const kinds = screen.getByRole("group", { name: "What to create" });
+    expect(within(kinds).getByRole("button", { name: "Chat" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+    expect(within(kinds).getByRole("button", { name: "Image" })).toBeVisible();
+    expect(within(kinds).getByRole("button", { name: "Video" })).toBeVisible();
+    expect(within(kinds).getByRole("button", { name: "Audio" })).toBeVisible();
     expect(screen.getByRole("button", { name: "GPT-4" })).toBeVisible();
     expect(
       container.querySelector(".permission-selector-trigger")
     ).not.toBeInTheDocument();
+  });
+
+  it("switches to Image mode, shows the image model chip, and sends a mediaGeneration payload on Enter", async () => {
+    const user = userEvent.setup();
+    const onSendMessage = jest.fn();
+    useMediaGenerationStore.setState({
+      image: {
+        ...useMediaGenerationStore.getState().image,
+        model: {
+          type: "image_model",
+          id: "flux-pro",
+          name: "Flux Pro",
+          provider: "fal_ai" as never,
+          path: ""
+        }
+      }
+    });
+
+    renderComposer(onSendMessage);
+
+    const kinds = screen.getByRole("group", { name: "What to create" });
+    await user.click(within(kinds).getByRole("button", { name: "Image" }));
+
+    expect(screen.getByRole("button", { name: "Flux Pro" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Generate" })).toBeVisible();
+
+    const textbox = asTextArea(screen.getByRole("textbox"));
+    await user.click(textbox);
+    await user.keyboard("a coastal lighthouse{Enter}");
+
+    expect(onSendMessage).toHaveBeenCalledTimes(1);
+    const [content, prompt, mediaGeneration] = onSendMessage.mock.calls[0];
+    expect(content).toEqual([{ type: "text", text: "a coastal lighthouse" }]);
+    expect(prompt).toBe("a coastal lighthouse");
+    expect(mediaGeneration).toMatchObject({
+      mode: "image",
+      provider: "fal_ai",
+      model: "flux-pro"
+    });
+  });
+
+  it("switches to Image Edit and requires a reference attachment before sending", async () => {
+    const user = userEvent.setup();
+    const onSendMessage = jest.fn();
+    useMediaGenerationStore.setState({
+      imageEdit: {
+        ...useMediaGenerationStore.getState().imageEdit,
+        model: {
+          type: "image_model",
+          id: "kontext",
+          name: "Kontext",
+          provider: "fal_ai" as never,
+          path: ""
+        }
+      }
+    });
+
+    renderComposer(onSendMessage);
+
+    const kinds = screen.getByRole("group", { name: "What to create" });
+    await user.click(within(kinds).getByRole("button", { name: "Image" }));
+    const modes = screen.getByRole("group", { name: "How to create it" });
+    await user.click(within(modes).getByRole("button", { name: "Edit" }));
+
+    const textbox = asTextArea(screen.getByRole("textbox"));
+    await user.click(textbox);
+    await user.keyboard("make it sunset{Enter}");
+
+    expect(onSendMessage).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Add picture" })).toBeVisible();
   });
 
   // UX study 4 D6: the composer's picker marked the current model only with
