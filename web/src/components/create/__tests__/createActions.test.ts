@@ -1,9 +1,14 @@
 import type { CreateFeedItem } from "../createFeed";
 import {
+  applyTakeToPrompt,
+  canEditFeedItem,
   canOpenAsWorkflow,
+  canUseFeedItem,
   generationToWorkflowGraph,
   retakeRequest
 } from "../createActions";
+import { createDraftOf, useCreateViewStore } from "../../../stores/CreateViewStore";
+import useMediaGenerationStore from "../../../stores/MediaGenerationStore";
 
 const item = (overrides: Partial<CreateFeedItem> = {}): CreateFeedItem => ({
   key: "g:a",
@@ -46,10 +51,66 @@ describe("retakeRequest", () => {
 });
 
 describe("open as workflow", () => {
-  it("is offered only for a generation that carries presets", () => {
-    expect(canOpenAsWorkflow(item())).toBe(false);
+  it("is offered for every generated take (with or without presets) and plain library media supports Use/Edit", () => {
+    expect(canOpenAsWorkflow(item())).toBe(true);
     expect(canOpenAsWorkflow(item({ presetIds: ["camera.arc"] }))).toBe(true);
     expect(canOpenAsWorkflow(item({ presetIds: ["camera.arc"], request: null }))).toBe(false);
+
+    const libraryImage = item({
+      kind: "image",
+      prompt: null,
+      request: null,
+      assetId: "lib-img-1"
+    });
+    expect(canUseFeedItem(libraryImage)).toBe(true);
+    expect(canEditFeedItem(libraryImage)).toBe(true);
+  });
+
+  it("builds a preset-free workflow for plain image, speech, and music takes", () => {
+    const imgGraph = generationToWorkflowGraph(
+      item({
+        kind: "image",
+        prompt: "a red fox",
+        request: { mode: "image", provider: "fal_ai", model: "flux" }
+      })
+    );
+    expect(imgGraph.nodes.find((n) => n.id === "generate")?.type).toBe("nodetool.image.TextToImage");
+
+    const ttsGraph = generationToWorkflowGraph(
+      item({
+        kind: "audio",
+        prompt: "hello",
+        request: { mode: "audio", provider: "openai", model: "tts-1", voice: "nova" }
+      })
+    );
+    expect(ttsGraph.nodes.find((n) => n.id === "generate")?.type).toBe("nodetool.audio.TextToSpeech");
+
+    const musicGraph = generationToWorkflowGraph(
+      item({
+        kind: "audio",
+        prompt: "ambient",
+        request: { mode: "music", provider: "fal_ai", model: "musicgen", duration: 15 }
+      })
+    );
+    expect(musicGraph.nodes.find((n) => n.id === "generate")?.type).toBe("nodetool.audio.TextToMusic");
+  });
+
+  it("loads a take's prompt, mode, model, and references back into the prompt bar on Use", () => {
+    applyTakeToPrompt(
+      item({
+        kind: "image",
+        prompt: "stormy coast",
+        request: { mode: "image_edit", provider: "fal_ai", model: "kontext", source_asset_id: "src-1" }
+      }),
+      "session-use"
+    );
+    const draft = createDraftOf(useCreateViewStore.getState(), "session-use");
+    expect(draft.mode).toBe("image_edit");
+    expect(draft.prompt).toBe("stormy coast");
+    expect(draft.references).toEqual([
+      { assetId: "src-1", contentType: "image/png", name: "src-1" }
+    ]);
+    expect(useMediaGenerationStore.getState().imageEdit.model?.id).toBe("kontext");
   });
 
   it("builds the graph presetToWorkflow returns for one preset", () => {
