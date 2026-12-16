@@ -437,14 +437,12 @@ export const createMediaComposerStyles = (theme: Theme) =>
           flexWrap: "wrap",
           rowGap: theme.spacing(SPACING.xs)
         },
+        // The setting chips flow in one wrapping row with the + button and
+        // the takes chip, so + never sits alone on its own line.
         ".create-mode-chips": {
-          flex: "1 1 auto",
-          flexWrap: "wrap",
-          overflowX: "visible",
-          paddingRight: 0,
-          maskImage: "none",
-          rowGap: theme.spacing(SPACING.xs),
+          display: "contents",
           ".media-control-chip": {
+            flexShrink: 0,
             height: CONTROL.height.sm,
             padding: `0 ${theme.spacing(SPACING.sm)}`
           }
@@ -456,6 +454,27 @@ export const createMediaComposerStyles = (theme: Theme) =>
       },
       ".media-file-preview-row, .mentioned-entities": {
         padding: `0 ${theme.spacing(3)}`
+      },
+      // The idle bar is always empty, so its one line is the placeholder:
+      // it ends in an ellipsis instead of growing the bar to three lines,
+      // and the kind button shows its icon only to leave the prompt room.
+      ".prompt-input-row.compact": {
+        "textarea.media-compose-input": {
+          whiteSpace: "nowrap",
+          overflow: "hidden",
+          textOverflow: "ellipsis",
+          padding: `${theme.spacing(SPACING.xs)} ${theme.spacing(SPACING.sm)}`,
+          "&::placeholder": {
+            whiteSpace: "nowrap",
+            overflow: "hidden",
+            textOverflow: "ellipsis"
+          }
+        },
+        ".prompt-kind-button": {
+          padding: `0 ${theme.spacing(SPACING.sm)}`,
+          ".MuiButton-startIcon": { margin: 0 },
+          ".prompt-kind-label": { display: "none" }
+        }
       },
       // Keep the left chip cluster unclipped at its natural width on phones;
       // the trailing model chip truncates cleanly inside .media-primary-action.
