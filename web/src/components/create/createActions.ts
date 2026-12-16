@@ -1,14 +1,18 @@
 /**
  * What a Create grid item can do beyond showing its result.
  *
- * Send to timeline reuses the asset browser's "Create timeline from video"
- * (`useEditVideoAsset`). There is no Send to storyboard: the only path that
- * attaches an asset to a shot is the storyboard agent tool, which needs a board
- * and a shot target, so the grid omits it rather than invent a picker.
+ * - `Use` loads a take's prompt, mode, model, settings, and source references
+ *   back into the prompt bar so the user can tweak inputs and run it again.
+ * - `Edit` builds an editable workflow graph behind any generated take (with
+ *   or without presets, covering image, video, speech, and music) and opens it
+ *   in the workflow editor.
+ * - Send to timeline reuses the asset browser's "Create timeline from video"
+ *   (`useEditVideoAsset`).
  */
 import {
   compilePresets,
   presetToWorkflow,
+  renderedWorkflow,
   type Preset,
   type PresetMode
 } from "@nodetool-ai/presets";
@@ -16,7 +20,17 @@ import type { Graph } from "../../stores/ApiTypes";
 import { presetCatalog } from "../../lib/presets/catalog";
 import type { CreateFeedItem } from "./createFeed";
 import type { GenerationRequestSettings } from "../../stores/GenerationActivityStore";
-import type { CreateReference } from "../../stores/CreateViewStore";
+import useMediaGenerationStore, {
+  type AudioFormat,
+  type ImageResolution,
+  type PresetMediaMode,
+  type VideoResolution
+} from "../../stores/MediaGenerationStore";
+import {
+  useCreateViewStore,
+  type CreateMode,
+  type CreateReference
+} from "../../stores/CreateViewStore";
 import { batchSeeds } from "./createRequest";
 
 /** The request a retake sends: the same settings and prompt, a fresh seed. */
@@ -44,6 +58,14 @@ const PRESET_MODES: ReadonlySet<string> = new Set<PresetMode>([
   "video_edit"
 ]);
 
+type AudioWorkflowMode = "audio" | "music";
+type SupportedWorkflowMode = PresetMode | AudioWorkflowMode;
+
+const AUDIO_WORKFLOW_MODES: ReadonlySet<string> = new Set<AudioWorkflowMode>([
+  "audio",
+  "music"
+]);
+
 interface WorkflowModel {
   provider: string;
   id: string;
@@ -52,74 +74,214 @@ interface WorkflowModel {
 /** The model and mode an item needs to become a workflow, or null. */
 const workflowTarget = (
   item: CreateFeedItem
-): { mode: PresetMode; model: WorkflowModel } | null => {
+): { mode: SupportedWorkflowMode; model: WorkflowModel } | null => {
   const { request } = item;
-  if (!request || item.presetIds.length === 0) {
+  if (!request) {
     return null;
   }
   const { mode, provider, model } = request;
-  if (
-    typeof mode !== "string" ||
-    !PRESET_MODES.has(mode) ||
-    typeof provider !== "string" ||
-    typeof model !== "string"
-  ) {
+  if (typeof mode !== "string" || typeof provider !== "string" || typeof model !== "string") {
     return null;
   }
+  if (AUDIO_WORKFLOW_MODES.has(mode)) {
+    return { mode: mode as AudioWorkflowMode, model: { provider, id: model } };
+  }
+  if (!PRESET_MODES.has(mode)) {
+    return null;
+  }
+  const resolvedMode =
+    mode === "video" && request.capability === "reference_to_video"
+      ? "reference_to_video"
+      : mode === "video" && request.source_asset_id
+        ? "image_to_video"
+        : mode;
   return {
-    mode: (mode === "video" && request.source_asset_id
-      ? "image_to_video"
-      : mode) as PresetMode,
+    mode: resolvedMode as PresetMode,
     model: { provider, id: model }
   };
 };
 
 /**
- * Open as workflow is offered for a generation that carries presets: that is
- * the case `presetToWorkflow` builds a graph for. A plain generation has no
- * helper that builds one, so the action is hidden there.
+ * Edit / Open as workflow is available for every generated take whose request
+ * recorded a supported mode, provider, and model (with or without presets).
  */
 export const canOpenAsWorkflow = (item: CreateFeedItem): boolean =>
   workflowTarget(item) !== null;
 
 /**
- * The graph for a generation's presets. One preset goes through
- * `presetToWorkflow` as is. A stack takes that graph's shape for the first
- * preset, then swaps in the prompt and parameters compiled for the whole
- * stack, so the ejected graph produces what the generation did.
+ * Use is available for any take that has generation settings or a prompt to
+ * load back into the prompt bar.
+ */
+export const canUseTake = (item: CreateFeedItem): boolean =>
+  item.request !== null || Boolean(item.prompt);
+
+const audioTakeToWorkflowGraph = (
+  mode: AudioWorkflowMode,
+  model: WorkflowModel,
+  item: CreateFeedItem
+): Graph => {
+  const prompt = item.prompt ?? "";
+  const request = item.request ?? {};
+  if (mode === "audio") {
+    const voice = typeof request.voice === "string" ? request.voice : undefined;
+    const speed = typeof request.speed === "number" ? request.speed : undefined;
+    const ttsModel: Record<string, unknown> = {
+      type: "tts_model",
+      provider: model.provider,
+      id: model.id,
+      name: model.id
+    };
+    if (voice) {
+      ttsModel.selected_voice = voice;
+    }
+    const ttsData: Record<string, unknown> = { model: ttsModel };
+    if (speed !== undefined) {
+      ttsData.speed = speed;
+    }
+    return {
+      nodes: [
+        {
+          id: "prompt",
+          type: "nodetool.input.StringInput",
+          data: { name: "text", value: prompt },
+          ui_properties: { position: { x: 80, y: 80 } }
+        },
+        {
+          id: "generate",
+          type: "nodetool.audio.TextToSpeech",
+          data: ttsData,
+          ui_properties: { position: { x: 420, y: 80 } }
+        },
+        {
+          id: "output",
+          type: "nodetool.output.Output",
+          data: { name: "result" },
+          ui_properties: { position: { x: 760, y: 80 } }
+        }
+      ],
+      edges: [
+        {
+          id: "prompt-generate",
+          source: "prompt",
+          sourceHandle: "output",
+          target: "generate",
+          targetHandle: "text"
+        },
+        {
+          id: "generate-output",
+          source: "generate",
+          sourceHandle: "audio",
+          target: "output",
+          targetHandle: "value"
+        }
+      ]
+    };
+  }
+  const duration =
+    typeof request.duration === "number" ? request.duration : undefined;
+  const musicData: Record<string, unknown> = {
+    model: {
+      type: "music_model",
+      provider: model.provider,
+      id: model.id,
+      name: model.id
+    }
+  };
+  if (duration !== undefined) {
+    musicData.duration = duration;
+  }
+  return {
+    nodes: [
+      {
+        id: "prompt",
+        type: "nodetool.input.StringInput",
+        data: { name: "prompt", value: prompt },
+        ui_properties: { position: { x: 80, y: 80 } }
+      },
+      {
+        id: "generate",
+        type: "nodetool.audio.TextToMusic",
+        data: musicData,
+        ui_properties: { position: { x: 420, y: 80 } }
+      },
+      {
+        id: "output",
+        type: "nodetool.output.Output",
+        data: { name: "result" },
+        ui_properties: { position: { x: 760, y: 80 } }
+      }
+    ],
+    edges: [
+      {
+        id: "prompt-generate",
+        source: "prompt",
+        sourceHandle: "output",
+        target: "generate",
+        targetHandle: "prompt"
+      },
+      {
+        id: "generate-output",
+        source: "generate",
+        sourceHandle: "audio",
+        target: "output",
+        targetHandle: "value"
+      }
+    ]
+  };
+};
+
+/**
+ * Builds an editable workflow graph for any generated take.
+ * - Preset generations eject via `presetToWorkflow` (+ `compilePresets` for stacks).
+ * - Plain image/video generations eject via `renderedWorkflow` (plus source input).
+ * - Speech and music generations build a `TextToSpeech` / `TextToMusic` graph.
  */
 export const generationToWorkflowGraph = (item: CreateFeedItem): Graph => {
   const target = workflowTarget(item);
   if (!target) {
-    throw new Error("This generation has no presets to build a workflow from.");
+    throw new Error("This take has no recorded settings to build a workflow from.");
   }
-  const presets = item.presetIds.map((id) => {
-    const preset = presetCatalog.getPreset(id);
-    if (!preset) {
-      throw new Error(`The preset ${id} is not in the catalogue any more.`);
-    }
-    return preset;
-  });
-  const [first] = presets;
-  const ejected = presetToWorkflow(first as Preset, {
-    model: target.model,
-    mode: target.mode
-  });
-  if (presets.length > 1) {
-    const compiled = compilePresets(item.presetIds, {
-      catalog: presetCatalog,
-      modelId: target.model.id,
-      mode: target.mode,
-      prompt: "{{ prompt }}"
-    });
-    for (const node of ejected.nodes) {
-      if (node.id === "template") {
-        node.data = { ...node.data, string: compiled.prompt };
-      } else if (node.id === "generate") {
-        node.data = { ...node.data, ...compiled.params };
+  if (target.mode === "audio" || target.mode === "music") {
+    return audioTakeToWorkflowGraph(target.mode, target.model, item);
+  }
+
+  const ejected = (() => {
+    if (item.presetIds.length > 0) {
+      const presets = item.presetIds.map((id) => {
+        const preset = presetCatalog.getPreset(id);
+        if (!preset) {
+          throw new Error(`The preset ${id} is not in the catalogue any more.`);
+        }
+        return preset;
+      });
+      const [first] = presets;
+      const graph = presetToWorkflow(first as Preset, {
+        model: target.model,
+        mode: target.mode
+      });
+      if (presets.length > 1) {
+        const compiled = compilePresets(item.presetIds, {
+          catalog: presetCatalog,
+          modelId: target.model.id,
+          mode: target.mode,
+          prompt: "{{ prompt }}"
+        });
+        for (const node of graph.nodes) {
+          if (node.id === "template") {
+            node.data = { ...node.data, string: compiled.prompt };
+          } else if (node.id === "generate") {
+            node.data = { ...node.data, ...compiled.params };
+          }
+        }
       }
+      return graph;
     }
-  }
+    return renderedWorkflow(
+      { model: target.model, mode: target.mode },
+      item.prompt ?? ""
+    );
+  })();
+
   const promptInput = ejected.nodes.find((node) => node.id === "prompt");
   if (promptInput) promptInput.data.value = item.prompt ?? "";
   const generate = ejected.nodes.find((node) => node.id === "generate");
@@ -138,9 +300,24 @@ export const generationToWorkflowGraph = (item: CreateFeedItem): Graph => {
       generate.data.duration_seconds = item.request.duration;
     if (typeof item.request.source_asset_id === "string") {
       const type = target.mode === "video_edit" ? "video" : "image";
-      const input = ejected.nodes.find((node) => node.id === type);
-      if (input)
-        input.data.value = { type, asset_id: item.request.source_asset_id };
+      let input = ejected.nodes.find((node) => node.id === type);
+      if (!input) {
+        input = {
+          id: type,
+          type: type === "video" ? "nodetool.input.VideoInput" : "nodetool.input.ImageInput",
+          data: { name: type },
+          position: { x: 80, y: 320 }
+        };
+        ejected.nodes.push(input);
+        ejected.edges.push({
+          id: `${type}-generate`,
+          source: type,
+          sourceHandle: "output",
+          target: "generate",
+          targetHandle: type
+        });
+      }
+      input.data.value = { type, asset_id: item.request.source_asset_id };
     }
   }
   return {
@@ -150,6 +327,282 @@ export const generationToWorkflowGraph = (item: CreateFeedItem): Graph => {
     })),
     edges: ejected.edges
   };
+};
+
+/** Resolve the CreateMode matching a recorded generation request. */
+const createModeFromRequest = (
+  request: GenerationRequestSettings | null,
+  fallbackKind: CreateFeedItem["kind"]
+): CreateMode => {
+  const mode = request?.mode;
+  if (mode === "image" || mode === "image_edit" || mode === "audio" || mode === "music") {
+    return mode;
+  }
+  if (mode === "video_edit") {
+    return "retake";
+  }
+  if (mode === "video_extend") {
+    return "extend";
+  }
+  if (mode === "video") {
+    if (request?.capability === "reference_to_video") {
+      return "reference_to_video";
+    }
+    if (request?.source_asset_id) {
+      return "image_to_video";
+    }
+    return "video";
+  }
+  if (fallbackKind === "video") return "video";
+  if (fallbackKind === "audio") return "audio";
+  return "image";
+};
+
+const extractRequestReferences = (
+  request: GenerationRequestSettings | null,
+  mode: CreateMode
+): CreateReference[] => {
+  if (!request) {
+    return [];
+  }
+  const refs: CreateReference[] = [];
+  const pushRef = (assetId: unknown, contentType: string, label: string) => {
+    if (typeof assetId === "string" && assetId.length > 0) {
+      refs.push({ assetId, contentType, name: label });
+    }
+  };
+  if (typeof request.source_asset_id === "string") {
+    const isVideoSource = mode === "retake" || mode === "extend";
+    pushRef(
+      request.source_asset_id,
+      isVideoSource ? "video/mp4" : "image/png",
+      request.source_asset_id
+    );
+  }
+  if (Array.isArray(request.reference_images)) {
+    for (const ref of request.reference_images) {
+      if (ref && typeof ref === "object" && "asset_id" in ref) {
+        const assetId = (ref as { asset_id?: unknown }).asset_id;
+        pushRef(assetId, "image/png", String(assetId ?? "image"));
+      }
+    }
+  }
+  if (Array.isArray(request.reference_videos)) {
+    for (const ref of request.reference_videos) {
+      if (ref && typeof ref === "object" && "asset_id" in ref) {
+        const assetId = (ref as { asset_id?: unknown }).asset_id;
+        pushRef(assetId, "video/mp4", String(assetId ?? "video"));
+      }
+    }
+  }
+  return refs;
+};
+
+/**
+ * Loads a take's mode, prompt, model, settings, and references into the
+ * composer stores so the user can edit inputs and run it again.
+ */
+export const applyTakeToPrompt = (item: CreateFeedItem, draftId: string): void => {
+  const createStore = useCreateViewStore.getState();
+  const mediaStore = useMediaGenerationStore.getState();
+  const request = item.request;
+  const mode = createModeFromRequest(request, item.kind);
+
+  createStore.setMode(draftId, mode);
+  if (item.prompt !== null) {
+    createStore.setPrompt(draftId, item.prompt);
+  }
+  createStore.clearReferences(draftId);
+  const refs = extractRequestReferences(request, mode);
+  if (refs.length > 0) {
+    createStore.addReferences(draftId, refs);
+  }
+
+  if (!request) {
+    return;
+  }
+
+  const provider = typeof request.provider === "string" ? request.provider : null;
+  const modelId = typeof request.model === "string" ? request.model : null;
+  const aspectRatio =
+    typeof request.aspect_ratio === "string" ? request.aspect_ratio : undefined;
+  const duration =
+    typeof request.duration === "number" ? request.duration : undefined;
+
+  if (mode === "image" || mode === "image_edit") {
+    const resolution =
+      request.resolution === "1K" ||
+      request.resolution === "2K" ||
+      request.resolution === "4K"
+        ? (request.resolution as ImageResolution)
+        : undefined;
+    const model =
+      provider && modelId
+        ? {
+            type: "image_model" as const,
+            provider: provider as never,
+            id: modelId,
+            name: modelId,
+            path: ""
+          }
+        : undefined;
+    if (mode === "image") {
+      const params: Parameters<typeof mediaStore.setImageParams>[0] = {};
+      if (model) {
+        params.model = model;
+      }
+      if (aspectRatio) {
+        params.aspectRatio = aspectRatio;
+      }
+      if (resolution) {
+        params.resolution = resolution;
+      }
+      mediaStore.setImageParams(params);
+    } else {
+      const params: Parameters<typeof mediaStore.setImageEditParams>[0] = {};
+      if (model) {
+        params.model = model;
+      }
+      if (aspectRatio) {
+        params.aspectRatio = aspectRatio;
+      }
+      if (resolution) {
+        params.resolution = resolution;
+      }
+      if (typeof request.strength === "number") {
+        params.strength = request.strength;
+      }
+      if (typeof request.num_inference_steps === "number") {
+        params.numInferenceSteps = request.num_inference_steps;
+      }
+      mediaStore.setImageEditParams(params);
+    }
+  } else if (
+    mode === "video" ||
+    mode === "image_to_video" ||
+    mode === "reference_to_video" ||
+    mode === "retake" ||
+    mode === "extend"
+  ) {
+    const resolution =
+      request.resolution === "480p" ||
+      request.resolution === "720p" ||
+      request.resolution === "1080p" ||
+      request.resolution === "4k"
+        ? (request.resolution as VideoResolution)
+        : undefined;
+    const model =
+      provider && modelId
+        ? {
+            type: "video_model" as const,
+            provider: provider as never,
+            id: modelId,
+            name: modelId,
+            path: ""
+          }
+        : undefined;
+    if (mode === "video" || mode === "image_to_video" || mode === "reference_to_video") {
+      const params: Parameters<typeof mediaStore.setVideoParams>[0] = {};
+      if (model) {
+        params.model = model;
+      }
+      if (aspectRatio) {
+        params.aspectRatio = aspectRatio;
+      }
+      if (resolution) {
+        params.resolution = resolution;
+      }
+      if (duration !== undefined) {
+        params.duration = duration;
+      }
+      if (mode === "video") {
+        mediaStore.setVideoParams(params);
+      } else if (mode === "image_to_video") {
+        mediaStore.setImageToVideoParams(params);
+      } else {
+        mediaStore.setReferenceToVideoParams(params);
+      }
+    } else if (mode === "retake") {
+      const params: Parameters<typeof mediaStore.setRetakeParams>[0] = {};
+      if (model) {
+        params.model = model;
+      }
+      mediaStore.setRetakeParams(params);
+    } else if (mode === "extend") {
+      const params: Parameters<typeof mediaStore.setExtendParams>[0] = {};
+      if (model) {
+        params.model = model;
+      }
+      if (duration !== undefined) {
+        params.duration = duration;
+      }
+      mediaStore.setExtendParams(params);
+    }
+  } else if (mode === "audio") {
+    const voice = typeof request.voice === "string" ? request.voice : undefined;
+    const model =
+      provider && modelId
+        ? {
+            type: "tts_model" as const,
+            provider: provider as never,
+            id: modelId,
+            name: modelId,
+            path: "",
+            voices: voice ? [voice] : [],
+            selected_voice: voice ?? ""
+          }
+        : undefined;
+    const params: Parameters<typeof mediaStore.setAudioParams>[0] = {};
+    if (model) {
+      params.model = model;
+    }
+    if (voice) {
+      params.voice = voice;
+    }
+    if (typeof request.speed === "number") {
+      params.speed = request.speed;
+    }
+    if (
+      request.audio_format === "mp3" ||
+      request.audio_format === "wav" ||
+      request.audio_format === "ogg" ||
+      request.audio_format === "flac"
+    ) {
+      params.format = request.audio_format as AudioFormat;
+    }
+    mediaStore.setAudioParams(params);
+  } else if (mode === "music") {
+    const model =
+      provider && modelId
+        ? {
+            type: "music_model" as const,
+            provider: provider as never,
+            id: modelId,
+            name: modelId,
+            path: ""
+          }
+        : undefined;
+    const params: Parameters<typeof mediaStore.setMusicParams>[0] = {};
+    if (model) {
+      params.model = model;
+    }
+    if (duration !== undefined) {
+      params.duration = duration;
+    }
+    mediaStore.setMusicParams(params);
+  }
+
+  if (
+    item.presetIds.length > 0 &&
+    (mode === "image" ||
+      mode === "image_edit" ||
+      mode === "video" ||
+      mode === "image_to_video" ||
+      mode === "reference_to_video" ||
+      mode === "retake")
+  ) {
+    mediaStore.setPresetIds(mode as PresetMediaMode, item.presetIds);
+  }
 };
 
 /** The content type an item's asset is attached under when its record is not loaded. */

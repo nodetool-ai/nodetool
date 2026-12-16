@@ -61,7 +61,12 @@ import {
 } from "../ui_primitives";
 import CreateGridItem, { type CreateGridItemActions } from "./CreateGridItem";
 import CreatePromptBar from "./CreatePromptBar";
-import { generationToWorkflowGraph, referenceFromItem, retakeRequest } from "./createActions";
+import {
+  applyTakeToPrompt,
+  generationToWorkflowGraph,
+  referenceFromItem,
+  retakeRequest
+} from "./createActions";
 import type { CreateFeedItem } from "./createFeed";
 import { nameSessionAfterPrompt } from "./openCreateSession";
 import { submitCreateBatch } from "./submitCreateBatch";
@@ -221,6 +226,10 @@ const CreateSurface = ({
     () => ({
       onOpen: (item) => {
         void loadAsset(item).then((asset) => asset && setViewing(asset));
+      },
+      onUse: (item) => {
+        applyTakeToPrompt(item, draftId);
+        promptRef.current?.focus();
       },
       onDownload: (item) => {
         const assetId = item.assetId;
