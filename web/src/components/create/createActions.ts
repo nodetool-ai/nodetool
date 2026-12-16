@@ -139,6 +139,19 @@ const audioTakeToWorkflowGraph = (
   if (mode === "audio") {
     const voice = typeof request.voice === "string" ? request.voice : undefined;
     const speed = typeof request.speed === "number" ? request.speed : undefined;
+    const ttsModel: Record<string, unknown> = {
+      type: "tts_model",
+      provider: model.provider,
+      id: model.id,
+      name: model.id
+    };
+    if (voice) {
+      ttsModel.selected_voice = voice;
+    }
+    const ttsData: Record<string, unknown> = { model: ttsModel };
+    if (speed !== undefined) {
+      ttsData.speed = speed;
+    }
     return {
       nodes: [
         {
@@ -150,16 +163,7 @@ const audioTakeToWorkflowGraph = (
         {
           id: "generate",
           type: "nodetool.audio.TextToSpeech",
-          data: {
-            model: {
-              type: "tts_model",
-              provider: model.provider,
-              id: model.id,
-              name: model.id,
-              ...(voice ? { selected_voice: voice } : {})
-            },
-            ...(speed !== undefined ? { speed } : {})
-          },
+          data: ttsData,
           ui_properties: { position: { x: 420, y: 80 } }
         },
         {
@@ -189,6 +193,17 @@ const audioTakeToWorkflowGraph = (
   }
   const duration =
     typeof request.duration === "number" ? request.duration : undefined;
+  const musicData: Record<string, unknown> = {
+    model: {
+      type: "music_model",
+      provider: model.provider,
+      id: model.id,
+      name: model.id
+    }
+  };
+  if (duration !== undefined) {
+    musicData.duration = duration;
+  }
   return {
     nodes: [
       {
@@ -200,15 +215,7 @@ const audioTakeToWorkflowGraph = (
       {
         id: "generate",
         type: "nodetool.audio.TextToMusic",
-        data: {
-          model: {
-            type: "music_model",
-            provider: model.provider,
-            id: model.id,
-            name: model.id
-          },
-          ...(duration !== undefined ? { duration } : {})
-        },
+        data: musicData,
         ui_properties: { position: { x: 420, y: 80 } }
       },
       {
@@ -454,21 +461,35 @@ export const applyTakeToPrompt = (item: CreateFeedItem, draftId: string): void =
           }
         : undefined;
     if (mode === "image") {
-      mediaStore.setImageParams({
-        ...(model ? { model } : {}),
-        ...(aspectRatio ? { aspectRatio } : {}),
-        ...(resolution ? { resolution } : {})
-      });
+      const params: Parameters<typeof mediaStore.setImageParams>[0] = {};
+      if (model) {
+        params.model = model;
+      }
+      if (aspectRatio) {
+        params.aspectRatio = aspectRatio;
+      }
+      if (resolution) {
+        params.resolution = resolution;
+      }
+      mediaStore.setImageParams(params);
     } else {
-      mediaStore.setImageEditParams({
-        ...(model ? { model } : {}),
-        ...(aspectRatio ? { aspectRatio } : {}),
-        ...(resolution ? { resolution } : {}),
-        ...(typeof request.strength === "number" ? { strength: request.strength } : {}),
-        ...(typeof request.num_inference_steps === "number"
-          ? { numInferenceSteps: request.num_inference_steps }
-          : {})
-      });
+      const params: Parameters<typeof mediaStore.setImageEditParams>[0] = {};
+      if (model) {
+        params.model = model;
+      }
+      if (aspectRatio) {
+        params.aspectRatio = aspectRatio;
+      }
+      if (resolution) {
+        params.resolution = resolution;
+      }
+      if (typeof request.strength === "number") {
+        params.strength = request.strength;
+      }
+      if (typeof request.num_inference_steps === "number") {
+        params.numInferenceSteps = request.num_inference_steps;
+      }
+      mediaStore.setImageEditParams(params);
     }
   } else if (
     mode === "video" ||
@@ -494,34 +515,42 @@ export const applyTakeToPrompt = (item: CreateFeedItem, draftId: string): void =
             path: ""
           }
         : undefined;
-    if (mode === "video") {
-      mediaStore.setVideoParams({
-        ...(model ? { model } : {}),
-        ...(aspectRatio ? { aspectRatio } : {}),
-        ...(resolution ? { resolution } : {}),
-        ...(duration !== undefined ? { duration } : {})
-      });
-    } else if (mode === "image_to_video") {
-      mediaStore.setImageToVideoParams({
-        ...(model ? { model } : {}),
-        ...(aspectRatio ? { aspectRatio } : {}),
-        ...(resolution ? { resolution } : {}),
-        ...(duration !== undefined ? { duration } : {})
-      });
-    } else if (mode === "reference_to_video") {
-      mediaStore.setReferenceToVideoParams({
-        ...(model ? { model } : {}),
-        ...(aspectRatio ? { aspectRatio } : {}),
-        ...(resolution ? { resolution } : {}),
-        ...(duration !== undefined ? { duration } : {})
-      });
+    if (mode === "video" || mode === "image_to_video" || mode === "reference_to_video") {
+      const params: Parameters<typeof mediaStore.setVideoParams>[0] = {};
+      if (model) {
+        params.model = model;
+      }
+      if (aspectRatio) {
+        params.aspectRatio = aspectRatio;
+      }
+      if (resolution) {
+        params.resolution = resolution;
+      }
+      if (duration !== undefined) {
+        params.duration = duration;
+      }
+      if (mode === "video") {
+        mediaStore.setVideoParams(params);
+      } else if (mode === "image_to_video") {
+        mediaStore.setImageToVideoParams(params);
+      } else {
+        mediaStore.setReferenceToVideoParams(params);
+      }
     } else if (mode === "retake") {
-      mediaStore.setRetakeParams({ ...(model ? { model } : {}) });
+      const params: Parameters<typeof mediaStore.setRetakeParams>[0] = {};
+      if (model) {
+        params.model = model;
+      }
+      mediaStore.setRetakeParams(params);
     } else if (mode === "extend") {
-      mediaStore.setExtendParams({
-        ...(model ? { model } : {}),
-        ...(duration !== undefined ? { duration } : {})
-      });
+      const params: Parameters<typeof mediaStore.setExtendParams>[0] = {};
+      if (model) {
+        params.model = model;
+      }
+      if (duration !== undefined) {
+        params.duration = duration;
+      }
+      mediaStore.setExtendParams(params);
     }
   } else if (mode === "audio") {
     const voice = typeof request.voice === "string" ? request.voice : undefined;
@@ -537,17 +566,25 @@ export const applyTakeToPrompt = (item: CreateFeedItem, draftId: string): void =
             selected_voice: voice ?? ""
           }
         : undefined;
-    mediaStore.setAudioParams({
-      ...(model ? { model } : {}),
-      ...(voice ? { voice } : {}),
-      ...(typeof request.speed === "number" ? { speed: request.speed } : {}),
-      ...(request.audio_format === "mp3" ||
+    const params: Parameters<typeof mediaStore.setAudioParams>[0] = {};
+    if (model) {
+      params.model = model;
+    }
+    if (voice) {
+      params.voice = voice;
+    }
+    if (typeof request.speed === "number") {
+      params.speed = request.speed;
+    }
+    if (
+      request.audio_format === "mp3" ||
       request.audio_format === "wav" ||
       request.audio_format === "ogg" ||
       request.audio_format === "flac"
-        ? { format: request.audio_format as AudioFormat }
-        : {})
-    });
+    ) {
+      params.format = request.audio_format as AudioFormat;
+    }
+    mediaStore.setAudioParams(params);
   } else if (mode === "music") {
     const model =
       provider && modelId
@@ -559,10 +596,14 @@ export const applyTakeToPrompt = (item: CreateFeedItem, draftId: string): void =
             path: ""
           }
         : undefined;
-    mediaStore.setMusicParams({
-      ...(model ? { model } : {}),
-      ...(duration !== undefined ? { duration } : {})
-    });
+    const params: Parameters<typeof mediaStore.setMusicParams>[0] = {};
+    if (model) {
+      params.model = model;
+    }
+    if (duration !== undefined) {
+      params.duration = duration;
+    }
+    mediaStore.setMusicParams(params);
   }
 
   if (
