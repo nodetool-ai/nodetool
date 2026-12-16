@@ -4,6 +4,8 @@ jest.mock("../../../lib/env", () => ({
 }));
 
 import {
+  matchesGeneralAdvancedSearch,
+  matchesIntegrationsAdvancedSearch,
   matchesSearch,
   otherMatchingTabs,
   settingsTabLabel,
@@ -35,10 +37,12 @@ describe("tabHasMatches", () => {
     expect(tabHasMatches("general", "openai")).toBe(false);
   });
 
-  it("routes editor, canvas, and autosave terms to General", () => {
+  it("routes editor, canvas, autosave, and workbench terms to General", () => {
     expect(tabHasMatches("general", "snap")).toBe(true);
     expect(tabHasMatches("general", "autosave")).toBe(true);
+    expect(tabHasMatches("general", "workbench")).toBe(true);
     expect(tabHasMatches("providers", "autosave")).toBe(false);
+    expect(otherMatchingTabs("providers", "workbench")).toEqual(["general"]);
   });
 
   it("routes MCP and tool permissions to Agents & tools", () => {
@@ -128,5 +132,43 @@ describe("otherMatchingTabs", () => {
     expect(settingsTabLabel("integrations")).toBe("Connections & services");
     expect(settingsTabLabel("account")).toBe("Account & access");
     expect(settingsTabLabel("about")).toBe("About & updates");
+  });
+});
+
+describe("advanced section search matching", () => {
+  it("matches only General > Advanced settings (Editor, Execution, Canvas navigation)", () => {
+    expect(matchesGeneralAdvancedSearch("")).toBe(false);
+    expect(matchesGeneralAdvancedSearch("theme")).toBe(false);
+    expect(matchesGeneralAdvancedSearch("autosave")).toBe(false);
+    expect(matchesGeneralAdvancedSearch("storage")).toBe(false);
+    expect(matchesGeneralAdvancedSearch("workbench")).toBe(false);
+
+    expect(matchesGeneralAdvancedSearch("grid snap")).toBe(true);
+    expect(matchesGeneralAdvancedSearch("execution")).toBe(true);
+    expect(matchesGeneralAdvancedSearch("select nodes")).toBe(true);
+    expect(matchesGeneralAdvancedSearch("webcodecs")).toBe(true);
+    expect(matchesGeneralAdvancedSearch("audio buffer")).toBe(true);
+  });
+
+  it("matches only Connections & services > Advanced settings (Rented GPUs, Observability, Data & storage, Other)", () => {
+    expect(matchesIntegrationsAdvancedSearch("")).toBe(false);
+    expect(matchesIntegrationsAdvancedSearch("connected accounts")).toBe(false);
+    expect(matchesIntegrationsAdvancedSearch("folders")).toBe(false);
+    expect(matchesIntegrationsAdvancedSearch("browser extension")).toBe(false);
+
+    expect(matchesIntegrationsAdvancedSearch("runpod")).toBe(true);
+    expect(matchesIntegrationsAdvancedSearch("rented gpu")).toBe(true);
+    expect(matchesIntegrationsAdvancedSearch("traceloop")).toBe(true);
+    expect(matchesIntegrationsAdvancedSearch("supabase")).toBe(true);
+    expect(matchesIntegrationsAdvancedSearch("hf-mirror")).toBe(true);
+
+    expect(
+      matchesIntegrationsAdvancedSearch("runpod", { includeRentedGpus: false })
+    ).toBe(false);
+    expect(
+      matchesIntegrationsAdvancedSearch("traceloop", {
+        includeRemoteAdvanced: false
+      })
+    ).toBe(false);
   });
 });
