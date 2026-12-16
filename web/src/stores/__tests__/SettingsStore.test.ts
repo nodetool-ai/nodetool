@@ -382,5 +382,27 @@ describe("SettingsStore", () => {
       expect(defaultAutosaveSettings.keepManualVersionsDays).toBe(90);
       expect(defaultAutosaveSettings.keepAutosaveVersionsDays).toBe(7);
     });
+
+    test("workbenchLayout defaults to false for fresh installs and can be toggled", () => {
+      expect(useSettingsStore.getState().settings.workbenchLayout).toBe(false);
+      useSettingsStore.getState().setWorkbenchLayout(true);
+      expect(useSettingsStore.getState().settings.workbenchLayout).toBe(true);
+    });
+
+    test("existing persisted settings without workbenchLayout preserve workbenchLayout = true", async () => {
+      localStorage.setItem(
+        "settings-storage",
+        JSON.stringify({
+          state: { settings: { timeFormat: "24h" } },
+          version: 0
+        })
+      );
+      let restored = false;
+      await jest.isolateModulesAsync(async () => {
+        const fresh = await import("../SettingsStore");
+        restored = fresh.useSettingsStore.getState().settings.workbenchLayout;
+      });
+      expect(restored).toBe(true);
+    });
   });
 });
