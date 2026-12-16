@@ -1,13 +1,13 @@
 /**
- * What a Create grid item can do beyond showing its result.
+ * What a media feed tile can do beyond showing its result.
  *
- * - `Use` loads a take's prompt, mode, model, settings, and source references
- *   back into the prompt bar so the user can tweak inputs and run it again.
- * - `Edit` builds an editable workflow graph behind any generated take (with
- *   or without presets, covering image, video, speech, and music) and opens it
- *   in the workflow editor.
- * - Send to timeline reuses the asset browser's "Create timeline from video"
- *   (`useEditVideoAsset`).
+ * - `Use` loads a generated take's prompt, mode, model, settings, and
+ *   references back into the prompt bar — or attaches a plain Library asset as
+ *   a reference — so the user can tweak inputs and run again in place.
+ * - `Edit` builds an editable workflow behind any generated take (with or
+ *   without presets, covering image, video, speech, and music), or opens plain
+ *   Library images in Sketch / videos in Timeline.
+ * - `Download` saves the result directly.
  */
 import {
   compilePresets,
@@ -80,7 +80,11 @@ const workflowTarget = (
     return null;
   }
   const { mode, provider, model } = request;
-  if (typeof mode !== "string" || typeof provider !== "string" || typeof model !== "string") {
+  if (
+    typeof mode !== "string" ||
+    typeof provider !== "string" ||
+    typeof model !== "string"
+  ) {
     return null;
   }
   if (AUDIO_WORKFLOW_MODES.has(mode)) {
@@ -102,18 +106,28 @@ const workflowTarget = (
 };
 
 /**
- * Edit / Open as workflow is available for every generated take whose request
+ * Open as workflow is available for every generated take whose request
  * recorded a supported mode, provider, and model (with or without presets).
  */
 export const canOpenAsWorkflow = (item: CreateFeedItem): boolean =>
   workflowTarget(item) !== null;
 
 /**
- * Use is available for any take that has generation settings or a prompt to
- * load back into the prompt bar.
+ * Edit works on every generated take (opens its workflow) and on plain Library
+ * images (opens Sketch) and videos (opens Timeline).
  */
-export const canUseTake = (item: CreateFeedItem): boolean =>
-  item.request !== null || Boolean(item.prompt);
+export const canEditFeedItem = (item: CreateFeedItem): boolean =>
+  canOpenAsWorkflow(item) ||
+  (item.assetId !== null && (item.kind === "image" || item.kind === "video"));
+
+/**
+ * Use works on generated takes (reloads prompt & settings) and plain Library
+ * images/videos (attaches as reference in the prompt bar).
+ */
+export const canUseFeedItem = (item: CreateFeedItem): boolean =>
+  item.request !== null ||
+  Boolean(item.prompt) ||
+  (item.assetId !== null && (item.kind === "image" || item.kind === "video"));
 
 const audioTakeToWorkflowGraph = (
   mode: AudioWorkflowMode,
@@ -231,10 +245,8 @@ const audioTakeToWorkflowGraph = (
 };
 
 /**
- * Builds an editable workflow graph for any generated take.
- * - Preset generations eject via `presetToWorkflow` (+ `compilePresets` for stacks).
- * - Plain image/video generations eject via `renderedWorkflow` (plus source input).
- * - Speech and music generations build a `TextToSpeech` / `TextToMusic` graph.
+ * Builds an editable workflow graph for any generated take (preset stack,
+ * plain image/video render, or speech/music generation).
  */
 export const generationToWorkflowGraph = (item: CreateFeedItem): Graph => {
   const target = workflowTarget(item);
@@ -304,7 +316,10 @@ export const generationToWorkflowGraph = (item: CreateFeedItem): Graph => {
       if (!input) {
         input = {
           id: type,
-          type: type === "video" ? "nodetool.input.VideoInput" : "nodetool.input.ImageInput",
+          type:
+            type === "video"
+              ? "nodetool.input.VideoInput"
+              : "nodetool.input.ImageInput",
           data: { name: type },
           position: { x: 80, y: 320 }
         };
@@ -400,7 +415,7 @@ const extractRequestReferences = (
 
 /**
  * Loads a take's mode, prompt, model, settings, and references into the
- * composer stores so the user can edit inputs and run it again.
+ * composer stores so the user can tweak inputs and run again.
  */
 export const applyTakeToPrompt = (item: CreateFeedItem, draftId: string): void => {
   const createStore = useCreateViewStore.getState();

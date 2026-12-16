@@ -48,7 +48,11 @@ import {
   isChromeExtensionError,
   openBrowserExtensionSettings
 } from "../../lib/chromeExtensionProvider";
-import { canOpenAsWorkflow, canUseTake } from "./createActions";
+import {
+  canEditFeedItem,
+  canOpenAsWorkflow,
+  canUseFeedItem
+} from "./createActions";
 import { canRetake, isRejectedKeyError, type CreateFeedItem } from "./createFeed";
 
 /**
@@ -73,6 +77,7 @@ const PILL_TONE: Record<GenerationActivityStatus, StatusPillTone> = {
 export interface CreateGridItemActions {
   onOpen: (item: CreateFeedItem) => void;
   onUse: (item: CreateFeedItem) => void;
+  onEdit: (item: CreateFeedItem) => void;
   onDownload: (item: CreateFeedItem) => void;
   onRetake: (item: CreateFeedItem) => void;
   onSendToTimeline: (item: CreateFeedItem) => void;
@@ -244,7 +249,7 @@ const CreateGridItem = memo(function CreateGridItem({
               />
             ) : compact && done ? (
               <FlexRow gap={SPACING.micro} align="center" sx={overlayPillSx}>
-                {canUseTake(item) && (
+                {canUseFeedItem(item) && (
                   <EditorButton
                     size="small"
                     variant="text"
@@ -262,21 +267,37 @@ const CreateGridItem = memo(function CreateGridItem({
                     {t("simple_entry.modes.use")}
                   </EditorButton>
                 )}
-                {canOpenAsWorkflow(item) && (
+                {canEditFeedItem(item) && (
                   <EditorButton
                     size="small"
                     variant="text"
                     color="inherit"
                     density="compact"
-                    aria-label={t("create_view.item.openAsWorkflowLabel", { title })}
+                    aria-label={
+                      canOpenAsWorkflow(item)
+                        ? t("create_view.item.openAsWorkflowLabel", { title })
+                        : t("simple_entry.take.editLabel", {
+                            title,
+                            defaultValue: `Edit ${title}`
+                          })
+                    }
                     onClick={(event) => {
                       event.stopPropagation();
-                      actions.onOpenAsWorkflow(item);
+                      actions.onEdit(item);
                     }}
                   >
                     {t("simple_entry.modes.edit")}
                   </EditorButton>
                 )}
+                <ToolbarIconButton
+                  icon={<DownloadOutlinedIcon fontSize="inherit" />}
+                  tooltip={t("create_view.item.download")}
+                  ariaLabel={t("create_view.item.downloadLabel", { title })}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    actions.onDownload(item);
+                  }}
+                />
                 <ToolbarIconButton
                   icon={<MoreHorizIcon fontSize="inherit" />}
                   tooltip={t("create_view.item.more")}
@@ -342,9 +363,9 @@ const CreateGridItem = memo(function CreateGridItem({
         )}
       </FlexColumn>
       )}
-      {!compact && (done || canRetake(item) || canUseTake(item)) && (
+      {!compact && (done || canRetake(item) || canUseFeedItem(item)) && (
         <FlexRow gap={SPACING.xs} align="center" sx={{ px: SPACING.micro }}>
-          {canUseTake(item) && (
+          {canUseFeedItem(item) && (
             <EditorButton
               size="small"
               variant="outlined"
@@ -359,15 +380,22 @@ const CreateGridItem = memo(function CreateGridItem({
               {t("simple_entry.modes.use")}
             </EditorButton>
           )}
-          {done && canOpenAsWorkflow(item) && (
+          {done && canEditFeedItem(item) && (
             <EditorButton
               size="small"
               variant="outlined"
               color="inherit"
               density="compact"
               startIcon={<AccountTreeOutlinedIcon fontSize="inherit" />}
-              aria-label={t("create_view.item.openAsWorkflowLabel", { title })}
-              onClick={() => actions.onOpenAsWorkflow(item)}
+              aria-label={
+                canOpenAsWorkflow(item)
+                  ? t("create_view.item.openAsWorkflowLabel", { title })
+                  : t("simple_entry.take.editLabel", {
+                      title,
+                      defaultValue: `Edit ${title}`
+                    })
+              }
+              onClick={() => actions.onEdit(item)}
             >
               {t("simple_entry.modes.edit")}
             </EditorButton>

@@ -1,8 +1,9 @@
 import type { CreateFeedItem } from "../createFeed";
 import {
   applyTakeToPrompt,
+  canEditFeedItem,
   canOpenAsWorkflow,
-  canUseTake,
+  canUseFeedItem,
   generationToWorkflowGraph,
   retakeRequest
 } from "../createActions";
@@ -50,7 +51,7 @@ describe("retakeRequest", () => {
 });
 
 describe("open as workflow", () => {
-  it("is offered for every generated take with recorded settings (with or without presets)", () => {
+  it("is offered for every generated take (with or without presets) and plain library media supports Use/Edit", () => {
     expect(canOpenAsWorkflow(item())).toBe(true);
     expect(canOpenAsWorkflow(item({ presetIds: ["camera.arc"] }))).toBe(true);
     expect(
@@ -64,9 +65,18 @@ describe("open as workflow", () => {
       )
     ).toBe(true);
     expect(canOpenAsWorkflow(item({ presetIds: ["camera.arc"], request: null }))).toBe(false);
+
+    const libraryImage = item({
+      kind: "image",
+      prompt: null,
+      request: null,
+      assetId: "lib-img-1"
+    });
+    expect(canUseFeedItem(libraryImage)).toBe(true);
+    expect(canEditFeedItem(libraryImage)).toBe(true);
   });
 
-  it("builds a preset-free workflow for plain image and audio takes", () => {
+  it("builds a preset-free workflow for plain image, speech, and music takes", () => {
     const imgGraph = generationToWorkflowGraph(
       item({
         kind: "image",
@@ -107,7 +117,7 @@ describe("open as workflow", () => {
         source_asset_id: "src-1"
       }
     });
-    expect(canUseTake(take)).toBe(true);
+    expect(canUseFeedItem(take)).toBe(true);
     applyTakeToPrompt(take, "session-use-test");
 
     const draft = createDraftOf(useCreateViewStore.getState(), "session-use-test");
