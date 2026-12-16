@@ -823,7 +823,7 @@ it("fills in the screenplay model a shotlist import skipped", async () => {
 });
 
 it("says the library failed to load rather than that it is empty", async () => {
-  searchAssets.mockRejectedValueOnce(new Error("The server is unreachable."));
+  searchAssets.mockRejectedValue(new Error("The server is unreachable."));
   const user = userEvent.setup();
   renderStep();
 
@@ -833,6 +833,7 @@ it("says the library failed to load rather than that it is empty", async () => {
   expect(screen.queryByText("No references yet")).toBeNull();
   expect(screen.getByRole("button", { name: "Report" })).toBeInTheDocument();
 
+  searchAssets.mockResolvedValue({ assets: entityAssets });
   await user.click(screen.getByRole("button", { name: "Try again" }));
   expect(
     await screen.findByRole("checkbox", { name: "Mara · Character" })
