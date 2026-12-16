@@ -171,12 +171,14 @@ const VoiceInputControlView = memo(function VoiceInputControlView({
             : undefined
         }
       />
-      <ASRModelMenuDialog
-        open={voice.isConfigOpen}
-        anchorEl={voice.isConfigOpen ? micRef.current : null}
-        onClose={voice.closeConfig}
-        onModelChange={voice.selectModel}
-      />
+      {voice.isConfigOpen && (
+        <ASRModelMenuDialog
+          open={voice.isConfigOpen}
+          anchorEl={micRef.current}
+          onClose={voice.closeConfig}
+          onModelChange={voice.selectModel}
+        />
+      )}
     </>
   );
 });
