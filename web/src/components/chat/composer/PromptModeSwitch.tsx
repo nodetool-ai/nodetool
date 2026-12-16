@@ -1,7 +1,13 @@
 /**
  * PromptModeSwitch — the shared Chat / Image / Video / Audio kind switcher and
- * per-kind sub-mode strip used by `PromptBar` across Home, Create, Chat and
+ * minimal sub-mode toggle used by `PromptBar` across Home, Create, Chat and
  * every editor assistant.
+ *
+ * Attachment-driven modes (Image Edit, Image-to-Video, Reference-to-Video) are
+ * inferred from attached media instead of shown as a permanent second strip.
+ * Only choices that cannot be inferred from attachments appear as a secondary
+ * toggle: Speech / Music in Audio, and Change / Extend in Video when a video
+ * clip is attached.
  */
 import React, { memo, useCallback } from "react";
 import { useTranslation } from "react-i18next";
@@ -42,9 +48,26 @@ export const promptKindIcon = (kind: PromptKind): React.ReactNode => {
 export const promptKindOf = (mode: PromptMode): PromptKind =>
   mode === "chat" ? "chat" : createKindOf(mode);
 
+const VIDEO_CLIP_MODES: readonly CreateMode[] = ["retake", "extend"];
+
+const visibleSubModes = (
+  kind: PromptKind,
+  hasVideoAttachment: boolean
+): readonly CreateMode[] => {
+  if (kind === "audio") {
+    return CREATE_KIND_MODES.audio;
+  }
+  if (kind === "video" && hasVideoAttachment) {
+    return VIDEO_CLIP_MODES;
+  }
+  return [];
+};
+
 interface PromptModeSwitchProps {
   mode: PromptMode;
   allowChat: boolean;
+  /** True when at least one video clip is attached (shows Change / Extend in Video). */
+  hasVideoAttachment?: boolean;
   /** Compact narrow-host styling (side docks < 520px) so controls scroll instead of clipping. */
   compact?: boolean;
   onKindChange: (kind: PromptKind) => void;
@@ -54,13 +77,14 @@ interface PromptModeSwitchProps {
 const PromptModeSwitch = ({
   mode,
   allowChat,
+  hasVideoAttachment = false,
   compact = false,
   onKindChange,
   onModeChange
 }: PromptModeSwitchProps) => {
   const { t } = useTranslation();
   const kind = promptKindOf(mode);
-  const subModes = kind === "chat" ? [] : CREATE_KIND_MODES[kind];
+  const subModes = visibleSubModes(kind, hasVideoAttachment);
   const kinds: readonly PromptKind[] = allowChat
     ? ["chat", ...CREATE_KINDS]
     : CREATE_KINDS;
@@ -139,8 +163,6 @@ const PromptModeSwitch = ({
           value={mode}
           onChange={handleMode}
           aria-label={t("create_view.modeLabel")}
-          // Five video modes can exceed narrow viewports. Labels stay on one
-          // line and scroll horizontally instead of wrapping and jumping height.
           sx={(theme) => ({
             minWidth: 0,
             maxWidth: "100%",
@@ -148,7 +170,7 @@ const PromptModeSwitch = ({
             scrollbarWidth: "none",
             "&::-webkit-scrollbar": { display: "none" },
             "& > *": { flexShrink: 0, whiteSpace: "nowrap" },
-            ...(compact && { flexBasis: "100%" }),
+            flexBasis: compact ? "100%" : "auto",
             [theme.breakpoints.down("sm")]: {
               flexBasis: "100%"
             }

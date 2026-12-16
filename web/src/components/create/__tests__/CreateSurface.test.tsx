@@ -333,29 +333,76 @@ describe("CreateSurface", () => {
   });
 
   describe("modes", () => {
-    it("switches kind and keeps each kind's last mode", async () => {
+    it("hides attachment-inferred sub-modes, keeps Audio Speech/Music, and shows Change/Extend only when a video is attached", async () => {
       const user = userEvent.setup();
       renderSurface();
       const kinds = screen.getByRole("group", { name: "What to create" });
+
+      // Image with no attachments has no sub-mode strip.
+      expect(
+        screen.queryByRole("group", { name: "How to create it" })
+      ).not.toBeInTheDocument();
+
+      // Video with no attachments has no 5-button sub-mode strip.
       await user.click(within(kinds).getByRole("button", { name: "Video" }));
-      const modes = screen.getByRole("group", { name: "How to create it" });
-      await user.click(within(modes).getByRole("button", { name: "Extend" }));
+      expect(draft().mode).toBe("video");
+      expect(
+        screen.queryByRole("group", { name: "How to create it" })
+      ).not.toBeInTheDocument();
+
+      // Audio keeps its Speech / Music switch and remembers Music across kind switches.
       await user.click(within(kinds).getByRole("button", { name: "Audio" }));
-      expect(draft().mode).toBe("audio");
+      const audioModes = screen.getByRole("group", { name: "How to create it" });
+      await user.click(within(audioModes).getByRole("button", { name: "Music" }));
+      expect(draft().mode).toBe("music");
+      await user.click(within(kinds).getByRole("button", { name: "Image" }));
+      expect(draft().mode).toBe("image");
+      await user.click(within(kinds).getByRole("button", { name: "Audio" }));
+      expect(draft().mode).toBe("music");
+
+      // Attaching a video in Video kind defaults to retake and shows only Change / Extend.
+      await user.click(within(kinds).getByRole("button", { name: "Video" }));
+      act(() => {
+        useCreateViewStore.getState().addReferences(GLOBAL_CREATE_SESSION, [
+          { assetId: "clip-1", contentType: "video/mp4", name: "clip.mp4" }
+        ]);
+      });
+      await waitFor(() => expect(draft().mode).toBe("retake"));
+      const videoModes = screen.getByRole("group", { name: "How to create it" });
+      expect(
+        within(videoModes).getAllByRole("button").map((btn) => btn.textContent)
+      ).toEqual(["Change", "Extend"]);
+
+      await user.click(within(videoModes).getByRole("button", { name: "Extend" }));
+      expect(draft().mode).toBe("extend");
+      await user.click(within(kinds).getByRole("button", { name: "Audio" }));
+      expect(draft().mode).toBe("music");
       await user.click(within(kinds).getByRole("button", { name: "Video" }));
       expect(draft().mode).toBe("extend");
+
+      // Removing the clip returns to text-to-video and hides the clip toggle.
+      await user.click(screen.getByRole("button", { name: "Remove clip.mp4" }));
+      expect(draft().mode).toBe("video");
+      expect(
+        screen.queryByRole("group", { name: "How to create it" })
+      ).not.toBeInTheDocument();
     });
 
-    it("asks for the picture to edit instead of sending an edit without one", async () => {
+    it("infers image mode instead of blocking on a missing picture when no image is attached", async () => {
       const user = userEvent.setup();
       setDraft({ mode: "image_edit", prompt: "make it night" });
       renderSurface();
+      await waitFor(() => expect(draft().mode).toBe("image"));
+      expect(screen.queryByText("Add the picture to edit.")).not.toBeInTheDocument();
       await user.click(screen.getByRole("button", { name: "Generate" }));
-      expect(send).not.toHaveBeenCalled();
-      expect(screen.getByText("Add the picture to edit.")).toBeInTheDocument();
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(send.mock.calls[0][0].data).toMatchObject({
+        mode: "image",
+        prompt: "make it night"
+      });
     });
 
-    it("sends an edit of the attached picture", async () => {
+    it("infers image_edit when an image is attached, reverts on removal, and keeps prompt text", async () => {
       const user = userEvent.setup();
       useMediaGenerationStore.setState({
         imageEdit: {
@@ -364,11 +411,12 @@ describe("CreateSurface", () => {
         }
       });
       setDraft({
-        mode: "image_edit",
+        mode: "image",
         prompt: "make it night",
         references: [{ assetId: "pic", contentType: "image/png", name: "pic" }]
       });
       renderSurface();
+      await waitFor(() => expect(draft().mode).toBe("image_edit"));
       expect(screen.getByText("Source image")).toBeInTheDocument();
       await user.click(screen.getByRole("button", { name: "Generate" }));
       expect(send).toHaveBeenCalledTimes(1);
@@ -378,6 +426,69 @@ describe("CreateSurface", () => {
         source_asset_id: "pic",
         prompt: "make it night"
       });
+
+      // Removing the attached image switches back to image mode without dropping prompt text.
+      await user.click(screen.getByRole("button", { name: "Remove pic" }));
+      expect(draft().mode).toBe("image");
+      expect(screen.getByRole("textbox")).toHaveValue("make it night");
+    });
+
+    it("keeps explicit Edit this picture follow-up working with the attached image", async () => {
+      const user = userEvent.setup();
+      seedGenerations(generation("a"));
+      renderSurface();
+      await user.click(screen.getByRole("button", { name: "More actions for prompt a" }));
+      await user.click(screen.getByRole("menuitem", { name: "Edit this picture" }));
+      const state = draft();
+      expect(state.mode).toBe("image_edit");
+      expect(state.references).toEqual([
+        { assetId: "asset-a", contentType: "image/png", name: "prompt a" }
+      ]);
+      expect(screen.getByText("Source image")).toBeInTheDocument();
+      expect(
+        screen.queryByRole("group", { name: "How to create it" })
+      ).not.toBeInTheDocument();
+    });
+
+    it("infers video sub-modes across 0, 1, and 2 images and reverts cleanly on removal without losing prompt text", async () => {
+      const user = userEvent.setup();
+      setDraft({ mode: "video", prompt: "camera pans left" });
+      renderSurface();
+
+      expect(draft().mode).toBe("video");
+      expect(
+        screen.queryByRole("group", { name: "How to create it" })
+      ).not.toBeInTheDocument();
+
+      act(() => {
+        useCreateViewStore.getState().addReferences(GLOBAL_CREATE_SESSION, [
+          { assetId: "img-1", contentType: "image/png", name: "frame-1.png" }
+        ]);
+      });
+      await waitFor(() => expect(draft().mode).toBe("image_to_video"));
+      expect(screen.getByText("Start frame")).toBeInTheDocument();
+      expect(
+        screen.queryByRole("group", { name: "How to create it" })
+      ).not.toBeInTheDocument();
+
+      act(() => {
+        useCreateViewStore.getState().addReferences(GLOBAL_CREATE_SESSION, [
+          { assetId: "img-2", contentType: "image/png", name: "frame-2.png" }
+        ]);
+      });
+      await waitFor(() => expect(draft().mode).toBe("reference_to_video"));
+      expect(screen.getAllByText("Reference")).toHaveLength(2);
+      expect(
+        screen.queryByRole("group", { name: "How to create it" })
+      ).not.toBeInTheDocument();
+
+      await user.click(screen.getByRole("button", { name: "Remove frame-2.png" }));
+      expect(draft().mode).toBe("image_to_video");
+      expect(screen.getByRole("textbox")).toHaveValue("camera pans left");
+
+      await user.click(screen.getByRole("button", { name: "Remove frame-1.png" }));
+      expect(draft().mode).toBe("video");
+      expect(screen.getByRole("textbox")).toHaveValue("camera pans left");
     });
   });
 
@@ -790,9 +901,13 @@ describe("CreateSurface", () => {
       expect(textbox).toHaveFocus();
       expect(container.querySelector(".create-prompt-bar")).not.toHaveAttribute("data-compact");
 
-      // Switch to Image Edit, which mounts the references tray above mode controls.
-      const modes = screen.getByRole("group", { name: "How to create it" });
-      await user.click(within(modes).getByRole("button", { name: "Edit" }));
+      // Attaching a picture infers Image Edit and mounts the references tray above mode controls.
+      act(() => {
+        useCreateViewStore.getState().addReferences(GLOBAL_CREATE_SESSION, [
+          { assetId: "pic-home", contentType: "image/png", name: "pic-home.png" }
+        ]);
+      });
+      await waitFor(() => expect(draft().mode).toBe("image_edit"));
 
       const tray = container.querySelector(".create-variable-tray");
       const modeRow = container.querySelector(".create-mode-row");
@@ -817,10 +932,13 @@ describe("CreateSurface", () => {
     });
 
     it("keeps mode controls at the top in a non-floating Create tab", async () => {
-      const user = userEvent.setup();
       const { container } = renderSurface();
-      const modes = screen.getByRole("group", { name: "How to create it" });
-      await user.click(within(modes).getByRole("button", { name: "Edit" }));
+      act(() => {
+        useCreateViewStore.getState().addReferences(GLOBAL_CREATE_SESSION, [
+          { assetId: "pic-tab", contentType: "image/png", name: "pic-tab.png" }
+        ]);
+      });
+      await waitFor(() => expect(draft().mode).toBe("image_edit"));
 
       const tray = container.querySelector(".create-variable-tray");
       const modeRow = container.querySelector(".create-mode-row");

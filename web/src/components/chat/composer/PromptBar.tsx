@@ -50,9 +50,12 @@ import type { MediaGenerationRequest } from "../../../stores/MediaGenerationStor
 import {
   CREATE_BATCH_OPTIONS,
   createKindOf,
+  inferCreateMode,
+  referenceKind,
   type CreateKind,
   type CreateMode,
-  type CreateReference
+  type CreateReference,
+  type InferCreateModeOptions
 } from "../../../stores/CreateViewStore";
 import { useChatDraftStore } from "../../../stores/ChatDraftStore";
 import type {
@@ -107,7 +110,6 @@ import {
   attachmentToDroppedFile,
   attachmentToMessageContent,
   dedupeAttachments,
-  modeForAttachment,
   modelTasks,
   type PromptAttachment
 } from "./promptAttachment";
@@ -279,7 +281,7 @@ export interface PromptBarProps {
   /** Initial mode when uncontrolled (defaults to "chat" if allowChat else "image"). */
   defaultMode?: PromptMode;
   onModeChange?: (mode: PromptMode) => void;
-  onKindChange?: (kind: PromptKind) => void;
+  onKindChange?: (kind: PromptKind, options?: InferCreateModeOptions) => void;
   /** Hide the mode switcher (e.g. Studio beginner assistant). */
   hideModeSwitch?: boolean;
 
@@ -418,24 +420,6 @@ const PromptBar: React.FC<PromptBarProps> = ({
   const composeCardRef = useRef<HTMLDivElement>(null);
   const modelPickerRef = useRef<ModelPickerHandle>(null);
 
-  // Mode state (controlled on Create/Home, uncontrolled on Chat/assistants).
-  const initialMode: PromptMode =
-    defaultMode ?? (allowChat ? "chat" : "image");
-  const [internalMode, setInternalMode] = useState<PromptMode>(initialMode);
-  const lastKindModesRef = useRef<Record<CreateKind, CreateMode>>({
-    ...DEFAULT_KIND_MODES
-  });
-  const mode: PromptMode = controlledMode ?? internalMode;
-  const isChatMode = mode === "chat";
-  const mediaMode: CreateMode | null = isChatMode ? null : mode;
-  const kind = promptKindOf(mode);
-
-  useEffect(() => {
-    if (mode !== "chat") {
-      lastKindModesRef.current[createKindOf(mode)] = mode;
-    }
-  }, [mode]);
-
   // Prompt state (controlled on Create/Home, uncontrolled on Chat/assistants).
   const isControlledValue = controlledValue !== undefined;
   const [internalPrompt, setInternalPrompt] = useState("");
@@ -486,27 +470,6 @@ const PromptBar: React.FC<PromptBarProps> = ({
     [isControlledAttachments, onAddAttachments]
   );
 
-  const removeAttachment = useCallback(
-    (id: string) => {
-      if (isControlledAttachments) {
-        onRemoveAttachment?.(id);
-      } else {
-        setInternalAttachments((current) =>
-          current.filter((item) => item.id !== id && item.assetId !== id)
-        );
-      }
-    },
-    [isControlledAttachments, onRemoveAttachment]
-  );
-
-  const clearAttachments = useCallback(() => {
-    if (isControlledAttachments) {
-      onClearAttachments?.();
-    } else {
-      setInternalAttachments([]);
-    }
-  }, [isControlledAttachments, onClearAttachments]);
-
   const references = useMemo(
     () =>
       attachments
@@ -530,9 +493,64 @@ const PromptBar: React.FC<PromptBarProps> = ({
     [attachments, referenceIds]
   );
 
-  // Blocker, auto-switch undo, floating idle collapse, container width.
+  // Mode state (controlled on Create/Home, uncontrolled on Chat/assistants).
+  // Attachment-driven sub-modes (Image Edit, Image-to-Video, Reference-to-Video,
+  // Retake) are inferred from `references` so removing or adding files updates
+  // the effective mode without a dead-end sub-mode strip.
+  const initialMode: PromptMode =
+    defaultMode ?? (allowChat ? "chat" : "image");
+  const [internalMode, setInternalMode] = useState<PromptMode>(initialMode);
+  const lastKindModesRef = useRef<Record<CreateKind, CreateMode>>({
+    ...DEFAULT_KIND_MODES
+  });
+  const rawMode: PromptMode = controlledMode ?? internalMode;
+  const rawKind: PromptKind = promptKindOf(rawMode);
+
+  const imageModel = useMediaGenerationStore((s) =>
+    rawKind === "image" ? createModelFor("image", s) : null
+  );
+  const listedImageModel = useProviderModelLookup(
+    "image",
+    rawKind === "image" ? imageModel?.provider : null,
+    rawKind === "image" ? imageModel?.id : null
+  );
+  const imageModelTasks = modelTasks(listedImageModel, imageModel);
+  const imageModelSupportsReferences =
+    rawKind === "image" && imageModelTasks.includes("image_to_image");
+
+  const mode: PromptMode = useMemo(() => {
+    if (rawMode === "chat") {
+      return "chat";
+    }
+    return inferCreateMode(createKindOf(rawMode), references, rawMode, {
+      supportsImageReferences: imageModelSupportsReferences
+    });
+  }, [rawMode, references, imageModelSupportsReferences]);
+  const isChatMode = mode === "chat";
+  const mediaMode: CreateMode | null = isChatMode ? null : mode;
+  const kind = promptKindOf(mode);
+  const hasVideoAttachment = useMemo(
+    () => references.some((item) => referenceKind(item) === "video"),
+    [references]
+  );
+
+  useEffect(() => {
+    if (rawMode !== mode) {
+      if (controlledMode === undefined) {
+        setInternalMode(mode);
+      }
+      onModeChange?.(mode);
+    }
+  }, [rawMode, mode, controlledMode, onModeChange]);
+
+  useEffect(() => {
+    if (mode !== "chat") {
+      lastKindModesRef.current[createKindOf(mode)] = mode;
+    }
+  }, [mode]);
+
+  // Blocker, floating idle collapse, container width.
   const [blocker, setBlocker] = useState<CreateBlocker | null>(null);
-  const [switchedFrom, setSwitchedFrom] = useState<CreateMode | null>(null);
   const [expanded, setExpanded] = useState(false);
   const [cardWidth, setCardWidth] = useState(0);
   const isBusy = isLoading || isStreaming;
@@ -542,13 +560,79 @@ const PromptBar: React.FC<PromptBarProps> = ({
     onClearError?.();
   }, [onClearError]);
 
+  const removeAttachment = useCallback(
+    (id: string) => {
+      const remainingRefs = attachmentsRef.current
+        .filter((item) => item.id !== id && item.assetId !== id)
+        .map(attachmentToCreateReference)
+        .filter((item): item is CreateReference => item !== null);
+      if (isControlledAttachments) {
+        onRemoveAttachment?.(id);
+      } else {
+        setInternalAttachments((current) =>
+          current.filter((item) => item.id !== id && item.assetId !== id)
+        );
+      }
+      clearMessages();
+      if (mode === "chat") {
+        return;
+      }
+      const nextMode = inferCreateMode(createKindOf(mode), remainingRefs, mode, {
+        supportsImageReferences: imageModelSupportsReferences
+      });
+      if (nextMode !== mode) {
+        if (controlledMode === undefined) {
+          setInternalMode(nextMode);
+        }
+        onModeChange?.(nextMode);
+      }
+    },
+    [
+      isControlledAttachments,
+      onRemoveAttachment,
+      clearMessages,
+      mode,
+      imageModelSupportsReferences,
+      controlledMode,
+      onModeChange
+    ]
+  );
+
+  const clearAttachments = useCallback(() => {
+    if (isControlledAttachments) {
+      onClearAttachments?.();
+    } else {
+      setInternalAttachments([]);
+    }
+    clearMessages();
+    if (mode === "chat") {
+      return;
+    }
+    const nextMode = inferCreateMode(createKindOf(mode), [], mode, {
+      supportsImageReferences: imageModelSupportsReferences
+    });
+    if (nextMode !== mode) {
+      if (controlledMode === undefined) {
+        setInternalMode(nextMode);
+      }
+      onModeChange?.(nextMode);
+    }
+  }, [
+    isControlledAttachments,
+    onClearAttachments,
+    clearMessages,
+    mode,
+    imageModelSupportsReferences,
+    controlledMode,
+    onModeChange
+  ]);
+
   const selectMode = useCallback(
     (next: PromptMode) => {
       if (controlledMode === undefined) {
         setInternalMode(next);
       }
       onModeChange?.(next);
-      setSwitchedFrom(null);
       clearMessages();
     },
     [controlledMode, onModeChange, clearMessages]
@@ -556,31 +640,47 @@ const PromptBar: React.FC<PromptBarProps> = ({
 
   const selectKind = useCallback(
     (nextKind: PromptKind) => {
-      if (onKindChange) {
-        onKindChange(nextKind);
-      } else if (nextKind === "chat") {
-        if (controlledMode === undefined) {
-          setInternalMode("chat");
+      if (nextKind === "chat") {
+        if (onKindChange) {
+          onKindChange("chat");
+        } else {
+          if (controlledMode === undefined) {
+            setInternalMode("chat");
+          }
+          onModeChange?.("chat");
         }
-        onModeChange?.("chat");
+      } else if (onKindChange) {
+        onKindChange(nextKind, {
+          supportsImageReferences:
+            nextKind === "image" ? imageModelSupportsReferences : false
+        });
       } else {
-        const nextMode = lastKindModesRef.current[nextKind];
+        const preferred =
+          nextKind === "image" ? undefined : lastKindModesRef.current[nextKind];
+        const nextMode = inferCreateMode(
+          nextKind,
+          referencesRef.current,
+          preferred,
+          {
+            supportsImageReferences:
+              nextKind === "image" ? imageModelSupportsReferences : false
+          }
+        );
         if (controlledMode === undefined) {
           setInternalMode(nextMode);
         }
         onModeChange?.(nextMode);
       }
-      setSwitchedFrom(null);
       clearMessages();
     },
-    [controlledMode, onKindChange, onModeChange, clearMessages]
+    [
+      controlledMode,
+      imageModelSupportsReferences,
+      onKindChange,
+      onModeChange,
+      clearMessages
+    ]
   );
-
-  const undoSwitch = useCallback(() => {
-    if (switchedFrom) {
-      selectMode(switchedFrom);
-    }
-  }, [selectMode, switchedFrom]);
 
   // Textarea auto-height + live card width tracking.
   const adjustHeight = useCallback(() => {
@@ -653,11 +753,6 @@ const PromptBar: React.FC<PromptBarProps> = ({
   const needsChatModel = isChatMode && !isModelSelected(chatModel);
   const needsMediaModel = !isChatMode && !hasMediaModel;
 
-  const listedImageModel = useProviderModelLookup(
-    "image",
-    mode === "image" ? selectedMediaModel?.provider : null,
-    mode === "image" ? selectedMediaModel?.id : null
-  );
   const listedVideoModel = useProviderModelLookup(
     "video",
     mode === "video" || mode === "image_to_video"
@@ -667,16 +762,12 @@ const PromptBar: React.FC<PromptBarProps> = ({
       ? selectedMediaModel?.id
       : null
   );
-  const imageModelTasks = modelTasks(
-    listedImageModel,
-    mode === "image" ? selectedMediaModel : null
-  );
   const videoModelTasks = modelTasks(
     listedVideoModel,
     mode === "video" || mode === "image_to_video" ? selectedMediaModel : null
   );
   const supportsImageReferences =
-    mode === "image" && imageModelTasks.includes("image_to_image");
+    mode === "image" && imageModelSupportsReferences;
   const supportsReferenceToVideo =
     (mode === "video" || mode === "image_to_video") &&
     videoModelTasks.includes("reference_to_video");
@@ -690,8 +781,9 @@ const PromptBar: React.FC<PromptBarProps> = ({
     modelPickerRef.current?.open();
   }, []);
 
-  // Attaching files in media modes can auto-switch `image` -> `image_edit` or
-  // `video` -> `image_to_video` -> `reference_to_video` with an undo option.
+  // Attaching files in media modes infers the matching sub-mode:
+  // `image` -> `image_edit` (unless the model supports `image_to_image`),
+  // `video` -> `image_to_video` -> `reference_to_video`, or `retake` for clips.
   const attachWithModeSwitch = useCallback(
     (added: readonly PromptAttachment[]) => {
       if (added.length === 0) {
@@ -708,11 +800,13 @@ const PromptBar: React.FC<PromptBarProps> = ({
       if (addedRefs.length === 0) {
         return;
       }
-      const next = modeForAttachment(mode, referencesRef.current, addedRefs, {
-        supportsImageReferences,
-        supportsReferenceToVideo
-      });
-      if (!next) {
+      const next = inferCreateMode(
+        createKindOf(mode),
+        [...referencesRef.current, ...addedRefs],
+        mode,
+        { supportsImageReferences: imageModelSupportsReferences }
+      );
+      if (next === mode) {
         return;
       }
       const mediaState = useMediaGenerationStore.getState();
@@ -722,7 +816,11 @@ const PromptBar: React.FC<PromptBarProps> = ({
           : mode === "image_to_video"
             ? mediaState.imageToVideo.model
             : null;
-      if (next === "reference_to_video" && activeVideoModel) {
+      if (
+        next === "reference_to_video" &&
+        activeVideoModel &&
+        supportsReferenceToVideo
+      ) {
         if (listedVideoModel) {
           mediaState.setReferenceToVideoParams(
             videoModelPatch(listedVideoModel, mediaState.referenceToVideo)
@@ -748,13 +846,12 @@ const PromptBar: React.FC<PromptBarProps> = ({
         setInternalMode(next);
       }
       onModeChange?.(next);
-      setSwitchedFrom(mode);
     },
     [
       addAttachmentsRaw,
       clearMessages,
       mode,
-      supportsImageReferences,
+      imageModelSupportsReferences,
       supportsReferenceToVideo,
       listedVideoModel,
       videoModelTasks,
@@ -1407,7 +1504,6 @@ const PromptBar: React.FC<PromptBarProps> = ({
       (isChatMode && attachments.length > 0) ||
       (!isChatMode && nonReferenceAttachments.length > 0) ||
       inputBlocker ||
-      switchedFrom ||
       (floating && errorBanner)
   );
 
@@ -1509,6 +1605,7 @@ const PromptBar: React.FC<PromptBarProps> = ({
     <PromptModeSwitch
       mode={mode}
       allowChat={allowChat}
+      hasVideoAttachment={hasVideoAttachment}
       compact={isCompact}
       onKindChange={selectKind}
       onModeChange={selectMode}
@@ -1576,25 +1673,6 @@ const PromptBar: React.FC<PromptBarProps> = ({
         <Caption color="error">
           {t(`create_view.blocker.needsInput.${mediaMode}`)}
         </Caption>
-      )}
-      {switchedFrom && mediaMode && (
-        <FlexRow gap={SPACING.xs} align="center">
-          <Caption color="secondary">
-            {t("create_view.switched", {
-              mode: t(`create_view.modes.${mediaMode}`)
-            })}
-          </Caption>
-          <EditorButton
-            variant="text"
-            color="inherit"
-            density="compact"
-            onClick={undoSwitch}
-          >
-            {t("create_view.undoSwitch", {
-              from: t(`create_view.modes.${switchedFrom}`)
-            })}
-          </EditorButton>
-        </FlexRow>
       )}
       {floating && errorBanner}
     </FlexColumn>
