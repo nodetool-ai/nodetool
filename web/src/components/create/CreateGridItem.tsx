@@ -1,9 +1,9 @@
 /**
  * One generation in the Create grid: its result (or a fill while it runs), the
- * prompt, and the actions a result can take. The tile opens the result; the
- * buttons beneath it carry the rest, so no action hides behind a gesture. The
- * actions that start a new take from this one (edit, animate, extend, …) sit
- * in its More menu, so a narrow tile keeps one row of buttons.
+ * prompt, and the actions a result can take. The tile opens the result; Use,
+ * Edit, Download, and More sit up front, and secondary actions (retake, send
+ * to timeline, edit, animate, extend, …) sit in its More menu so a narrow tile
+ * keeps one compact row of buttons.
  *
  * An audio take plays in place: there is no picture to open.
  */
@@ -20,7 +20,6 @@ import MoreHorizIcon from "@mui/icons-material/MoreHoriz";
 import MovieOutlinedIcon from "@mui/icons-material/MovieOutlined";
 import ReplayIcon from "@mui/icons-material/Replay";
 import StopIcon from "@mui/icons-material/Stop";
-import VideoLibraryOutlinedIcon from "@mui/icons-material/VideoLibraryOutlined";
 
 import {
   BORDER_RADIUS,
@@ -408,20 +407,12 @@ const CreateGridItem = memo(function CreateGridItem({
               onClick={() => actions.onDownload(item)}
             />
           )}
-          {canRetake(item) && (
+          {!done && canRetake(item) && (
             <ToolbarIconButton
               icon={<ReplayIcon fontSize="inherit" />}
               tooltip={t("create_view.item.retake")}
               ariaLabel={t("create_view.item.retakeLabel", { title })}
               onClick={() => actions.onRetake(item)}
-            />
-          )}
-          {done && item.kind === "video" && (
-            <ToolbarIconButton
-              icon={<VideoLibraryOutlinedIcon fontSize="inherit" />}
-              tooltip={t("create_view.item.sendToTimeline")}
-              ariaLabel={t("create_view.item.sendToTimelineLabel", { title })}
-              onClick={() => actions.onSendToTimeline(item)}
             />
           )}
           {done && (
@@ -436,27 +427,18 @@ const CreateGridItem = memo(function CreateGridItem({
       )}
       {done && (
         <ContextMenu open={moreAnchor !== null} anchorEl={moreAnchor} onClose={closeMore}>
-          {compact && [
+          {canRetake(item) && (
             <MenuItemPrimitive
-              key="download"
-              label={t("create_view.item.download")}
-              onClick={runMore(() => actions.onDownload(item))}
-            />,
-            canRetake(item) && (
-              <MenuItemPrimitive
-                key="retake"
-                label={t("create_view.item.retake")}
-                onClick={runMore(() => actions.onRetake(item))}
-              />
-            ),
-            item.kind === "video" && (
-              <MenuItemPrimitive
-                key="timeline"
-                label={t("create_view.item.sendToTimeline")}
-                onClick={runMore(() => actions.onSendToTimeline(item))}
-              />
-            )
-          ]}
+              label={t("create_view.item.retake")}
+              onClick={runMore(() => actions.onRetake(item))}
+            />
+          )}
+          {item.kind === "video" && (
+            <MenuItemPrimitive
+              label={t("create_view.item.sendToTimeline")}
+              onClick={runMore(() => actions.onSendToTimeline(item))}
+            />
+          )}
           {!audio && (
             <MenuItemPrimitive
               label={t("create_view.item.useAsReference")}
