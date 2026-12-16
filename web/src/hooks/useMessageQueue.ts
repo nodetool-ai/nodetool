@@ -68,11 +68,10 @@ export function useMessageQueue({
       }
       sending.current = true;
       try {
-        const accepted = sendMessageRef.current(
-          content,
-          messagePrompt,
-          mediaGeneration
-        );
+        const accepted =
+          mediaGeneration !== undefined
+            ? sendMessageRef.current(content, messagePrompt, mediaGeneration)
+            : sendMessageRef.current(content, messagePrompt);
         if (textareaRef?.current && keepFocusAfterSend) {
           // Keep focus in the textarea after sending
           requestAnimationFrame(() => {
@@ -110,11 +109,14 @@ export function useMessageQueue({
       if (!isLoading && !isStreaming) {
         return sendMessageNow(content, messagePrompt, mediaGeneration);
       } else {
-        setQueuedMessage({
+        const nextQueued: QueuedMessage = {
           content,
-          prompt: messagePrompt,
-          mediaGeneration
-        });
+          prompt: messagePrompt
+        };
+        if (mediaGeneration !== undefined) {
+          nextQueued.mediaGeneration = mediaGeneration;
+        }
+        setQueuedMessage(nextQueued);
       }
       return true;
     },

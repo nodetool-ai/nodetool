@@ -30,9 +30,8 @@ export const useComposerAssetUpload = (
       const settle = () => setPending((count) => Math.max(0, count - 1));
 
       for (const file of files) {
-        uploadAsset({
+        const options: Parameters<typeof uploadAsset>[0] = {
           file,
-          ...(projectId ? { project_id: projectId } : {}),
           onCompleted: (asset) => {
             settle();
             onAssetsUploaded([assetToDroppedFile(asset)]);
@@ -45,7 +44,11 @@ export const useComposerAssetUpload = (
               alert: true
             });
           }
-        });
+        };
+        if (projectId) {
+          options.project_id = projectId;
+        }
+        uploadAsset(options);
       }
     },
     [uploadAsset, onAssetsUploaded, addNotification, projectId]
