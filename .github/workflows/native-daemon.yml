@@ -375,9 +375,13 @@ jobs:
             fi
             # sccache breaks MSVC /Zi + /FS shared vc140.pdb writes (C1041) in
             # RelWithDebInfo; embed debug info (/Z7) into each object instead.
+            # Map RelWithDebInfo to Release for vcpkg imported targets (CURL::libcurl,
+            # ZLIB::ZLIB) so Windows ASan links release DLLs in $vcpkg_root/bin rather
+            # than falling back to the first imported config (DEBUG / libcurl-d.dll).
             compilers+=(
               -DCMAKE_POLICY_DEFAULT_CMP0141=NEW
               -DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded
+              -DCMAKE_MAP_IMPORTED_CONFIG_RELWITHDEBINFO=Release
             )
           fi
           # EXTRA_CMAKE is unquoted on purpose: it holds zero or one -D option.

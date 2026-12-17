@@ -41,9 +41,13 @@ std::string isoOf(std::int64_t ms) {
 constexpr std::int64_t maxIsoMs() noexcept {
     using namespace std::chrono;
     const year_month_day maxDate{year(9999), month(12), day(31)};
-    const sys_time<milliseconds> maxAt = sys_days(maxDate) + hours(23) + minutes(59) + seconds(59) + milliseconds(999);
+    // Widen sys_days to milliseconds (int64_t) first: on MSVC STL, days/hours/minutes use 32-bit int,
+    // so sys_days(9999-12-31) + hours(23) + minutes(59) overflows int32_t before seconds/milliseconds widen it.
+    const sys_time<milliseconds> maxAt =
+        sys_time<milliseconds>{sys_days(maxDate)} + hours(23) + minutes(59) + seconds(59) + milliseconds(999);
     return maxAt.time_since_epoch().count();
 }
+static_assert(maxIsoMs() == 253402300799999LL);
 
 // Parses an ISO-8601 timestamp with optional fractional seconds and 'Z' or +/-HH:MM
 // offset into UTC milliseconds since epoch, or nullopt if not a valid bounded ISO timestamp
@@ -110,7 +114,7 @@ std::optional<std::int64_t> parseIsoMsImpl(std::string_view text) noexcept {
     }
 
     const sys_time<milliseconds> at =
-        sys_days(date) + hours(h) + minutes(mi) + seconds(sec) + milliseconds(millis) - minutes(offsetMinutes);
+        sys_time<milliseconds>{sys_days(date)} + hours(h) + minutes(mi) + seconds(sec) + milliseconds(millis) - minutes(offsetMinutes);
     const std::int64_t ms = at.time_since_epoch().count();
     if (ms > maxIsoMs()) return std::nullopt;
     return ms;
