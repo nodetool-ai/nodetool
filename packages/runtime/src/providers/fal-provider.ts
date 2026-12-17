@@ -2518,7 +2518,7 @@ export class FalProvider extends BaseProvider {
       .set("prompt", params.prompt)
       .set("mode", params.mode)
       .set("duration", duration);
-    const output = await this.runVideoEndpoint(params.model.id, builder.args, params.signal);
+    const output = await this.runVideoEndpoint(params.model.id, builder.args);
     return CONTINUATION_ONLY_ENDPOINTS.has(params.model.id)
       ? appendContinuation(video, output, params.signal)
       : output;
