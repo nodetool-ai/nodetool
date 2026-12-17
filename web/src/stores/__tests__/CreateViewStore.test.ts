@@ -4,6 +4,7 @@ import {
   MAX_CREATE_DRAFTS,
   clampCreateBatch,
   createDraftOf,
+  inferCreateMode,
   useCreateViewStore
 } from "../CreateViewStore";
 
@@ -33,13 +34,88 @@ describe("CreateViewStore", () => {
     expect(draft("unknown")).toBe(EMPTY_CREATE_DRAFT);
   });
 
-  it("returns each kind to the mode it was last on", () => {
-    const { setMode, setKind } = useCreateViewStore.getState();
-    setMode("a", "retake");
+  it("returns audio and video-clip kinds to their last sub-mode and infers from references", () => {
+    const { setMode, setKind, addReferences, removeReference } =
+      useCreateViewStore.getState();
+
+    // Audio preserves Speech / Music across kind switches.
+    setMode("a", "music");
+    setKind("a", "image");
+    expect(draft("a").mode).toBe("image");
+    setKind("a", "audio");
+    expect(draft("a").mode).toBe("music");
+
+    // Video with a video attached preserves Extend across kind switches,
+    // and reverts to text-to-video once the clip is removed.
+    addReferences("a", [{ assetId: "clip-1", contentType: "video/mp4", name: "clip.mp4" }]);
+    setMode("a", "extend");
     setKind("a", "image");
     expect(draft("a").mode).toBe("image");
     setKind("a", "video");
-    expect(draft("a").mode).toBe("retake");
+    expect(draft("a").mode).toBe("extend");
+
+    removeReference("a", "clip-1");
+    expect(draft("a").mode).toBe("video");
+  });
+
+  it("steps down inferred modes when references are removed", () => {
+    const img1 = { assetId: "img-1", contentType: "image/png", name: "1.png" };
+    const img2 = { assetId: "img-2", contentType: "image/png", name: "2.png" };
+    const clip = { assetId: "vid-1", contentType: "video/mp4", name: "clip.mp4" };
+    const { setMode, addReferences, removeReference } =
+      useCreateViewStore.getState();
+
+    setMode("img-session", "image_edit");
+    addReferences("img-session", [img1]);
+    removeReference("img-session", "img-1");
+    expect(draft("img-session").mode).toBe("image");
+
+    setMode("vid-session", "reference_to_video");
+    addReferences("vid-session", [img1, img2]);
+    removeReference("vid-session", "img-2");
+    expect(draft("vid-session").mode).toBe("image_to_video");
+    removeReference("vid-session", "img-1");
+    expect(draft("vid-session").mode).toBe("video");
+
+    setMode("clip-session", "extend");
+    addReferences("clip-session", [clip, img1]);
+    removeReference("clip-session", "vid-1");
+    expect(draft("clip-session").mode).toBe("image_to_video");
+  });
+
+  describe("inferCreateMode", () => {
+    const img1 = { assetId: "img-1", contentType: "image/png", name: "1.png" };
+    const img2 = { assetId: "img-2", contentType: "image/png", name: "2.png" };
+    const clip = { assetId: "vid-1", contentType: "video/mp4", name: "clip.mp4" };
+
+    it("infers image modes from image attachments and model capabilities", () => {
+      expect(inferCreateMode("image", [], "image_edit")).toBe("image");
+      expect(inferCreateMode("image", [clip], "image")).toBe("image");
+      expect(inferCreateMode("image", [img1], "image")).toBe("image_edit");
+      expect(
+        inferCreateMode("image", [img1], "image", { supportsImageReferences: true })
+      ).toBe("image");
+      expect(
+        inferCreateMode("image", [img1], "image_edit", { supportsImageReferences: true })
+      ).toBe("image_edit");
+    });
+
+    it("infers video modes from image and video attachments", () => {
+      expect(inferCreateMode("video", [], "extend")).toBe("video");
+      expect(inferCreateMode("video", [img1], "video")).toBe("image_to_video");
+      expect(inferCreateMode("video", [img1, img1], "video")).toBe("image_to_video");
+      expect(inferCreateMode("video", [img1, img2], "image_to_video")).toBe(
+        "reference_to_video"
+      );
+      expect(inferCreateMode("video", [clip], "video")).toBe("retake");
+      expect(inferCreateMode("video", [clip], "extend")).toBe("extend");
+      expect(inferCreateMode("video", [clip, img1], "video")).toBe("retake");
+    });
+
+    it("preserves speech vs music in audio regardless of attachments", () => {
+      expect(inferCreateMode("audio", [img1], "audio")).toBe("audio");
+      expect(inferCreateMode("audio", [clip], "music")).toBe("music");
+    });
   });
 
   it("attaches each asset once and removes it by id", () => {

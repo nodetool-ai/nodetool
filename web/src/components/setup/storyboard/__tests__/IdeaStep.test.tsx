@@ -439,6 +439,10 @@ describe("IdeaStep — upload your file", () => {
 });
 
 describe("IdeaStep — import your shotlist", () => {
+  beforeEach(() => {
+    useStoryboardStore.getState().setSetup(BOARD, { stage: "idea" });
+  });
+
   it("creates the scenes and shots and reports what it discarded", async () => {
     const user = userEvent.setup();
     renderStep();
@@ -458,8 +462,8 @@ describe("IdeaStep — import your shotlist", () => {
   });
 
   // Step 1 unmounts when the stage changes, so the report is read first and
-  // the stage moves on the way out of it.
-  it("advances to step 3 when the report is dismissed", async () => {
+  // the stage moves to done on the way out of it.
+  it("opens the board when the report is dismissed", async () => {
     const user = userEvent.setup();
     renderStep();
 
@@ -468,17 +472,16 @@ describe("IdeaStep — import your shotlist", () => {
       upload("shotlist.csv", "text/csv", fixture("shotlist.csv"))
     );
     await screen.findByRole("dialog");
-    expect(board()?.setupStage).not.toBe("look");
+    expect(board()?.setupStage).toBe("idea");
 
     await user.click(screen.getByRole("button", { name: "Continue" }));
 
-    expect(board()?.setupStage).toBe("look");
+    expect(board()?.setupStage).toBe("done");
   });
 
   // F29: nothing was discarded, so there is nothing to resolve — the rows are
-  // on the board and the flow moves on without a dialog. Step 3 carries the
-  // summary.
-  it("advances with no dialog when every value was accepted", async () => {
+  // on the board and setup finishes without a dialog.
+  it("opens the board with no dialog when every value was accepted", async () => {
     const user = userEvent.setup();
     renderStep();
 
@@ -491,7 +494,7 @@ describe("IdeaStep — import your shotlist", () => {
       )
     );
 
-    await waitFor(() => expect(board()?.setupStage).toBe("look"));
+    await waitFor(() => expect(board()?.setupStage).toBe("done"));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
@@ -506,7 +509,7 @@ describe("IdeaStep — import your shotlist", () => {
 
     expect(await screen.findByText(/description/)).toBeInTheDocument();
     expect(board()?.shots).toEqual([]);
-    expect(board()?.setupStage).toBe("done");
+    expect(board()?.setupStage).toBe("idea");
   });
 });
 

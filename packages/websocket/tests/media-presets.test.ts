@@ -11,7 +11,7 @@ describe("media preset boundary", () => {
       compileMediaPresets(
         ["camera.dolly-in"],
         "nodetool",
-        "nodetool/kling-turbo",
+        "nodetool/seedance-fast",
         "video",
         "subject"
       ).warnings

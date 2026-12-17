@@ -53,7 +53,9 @@ The Gemini provider supports seven modalities: text/chat, image generation, vide
 
 ### Music models — static array
 
-`getAvailableMusicModels()` lists the Lyria models. `textToMusic()` calls `POST /v1beta/interactions`. Lyria has no duration or lyrics field, so the provider appends both to the prompt. Output is MP3 unless the caller asks Lyria 3.5 for WAV.
+`getAvailableMusicModels()` returns the `LYRIA_MODELS` array. `textToMusic()` calls `POST /v1beta/interactions`. Lyria has no duration, lyrics, tempo or key field, so the provider appends them to the prompt. Output is MP3 unless the caller asks Lyria 4 or Lyria 3.5 for WAV.
+
+Lyria 4 (`lyria-4`) also edits a song. `musicCover()`, `musicExtend()` and `musicInpaint()` send the source as one `audio` input block and the edit as a text instruction with `m:ss` times. Inpaint `extract` and `layer` become single-stem edits, one stem per call. The source must be WAV or MP3 with no singing, speech or humming, or the API refuses it with `PROHIBITED_CONTENT`. Style references are refused because Lyria 4 takes one audio file per call. The Gemini API's multi-turn editing (`previous_interaction_id`) is not used, so an edit cannot target a Lyria 4 song with vocals.
 
 ### TTS / ASR / Embedding — static arrays
 
@@ -111,16 +113,13 @@ Veo IDs must start with `"veo-"` and Omni IDs with `"gemini-omni-"`. The prefix 
 
 ### 4. Music model
 
+Add an entry to `LYRIA_MODELS` in `gemini-provider.ts`:
+
 ```typescript
-override async getAvailableMusicModels(): Promise<MusicModel[]> {
-  return [
-    { id: "lyria-3.5", name: "Lyria 3.5", provider: "gemini", supportedTasks: ["text_to_music"] },
-    { id: "lyria-3-clip-preview", name: "Lyria 3 Clip Preview", provider: "gemini", supportedTasks: ["text_to_music"] }
-  ];
-}
+{ id: "lyria-3.5", name: "Lyria 3.5", provider: "gemini", supportedTasks: ["text_to_music"] }
 ```
 
-Lyria IDs must start with `"lyria-"`.
+Lyria IDs must start with `"lyria-"`. List an editing task in `supportedTasks` only for a model that edits uploaded audio. `requireMusicTask` reads the same array.
 
 ### 5. ASR model
 

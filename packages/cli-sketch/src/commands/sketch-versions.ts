@@ -10,6 +10,7 @@
  */
 import type { Command } from "commander";
 import type { SketchValidation } from "@nodetool-ai/execution/sketch-debug";
+import { isRecord } from "@nodetool-ai/cli-common/predicates";
 import { renderSketchValidation } from "./sketch-validation-output.js";
 import {
   countArray,
@@ -80,14 +81,24 @@ export function toVersionListItem(
   };
 }
 
+/** The columns of one version in the `list` and `show` tables. */
+export type SketchVersionTableRow = {
+  version: number;
+  saveType: string;
+  name: string;
+  createdAt: string;
+  resolution: string;
+  background: string;
+};
+
 /** One table row per version: what it is, when it was taken, what it holds. */
 export function versionTableRows(
   items: SketchVersionListItem[]
-): Record<string, unknown>[] {
+): SketchVersionTableRow[] {
   return items.map(tableRow);
 }
 
-function tableRow(v: SketchVersionListItem): Record<string, unknown> {
+function tableRow(v: SketchVersionListItem): SketchVersionTableRow {
   return {
     version: v.version,
     saveType: v.saveType,
@@ -98,13 +109,21 @@ function tableRow(v: SketchVersionListItem): Record<string, unknown> {
   };
 }
 
+/** Layer and binding counts of a stored version. */
+export interface SketchDocumentCounts {
+  layers: number;
+  bindings: number;
+}
+
 /** Layer and binding counts of whatever a version stored. */
-export function documentCounts(document: JsonValue | undefined) {
-  const doc = (document ?? {}) as Record<string, unknown>;
-  const sketch = (doc.sketch ?? {}) as Record<string, unknown>;
+export function documentCounts(
+  document: JsonValue | undefined
+): SketchDocumentCounts {
+  const doc = isRecord(document) ? document : undefined;
+  const sketch = isRecord(doc?.sketch) ? doc.sketch : undefined;
   return {
-    layers: countArray(sketch.layers),
-    bindings: countArray(doc.layerBindings)
+    layers: countArray(sketch?.layers),
+    bindings: countArray(doc?.layerBindings)
   };
 }
 
@@ -114,14 +133,14 @@ interface SketchValidateMeta {
   backgroundColor?: string;
 }
 
-async function defaultValidate(
-  document: unknown,
-  meta: SketchValidateMeta
-): Promise<SketchValidation> {
+const defaultValidate: NonNullable<SketchVersionsDeps["validate"]> = async (
+  document,
+  meta
+) => {
   const { validateSketchDocument } =
     await import("@nodetool-ai/execution/sketch-debug");
   return validateSketchDocument(document, meta);
-}
+};
 
 async function defaultStore(): Promise<SketchVersionStore> {
   const { ImageDocument, ImageDocumentVersion } =

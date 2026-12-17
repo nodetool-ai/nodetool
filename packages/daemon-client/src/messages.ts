@@ -6,7 +6,7 @@ import { MAX_PAYLOAD_BYTES_LIMIT } from "./frame.js";
 
 export const WIRE_VERSION = 2;
 /** Shipped daemon version for section 6.5 upgrade handoff (`retire` frame). */
-export const SHIPPED_DAEMON_VERSION = "0.2.0";
+export const SHIPPED_DAEMON_VERSION = "0.2.1";
 
 export const DaemonCapability = {
   documentsCore: "documents.core.v1",

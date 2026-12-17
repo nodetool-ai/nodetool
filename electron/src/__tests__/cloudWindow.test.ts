@@ -312,3 +312,67 @@ test("an account change is another account or server, signed in throughout", () 
   expect(accountChanged(SIGNED_IN, { ...SIGNED_IN, state: "signedOut", accountId: "" })).toBe(false);
   expect(accountChanged({ ...SIGNED_IN, state: "signedOut", accountId: "" }, SIGNED_IN)).toBe(false);
 });
+
+test("flushAndClose waits for a ready cloud window to flush drafts before closing", async () => {
+  const { cloudWindow, windows, timers } = setup();
+  expect(cloudWindow.hasOpenWindow()).toBe(false);
+  await expect(cloudWindow.flushAndClose()).resolves.toBe(true);
+
+  cloudWindow.open(FLOW);
+  cloudWindow.takePending(10);
+  expect(cloudWindow.hasOpenWindow()).toBe(true);
+
+  let settled = false;
+  const pending = cloudWindow.flushAndClose().then((closed) => {
+    settled = true;
+    return closed;
+  });
+  await Promise.resolve();
+  expect(windows[0].closing).toBe(1);
+  expect(windows[0].destroyed).toBe(false);
+  expect(settled).toBe(false);
+
+  cloudWindow.flushed(10);
+  await expect(pending).resolves.toBe(true);
+  expect(windows[0].destroyed).toBe(true);
+  expect(cloudWindow.hasOpenWindow()).toBe(false);
+  expect(timers.map((timer) => [timer.ms, timer.cancelled])).toEqual([[CLOSE_GRACE_MS, true]]);
+});
+
+test("flushAndClose closes an unresponsive cloud window once the grace timer expires", async () => {
+  const { cloudWindow, windows, timers } = setup();
+  cloudWindow.open(FLOW);
+  cloudWindow.takePending(10);
+
+  const pending = cloudWindow.flushAndClose();
+  expect(windows[0].closing).toBe(1);
+  expect(windows[0].destroyed).toBe(false);
+
+  timers[0].run();
+  await expect(pending).resolves.toBe(true);
+  expect(windows[0].destroyed).toBe(true);
+});
+
+test("flushAndClose({ abortOnTimeout: true }) keeps the cloud window open and resolves false on timeout (R1)", async () => {
+  const { cloudWindow, windows, timers } = setup();
+  cloudWindow.open(FLOW);
+  cloudWindow.takePending(10);
+
+  const firstAttempt = cloudWindow.flushAndClose({ abortOnTimeout: true });
+  expect(windows[0].closing).toBe(1);
+  expect(windows[0].destroyed).toBe(false);
+
+  timers[0].run();
+  await expect(firstAttempt).resolves.toBe(false);
+  expect(windows[0].destroyed).toBe(false);
+  expect(cloudWindow.hasOpenWindow()).toBe(true);
+  expect(cloudWindow.originFor(10)).toEqual({ server: "https://api.nodetool.ai", account: "u1" });
+
+  // A subsequent attempt still flushes and closes cleanly once the page responds.
+  const secondAttempt = cloudWindow.flushAndClose({ abortOnTimeout: true });
+  expect(windows[0].closing).toBe(2);
+  cloudWindow.flushed(10);
+  await expect(secondAttempt).resolves.toBe(true);
+  expect(windows[0].destroyed).toBe(true);
+  expect(cloudWindow.hasOpenWindow()).toBe(false);
+});

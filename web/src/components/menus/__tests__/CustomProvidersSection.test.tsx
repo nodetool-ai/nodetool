@@ -41,14 +41,14 @@ const AGNES = {
   provider_id: "custom_agnes"
 };
 
-function renderSection(): void {
+function renderSection(searchTerm?: string): void {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } }
   });
   render(
     <QueryClientProvider client={queryClient}>
       <ThemeProvider theme={mockTheme}>
-        <CustomProvidersSection />
+        <CustomProvidersSection searchTerm={searchTerm} />
       </ThemeProvider>
     </QueryClientProvider>
   );
@@ -91,5 +91,30 @@ describe("CustomProvidersSection", () => {
     expect(await screen.findByText("2 image models")).toBeInTheDocument();
     expect(screen.getByText("1 video model")).toBeInTheDocument();
     expect(screen.getByText("9 chat models")).toBeInTheDocument();
+  });
+
+  it("renders #custom-providers heading, URL helper copy, and filters cleanly by searchTerm", async () => {
+    renderSection();
+    const heading = document.getElementById("custom-providers");
+    expect(heading).toBeInTheDocument();
+    expect(heading).toHaveClass("settings-heading");
+    expect(
+      screen.getByText(/full URL including the API version path/i)
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /add endpoint/i })
+    ).toBeInTheDocument();
+
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } }
+    });
+    const { container } = render(
+      <QueryClientProvider client={queryClient}>
+        <ThemeProvider theme={mockTheme}>
+          <CustomProvidersSection searchTerm="unrelated-xyz-query" />
+        </ThemeProvider>
+      </QueryClientProvider>
+    );
+    await waitFor(() => expect(container).toBeEmptyDOMElement());
   });
 });

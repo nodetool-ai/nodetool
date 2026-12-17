@@ -70,8 +70,11 @@ export async function makeDataDir(prefix: string): Promise<string> {
 export async function startFakeDaemon(options: FakeOptions = {}): Promise<FakeDaemon> {
   const dataDir = options.dataDir ?? (await makeDataDir("daemon-client-fake"));
   const endpoint = await endpointFor(dataDir);
-  await mkdir(endpoint.socketDir, { recursive: true, mode: 0o700 });
-  await unlink(endpoint.socket).catch(() => undefined);
+  // Windows named pipes have no socket file or parent directory.
+  if (endpoint.socketDir) {
+    await mkdir(endpoint.socketDir, { recursive: true, mode: 0o700 });
+    await unlink(endpoint.socket).catch(() => undefined);
+  }
   const connections: FakeConnection[] = [];
   const limits = { ...DEFAULT_LIMITS, ...options.limits };
 
@@ -172,7 +175,7 @@ export async function startFakeDaemon(options: FakeOptions = {}): Promise<FakeDa
         connection.socket.destroy();
       }
       await new Promise<void>((resolve) => server.close(() => resolve()));
-      await unlink(endpoint.socket).catch(() => undefined);
+      if (endpoint.socketDir) { await unlink(endpoint.socket).catch(() => undefined); }
     },
     async close(): Promise<void> {
       await this.stop();

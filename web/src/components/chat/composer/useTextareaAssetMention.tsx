@@ -85,14 +85,50 @@ const readCaret = (el: HTMLTextAreaElement, value: string): number =>
   el.selectionStart ?? value.length;
 
 
+const MENTION_MENU_WIDTH = 380;
+const MENTION_VIEWPORT_MARGIN = 8;
+const MENTION_COMPACT_MARGIN = 4;
+
+const sameRect = (a: DOMRect | null, b: DOMRect): boolean =>
+  a !== null &&
+  a.top === b.top &&
+  a.bottom === b.bottom &&
+  a.left === b.left &&
+  a.right === b.right &&
+  a.width === b.width &&
+  a.height === b.height;
+
+/** Clamp horizontal placement so the 380px menu never clips on narrow viewports. */
+const clampedMentionMenuPosition = (rect: DOMRect): React.CSSProperties => {
+  const base = mentionMenuPosition(rect);
+  if (
+    typeof window === "undefined" ||
+    window.innerWidth <= 0 ||
+    typeof base.left !== "number"
+  ) {
+    return base;
+  }
+  const margin =
+    window.innerWidth < MENTION_MENU_WIDTH + MENTION_VIEWPORT_MARGIN * 2
+      ? MENTION_COMPACT_MARGIN
+      : MENTION_VIEWPORT_MARGIN;
+  const maxLeft = Math.max(margin, window.innerWidth - MENTION_MENU_WIDTH - margin);
+  return {
+    ...base,
+    left: Math.min(base.left, maxLeft)
+  };
+};
+
 interface UseTextareaAssetMention {
   /** The positioned picker, or `null` when no mention is active. */
   mentionMenu: React.ReactNode;
+  /** Whether an `@`-mention popover is currently active. */
+  isOpen: boolean;
   /**
    * Keyboard handler for the textarea. Returns `true` when it consumed the
    * event (nav / select / dismiss) so the caller skips its own handling.
    */
-  handleKeyDown: (e: React.KeyboardEvent<HTMLTextAreaElement>) => boolean;
+  handleKeyDown: (e: React.KeyboardEvent<HTMLElement>) => boolean;
 }
 
 interface UseTextareaAssetMentionOptions {
@@ -118,6 +154,11 @@ interface UseTextareaAssetMentionOptions {
    * instead of the text carrying an `entity://` token.
    */
   onSelectEntity?: (entity: Entity) => void;
+  /**
+   * Scope saved-asset search to this project instead of the workspace's default
+   * project scope (e.g. Home or a project-scoped Create tab).
+   */
+  projectId?: string;
 }
 
 /**
@@ -133,7 +174,8 @@ export const useTextareaAssetMention = ({
   setValue,
   onSelectAsset,
   includeEntities = false,
-  onSelectEntity
+  onSelectEntity,
+  projectId
 }: UseTextareaAssetMentionOptions): UseTextareaAssetMention => {
   const addRecentAsset = useRecentAssetsStore((state) => state.addRecentAsset);
 
@@ -160,7 +202,8 @@ export const useTextareaAssetMention = ({
     trigger ? trigger.query : null,
     undefined,
     undefined,
-    !!onSelectAsset
+    !!onSelectAsset,
+    projectId
   );
   // The shared empty array keeps the identity stable when entities are off; a
   // fresh `[]` per render invalidated `selectIndex` and the portaled menu's
@@ -170,7 +213,8 @@ export const useTextareaAssetMention = ({
   const measure = useCallback(() => {
     const el = textareaRef.current;
     if (el) {
-      setRect(el.getBoundingClientRect());
+      const nextRect = el.getBoundingClientRect();
+      setRect((prev) => (sameRect(prev, nextRect) ? prev : nextRect));
     }
   }, [textareaRef]);
 
@@ -222,19 +266,34 @@ export const useTextareaAssetMention = ({
       document.removeEventListener("selectionchange", onSelectionChange);
   }, [textareaRef, syncFromTextarea]);
 
-  // Keep the picker glued to the input while it's open.
-  useEffect(() => {
+  // Keep the picker glued to the input while it's open, including when an
+  // expanding floating composer shifts the textarea on open.
+  useLayoutEffect(() => {
     if (!trigger) {
       return;
     }
     measure();
+    const rafId =
+      typeof window !== "undefined" &&
+      typeof window.requestAnimationFrame === "function"
+        ? window.requestAnimationFrame(measure)
+        : null;
+    let observer: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== "undefined" && textareaRef.current) {
+      observer = new ResizeObserver(measure);
+      observer.observe(textareaRef.current);
+    }
     window.addEventListener("scroll", measure, true);
     window.addEventListener("resize", measure);
     return () => {
+      if (rafId !== null) {
+        window.cancelAnimationFrame(rafId);
+      }
+      observer?.disconnect();
       window.removeEventListener("scroll", measure, true);
       window.removeEventListener("resize", measure);
     };
-  }, [trigger, measure]);
+  }, [trigger, measure, textareaRef]);
 
   // Dismiss on an outside click — anywhere but the textarea itself or the
   // picker menu.
@@ -328,7 +387,7 @@ export const useTextareaAssetMention = ({
   );
 
   const handleKeyDown = useCallback(
-    (e: React.KeyboardEvent<HTMLTextAreaElement>): boolean => {
+    (e: React.KeyboardEvent<HTMLElement>): boolean => {
       if (!trigger) {
         return false;
       }
@@ -367,7 +426,7 @@ export const useTextareaAssetMention = ({
       return null;
     }
     return createPortal(
-      <div ref={menuRef} style={mentionMenuPosition(rect)}>
+      <div ref={menuRef} style={clampedMentionMenuPosition(rect)}>
         <AssetMentionMenu
           activeTab={activeTab}
           onTabChange={(tab) => {
@@ -403,5 +462,5 @@ export const useTextareaAssetMention = ({
     onSelectAsset
   ]);
 
-  return { mentionMenu, handleKeyDown };
+  return { mentionMenu, handleKeyDown, isOpen: trigger !== null };
 };

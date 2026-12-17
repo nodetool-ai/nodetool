@@ -89,6 +89,20 @@ export const config: ModuleConfig = {
       tags: ["text-to-video", "kling", "v4", "flash", "audio"]
     },
 
+    "meta/muse-video-2/text-to-video": {
+      className: "MuseVideo2TextToVideo",
+      docstring:
+        "Meta Muse Video 2 generates 4 to 30 second 720p video with synchronized sound from a text prompt.",
+      tags: ["text-to-video", "meta", "muse", "video", "audio"],
+      useCases: [
+        "Generate a scene with dialogue and sound from a prompt",
+        "Create social clips in vertical or widescreen formats",
+        "Produce long single shots up to 30 seconds",
+        "Draft ad and story beats with native audio",
+        "Prototype camera moves and film looks"
+      ]
+    },
+
     "pixverse/v6/max/text-to-video": {
       className: "PixverseV6MaxTextToVideo",
       docstring:

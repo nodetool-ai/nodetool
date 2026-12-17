@@ -24,11 +24,12 @@ export const openPageTab = (key: PageTabKey): void => {
   navigateTo("/workspace");
 };
 
-/** Open Settings, optionally on a given section. */
+/** Open Settings, optionally on a given section and in-page heading anchor. */
 export const openSettingsTab = (
-  section: SettingsSection = "general"
+  section: SettingsSection = "providers",
+  anchor?: string
 ): void => {
-  useSettingsPageStore.getState().setSection(section);
+  useSettingsPageStore.getState().navigateTo(section, anchor ?? null);
   openPageTab("settings");
 };
 

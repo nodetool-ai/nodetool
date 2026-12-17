@@ -331,9 +331,14 @@ private slots:
         const QJsonObject line{{"id", "line"}, {"currentTakeId", "take"}, {"takes", QJsonArray{take}}};
         const QJsonObject section{{"lines", QJsonArray{line}}};
         const QJsonObject script{{"document", QJsonObject{{"sections", QJsonArray{section}}}}};
-        workflow.setCall([snapshot, currentAssets, script](bool write, const QString& name, const QJsonObject&) {
+        workflow.setCall([snapshot, currentAssets, script](bool write, const QString& name, const QJsonObject& input) {
             if (!write && name == "storyboards.get") { return nt::server::RpcResult{snapshot, {}}; }
-            if (!write && name == "assets.search") { return nt::server::RpcResult{QJsonObject{{"assets", currentAssets}}, {}}; }
+            if (!write && name == "assets.get") {
+                for (const auto& entry : currentAssets) {
+                    if (entry.toObject().value("id") == input.value("id")) { return nt::server::RpcResult{entry.toObject(), {}}; }
+                }
+                return nt::server::RpcResult{{}, {"Not found", "NOT_FOUND", {}, 404}};
+            }
             if (!write && name == "scripts.get") { return nt::server::RpcResult{script, {}}; }
             return nt::server::RpcResult{{}, {"Unexpected request", "BAD_REQUEST", {}, 400}};
         });
@@ -429,6 +434,71 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(workflow.state(), QString("failed"), 10000);
         QTRY_VERIFY(!workflow.busy());
         QCOMPARE(writes.load(), 0); QCOMPARE(model.undoStack()->count(), 0);
+    }
+    void directCastFetchAndUnresolvedCastVisibility() {
+        QTemporaryDir folder; QVERIFY(folder.isValid());
+        QWebSocketServer server("cast test", QWebSocketServer::NonSecureMode);
+        QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+        TimelineModel model; model.setTimeline(timeline());
+        ShotWorkflow workflow(m_testCache.root()); workflow.setTimeline(&model);
+        workflow.m_target = nt::server::SaveTarget{QUrl(QString("http://127.0.0.1:%1").arg(server.serverPort())), {}, "sequence", folder.path(), {}};
+
+        auto snapshot = board();
+        auto document = snapshot.value("document").toObject();
+        auto shot = document.value("shots").toArray().first().toObject();
+        shot.insert("entity_ids", QJsonArray{"cast-hero"});
+        document.insert("shots", QJsonArray{shot});
+        document.insert("entityIds", QJsonArray{"cast-hero"});
+        snapshot.insert("document", document);
+
+        bool returnMissing = true;
+        int searchCalls = 0;
+        QStringList fetchedIds;
+        workflow.setCall([&](bool write, const QString& name, const QJsonObject& input) {
+            if (!write && name == "storyboards.get") { return nt::server::RpcResult{snapshot, {}}; }
+            if (!write && name == "assets.search") { ++searchCalls; return nt::server::RpcResult{{}, {"search should not be used", "BAD_REQUEST", {}, 400}}; }
+            if (!write && name == "assets.get") {
+                fetchedIds.append(input.value("id").toString());
+                if (returnMissing) { return nt::server::RpcResult{{}, {"Asset not found", "NOT_FOUND", {}, 404}}; }
+                const QJsonObject marker{{"kind", "character"}, {"name", "Mara"}, {"descriptor", "Red coat"}};
+                return nt::server::RpcResult{QJsonObject{{"id", "cast-hero"}, {"metadata", QJsonObject{{"nodetool_entity", marker}}}}, {}};
+            }
+            if (write && name == "storyboards.update") {
+                auto response = snapshot; response.insert("document", input.value("document")); response.insert("updatedAt", "v2");
+                return nt::server::RpcResult{response, {}};
+            }
+            return nt::server::RpcResult{{}, {"Unexpected request", "BAD_REQUEST", {}, 400}};
+        });
+
+        QString sentPrompt;
+        connect(&server, &QWebSocketServer::newConnection, &workflow, [&] {
+            auto* peer = server.nextPendingConnection(); peer->setParent(&server);
+            connect(peer, &QWebSocket::textMessageReceived, &workflow, [&, peer](const QString& text) {
+                const auto frame = QJsonDocument::fromJson(text.toUtf8()).object();
+                if (frame.value("command") == "set_mode") { peer->sendTextMessage("{\"message\":\"Mode set to text\"}"); }
+                else if (frame.value("command") == "generate_media") {
+                    sentPrompt = frame.value("data").toObject().value("prompt").toString();
+                    peer->sendTextMessage(QString::fromUtf8(QJsonDocument(QJsonObject{{"type", "rpc_response"}, {"request_id", frame.value("request_id")}, {"result", QJsonObject{{"asset_ids", QJsonArray{"rendered-1"}}}}}).toJson(QJsonDocument::Compact)));
+                }
+            });
+        });
+
+        workflow.render(snapshot, "shot", "video", {{"id", "model"}, {"provider", "provider"}});
+        QTRY_COMPARE_WITH_TIMEOUT(workflow.state(), QString("failed"), 10000);
+        QTRY_VERIFY(!workflow.busy());
+        QCOMPARE(searchCalls, 0);
+        QCOMPARE(fetchedIds, QStringList{"cast-hero"});
+        QVERIFY2(workflow.error().contains("cast-hero"), qPrintable(workflow.error()));
+        QVERIFY(sentPrompt.isEmpty());
+
+        returnMissing = false;
+        fetchedIds.clear();
+        workflow.render(snapshot, "shot", "video", {{"id", "model"}, {"provider", "provider"}});
+        QTRY_COMPARE_WITH_TIMEOUT(workflow.state(), QString("completed"), 10000);
+        QTRY_VERIFY(!workflow.busy());
+        QCOMPARE(searchCalls, 0);
+        QVERIFY(fetchedIds.contains("cast-hero"));
+        QVERIFY2(sentPrompt.contains("entity://cast-hero"), qPrintable(sentPrompt));
     }
 };
 QTEST_GUILESS_MAIN(ShotWorkflowTest)

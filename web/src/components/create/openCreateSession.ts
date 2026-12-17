@@ -1,22 +1,30 @@
 /**
- * Opens a new Create tab. Each tab is a Create session: a thread row of kind
- * "create" whose takes are generations tagged with its id, so it has a title,
- * a project and a place in the threads list, and lists its own takes after a
- * reload.
+ * Routes media creation entry points (`+ New`, Command menu, Studios, Chat
+ * "Open in Create") straight into the project's Home media feed instead of
+ * spawning a new "New image" / "New video" tab on every run.
+ *
+ * Results land directly in the project's unified media grid (Create's takes
+ * merged with Library assets). Legacy saved `create` session tabs keep their
+ * own thread naming via `nameSessionAfterPrompt`.
  */
 import { queryClient } from "../../queryClient";
 import { trpcClient } from "../../trpc/client";
 import {
+  GLOBAL_CREATE_SESSION,
   useCreateViewStore,
   type CreateMode,
   type CreateReference
 } from "../../stores/CreateViewStore";
-import { useWorkspaceTabsStore } from "../../stores/WorkspaceTabsStore";
+import {
+  LOOSE_PROJECT_ID,
+  PROJECT_NEW_REF,
+  useWorkspaceTabsStore
+} from "../../stores/WorkspaceTabsStore";
 import { parseAssetUri } from "../node_types/editing/promptComposer/promptTokens";
 import type { DroppedFile } from "../chat/types/chat.types";
 import type { MessageContent } from "../../stores/ApiTypes";
 
-/** What a new tab is called until its first prompt names it. */
+/** Fallback titles for legacy Create session tabs. */
 export const CREATE_SESSION_TITLES: Record<CreateMode, string> = {
   image: "New image",
   image_edit: "New image",
@@ -34,7 +42,7 @@ const PROMPT_TITLE_MAX = 60;
 
 export interface OpenCreateSessionOptions {
   mode: CreateMode;
-  /** The tab's name. Without one it is named after the mode, then its first prompt. */
+  /** Retained for caller compatibility; Home media feed stays titled "Home". */
   title?: string;
   prompt?: string;
   references?: readonly CreateReference[];
@@ -81,37 +89,41 @@ export const createSeedFromMedia = (
   return { mode: generatedMode === "music" ? "music" : "audio", prompt };
 };
 
-/** Create the session's thread in `projectId` and open its tab. Resolves to the thread id. */
+/**
+ * Seeds the project's Home media feed prompt bar with `options`, switches to
+ * `projectId` if needed, and focuses Home without creating a new "New image"
+ * tab or thread row.
+ */
 export const openCreateSession = async (
   projectId: string,
   options: OpenCreateSessionOptions
 ): Promise<string> => {
-  const title = options.title || CREATE_SESSION_TITLES[options.mode];
-  const thread = await trpcClient.threads.create.mutate({
-    title,
-    project_id: projectId,
-    kind: "create"
-  });
-  const store = useCreateViewStore.getState();
-  store.startSession(thread.id, {
+  const createStore = useCreateViewStore.getState();
+  createStore.startSession(GLOBAL_CREATE_SESSION, {
     mode: options.mode,
     prompt: options.prompt ?? "",
     references: options.references ?? []
   });
-  if (options.title) {
-    // A tab named by its caller keeps that name.
-    store.markTitled(thread.id);
+  createStore.requestFocus();
+
+  const tabStore = useWorkspaceTabsStore.getState();
+  if (
+    projectId &&
+    projectId !== LOOSE_PROJECT_ID &&
+    tabStore.activeProjectId !== projectId
+  ) {
+    tabStore.setActiveProjectId(projectId);
   }
-  useWorkspaceTabsStore.getState().openForegroundTab({
-    type: "create",
-    ref: thread.id,
+  tabStore.openTab({
+    type: "project-new",
+    ref: PROJECT_NEW_REF,
     mode: "view",
-    title,
-    projectId
+    title: "Home"
   });
-  void queryClient.invalidateQueries({ queryKey: [["threads"]] });
-  return thread.id;
+  return GLOBAL_CREATE_SESSION;
 };
+
+export const openProjectMediaFeed = openCreateSession;
 
 /** A tab title from a prompt: its first line, cut to a tab's width. */
 export const titleFromPrompt = (prompt: string): string => {
@@ -120,13 +132,16 @@ export const titleFromPrompt = (prompt: string): string => {
 };
 
 /**
- * Name a session after the first prompt it sent, on the thread row and the
- * tab. A session already named keeps its name.
+ * Name a legacy session tab after the first prompt it sent, on the thread row
+ * and the tab. A session already named keeps its name.
  */
 export const nameSessionAfterPrompt = async (
   sessionId: string,
   prompt: string
 ): Promise<void> => {
+  if (sessionId === GLOBAL_CREATE_SESSION) {
+    return;
+  }
   const store = useCreateViewStore.getState();
   if (store.drafts[sessionId]?.titled) {
     return;

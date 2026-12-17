@@ -1754,7 +1754,7 @@
       "title": "AI プロバイダーに接続する",
       "allProviders": "設定ですべてのプロバイダーを表示する",
       "done": "完了",
-      "chooseProvider": "ワークフローでモデルを使用するためのアカウントまたは API キーを選択します。",
+      "chooseProvider": "画像、動画、音声、チャットの生成に使うアカウントまたは API キーを選択してください。",
       "capabilityPrompt": "続行するには、{{capability}} のプロバイダーに接続してください。",
       "billing": "API の使用量はプロバイダー アカウントに直接請求されます。",
       "localTitle": "ローカルモデルがお好みですか？",
@@ -1797,7 +1797,8 @@
       "setUpInSettings": "設定で設定する",
       "credentialsRejected": "{{provider}} が認証情報を拒否したため、実行が停止しました。続けるには再接続してください。",
       "credentialsRejectedUnknown": "プロバイダーが認証情報を拒否したため、実行が停止しました。続けるには再接続してください。",
-      "stepPromptNone": "この手順を実行するには、次のいずれかのプロバイダーを接続してください。"
+      "stepPromptNone": "この手順を実行するには、次のいずれかのプロバイダーを接続してください。",
+      "billingAndSecurity": "API の利用料金はプロバイダーから直接請求されます。キーは暗号化され、設定で管理されます。"
     }
   },
   "batch2_8": {},
@@ -2225,7 +2226,8 @@
       "singular": "スキル",
       "plural": "スキル",
       "panelError": "スキルパネルの読み込みに失敗しました",
-      "emptyDescription": "ワークスペースの「新規」メニューからスキルを作成します。"
+      "emptyDescription": "ワークスペースの「新規」メニューからスキルを作成します。",
+      "yourSkills": "自分のスキル"
     },
     "login": {
       "cloudAlpha": "クラウドアルファ",
@@ -2600,7 +2602,15 @@
         "title": "ローカルモデル",
         "description": "このコンピューターで動くモデルをダウンロードして管理します。",
         "open": "ローカルモデルを開く"
-      }
+      },
+      "connectedProvidersHelp": "API キーやサインインにより、チャット・ワークフロー・Create でプロバイダーのモデルが使えるようになります。新規ノードに既定で入るモデルは「デフォルトモデル」で選択します。",
+      "onThisComputerHelp": "API キーを支払わずに、自分のハードウェアでモデルを実行したり、サインイン済みの Chrome タブを使ったりできます。",
+      "providerCatalogHelp": "API キーまたはアカウントサインインでクラウドプロバイダーを接続します。キーは暗号化され、ワークフローファイルには保存されません。",
+      "apiKeyConnected": "API キー接続済み",
+      "signInForCodex": "Codex 用にサインイン",
+      "testConnection": "接続をテスト",
+      "removeKey": "キーを削除",
+      "signInWithChatGpt": "ChatGPT でサインイン"
     },
     "customProviders": {
       "addEndpoint": "エンドポイントの追加",
@@ -2647,7 +2657,8 @@
       "videoCount_other": "{{formattedCount}} ビデオ モデル",
       "videoModels": "ビデオモデル",
       "videoModelsHelp": "モデルリストから検出されました。テストで欠落した ID を追加します。通話は /video に送信されます。",
-      "videoModelsPlaceholder": "オプション、例:クリング-v2、veo-3"
+      "videoModelsPlaceholder": "オプション、例:クリング-v2、veo-3",
+      "endpointHelper": "API バージョンパス（通常は /v1）を含む完全な URL を入力してください。エンドポイントと API キーは暗号化されてアカウントに保存されます。"
     },
     "numberSetting": {
       "rangeHint": "範囲は {{min}} ～ {{max}}、デフォルトは {{defaultValue}}。"
@@ -3244,7 +3255,11 @@
         "viewClipFullscreen": "クリップ {{number}} を全画面で表示",
         "viewFullscreen": "全画面表示",
         "viewStillFullscreen": "静止画 {{number}} 全画面表示",
-        "viewTakes": "テイクを表示する"
+        "viewTakes": "テイクを表示する",
+        "takeActions": "テイク操作",
+        "takeActionsNumbered": "テイク {{number}} の操作",
+        "setAsCurrent": "現在に設定",
+        "openAsWorkflow": "ワークフローとして開く"
       },
       "shotInspector": {
         "appearsIn": "に登場",
@@ -3584,8 +3599,8 @@
       },
       "entities": {
         "editOnlyModel": "{{model}} は画像のみを編集するため、説明から参照を引き出すことはできません。テキストから画像を作成するモデルを選択してください。",
-        "substituteModelHelper": "{{originalModel}} は画像のみを編集するため、参照では {{referenceModel}} を使用します。 Look ステップの静止画は {{originalModel}} のままです。",
-        "referenceModelHelper": "作成することにした不足リファレンスにのみ使います。同じモデルが Look の手順にも引き継がれます。",
+        "substituteModelHelper": "{{originalModel}} は画像編集専用のため、リファレンスには {{referenceModel}} を使います。ボード上の静止画は {{originalModel}} のままです。",
+        "referenceModelHelper": "作成することにした不足リファレンスにのみ使います。同じモデルがボードにも引き継がれます。",
         "priceUnknown": "価格不明",
         "aboutPrice": "{{price}} について",
         "missingScreenplayOrModel": "絵コンテには、まず脚本と監督モデルが必要です。",
@@ -6643,7 +6658,9 @@
           "lead": "NodeTool はオープンソースです。",
           "star": "GitHub でスターを付ける",
           "discord": "Discord に参加"
-        }
+        },
+        "projectScopeEyebrow": "{{project}} · ホーム",
+        "viewAllDocuments": "すべてのドキュメントを表示"
       }
     }
   },
@@ -7851,12 +7868,12 @@
       "copyAllSystemInfo": "すべてのシステム情報をコピーします",
       "links": "リンク",
       "githubRepository": "GitHubリポジトリ",
-      "forum": "ノードツールフォーラム",
       "website": "ウェブサイト",
       "privacyPolicy": "プライバシーポリシー",
       "termsOfUse": "利用規約",
       "copyValue": "{{label}} をコピー",
-      "discord": "Discord コミュニティ"
+      "discord": "Discord コミュニティ",
+      "copySystemDetails": "システム情報をコピー"
     },
     "agentAccess": {
       "noExpiry": "有効期限なし",
@@ -7896,10 +7913,12 @@
       "createTokenError": "トークンを作成できませんでした: {{error}}",
       "tokenRevoked": "トークンが取り消されました",
       "clientDisconnected": "クライアントが切断されました",
-      "disconnectClientError": "クライアントを切断できませんでした: {{error}}"
+      "disconnectClientError": "クライアントを切断できませんでした: {{error}}",
+      "tokenHint": "クライアントやコンピューターごとに別の名前を付けておくと、他の接続を切らずに 1 つのトークンだけを失効できます。",
+      "revokeWarning": "トークンを失効させると、そのトークンを使用しているクライアントは直ちに切断されます。"
     },
     "browserExtension": {
-      "description": "Nodetool ブラウザ拡張機能を使用すると、ライブ ブラウザ エージェントがログインしている Chrome を操作し、メディア生成サイトを自動化し、結果をアセットとして保存し、アセットをページにアップロードできるようになります。 Chrome ではインストールできないため、以下の手順で一度解凍したものを読み込みます。",
+      "description": "NodeTool ブラウザー拡張機能を使うと、Live Browser Agent がログイン済みの Chrome を操作し、メディア生成サイトを自動化したり、結果をアセットとして保存したり、ページへアセットをアップロードしたりできます。Chrome は自動でインストールできないため、以下の手順で一度パッケージ化されていない拡張機能として読み込んでください。",
       "checking": "確認中…",
       "connected": "内線接続中",
       "notConnected": "接続されていません",
@@ -7910,7 +7929,10 @@
         "3": "ターゲット サイトに使用する Chrome で chrome://extensions を開きます。",
         "4": "「開発者モード」（右上）を有効にします。",
         "5": "「解凍してロード」をクリックし、拡張機能フォルダーを選択します。",
-        "6": "自動化するサイトを開き、Nodetool 拡張機能をクリックして、「このタブに接続」を押します。"
+        "6": "自動化するサイトを開き、NodeTool 拡張機能をクリックして「このタブに接続」を押します。",
+        "downloadOrReveal": "拡張機能をダウンロードして解凍するか、下の「開発者向け詳細」からビルドフォルダーを表示してください。",
+        "downloadOrCopyPath": "拡張機能をダウンロードして解凍するか、下の「開発者向け詳細」からローカルのビルドパスをコピーしてください。",
+        "downloadOnly": "拡張機能をダウンロードして解凍してください。"
       },
       "registrationFailed": "ブラウザブリッジの登録に失敗しました",
       "connecting": "接続中…",
@@ -7921,7 +7943,60 @@
       "buildPath": "ビルドパス",
       "copyExtensionsUrl": "chrome://extensions をコピーします",
       "copied": "{{item}} をコピーしました",
-      "copyError": "{{item}} をコピーできませんでした"
+      "copyError": "{{item}} をコピーできませんでした",
+      "connectedDescription": "NodeTool ブラウザー拡張機能を使うと、Live Browser Agent がログイン済みの Chrome タブを操作し、結果をアセットとして保存したりページへアップロードしたりできます。",
+      "connectedHint": "Chrome に接続されています。任意のタブで NodeTool 拡張機能をクリックして接続してください。",
+      "setupStepsHeading": "セットアップと再インストール手順",
+      "developerDetails": "開発者向け詳細",
+      "connectedHintWithVersion": "Chrome に接続されています (v{{version}})。任意のタブで NodeTool 拡張機能をクリックして接続してください。",
+      "updateAvailable": "アップデートがあります",
+      "updateAvailableHint": "拡張機能 v{{current}} に接続中 · v{{latest}} が利用可能です",
+      "updateAvailableLegacyHint": "古い拡張機能に接続中 · v{{latest}} が利用可能です",
+      "updateAvailableGenericHint": "NodeTool 拡張機能の新しいバージョンが利用可能です。",
+      "updateSteps": {
+        "downloadOrReveal": "更新された拡張機能をダウンロードして解凍するか、下の「開発者向け詳細」からビルドフォルダーを表示してください。",
+        "downloadOrCopyPath": "更新された拡張機能をダウンロードして解凍するか、下の「開発者向け詳細」からローカルのビルドパスをコピーしてください。",
+        "downloadOnly": "更新された拡張機能をダウンロードして解凍してください。",
+        "openExtensions": "Chrome で chrome://extensions を開きます。",
+        "reloadOrReplace": "フォルダーを上書きした場合は NodeTool 拡張機能の再読み込みアイコンをクリックするか、古い項目を削除して「解凍してロード」をクリックし新しいフォルダーを選択してください。"
+      },
+      "versionMismatch": "バージョンの不一致",
+      "reconnectRequired": "再接続が必要です",
+      "aheadHint": "拡張機能 v{{current}} はこの NodeTool ビルド (v{{latest}}) より新しいバージョンです",
+      "aheadGenericHint": "接続中の拡張機能はこの NodeTool ビルドより新しいバージョンです。",
+      "hostOutdatedHint": "ブラウザブリッジが古いホストプロセスで実行されています",
+      "hostOutdatedSteps": {
+        "reconnect": "下の「Chromeに接続する」をクリックして、NodeTool のブラウザブリッジ登録を更新してください。",
+        "reload": "NodeTool 拡張機能の再読み込みアイコンをクリックして、Chrome が更新後のブリッジを再起動するようにしてください。",
+        "upgradeOrRepair": "同梱の拡張機能に更新してください（または下の「開発者向け詳細」にある「ネイティブブリッジを修復」を使用してください）。",
+        "reloadAndConnect": "NodeTool 拡張機能の再読み込みアイコンをクリックし、続けて下の「拡張機能を接続」をクリックしてください。"
+      },
+      "aheadSteps": {
+        "choose": "Chrome 拡張機能に合わせて NodeTool を更新するか、下からこの NodeTool バージョンに同梱された拡張機能を読み込んでください。",
+        "replace": "新しい拡張機能の項目を削除し、「解凍してロード」をクリックして対応するフォルダーを選択してください。"
+      },
+      "wsDescription": "NodeTool ブラウザ拡張機能を使うと、ライブブラウザエージェントがログイン済みの Chrome タブを操作してメディア生成や結果のアセット保存、ページへのアセットアップロードを行えます。拡張機能を一度インストールし、「拡張機能を接続」をクリックしてください。",
+      "wsInstallHint": "Chrome に拡張機能をインストールしてから、下の「拡張機能を接続」をクリックしてください。",
+      "connectExtension": "拡張機能を接続",
+      "pairedSuccess": "Chrome 拡張機能が接続されました。",
+      "pairPageOpened": "拡張機能の接続を完了するため Chrome を開きました。",
+      "pairFailed": "ブラウザ拡張機能をペアリングできませんでした",
+      "wsSteps": {
+        "installOrReveal": "拡張機能をダウンロードして解凍するか（「開発者向け詳細」から同梱フォルダーを開くこともできます）、chrome://extensions でデベロッパーモードをオンにして解凍してロードしてください。",
+        "installOrCopyPath": "拡張機能をダウンロードして解凍するか（「開発者向け詳細」からローカルのビルドパスをコピーすることもできます）、chrome://extensions でデベロッパーモードをオンにして解凍してロードしてください。",
+        "installOnly": "拡張機能をダウンロードして解凍し、chrome://extensions でデベロッパーモードをオンにして解凍してロードしてください。",
+        "connect": "下の「拡張機能を接続」をクリックすると、ワンクリックで Chrome とこの NodeTool サーバーがペアリングされます。",
+        "attach": "自動化するサイトを開き、NodeTool 拡張機能をクリックして必要に応じてタブを接続してください。",
+        "pairAfterUpgrade": "再読み込み後、下の「拡張機能を接続」をクリックして直接ローカルブリッジでペアリングしてください。"
+      },
+      "manualPairingHeading": "手動ペアリング",
+      "manualPairingHint": "ワンクリックペアリングが Chrome に届かない場合は、拡張機能ポップアップの接続設定にこれらを貼り付けてください。",
+      "serverUrlLabel": "サーバー URL",
+      "copyServerUrl": "サーバー URL をコピー",
+      "pairingTokenLabel": "ペアリングトークン",
+      "copyPairingToken": "ペアリングトークンをコピー",
+      "legacyBridgeHint": "レガシーネイティブメッセージングブリッジ（3.0 未満の拡張機能のみ必要）。",
+      "repairNativeBridge": "ネイティブブリッジを修復"
     },
     "apiKeys": {
       "unavailable": "利用不可",
@@ -8279,7 +8354,9 @@
         },
         "playTitle": "レンダリングされたクリップ",
         "playLabel": "シーンクリップ",
-        "downloadClip": "クリップをダウンロード"
+        "downloadClip": "クリップをダウンロード",
+        "countSummary_one": "シーンクリップ {{count}}件",
+        "countSummary_other": "シーンクリップ {{count}}件"
       }
     }
   },
@@ -8344,7 +8421,10 @@
         "lastFrameFailed": "ショット {{number}} の最後のフレームは使用できませんでした。 {{error}}",
         "deleteTitle": "ショットを削除しますか?",
         "delete": "削除",
-        "deleteDescription": "「{{shot}}」をボードから削除します。生成された静止画とクリップはアセット ライブラリに残ります。"
+        "deleteDescription": "「{{shot}}」をボードから削除します。生成された静止画とクリップはアセット ライブラリに残ります。",
+        "generateStill": "静止画を生成",
+        "generateStillTooltip": "モデルを選んで静止画を生成",
+        "generateStillPricedTooltip": "モデルを選んで静止画を生成 · 約 {{cost}}"
       }
     }
   },
@@ -8393,7 +8473,11 @@
         "duplicateShot": "重複ショット",
         "moveEarlier": "早めに移動する",
         "moveLater": "後で移動",
-        "deleteShot": "ショットの削除"
+        "deleteShot": "ショットの削除",
+        "editShot": "ショットを編集",
+        "play": "再生",
+        "uploadStill": "静止画をアップロード",
+        "openAsWorkflow": "ワークフローとして開く"
       },
       "shotInsertPoint": {
         "insert": "ショットを挿入する",
@@ -8770,7 +8854,69 @@
       "backToEntities": "リファレンスに戻る",
       "entitiesLabel": "リファレンス",
       "librarySubtitle": "再利用可能な文字、場所、スタイル、小道具",
-      "retakeImage": "新規生成"
+      "retakeImage": "新規生成",
+      "projectScopeEyebrow": "{{project}} · プロジェクトのリファレンス",
+      "description": "説明（任意）",
+      "descriptionHelp": "チーム向けの制作メモや背景設定です。生成プロンプトには挿入されません。",
+      "palette": "カラーパレット",
+      "paletteHelp": "このリファレンスの見た目を特徴づける主要な色です。",
+      "paletteEmpty": "色は追加されていません。",
+      "paletteHexPlaceholder": "#3b82f6",
+      "paletteNamePlaceholder": "色の名前（任意）",
+      "paletteAdd": "色を追加",
+      "paletteRemove": "色 {{color}} を削除",
+      "loraAttached": "LoRA を関連付け済み",
+      "menuHeading": "リファレンス",
+      "showAssistant": "アシスタントを表示",
+      "hideAssistant": "アシスタントを非表示",
+      "resizeAssistant": "リファレンスアシスタントのサイズを変更",
+      "tabReference": "リファレンス",
+      "tabAssistant": "アシスタント",
+      "assistant": {
+        "welcomeTitle": "リファレンスアシスタント",
+        "welcomeBody": "このリファレンス画像を分析し、プロンプト記述子の改善、パレットとタグの抽出、新しいバリエーションの生成を行います。",
+        "composerPlaceholder": "このリファレンスの改善や新しいルックの生成を依頼…",
+        "starters": {
+          "describeLabel": "この画像を説明",
+          "describePrompt": "このリファレンス画像を詳しく確認し、一貫した生成に使える主要な視覚的特徴を説明してください。",
+          "refineLabel": "プロンプト記述子を改善",
+          "refinePrompt": "このリファレンス画像と現在の記述子を見直し、鮮明で簡潔かつショット間で一貫したプロンプト記述子に更新してください。",
+          "variationLabel": "新しいバリエーションを生成",
+          "variationPrompt": "核となるアイデンティティを保ったままこのリファレンス画像の新しいバリエーションを生成し、このリファレンスに反映してください。",
+          "paletteLabel": "カラーパレットとタグを抽出",
+          "palettePrompt": "このリファレンス画像を分析し、カラーパレットのスウォッチと説明タグを更新してください。",
+          "refineDescriptionLabel": "プロンプト説明を改善",
+          "refineDescriptionPrompt": "このリファレンス画像と現在のプロンプト説明を見直し、鮮明で簡潔かつショット間で一貫した更新案を提案してください。",
+          "replaceImageLabel": "画像を生成して差し替え",
+          "applyPaletteLabel": "パレットとタグを抽出して適用"
+        },
+        "welcomeSummary": "このリファレンス画像を分析し、プロンプト説明の改善、パレットとタグの適用、差し替え画像の生成を行います。",
+        "composerPlaceholderMobile": "このリファレンスについて質問…",
+        "welcomePromptFor": "{{name}} について何でも聞くか、次から始めましょう:",
+        "welcomePromptDefault": "このリファレンスについて何でも聞くか、次から始めましょう:"
+      },
+      "imageActionLibrary": "ライブラリ",
+      "imageActionLibraryTooltip": "ライブラリから画像を選択",
+      "imageActionUpload": "アップロード",
+      "imageActionUploadTooltip": "コンピューターから画像をアップロード",
+      "imageActionGenerate": "生成",
+      "imageActionGenerateTooltip": "新しいリファレンス画像を生成",
+      "promptDescription": "プロンプト説明",
+      "productionNotes": "制作メモ",
+      "productionNotesHelp": "チーム向けの内部メモや背景設定です。生成プロンプトには送信されません。",
+      "addProductionNotes": "制作メモを追加",
+      "voice": "音声（任意）",
+      "voicePlaceholder": "音声を選択するかカスタム ID を入力",
+      "tagsLabel": "タグ",
+      "tagsPlaceholder": "タグを入力して Enter を押す…",
+      "tagsAddMore": "タグを追加…",
+      "palettePickColor": "色を選択",
+      "namePlaceholder": "リファレンス名",
+      "renameReference": "{{name}} の名前を変更",
+      "changeKind": "リファレンスの種類",
+      "nameRequired": "名前は必須です",
+      "voiceCustomTag": "カスタム",
+      "addTag": "タグを追加"
     }
   },
   "screens4_23": {
@@ -9029,7 +9175,9 @@
       },
       "placeholders": {
         "useChatModel": "チャットモデルを使用する"
-      }
+      },
+      "sectionDescription": "各タスクで新しいノードに自動入力されるモデルを選択します。デフォルトをクリアすると、いつでもアプリのフォールバックに戻ります。",
+      "configureLabel": "デフォルトモデルを選択"
     },
     "externalMcp": {
       "disabled": "無効",
@@ -9096,7 +9244,20 @@
       "ollamaModels": "オラマモデル",
       "customGroup": "カスタム {{groupName}}",
       "saveButton": "フォルダー設定の保存",
-      "empty": "「フォルダー」グループで使用可能なフォルダー設定または定義されたフォルダー設定がありません。"
+      "empty": "「フォルダー」グループで使用可能なフォルダー設定または定義されたフォルダー設定がありません。",
+      "intro": "NodeTool がこのコンピューター上でプロジェクト、ローカルモデル、フォント、補助ツールを保存する場所を選択します。",
+      "customPaths": "カスタムパスと制限",
+      "saveLabel": "フォルダー設定を保存",
+      "fields": {
+        "fontPath": "フォントフォルダー",
+        "blenderPath": "Blender 実行ファイルのパス",
+        "modelFolders": "追加のローカルモデルフォルダー",
+        "projectsDir": "プロジェクトフォルダー",
+        "vectorstoreDbPath": "ベクトルデータベースのパス",
+        "usersFile": "ユーザー登録ファイル",
+        "externalAssetThreshold": "大容量インポートをリンクするしきい値（バイト）",
+        "videoProxyMinSize": "動画プレビュープロキシの最小サイズ（px）"
+      }
     }
   },
   "screens4_4": {
@@ -9446,7 +9607,29 @@
       "discard": "廃棄する",
       "saving": "保存中…",
       "saveChanges": "変更を保存する",
-      "empty": "使用可能な設定はありません"
+      "empty": "使用可能な設定はありません",
+      "enumOn": "オン",
+      "enumOff": "オフ",
+      "defaultOption": "デフォルト（自動）",
+      "sectionIntros": {
+        "local-model-servers": "このコンピューターまたはローカルネットワーク上で動作するモデルサーバーのアドレスとランタイム設定を構成します。",
+        "library-search": "保存済みのアセット、プロンプト、プロジェクトドキュメントをファイル名だけでなく意味でも検索できます。",
+        "provider-options": "特定のクラウドモデルプロバイダー向けのオプションのリージョンエンドポイントとルーティング設定です。",
+        "observability": "デバッグや監査のため、ワークフロー実行トレースを外部の監視ツールへ送信します。",
+        "data-and-storage": "オプションの外部データベースおよびバックエンドストレージ接続を構成します。",
+        "other": "インストール済みパッケージによって登録された追加のサーバー設定オプションです。"
+      },
+      "fields": {
+        "searchSemantic": "セマンティック検索",
+        "searchEmbeddingProvider": "埋め込みプロバイダー",
+        "searchEmbeddingModel": "埋め込みモデル",
+        "searchExcludedProjects": "除外するプロジェクト",
+        "searchDailySpendLimit": "1 日の利用上限（USD）",
+        "searchCaptionModel": "画像キャプションモデル",
+        "searchTranscriptModel": "音声・動画文字起こしモデル",
+        "searchImageEmbeddingModel": "画像埋め込みモデル"
+      },
+      "advancedModelSettings": "詳細モデル設定"
     }
   },
   "screens4_6": {
@@ -9504,7 +9687,13 @@
           "description": "このマシンの Claude Code CLI で、Claude のサブスクリプションを使ってウェブ検索します。キーは不要です。claude を一度実行してサインインしてください。",
           "keyLink": "Claude Code をセットアップ"
         }
-      }
+      },
+      "webSearchTitle": "ウェブ検索",
+      "intro": "エージェントやウェブ検索ノードがオンラインの最新情報を調べるために使用するウェブ検索サービスを選択します。下のライブラリ検索とは別です。",
+      "noKeyNeeded": "準備完了（API キー不要）",
+      "ready": "認証情報を設定済み",
+      "notConfigured": "未設定",
+      "optionalHint": "任意。このプロバイダーでリアルタイムのウェブ検索を使うには、下に認証情報を追加してください。"
     },
     "serverNumberSetting": {
       "saveError": "{{label}} を保存できませんでした: {{error}}",
@@ -9520,7 +9709,11 @@
         "providers": "モデルとプロバイダー",
         "integrations": "統合",
         "privacy": "プライバシー",
-        "about": "について"
+        "about": "について",
+        "agents": "エージェントとツール",
+        "connections": "接続とサービス",
+        "account": "アカウントとアクセス",
+        "aboutUpdates": "バージョン情報と更新"
       },
       "docs": {
         "modelsAndProviders": "モデルとプロバイダー",
@@ -9538,7 +9731,9 @@
         "canvasNavigation": "キャンバスとナビゲーション",
         "autosave": "自動保存とバージョン履歴",
         "notifications": "通知",
-        "advanced": "詳細設定"
+        "advanced": "詳細設定",
+        "windowBehavior": "ウィンドウの動作",
+        "storageHistory": "ストレージと履歴"
       },
       "options": {
         "stable": "安定した",
@@ -9592,7 +9787,25 @@
           "whatIsCollected": "収集されるもの",
           "diagnostics": "診断",
           "recentEvents": "最近の出来事",
-          "rentedGpus": "レンタル GPU"
+          "rentedGpus": "レンタル GPU",
+          "connectedProviders": "接続済みプロバイダー",
+          "onThisComputer": "このコンピューター上",
+          "providerCatalog": "プロバイダー一覧",
+          "customProviders": "カスタムエンドポイント",
+          "toolPermissions": "ツール権限",
+          "agentAccess": "エージェントアクセス",
+          "externalMcpServers": "外部MCPサーバー",
+          "librarySearch": "ライブラリ検索",
+          "cloudAccount": "クラウドアカウント",
+          "signedInDevices": "サインイン済みデバイス",
+          "windowBehavior": "ウィンドウの動作",
+          "storageHistory": "ストレージと履歴",
+          "application": "アプリケーション",
+          "operatingSystem": "オペレーティングシステム",
+          "installationPaths": "インストールパス",
+          "features": "機能とバージョン",
+          "links": "リンク",
+          "marketingEmails": "製品メール"
         }
       },
       "editor": {
@@ -9616,7 +9829,56 @@
         },
         "channel": {
           "label": "チャンネルを更新する",
-          "description": "安定版は完全リリースに続きます。 Nightly は、プレリリースの Nightly ビルドに続きます。 Nightly ビルドのデフォルトは Nightly チャネルです。"
+          "description": "Stable は検証済みの正式リリースをインストールします。Nightly は最新の変更がいち早く入る日次プレリリース版をインストールしますが、不安定な場合があります。"
+        },
+        "check": {
+          "label": "ソフトウェアアップデート",
+          "description": "GitHub Releases で新しいデスクトップ版を確認します。",
+          "currentVersion": "現在のバージョン {{version}}。",
+          "checking": "アップデートを確認しています",
+          "available": "バージョン {{version}} が利用可能です。ダウンロードを開始します。",
+          "availableNoDownload": "バージョン {{version}} が利用可能です。GitHub からダウンロードするか、自動アップデートをオンにしてください。",
+          "downloading": "バージョン {{version}} をダウンロード中",
+          "downloaded": "バージョン {{version}} のインストール準備ができました。",
+          "installing": "バージョン {{version}} をインストール中…",
+          "installingGeneric": "アップデートをインストール中…",
+          "upToDate": "NodeTool {{version}} は最新です。",
+          "unsupported": "このビルドではアプリ内アップデートを利用できません。パッケージマネージャーまたは GitHub Releases から更新してください。",
+          "errorFallback": "アップデートを完了できませんでした。もう一度確認するか、GitHub から最新リリースをダウンロードしてください。"
+        },
+        "errors": {
+          "missingConfig": "このビルドは自動アップデート用に構成されていません。代わりに GitHub から最新リリースをダウンロードしてください。",
+          "network": "アップデート確認のため GitHub に接続できませんでした。インターネット接続を確認して再試行するか、GitHub からリリースをダウンロードしてください。",
+          "signature": "アップデートパッケージを検証できませんでした。後でもう一度確認するか、GitHub から最新リリースを直接ダウンロードしてください。",
+          "download": "アップデートのダウンロードを完了できませんでした。接続を確認して再試行するか、GitHub からダウンロードしてください。",
+          "install": "アップデートインストーラーを起動できませんでした。他の NodeTool ウィンドウを閉じて再試行するか、GitHub から最新リリースをダウンロードしてください。",
+          "ipc": "デスクトップアップデーターと通信できませんでした。NodeTool を再起動して再試行するか、GitHub から最新リリースをダウンロードしてください。",
+          "unknown": "アップデートを完了できませんでした。もう一度確認するか、GitHub から最新リリースをダウンロードしてください。"
+        },
+        "actions": {
+          "checkNow": "アップデートを確認",
+          "checkAgain": "再確認",
+          "restartToUpdate": "再起動してアップデート",
+          "installing": "インストール中…",
+          "later": "後で",
+          "dismiss": "閉じる",
+          "releaseNotes": "リリースノート",
+          "downloadFromGitHub": "GitHub からダウンロード"
+        },
+        "banner": {
+          "regionLabel": "アプリケーションのアップデート",
+          "availableTitle": "NodeTool {{version}} が利用可能です",
+          "availableTitleGeneric": "アップデートが利用可能です",
+          "availableBody": "バックグラウンドでダウンロードしています。",
+          "availableNoDownloadBody": "自動ダウンロードはオフです。GitHub からこのリリースをダウンロードできます。",
+          "downloadingTitle": "NodeTool {{version}} をダウンロード中",
+          "downloadingTitleGeneric": "アップデートをダウンロード中",
+          "downloadedTitle": "アップデートのインストール準備完了",
+          "downloadedBody": "NodeTool {{version}} の準備ができました。再起動してインストールを完了してください。",
+          "installingTitle": "アップデートをインストール中",
+          "installingBody": "バージョン {{version}} をインストールするため NodeTool を終了しています。",
+          "installingBodyGeneric": "アップデートをインストールするため NodeTool を終了しています。",
+          "errorTitle": "アップデートを完了できませんでした"
         },
         "closeBehavior": {
           "label": "クローズ動作について",
@@ -9626,7 +9888,7 @@
       "appearance": {
         "theme": {
           "label": "テーマ",
-          "description": "アプリ全体の暗い色または明るい色。サイドバーの太陽と月のボタンでも切り替えられます。そのボタンを右クリックしてこれらの設定を開きます。"
+          "description": "アプリ全体のダークまたはライト配色を選びます。"
         },
         "contrast": {
           "label": "コントラスト",
@@ -9648,11 +9910,11 @@
         },
         "largeRunThreshold": {
           "label": "大規模実行のしきい値",
-          "description": "実行によりこの数を超えるモデル/プロバイダー ノード (LLM、画像、オーディオ、API など) が実行される場合に警告します。"
+          "description": "この数を超えるAIまたはAPIノードを実行する前に確認ダイアログを表示します。"
         },
         "audioBuffer": {
           "label": "オーディオバッファ (ミリ秒)",
-          "description": "リアルタイム オーディオ (モジュラー シンセ パッチ) の再生バッファー。値を低くすると、ノブから耳までの遅延が減少します。値を大きくすると、エディタがビジー状態のときにドロップアウトが防止されます。"
+          "description": "リアルタイム音声（シンセパッチなど）の再生バッファー（ミリ秒）。小さい値にすると遅延が減ります。大きい値にするとエディター負荷時の音切れを防ぎます。"
         },
         "webCodecs": {
           "label": "WebCodecs を使用してタイムライン プレビューをデコードする",
@@ -9681,12 +9943,12 @@
           "description": "ドラッグ中にノードをキャンバス グリッドに位置合わせします。デスクトップ アプリの [表示] メニューにもあります。"
         },
         "gridSnapPrecision": {
-          "label": "グリッドスナップの精度",
-          "description": "[グリッドにスナップ]がオンの場合に使用されるグリッド サイズ。キャンバスのグリッドは 25 単位ごとに描画されます。"
+          "label": "グリッドスナップ間隔 (px)",
+          "description": "グリッドにスナップが有効なときのスナップ間隔（ピクセル単位）。キャンバスのグリッド線は25 pxごとに描画されます。"
         },
         "connectionSnapRange": {
-          "label": "接続スナップ範囲",
-          "description": "ノードを接続するためのスナップ距離。"
+          "label": "接続スナップ距離 (px)",
+          "description": "ドラッグ中のワイヤーが近くのノードソケットに吸着する距離（ピクセル単位）。値が大きいほど接続しやすくなります。"
         }
       },
       "autosave": {
@@ -9721,6 +9983,16 @@
         "saveAutoUpdates": "自動更新設定の保存に失敗しました。",
         "saveUpdateChannel": "更新チャネル設定を保存できませんでした。",
         "copyToken": "トークンをクリップボードにコピーできませんでした"
+      },
+      "intros": {
+        "providers": "プロバイダーを接続するか、このコンピューターのモデルを使います。NodeTool の既定モデルを選択します。",
+        "general": "NodeTool の外観、通知、作業の保存方法を選びます。",
+        "agents": "エージェントに許可する操作を選び、NodeTool と連携するツールを接続します。",
+        "integrations": "アカウントを接続し、検索を設定して、作業の実行場所を選びます。",
+        "account": "NodeTool アカウント、ボールト、サインイン済みデバイスを管理します。",
+        "privacy": "NodeTool と共有する内容を選び、最近のアクティビティを確認します。",
+        "about": "バージョンの確認、デスクトップアプリの更新、サポート用システム情報の確認ができます。",
+        "aboutBrowser": "バージョンを確認したり、サポート用にシステム情報をコピーしたり、NodeTool のリンクを開いたりできます。"
       }
     }
   },
@@ -9745,7 +10017,8 @@
       "removeDialogTitle": "金庫を削除しますか?",
       "removeDialogContent": "「{{name}}」はリストから削除されます。データベース ファイルはディスク上に残り、手動で再追加または削除できます。",
       "remove": "削除",
-      "cancel": "キャンセル"
+      "cancel": "キャンセル",
+      "switchImpact": "各ボールトは独自のワークフロー・ライブラリアセット・設定をディスクに保存します。ボールトを切り替えても他のボールトのファイルはそのまま残り、ローカルサーバーが再起動してウィンドウが再読み込みされます。"
     }
   },
   "screens4_8": {
@@ -9876,7 +10149,8 @@
         "manageProfiles": "プロファイルの管理",
         "startWorker": "ワーカーを開始する",
         "reconcile": "和解する",
-        "stopAll": "全部やめて"
+        "stopAll": "全部やめて",
+        "moreWorkerActions": "その他のワーカー操作"
       },
       "orphanWarning": {
         "title_one": "{{count}} 孤立したワーカーがまだ請求を行っている可能性があります - プロバイダー コンソールで停止してください",
@@ -10315,7 +10589,13 @@
         "takes": "かかる"
       },
       "title": "シーン {{scene}}、ショット {{shot}}",
-      "untitledEntity": "無題のリファレンス"
+      "untitledEntity": "無題のリファレンス",
+      "closeEditor": "ショットエディターを閉じる",
+      "generateStill": "静止画を生成",
+      "editStill": "静止画を編集",
+      "closeEditStill": "静止画エディターを閉じる",
+      "iterate": "クリップを再生成・調整…",
+      "deleteShot": "ショットを削除"
     },
     "shotEditTable": {
       "camera": {
@@ -10421,7 +10701,9 @@
       "sound": {
         "label": "サウンド",
         "placeholder": "音や雰囲気を説明する"
-      }
+      },
+      "moreDirection": "+ 演出の詳細",
+      "cameraDetails": "カメラ詳細"
     },
     "shotEditViewer": {
       "clip": "クリップ",
@@ -10455,7 +10737,10 @@
       "still": "それでも",
       "stillAlt": "まだショット用 {{shot}}",
       "stillName": "ショット {{shot}}",
-      "versionPosition": "{{total}} のバージョン {{current}}"
+      "versionPosition": "{{total}} のバージョン {{current}}",
+      "noClip": "クリップはまだレンダリングされていません。",
+      "zoomMenu": "ズーム",
+      "stageActions": "ステージ操作"
     }
   },
   "i18n-cont-game-06": {
@@ -10776,7 +11061,8 @@
         "sendStartCommand": "リンクを開始します。",
         "copyLinkCode": "リンクコードをコピーする",
         "waitingForConfirmation": "{{provider}} がリンクを確認するのを待っています…",
-        "cancel": "キャンセル"
+        "cancel": "キャンセル",
+        "intro": "メッセージングアカウントを連携すると、アプリの外から NodeTool エージェントとチャットしたり実行を開始したりできます。"
       },
       "integrationLink": {
         "checkingLink": "リンクをチェック中…",
@@ -10847,7 +11133,8 @@
         "confirmCleanupDescription": "{{cleanupCount}} の期限切れレコードを削除し、保存されているペイロードを {{redactionCount}} 予測からクリアしますか?",
         "compact": "コンパクト",
         "clean": "クリーンアップ",
-        "cancel": "キャンセル"
+        "cancel": "キャンセル",
+        "intro": "自動保存はスナップショットの作成間隔を決めます。以下の上限は、クリーンアップで削除されるまで古いスナップショット・実行履歴・生成データを保持する期間を決めます。"
       }
     }
   },
@@ -10942,7 +11229,34 @@
       "shotCountOption_6": "6ショット",
       "shotCountOption_8": "8ショット",
       "shotCountOption_10": "10ショット",
-      "shotCountOption_12": "12ショット"
+      "shotCountOption_12": "12ショット",
+      "briefAndStyle": "ブリーフとスタイル",
+      "closeBriefAndStyle": "ブリーフとスタイルを閉じる",
+      "closeSearch": "検索を閉じる",
+      "renderStillsCount_one": "{{count}}枚の静止画をレンダリング",
+      "renderStillsCount_other": "{{count}}枚の静止画をレンダリング",
+      "renderClipsCount_one": "{{count}}本のクリップをレンダリング",
+      "renderClipsCount_other": "{{count}}本のクリップをレンダリング"
+    },
+    "storyboard": {
+      "errors": {
+        "chooseModelAction": "モデルを選択",
+        "connectProviderAction": "プロバイダーを接続",
+        "rememberedClipModelUnavailable": "記憶されているクリップモデル {{model}} は現在利用できません。別のモデルを選択してください。",
+        "missingKeyframe": "ショットにアニメーション化するキーフレームがありません。先に静止画を生成するか、レンダーモードをダイレクトに設定してください。",
+        "missingStillAsset": "ショットの静止画にアニメーション化できる保存済みアセットがありません。先に静止画を生成してください。",
+        "missingReferenceImage": "リファレンスモードには少なくとも 1 つの解決済みリファレンス画像が必要です。",
+        "unsupportedClipTask": "このショットには {{task}} に対応したクリップモデルを選択してください。",
+        "missingClipToRevise": "ショットに修正対象のクリップがありません。先に生成してください。",
+        "missingRevisionInstruction": "修正指示が必要です。",
+        "missingClipAsset": "ショットのクリップに修正できる保存済みアセットがありません。もう一度レンダリングしてください。",
+        "missingVideoModelToRevise": "このショットを修正する前に動画モデルを選択してください。",
+        "unsupportedVideoToVideo": "このショットには動画から動画への変換に対応したクリップモデルを選択してください。",
+        "invalidShotDuration": "動画の編集には 0 より大きい再生可能なショットの長さが必要です。",
+        "firstShotAlreadyRendering": "最初のショットはすでにレンダリング中です。完了するまでお待ちください。",
+        "failedRecordUnavailable": "失敗したレンダー記録はすでに利用できません。",
+        "failedShotMissing": "この失敗したレンダーのショットはもう存在しません。"
+      }
     }
   },
   "i18n-cont-panels-12": {
@@ -11010,11 +11324,24 @@
         "examples": "出荷されたサンプルを開くか、3D モデル、スケッチ、タイムラインを作品にドラッグします。",
         "timelines": "時間をかけてメディアやイベントを手配します。",
         "jsScripts": "再利用可能な JavaScript コードを作成および管理します。",
-        "skills": "エージェントのスキル — 目的に合わせたマークダウンの指示。",
+        "skills": "アシスタントを導く再利用可能な指示です。",
         "assets": "現在のコンテキストで利用可能なアセットを参照します。",
         "library": "現在のプロジェクト内のアセットを参照します。",
         "more": "ワークフロー、エディタ、開発者向けのパネルをさらに開きます。",
         "files": "プロジェクトフォルダ内のファイルを参照します。"
+      },
+      "workspaceNavigation": "ワークスペースナビゲーション",
+      "thisProject": "このプロジェクト",
+      "libraryScope": "ライブラリの範囲",
+      "backToMore": "もっと見るに戻る",
+      "backToBrowse": "参照に戻る",
+      "mobile": {
+        "projectSection": "プロジェクト",
+        "activeProject": "アクティブ",
+        "inProject": "{{name}}内",
+        "currentProject": "現在のプロジェクト",
+        "home": "ホーム",
+        "switchProject": "切り替え"
       }
     },
     "queue": {
@@ -13193,7 +13520,24 @@
       "step3": "chrome://extensions を開き、開発者モードをオンにして、「解凍してロード」をクリックして、そのフォルダーを選択します。",
       "copyAddress": "アドレスをコピーする",
       "extensionAddressHelp": "Chrome ではこのアドレスをリンクから開くことはできないため、アドレス バーに貼り付けてください。 NodeTool がすでにリストにある場合は、代わりにそのリロード ボタンをクリックします。",
-      "step4": "Chrome で ChatGPT と Gemini にサインインし、これらのタブを開いたままにしておきます。"
+      "step4": "Chrome で ChatGPT と Gemini にサインインし、これらのタブを開いたままにしておきます。",
+      "updateExtension": "拡張機能を更新",
+      "updateAvailable": "拡張機能のアップデートがあります",
+      "updateAvailableWithVersions": "拡張機能のアップデートがあります (v{{current}} → v{{latest}})",
+      "updateAvailableToVersion": "拡張機能のアップデートがあります (v{{latest}})",
+      "reconnectExtension": "拡張機能を再接続",
+      "aheadWithVersions": "拡張機能 v{{current}} はこの NodeTool ビルド (v{{latest}}) より新しいバージョンです",
+      "aheadGeneric": "接続中の拡張機能はこの NodeTool ビルドより新しいバージョンです",
+      "hostOutdated": "NodeTool の更新後、ブラウザブリッジの再接続が必要です",
+      "notice": {
+        "outdatedWithVersions": "Chrome 拡張機能のアップデートがあります (v{{current}} → v{{latest}})。ブラウザプロバイダーの同期を保つため、Chrome で拡張機能を再読み込みしてください。",
+        "outdatedGeneric": "NodeTool Chrome 拡張機能の新しいバージョンが利用可能です。",
+        "legacyWithVersion": "接続中の Chrome 拡張機能は古いビルドです (v{{latest}} が利用可能)。設定 → ブラウザ拡張機能 から更新してください。",
+        "legacyGeneric": "接続中の Chrome 拡張機能は古いビルドです。設定 → ブラウザ拡張機能 から更新してください。",
+        "aheadWithVersions": "Chrome 拡張機能 v{{current}} はこの NodeTool ビルド (v{{latest}}) より新しいバージョンです。NodeTool を更新するか、対応する同梱拡張機能を読み込んでください。",
+        "aheadGeneric": "接続中の Chrome 拡張機能はこの NodeTool ビルドより新しいバージョンです。",
+        "hostOutdated": "NodeTool のブラウザブリッジが古いホストプロセスで実行されています。ブラウザ拡張機能の設定で「Chromeに接続する」をクリックし、拡張機能を再読み込みしてください。"
+      }
     },
     "groupNode": {
       "defaultTitle": "グループ",
@@ -13439,7 +13783,8 @@
       "video": "ビデオ",
       "data": "データ",
       "utility": "ユーティリティ"
-    }
+    },
+    "viewModeLabel": "ノードビュー"
   },
   "missingKeyNodes": {
     "hidden_one": "{{count}} ノードには、追加していない API キーが必要です。",
@@ -14384,7 +14729,8 @@
       "description": "追加のパネルを検索して開きます。",
       "group": {
         "workflow-tools": "ワークフローツール",
-        "agent-tools": "エージェントツール"
+        "agent-tools": "エージェントツール",
+        "project": "プロジェクト"
       },
       "category": {
         "favorites": {
@@ -14402,6 +14748,14 @@
         "skills": {
           "label": "スキル",
           "description": "エージェントのスキル — 目的に合わせたマークダウンの指示。"
+        },
+        "chats": {
+          "label": "チャット",
+          "description": "アシスタントと話し、以前のチャットを開きます。"
+        },
+        "library": {
+          "label": "ライブラリ",
+          "description": "プロジェクトのアセットを閲覧、並べ替え、ドラッグします。"
         }
       }
     },
@@ -15464,11 +15818,6 @@
       "newFolderName": "新しいフォルダー名",
       "newFolder": "新しいフォルダ…",
       "createError": "フォルダーを作成できませんでした: {{error}}"
-    },
-    "workflowTree": {
-      "workflows": "ワークフロー",
-      "searchPlaceholder": "ワークフローを検索",
-      "noWorkflows": "ワークフローなし"
     }
   },
   "i18n-next42-assets-grid": {
@@ -15480,7 +15829,8 @@
       "retry": "再試行",
       "clearSelection": "選択をクリア",
       "resizeFolderPane": "フォルダーペインのサイズを変更する",
-      "showAllTypes": "すべてのタイプを表示"
+      "showAllTypes": "すべてのタイプを表示",
+      "moreOptions": "その他のライブラリオプション"
     },
     "selection": {
       "selected_one": "{{count}} 項目が選択されました",
@@ -15505,10 +15855,6 @@
         "favorites": {
           "title": "まだお気に入りはありません",
           "description": "アセットにスターを付けると、どのフォルダーからでもここでアセットを見つけることができます。"
-        },
-        "workflow": {
-          "title": "このワークフローからの出力はまだありません",
-          "description": "ワークフローを実行してアセットを生成するか、ここにファイルをドロップして入力を追加します。"
         },
         "folder": {
           "title": "このフォルダは空です",
@@ -15556,13 +15902,18 @@
       "allAssets": "すべてのアセットを検索",
       "currentFolder": "現在のフォルダーを検索",
       "switchToLocal": "ローカル検索に切り替える",
-      "switchToGlobal": "グローバル検索に切り替える"
+      "switchToGlobal": "グローバル検索に切り替える",
+      "compactPlaceholder": "検索"
     },
     "filters": {
       "ariaLabel": "ファイルの種類でフィルタリングする",
       "allTypes": "全種類",
       "collapseAll": "すべて折りたたむ",
-      "expandAll": "すべて展開"
+      "expandAll": "すべて展開",
+      "typeAll": "種類: すべて ({{count}})",
+      "typeSelected": "{{type}} ({{count}})",
+      "clearType": "クリア",
+      "typeTrigger": "種類"
     }
   },
   "i18n-next44-fablesynth-controls": {
@@ -16461,7 +16812,10 @@
         "effects": "効果",
         "lipsync": "リップシンク",
         "admin": "管理",
-        "scenes": "シーン"
+        "scenes": "シーン",
+        "apps": "アプリ",
+        "workflows": "ワークフロー",
+        "documents": "ドキュメント"
       }
     },
     "script": {
@@ -16945,7 +17299,8 @@
       "openLeftPanel": "左パネルを開く",
       "inspector": "インスペクター",
       "inspectorPanel": "インスペクターパネル",
-      "resizeInspectorPanel": "インスペクターパネルのサイズを変更する"
+      "resizeInspectorPanel": "インスペクターパネルのサイズを変更する",
+      "browse": "参照"
     },
     "jobs": {
       "duration": {
@@ -18836,7 +19191,8 @@
       "extendStartDescription": "最初のフレームの前にリードイン",
       "extendDuration": "追加する秒数",
       "extendSeconds_one": "+{{count}} 秒",
-      "extendSeconds_other": "+{{count}} 秒"
+      "extendSeconds_other": "+{{count}} 秒",
+      "attachFilesAndReferences": "ファイルやリファレンスを添付…"
     },
     "message": {
       "addToCanvas": "キャンバスに追加",
@@ -20667,7 +21023,8 @@
     "signInChatGpt": "ChatGPT でサインイン",
     "signingIn": "サインインを待っています…",
     "signInFirst": "ここでチャットするには、このコンピューターで {{agent}} にサインインしてください。",
-    "connectHint": "エージェントが自分のターミナルからワークフローの作成、メディアの生成、NodeTool のプロジェクト編集を行えるようにします。"
+    "connectHint": "エージェントが自分のターミナルからワークフローの作成、メディアの生成、NodeTool のプロジェクト編集を行えるようにします。",
+    "menuLabel": "Claude Code または Codex から NodeTool を使う"
   },
   "timelineClipPanels": {
     "noClip": "クリップが選択されていません",
@@ -20705,7 +21062,14 @@
     "ask": "確認する",
     "saveFailed": "この権限を保存できませんでした。",
     "loadFailed": "ツール一覧を読み込めませんでした。",
-    "noMatches": "検索に一致するツールはありません。"
+    "noMatches": "検索に一致するツールはありません。",
+    "expandAll": "すべて展開",
+    "collapseAll": "すべて折りたたむ",
+    "toolCount_one": "{{count}}件のツール",
+    "toolCount_other": "{{count}}件のツール",
+    "allAsk": "毎回確認",
+    "allAllowed": "すべて許可",
+    "allowedCount": "{{count}}件を許可"
   },
   "projectFolder": {
     "name": "プロジェクトフォルダ",
@@ -20840,7 +21204,8 @@
       "nodeEditor": "ノードエディター",
       "timeline": "タイムライン",
       "desktop": "デスクトップアプリ"
-    }
+    },
+    "currentDeviceNote": "この一覧にはデスクトップアプリのセッションのみ表示され、ブラウザログインは含まれません。このコンピューターのセッションを終了すると、ここで実行中のすべての NodeTool デスクトップアプリからサインアウトされます。"
   },
   "storyboardText": {
     "mode": "テキスト",
@@ -21701,7 +22066,16 @@
       "turnOff": "意味検索をオフにする",
       "embedAgain": "再度埋め込む",
       "rebuild": "インデックスを再構築",
-      "providerHint": "プロバイダーのモデルを使うには、上でプロバイダーとモデルを設定してください。そのプロバイダーに送信される文章: {{count}}"
+      "providerHint": "プロバイダーのモデルを使うには、上でプロバイダーとモデルを設定してください。そのプロバイダーに送信される文章: {{count}}",
+      "builtInLocalModel": "組み込みローカルモデル",
+      "builtInLocalImageModel": "組み込みローカル画像モデル",
+      "indexedPassages": "インデックス内のパッセージ数: {{count}}件。",
+      "passagesSentToProvider": "そのプロバイダーへ送信されたパッセージ数: {{count}}",
+      "providerSetupHint": "代わりにプロバイダーのモデルを使うには、上でプロバイダーとモデルを設定してください。",
+      "summaryKeyword": "キーワード検索が有効 · {{total}} 件インデックス済み",
+      "summaryKeywordPartial": "キーワード検索が有効 · {{ready}} / {{total}} 件インデックス済み",
+      "summarySemantic": "意味検索が有効 ({{model}}) · {{total}} 件インデックス済み",
+      "summarySemanticPartial": "意味検索が有効 ({{model}}) · {{ready}} / {{total}} 件インデックス済み"
     }
   },
   "blockout3d": {
@@ -22002,7 +22376,7 @@
       "directing": "{{shots}}を演出中",
       "writingShots": "{{shots}}を執筆中",
       "rewritingShots": "{{shots}}を書き直し中",
-      "next": "次にシーンとショットを確認して編集します。ルックのステップまで静止画は作りません。",
+      "next": "次にシーンとショットを確認して編集します。静止画はボード上で生成できます。",
       "chooseGenre": "先にジャンルを選ぶ",
       "directorNoScreenplay": "ディレクターが脚本を返しませんでした。",
       "story": "ストーリー",
@@ -22025,7 +22399,8 @@
       "cameraResult_one": "{{count}} ショットの台本にカメラ指示を加えます",
       "cameraResult_other": "{{count}} ショットの台本にカメラ指示を加えます",
       "creatingReferences_one": "参照を作成中",
-      "creatingReferences_other": "{{count}} 件の参照を作成中"
+      "creatingReferences_other": "{{count}} 件の参照を作成中",
+      "openStoryboard": "絵コンテを開く"
     },
     "video": {
       "draft": "ビートを下書き",
@@ -22254,12 +22629,28 @@
       "imageSecondary": "説明するとメディアに追加されます。",
       "referenceLabel": "リファレンス",
       "referenceSecondary": "再利用するキャラクター、場所、スタイル、小道具。",
-      "sceneLabel": "シーン",
-      "sceneSecondary": "ボード上のショットをタイムラインで編集。",
       "toolLabel": "ツール",
       "toolSecondary": "誰でも使えるフォーム。編集でワークフローを表示します。",
       "blankLabel": "空のドキュメント",
-      "blankSecondary": "ワークフロー、チャット、テキスト、スケッチ、SVG、タイムライン、スクリプト、3D など"
+      "blankSecondary": "ドキュメント、テキスト、スケッチ、SVG、スクリプト、3D など",
+      "timelineLabel": "新しいタイムライン",
+      "timelineSecondary": "クリップや音声を並べて編集します。",
+      "storyboardLabel": "新しい絵コンテ",
+      "storyboardSecondary": "編集前にボード上でショットを計画します。",
+      "workflowLabel": "ワークフロー",
+      "workflowSecondary": "キャンバス上でAIとメディアノードをつなぎます。",
+      "chatLabel": "チャット",
+      "chatSecondary": "質問したりアシスタントと一緒に作成します。",
+      "mediaLabel": "画像、動画、または音声",
+      "mediaSecondary": "メディアを直接生成または変換する",
+      "timelineTitle": "タイムライン",
+      "storyboardTitle": "絵コンテ",
+      "appLabel": "アプリ",
+      "appSecondary": "誰でも実行できるシンプルな画面。",
+      "startFromExample": "サンプルから始める",
+      "newGame": "新しいゲーム",
+      "gameLabel": "ゲーム",
+      "gameSecondary": "2D または 3D ゲームを作成してプレイテストします。"
     },
     "modes": {
       "use": "使う",
@@ -22271,10 +22662,11 @@
     },
     "scenes": {
       "title": "シーン",
-      "subtitle": "ボード上のショットをタイムラインで編集。1つのシーンに2つのビュー。",
-      "new": "新しいシーン",
-      "emptyTitle": "シーンはまだありません",
-      "emptyDescription": "シーンにはショットがまとまります。ボードで計画し、タイムラインで編集します。"
+      "subtitle": "このプロジェクトの絵コンテとタイムライン。",
+      "newTimeline": "新しいタイムライン",
+      "newStoryboard": "新しい絵コンテ",
+      "emptyTitle": "絵コンテやタイムラインはまだありません",
+      "emptyDescription": "ショットを計画するには絵コンテを、クリップを並べて編集するにはタイムラインを始めましょう。"
     },
     "filter": {
       "label": "表示",
@@ -22292,7 +22684,8 @@
       "product": "濡れた黒い石の上のガラスの香水瓶、スタジオの商品写真",
       "drone": "日の出の霧深い松林の上を上昇するドローンショット",
       "rain": "夜のネオン街に降る雨、ゆっくりとしたカメラの前進",
-      "theme": "柔らかな弦を伴う穏やかなピアノのテーマ、30秒"
+      "theme": "柔らかな弦を伴う穏やかなピアノのテーマ、30秒",
+      "openExample": "またはすぐ使えるサンプルを開く"
     },
     "take": {
       "edit": "編集"
@@ -22302,6 +22695,158 @@
       "location": "場所",
       "style": "スタイル",
       "prop": "小道具"
+    }
+  },
+  "portal": {
+    "appsPage": {
+      "title": "アプリ",
+      "subtitle": "自分のアプリを開くか、すぐ使えるサンプルアプリから始めましょう。",
+      "scopeLabel": "アプリを絞り込む",
+      "scopeAll": "すべて",
+      "scopeMine": "マイアプリ",
+      "scopeExamples": "サンプル",
+      "myAppsTitle": "マイアプリ",
+      "examplesTitle": "サンプルアプリ",
+      "emptyMineTitle": "アプリはまだありません",
+      "emptyMineDescription": "アプリを作成して、ワークフローをチーム向けの専用ツールにまとめましょう。",
+      "operationCount_one": "{{count}}件のアクション",
+      "operationCount_other": "{{count}}件のアクション",
+      "createFailed": "アプリを作成できませんでした。",
+      "exampleBadge": "サンプル"
+    },
+    "workflowsPage": {
+      "title": "ワークフロー",
+      "subtitle": "自分のワークフローを開くか、すぐ使えるサンプルから始めましょう。",
+      "searchPlaceholder": "名前やタグでワークフローを検索",
+      "searchLabel": "ワークフローを検索",
+      "scopeLabel": "ワークフローを絞り込む",
+      "scopeAll": "すべて",
+      "scopeMine": "マイワークフロー",
+      "scopeExamples": "サンプル",
+      "myWorkflowsTitle": "マイワークフロー",
+      "examplesTitle": "サンプルワークフロー",
+      "count_one": "{{count}}件のワークフロー",
+      "count_other": "{{count}}件のワークフロー",
+      "nodeCount_one": "{{count}}個のノード",
+      "nodeCount_other": "{{count}}個のノード",
+      "loading": "ワークフローを読み込み中",
+      "loadErrorTitle": "ワークフローを読み込めませんでした",
+      "emptyMineTitle": "ワークフローはまだありません",
+      "emptyMineDescription": "ワークフローを作成して、キャンバス上でモデル、プロンプト、ツールをつなぎましょう。",
+      "noSearchResultsTitle": "検索に一致するワークフローがありません",
+      "createFailed": "ワークフローを作成できませんでした。",
+      "untitled": "無題のワークフロー",
+      "exampleBadge": "サンプル"
+    },
+    "documentsPage": {
+      "eyebrow": "{{project}} · プロジェクトのドキュメント",
+      "title": "ドキュメント",
+      "subtitle": "{{project}} の絵コンテ、タイムライン、ワークフロー、アプリ、スクリプト、スケッチ、3D モデル、ゲーム。",
+      "startFromExample": "サンプルから始める",
+      "newDocument": "新規",
+      "searchPlaceholder": "ドキュメントを検索",
+      "filterLabel": "ドキュメント種別フィルター",
+      "filters": {
+        "all": "すべて",
+        "storyboards": "絵コンテ",
+        "timelines": "タイムライン",
+        "workflows": "ワークフロー",
+        "apps": "アプリ",
+        "sketches": "スケッチ",
+        "text": "テキスト",
+        "model3d": "3D",
+        "games": "ゲーム",
+        "scripts": "スクリプト"
+      },
+      "types": {
+        "storyboard": "絵コンテ",
+        "timeline": "タイムライン",
+        "workflow": "ワークフロー",
+        "application": "アプリ",
+        "sketch": "スケッチ",
+        "svg": "SVG",
+        "text": "テキスト",
+        "script": "スクリプト",
+        "jsscript": "JSスクリプト",
+        "model3d": "3Dモデル",
+        "game": "ゲーム"
+      },
+      "summaries": {
+        "storyboard": "シーン絵コンテ",
+        "timeline": "動画タイムライン",
+        "workflow": "ノードワークフロー",
+        "application": "ミニアプリ",
+        "sketch": "レイヤー付きスケッチ",
+        "svg": "ベクター画像",
+        "text": "テキストドキュメント",
+        "script": "ナレーションスクリプト",
+        "jsscript": "JavaScriptスクリプト",
+        "model3d": "3Dモデル",
+        "game": "プレイ可能なゲーム"
+      },
+      "loadFailed": "プロジェクトのドキュメントを読み込めませんでした",
+      "loading": "ドキュメントを読み込み中…",
+      "emptyTitle": "{{project}}にはまだドキュメントがありません",
+      "emptyDescription": "新しいドキュメントを作成するか、用意されたサンプルから始めましょう。",
+      "noMatchesTitle": "{{project}}に一致するドキュメントがありません",
+      "noMatchesDescription": "別のキーワードで検索するか、適用中のフィルターを解除してください。",
+      "clearFilters": "フィルターを解除",
+      "listLabel": "プロジェクトのドキュメント",
+      "updated": "{{time}}に更新",
+      "open": "開く",
+      "sortedByUpdated": "最終更新日順",
+      "sort": {
+        "updated": "最終更新",
+        "name": "名前 A–Z",
+        "type": "種類",
+        "ariaLabel": "ドキュメントの並び替え: {{sort}}"
+      },
+      "view": {
+        "ariaLabel": "表示モード",
+        "grid": "グリッド表示",
+        "list": "リスト表示"
+      }
+    }
+  },
+  "timelineRedesign": {
+    "layout": {
+      "simple": "シンプル",
+      "edit": "編集",
+      "script": "スクリプト",
+      "audio": "オーディオ",
+      "custom": "カスタム",
+      "customDockable": "カスタム（ドッキング可）",
+      "saveLayoutAs": "レイアウトを別名で保存…",
+      "resetLayout": "レイアウトをリセット",
+      "resizeLeftPane": "左パネルのサイズを変更",
+      "resizeRightPane": "右パネルのサイズを変更",
+      "closePanel": "パネルを閉じる",
+      "versionHistory": "バージョン履歴"
+    },
+    "preview": {
+      "moreOptions": "プレビューオプション",
+      "stepFrameHint": "←/→ コマ送り",
+      "volume": "音量"
+    },
+    "toolbar": {
+      "moreTools": "その他のツール",
+      "view": "表示",
+      "barsRuler": "小節ルーラー",
+      "trackHeight": "トラックの高さ"
+    },
+    "trackHeader": {
+      "moreActions": "トラック操作",
+      "targetTrack": "ターゲットトラック",
+      "syncLock": "同期ロック",
+      "effectsChain": "エフェクトチェーン",
+      "automation": "オートメーション"
+    },
+    "inspector": {
+      "effectControls": "エフェクトコントロール",
+      "motion": "モーション",
+      "color": "カラー",
+      "ai": "AI",
+      "shot": "ショット"
     }
   }
 }

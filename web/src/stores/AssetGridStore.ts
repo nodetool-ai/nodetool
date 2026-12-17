@@ -71,8 +71,6 @@ interface AssetGridState {
   setGlobalSearchQuery: (query: string) => void;
   setIsGlobalSearchMode: (mode: boolean) => void;
 
-  // Workflow filter
-  workflowFilter: string | null;
   /** Project whose selection state this explorer currently represents. */
   scopeProjectId: string | null;
   resetForProject: (projectId: string) => void;
@@ -82,7 +80,6 @@ interface AssetGridState {
    */
   projectFilter: string | null;
   setProjectFilter: (projectId: string | null) => void;
-  setWorkflowFilter: (workflowId: string | null) => void;
 
   /** Show only starred assets. */
   favoritesOnly: boolean;
@@ -98,6 +95,26 @@ const PERSIST_VERSION = 1;
 
 /** {@link AssetGridState.projectFilter} value that lists every project. */
 export const ALL_PROJECTS = "*all";
+
+const RESET_SCOPE_STATE = {
+  assetSearchTerm: null,
+  currentAudioAsset: null,
+  filteredAssets: [] as Asset[],
+  globalSearchResults: [] as AssetWithPath[],
+  globalSearchQuery: "",
+  isGlobalSearchActive: false,
+  isGlobalSearchMode: false,
+  openAsset: null,
+  selectedAssetIds: [] as string[],
+  selectedAssets: [] as Asset[],
+  compareAssets: null as [Asset, Asset] | null,
+  transformAsset: null as Asset | null,
+  isRenaming: null as string | null,
+  deleteDialogOpen: false,
+  renameDialogOpen: false,
+  favoritesOnly: false,
+  modelFilter: null as string | null
+};
 
 /**
  * Build a fresh AssetGrid store bound to its own persistence key. Each surface
@@ -140,10 +157,19 @@ const createAssetGridStore = (
   setCurrentAudioAsset: (asset) => set({ currentAudioAsset: asset }),
 
   handleSelectAllAssets: () => {
-    const { filteredAssets } = get();
+    const {
+      filteredAssets,
+      globalSearchResults,
+      isGlobalSearchMode,
+      isGlobalSearchActive
+    } = get();
+    const selectableAssets =
+      isGlobalSearchMode && isGlobalSearchActive
+        ? globalSearchResults
+        : filteredAssets;
     set({
-      selectedAssetIds: filteredAssets.map((asset) => asset.id),
-      selectedAssets: filteredAssets
+      selectedAssetIds: selectableAssets.map((asset) => asset.id),
+      selectedAssets: selectableAssets
     });
   },
 
@@ -207,30 +233,16 @@ const createAssetGridStore = (
   setGlobalSearchQuery: (query) => set({ globalSearchQuery: query }),
   setIsGlobalSearchMode: (mode) => set({ isGlobalSearchMode: mode }),
 
-  // Workflow filter
-  workflowFilter: null,
   scopeProjectId: null,
   resetForProject: (projectId) =>
     set((state) =>
       state.scopeProjectId === projectId
         ? state
         : {
-            scopeProjectId: projectId,
-            assetSearchTerm: null,
-            currentAudioAsset: null,
-            globalSearchResults: [],
-            globalSearchQuery: "",
-            isGlobalSearchActive: false,
-            isGlobalSearchMode: false,
-            openAsset: null,
-            selectedAssetIds: [],
-            selectedAssets: [],
-            workflowFilter: null,
-            favoritesOnly: false,
-            modelFilter: null
+            ...RESET_SCOPE_STATE,
+            scopeProjectId: projectId
           }
     ),
-  setWorkflowFilter: (workflowId) => set({ workflowFilter: workflowId }),
   projectFilter: null,
   setProjectFilter: (projectId) => set({ projectFilter: projectId }),
 
@@ -279,40 +291,74 @@ export const LIBRARY_ASSET_GRID_STORE_KEY = "asset-grid-storage:library";
 
 const libraryStore = getOrCreateStore(LIBRARY_ASSET_GRID_STORE_KEY);
 
-/** The two sidebar explorers have isolated stores, but timeline source edits
- * need to follow whichever explorer is visible. Keep that choice explicit so
- * source monitor UI and its keyboard actions use the same selection. */
-export const ASSETS_ASSET_GRID_STORE_KEY = "asset-grid-storage:assets";
+/**
+ * Copy the Library sidebar's active filters and view mode into the fullscreen
+ * explorer store so expanding Library into a full tab keeps the user's view.
+ */
+export const syncLibraryFiltersToFullscreen = (): void => {
+  const source = libraryStore.getState();
+  const target = singletonStore.getState();
+  if (source.scopeProjectId !== null) {
+    target.resetForProject(source.scopeProjectId);
+  } else if (
+    target.scopeProjectId !== null ||
+    target.projectFilter !== source.projectFilter
+  ) {
+    singletonStore.setState({
+      ...RESET_SCOPE_STATE,
+      scopeProjectId: null
+    });
+  }
+  const hasScopedGlobalSearch =
+    source.isGlobalSearchMode && source.isGlobalSearchActive;
+  singletonStore.setState({
+    projectFilter: source.projectFilter,
+    typeFilter: source.typeFilter,
+    sizeFilter: source.sizeFilter,
+    viewMode: source.viewMode,
+    searchTerm: source.searchTerm,
+    assetSearchTerm: source.assetSearchTerm,
+    favoritesOnly: source.favoritesOnly,
+    modelFilter: source.modelFilter,
+    isGlobalSearchMode: hasScopedGlobalSearch
+      ? source.isGlobalSearchMode
+      : false,
+    isGlobalSearchActive: hasScopedGlobalSearch
+      ? source.isGlobalSearchActive
+      : false,
+    globalSearchQuery: hasScopedGlobalSearch ? source.globalSearchQuery : "",
+    globalSearchResults: hasScopedGlobalSearch ? source.globalSearchResults : []
+  });
+};
+
+/**
+ * Legacy alias for the retired `"assets"` sidebar explorer. Both `"assets"` and
+ * `"library"` now resolve to the single Library explorer store.
+ */
+export const ASSETS_ASSET_GRID_STORE_KEY = LIBRARY_ASSET_GRID_STORE_KEY;
 
 export const useAssetsSelectedAsset = (): Asset | null =>
-  useStore(getOrCreateStore(ASSETS_ASSET_GRID_STORE_KEY), (state) =>
-    state.selectedAssets.at(-1) ?? null
-  );
+  useStore(libraryStore, (state) => state.selectedAssets.at(-1) ?? null);
 
 export const useLibrarySelectedAsset = (): Asset | null =>
   useStore(libraryStore, (state) => state.selectedAssets.at(-1) ?? null);
 
 export const getSelectedAssetForExplorer = (
-  explorer: "assets" | "library"
-): Asset | null => {
-  const store = getOrCreateStore(
-    explorer === "assets" ? ASSETS_ASSET_GRID_STORE_KEY : LIBRARY_ASSET_GRID_STORE_KEY
-  );
-  return store.getState().selectedAssets.at(-1) ?? null;
-};
+  _explorer: "assets" | "library" = "library"
+): Asset | null => libraryStore.getState().selectedAssets.at(-1) ?? null;
 
 /**
- * Select `asset` in one of the sidebar explorers, the way Premiere's Reveal
+ * Select `asset` in the Library sidebar explorer, the way Premiere's Reveal
  * in Project finds a clip's media in its bin.
  */
 export const revealAssetInExplorer = (
   asset: Asset,
-  explorer: "assets" | "library"
+  _explorer: "assets" | "library" = "library"
 ): void => {
-  const store = getOrCreateStore(
-    explorer === "assets" ? ASSETS_ASSET_GRID_STORE_KEY : LIBRARY_ASSET_GRID_STORE_KEY
-  );
-  store.getState().setSelectedAssets([asset]);
+  libraryStore.setState({
+    selectedAssets: [asset],
+    selectedAssetIds: [asset.id]
+  });
 };
 
 const AssetGridStoreContext =

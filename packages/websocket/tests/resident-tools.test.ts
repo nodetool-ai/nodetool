@@ -17,6 +17,7 @@ import {
   WORKFLOW_POINTER_SECTION,
   buildChatAgentSystemPrompt,
   buildUiGuidanceSection,
+  formatFocusedEntityContext,
   workflowGuidanceForTurn
 } from "../src/session/chat-prompt.js";
 
@@ -110,6 +111,65 @@ describe("resident toolbelt", () => {
     expect(
       focusedUiToolNames({ focused: { type: "app", id: "app-1" } }, names)
     ).toEqual(["ui_app_add_component"]);
+  });
+
+  it("keeps the entity capabilities in the turn block and emits reference guidance when an entity has focus", () => {
+    const names = [
+      "get_entity",
+      "update_entity",
+      "list_entities",
+      "apply_entities",
+      "create_entity",
+      "delete_entity",
+      "ui_app_add_component"
+    ];
+
+    expect(
+      focusedUiToolNames(
+        {
+          focused: { type: "entity", id: "ent-1", title: "Marta" },
+          source: "entity_assistant"
+        },
+        names
+      )
+    ).toEqual([
+      "get_entity",
+      "update_entity",
+      "list_entities",
+      "apply_entities",
+      "create_entity"
+    ]);
+
+    const guidance = buildUiGuidanceSection({
+      focused: { type: "entity", id: "ent-1", title: "Marta" },
+      source: "entity_assistant"
+    });
+    expect(guidance).toContain("`view_image`");
+    expect(guidance).toContain("`update_entity`");
+    expect(guidance).toContain("<focused_reference>");
+    expect(guidance).toContain("nodetool.media.editImage");
+
+    const block = formatFocusedEntityContext({
+      type: "entity",
+      id: "ent-1",
+      project_id: "proj-1",
+      kind: "character",
+      name: "Marta",
+      descriptor: "weathered marine biologist in yellow rain slicker",
+      description: "Lead investigator",
+      tags: ["lead", "underwater"],
+      palette: [{ name: "Slicker", hex: "#eab308" }],
+      voice_id: "voice-marta",
+      reference_images: [
+        { type: "image", asset_id: "img-2", uri: "asset://img-2" }
+      ]
+    });
+    expect(block).toContain("<focused_reference>");
+    expect(block).toContain('"entity_id": "ent-1"');
+    expect(block).toContain('"reference_asset_id": "img-2"');
+    expect(block).toContain('"image_uri": "asset://img-2"');
+    expect(block).toContain('"voice_id": "voice-marta"');
+    expect(block).toContain("#eab308");
   });
 
   it("explains staged proposal behavior by default and when staged, and direct mode only when direct", () => {

@@ -10,6 +10,7 @@
 
 import React from "react";
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { ThemeProvider } from "@mui/material/styles";
 import mockTheme from "../../../__mocks__/themeMock";
 import AboutMenu from "../AboutMenu";
@@ -26,21 +27,68 @@ jest.mock("@mui/material", () => ({
 // Mock UI primitives
 jest.mock("../../ui_primitives", () => ({
   SPACING: jest.requireActual("../../ui_primitives/spacing").SPACING,
+  GAP: jest.requireActual("../../ui_primitives/spacing").GAP,
+  PADDING: jest.requireActual("../../ui_primitives/spacing").PADDING,
   getSpacingPx: jest.requireActual("../../ui_primitives/spacing").getSpacingPx,
   FlexRow: ({ children, ...props }: React.ComponentProps<"div">) => <div data-testid="FlexRow" {...props}>{children}</div>,
   FlexColumn: ({ children, ...props }: React.ComponentProps<"div">) => <div data-testid="FlexColumn" {...props}>{children}</div>,
+  Card: ({ children, ...props }: React.ComponentProps<"div">) => <div data-testid="Card" {...props}>{children}</div>,
   Text: ({ children, ...props }: React.ComponentProps<"span">) => <span data-testid="Text" {...props}>{children}</span>,
   Caption: ({ children, ...props }: React.ComponentProps<"span">) => <span data-testid="Caption" {...props}>{children}</span>,
   LoadingSpinner: (props: React.ComponentProps<"div">) => <div data-testid="LoadingSpinner" {...props} />,
   Chip: ({ children, ...props }: React.ComponentProps<"span">) => <span data-testid="UIPrimitiveChip" {...props}>{children}</span>,
-  Box: ({ children, ...props }: React.ComponentProps<"div">) => <div {...props}>{children}</div>,
+  CopyButton: ({ tooltip, value }: { tooltip?: string; value: unknown }) => (
+    <button type="button" aria-label={tooltip ?? "Copy"} data-value={String(value)}>
+      Copy
+    </button>
+  ),
+  EditorButton: ({
+    children,
+    onClick,
+    startIcon: _startIcon,
+    variant: _variant,
+    color: _color,
+    size: _size,
+    ...props
+  }: React.ComponentProps<"button"> & {
+    startIcon?: React.ReactNode;
+    variant?: string;
+    color?: string;
+    size?: string;
+  }) => (
+    <button type="button" onClick={onClick} {...props}>
+      {children}
+    </button>
+  ),
+  TextLink: ({
+    children,
+    external,
+    href
+  }: {
+    children: React.ReactNode;
+    external?: boolean;
+    href?: string;
+  }) => (
+    <a
+      href={href}
+      target={external ? "_blank" : undefined}
+      rel={external ? "noopener noreferrer" : undefined}
+    >
+      {children}
+    </a>
+  ),
+  Box: ({ children, ...props }: React.ComponentProps<"div">) => <div {...props}>{children}</div>
 }));
 
 // Mock stores
+const mockAddNotification = jest.fn();
 jest.mock("../../../stores/NotificationStore", () => ({
-  useNotificationStore: jest.fn(() => ({
-    addNotification: jest.fn()
-  }))
+  useNotificationStore: jest.fn(
+    (selector?: (state: { addNotification: jest.Mock }) => unknown) => {
+      const state = { addNotification: mockAddNotification };
+      return typeof selector === "function" ? selector(state) : state;
+    }
+  )
 }));
 
 // Mock as browser environment (default)
@@ -117,13 +165,14 @@ describe("AboutMenu", () => {
       expect(link).toHaveAttribute("rel", "noopener noreferrer");
     });
 
-    it("should render NodeTool Forum link with correct attributes", () => {
+    it("should not render the removed NodeTool forum link", () => {
       render(<AboutMenu />, { wrapper });
 
-      const link = screen.getByText("NodeTool forum").closest("a");
-      expect(link).toHaveAttribute("href", "https://forum.nodetool.ai");
-      expect(link).toHaveAttribute("target", "_blank");
-      expect(link).toHaveAttribute("rel", "noopener noreferrer");
+      expect(screen.queryByText(/forum/i)).not.toBeInTheDocument();
+      const hrefs = screen
+        .getAllByRole("link")
+        .map((el) => el.getAttribute("href"));
+      expect(hrefs).not.toContain("https://forum.nodetool.ai");
     });
 
     it("should render Website link with correct attributes", () => {
@@ -141,16 +190,54 @@ describe("AboutMenu", () => {
       render(<AboutMenu />, { wrapper });
 
       expect(screen.getByRole("link", { name: "GitHub repository" })).toBeInTheDocument();
-      expect(screen.getByRole("link", { name: "NodeTool forum" })).toBeInTheDocument();
+      expect(screen.getByRole("link", { name: "Discord community" })).toBeInTheDocument();
       expect(screen.getByRole("link", { name: "Website" })).toBeInTheDocument();
     });
 
-    it("should render main section headings", () => {
+    it("should render main section headings with settings-heading class and IDs", () => {
       render(<AboutMenu />, { wrapper });
 
-      expect(screen.getByText("Application")).toBeInTheDocument();
-      expect(screen.getByText("Operating system")).toBeInTheDocument();
-      expect(screen.getByText("Links")).toBeInTheDocument();
+      for (const [text, id] of [
+        ["Application", "application"],
+        ["Operating system", "operating-system"],
+        ["Links", "links"]
+      ] as const) {
+        const heading = screen.getByText(text);
+        expect(heading).toBeInTheDocument();
+        expect(heading).toHaveAttribute("id", id);
+        expect(heading).toHaveClass("settings-heading");
+      }
+    });
+
+    it("should render an accessible CopyButton for copyable fields", () => {
+      render(<AboutMenu />, { wrapper });
+
+      expect(
+        screen.getByRole("button", { name: "Copy Git commit" })
+      ).toBeInTheDocument();
+    });
+
+    it("should render a Copy system details button in browser mode and copy diagnostics", async () => {
+      const user = userEvent.setup();
+      const writeText = jest.fn().mockResolvedValue(undefined);
+      Object.defineProperty(navigator, "clipboard", {
+        value: { writeText },
+        configurable: true
+      });
+
+      render(<AboutMenu />, { wrapper });
+
+      const copyDetailsButton = screen.getByRole("button", {
+        name: "Copy system details"
+      });
+      expect(copyDetailsButton).toBeInTheDocument();
+      await user.click(copyDetailsButton);
+      expect(writeText).toHaveBeenCalledWith(
+        expect.stringContaining("NodeTool System Details")
+      );
+      expect(writeText).toHaveBeenCalledWith(
+        expect.stringContaining("Platform:")
+      );
     });
   });
 
@@ -174,7 +261,7 @@ describe("AboutMenu", () => {
       expect(screen.getByText("Operating system")).toBeInTheDocument();
       expect(screen.getByText("Links")).toBeInTheDocument();
       expect(screen.getByText("GitHub repository")).toBeInTheDocument();
-      expect(screen.getByText("NodeTool forum")).toBeInTheDocument();
+      expect(screen.getByText("Discord community")).toBeInTheDocument();
       expect(screen.getByText("Website")).toBeInTheDocument();
     });
   });

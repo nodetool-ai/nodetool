@@ -12,26 +12,26 @@
  * board in the viewer keeps the same actions the card has.
  */
 
-import React, { memo, useCallback, useMemo, useState } from "react";
+import React, { memo, useCallback, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useMediaQuery } from "@mui/material";
 import { useShallow } from "zustand/react/shallow";
 import type { Shot, VideoRef } from "@nodetool-ai/protocol";
 import {
   resolveEffectiveProductionRequirement,
   shotRenderMode
 } from "@nodetool-ai/protocol";
-import AutorenewIcon from "@mui/icons-material/Autorenew";
-import MovieOutlinedIcon from "@mui/icons-material/MovieOutlined";
 import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
+import ImageOutlinedIcon from "@mui/icons-material/ImageOutlined";
+import MovieOutlinedIcon from "@mui/icons-material/MovieOutlined";
 
 import {
   Box,
   Dialog,
   Text,
-  ToolbarIconButton,
-  UploadButton
+  ToolbarIconButton
 } from "../ui_primitives";
-import OpenRenderAsWorkflow from "./OpenRenderAsWorkflow";
+import { useOpenRenderAsWorkflow } from "./OpenRenderAsWorkflow";
 import ShotHoverToolbar from "./ShotHoverToolbar";
 import ShotRenderDialog, { type ShotRenderStep } from "./ShotRenderDialog";
 import { isShotGenerating } from "./ShotStatusPill";
@@ -76,10 +76,8 @@ interface ShotActionsProps {
    * @default "hover"
    */
   placement?: "hover" | "inline";
-  /** Shows the drag grip; the card itself carries the drag. */
-  showDragHandle?: boolean;
-  /** Opens the fullscreen viewer. Omitted where there is nothing to open. */
-  onFullscreen?: (event: React.SyntheticEvent) => void;
+  /** Plays the storyboard slideshow starting from this shot. */
+  onPlay?: () => void;
   /** Opens the shot's editor. Without it there is no edit action. */
   onEdit?: (shotId: string, focus: "fields" | "dialogue") => void;
   /** Called after the shot is deleted, for a surface that showed it. */
@@ -95,18 +93,22 @@ const swallowEvent = (event: React.SyntheticEvent): void => {
   event.stopPropagation();
 };
 
+const hiddenInputSx = { display: "none" } as const;
+
 const ShotActionsInner: React.FC<ShotActionsProps> = ({
   boardId,
   shot,
   readOnly,
   placement = "hover",
-  showDragHandle,
-  onFullscreen,
+  onPlay,
   onEdit,
   onDeleted
 }) => {
   const { t, i18n } = useTranslation();
   const locale = i18n.resolvedLanguage ?? i18n.language;
+  const isCoarsePointer = useMediaQuery("(pointer: coarse)");
+  const openRenderAsWorkflow = useOpenRenderAsWorkflow();
+  const uploadInputRef = useRef<HTMLInputElement>(null);
   const formatCost = (value: number): string =>
     new Intl.NumberFormat(locale, {
       style: "currency",
@@ -116,8 +118,8 @@ const ShotActionsInner: React.FC<ShotActionsProps> = ({
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [renderStep, setRenderStep] = useState<ShotRenderStep | null>(null);
 
-  // The regenerate tooltip says what a still costs before its dialog opens:
-  // the same per-step price the shot editor's cost line shows.
+  // The generate/regenerate tooltip says what a still costs before its dialog opens:
+  // the same per-step price the shot editor's cost estimate uses.
   const boardImageModel = useBoardImageModel(boardId);
   const stillCost = useMemo(
     () =>
@@ -167,8 +169,12 @@ const ShotActionsInner: React.FC<ShotActionsProps> = ({
   const uploadAsset = useAssetUpload((state) => state.uploadAsset);
 
   const isGenerating = isShotGenerating(shot);
+  const renderMode = shotRenderMode(shot);
   // A keyframe shot animates its still, so its clip waits for one.
-  const clipNeedsStill = shotRenderMode(shot) === "keyframe" && !shot.keyframe;
+  const clipNeedsStill = renderMode === "keyframe" && !shot.keyframe;
+  // Contextual primary render action on the hover bar: Generate still until a
+  // still exists (unless direct-to-video), then Render clip.
+  const primaryActionIsStill = !shot.keyframe && renderMode !== "direct";
   // Download needs a URL, not a locator: the clip once there is one, the
   // selected still before that.
   const clipUri = useResolvedMediaUri(shotPreviewClip(shot));
@@ -176,6 +182,8 @@ const ShotActionsInner: React.FC<ShotActionsProps> = ({
   const downloadUri = clipUri ?? keyframeUri;
   const downloadKind = clipUri ? "clip" : "still";
   const workflowMedia = useMemo(() => shotWorkflowMedia(shot), [shot]);
+  const generationRecord = (shot.clip ?? shot.keyframe)?.render_inputs;
+  const hasGenerationRecord = Boolean(generationRecord?.generation);
   const shotName = t("screens4_15.storyboard.shotCard.shotName", {
     number: new Intl.NumberFormat(locale).format(shot.index + 1),
     title: shot.slug ?? t("screens4_15.storyboard.shotCard.untitledShot")
@@ -189,6 +197,12 @@ const ShotActionsInner: React.FC<ShotActionsProps> = ({
   const handleRenderStill = useCallback(() => setRenderStep("still"), []);
   const handleRenderClip = useCallback(() => setRenderStep("clip"), []);
   const handleCloseRender = useCallback(() => setRenderStep(null), []);
+
+  const handleOpenAsWorkflow = useCallback(() => {
+    if (generationRecord?.generation) {
+      void openRenderAsWorkflow(generationRecord);
+    }
+  }, [generationRecord, openRenderAsWorkflow]);
 
   const handleDownload = useCallback(() => {
     if (!downloadUri) {
@@ -215,10 +229,6 @@ const ShotActionsInner: React.FC<ShotActionsProps> = ({
     [onEdit, shot.id]
   );
 
-  // An uploaded image becomes a candidate take when the shot already has a
-  // still: current media changes only when the creator accepts it in the takes
-  // gallery. A shot with no still takes the upload as its still, the same as a
-  // first generated still, so the card shows it and the clip can start from it.
   const handleUpload = useCallback(
     (files: File[]) => {
       const file = files[0];
@@ -265,6 +275,21 @@ const ShotActionsInner: React.FC<ShotActionsProps> = ({
       shot.id,
       t
     ]
+  );
+
+  const handleTriggerUpload = useCallback(() => {
+    uploadInputRef.current?.click();
+  }, []);
+
+  const handleUploadInputChange = useCallback(
+    (event: React.ChangeEvent<HTMLInputElement>) => {
+      const files = Array.from(event.target.files ?? []);
+      event.target.value = "";
+      if (files.length > 0) {
+        handleUpload(files);
+      }
+    },
+    [handleUpload]
   );
 
   // The previous shot's last frame becomes this shot's current still, so the
@@ -314,20 +339,66 @@ const ShotActionsInner: React.FC<ShotActionsProps> = ({
     boardId
   ]);
 
+  // Avoid duplicating the contextual inline render action in ⋮ on fine pointers.
+  // On coarse pointers inline icons are hidden, so ⋮ holds edit + both render actions.
+  const hideInlineOnCoarse = placement === "hover" && isCoarsePointer;
+  const showMenuRenderStill =
+    !readOnly &&
+    renderMode !== "direct" &&
+    (!primaryActionIsStill || hideInlineOnCoarse);
+  const showMenuRenderClip =
+    !readOnly && (primaryActionIsStill || hideInlineOnCoarse);
+
+  const stillTooltip = primaryActionIsStill
+    ? stillCost
+      ? t("screens4_15.storyboard.shotCard.generateStillPricedTooltip", {
+          cost: formatCost(stillCost),
+          defaultValue: "Generate a still and pick its model · about {{cost}}"
+        })
+      : t("screens4_15.storyboard.shotCard.generateStillTooltip", {
+          defaultValue: "Generate a still and pick its model"
+        })
+    : stillCost
+      ? t("screens4_15.storyboard.shotCard.regenerateStillPricedTooltip", {
+          cost: formatCost(stillCost)
+        })
+      : t("screens4_15.storyboard.shotCard.regenerateStillTooltip");
+
   return (
     <>
+      {!readOnly && (
+        <Box
+          component="input"
+          ref={uploadInputRef}
+          type="file"
+          accept="image/*"
+          aria-label={t("screens4_15.storyboard.shotCard.uploadStill")}
+          onChange={handleUploadInputChange}
+          onClick={swallowEvent}
+          sx={hiddenInputSx}
+        />
+      )}
       <ShotHoverToolbar
         inline={placement === "inline"}
-        showDragHandle={showDragHandle}
-        onFullscreen={onFullscreen}
-        fullscreenLabel={
-          shotPreviewClip(shot)
-            ? t("screens4_15.storyboard.shotCard.viewClipFullscreen")
-            : t("screens4_15.storyboard.shotCard.viewStillFullscreen")
+        onEditMenu={
+          !readOnly && onEdit && hideInlineOnCoarse ? handleEdit : undefined
         }
-        onRenderStill={readOnly ? undefined : handleRenderStill}
-        onRenderClip={readOnly ? undefined : handleRenderClip}
+        onPlay={placement === "hover" ? onPlay : undefined}
+        onRenderStill={showMenuRenderStill ? handleRenderStill : undefined}
+        renderStillLabel={
+          primaryActionIsStill
+            ? t("screens4_15.storyboard.shotCard.generateStill", {
+                defaultValue: "Generate still"
+              })
+            : undefined
+        }
+        onRenderClip={showMenuRenderClip ? handleRenderClip : undefined}
+        renderClipDisabled={clipNeedsStill}
         renderDisabled={isGenerating}
+        onUploadStill={readOnly ? undefined : handleTriggerUpload}
+        onOpenAsWorkflow={
+          hasGenerationRecord ? handleOpenAsWorkflow : undefined
+        }
         onDownload={
           downloadUri && placement === "hover" ? handleDownload : undefined
         }
@@ -357,13 +428,31 @@ const ShotActionsInner: React.FC<ShotActionsProps> = ({
         }
         onDelete={readOnly ? undefined : handleOpenDeleteConfirm}
       >
-        {(shot.clip || shot.keyframe) && (
-          <OpenRenderAsWorkflow
-            record={(shot.clip ?? shot.keyframe)?.render_inputs}
-          />
-        )}
         {!readOnly && (
           <>
+            {primaryActionIsStill ? (
+              <ToolbarIconButton
+                icon={<ImageOutlinedIcon fontSize="inherit" />}
+                tooltip={stillTooltip}
+                ariaLabel={t("screens4_15.storyboard.shotCard.generateStill", {
+                  defaultValue: "Generate still"
+                })}
+                onClick={handleRenderStill}
+                disabled={isGenerating}
+              />
+            ) : (
+              <ToolbarIconButton
+                icon={<MovieOutlinedIcon fontSize="inherit" />}
+                tooltip={
+                  clipNeedsStill
+                    ? t("screens4_15.storyboard.shotCard.renderStillFirst")
+                    : t("screens4_15.storyboard.shotCard.renderClipTooltip")
+                }
+                ariaLabel={t("screens4_15.storyboard.shotCard.renderClip")}
+                onClick={handleRenderClip}
+                disabled={isGenerating || clipNeedsStill}
+              />
+            )}
             {onEdit && (
               <ToolbarIconButton
                 icon={<EditOutlinedIcon fontSize="inherit" />}
@@ -372,37 +461,6 @@ const ShotActionsInner: React.FC<ShotActionsProps> = ({
                 onClick={handleEdit}
               />
             )}
-            <ToolbarIconButton
-              icon={<AutorenewIcon fontSize="inherit" />}
-              tooltip={
-                stillCost
-                  ? t(
-                      "screens4_15.storyboard.shotCard.regenerateStillPricedTooltip",
-                      { cost: formatCost(stillCost) }
-                    )
-                  : t("screens4_15.storyboard.shotCard.regenerateStillTooltip")
-              }
-              ariaLabel={t("screens4_15.storyboard.shotCard.regenerateStill")}
-              onClick={handleRenderStill}
-              disabled={isGenerating}
-            />
-            <ToolbarIconButton
-              icon={<MovieOutlinedIcon fontSize="inherit" />}
-              tooltip={
-                clipNeedsStill
-                  ? t("screens4_15.storyboard.shotCard.renderStillFirst")
-                  : t("screens4_15.storyboard.shotCard.renderClipTooltip")
-              }
-              ariaLabel={t("screens4_15.storyboard.shotCard.renderClip")}
-              onClick={handleRenderClip}
-              disabled={isGenerating || clipNeedsStill}
-            />
-            <UploadButton
-              onFileSelect={handleUpload}
-              tooltip={t("screens4_15.storyboard.shotCard.uploadStill")}
-              accept="image/*"
-              multiple={false}
-            />
           </>
         )}
       </ShotHoverToolbar>

@@ -49,16 +49,28 @@ const GeminiPlanRow: React.FC<GeminiPlanRowProps> = ({ onSetUp }) => {
           {t("batch2_7.providerOnboarding.geminiTagline")}
         </Caption>
       </FlexColumn>
-      <FlexRow align="center" gap={SPACING.micro} sx={{ marginLeft: "auto" }}>
+      <FlexRow align="center" gap={SPACING.sm} sx={{ marginLeft: "auto" }}>
         {extensionConnected ? (
           <>
-            <CheckCircleRoundedIcon sx={{ fontSize: ICON_SIZE.md, color: theme.vars.palette.success.main }} />
-            <Caption size="small">{t("batch2_7.providerOnboarding.extensionConnected")}</Caption>
+            <FlexRow align="center" gap={SPACING.micro}>
+              <CheckCircleRoundedIcon sx={{ fontSize: ICON_SIZE.md, color: theme.vars.palette.success.main }} />
+              <Caption size="small">{t("batch2_7.providerOnboarding.extensionConnected")}</Caption>
+            </FlexRow>
+            <EditorButton
+              density="compact"
+              variant="text"
+              color="inherit"
+              size="small"
+              onClick={onSetUp}
+            >
+              {t("i18n-cont-settings-01.apiKeys.manage")}
+            </EditorButton>
           </>
         ) : (
           <EditorButton
             density="compact"
             variant="outlined"
+            color="inherit"
             size="small"
             startIcon={<ExtensionOutlinedIcon />}
             onClick={onSetUp}

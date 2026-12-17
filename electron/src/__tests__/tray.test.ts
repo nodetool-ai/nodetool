@@ -30,6 +30,8 @@ jest.mock("../window", () => ({
 }));
 
 jest.mock("../server", () => ({
+  getDaemonTarget: jest.fn().mockReturnValue(null),
+  restartDaemon: jest.fn(),
   stopServer: jest.fn(),
   initializeBackendServer: jest.fn(),
   isServerRunning: jest.fn().mockResolvedValue(true),
@@ -48,7 +50,15 @@ jest.mock("child_process", () => ({
   execSync: jest.fn(),
 }));
 
+jest.mock("../daemonControl", () => ({
+  ...jest.requireActual("../daemonControl"),
+  readDaemonStatus: jest.fn()
+}));
+
+import path from "node:path";
 import { execSync } from "child_process";
+import { readDaemonStatus } from "../daemonControl";
+import { getDaemonTarget, restartDaemon } from "../server";
 import {
   trayEvents,
   TrayEventTypes,
@@ -119,7 +129,7 @@ describe("createTray platform branching", () => {
     const ctorArg = jest.mocked(electronMock.Tray).mock.calls[0][0];
     expect(ctorArg).toMatch(/tray-icon\.ico$/);
     expect(electronMock.app.setAppUserModelId).toHaveBeenCalledWith(
-      "com.nodetool.desktop",
+      "ai.nodetool.NodeTool",
     );
     // The user's notification-area preferences belong to Windows, not to us.
     expect(jest.mocked(execSync)).not.toHaveBeenCalled();
@@ -136,6 +146,33 @@ describe("createTray platform branching", () => {
     expect(destroySpy).toHaveBeenCalledTimes(1);
   });
 
+  test("daemon status and actions use the current vault", async () => {
+    const target = { binary: "daemon", database: path.resolve("active", "nodetool.sqlite3") };
+    jest.mocked(getDaemonTarget).mockReturnValue(target);
+    jest.mocked(readDaemonStatus).mockResolvedValue({
+      version: "0.2.1", pid: 123, draining: false, instanceId: "id", clients: []
+    });
+    try {
+      await createTray();
+      const menu = electronMock.Menu.buildFromTemplate.mock.calls.at(-1)[0] as Array<{
+        label?: string; enabled?: boolean; click?: () => Promise<void>;
+      }>;
+      expect(menu.map(item => item.label)).toContain("Daemon: Running v0.2.1 (PID 123)");
+      const restart = menu.find(item => item.label === "Restart Daemon…");
+      expect(restart?.enabled).toBe(true);
+      electronMock.dialog.showMessageBox.mockResolvedValueOnce({ response: 1 });
+      await restart?.click?.();
+      expect(restartDaemon).not.toHaveBeenCalled();
+      electronMock.dialog.showMessageBox.mockResolvedValueOnce({ response: 0 });
+      await restart?.click?.();
+      expect(restartDaemon).toHaveBeenCalledWith(target);
+      await menu.find(item => item.label === "Open Daemon Log")?.click?.();
+      expect(electronMock.shell.openPath).toHaveBeenCalledWith(path.resolve("active", "logs", "daemon.log"));
+    } finally {
+      jest.mocked(getDaemonTarget).mockReturnValue(null);
+    }
+  });
+
   test("the menu has no chat or mini app entries", async () => {
     Object.defineProperty(process, "platform", { value: "darwin" });
     const buildFromTemplate = jest.mocked(electronMock.Menu.buildFromTemplate);
@@ -146,6 +183,9 @@ describe("createTray platform branching", () => {
     const template = buildFromTemplate.mock.calls.at(-1)?.[0] ?? [];
     const labels = template.map((item: { label?: string }) => item.label);
     expect(labels).toContain("Show NodeTool");
+    expect(labels).toContain("Daemon: Not configured");
+    expect(labels).toContain("Restart Daemon…");
+    expect(labels).toContain("Open Daemon Log");
     expect(labels).not.toContain("Chat");
     expect(labels).not.toContain("Mini Apps");
   });

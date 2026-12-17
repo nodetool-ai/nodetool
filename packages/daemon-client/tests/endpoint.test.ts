@@ -17,6 +17,7 @@ import {
   caseRuleFor,
   checkEndpointDir,
   checkSocketOwner,
+  currentUserSid,
   DATABASE_FILE_NAME,
   endpointFor,
   endpointKey,
@@ -27,6 +28,7 @@ import {
   runtimeDir,
   sameFileName,
   socketPath,
+  windowsSystem32Binary,
   type FolderIdentity
 } from "../src/endpoint.js";
 
@@ -148,6 +150,25 @@ describe("endpoint", () => {
     const sid = "S-1-5-21-3623811015-3361044348-30300820-1013";
     expect(parseWindowsUserSid(`"DESKTOP\\alice","${sid}"\r\n`)).toBe(sid);
     expect(parseWindowsUserSid("no sid here")).toBeNull();
+    expect(windowsSystem32Binary("whoami.exe", { SystemRoot: "D:\\Win" })).toBe("D:\\Win\\System32\\whoami.exe");
+    expect(windowsSystem32Binary("whoami.exe", {})).toBe("C:\\Windows\\System32\\whoami.exe");
+
+    // Must invoke System32\whoami.exe by absolute path so Git Bash /usr/bin/whoami.exe cannot shadow it.
+    let invokedFile = "";
+    let invokedArgs: readonly string[] = [];
+    expect(
+      currentUserSid("win32", {
+        env: { SystemRoot: "C:\\Windows" },
+        execFile: (file, args) => {
+          invokedFile = file;
+          invokedArgs = args;
+          return `"DESKTOP\\alice","${sid}"\r\n`;
+        }
+      })
+    ).toBe(sid);
+    expect(invokedFile).toBe("C:\\Windows\\System32\\whoami.exe");
+    expect(invokedArgs).toEqual(["/user", "/fo", "csv", "/nh"]);
+
     expect(pipeName("a46c8e2bf8ad1727")).toBe("\\\\.\\pipe\\nodetool-daemon-a46c8e2bf8ad1727");
     expect(isNamedPipePath("\\\\.\\pipe\\nodetool-daemon-a46c8e2bf8ad1727")).toBe(true);
     expect(isNamedPipePath("/tmp/nodetool/a.sock")).toBe(false);

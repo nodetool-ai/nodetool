@@ -80,6 +80,7 @@ import { useStoryboardViewStore } from "../../../stores/storyboard/StoryboardVie
 // The manual mock the card sees: reaching it by its own path would hand this
 // suite a second copy, whose state the card never reads.
 const { mockAssetWithoutThumbnail, resetMockAssetContentTypes } =
+  // SAFETY: the manual mock replaces the module, and its declared shape is the mock file's own exports.
   jest.requireMock(
     "../../../hooks/useResolvedMediaUri"
   ) as typeof import("../../../hooks/__mocks__/useResolvedMediaUri");
@@ -139,10 +140,10 @@ describe("ShotCard retry", () => {
     expect(onSelect).not.toHaveBeenCalled();
   });
 
-  it("asks for the still model on Regenerate", async () => {
-    renderCard(makeShot({ status: "keyframe_ready" }));
+  it("asks for the still model on Generate still", async () => {
+    renderCard(makeShot({ status: "planned" }));
     await userEvent.click(
-      screen.getByRole("button", { name: "Regenerate still" })
+      screen.getByRole("button", { name: "Generate still" })
     );
     expect(screen.getByTestId("shot-render-dialog")).toHaveAttribute(
       "data-step",
@@ -151,7 +152,7 @@ describe("ShotCard retry", () => {
     expect(generateKeyframeMock).not.toHaveBeenCalled();
   });
 
-  it("renders a single clip from the card footer", async () => {
+  it("renders a single clip from the hover toolbar once a still exists", async () => {
     renderCard(
       makeShot({
         status: "keyframe_ready",
@@ -165,14 +166,20 @@ describe("ShotCard retry", () => {
     );
   });
 
-  it("disables a keyframe-mode shot's clip button until it has a still", () => {
+  it("disables a keyframe-mode shot's clip action in the menu until it has a still", async () => {
     renderCard(makeShot({ status: "planned", render_mode: "keyframe" }));
-    expect(screen.getByRole("button", { name: "Render clip" })).toBeDisabled();
+    await userEvent.click(screen.getByRole("button", { name: "Shot actions" }));
+    expect(
+      screen.getByRole("menuitem", { name: "Render clip…" })
+    ).toHaveAttribute("aria-disabled", "true");
   });
 
-  it("enables a default-mode shot's clip button without a still", () => {
+  it("enables a default-mode shot's clip action in the menu without a still", async () => {
     renderCard(makeShot({ status: "planned" }));
-    expect(screen.getByRole("button", { name: "Render clip" })).toBeEnabled();
+    await userEvent.click(screen.getByRole("button", { name: "Shot actions" }));
+    expect(
+      screen.getByRole("menuitem", { name: "Render clip…" })
+    ).not.toHaveAttribute("aria-disabled", "true");
   });
 
   it("retries the still when no job state says which step failed", async () => {
@@ -353,22 +360,19 @@ describe("ShotCard", () => {
 describe("ShotCard status pill", () => {
   const pill = () => screen.getByTestId("shot-status-pill");
 
-  it("reads planned before anything is generated", () => {
+  it("omits the status pill for an unrendered planned shot", () => {
     renderCard(makeShot());
-    expect(pill()).toHaveTextContent("planned");
-    expect(pill()).toHaveAttribute("data-tone", "neutral");
-    expect(pill()).toHaveStyle({ border: "none" });
+    expect(screen.queryByTestId("shot-status-pill")).not.toBeInTheDocument();
   });
 
-  it("reads a neutral 'still' once the shot has a still but no clip render was requested (F18)", () => {
+  it("omits the status pill for an idle still when no clip render was requested", () => {
     renderCard(
       makeShot({
         status: "keyframe_ready",
         keyframe: { type: "image", uri: "http://example.com/still.png" }
       })
     );
-    expect(pill()).toHaveTextContent("still");
-    expect(pill()).not.toHaveTextContent("queued");
+    expect(screen.queryByTestId("shot-status-pill")).not.toBeInTheDocument();
   });
 
   it("reads still · clip queued only while a clip job is actually queued or running", () => {
@@ -484,11 +488,13 @@ describe("ShotCard still", () => {
     ["fake", "16/9"]
   ])("sizes the media box from the board ratio %s as %s", (ratio, css) => {
     renderCard(makeShot(), {
+      // SAFETY: the invalid ratio "fake" is deliberate: it proves the card falls back to 16/9 for an unknown ratio.
       renderContext: { aspect_ratio: ratio } as React.ComponentProps<
         typeof ShotCard
       >["renderContext"]
     });
 
+    // SAFETY: getByText found the label, whose parent is always an element.
     const box = screen.getByText("No still yet").parentElement as HTMLElement;
     expect(
       getComputedStyle(box).getPropertyValue("aspect-ratio").replace(/ /g, "")
@@ -540,6 +546,7 @@ describe("ShotCard media viewer", () => {
 
     const play = screen.getByRole("button", { name: "Play clip" });
     expect(play).not.toBeVisible();
+    // SAFETY: the matched .video-player element exists in the rendered card.
     fireEvent.mouseEnter(play.closest(".video-player") as HTMLElement);
     expect(play).toBeVisible();
   });
@@ -568,62 +575,41 @@ describe("ShotCard media viewer", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("opens the still fullscreen from the preview", async () => {
-    renderCard(
-      makeShot({
-        status: "keyframe_ready",
-        keyframe: { type: "image", uri: "asset://img-9", asset_id: "img-9" }
-      })
-    );
-
-    await userEvent.click(
-      screen.getByRole("button", { name: "View still fullscreen" })
-    );
-
-    expect(screen.getByTestId("asset-viewer")).toHaveTextContent(
-      "image/*:https://assets.test/img-9"
-    );
-  });
-
-  it("opens the clip fullscreen once the shot is rendered", async () => {
-    renderCard(
-      makeShot({
-        status: "rendered",
-        keyframe: { type: "image", uri: "asset://img-9", asset_id: "img-9" },
-        clip: { type: "video", uri: "asset://vid-9", asset_id: "vid-9" }
-      })
-    );
-
-    await userEvent.click(
-      screen.getByRole("button", { name: "View clip fullscreen" })
-    );
-
-    expect(screen.getByTestId("asset-viewer")).toHaveTextContent(
-      "video/*:https://assets.test/vid-9"
-    );
-  });
-
-  it("offers no fullscreen viewer for a shot with no media", () => {
-    renderCard(makeShot());
-    expect(
-      screen.queryByRole("button", { name: /fullscreen/i })
-    ).not.toBeInTheDocument();
-  });
-
-  it("does not select the shot when the viewer is opened", async () => {
+  it("opens the shot editor on double-click or Enter and plays on Space", async () => {
     const onSelect = jest.fn();
+    const onEdit = jest.fn();
+    const onPlay = jest.fn();
+    renderCard(makeShot(), { onSelect, onEdit, onPlay });
+    const card = screen.getByRole("button", { name: "1. Opening" });
+
+    await userEvent.dblClick(card);
+    expect(onEdit).toHaveBeenCalledWith("shot-1", "fields");
+
+    onEdit.mockClear();
+    card.focus();
+    await userEvent.keyboard("{Enter}");
+    expect(onEdit).toHaveBeenCalledWith("shot-1", "fields");
+
+    await userEvent.keyboard(" ");
+    expect(onPlay).toHaveBeenCalledWith("shot-1");
+  });
+
+  it("plays from the card menu without selecting the shot", async () => {
+    const onSelect = jest.fn();
+    const onPlay = jest.fn();
     renderCard(
       makeShot({
         status: "keyframe_ready",
         keyframe: { type: "image", uri: "asset://img-9", asset_id: "img-9" }
       }),
-      { onSelect }
+      { onSelect, onPlay }
     );
 
-    await userEvent.click(
-      screen.getByRole("button", { name: "View still fullscreen" })
-    );
+    await userEvent.click(screen.getByRole("button", { name: "Shot actions" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Play" }));
+    expect(onPlay).toHaveBeenCalledWith("shot-1");
     expect(onSelect).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("asset-viewer")).not.toBeInTheDocument();
   });
 });
 
@@ -653,6 +639,7 @@ describe("ShotCard render state", () => {
     ];
     for (const status of statuses) {
       const { container, unmount } = renderCard(makeShot({ status }));
+      // SAFETY: render() always mounts one root element.
       const card = container.firstElementChild as HTMLElement;
       expect(card?.getAttribute("data-generating")).toBe(
         status === "keyframe_generating" || status === "clip_generating"
@@ -681,12 +668,24 @@ describe("ShotCard stills mode", () => {
   });
 
   afterEach(() => {
-    useStoryboardViewStore.setState({ stillsOnly: false });
+    act(() => useStoryboardViewStore.setState({ stillsOnly: false }));
   });
 
-  it("shows the clip when the shot has one", () => {
+  it("shows the clip with a higher-specificity cover rule overriding VideoPlayer's contain default", () => {
     const { container } = renderCard(renderedShot);
-    expect(container.querySelector("video")).toBeInTheDocument();
+    const video = container.querySelector("video");
+    expect(video).toBeInTheDocument();
+    expect(video?.closest(".video-player")).toBeInTheDocument();
+    const cssRules = Array.from(document.styleSheets).flatMap((sheet) =>
+      Array.from(sheet.cssRules).map((rule) => rule.cssText)
+    );
+    expect(
+      cssRules.some(
+        (rule) =>
+          rule.includes(".video-player video") &&
+          /object-fit:\s*cover/.test(rule)
+      )
+    ).toBe(true);
   });
 
   it("shows the still instead of the clip in stills mode", () => {

@@ -1754,7 +1754,7 @@
       "title": "Koble til en AI-leverandør",
       "allProviders": "Se alle leverandører i innstillinger",
       "done": "Ferdig",
-      "chooseProvider": "Velg en konto eller API-nøkkel for å bruke modeller i arbeidsflytene dine.",
+      "chooseProvider": "Velg en konto eller API-nøkkel for å generere bilder, video, lyd eller chat.",
       "capabilityPrompt": "Koble til en leverandør for {{capability}} for å fortsette.",
       "billing": "API-bruken din faktureres direkte til leverandørkontoen din.",
       "localTitle": "Foretrekker du lokale modeller?",
@@ -1797,7 +1797,8 @@
       "setUpInSettings": "Sett opp i Innstillinger",
       "credentialsRejected": "Kjøringen stoppet fordi {{provider}} avviste legitimasjonen. Koble til på nytt for å fortsette.",
       "credentialsRejectedUnknown": "Kjøringen stoppet fordi leverandøren avviste legitimasjonen. Koble til på nytt for å fortsette.",
-      "stepPromptNone": "Koble til en av disse leverandørene for å kjøre dette trinnet."
+      "stepPromptNone": "Koble til en av disse leverandørene for å kjøre dette trinnet.",
+      "billingAndSecurity": "API-bruk faktureres direkte av leverandøren din. Nøkler er kryptert og administreres i Innstillinger."
     }
   },
   "batch2_8": {},
@@ -2225,7 +2226,8 @@
       "singular": "ferdighet",
       "plural": "ferdigheter",
       "panelError": "Ferdighetspanelet kunne ikke lastes inn",
-      "emptyDescription": "Opprett en ferdighet fra arbeidsområdet Ny meny."
+      "emptyDescription": "Opprett en ferdighet fra arbeidsområdet Ny meny.",
+      "yourSkills": "Dine ferdigheter"
     },
     "login": {
       "cloudAlpha": "Cloud alfa",
@@ -2600,7 +2602,15 @@
         "title": "Lokale modeller",
         "description": "Last ned og administrer modeller som kjører på denne datamaskinen.",
         "open": "Åpne lokale modeller"
-      }
+      },
+      "connectedProvidersHelp": "API-nøkler og pålogginger låser opp en leverandørs modeller i chat, arbeidsflyter og Create. Velg hvilke modeller som forhåndsutfyller nye noder under Standardmodeller.",
+      "onThisComputerHelp": "Kjør modeller på egen maskinvare eller bruk påloggede Chrome-faner uten å betale for API-nøkler.",
+      "providerCatalogHelp": "Koble til skyleverandører med en API-nøkkel eller kontopålogging. Nøkler krypteres og lagres aldri i arbeidsflytfiler.",
+      "apiKeyConnected": "API-nøkkel tilkoblet",
+      "signInForCodex": "Logg inn for Codex",
+      "testConnection": "Test tilkobling",
+      "removeKey": "Fjern nøkkel",
+      "signInWithChatGpt": "Logg inn med ChatGPT"
     },
     "customProviders": {
       "addEndpoint": "Legg til endepunkt",
@@ -2647,7 +2657,8 @@
       "videoCount_other": "{{formattedCount}} videomodeller",
       "videoModels": "Videomodeller",
       "videoModelsHelp": "Oppdaget fra modelllisten. Legg til ID-er som Test savner. Anrop går til /videos.",
-      "videoModelsPlaceholder": "Valgfritt, f.eks. kling-v2, veo-3"
+      "videoModelsPlaceholder": "Valgfritt, f.eks. kling-v2, veo-3",
+      "endpointHelper": "Skriv inn en fullstendig URL inkludert API-versjonsbanen (vanligvis /v1). Endepunkter og API-nøkler krypteres og lagres på kontoen din."
     },
     "numberSetting": {
       "rangeHint": "Område {{min}}–{{max}}, standard {{defaultValue}}."
@@ -3244,7 +3255,11 @@
         "viewClipFullscreen": "Se klippet {{number}} fullskjerm",
         "viewFullscreen": "Se fullskjerm",
         "viewStillFullscreen": "Vis stillbilde {{number}} fullskjerm",
-        "viewTakes": "Utsikten tar"
+        "viewTakes": "Utsikten tar",
+        "takeActions": "Opptakshandlinger",
+        "takeActionsNumbered": "Handlinger for opptak {{number}}",
+        "setAsCurrent": "Bruk som gjeldende",
+        "openAsWorkflow": "Åpne som arbeidsflyt"
       },
       "shotInspector": {
         "appearsIn": "Vises i",
@@ -3584,8 +3599,8 @@
       },
       "entities": {
         "editOnlyModel": "{{model}} redigerer kun bilder, så den kan ikke trekke en referanse fra en beskrivelse. Velg en modell som lager bilder fra tekst.",
-        "substituteModelHelper": "{{originalModel}} redigerer kun bilder, så referanser bruker {{referenceModel}}. Stillbilder i Look-trinnet beholder {{originalModel}}.",
-        "referenceModelHelper": "Brukes bare for manglende referanser du velger å lage. Samme modell følger med til Look-steget.",
+        "substituteModelHelper": "{{originalModel}} redigerer kun bilder, så referanser bruker {{referenceModel}}. Stillbilder på tavlen beholder {{originalModel}}.",
+        "referenceModelHelper": "Brukes bare for manglende referanser du velger å lage. Samme modell følger med til tavlen.",
         "priceUnknown": "Pris ukjent",
         "aboutPrice": "Om {{price}}",
         "missingScreenplayOrModel": "Storyboardet trenger et manus og regissørmodell først.",
@@ -6643,7 +6658,9 @@
           "lead": "NodeTool er åpen kildekode.",
           "star": "Gi en stjerne på GitHub",
           "discord": "Bli med på Discord"
-        }
+        },
+        "projectScopeEyebrow": "{{project}} · Hjem",
+        "viewAllDocuments": "Vis alle dokumenter"
       }
     }
   },
@@ -7851,12 +7868,12 @@
       "copyAllSystemInfo": "Kopier all systeminformasjon",
       "links": "Linker",
       "githubRepository": "GitHub-depot",
-      "forum": "NodeTool-forum",
       "website": "Nettsted",
       "privacyPolicy": "Personvernerklæring",
       "termsOfUse": "Vilkår for bruk",
       "copyValue": "Kopier {{label}}",
-      "discord": "Discord-fellesskap"
+      "discord": "Discord-fellesskap",
+      "copySystemDetails": "Kopier systemdetaljer"
     },
     "agentAccess": {
       "noExpiry": "Ingen utløp",
@@ -7896,10 +7913,12 @@
       "createTokenError": "Kunne ikke opprette tokenet: {{error}}",
       "tokenRevoked": "Token opphevet",
       "clientDisconnected": "Klienten koblet fra",
-      "disconnectClientError": "Kunne ikke koble fra klienten: {{error}}"
+      "disconnectClientError": "Kunne ikke koble fra klienten: {{error}}",
+      "tokenHint": "Gi hver klient eller datamaskin sitt eget navn, slik at du kan tilbakekalle ett token uten å koble fra de andre.",
+      "revokeWarning": "Når du tilbakekaller et token, kobles alle klienter som bruker det umiddelbart fra."
     },
     "browserExtension": {
-      "description": "Nettleserutvidelsen Nodetool lar Live Browser Agent kjøre din egen påloggede Chrome, automatisere mediegenereringsnettsteder, lagre resultater som eiendeler og laste opp eiendeler til sider. Chrome kan ikke installere den for deg, så last den utpakket én gang ved å følge trinnene nedenfor.",
+      "description": "NodeTool-nettleserutvidelsen lar Live Browser Agent styre din egen innloggede Chrome, automatisere nettsteder for mediegenerering, lagre resultater som ressurser og laste opp ressurser til sider. Chrome kan ikke installere den for deg, så last den inn upakket én gang med trinnene nedenfor.",
       "checking": "Sjekker …",
       "connected": "Utvidelse tilkoblet",
       "notConnected": "Ikke tilkoblet",
@@ -7910,7 +7929,10 @@
         "3": "Åpne chrome://extensions i Chrome du bruker for målnettstedene.",
         "4": "Aktiver \"Utviklermodus\" (øverst til høyre).",
         "5": "Klikk \"Load unpacked\" og velg utvidelsesmappen.",
-        "6": "Åpne et nettsted for å automatisere, klikk på Nodetool-utvidelsen og trykk \"Legg til denne fanen\"."
+        "6": "Åpne et nettsted du vil automatisere, klikk på NodeTool-utvidelsen og trykk «Koble til denne fanen».",
+        "downloadOrReveal": "Last ned og pakk ut utvidelsen, eller bruk «Vis byggmappe» under Utviklerdetaljer nedenfor.",
+        "downloadOrCopyPath": "Last ned og pakk ut utvidelsen, eller kopier den lokale byggstien under Utviklerdetaljer nedenfor.",
+        "downloadOnly": "Last ned og pakk ut utvidelsen."
       },
       "registrationFailed": "Registrering av nettleserbro mislyktes",
       "connecting": "Kobler til …",
@@ -7921,7 +7943,60 @@
       "buildPath": "bygge sti",
       "copyExtensionsUrl": "Kopier chrome://extensions",
       "copied": "Kopiert {{item}}",
-      "copyError": "Kunne ikke kopiere {{item}}"
+      "copyError": "Kunne ikke kopiere {{item}}",
+      "connectedDescription": "NodeTool-nettleserutvidelsen lar Live Browser Agent styre innloggede Chrome-faner, lagre resultater som ressurser og laste opp ressurser til sider.",
+      "connectedHint": "Koblet til Chrome. Klikk på NodeTool-utvidelsen i en fane for å koble den til.",
+      "setupStepsHeading": "Trinn for oppsett og ny installasjon",
+      "developerDetails": "Utviklerdetaljer",
+      "connectedHintWithVersion": "Koblet til Chrome (v{{version}}). Klikk på NodeTool-utvidelsen i en fane for å koble den til.",
+      "updateAvailable": "Oppdatering tilgjengelig",
+      "updateAvailableHint": "Utvidelse v{{current}} tilkoblet · v{{latest}} er tilgjengelig",
+      "updateAvailableLegacyHint": "Eldre utvidelse tilkoblet · v{{latest}} er tilgjengelig",
+      "updateAvailableGenericHint": "En nyere versjon av NodeTool-utvidelsen er tilgjengelig.",
+      "updateSteps": {
+        "downloadOrReveal": "Last ned og pakk ut den oppdaterte utvidelsen, eller bruk «Vis byggmappe» under Utviklerdetaljer nedenfor.",
+        "downloadOrCopyPath": "Last ned og pakk ut den oppdaterte utvidelsen, eller kopier den lokale byggstien under Utviklerdetaljer nedenfor.",
+        "downloadOnly": "Last ned og pakk ut den oppdaterte utvidelsen.",
+        "openExtensions": "Åpne chrome://extensions i Chrome.",
+        "reloadOrReplace": "Klikk på oppdater-ikonet på NodeTool-utvidelsen hvis du erstattet mappen på plass, eller fjern den gamle oppføringen og klikk «Load unpacked» for å velge den nye mappen."
+      },
+      "versionMismatch": "Versjonskonflikt",
+      "reconnectRequired": "Ny tilkobling kreves",
+      "aheadHint": "Utvidelse v{{current}} er nyere enn dette NodeTool-bygget (v{{latest}})",
+      "aheadGenericHint": "Den tilkoblede utvidelsen er nyere enn dette NodeTool-bygget.",
+      "hostOutdatedHint": "Nettleserbroen kjører en eldre vertsprosess",
+      "hostOutdatedSteps": {
+        "reconnect": "Klikk på «Koble til Chrome» nedenfor for å oppdatere registreringen av NodeTools nettleserbro.",
+        "reload": "Klikk på oppdater-ikonet på NodeTool-utvidelsen slik at Chrome starter den oppdaterte broen på nytt.",
+        "upgradeOrRepair": "Oppdater til den medfølgende utvidelsen (eller bruk «Reparer lokal bro» under Utviklerdetaljer nedenfor).",
+        "reloadAndConnect": "Klikk på oppdater-ikonet på NodeTool-utvidelsen, og klikk deretter på «Koble til utvidelse» nedenfor."
+      },
+      "aheadSteps": {
+        "choose": "Oppdater NodeTool så det samsvarer med Chrome-utvidelsen din, eller last inn utvidelsen som følger med denne NodeTool-versjonen nedenfor.",
+        "replace": "Fjern den nyere utvidelsesoppføringen og klikk på «Load unpacked» for å velge riktig mappe."
+      },
+      "wsDescription": "NodeTool-nettleserutvidelsen lar Live Browser Agent styre innloggede Chrome-faner for mediegenerering, lagre resultater som ressurser og laste opp ressurser til nettsider. Installer utvidelsen én gang, og klikk deretter på «Koble til utvidelse».",
+      "wsInstallHint": "Installer utvidelsen i Chrome, og klikk deretter på «Koble til utvidelse» nedenfor.",
+      "connectExtension": "Koble til utvidelse",
+      "pairedSuccess": "Chrome-utvidelse tilkoblet.",
+      "pairPageOpened": "Åpnet Chrome for å fullføre tilkoblingen av utvidelsen.",
+      "pairFailed": "Kunne ikke koble sammen nettleserutvidelsen",
+      "wsSteps": {
+        "installOrReveal": "Last ned og pakk ut utvidelsen (eller åpne den medfølgende mappen under Utviklerdetaljer), og last den deretter inn som utpakket i chrome://extensions med utviklermodus på.",
+        "installOrCopyPath": "Last ned og pakk ut utvidelsen (eller kopier den lokale byggstien under Utviklerdetaljer), og last den deretter inn som utpakket i chrome://extensions med utviklermodus på.",
+        "installOnly": "Last ned og pakk ut utvidelsen, og last den deretter inn som utpakket i chrome://extensions med utviklermodus på.",
+        "connect": "Klikk på «Koble til utvidelse» nedenfor for å koble Chrome til denne NodeTool-serveren med ett klikk.",
+        "attach": "Åpne et nettsted som skal automatiseres, klikk på NodeTool-utvidelsen, og koble til en fane ved behov.",
+        "pairAfterUpgrade": "Klikk på «Koble til utvidelse» nedenfor etter ny innlasting for å koble over den direkte lokale broen."
+      },
+      "manualPairingHeading": "Manuell sammenkobling",
+      "manualPairingHint": "Lim inn disse i utvidelsens popup under Tilkoblingsinnstillinger hvis ettklikks sammenkobling ikke når Chrome.",
+      "serverUrlLabel": "Server-URL",
+      "copyServerUrl": "Kopier server-URL",
+      "pairingTokenLabel": "Sammenkoblingstoken",
+      "copyPairingToken": "Kopier sammenkoblingstoken",
+      "legacyBridgeHint": "Eldre native messaging-bro (kun nødvendig for utvidelser før 3.0).",
+      "repairNativeBridge": "Reparer lokal bro"
     },
     "apiKeys": {
       "unavailable": "Utilgjengelig",
@@ -8279,7 +8354,9 @@
         },
         "playTitle": "Gjengitt klipp",
         "playLabel": "Sceneklipp",
-        "downloadClip": "Last ned klipp"
+        "downloadClip": "Last ned klipp",
+        "countSummary_one": "{{count}} sceneklipp",
+        "countSummary_other": "{{count}} sceneklipp"
       }
     }
   },
@@ -8344,7 +8421,10 @@
         "lastFrameFailed": "Den siste rammen av bildet {{number}} kunne ikke brukes. {{error}}",
         "deleteTitle": "Vil du slette bildet?",
         "delete": "Slett",
-        "deleteDescription": "Fjern \"{{shot}}\" fra brettet. Genererte stillbilder og klipp forblir i ressursbiblioteket ditt."
+        "deleteDescription": "Fjern \"{{shot}}\" fra brettet. Genererte stillbilder og klipp forblir i ressursbiblioteket ditt.",
+        "generateStill": "Generer stillbilde",
+        "generateStillTooltip": "Generer et stillbilde og velg modell",
+        "generateStillPricedTooltip": "Generer et stillbilde og velg modell · ca. {{cost}}"
       }
     }
   },
@@ -8393,7 +8473,11 @@
         "duplicateShot": "Duplikatbilde",
         "moveEarlier": "Flytt tidligere",
         "moveLater": "Flytt senere",
-        "deleteShot": "Slett bildet"
+        "deleteShot": "Slett bildet",
+        "editShot": "Rediger bildeutsnitt",
+        "play": "Spill av",
+        "uploadStill": "Last opp stillbilde",
+        "openAsWorkflow": "Åpne som arbeidsflyt"
       },
       "shotInsertPoint": {
         "insert": "Sett inn et skudd",
@@ -8770,7 +8854,69 @@
       "backToEntities": "Tilbake til referanser",
       "entitiesLabel": "Referanser",
       "librarySubtitle": "Gjenbrukbare karakterer, steder, stiler og rekvisitter",
-      "retakeImage": "Generer nytt"
+      "retakeImage": "Generer nytt",
+      "projectScopeEyebrow": "{{project}} · Prosjektreferanser",
+      "description": "Beskrivelse (valgfritt)",
+      "descriptionHelp": "Produksjonsnotater eller bakgrunnshistorie for teamet ditt. Limes ikke inn i genereringsledetekster.",
+      "palette": "Fargepalett",
+      "paletteHelp": "Nøkkelfarger som definerer det visuelle uttrykket til denne referansen.",
+      "paletteEmpty": "Ingen farger lagt til ennå.",
+      "paletteHexPlaceholder": "#3b82f6",
+      "paletteNamePlaceholder": "Fargenavn (valgfritt)",
+      "paletteAdd": "Legg til farge",
+      "paletteRemove": "Fjern farge {{color}}",
+      "loraAttached": "LoRA tilknyttet",
+      "menuHeading": "Referanse",
+      "showAssistant": "Vis assistent",
+      "hideAssistant": "Skjul assistent",
+      "resizeAssistant": "Endre størrelse på referanseassistent",
+      "tabReference": "Referanse",
+      "tabAssistant": "Assistent",
+      "assistant": {
+        "welcomeTitle": "Referanseassistent",
+        "welcomeBody": "Undersøk dette referansebildet, forbedre ledetekstbeskrivelsen, hent ut palett og tagger, eller generer en ny variant.",
+        "composerPlaceholder": "Be om å forbedre denne referansen eller generere et nytt uttrykk…",
+        "starters": {
+          "describeLabel": "Beskriv dette bildet",
+          "describePrompt": "Undersøk dette referansebildet nøye og beskriv de viktigste visuelle detaljene slik at jeg kan bruke dem til konsekvente genereringer.",
+          "refineLabel": "Forbedre ledetekstbeskrivelsen",
+          "refinePrompt": "Gå gjennom dette referansebildet og gjeldende beskrivelse, og oppdater ledetekstbeskrivelsen slik at den er levende, kortfattet og konsekvent på tvers av opptak.",
+          "variationLabel": "Generer en ny variant",
+          "variationPrompt": "Generer en forbedret ny variant av dette referansebildet som beholder samme kjerneidentitet, og oppdater denne referansen til å bruke den.",
+          "paletteLabel": "Hent ut fargepalett og tagger",
+          "palettePrompt": "Analyser dette referansebildet og oppdater fargeprøvene i paletten og de beskrivende taggene.",
+          "refineDescriptionLabel": "Forbedre ledetekstbeskrivelse",
+          "refineDescriptionPrompt": "Gå gjennom dette referansebildet og gjeldende ledetekstbeskrivelse, og foreslå en oppdatert beskrivelse som er levende, kortfattet og konsekvent på tvers av opptak.",
+          "replaceImageLabel": "Generer og erstatt bilde",
+          "applyPaletteLabel": "Hent ut og bruk palett og tagger"
+        },
+        "welcomeSummary": "Undersøk dette referansebildet, forbedre ledetekstbeskrivelsen, bruk palett og tagger, eller generer et erstatningsbilde.",
+        "composerPlaceholderMobile": "Spør om denne referansen…",
+        "welcomePromptFor": "Spør om hva som helst om {{name}}, eller start med:",
+        "welcomePromptDefault": "Spør om hva som helst om denne referansen, eller start med:"
+      },
+      "imageActionLibrary": "Bibliotek",
+      "imageActionLibraryTooltip": "Velg et bilde fra biblioteket ditt",
+      "imageActionUpload": "Last opp",
+      "imageActionUploadTooltip": "Last opp et bilde fra datamaskinen din",
+      "imageActionGenerate": "Generer",
+      "imageActionGenerateTooltip": "Generer et nytt referansebilde",
+      "promptDescription": "Ledetekstbeskrivelse",
+      "productionNotes": "Produksjonsnotater",
+      "productionNotesHelp": "Interne notater eller bakgrunnshistorie for teamet ditt. Sendes ikke til genereringsledetekster.",
+      "addProductionNotes": "Legg til produksjonsnotater",
+      "voice": "Stemme (valgfritt)",
+      "voicePlaceholder": "Velg en stemme eller skriv inn en egendefinert ID",
+      "tagsLabel": "Tagger",
+      "tagsPlaceholder": "Legg til en tagg og trykk Enter…",
+      "tagsAddMore": "Legg til tagg…",
+      "palettePickColor": "Velg en farge",
+      "namePlaceholder": "Referansenavn",
+      "renameReference": "Gi nytt navn til {{name}}",
+      "changeKind": "Referansetype",
+      "nameRequired": "Navn er påkrevd",
+      "voiceCustomTag": "egendefinert",
+      "addTag": "Legg til tagg"
     }
   },
   "screens4_23": {
@@ -9029,7 +9175,9 @@
       },
       "placeholders": {
         "useChatModel": "Bruk chat-modellen"
-      }
+      },
+      "sectionDescription": "Velg hvilken modell som forhåndsutfylles i nye noder for hver oppgave. Fjern en standard når som helst for å gå tilbake til appens reservevalg.",
+      "configureLabel": "Velg standardmodeller"
     },
     "externalMcp": {
       "disabled": "Deaktivert",
@@ -9096,7 +9244,20 @@
       "ollamaModels": "Ollama-modeller",
       "customGroup": "Egendefinert {{groupName}}",
       "saveButton": "LAGRE MAPPEINNSTILLINGER",
-      "empty": "Ingen mappeinnstillinger tilgjengelig eller definert i 'Mapper'-gruppen."
+      "empty": "Ingen mappeinnstillinger tilgjengelig eller definert i 'Mapper'-gruppen.",
+      "intro": "Velg hvor NodeTool lagrer prosjekter, lokale modeller, fonter og hjelpeverktøy på denne datamaskinen.",
+      "customPaths": "Tilpassede stier og grenser",
+      "saveLabel": "Lagre mappeinnstillinger",
+      "fields": {
+        "fontPath": "Fontmappe",
+        "blenderPath": "Sti til Blender-programfil",
+        "modelFolders": "Ekstra mapper for lokale modeller",
+        "projectsDir": "Prosjektmappe",
+        "vectorstoreDbPath": "Sti til vektordatabase",
+        "usersFile": "Brukerregisterfil",
+        "externalAssetThreshold": "Terskel for lenking av store importeringer (byte)",
+        "videoProxyMinSize": "Minste størrelse for videoforhåndsvisningsproxy (px)"
+      }
     }
   },
   "screens4_4": {
@@ -9446,7 +9607,29 @@
       "discard": "Kast",
       "saving": "Lagrer …",
       "saveChanges": "Lagre endringer",
-      "empty": "Ingen tilgjengelige innstillinger"
+      "empty": "Ingen tilgjengelige innstillinger",
+      "enumOn": "På",
+      "enumOff": "Av",
+      "defaultOption": "Standard (automatisk)",
+      "sectionIntros": {
+        "local-model-servers": "Konfigurer adresser og kjøretidsvalg for modellservere som kjører på denne datamaskinen eller i lokalnettverket.",
+        "library-search": "Søk i dine lagrede ressurser, ledetekster og prosjektdokumenter etter betydning i tillegg til filnavn.",
+        "provider-options": "Valgfrie regionale endepunkter og rutingvalg for bestemte skymodell-leverandører.",
+        "observability": "Send kjøringsspor for arbeidsflyter til eksterne overvåkingsverktøy for feilsøking og revisjon.",
+        "data-and-storage": "Konfigurer valgfrie tilkoblinger til ekstern database og backend-lagring.",
+        "other": "Ytterligere serverinnstillinger registrert av installerte pakker."
+      },
+      "fields": {
+        "searchSemantic": "Semantisk søk",
+        "searchEmbeddingProvider": "Embedding-leverandør",
+        "searchEmbeddingModel": "Embedding-modell",
+        "searchExcludedProjects": "Utelatte prosjekter",
+        "searchDailySpendLimit": "Daglig forbruksgrense (USD)",
+        "searchCaptionModel": "Modell for bildetekster",
+        "searchTranscriptModel": "Modell for lyd- og videotranskripsjon",
+        "searchImageEmbeddingModel": "Bilde-embedding-modell"
+      },
+      "advancedModelSettings": "Avanserte modellinnstillinger"
     }
   },
   "screens4_6": {
@@ -9504,7 +9687,13 @@
           "description": "Søker på nettet gjennom Claude Code-CLI-en på denne maskinen, med Claude-abonnementet ditt. Ingen nøkkel trengs: logg inn ved å kjøre claude én gang.",
           "keyLink": "Sett opp Claude Code"
         }
-      }
+      },
+      "webSearchTitle": "Nettsøk",
+      "intro": "Velg nettsøktjenesten som agenter og nettsøknoder bruker for å finne oppdatert informasjon på nett. Dette er adskilt fra biblioteksøket nedenfor.",
+      "noKeyNeeded": "Klar, ingen API-nøkkel trengs",
+      "ready": "Påloggingsinformasjon konfigurert",
+      "notConfigured": "Ikke konfigurert",
+      "optionalHint": "Valgfritt. Legg til påloggingsinformasjon nedenfor for å bruke direkte nettsøk med denne leverandøren."
     },
     "serverNumberSetting": {
       "saveError": "Kunne ikke lagre {{label}}: {{error}}",
@@ -9520,7 +9709,11 @@
         "providers": "Modeller og leverandører",
         "integrations": "Integrasjoner",
         "privacy": "Personvern",
-        "about": "Om"
+        "about": "Om",
+        "agents": "Agenter og verktøy",
+        "connections": "Tilkoblinger og tjenester",
+        "account": "Konto og tilgang",
+        "aboutUpdates": "Om og oppdateringer"
       },
       "docs": {
         "modelsAndProviders": "Modeller og leverandører",
@@ -9538,7 +9731,9 @@
         "canvasNavigation": "Lerret og navigasjon",
         "autosave": "Autolagring og versjonshistorikk",
         "notifications": "Varsler",
-        "advanced": "Avansert"
+        "advanced": "Avansert",
+        "windowBehavior": "Vindusatferd",
+        "storageHistory": "Lagring og historikk"
       },
       "options": {
         "stable": "Stabil",
@@ -9592,7 +9787,25 @@
           "whatIsCollected": "Hva samles inn",
           "diagnostics": "Diagnostikk",
           "recentEvents": "Nylige hendelser",
-          "rentedGpus": "Leide GPU-er"
+          "rentedGpus": "Leide GPU-er",
+          "connectedProviders": "Tilkoblede leverandører",
+          "onThisComputer": "På denne datamaskinen",
+          "providerCatalog": "Leverandørkatalog",
+          "customProviders": "Egendefinerte endepunkter",
+          "toolPermissions": "Verktøytillatelser",
+          "agentAccess": "Agenttilgang",
+          "externalMcpServers": "Eksterne MCP-servere",
+          "librarySearch": "Biblioteksøk",
+          "cloudAccount": "Skykonto",
+          "signedInDevices": "Påloggede enheter",
+          "windowBehavior": "Vindusatferd",
+          "storageHistory": "Lagring og historikk",
+          "application": "Applikasjon",
+          "operatingSystem": "Operativsystem",
+          "installationPaths": "Installasjonsbaner",
+          "features": "Funksjoner og versjoner",
+          "links": "Lenker",
+          "marketingEmails": "Produkt-e-poster"
         }
       },
       "editor": {
@@ -9616,7 +9829,56 @@
         },
         "channel": {
           "label": "Oppdater kanalen",
-          "description": "Stable følger fullstendige utgivelser. Nightly følger prerelease nattlige bygg. Nightly builds er standard til Nightly-kanalen."
+          "description": "Stable installerer testede fullversjoner. Nightly installerer daglige forhåndsversjoner med nye endringer tidligere, men de kan være mindre stabile."
+        },
+        "check": {
+          "label": "Programvareoppdatering",
+          "description": "Sjekk GitHub Releases for en nyere skrivebordsversjon.",
+          "currentVersion": "Nåværende versjon {{version}}.",
+          "checking": "Ser etter oppdateringer",
+          "available": "Versjon {{version}} er tilgjengelig. Starter nedlasting.",
+          "availableNoDownload": "Versjon {{version}} er tilgjengelig. Last den ned fra GitHub eller slå på automatiske oppdateringer.",
+          "downloading": "Laster ned versjon {{version}}",
+          "downloaded": "Versjon {{version}} er klar til installasjon.",
+          "installing": "Installerer versjon {{version}}…",
+          "installingGeneric": "Installerer oppdatering…",
+          "upToDate": "NodeTool {{version}} er oppdatert.",
+          "unsupported": "Oppdateringer i appen er ikke tilgjengelig for denne bygget. Oppdater via pakkebehandleren din eller GitHub Releases.",
+          "errorFallback": "Kunne ikke fullføre oppdateringen. Prøv å sjekke igjen, eller last ned siste utgivelse fra GitHub."
+        },
+        "errors": {
+          "missingConfig": "Dette bygget er ikke konfigurert for automatiske oppdateringer. Last ned siste utgivelse fra GitHub i stedet.",
+          "network": "Kunne ikke nå GitHub for å se etter oppdateringer. Sjekk internettforbindelsen din og prøv igjen, eller last ned utgivelsen fra GitHub.",
+          "signature": "Oppdateringspakken kunne ikke bekreftes. Prøv igjen senere, eller last ned siste utgivelse direkte fra GitHub.",
+          "download": "Nedlastingen av oppdateringen kunne ikke fullføres. Sjekk forbindelsen din og prøv igjen, eller last den ned fra GitHub.",
+          "install": "Kunne ikke starte installasjonsprogrammet for oppdateringen. Lukk alle andre NodeTool-vinduer og prøv igjen, eller last ned siste utgivelse fra GitHub.",
+          "ipc": "Kunne ikke kommunisere med skrivebordsoppdatereren. Start NodeTool på nytt og prøv igjen, eller last ned siste utgivelse fra GitHub.",
+          "unknown": "Kunne ikke fullføre oppdateringen. Prøv å sjekke igjen, eller last ned siste utgivelse fra GitHub."
+        },
+        "actions": {
+          "checkNow": "Se etter oppdateringer",
+          "checkAgain": "Sjekk igjen",
+          "restartToUpdate": "Start på nytt for å oppdatere",
+          "installing": "Installerer…",
+          "later": "Senere",
+          "dismiss": "Lukk",
+          "releaseNotes": "Utgivelsesnotater",
+          "downloadFromGitHub": "Last ned fra GitHub"
+        },
+        "banner": {
+          "regionLabel": "Programoppdatering",
+          "availableTitle": "NodeTool {{version}} tilgjengelig",
+          "availableTitleGeneric": "Oppdatering tilgjengelig",
+          "availableBody": "Laster ned i bakgrunnen.",
+          "availableNoDownloadBody": "Automatiske nedlastinger er slått av. Du kan laste ned denne utgivelsen fra GitHub.",
+          "downloadingTitle": "Laster ned NodeTool {{version}}",
+          "downloadingTitleGeneric": "Laster ned oppdatering",
+          "downloadedTitle": "Oppdatering klar til installasjon",
+          "downloadedBody": "NodeTool {{version}} er klar. Start på nytt for å fullføre installasjonen.",
+          "installingTitle": "Installerer oppdatering",
+          "installingBody": "NodeTool lukkes for å installere versjon {{version}}.",
+          "installingBodyGeneric": "NodeTool lukkes for å installere oppdateringen.",
+          "errorTitle": "Oppdateringen kunne ikke fullføres"
         },
         "closeBehavior": {
           "label": "På nær oppførsel",
@@ -9626,7 +9888,7 @@
       "appearance": {
         "theme": {
           "label": "Tema",
-          "description": "Mørke eller lyse farger for hele appen. Sol- og måneknappen i sidefeltet bytter den også. Høyreklikk på den knappen for å åpne disse innstillingene."
+          "description": "Velg mørke eller lyse farger for hele appen."
         },
         "contrast": {
           "label": "Kontrast",
@@ -9648,11 +9910,11 @@
         },
         "largeRunThreshold": {
           "label": "Storløpsterskel",
-          "description": "Advar når en kjøring vil kjøre mer enn dette mange modell-/leverandørnodene (LLM, bilde, lyd, API, etc.)."
+          "description": "Viser en bekreftelse før en kjøring med flere enn dette antallet AI- eller API-noder starter."
         },
         "audioBuffer": {
           "label": "Lydbuffer (ms)",
-          "description": "Avspillingsbuffer for sanntidslyd (modulære synth-patcher). Lavere verdier reduserer knott-til-øre-latens; høyere verdier forhindrer frafall når redaktøren er opptatt."
+          "description": "Avspillingsbuffer i millisekunder for sanntidslyd (som synth-patcher). Lavere verdier reduserer forsinkelse. Høyere verdier forhindrer lydutfall når redigeringsprogrammet er opptatt."
         },
         "webCodecs": {
           "label": "Dekod forhåndsvisning av tidslinje med WebCodecs",
@@ -9681,12 +9943,12 @@
           "description": "Juster noder til lerretsnettet mens du drar. Også i Vis-menyen til skrivebordsappen."
         },
         "gridSnapPrecision": {
-          "label": "Grid snap presisjon",
-          "description": "Rutenettstørrelse brukt når Fest til rutenett er på. Lerretet tegnes hver 25. enhet."
+          "label": "Rutenettpresisjon (px)",
+          "description": "Avstand i piksler mellom festepunkter når Fest til rutenett er på. Rutenettlinjene på lerretet tegnes hver 25. px."
         },
         "connectionSnapRange": {
-          "label": "Tilkoblingssneppeområde",
-          "description": "Snap-avstand for tilkobling av noder."
+          "label": "Festerekkevidde for koblinger (px)",
+          "description": "Avstand i piksler der en trukket ledning fester seg til en nærliggende port. Høyere verdier gjør det lettere å treffe porter."
         }
       },
       "autosave": {
@@ -9721,6 +9983,16 @@
         "saveAutoUpdates": "Kunne ikke lagre innstillingene for automatisk oppdatering.",
         "saveUpdateChannel": "Kunne ikke lagre oppdateringskanalpreferanser.",
         "copyToken": "Kunne ikke kopiere token til utklippstavlen"
+      },
+      "intros": {
+        "providers": "Koble til en leverandør eller bruk en modell på denne datamaskinen. Velg standardmodellene til NodeTool.",
+        "general": "Velg hvordan NodeTool ser ut, varsler deg og lagrer arbeidet ditt.",
+        "agents": "Velg hva agenter kan gjøre og koble til verktøy som fungerer med NodeTool.",
+        "integrations": "Koble til kontoer, sett opp søk og velg hvor arbeidet kjører.",
+        "account": "Administrer NodeTool-kontoen din, hvelv og påloggede enheter.",
+        "privacy": "Velg hva du deler med NodeTool og se nylig aktivitet.",
+        "about": "Sjekk versjonen din, oppdater skrivebordsappen eller finn systemdetaljer for brukerstøtte.",
+        "aboutBrowser": "Sjekk versjonen din, kopier systemdetaljer for brukerstøtte, eller åpne NodeTool-lenker."
       }
     }
   },
@@ -9745,7 +10017,8 @@
       "removeDialogTitle": "Vil du fjerne hvelvet?",
       "removeDialogContent": "\"{{name}}\" vil bli fjernet fra listen. Databasefilene forblir på disken og kan legges til på nytt eller slettes manuelt.",
       "remove": "Fjern",
-      "cancel": "Avbryt"
+      "cancel": "Avbryt",
+      "switchImpact": "Hvert hvelv lagrer egne arbeidsflyter, bibliotekressurser og innstillinger på disk. Bytte av hvelv lar filer i andre hvelv være urørt, starter lokal server på nytt og laster vinduet på nytt."
     }
   },
   "screens4_8": {
@@ -9876,7 +10149,8 @@
         "manageProfiles": "Administrer profiler",
         "startWorker": "Start arbeider",
         "reconcile": "Forsone",
-        "stopAll": "Stopp alt"
+        "stopAll": "Stopp alt",
+        "moreWorkerActions": "Flere worker-handlinger"
       },
       "orphanWarning": {
         "title_one": "{{count}} foreldreløs arbeider kan fortsatt fakturere — stopp det i leverandørkonsollen",
@@ -10315,7 +10589,13 @@
         "takes": "Tar"
       },
       "title": "Scene {{scene}}, opptak {{shot}}",
-      "untitledEntity": "Referanse uten navn"
+      "untitledEntity": "Referanse uten navn",
+      "closeEditor": "Lukk bildeutsnitt-editor",
+      "generateStill": "Generer stillbilde",
+      "editStill": "Rediger stillbilde",
+      "closeEditStill": "Lukk stillbilde-editor",
+      "iterate": "Videreutvikle klipp…",
+      "deleteShot": "Slett bildeutsnitt"
     },
     "shotEditTable": {
       "camera": {
@@ -10421,7 +10701,9 @@
       "sound": {
         "label": "Lyd",
         "placeholder": "Beskriv lyd eller stemning"
-      }
+      },
+      "moreDirection": "+ Mer regi",
+      "cameraDetails": "Kameradetaljer"
     },
     "shotEditViewer": {
       "clip": "Klipp",
@@ -10455,7 +10737,10 @@
       "still": "Likevel",
       "stillAlt": "Fortsatt til skudd {{shot}}",
       "stillName": "Skudd {{shot}}",
-      "versionPosition": "Versjon {{current}} av {{total}}"
+      "versionPosition": "Versjon {{current}} av {{total}}",
+      "noClip": "Ingen klipp er rendret ennå.",
+      "zoomMenu": "Zoom",
+      "stageActions": "Visningshandlinger"
     }
   },
   "i18n-cont-game-06": {
@@ -10776,7 +11061,8 @@
         "sendStartCommand": "å begynne å linke.",
         "copyLinkCode": "Kopier lenkekoden",
         "waitingForConfirmation": "Venter på at {{provider}} skal bekrefte koblingen...",
-        "cancel": "Avbryt"
+        "cancel": "Avbryt",
+        "intro": "Koble til meldingskontoer slik at du kan chatte med NodeTool-agenter og starte kjøringer utenfra appen."
       },
       "integrationLink": {
         "checkingLink": "Sjekker linken …",
@@ -10847,7 +11133,8 @@
         "confirmCleanupDescription": "Vil du fjerne {{cleanupCount}} utløpte poster og slette lagrede nyttelaster fra {{redactionCount}} spådommer?",
         "compact": "Kompakt",
         "clean": "Rydd opp",
-        "cancel": "Avbryt"
+        "cancel": "Avbryt",
+        "intro": "Autolagring styrer hvor ofte øyeblikksbilder opprettes. Grensene under styrer hvor lenge eldre øyeblikksbilder, kjøringer og genereringsdata beholdes før opprydding fjerner dem."
       }
     }
   },
@@ -10942,7 +11229,34 @@
       "shotCountOption_6": "6 skudd",
       "shotCountOption_8": "8 skudd",
       "shotCountOption_10": "10 skudd",
-      "shotCountOption_12": "12 skudd"
+      "shotCountOption_12": "12 skudd",
+      "briefAndStyle": "Brief og stil",
+      "closeBriefAndStyle": "Lukk brief og stil",
+      "closeSearch": "Lukk søk",
+      "renderStillsCount_one": "Rendrer {{count}} stillbilde",
+      "renderStillsCount_other": "Rendrer {{count}} stillbilder",
+      "renderClipsCount_one": "Rendrer {{count}} klipp",
+      "renderClipsCount_other": "Rendrer {{count}} klipp"
+    },
+    "storyboard": {
+      "errors": {
+        "chooseModelAction": "Velg modell",
+        "connectProviderAction": "Koble til en leverandør",
+        "rememberedClipModelUnavailable": "Den lagrede klippmodellen {{model}} er ikke lenger tilgjengelig. Velg en annen modell.",
+        "missingKeyframe": "Opptaket har ingen nøkkelramme å animere. Generer et stillbilde først, eller sett gjengivelsesmodusen til direkte.",
+        "missingStillAsset": "Opptakets stillbilde har ingen lagret ressurs å animere. Generer et stillbilde først.",
+        "missingReferenceImage": "Referansemodus krever minst ett løst referansebilde.",
+        "unsupportedClipTask": "Velg en klippmodell som støtter {{task}} for dette opptaket.",
+        "missingClipToRevise": "Opptaket har ikke noe klipp å revidere — generer ett først.",
+        "missingRevisionInstruction": "En revisjonsinstruksjon er påkrevd.",
+        "missingClipAsset": "Opptakets klipp har ingen lagret ressurs å revidere. Gjengi det på nytt.",
+        "missingVideoModelToRevise": "Velg en videomodell før du reviderer dette opptaket.",
+        "unsupportedVideoToVideo": "Velg en klippmodell som støtter video til video for dette opptaket.",
+        "invalidShotDuration": "Rediger video krever en positiv avspillbar opptaksvarighet.",
+        "firstShotAlreadyRendering": "Det første opptaket gjengis allerede. Vent til det er ferdig.",
+        "failedRecordUnavailable": "Den mislykkede gjengivelsesposten er ikke lenger tilgjengelig.",
+        "failedShotMissing": "Opptaket for denne mislykkede gjengivelsen finnes ikke lenger."
+      }
     }
   },
   "i18n-cont-panels-12": {
@@ -11010,11 +11324,24 @@
         "examples": "Åpne leverte eksempler, eller dra 3D-modeller, skisser og tidslinjer inn i arbeidet ditt.",
         "timelines": "Arranger media og arrangementer over tid.",
         "jsScripts": "Opprett og administrer gjenbrukbar JavaScript-kode.",
-        "skills": "Agentferdigheter – instruksjoner for nedvurdering samsvarer med målet.",
+        "skills": "Gjenbrukbare instruksjoner som veileder assistenten.",
         "assets": "Bla gjennom ressurser som er tilgjengelige i gjeldende kontekst.",
         "library": "Bla gjennom eiendeler i det gjeldende prosjektet.",
         "more": "Åpne flere paneler for arbeidsflyt, redigering og utvikling.",
         "files": "Bla gjennom filene i prosjektmappen."
+      },
+      "workspaceNavigation": "Navigasjon i arbeidsområdet",
+      "thisProject": "Dette prosjektet",
+      "libraryScope": "Bibliotekomfang",
+      "backToMore": "Tilbake til Mer",
+      "backToBrowse": "Tilbake til Bla gjennom",
+      "mobile": {
+        "projectSection": "Prosjekt",
+        "activeProject": "Aktiv",
+        "inProject": "I {{name}}",
+        "currentProject": "Gjeldende prosjekt",
+        "home": "Hjem",
+        "switchProject": "Bytt"
       }
     },
     "queue": {
@@ -13193,7 +13520,24 @@
       "step3": "Åpne chrome://extensions, slå på utviklermodus, klikk på Last ut pakket og velg den mappen.",
       "copyAddress": "Kopier adresse",
       "extensionAddressHelp": "Chrome åpner ikke denne adressen fra en kobling, så lim den inn i adressefeltet. Hvis NodeTool allerede er på listen, klikker du på dens reload-knapp i stedet.",
-      "step4": "Logg på ChatGPT og Gemini i Chrome og hold disse fanene åpne."
+      "step4": "Logg på ChatGPT og Gemini i Chrome og hold disse fanene åpne.",
+      "updateExtension": "Oppdater utvidelse",
+      "updateAvailable": "Utvidelsesoppdatering tilgjengelig",
+      "updateAvailableWithVersions": "Utvidelsesoppdatering tilgjengelig (v{{current}} → v{{latest}})",
+      "updateAvailableToVersion": "Utvidelsesoppdatering tilgjengelig (v{{latest}})",
+      "reconnectExtension": "Koble til utvidelsen på nytt",
+      "aheadWithVersions": "Utvidelse v{{current}} er nyere enn dette NodeTool-bygget (v{{latest}})",
+      "aheadGeneric": "Tilkoblet utvidelse er nyere enn dette NodeTool-bygget",
+      "hostOutdated": "Nettleserbroen må kobles til på nytt etter NodeTool-oppdatering",
+      "notice": {
+        "outdatedWithVersions": "Oppdatering til Chrome-utvidelsen er tilgjengelig (v{{current}} → v{{latest}}). Last inn utvidelsen på nytt i Chrome så nettleserleverandørene holder seg synkronisert.",
+        "outdatedGeneric": "En nyere versjon av NodeTool Chrome-utvidelsen er tilgjengelig.",
+        "legacyWithVersion": "Den tilkoblede Chrome-utvidelsen din er et eldre bygg (v{{latest}} er tilgjengelig). Oppdater den under Innstillinger → Nettleserutvidelse.",
+        "legacyGeneric": "Den tilkoblede Chrome-utvidelsen din er et eldre bygg. Oppdater den under Innstillinger → Nettleserutvidelse.",
+        "aheadWithVersions": "Chrome-utvidelse v{{current}} er nyere enn dette NodeTool-bygget (v{{latest}}). Oppdater NodeTool eller last inn den samsvarende medfølgende utvidelsen.",
+        "aheadGeneric": "Den tilkoblede Chrome-utvidelsen din er nyere enn dette NodeTool-bygget.",
+        "hostOutdated": "NodeTools nettleserbro kjører en eldre vertsprosess. Klikk på «Koble til Chrome» i innstillingene for Nettleserutvidelse og last inn utvidelsen på nytt."
+      }
     },
     "groupNode": {
       "defaultTitle": "Gruppe",
@@ -13439,7 +13783,8 @@
       "video": "Video",
       "data": "Data",
       "utility": "Utility"
-    }
+    },
+    "viewModeLabel": "Nodevisninger"
   },
   "missingKeyNodes": {
     "hidden_one": "{{count}} node trenger en API-nøkkel du ikke har lagt til.",
@@ -14384,7 +14729,8 @@
       "description": "Søk og åpne flere paneler.",
       "group": {
         "workflow-tools": "Arbeidsflytverktøy",
-        "agent-tools": "Agentverktøy"
+        "agent-tools": "Agentverktøy",
+        "project": "Prosjekt"
       },
       "category": {
         "favorites": {
@@ -14402,6 +14748,14 @@
         "skills": {
           "label": "Ferdigheter",
           "description": "Agentferdigheter – instruksjoner for nedvurdering samsvarer med målet."
+        },
+        "chats": {
+          "label": "Chatter",
+          "description": "Snakk med assistenten og åpne tidligere chatter."
+        },
+        "library": {
+          "label": "Bibliotek",
+          "description": "Bla gjennom, sorter og dra prosjektets ressurser."
         }
       }
     },
@@ -15464,11 +15818,6 @@
       "newFolderName": "Nytt mappenavn",
       "newFolder": "Ny mappe...",
       "createError": "Kunne ikke opprette mappen: {{error}}"
-    },
-    "workflowTree": {
-      "workflows": "Arbeidsflyter",
-      "searchPlaceholder": "Søk arbeidsflyter",
-      "noWorkflows": "Ingen arbeidsflyter"
     }
   },
   "i18n-next42-assets-grid": {
@@ -15480,7 +15829,8 @@
       "retry": "Prøv på nytt",
       "clearSelection": "Fjern valg",
       "resizeFolderPane": "Endre størrelsen på mapperuten",
-      "showAllTypes": "Vis alle typer"
+      "showAllTypes": "Vis alle typer",
+      "moreOptions": "Flere bibliotekvalg"
     },
     "selection": {
       "selected_one": "{{count}} element valgt",
@@ -15505,10 +15855,6 @@
         "favorites": {
           "title": "Ingen favoritter ennå",
           "description": "Stjernemerk et innholdselement for å finne det her fra en hvilken som helst mappe."
-        },
-        "workflow": {
-          "title": "Ingen utganger fra denne arbeidsflyten ennå",
-          "description": "Kjør arbeidsflyten for å generere eiendeler, eller slipp filer her for å legge til input."
         },
         "folder": {
           "title": "Denne mappen er tom",
@@ -15556,13 +15902,18 @@
       "allAssets": "Søk i alle eiendeler",
       "currentFolder": "Søk i gjeldende mappe",
       "switchToLocal": "Bytt til lokalt søk",
-      "switchToGlobal": "Bytt til globalt søk"
+      "switchToGlobal": "Bytt til globalt søk",
+      "compactPlaceholder": "Søk"
     },
     "filters": {
       "ariaLabel": "Filtrer etter filtype",
       "allTypes": "Alle typer",
       "collapseAll": "Skjul alle",
-      "expandAll": "Utvid alle"
+      "expandAll": "Utvid alle",
+      "typeAll": "Type: Alle ({{count}})",
+      "typeSelected": "{{type}} ({{count}})",
+      "clearType": "Fjern",
+      "typeTrigger": "Type"
     }
   },
   "i18n-next44-fablesynth-controls": {
@@ -16461,7 +16812,10 @@
         "effects": "Effekter",
         "lipsync": "Lipsync",
         "admin": "Administrasjon",
-        "scenes": "Scener"
+        "scenes": "Scener",
+        "apps": "Apper",
+        "workflows": "Arbeidsflyter",
+        "documents": "Dokumenter"
       }
     },
     "script": {
@@ -16945,7 +17299,8 @@
       "openLeftPanel": "Åpne venstre panel",
       "inspector": "Inspektør",
       "inspectorPanel": "Inspektørpanel",
-      "resizeInspectorPanel": "Endre størrelse på inspektørpanel"
+      "resizeInspectorPanel": "Endre størrelse på inspektørpanel",
+      "browse": "Bla gjennom"
     },
     "jobs": {
       "duration": {
@@ -18836,7 +19191,8 @@
       "extendStartDescription": "Før inn før første ramme",
       "extendDuration": "Sekunder å legge til",
       "extendSeconds_one": "+{{count}} sek",
-      "extendSeconds_other": "+{{count}} sek"
+      "extendSeconds_other": "+{{count}} sek",
+      "attachFilesAndReferences": "Legg ved filer eller referanser…"
     },
     "message": {
       "addToCanvas": "Legg til lerret",
@@ -20667,7 +21023,8 @@
     "signInChatGpt": "Logg inn med ChatGPT",
     "signingIn": "Venter på innlogging…",
     "signInFirst": "Logg inn på {{agent}} på denne datamaskinen for å chatte med den her.",
-    "connectHint": "Lar dem bygge arbeidsflyter, generere medier og redigere prosjektene dine i NodeTool fra sin egen terminal."
+    "connectHint": "Lar dem bygge arbeidsflyter, generere medier og redigere prosjektene dine i NodeTool fra sin egen terminal.",
+    "menuLabel": "Bruk NodeTool fra Claude Code eller Codex"
   },
   "timelineClipPanels": {
     "noClip": "Ingen klipp valgt",
@@ -20705,7 +21062,14 @@
     "ask": "Spør",
     "saveFailed": "Kunne ikke lagre tillatelsen.",
     "loadFailed": "Kunne ikke laste inn verktøylisten.",
-    "noMatches": "Ingen verktøy samsvarer med søket ditt."
+    "noMatches": "Ingen verktøy samsvarer med søket ditt.",
+    "expandAll": "Utvid alle",
+    "collapseAll": "Skjul alle",
+    "toolCount_one": "{{count}} verktøy",
+    "toolCount_other": "{{count}} verktøy",
+    "allAsk": "spør hver gang",
+    "allAllowed": "alle tillatt",
+    "allowedCount": "{{count}} tillatt"
   },
   "projectFolder": {
     "name": "Prosjektmappe",
@@ -20840,7 +21204,8 @@
       "nodeEditor": "Noderedigering",
       "timeline": "Tidslinje",
       "desktop": "Skrivebordsapp"
-    }
+    },
+    "currentDeviceNote": "Denne listen viser skrivebordsapp-økter, ikke nettleserinnlogginger. Å avslutte økten for denne datamaskinen logger ut alle NodeTool-skrivebordsapper som kjører på den."
   },
   "storyboardText": {
     "mode": "Tekst",
@@ -21701,7 +22066,16 @@
       "turnOff": "Slå av søk etter betydning",
       "embedAgain": "Bygg inn på nytt",
       "rebuild": "Bygg indeksen på nytt",
-      "providerHint": "For å bruke en leverandørmodell, angi leverandør og modell ovenfor. Avsnitt sendt til den leverandøren: {{count}}"
+      "providerHint": "For å bruke en leverandørmodell, angi leverandør og modell ovenfor. Avsnitt sendt til den leverandøren: {{count}}",
+      "builtInLocalModel": "Innebygd lokal modell",
+      "builtInLocalImageModel": "Innebygd lokal bildemodell",
+      "indexedPassages": "{{count}} tekstutdrag i indeksen.",
+      "passagesSentToProvider": "Tekstutdrag sendt til den leverandøren: {{count}}",
+      "providerSetupHint": "For å bruke en leverandørmodell i stedet, velger du leverandør og modell ovenfor.",
+      "summaryKeyword": "Nøkkelordsøk aktivt · {{total}} elementer indeksert",
+      "summaryKeywordPartial": "Nøkkelordsøk aktivt · {{ready}} av {{total}} elementer indeksert",
+      "summarySemantic": "Søk etter betydning aktivt ({{model}}) · {{total}} elementer indeksert",
+      "summarySemanticPartial": "Søk etter betydning aktivt ({{model}}) · {{ready}} av {{total}} elementer indeksert"
     }
   },
   "blockout3d": {
@@ -22002,7 +22376,7 @@
       "directing": "Regisserer {{shots}}",
       "writingShots": "Skriver {{shots}}",
       "rewritingShots": "Skriver om {{shots}}",
-      "next": "Se gjennom og rediger scener og bilder etterpå. Ingen stillbilder gjengis før Stil-steget.",
+      "next": "Se gjennom og rediger scener og bilder etterpå. Du kan gjengi stillbilder på tavlen.",
       "chooseGenre": "Velg en sjanger først",
       "directorNoScreenplay": "Regissøren returnerte ikke noe manus.",
       "story": "Historie",
@@ -22025,7 +22399,8 @@
       "cameraResult_one": "Legg til kameraanvisninger i manuset ditt med {{count}} bilde",
       "cameraResult_other": "Legg til kameraanvisninger i manuset ditt med {{count}} bilder",
       "creatingReferences_one": "Lager en referanse",
-      "creatingReferences_other": "Lager {{count}} referanser"
+      "creatingReferences_other": "Lager {{count}} referanser",
+      "openStoryboard": "Åpne storyboard"
     },
     "video": {
       "draft": "Skisser taktene",
@@ -22254,12 +22629,28 @@
       "imageSecondary": "Beskriv det. Det havner i mediene dine.",
       "referenceLabel": "Referanse",
       "referenceSecondary": "En karakter, et sted, en stil eller rekvisitt til gjenbruk.",
-      "sceneLabel": "Scene",
-      "sceneSecondary": "Bilder på en tavle, klippet på en tidslinje.",
       "toolLabel": "Verktøy",
       "toolSecondary": "Et skjema alle kan bruke. Rediger viser arbeidsflyten.",
       "blankLabel": "Tomt dokument",
-      "blankSecondary": "Arbeidsflyt, chat, tekst, skisse, SVG, tidslinje, manus, 3D og mer"
+      "blankSecondary": "Dokument, tekst, skisse, SVG, manus, 3D og mer",
+      "timelineLabel": "Ny tidslinje",
+      "timelineSecondary": "Ordne og klipp klipp og lyd i rekkefølge.",
+      "storyboardLabel": "Nytt storyboard",
+      "storyboardSecondary": "Planlegg bilder på en tavle før klipping.",
+      "workflowLabel": "Arbeidsflyt",
+      "workflowSecondary": "Koble AI- og medienoder på et lerret.",
+      "chatLabel": "Chat",
+      "chatSecondary": "Still spørsmål eller bygg med en assistent.",
+      "mediaLabel": "Bilde, video eller lyd",
+      "mediaSecondary": "Generer eller transformer medier direkte",
+      "timelineTitle": "Tidslinje",
+      "storyboardTitle": "Storyboard",
+      "appLabel": "App",
+      "appSecondary": "En enkel skjerm hvem som helst kan kjøre.",
+      "startFromExample": "Start fra et eksempel",
+      "newGame": "Nytt spill",
+      "gameLabel": "Spill",
+      "gameSecondary": "Bygg og spilltest et 2D- eller 3D-spill."
     },
     "modes": {
       "use": "Bruk",
@@ -22271,10 +22662,11 @@
     },
     "scenes": {
       "title": "Scener",
-      "subtitle": "Bilder på en tavle, klippet på en tidslinje. Én scene, to visninger.",
-      "new": "Ny scene",
-      "emptyTitle": "Ingen scener ennå",
-      "emptyDescription": "En scene samler bildene dine. Planlegg dem på en tavle, og klipp dem på en tidslinje."
+      "subtitle": "Storyboards og tidslinjer i dette prosjektet.",
+      "newTimeline": "Ny tidslinje",
+      "newStoryboard": "Nytt storyboard",
+      "emptyTitle": "Ingen storyboards eller tidslinjer ennå",
+      "emptyDescription": "Start et storyboard for å planlegge bilder, eller en tidslinje for å ordne og klippe klipp."
     },
     "filter": {
       "label": "Vis",
@@ -22292,7 +22684,8 @@
       "product": "En parfymeflaske i glass på våt svart stein, produktbilde i studio",
       "drone": "Dronebilde som stiger over en tåkete furuskog ved soloppgang",
       "rain": "Regn i en neongate om natten, langsom kamerakjøring",
-      "theme": "Et rolig pianotema med myke strykere, 30 sekunder"
+      "theme": "Et rolig pianotema med myke strykere, 30 sekunder",
+      "openExample": "Eller åpne et ferdig eksempel"
     },
     "take": {
       "edit": "Rediger"
@@ -22302,6 +22695,158 @@
       "location": "Steder",
       "style": "Stiler",
       "prop": "Rekvisitter"
+    }
+  },
+  "portal": {
+    "appsPage": {
+      "title": "Apper",
+      "subtitle": "Åpne dine egne apper eller start fra en ferdig eksempelapp.",
+      "scopeLabel": "Filtrer apper",
+      "scopeAll": "Alle",
+      "scopeMine": "Mine apper",
+      "scopeExamples": "Eksempler",
+      "myAppsTitle": "Mine apper",
+      "examplesTitle": "Eksempelapper",
+      "emptyMineTitle": "Ingen apper ennå",
+      "emptyMineDescription": "Opprett en app for å gjøre arbeidsflyter om til et fokusert verktøy for teamet ditt.",
+      "operationCount_one": "{{count}} handling",
+      "operationCount_other": "{{count}} handlinger",
+      "createFailed": "Kunne ikke opprette appen.",
+      "exampleBadge": "Eksempel"
+    },
+    "workflowsPage": {
+      "title": "Arbeidsflyter",
+      "subtitle": "Åpne dine egne arbeidsflyter eller start fra et ferdig eksempel.",
+      "searchPlaceholder": "Søk etter arbeidsflyter etter navn eller tagg",
+      "searchLabel": "Søk etter arbeidsflyter",
+      "scopeLabel": "Filtrer arbeidsflyter",
+      "scopeAll": "Alle",
+      "scopeMine": "Mine arbeidsflyter",
+      "scopeExamples": "Eksempler",
+      "myWorkflowsTitle": "Mine arbeidsflyter",
+      "examplesTitle": "Eksempelarbeidsflyter",
+      "count_one": "{{count}} arbeidsflyt",
+      "count_other": "{{count}} arbeidsflyter",
+      "nodeCount_one": "{{count}} node",
+      "nodeCount_other": "{{count}} noder",
+      "loading": "Laster arbeidsflyter",
+      "loadErrorTitle": "Kunne ikke laste arbeidsflyter",
+      "emptyMineTitle": "Ingen arbeidsflyter ennå",
+      "emptyMineDescription": "Opprett en arbeidsflyt for å koble sammen modeller, ledetekster og verktøy på et lerret.",
+      "noSearchResultsTitle": "Ingen arbeidsflyter samsvarer med søket ditt",
+      "createFailed": "Kunne ikke opprette arbeidsflyten.",
+      "untitled": "Arbeidsflyt uten navn",
+      "exampleBadge": "Eksempel"
+    },
+    "documentsPage": {
+      "eyebrow": "{{project}} · Prosjektdokumenter",
+      "title": "Dokumenter",
+      "subtitle": "Storyboards, tidslinjer, arbeidsflyter, apper, skript, skisser, 3D-modeller og spill i {{project}}.",
+      "startFromExample": "Start fra et eksempel",
+      "newDocument": "Ny",
+      "searchPlaceholder": "Søk i dokumenter",
+      "filterLabel": "Dokumenttypefiltre",
+      "filters": {
+        "all": "Alle",
+        "storyboards": "Storyboards",
+        "timelines": "Tidslinjer",
+        "workflows": "Arbeidsflyter",
+        "apps": "Apper",
+        "sketches": "Skisser",
+        "text": "Tekst",
+        "model3d": "3D",
+        "games": "Spill",
+        "scripts": "Skript"
+      },
+      "types": {
+        "storyboard": "Storyboard",
+        "timeline": "Tidslinje",
+        "workflow": "Arbeidsflyt",
+        "application": "App",
+        "sketch": "Skisse",
+        "svg": "SVG",
+        "text": "Tekst",
+        "script": "Skript",
+        "jsscript": "JS-skript",
+        "model3d": "3D-modell",
+        "game": "Spill"
+      },
+      "summaries": {
+        "storyboard": "Scenestoryboard",
+        "timeline": "Videotidslinje",
+        "workflow": "Nodearbeidsflyt",
+        "application": "Miniapp",
+        "sketch": "Lagdelt skisse",
+        "svg": "Vektorgrafikk",
+        "text": "Tekstdokument",
+        "script": "Fortellerskript",
+        "jsscript": "JavaScript-skript",
+        "model3d": "3D-modell",
+        "game": "Spillbart spill"
+      },
+      "loadFailed": "Kunne ikke laste inn prosjektdokumenter",
+      "loading": "Laster inn dokumenter…",
+      "emptyTitle": "Ingen dokumenter i {{project}} ennå",
+      "emptyDescription": "Opprett et nytt dokument eller start fra et ferdig eksempel.",
+      "noMatchesTitle": "Ingen samsvarende dokumenter i {{project}}",
+      "noMatchesDescription": "Prøv et annet søk eller tøm de aktive filtrene dine.",
+      "clearFilters": "Tøm filtre",
+      "listLabel": "Prosjektdokumenter",
+      "updated": "Oppdatert {{time}}",
+      "open": "Åpne",
+      "sortedByUpdated": "Sortert etter sist oppdatert",
+      "sort": {
+        "updated": "Sist oppdatert",
+        "name": "Navn A–Å",
+        "type": "Type",
+        "ariaLabel": "Sorter dokumenter: {{sort}}"
+      },
+      "view": {
+        "ariaLabel": "Visningsmodus",
+        "grid": "Rutenettvisning",
+        "list": "Listevisning"
+      }
+    }
+  },
+  "timelineRedesign": {
+    "layout": {
+      "simple": "Enkel",
+      "edit": "Rediger",
+      "script": "Manus",
+      "audio": "Lyd",
+      "custom": "Tilpasset",
+      "customDockable": "Tilpasset (dokkbar)",
+      "saveLayoutAs": "Lagre oppsett som…",
+      "resetLayout": "Tilbakestill oppsett",
+      "resizeLeftPane": "Endre størrelse på venstre panel",
+      "resizeRightPane": "Endre størrelse på høyre panel",
+      "closePanel": "Lukk panel",
+      "versionHistory": "Versjonshistorikk"
+    },
+    "preview": {
+      "moreOptions": "Forhåndsvisningsvalg",
+      "stepFrameHint": "←/→ bilde for bilde",
+      "volume": "Volum"
+    },
+    "toolbar": {
+      "moreTools": "Flere verktøy",
+      "view": "Vis",
+      "barsRuler": "Taktlinjal",
+      "trackHeight": "Sporhøyde"
+    },
+    "trackHeader": {
+      "moreActions": "Sporhandlinger",
+      "targetTrack": "Målspor",
+      "syncLock": "Synklås",
+      "effectsChain": "Effektkjede",
+      "automation": "Automasjon"
+    },
+    "inspector": {
+      "effectControls": "Effektkontroller",
+      "motion": "Bevegelse",
+      "color": "Farge",
+      "ai": "KI",
+      "shot": "Bildeutsnitt"
     }
   }
 }

@@ -144,21 +144,79 @@ export default function AssetsScreen({ navigation, route }: AssetsScreenProps) {
 
   const utils = trpc.useUtils();
   const isSearching = debouncedQuery.trim().length >= 2;
-  const searchAssetsQuery = trpc.assets.search.useQuery(
+  const searchAssetsQuery = trpc.assets.search.useInfiniteQuery(
     { query: debouncedQuery.trim(), page_size: 200 },
-    { enabled: isSearching }
+    {
+      enabled: isSearching,
+      getNextPageParam: (lastPage, allPages) => {
+        const next = lastPage.next_cursor ?? undefined;
+        if (!next) {
+          return undefined;
+        }
+        const seen = new Set(
+          allPages.slice(0, -1).map((page) => page.next_cursor)
+        );
+        return seen.has(next) ? undefined : next;
+      },
+    }
   );
-  const folderAssetsQuery = trpc.assets.list.useQuery(
-    { parent_id: parentId, page_size: 500 },
-    { enabled: !isSearching }
+  const folderAssetsQuery = trpc.assets.list.useInfiniteQuery(
+    { parent_id: parentId, page_size: 200 },
+    {
+      enabled: !isSearching,
+      getNextPageParam: (lastPage, allPages) => {
+        const next = lastPage.next ?? undefined;
+        if (!next) {
+          return undefined;
+        }
+        const seen = new Set(allPages.slice(0, -1).map((page) => page.next));
+        return seen.has(next) ? undefined : next;
+      },
+    }
   );
   const activeQuery = isSearching ? searchAssetsQuery : folderAssetsQuery;
-  const assets = (activeQuery.data?.assets ?? []) as SearchedAsset[];
+  const assets = useMemo<SearchedAsset[]>(() => {
+    const pages = activeQuery.data?.pages ?? [];
+    const seen = new Set<string>();
+    const merged: SearchedAsset[] = [];
+    for (const page of pages) {
+      for (const item of (page.assets ?? []) as SearchedAsset[]) {
+        if (!seen.has(item.id)) {
+          seen.add(item.id);
+          merged.push(item);
+        }
+      }
+    }
+    return merged;
+  }, [activeQuery.data?.pages]);
+  const searchTotalCount = useMemo(() => {
+    if (!isSearching) {
+      return null;
+    }
+    const pages = searchAssetsQuery.data?.pages ?? [];
+    const latest = pages[pages.length - 1];
+    const reported =
+      typeof latest?.total_count === 'number'
+        ? latest.total_count
+        : typeof pages[0]?.total_count === 'number'
+          ? pages[0].total_count
+          : null;
+    return reported !== null ? Math.max(reported, assets.length) : null;
+  }, [isSearching, searchAssetsQuery.data?.pages, assets.length]);
   const isLoading = activeQuery.isLoading;
-  const isRefreshing = activeQuery.isRefetching;
+  const isRefreshing = activeQuery.isRefetching && !activeQuery.isFetchingNextPage;
+  const hasNextPage = Boolean(activeQuery.hasNextPage);
+  const isFetchingNextPage = Boolean(activeQuery.isFetchingNextPage);
+  const fetchNextPage = activeQuery.fetchNextPage;
   const loadError = activeQuery.error
     ? activeQuery.error.message || 'Network error'
     : null;
+
+  const handleLoadMore = useCallback(() => {
+    if (hasNextPage && !isFetchingNextPage) {
+      void fetchNextPage();
+    }
+  }, [fetchNextPage, hasNextPage, isFetchingNextPage]);
 
   const deleteAsset = trpc.assets.delete.useMutation({
     onSuccess: () => {
@@ -443,8 +501,36 @@ export default function AssetsScreen({ navigation, route }: AssetsScreenProps) {
         ListHeaderComponent={
           isSearching && assets.length > 0 ? (
             <Text style={[styles.listHeader, { color: colors.textSecondary }]}>
-              {assets.length} result{assets.length === 1 ? '' : 's'}
+              {searchTotalCount !== null &&
+              (searchTotalCount > assets.length || hasNextPage)
+                ? `Showing ${assets.length} of ${searchTotalCount} results`
+                : `${searchTotalCount ?? assets.length} result${(searchTotalCount ?? assets.length) === 1 ? '' : 's'}`}
             </Text>
+          ) : null
+        }
+        onEndReached={handleLoadMore}
+        onEndReachedThreshold={0.4}
+        ListFooterComponent={
+          isFetchingNextPage ? (
+            <View style={styles.footerContainer}>
+              <ActivityIndicator size="small" color={colors.primary} />
+            </View>
+          ) : hasNextPage ? (
+            <View style={styles.footerContainer}>
+              <TouchableOpacity
+                style={[
+                  styles.loadMoreButton,
+                  { borderColor: colors.borderLight, backgroundColor: colors.cardBg },
+                ]}
+                onPress={handleLoadMore}
+                accessibilityRole="button"
+                accessibilityLabel="Load more assets"
+              >
+                <Text style={[styles.loadMoreText, { color: colors.primary }]}>
+                  Load more
+                </Text>
+              </TouchableOpacity>
+            </View>
           ) : null
         }
         ListEmptyComponent={renderEmpty}
@@ -543,5 +629,20 @@ const styles = StyleSheet.create({
   cardMatch: {
     fontSize: FONT_SIZE.caption,
     marginTop: SPACING.xxs,
+  },
+  footerContainer: {
+    paddingVertical: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  loadMoreButton: {
+    paddingHorizontal: 18,
+    paddingVertical: 10,
+    borderRadius: 10,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  loadMoreText: {
+    fontSize: 14,
+    fontWeight: '500',
   },
 });

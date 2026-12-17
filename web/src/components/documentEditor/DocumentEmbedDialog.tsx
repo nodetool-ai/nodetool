@@ -14,11 +14,12 @@ import {
   type ReactNode
 } from "react";
 import { useTranslation } from "react-i18next";
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery } from "@tanstack/react-query";
 import UploadFileOutlinedIcon from "@mui/icons-material/UploadFileOutlined";
 import ViewInArOutlinedIcon from "@mui/icons-material/ViewInArOutlined";
 import {
   embedKindFromContentType,
+  isSystemEntityMetadata,
   resourceEmbedSrc,
   type DocumentEmbedKind,
   type Shot
@@ -72,6 +73,27 @@ interface DocumentEmbedDialogProps {
 }
 
 const TILE_MIN_WIDTH = 140;
+const EMBED_SEARCH_PAGE_SIZE = 200;
+const EMBED_PAGE_TARGET = 60;
+
+const CONTENT_TYPE_BY_KIND: Record<DocumentEmbedKind, string> = {
+  image: "image/",
+  video: "video/",
+  audio: "audio/",
+  model3d: "model/"
+};
+
+const throwIfAborted = (signal?: AbortSignal): void => {
+  if (!signal?.aborted) {
+    return;
+  }
+  if (signal.reason !== undefined) {
+    throw signal.reason;
+  }
+  const error = new Error("The operation was aborted.");
+  error.name = "AbortError";
+  throw error;
+};
 
 interface PickTileProps {
   label: string;
@@ -125,28 +147,97 @@ const MediaTab = ({
   const [uploadError, setUploadError] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
 
-  const { data, isLoading } = useQuery({
-    queryKey: ["document-embed-assets", location.projectId ?? "", query],
-    queryFn: async (): Promise<Asset[]> => {
-      const result = await trpcClient.assets.search.query({
-        query,
-        page_size: 500,
-        project_id: location.projectId ?? undefined
-      });
-      return (result.assets as Asset[]).filter(
-        (asset) => embedKindFromContentType(asset.content_type) !== null
+  const {
+    data,
+    isLoading,
+    hasNextPage,
+    isFetchingNextPage,
+    fetchNextPage
+  } = useInfiniteQuery({
+    queryKey: ["document-embed-assets", location.projectId ?? "", query, kind],
+    initialPageParam: undefined as string | undefined,
+    queryFn: async ({
+      pageParam,
+      signal
+    }): Promise<{ assets: Asset[]; nextCursor: string | null }> => {
+      const contentType =
+        kind === "all" ? undefined : CONTENT_TYPE_BY_KIND[kind];
+      const collected: Asset[] = [];
+      const seenIds = new Set<string>();
+      const seenCursors = new Set<string>();
+      let cursor = pageParam;
+      if (cursor) {
+        seenCursors.add(cursor);
+      }
+
+      while (true) {
+        throwIfAborted(signal);
+        const input: Parameters<typeof trpcClient.assets.search.query>[0] = {
+          query,
+          page_size: EMBED_SEARCH_PAGE_SIZE,
+          project_id: location.projectId ?? undefined
+        };
+        if (contentType) {
+          input.content_type = contentType;
+        }
+        if (cursor) {
+          input.cursor = cursor;
+        }
+        const result = await trpcClient.assets.search.query(input, { signal });
+        throwIfAborted(signal);
+
+        for (const asset of result.assets as Asset[]) {
+          const embedKind = embedKindFromContentType(asset.content_type);
+          if (
+            embedKind !== null &&
+            (kind === "all" || embedKind === kind) &&
+            !isSystemEntityMetadata(asset.metadata) &&
+            !seenIds.has(asset.id)
+          ) {
+            seenIds.add(asset.id);
+            collected.push(asset);
+          }
+        }
+
+        const nextCursor = result.next_cursor ?? null;
+        if (!nextCursor || seenCursors.has(nextCursor)) {
+          return { assets: collected, nextCursor: null };
+        }
+        if (collected.length >= EMBED_PAGE_TARGET) {
+          return { assets: collected, nextCursor };
+        }
+        seenCursors.add(nextCursor);
+        cursor = nextCursor;
+      }
+    },
+    getNextPageParam: (lastPage, allPages) => {
+      const next = lastPage.nextCursor ?? undefined;
+      if (!next) {
+        return undefined;
+      }
+      const priorCursors = new Set(
+        allPages.slice(0, -1).map((page) => page.nextCursor)
       );
+      return priorCursors.has(next) ? undefined : next;
     },
     staleTime: 30_000
   });
-  const assets = useMemo(
-    () =>
-      (data ?? []).filter(
-        (asset) =>
-          kind === "all" || embedKindFromContentType(asset.content_type) === kind
-      ),
-    [data, kind]
-  );
+  const assets = useMemo(() => {
+    if (!data) {
+      return [];
+    }
+    const seen = new Set<string>();
+    const merged: Asset[] = [];
+    for (const page of data.pages) {
+      for (const asset of page.assets) {
+        if (!seen.has(asset.id)) {
+          seen.add(asset.id);
+          merged.push(asset);
+        }
+      }
+    }
+    return merged;
+  }, [data]);
 
   const kindOptions = useMemo(
     () => [
@@ -271,6 +362,18 @@ const MediaTab = ({
               </PickTile>
             ))}
           </AutoGrid>
+          {hasNextPage && (
+            <FlexRow justify="center" sx={{ pt: SPACING.md }}>
+              <EditorButton
+                variant="outlined"
+                onClick={() => void fetchNextPage()}
+                disabled={isFetchingNextPage}
+                data-testid="document-embed-load-more"
+              >
+                {t("batch2_14.progress.loadMore")}
+              </EditorButton>
+            </FlexRow>
+          )}
         </ScrollArea>
       )}
       <form

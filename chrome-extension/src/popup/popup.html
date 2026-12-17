@@ -9,44 +9,79 @@
   <body>
     <main class="popup">
       <header class="popup__header">
-        <h1 class="popup__title">Nodetool</h1>
-        <div class="status">
-          <span id="status-dot" class="status__dot" data-state="disconnected"></span>
-          <span id="status-label" class="status__label">Disconnected</span>
+        <div class="popup__title-row">
+          <h1 class="popup__title">Nodetool</h1>
+          <span id="version-label" class="popup__version"></span>
+        </div>
+        <div class="status" role="status" aria-live="polite">
+          <span id="status-dot" class="status__dot" data-state="unpaired"></span>
+          <span id="status-label" class="status__label">Not paired</span>
         </div>
       </header>
 
-      <section class="chat">
-        <button id="open-chat" class="button button--primary" type="button">
-          Open chat
-        </button>
-        <p class="chat__hint">
-          Opens the Nodetool chat side panel for this window.
+      <section id="update-banner" class="update-banner" role="status" hidden>
+        <p id="update-title" class="update-banner__title"></p>
+        <p class="update-banner__hint">
+          Open NodeTool Settings → Integrations → Browser extension to download
+          the latest build, then reload in chrome://extensions.
         </p>
+        <button id="open-settings-btn" class="button button--warn" type="button">
+          Open NodeTool Settings
+        </button>
       </section>
-
-      <hr class="popup__divider" />
-
-      <h2 class="popup__subtitle">CDP proxy</h2>
 
       <section class="attach">
         <p id="attach-info" class="attach__info">No tab attached.</p>
         <div class="attach__actions">
           <button id="attach-btn" class="button button--primary" type="button">
-            Attach to this tab
+            Attach current tab
           </button>
           <button id="detach-btn" class="button button--ghost" type="button" hidden>
             Detach
           </button>
         </div>
         <p class="attach__hint">
-          Attaching shows Chrome's "Nodetool is debugging this browser" banner
-          and lets the Nodetool server drive this tab. It is mutually exclusive
-          with DevTools on the same tab.
+          Attaching shows Chrome's debugging banner and lets your local NodeTool
+          server drive this tab over CDP.
         </p>
       </section>
 
-      <p id="error" class="error" hidden></p>
+      <p id="error" class="error" role="alert" hidden></p>
+
+      <details id="connection-settings" class="settings">
+        <summary class="settings__summary">Connection settings</summary>
+        <form id="pairing-form" class="settings__body">
+          <p class="settings__hint">
+            Use one-click Connect extension in NodeTool Settings, or enter your
+            local server WebSocket URL and pairing token here.
+          </p>
+          <label class="field" for="ws-url-input">
+            <span class="field__label">Server WebSocket URL</span>
+            <input
+              id="ws-url-input"
+              class="field__input"
+              type="url"
+              placeholder="ws://127.0.0.1:7777/ws/extension"
+              spellcheck="false"
+              autocomplete="off"
+            />
+          </label>
+          <label class="field" for="pairing-token-input">
+            <span class="field__label">Pairing token</span>
+            <input
+              id="pairing-token-input"
+              class="field__input"
+              type="password"
+              placeholder="Paste pairing token"
+              spellcheck="false"
+              autocomplete="off"
+            />
+          </label>
+          <button id="connect-btn" class="button button--secondary" type="submit">
+            Connect
+          </button>
+        </form>
+      </details>
     </main>
 
     <script type="module" src="./popup.ts"></script>

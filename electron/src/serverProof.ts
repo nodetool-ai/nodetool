@@ -74,16 +74,19 @@ export async function probeServerProof(
   port: number,
   timeoutMs: number = 2000,
   fetchImpl: typeof fetch = fetch
-): Promise<{ ok: boolean; verified: boolean }> {
+): Promise<{ ok: boolean; verified: boolean; initializing?: boolean }> {
   const nonce = randomBytes(24).toString("hex");
   const response = await fetchImpl(`http://127.0.0.1:${port}/health`, {
     headers: { [SERVER_PROOF_NONCE_HEADER]: nonce },
     signal: AbortSignal.timeout(timeoutMs),
   });
-  return {
-    ok: response.ok,
-    verified: response.ok && serverProofMatches(port, nonce, response.headers.get(SERVER_PROOF_HEADER)),
-  };
+  const matches = serverProofMatches(port, nonce, response.headers.get(SERVER_PROOF_HEADER));
+  // A degraded backend signs its 503 before the database ping. Never trust it
+  // until a fresh probe succeeds on a healthy response.
+  if (response.status === 503 && matches) {
+    return { ok: false, verified: false, initializing: true };
+  }
+  return { ok: response.ok, verified: response.ok && matches };
 }
 
 export function setTrustedServerPort(port: number | null): void {

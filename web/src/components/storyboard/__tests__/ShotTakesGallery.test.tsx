@@ -104,12 +104,30 @@ const storedClip = (shotId: string): VideoRef | null | undefined =>
     .getState()
     .boards[BOARD]?.shots.find((shot) => shot.id === shotId)?.clip;
 
-const renderGallery = (shot: Shot, readOnly = false) =>
+const renderGallery = (
+  shot: Shot,
+  readOnly = false,
+  activeMedium?: "still" | "clip"
+) =>
   render(
     <ThemeProvider theme={mockTheme}>
-      <ShotTakesGallery boardId={BOARD} shot={shot} readOnly={readOnly} />
+      <ShotTakesGallery
+        boardId={BOARD}
+        shot={shot}
+        readOnly={readOnly}
+        activeMedium={activeMedium}
+      />
     </ThemeProvider>
   );
+
+const openTakeFullscreen = async (takeNumber: number) => {
+  await userEvent.click(
+    screen.getByRole("button", { name: `Take ${takeNumber} actions` })
+  );
+  await userEvent.click(
+    screen.getByRole("menuitem", { name: "View fullscreen" })
+  );
+};
 
 afterEach(() => {
   useStoryboardStore.getState().removeBoard(BOARD);
@@ -135,14 +153,14 @@ describe("ShotTakesGallery", () => {
     ).toHaveAttribute("aria-current", "true");
   });
 
-  it("shows counts and reveals both galleries via the node-results renderer", async () => {
+  it("shows only the active stage medium strip without a duplicate OutputRenderer", () => {
     const shot = makeShot({
       keyframe: image(2),
       keyframe_versions: [image(1), image(2)],
       clip: video(3),
       clip_versions: [video(1), video(2), video(3)]
     });
-    renderGallery(shot);
+    const { unmount } = renderGallery(shot, false, "still");
 
     expect(
       screen.getAllByRole("button", {
@@ -150,21 +168,27 @@ describe("ShotTakesGallery", () => {
       })
     ).toHaveLength(2);
     expect(
+      screen.queryByRole("button", {
+        name: /^(Use clip \d as the current clip|Clip \d is current)/
+      })
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "View takes" })
+    ).not.toBeInTheDocument();
+    expect(screen.queryByTestId("output-renderer")).not.toBeInTheDocument();
+    unmount();
+
+    renderGallery(shot, false, "clip");
+    expect(
       screen.getAllByRole("button", {
         name: /^(Use clip \d as the current clip|Clip \d is current)/
       })
     ).toHaveLength(3);
-    expect(screen.queryByTestId("output-renderer")).not.toBeInTheDocument();
-
-    await userEvent.click(screen.getByRole("button", { name: "View takes" }));
-
-    const renderers = screen.getAllByTestId("output-renderer");
-    expect(renderers).toHaveLength(2);
-    expect(renderers[0]).toHaveTextContent("items:2");
-    expect(renderers[1]).toHaveTextContent("items:3");
-
-    await userEvent.click(screen.getByRole("button", { name: "Hide takes" }));
-    expect(screen.queryByTestId("output-renderer")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", {
+        name: /^(Use still \d as the current still|Still \d is current)/
+      })
+    ).not.toBeInTheDocument();
   });
 
   it("makes a still current with one click on its thumbnail", async () => {
@@ -221,11 +245,9 @@ describe("ShotTakesGallery", () => {
       clip_versions: [video(1), video(2)]
     });
     seedShot(shot);
-    renderGallery(shot);
+    renderGallery(shot, false, "clip");
 
-    await userEvent.click(
-      screen.getByRole("button", { name: "View clip 1 fullscreen" })
-    );
+    await openTakeFullscreen(1);
     expect(storedClip(shot.id)).toEqual(video(2));
 
     await userEvent.click(
@@ -245,11 +267,9 @@ describe("ShotTakesGallery", () => {
       clip_versions: [candidate, video(2)]
     });
     seedShot(shot);
-    renderGallery(shot);
+    renderGallery(shot, false, "clip");
 
-    await userEvent.click(
-      screen.getByRole("button", { name: "View clip 1 fullscreen" })
-    );
+    await openTakeFullscreen(1);
     expect(storedClip(shot.id)).toEqual(video(2));
     expect(syncShotClipToTimelineMock).not.toHaveBeenCalled();
 
@@ -279,11 +299,9 @@ describe("ShotTakesGallery", () => {
       clip_versions: [candidate, video(2)]
     });
     seedShot(shot);
-    renderGallery(shot);
+    renderGallery(shot, false, "clip");
 
-    await userEvent.click(
-      screen.getByRole("button", { name: "View clip 1 fullscreen" })
-    );
+    await openTakeFullscreen(1);
     expect(
       useStoryboardStore
         .getState()
@@ -312,11 +330,9 @@ describe("ShotTakesGallery", () => {
       keyframe_versions: [image(1), image(2)]
     });
     seedShot(shot);
-    renderGallery(shot);
+    renderGallery(shot, false, "still");
 
-    await userEvent.click(
-      screen.getByRole("button", { name: "View still 1 fullscreen" })
-    );
+    await openTakeFullscreen(1);
 
     expect(screen.getByTestId("asset-viewer")).toHaveTextContent(
       "image/*:https://assets.test/img-1"
@@ -333,11 +349,9 @@ describe("ShotTakesGallery", () => {
       clip_versions: [video(1), video(2)]
     });
     seedShot(shot);
-    renderGallery(shot, true);
+    renderGallery(shot, true, "clip");
 
-    await userEvent.click(
-      screen.getByRole("button", { name: "View clip 1 fullscreen" })
-    );
+    await openTakeFullscreen(1);
 
     expect(screen.getByTestId("asset-viewer")).toHaveTextContent(
       "video/*:https://assets.test/vid-1"

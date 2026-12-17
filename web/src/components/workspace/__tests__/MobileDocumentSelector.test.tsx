@@ -65,9 +65,11 @@ const openSheet = async () => {
 };
 
 describe("MobileDocumentSelector", () => {
-  it("names the active document and its sibling count", () => {
+  it("names the active document and its sibling count without a colored header dot", () => {
     renderSelector();
-    expect(screen.getByRole("button", { name: /Alpha/ })).toBeInTheDocument();
+    const button = screen.getByRole("button", { name: /Alpha/ });
+    expect(button).toBeInTheDocument();
+    expect(button.querySelector(".glyph")).toBeNull();
     expect(screen.getByText("2 open")).toBeInTheDocument();
   });
 

@@ -14,10 +14,7 @@ import PlaylistAddOutlinedIcon from "@mui/icons-material/PlaylistAddOutlined";
 import KeyboardTabOutlinedIcon from "@mui/icons-material/KeyboardTabOutlined";
 import FlipToFrontOutlinedIcon from "@mui/icons-material/FlipToFrontOutlined";
 
-import {
-  useAssetsSelectedAsset,
-  useLibrarySelectedAsset
-} from "../../stores/AssetGridStore";
+import { useLibrarySelectedAsset } from "../../stores/AssetGridStore";
 import { usePanelStore } from "../../stores/PanelStore";
 import { useTimelineStoreApi } from "../../stores/timeline/TimelineStore";
 import { useTimelineUIStore, useTimelineUIStoreApi } from "../../stores/timeline/TimelineUIStore";
@@ -65,14 +62,11 @@ const formatSeconds = (ms: number): string => (ms / 1000).toFixed(2);
 export const SourceViewerPanel: React.FC = memo(() => {
   const { t } = useTranslation();
   const theme = useTheme();
-  const activeExplorer = usePanelStore((s) =>
-    s.panel.activeView === "library" || s.panel.activeView === "assets"
-      ? s.panel.activeView
-      : null
+  const isLibraryActive = usePanelStore(
+    (s) => s.panel.activeView === "library" || s.panel.activeView === "assets"
   );
-  const assetsAsset = useAssetsSelectedAsset();
   const libraryAsset = useLibrarySelectedAsset();
-  const asset = activeExplorer === "library" ? libraryAsset : activeExplorer === "assets" ? assetsAsset : null;
+  const asset = isLibraryActive ? libraryAsset : null;
   const assetId = asset?.id;
   const sourceRange = useTimelineUIStore((s) => s.sourceRange);
   const setSourceRange = useTimelineUIStore((s) => s.setSourceRange);

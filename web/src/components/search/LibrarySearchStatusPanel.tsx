@@ -1,7 +1,7 @@
 /**
  * Library search state in Settings (docs/plans/library-search.md, D22, D25):
- * items indexed and pending, failures with their reasons, the embedding model
- * and its coverage, and the rebuild actions.
+ * one calm status line and one primary action, keeping failures visible and
+ * remote-provider transmission explicit only when cloud embeddings are active.
  */
 import React, { memo, useCallback } from "react";
 import { useTranslation } from "react-i18next";
@@ -12,7 +12,86 @@ import {
   useLibrarySearchStatus
 } from "../../serverState/useLibrarySearch";
 import ErrorBanner from "../support/ErrorBanner";
-import { Caption, EditorButton, FlexColumn, FlexRow, GAP, LoadingSpinner, Text } from "../ui_primitives";
+import {
+  Caption,
+  Card,
+  EditorButton,
+  FlexColumn,
+  FlexRow,
+  GAP,
+  LoadingSpinner,
+  Text,
+  Tooltip
+} from "../ui_primitives";
+
+const LOCAL_EMBEDDING_PROVIDERS: ReadonlySet<string> = new Set([
+  "transformers_js",
+  "node_llama_cpp",
+  "llama_cpp",
+  "ollama",
+  "lmstudio",
+  "mlx",
+  "local"
+]);
+
+const PROVIDER_DISPLAY_NAMES: Readonly<Record<string, string>> = {
+  openai: "OpenAI",
+  google: "Google",
+  gemini: "Gemini",
+  mistral: "Mistral",
+  cohere: "Cohere",
+  voyage: "Voyage",
+  ollama: "Ollama",
+  lmstudio: "LM Studio",
+  openrouter: "OpenRouter",
+  huggingface: "Hugging Face",
+  node_llama_cpp: "Local llama.cpp",
+  llama_cpp: "Local llama.cpp",
+  mlx: "Local MLX"
+};
+
+interface FormattedEmbeddingModel {
+  label: string;
+  isLocal: boolean;
+  rawId: string;
+}
+
+function formatEmbeddingSpace(
+  space: string,
+  builtInLabel: string
+): FormattedEmbeddingModel {
+  const separator = space.indexOf(":");
+  const provider =
+    separator >= 0 ? space.slice(0, separator).trim().toLowerCase() : "";
+  const model = separator >= 0 ? space.slice(separator + 1).trim() : space;
+  const isLocal = LOCAL_EMBEDDING_PROVIDERS.has(provider);
+
+  if (provider === "transformers_js") {
+    return { label: builtInLabel, isLocal: true, rawId: space };
+  }
+
+  const providerName =
+    PROVIDER_DISPLAY_NAMES[provider] ??
+    (provider
+      ? provider.charAt(0).toUpperCase() + provider.slice(1).replace(/_/g, " ")
+      : "");
+
+  const shortModel = model.includes("/") ? model.split("/").pop() || model : model;
+
+  if (providerName && shortModel) {
+    return {
+      label: `${providerName} (${shortModel})`,
+      isLocal,
+      rawId: space
+    };
+  }
+
+  return {
+    label: shortModel || space,
+    isLocal,
+    rawId: space
+  };
+}
 
 const LibrarySearchStatusPanel: React.FC = () => {
   const { t } = useTranslation();
@@ -41,75 +120,147 @@ const LibrarySearchStatusPanel: React.FC = () => {
   }
 
   const { items, semantic } = status;
+  const textModel = semantic.space
+    ? formatEmbeddingSpace(
+        semantic.space,
+        t("librarySearch.status.builtInLocalModel", {
+          defaultValue: "Built-in local model"
+        })
+      )
+    : null;
+
+  const isPartialIndex = items.ready < items.total;
+  const summaryLine = textModel
+    ? isPartialIndex
+      ? t("librarySearch.status.summarySemanticPartial", {
+          model: textModel.label,
+          ready: items.ready,
+          total: items.total,
+          defaultValue:
+            "Search by meaning active ({{model}}) · {{ready}} of {{total}} items indexed"
+        })
+      : t("librarySearch.status.summarySemantic", {
+          model: textModel.label,
+          total: items.total,
+          defaultValue:
+            "Search by meaning active ({{model}}) · {{total}} items indexed"
+        })
+    : isPartialIndex
+      ? t("librarySearch.status.summaryKeywordPartial", {
+          ready: items.ready,
+          total: items.total,
+          defaultValue:
+            "Keyword search active · {{ready}} of {{total}} items indexed"
+        })
+      : t("librarySearch.status.summaryKeyword", {
+          total: items.total,
+          defaultValue: "Keyword search active · {{total}} items indexed"
+        });
+
   return (
-    <FlexColumn gap={GAP.normal} data-testid="library-search-status">
-      <Text size="small">
-        {t("librarySearch.status.items", { ready: items.ready, total: items.total })}
-      </Text>
-      {items.pending > 0 && (
-        <Caption>{t("librarySearch.status.pending", { count: items.pending })}</Caption>
-      )}
-      {items.failed > 0 && (
-        <FlexColumn gap={GAP.tight}>
-          <Caption color="warning">{t("librarySearch.status.failed", { count: items.failed })}</Caption>
-          {status.failures.map((failure) => (
-            <Caption key={failure.item_id}>
-              {t("librarySearch.status.failure", { title: failure.title, error: failure.error ?? "" })}
+    <Card variant="outlined" padding="normal">
+      <FlexColumn gap={GAP.normal} data-testid="library-search-status">
+        {textModel ? (
+          <Tooltip title={textModel.rawId} placement="top-start">
+            <Text size="small" sx={{ alignSelf: "flex-start" }}>
+              {summaryLine}
+            </Text>
+          </Tooltip>
+        ) : (
+          <Text size="small">{summaryLine}</Text>
+        )}
+
+        {textModel && !textModel.isLocal && (
+          <Caption color="secondary">
+            {t("librarySearch.status.passagesSentToProvider", {
+              count: semantic.embedded,
+              defaultValue: "Passages sent to that provider: {{count}}"
+            })}
+          </Caption>
+        )}
+
+        {semantic.collections.length > 1 && (
+          <Caption color="secondary">
+            {t("librarySearch.status.rebuildingVectors")}
+          </Caption>
+        )}
+
+        {items.failed > 0 && (
+          <FlexColumn gap={GAP.tight}>
+            <Caption color="warning">
+              {t("librarySearch.status.failed", { count: items.failed })}
             </Caption>
-          ))}
-        </FlexColumn>
-      )}
-      <Text size="small">
-        {semantic.space
-          ? t("librarySearch.status.semanticOn", { model: semantic.space })
-          : t("librarySearch.status.semanticOff")}
-      </Text>
-      {semantic.space && (
-        <Caption>
-          {t("librarySearch.status.vectors", { embedded: semantic.embedded, total: status.chunks })}
-        </Caption>
-      )}
-      {semantic.images.space && (
-        <Caption>
-          {t("librarySearch.status.images", {
-            model: semantic.images.space,
-            embedded: semantic.images.embedded,
-            remaining: semantic.images.remaining
-          })}
-        </Caption>
-      )}
-      {semantic.collections.length > 1 && (
-        <Caption>{t("librarySearch.status.rebuildingVectors")}</Caption>
-      )}
-      {setupError && (
-        <ErrorBanner report={{ source: "operation-failure", summary: "Library search setup failed", errorText: setupError }}>
-          {setupError}
-        </ErrorBanner>
-      )}
-      <FlexRow gap={GAP.normal} wrap>
-        {status.can_set_up && !semantic.space && (
-          <EditorButton variant="outlined" density="compact" onClick={chooseLocalModel} loading={settingUp}>
-            {t("librarySearch.setup.local", { size: status.local_model.download_megabytes })}
-          </EditorButton>
+            {status.failures.map((failure) => (
+              <Caption key={failure.item_id}>
+                {t("librarySearch.status.failure", {
+                  title: failure.title,
+                  error: failure.error ?? ""
+                })}
+              </Caption>
+            ))}
+          </FlexColumn>
         )}
-        {status.can_set_up && semantic.space && (
-          <EditorButton variant="text" density="compact" onClick={turnOff} loading={settingUp}>
-            {t("librarySearch.status.turnOff")}
-          </EditorButton>
+
+        {setupError && (
+          <ErrorBanner
+            report={{
+              source: "operation-failure",
+              summary: "Library search setup failed",
+              errorText: setupError
+            }}
+          >
+            {setupError}
+          </ErrorBanner>
         )}
-        {semantic.space && (
-          <EditorButton variant="text" density="compact" onClick={embedAgain} loading={rebuilding}>
-            {t("librarySearch.status.embedAgain")}
+
+        <FlexRow gap={GAP.normal} align="center" wrap>
+          {status.can_set_up && !semantic.space && (
+            <EditorButton
+              variant="outlined"
+              color="inherit"
+              density="compact"
+              onClick={chooseLocalModel}
+              loading={settingUp}
+            >
+              {t("librarySearch.setup.local", {
+                size: status.local_model.download_megabytes
+              })}
+            </EditorButton>
+          )}
+          {semantic.space && (
+            <EditorButton
+              variant="outlined"
+              color="inherit"
+              density="compact"
+              onClick={embedAgain}
+              loading={rebuilding}
+            >
+              {t("librarySearch.status.embedAgain")}
+            </EditorButton>
+          )}
+          <EditorButton
+            variant="text"
+            color="inherit"
+            density="compact"
+            onClick={rebuildAll}
+            loading={rebuilding}
+          >
+            {t("librarySearch.status.rebuild")}
           </EditorButton>
-        )}
-        <EditorButton variant="text" density="compact" onClick={rebuildAll} loading={rebuilding}>
-          {t("librarySearch.status.rebuild")}
-        </EditorButton>
-      </FlexRow>
-      {status.can_set_up && !semantic.space && semantic.choice !== "on" && (
-        <Caption>{t("librarySearch.status.providerHint", { count: status.chunks })}</Caption>
-      )}
-    </FlexColumn>
+          {status.can_set_up && semantic.space && (
+            <EditorButton
+              variant="text"
+              color="inherit"
+              density="compact"
+              onClick={turnOff}
+              loading={settingUp}
+            >
+              {t("librarySearch.status.turnOff")}
+            </EditorButton>
+          )}
+        </FlexRow>
+      </FlexColumn>
+    </Card>
   );
 };
 

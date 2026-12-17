@@ -1042,4 +1042,125 @@ describe("view_image", () => {
     expect(readBack.success).toBe(true);
     expect(readBack.content).toBe("in-target-project");
   });
+
+  it("list_assets with query pages past 200 and returns the search continuation cursor (F20)", async () => {
+    const makeRow = (i: number) => ({
+      id: `f0${i.toString(16).padStart(30, "0")}`,
+      user_id: USER,
+      project_id: `personal:${USER}`,
+      name: `shot-${i}.png`,
+      content_type: "image/png",
+      created_at: `2026-01-01T00:00:${String(i % 60).padStart(2, "0")}.000Z`
+    });
+    const searchAssetsSpy = vi
+      .fn()
+      .mockResolvedValueOnce({
+        assets: Array.from({ length: 200 }, (_, i) => makeRow(i)),
+        total: 310,
+        matchedFields: {},
+        nextCursor: "200"
+      })
+      .mockResolvedValueOnce({
+        assets: Array.from({ length: 50 }, (_, i) => makeRow(200 + i)),
+        total: 310,
+        matchedFields: {},
+        nextCursor: "250"
+      });
+    const run = createCapabilityRun({
+      context: makeContext(),
+      gate: UNGATED,
+      store: { searchAssets: searchAssetsSpy }
+    });
+
+    const first = (await run.invoke("list_assets", {
+      query: "shot",
+      limit: 250
+    })) as { assets: Array<{ id: string }>; next: string | null };
+
+    expect(first.assets).toHaveLength(250);
+    expect(first.next).toBe("250");
+    expect(searchAssetsSpy).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({ query: "shot", limit: 200 })
+    );
+    expect(searchAssetsSpy).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({ query: "shot", limit: 50, cursor: "200" })
+    );
+
+    searchAssetsSpy.mockResolvedValueOnce({
+      assets: [makeRow(250)],
+      total: 310,
+      matchedFields: {},
+      nextCursor: "251"
+    });
+    const resumed = (await run.invoke("list_assets", {
+      query: "shot",
+      limit: 1,
+      cursor: "250"
+    })) as { assets: Array<{ id: string }>; next: string | null };
+    expect(resumed.assets.map((a) => a.id)).toEqual([makeRow(250).id]);
+    expect(resumed.next).toBe("251");
+  });
+
+  it("list_assets reports truncation when searchAssets repeats a cursor (F20)", async () => {
+    const row = {
+      id: `f1${"0".repeat(30)}`,
+      user_id: USER,
+      project_id: `personal:${USER}`,
+      name: "shot-0.png",
+      content_type: "image/png",
+      created_at: "2026-01-01T00:00:00.000Z"
+    };
+    const searchAssetsSpy = vi.fn().mockResolvedValue({
+      assets: [row],
+      total: 50,
+      matchedFields: {},
+      nextCursor: "stuck"
+    });
+    const run = createCapabilityRun({
+      context: makeContext(),
+      gate: UNGATED,
+      store: { searchAssets: searchAssetsSpy }
+    });
+
+    const result = (await run.invoke("list_assets", {
+      query: "shot",
+      limit: 5
+    })) as { assets: unknown[]; next: string | null; truncated?: boolean; warning?: string };
+    expect(result.assets).toHaveLength(1);
+    expect(result.next).toBeNull();
+    expect(result.truncated).toBe(true);
+    expect(result.warning).toContain("repeated cursor");
+  });
+
+  it("drizzle-fallback-store searchAssets forwards cursor and returns nextCursor (F20)", async () => {
+    const projectId = `personal:${USER}`;
+    for (let i = 0; i < 4; i += 1) {
+      await Asset.create({
+        user_id: USER,
+        project_id: projectId,
+        name: `paged-banner-${i}.png`,
+        content_type: "image/png"
+      });
+    }
+    const ctx = makeContext();
+    const page1 = (await asTool("list_assets", ctx).process(ctx, {
+      query: "paged-banner",
+      limit: 2
+    })) as { assets: Array<{ id: string }>; next: string | null };
+    expect(page1.assets).toHaveLength(2);
+    expect(page1.next).toBeTruthy();
+
+    const page2 = (await asTool("list_assets", ctx).process(ctx, {
+      query: "paged-banner",
+      limit: 2,
+      cursor: page1.next
+    })) as { assets: Array<{ id: string }>; next: string | null };
+    expect(page2.assets).toHaveLength(2);
+    expect(page2.next).toBeNull();
+    expect(
+      new Set([...page1.assets.map((a) => a.id), ...page2.assets.map((a) => a.id)]).size
+    ).toBe(4);
+  });
 });

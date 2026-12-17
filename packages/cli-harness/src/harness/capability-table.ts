@@ -1245,9 +1245,10 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     name: "browser_restart",
     module: "browser",
     impl: "packages/agents/src/capabilities/browser.ts",
-    contract: "defb85a11e39",
+    contract: "1c6d084c5b18",
     selfcheck: "capability-suites",
     suites: [
+      "packages/agents/tests/capabilities-browser.test.ts",
       "packages/agents/tests/capabilities-browser-page.test.ts",
     ],
   },

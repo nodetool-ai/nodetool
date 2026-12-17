@@ -94,4 +94,12 @@ describe("TabGroup", () => {
       "vertical"
     );
   });
+
+  it("uses contrast-safe c_link color on the selected tab", () => {
+    renderWithTheme(
+      <TabGroup tabs={TABS} value="params" onChange={jest.fn()} />
+    );
+    const selected = screen.getByRole("tab", { name: /Params/ });
+    expect(getComputedStyle(selected).color).toBe("rgb(119, 180, 230)");
+  });
 });

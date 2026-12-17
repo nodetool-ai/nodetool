@@ -1478,27 +1478,48 @@ export function createGenericRowOps(ctx: GenericRowOpsContext): GenericRowOpsMet
       }
       const pictureId = text(picture, "id");
 
-      const page = await list("asset", scoped("asset", args.projectId, { content_type: "image", page_size: 1000 }));
-      const candidates = page.rows.map((asset) => {
-        const meta = parseJsonObject(asset.metadata);
-        return [asset, meta ? readEntityMarker(meta) : null] as const;
-      });
       const sourceKey = args.source?.key?.trim() ?? "";
+      const wanted = norm(args.name);
       let existing: Row | null = null;
-      if (sourceKey) {
-        existing = candidates.find(([, marker]) => marker?.source?.key === sourceKey)?.[0] ?? null;
-      }
-      if (!existing) {
-        const wanted = norm(args.name);
-        existing =
-          candidates.find(
-            ([, marker]) =>
-              !!marker &&
+      let nameFallback: Row | null = null;
+      const seenCursors = new Set<string>();
+      let cursor: string | null = null;
+
+      for (;;) {
+        const page = await list(
+          "asset",
+          scoped("asset", args.projectId, { content_type: "image", page_size: 1000 }),
+          cursor
+        );
+        for (const asset of page.rows) {
+          const meta = parseJsonObject(asset.metadata);
+          const marker = meta ? readEntityMarker(meta) : null;
+          if (!marker) continue;
+          if (sourceKey) {
+            if (marker.source?.key === sourceKey) {
+              existing = asset;
+              break;
+            }
+            if (
+              !nameFallback &&
               marker.kind === args.kind &&
               norm(marker.name) === wanted &&
-              (!sourceKey || !marker.source?.key?.trim())
-          )?.[0] ?? null;
+              !marker.source?.key?.trim()
+            ) {
+              nameFallback = asset;
+            }
+          } else if (marker.kind === args.kind && norm(marker.name) === wanted) {
+            existing = asset;
+            break;
+          }
+        }
+        if (existing || !page.next || seenCursors.has(page.next)) {
+          break;
+        }
+        seenCursors.add(page.next);
+        cursor = page.next;
       }
+      existing ??= nameFallback;
 
       const entity = await writeEntityMarkerGeneric(existing ?? picture, {
         projectId: args.projectId,
@@ -2089,7 +2110,8 @@ export function createGenericRowOps(ctx: GenericRowOpsContext): GenericRowOpsMet
     query,
     projectId,
     contentType,
-    limit
+    limit,
+    cursor
   }): Promise<AssetSearchResult> => {
     const normalizedProjectId = typeof projectId === "string" && projectId.trim() ? projectId.trim() : undefined;
     let rows: AssetRow[];
@@ -2121,6 +2143,11 @@ export function createGenericRowOps(ctx: GenericRowOpsContext): GenericRowOpsMet
       typeof limit === "number" && Number.isFinite(limit) && limit >= 0
         ? Math.floor(limit)
         : 50;
+    const parsedOffset =
+      typeof cursor === "string" && /^\d+$/.test(cursor.trim())
+        ? Number.parseInt(cursor.trim(), 10)
+        : 0;
+    const offset = Number.isSafeInteger(parsedOffset) && parsedOffset >= 0 ? parsedOffset : 0;
     const needle = typeof query === "string" ? query.trim().toLowerCase() : "";
     const matchedFields: Record<string, string> = {};
 
@@ -2130,10 +2157,14 @@ export function createGenericRowOps(ctx: GenericRowOpsContext): GenericRowOpsMet
           (b.created_at ?? "").localeCompare(a.created_at ?? "") ||
           a.id.localeCompare(b.id)
       );
+      const page = filtered.slice(offset, offset + resolvedLimit);
+      const nextCursor =
+        offset + page.length < filtered.length ? String(offset + page.length) : null;
       return {
-        assets: filtered.slice(0, resolvedLimit),
+        assets: page,
         total: filtered.length,
-        matchedFields
+        matchedFields,
+        nextCursor
       };
     }
 
@@ -2150,14 +2181,17 @@ export function createGenericRowOps(ctx: GenericRowOpsContext): GenericRowOpsMet
         (b.asset.created_at ?? "").localeCompare(a.asset.created_at ?? "") ||
         a.asset.id.localeCompare(b.asset.id)
     );
-    const page = scored.slice(0, resolvedLimit);
+    const page = scored.slice(offset, offset + resolvedLimit);
     for (const entry of page) {
       matchedFields[entry.asset.id] = entry.field;
     }
+    const nextCursor =
+      offset + page.length < scored.length ? String(offset + page.length) : null;
     return {
       assets: page.map((entry) => entry.asset),
       total: scored.length,
-      matchedFields
+      matchedFields,
+      nextCursor
     };
   };
 

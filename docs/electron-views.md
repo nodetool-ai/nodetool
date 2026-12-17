@@ -46,9 +46,18 @@ Each row is color-coded as info, warning, or error. The toolbar has a **Search l
 
 ## Update Notification
 
-Auto-updates are opt-in and run only in packaged builds. Turn them on in Settings. When a newer release exists, the app downloads it in the background and shows a system notification. A second notification appears when the download finishes. Clicking it restarts into the update, and otherwise the update installs on the next quit. The startup screen also shows a card at its top right: "Version X is available. Downloading in the background..." with a **View Release Notes** link, then "Version X has been downloaded and will be installed on restart." with a **Restart to Update** button. The editor that replaces the startup screen has no such card.
+Auto-updates are opt-in and run only in packaged builds. Turn **Automatic updates** on in **Settings → General → Updates**, or run a manual check from Settings or **Check for Updates…** in the menu bar (**NodeTool** on macOS, **Help** on Windows and Linux).
 
-The update channel (stable or nightly) comes from the `updateChannel` setting.
+Update progress and install controls appear in four places:
+
+- **Startup screen card.** While the boot splash is open, a card at the top right shows "Version X is available. Downloading in the background..." with **View Release Notes**, then "Version X has been downloaded and will be installed on restart." with **Restart to Update**.
+- **Editor update banner.** Once the main editor loads, a persistent card at the bottom right shows download progress, a **Release notes** link, **Later** to dismiss, and **Restart to update** when the download finishes. Choosing **Check for Updates…** resurfaces a dismissed banner when a download is in progress or ready. If an update fails, the banner offers retry, GitHub download, and bug-report actions.
+- **Settings → General → Updates.** Shows the current update status, **Check for updates**, and **Restart to update** once a release is downloaded, alongside the **Automatic updates** toggle and **Update channel** selector.
+- **Native OS notifications.** A system notification appears when a download starts and again ("NodeTool Update Ready") when it finishes. Clicking the ready notification starts the restart and install flow.
+
+When **Automatic updates** is on, a downloaded update installs automatically on your next quit if you do not restart first. When **Automatic updates** is off, a manual check downloads the release without installing on quit, so you must choose **Restart to update** from the banner, Settings, or the system notification.
+
+The update channel (`latest` for Stable or `nightly` for Nightly) comes from the `updateChannel` setting. See [Upgrading](upgrading.md#desktop-app).
 
 ---
 
@@ -91,7 +100,7 @@ On Windows, double-clicking the icon also shows the main window.
 
 The main window has a native menu bar built in `menu.ts`.
 
-On macOS the app menu (**NodeTool**) holds the standard About, Services, Hide, Hide Others, Unhide, and **Quit** items. **Quit** uses the platform default and has no explicit accelerator.
+On macOS the app menu (**NodeTool**) holds the standard About, **Check for Updates…**, Services, Hide, Hide Others, Unhide, and **Quit** items. **Quit** uses the platform default and has no explicit accelerator.
 
 ### File
 
@@ -143,7 +152,7 @@ A radio list of your vaults with the active one checked. Picking another vault r
 
 ### Window / Help
 
-**Window** offers the platform-standard Minimize. **Help** has **Learn More** (opens https://nodetool.ai), **Keyboard Shortcuts** (`Ctrl/⌘ + /`), and **System Information**. The System Information dialog lists app, Electron, Chrome, and Node.js versions, OS details, install, conda, data, and log paths, and Python and CUDA status, with a **Copy to Clipboard** button.
+**Window** offers the platform-standard Minimize. **Help** has **Learn More** (opens https://nodetool.ai), **Documentation**, **Join the Discord**, **Keyboard Shortcuts** (`Ctrl/⌘ + /`), **Check for Updates…** (Windows and Linux), and **System Information**. The System Information dialog lists app, Electron, Chrome, and Node.js versions, OS details, install, conda, data, and log paths, and Python and CUDA status, with a **Copy to Clipboard** button.
 
 Opening a workflow execution window removes the application menu until the menu is rebuilt.
 

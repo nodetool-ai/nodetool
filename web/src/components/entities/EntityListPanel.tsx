@@ -1,8 +1,6 @@
 /**
  * EntityListPanel — the entity library as a left-panel view, next to
- * storyboards. Entities are tagged image assets rather than documents, so the
- * panel shows the same cards the page does (edit / remove in place) instead of
- * opening a workspace tab per row.
+ * storyboards. Clicking edit opens the reference in its own workspace tab.
  */
 
 import AddIcon from "@mui/icons-material/AddOutlined";
@@ -26,6 +24,7 @@ import {
 import EntityAssetPickerDialog from "./EntityAssetPickerDialog";
 import EntityCard from "./EntityCard";
 import EntityEditorDialog from "./EntityEditorDialog";
+import { openEntityTab } from "./openEntityTab";
 import { creationProjectId } from "../../stores/WorkspaceTabsStore";
 
 /** Picks an image asset, then opens the editor to describe it. */
@@ -114,7 +113,13 @@ const EntityListPanelInternal: React.FC<EntityListPanelProps> = ({
   const { t } = useTranslation();
   const { data: entities, isLoading } = useEntities(projectId);
   const deleteEntity = useDeleteEntity();
-  const [editing, setEditing] = useState<Entity | null>(null);
+
+  const handleEdit = useCallback(
+    (entity: Entity) => {
+      openEntityTab(entity, projectId);
+    },
+    [projectId]
+  );
 
   const handleRemove = useCallback(
     (entity: Entity) => {
@@ -143,33 +148,22 @@ const EntityListPanelInternal: React.FC<EntityListPanelProps> = ({
   }
 
   return (
-    <>
-      <ScrollArea fullHeight>
-        <AutoGrid
-          minItemWidth={140}
-          gap={SPACING.md}
-          sx={{ padding: getSpacingPx(SPACING.md), width: "100%" }}
-        >
-          {entities.map((entity) => (
-            <EntityCard
-              key={entity.id}
-              entity={entity}
-              onEdit={setEditing}
-              onRemove={handleRemove}
-            />
-          ))}
-        </AutoGrid>
-      </ScrollArea>
-      {editing && (
-        <EntityEditorDialog
-          open
-          onClose={() => setEditing(null)}
-          assetId={editing.id}
-          entity={editing}
-          projectId={projectId}
-        />
-      )}
-    </>
+    <ScrollArea fullHeight>
+      <AutoGrid
+        minItemWidth={140}
+        gap={SPACING.md}
+        sx={{ padding: getSpacingPx(SPACING.md), width: "100%" }}
+      >
+        {entities.map((entity) => (
+          <EntityCard
+            key={entity.id}
+            entity={entity}
+            onEdit={handleEdit}
+            onRemove={handleRemove}
+          />
+        ))}
+      </AutoGrid>
+    </ScrollArea>
   );
 };
 

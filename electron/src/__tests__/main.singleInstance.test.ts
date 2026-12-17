@@ -29,11 +29,23 @@ jest.mock("../window", () => ({
 
 jest.mock("../updater", () => ({
   setupAutoUpdater: jest.fn(),
+  hasDownloadedUpdate: jest.fn().mockReturnValue(false),
+  willInstallOnQuit: jest.fn().mockReturnValue(false),
+  installPendingOptInUpdateOnQuit: jest.fn().mockReturnValue(false),
+  disableInstallOnQuitForShutdown: jest.fn(),
+  resetQuitInstallLockForRecovery: jest.fn(),
+  isQuittingForUpdate: jest.fn().mockReturnValue(false),
+  setBeforeUpdateQuitHandler: jest.fn(),
+  setUpdateInstallFailedHandler: jest.fn(),
+  stopBundledInstallProcessesForUpdate: jest
+    .fn()
+    .mockResolvedValue({ ok: true, remainingPids: [] }),
 }));
 
 jest.mock("../server", () => ({
   initializeBackendServer: jest.fn().mockResolvedValue(undefined),
   stopServer: jest.fn().mockResolvedValue(undefined),
+  resetServerShutdownForRecovery: jest.fn(),
   serverState: { status: "idle", initialURL: "http://127.0.0.1:7777" },
 }));
 

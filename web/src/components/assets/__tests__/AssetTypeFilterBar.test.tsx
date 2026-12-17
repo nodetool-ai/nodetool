@@ -91,4 +91,34 @@ describe("AssetTypeFilterBar", () => {
 
     expect(container).toBeEmptyDOMElement();
   });
+
+  it("renders a compact non-clipping Type dropdown in drawer mode", async () => {
+    const user = userEvent.setup();
+    mockTypeCounts = counts({ image: 56, audio: 5, video: 3 });
+    render(
+      <ThemeProvider theme={mockTheme}>
+        <AssetTypeFilterBar compactDrawer />
+      </ThemeProvider>
+    );
+
+    const trigger = screen.getByRole("button", { name: "Filter by file type" });
+    expect(trigger).toHaveTextContent("Type");
+    expect(trigger).toHaveAttribute("aria-haspopup", "menu");
+    await user.click(trigger);
+
+    await user.click(screen.getByRole("menuitemradio", { name: /Audio/ }));
+    expect(useAssetGridStore.getState().typeFilter).toBe("audio");
+    expect(
+      screen.getByRole("button", { name: "Filter by file type" })
+    ).toHaveTextContent("Audio");
+
+    await user.click(
+      screen.getByRole("button", { name: "Filter by file type" })
+    );
+    await user.click(screen.getByRole("menuitemradio", { name: /All types/ }));
+    expect(useAssetGridStore.getState().typeFilter).toBe("all");
+    expect(
+      screen.getByRole("button", { name: "Filter by file type" })
+    ).toHaveTextContent("Type");
+  });
 });

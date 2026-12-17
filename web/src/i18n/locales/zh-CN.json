@@ -1754,7 +1754,7 @@
       "title": "连接 AI 服务商",
       "allProviders": "在设置中查看所有服务商",
       "done": "完成",
-      "chooseProvider": "选择一个账户或 API 密钥，以便在工作流中使用模型。",
+      "chooseProvider": "选择一个账号或 API 密钥，用于生成图像、视频、音频或对话。",
       "capabilityPrompt": "连接可用于{{capability}}的服务商以继续。",
       "billing": "API 用量费用由你的服务商账户直接收取。",
       "localTitle": "更喜欢本地模型？",
@@ -1797,7 +1797,8 @@
       "setUpInSettings": "在设置中配置",
       "credentialsRejected": "{{provider}} 拒绝了凭据，运行已停止。请重新连接后继续。",
       "credentialsRejectedUnknown": "服务商拒绝了凭据，运行已停止。请重新连接后继续。",
-      "stepPromptNone": "连接以下任一服务商即可运行此步骤。"
+      "stepPromptNone": "连接以下任一服务商即可运行此步骤。",
+      "billingAndSecurity": "API 用量由你的服务商直接计费。密钥已加密，可在设置中管理。"
     }
   },
   "batch2_8": {},
@@ -2225,7 +2226,8 @@
       "singular": "技能",
       "plural": "技能",
       "panelError": "技能面板加载失败",
-      "emptyDescription": "从工作区的“新建”菜单创建技能。"
+      "emptyDescription": "从工作区的“新建”菜单创建技能。",
+      "yourSkills": "你的技能"
     },
     "login": {
       "cloudAlpha": "云端测试版",
@@ -2600,7 +2602,15 @@
         "title": "本地模型",
         "description": "下载并管理在本机运行的模型。",
         "open": "打开本地模型"
-      }
+      },
+      "connectedProvidersHelp": "API 密钥和登录会为聊天、工作流和 Create 解锁该服务商的模型。在“默认模型”中选择新建节点时预填的模型。",
+      "onThisComputerHelp": "无需支付 API 密钥费用，直接在自己的硬件上运行模型或使用已登录的 Chrome 标签页。",
+      "providerCatalogHelp": "使用 API 密钥或账户登录连接云服务商。密钥会加密保存，绝不会写入工作流文件。",
+      "apiKeyConnected": "API 密钥已连接",
+      "signInForCodex": "登录以使用 Codex",
+      "testConnection": "测试连接",
+      "removeKey": "移除密钥",
+      "signInWithChatGpt": "使用 ChatGPT 登录"
     },
     "customProviders": {
       "addEndpoint": "添加端点",
@@ -2647,7 +2657,8 @@
       "videoCount_other": "{{formattedCount}} 个视频模型",
       "videoModels": "视频模型",
       "videoModelsHelp": "从模型列表中检测。可以添加“测试”未检测到的 ID。请求会发送到 /videos。",
-      "videoModelsPlaceholder": "可选，例如 kling-v2、veo-3"
+      "videoModelsPlaceholder": "可选，例如 kling-v2、veo-3",
+      "endpointHelper": "请输入包含 API 版本路径（通常为 /v1）的完整 URL。端点和 API 密钥将加密保存到你的账户中。"
     },
     "numberSetting": {
       "rangeHint": "范围：{{min}}–{{max}}，默认值：{{defaultValue}}。"
@@ -3244,7 +3255,11 @@
         "viewClipFullscreen": "全屏查看片段 {{number}}",
         "viewFullscreen": "全屏查看",
         "viewStillFullscreen": "全屏查看静帧 {{number}}",
-        "viewTakes": "查看版本"
+        "viewTakes": "查看版本",
+        "takeActions": "版本操作",
+        "takeActionsNumbered": "版本 {{number}} 操作",
+        "setAsCurrent": "设为当前",
+        "openAsWorkflow": "作为工作流打开"
       },
       "shotInspector": {
         "appearsIn": "出现在",
@@ -3584,8 +3599,8 @@
       },
       "entities": {
         "editOnlyModel": "{{model}} 只能编辑图片，无法根据描述绘制参考图。请选择可以根据文本生成图片的模型。",
-        "substituteModelHelper": "{{originalModel}} 只能编辑图片，因此参考图将使用 {{referenceModel}}。构图步骤中的静帧仍使用 {{originalModel}}。",
-        "referenceModelHelper": "仅用于你选择创建的缺失参考。同一模型会沿用到 Look 步骤。",
+        "substituteModelHelper": "{{originalModel}} 只能编辑图片，因此参考图将使用 {{referenceModel}}。画板上的静帧仍使用 {{originalModel}}。",
+        "referenceModelHelper": "仅用于你选择创建的缺失参考。同一模型会沿用到画板上。",
         "priceUnknown": "价格未知",
         "aboutPrice": "约 {{price}}",
         "missingScreenplayOrModel": "请先为故事板添加剧本并选择导演模型。",
@@ -6643,7 +6658,9 @@
           "lead": "NodeTool 是开源软件。",
           "star": "在 GitHub 上加星标",
           "discord": "加入 Discord"
-        }
+        },
+        "projectScopeEyebrow": "{{project}} · 主页",
+        "viewAllDocuments": "查看所有文档"
       }
     }
   },
@@ -7851,12 +7868,12 @@
       "copyAllSystemInfo": "复制所有系统信息",
       "links": "链接",
       "githubRepository": "GitHub 仓库",
-      "forum": "NodeTool 论坛",
       "website": "网站",
       "privacyPolicy": "隐私政策",
       "termsOfUse": "使用条款",
       "copyValue": "复制{{label}}",
-      "discord": "Discord 社区"
+      "discord": "Discord 社区",
+      "copySystemDetails": "复制系统详情"
     },
     "agentAccess": {
       "noExpiry": "永不过期",
@@ -7896,10 +7913,12 @@
       "createTokenError": "无法创建令牌：{{error}}",
       "tokenRevoked": "令牌已撤销",
       "clientDisconnected": "客户端已断开",
-      "disconnectClientError": "无法断开客户端：{{error}}"
+      "disconnectClientError": "无法断开客户端：{{error}}",
+      "tokenHint": "为每个客户端或电脑指定单独名称，方便在不断开其他设备的情况下撤销单个令牌。",
+      "revokeWarning": "撤销令牌后，正在使用该令牌的客户端会立即断开连接。"
     },
     "browserExtension": {
-      "description": "NodeTool 浏览器扩展可让 Live Browser Agent 操作你已登录的 Chrome，自动使用媒体生成网站、将结果保存为素材并上传素材到页面。Chrome 无法自动为你安装扩展，请按照以下步骤加载一次未打包扩展。",
+      "description": "NodeTool 浏览器扩展可让实时浏览器智能体操控你已登录的 Chrome，自动化操作媒体生成网站、将结果保存为素材并将素材上传到网页。Chrome 无法自动为你安装，请按以下步骤加载一次已解压的扩展程序。",
       "checking": "正在检查…",
       "connected": "扩展已连接",
       "notConnected": "未连接",
@@ -7910,7 +7929,10 @@
         "3": "在用于目标网站的 Chrome 中打开 chrome://extensions。",
         "4": "启用右上角的“开发者模式”。",
         "5": "点击“加载已解压的扩展程序”并选择扩展文件夹。",
-        "6": "打开要自动化的网站，点击 Nodetool 扩展，然后按“附加到此标签页”。"
+        "6": "打开要自动化的网站，点击 NodeTool 扩展，然后点击“关联到此标签页”。",
+        "downloadOrReveal": "下载并解压扩展，或在下方“开发者详情”中使用“显示构建文件夹”。",
+        "downloadOrCopyPath": "下载并解压扩展，或在下方“开发者详情”中复制本地构建路径。",
+        "downloadOnly": "下载并解压扩展。"
       },
       "registrationFailed": "浏览器桥接注册失败",
       "connecting": "正在连接…",
@@ -7921,7 +7943,60 @@
       "buildPath": "构建路径",
       "copyExtensionsUrl": "复制 chrome://extensions",
       "copied": "已复制{{item}}",
-      "copyError": "无法复制{{item}}"
+      "copyError": "无法复制{{item}}",
+      "connectedDescription": "NodeTool 浏览器扩展可让实时浏览器智能体操控你已登录的 Chrome 标签页、将结果保存为素材，并将素材上传到网页。",
+      "connectedHint": "已连接到 Chrome。在任意标签页点击 NodeTool 扩展即可关联该标签页。",
+      "setupStepsHeading": "安装与重新安装步骤",
+      "developerDetails": "开发者详情",
+      "connectedHintWithVersion": "已连接到 Chrome（v{{version}}）。在任意标签页点击 NodeTool 扩展即可关联该标签页。",
+      "updateAvailable": "有可用更新",
+      "updateAvailableHint": "已连接扩展 v{{current}} · 可更新至 v{{latest}}",
+      "updateAvailableLegacyHint": "已连接旧版扩展 · 可更新至 v{{latest}}",
+      "updateAvailableGenericHint": "NodeTool 扩展有新版本可用。",
+      "updateSteps": {
+        "downloadOrReveal": "下载并解压新版扩展，或在下方“开发者详情”中使用“显示构建文件夹”。",
+        "downloadOrCopyPath": "下载并解压新版扩展，或在下方“开发者详情”中复制本地构建路径。",
+        "downloadOnly": "下载并解压新版扩展。",
+        "openExtensions": "在 Chrome 中打开 chrome://extensions。",
+        "reloadOrReplace": "如果已直接替换原文件夹，请点击 NodeTool 扩展上的重新加载图标；否则请移除旧条目，点击“加载已解压的扩展程序”并选择新文件夹。"
+      },
+      "versionMismatch": "版本不匹配",
+      "reconnectRequired": "需要重新连接",
+      "aheadHint": "扩展 v{{current}} 比当前 NodeTool 版本（v{{latest}}）更新",
+      "aheadGenericHint": "已连接的扩展比当前 NodeTool 版本更新。",
+      "hostOutdatedHint": "浏览器桥接仍在运行旧版主机进程",
+      "hostOutdatedSteps": {
+        "reconnect": "点击下方的“连接到 Chrome”，刷新 NodeTool 浏览器桥接注册。",
+        "reload": "点击 NodeTool 扩展上的重新加载图标，让 Chrome 重启已更新的桥接。",
+        "upgradeOrRepair": "更新到内置扩展（或在下方“开发者详情”中使用“修复原生桥接”）。",
+        "reloadAndConnect": "点击 NodeTool 扩展上的重新加载图标，然后点击下方的“连接扩展”。"
+      },
+      "aheadSteps": {
+        "choose": "更新 NodeTool 以匹配你的 Chrome 扩展，或在下方加载随当前 NodeTool 版本附带的扩展。",
+        "replace": "移除较新版本的扩展条目，点击“加载已解压的扩展程序”并选择匹配的文件夹。"
+      },
+      "wsDescription": "NodeTool 浏览器扩展可让实时浏览器智能体操控你已登录的 Chrome 标签页，用于媒体生成、将结果保存为素材以及将素材上传到网页。安装扩展一次后，点击“连接扩展”即可。",
+      "wsInstallHint": "在 Chrome 中安装扩展，然后点击下方的“连接扩展”。",
+      "connectExtension": "连接扩展",
+      "pairedSuccess": "Chrome 扩展已连接。",
+      "pairPageOpened": "已打开 Chrome 以完成扩展连接。",
+      "pairFailed": "无法配对浏览器扩展",
+      "wsSteps": {
+        "installOrReveal": "下载并解压扩展（或在“开发者详情”中打开内置文件夹），然后在开启开发者模式的 chrome://extensions 中加载已解压的扩展程序。",
+        "installOrCopyPath": "下载并解压扩展（或在“开发者详情”中复制本地构建路径），然后在开启开发者模式的 chrome://extensions 中加载已解压的扩展程序。",
+        "installOnly": "下载并解压扩展，然后在开启开发者模式的 chrome://extensions 中加载已解压的扩展程序。",
+        "connect": "点击下方的“连接扩展”，一键将 Chrome 与此 NodeTool 服务器配对。",
+        "attach": "打开要自动化的网站，点击 NodeTool 扩展，按需关联标签页。",
+        "pairAfterUpgrade": "重新加载后点击下方的“连接扩展”，通过直连本地桥接完成配对。"
+      },
+      "manualPairingHeading": "手动配对",
+      "manualPairingHint": "如果一键配对无法连接到 Chrome，请将这些信息粘贴到扩展弹窗的“连接设置”中。",
+      "serverUrlLabel": "服务器 URL",
+      "copyServerUrl": "复制服务器 URL",
+      "pairingTokenLabel": "配对令牌",
+      "copyPairingToken": "复制配对令牌",
+      "legacyBridgeHint": "旧版原生消息桥接（仅 3.0 之前的扩展需要）。",
+      "repairNativeBridge": "修复原生桥接"
     },
     "apiKeys": {
       "unavailable": "不可用",
@@ -8279,7 +8354,9 @@
         "shots_one": "{{number}} 个镜头",
         "playTitle": "已渲染的片段",
         "playLabel": "场景片段",
-        "downloadClip": "下载片段"
+        "downloadClip": "下载片段",
+        "countSummary_one": "{{count}} 个场景片段",
+        "countSummary_other": "{{count}} 个场景片段"
       }
     }
   },
@@ -8344,7 +8421,10 @@
         "lastFrameFailed": "无法使用镜头 {{number}} 的最后一帧。{{error}}",
         "deleteTitle": "删除镜头？",
         "delete": "删除",
-        "deleteDescription": "从故事板中移除“{{shot}}”。已生成的静帧和视频片段仍会保留在素材库中。"
+        "deleteDescription": "从故事板中移除“{{shot}}”。已生成的静帧和视频片段仍会保留在素材库中。",
+        "generateStill": "生成静帧",
+        "generateStillTooltip": "生成静帧并选择模型",
+        "generateStillPricedTooltip": "生成静帧并选择模型 · 约 {{cost}}"
       }
     }
   },
@@ -8393,7 +8473,11 @@
         "duplicateShot": "复制镜头",
         "moveEarlier": "前移",
         "moveLater": "后移",
-        "deleteShot": "删除镜头"
+        "deleteShot": "删除镜头",
+        "editShot": "编辑镜头",
+        "play": "播放",
+        "uploadStill": "上传静帧",
+        "openAsWorkflow": "作为工作流打开"
       },
       "shotInsertPoint": {
         "insert": "插入镜头",
@@ -8770,7 +8854,69 @@
       "backToEntities": "返回参考",
       "entitiesLabel": "参考",
       "librarySubtitle": "可重复使用的角色、地点、风格和道具",
-      "retakeImage": "重新生成"
+      "retakeImage": "重新生成",
+      "projectScopeEyebrow": "{{project}} · 项目参考",
+      "description": "说明（可选）",
+      "descriptionHelp": "供团队查看的制作备注或背景设定，不会粘贴到生成提示词中。",
+      "palette": "调色板",
+      "paletteHelp": "定义此参考视觉风格的关键颜色。",
+      "paletteEmpty": "尚未添加颜色。",
+      "paletteHexPlaceholder": "#3b82f6",
+      "paletteNamePlaceholder": "颜色名称（可选）",
+      "paletteAdd": "添加颜色",
+      "paletteRemove": "移除颜色 {{color}}",
+      "loraAttached": "已关联 LoRA",
+      "menuHeading": "参考",
+      "showAssistant": "显示助手",
+      "hideAssistant": "隐藏助手",
+      "resizeAssistant": "调整参考助手宽度",
+      "tabReference": "参考",
+      "tabAssistant": "助手",
+      "assistant": {
+        "welcomeTitle": "参考助手",
+        "welcomeBody": "查看此参考图片、优化提示词描述、提取调色板和标签，或生成新的变体。",
+        "composerPlaceholder": "让助手优化此参考或生成新风格…",
+        "starters": {
+          "describeLabel": "描述这张图片",
+          "describePrompt": "仔细查看这张参考图片并描述其关键视觉细节，方便我在后续生成中保持一致。",
+          "refineLabel": "优化提示词描述",
+          "refinePrompt": "结合这张参考图片和当前描述，更新提示词描述，使其生动、简洁并在不同镜头间保持一致。",
+          "variationLabel": "生成新变体",
+          "variationPrompt": "在保持相同核心特征的前提下生成这张参考图片的新变体，并更新此参考以使用新图片。",
+          "paletteLabel": "提取调色板与标签",
+          "palettePrompt": "分析这张参考图片并更新其调色板色块与描述性标签。",
+          "refineDescriptionLabel": "优化提示词描述",
+          "refineDescriptionPrompt": "结合这张参考图片和当前提示词描述，给出一条生动、简洁并在不同镜头间保持一致的更新建议。",
+          "replaceImageLabel": "生成并替换图片",
+          "applyPaletteLabel": "提取并应用调色板与标签"
+        },
+        "welcomeSummary": "查看此参考图片、优化提示词描述、应用调色板和标签，或生成替换图片。",
+        "composerPlaceholderMobile": "询问此参考的相关问题…",
+        "welcomePromptFor": "询问关于 {{name}} 的任何问题，或从以下操作开始：",
+        "welcomePromptDefault": "询问关于此参考的任何问题，或从以下操作开始："
+      },
+      "imageActionLibrary": "素材库",
+      "imageActionLibraryTooltip": "从素材库选择图片",
+      "imageActionUpload": "上传",
+      "imageActionUploadTooltip": "从电脑上传图片",
+      "imageActionGenerate": "生成",
+      "imageActionGenerateTooltip": "生成新的参考图片",
+      "promptDescription": "提示词描述",
+      "productionNotes": "制作备注",
+      "productionNotesHelp": "供团队查看的内部备注或背景设定，不会发送到生成提示词中。",
+      "addProductionNotes": "添加制作备注",
+      "voice": "音色（可选）",
+      "voicePlaceholder": "选择音色或输入自定义 ID",
+      "tagsLabel": "标签",
+      "tagsPlaceholder": "输入标签并按回车…",
+      "tagsAddMore": "添加标签…",
+      "palettePickColor": "选择颜色",
+      "namePlaceholder": "参考名称",
+      "renameReference": "重命名 {{name}}",
+      "changeKind": "参考类型",
+      "nameRequired": "名称不能为空",
+      "voiceCustomTag": "自定义",
+      "addTag": "添加标签"
     }
   },
   "screens4_23": {
@@ -9029,7 +9175,9 @@
       },
       "placeholders": {
         "useChatModel": "使用聊天模型"
-      }
+      },
+      "sectionDescription": "选择每项任务新建节点时默认预填的模型。随时清除默认值即可恢复应用默认回退模型。",
+      "configureLabel": "选择默认模型"
     },
     "externalMcp": {
       "disabled": "已停用",
@@ -9096,7 +9244,20 @@
       "ollamaModels": "Ollama 模型",
       "customGroup": "自定义{{groupName}}",
       "saveButton": "保存文件夹设置",
-      "empty": "“Folders”分组中没有可用或已定义的文件夹设置。"
+      "empty": "“Folders”分组中没有可用或已定义的文件夹设置。",
+      "intro": "选择 NodeTool 在此电脑上存储项目、本地模型、字体和辅助工具的位置。",
+      "customPaths": "自定义路径与限制",
+      "saveLabel": "保存文件夹设置",
+      "fields": {
+        "fontPath": "字体文件夹",
+        "blenderPath": "Blender 可执行文件路径",
+        "modelFolders": "额外本地模型文件夹",
+        "projectsDir": "项目文件夹",
+        "vectorstoreDbPath": "向量数据库路径",
+        "usersFile": "用户注册表文件",
+        "externalAssetThreshold": "大文件导入链接阈值（字节）",
+        "videoProxyMinSize": "视频预览代理最小尺寸（px）"
+      }
     }
   },
   "screens4_4": {
@@ -9446,7 +9607,29 @@
       "discard": "放弃更改",
       "saving": "正在保存…",
       "saveChanges": "保存更改",
-      "empty": "没有可用的设置"
+      "empty": "没有可用的设置",
+      "enumOn": "开启",
+      "enumOff": "关闭",
+      "defaultOption": "默认（自动）",
+      "sectionIntros": {
+        "local-model-servers": "配置运行在此电脑或局域网中的模型服务器地址与运行时选项。",
+        "library-search": "按语义和文件名搜索你保存的素材、提示词和项目文档。",
+        "provider-options": "适用于特定云端模型服务商的可选区域端点和路由选项。",
+        "observability": "将工作流运行追踪发送到外部监控工具，用于调试和审计。",
+        "data-and-storage": "配置可选的外部数据库与后端存储连接。",
+        "other": "由已安装扩展包注册的其他服务器配置选项。"
+      },
+      "fields": {
+        "searchSemantic": "语义搜索",
+        "searchEmbeddingProvider": "向量嵌入服务商",
+        "searchEmbeddingModel": "向量嵌入模型",
+        "searchExcludedProjects": "排除的项目",
+        "searchDailySpendLimit": "每日支出上限（USD）",
+        "searchCaptionModel": "图像描述模型",
+        "searchTranscriptModel": "音视频转写模型",
+        "searchImageEmbeddingModel": "图像嵌入模型"
+      },
+      "advancedModelSettings": "高级模型设置"
     }
   },
   "screens4_6": {
@@ -9504,7 +9687,13 @@
           "description": "通过本机的 Claude Code CLI，用你的 Claude 订阅进行网页搜索。无需密钥：运行一次 claude 即可登录。",
           "keyLink": "设置 Claude Code"
         }
-      }
+      },
+      "webSearchTitle": "网页搜索",
+      "intro": "选择供智能体和网页搜索节点在线查询实时信息的搜索服务。这与下方的素材库搜索相互独立。",
+      "noKeyNeeded": "已就绪，无需 API 密钥",
+      "ready": "凭据已配置",
+      "notConfigured": "未配置",
+      "optionalHint": "可选。在下方添加凭据即可通过此服务商使用实时网页搜索。"
     },
     "serverNumberSetting": {
       "saveError": "无法保存{{label}}：{{error}}",
@@ -9520,7 +9709,11 @@
         "providers": "模型和服务商",
         "integrations": "集成",
         "privacy": "隐私",
-        "about": "关于"
+        "about": "关于",
+        "agents": "智能体与工具",
+        "connections": "连接与服务",
+        "account": "账户与访问",
+        "aboutUpdates": "关于与更新"
       },
       "docs": {
         "modelsAndProviders": "模型和服务商",
@@ -9538,7 +9731,9 @@
         "canvasNavigation": "画布和导航",
         "autosave": "自动保存和版本历史",
         "notifications": "通知",
-        "advanced": "高级"
+        "advanced": "高级",
+        "windowBehavior": "窗口行为",
+        "storageHistory": "存储与历史"
       },
       "options": {
         "stable": "稳定版",
@@ -9592,7 +9787,25 @@
           "whatIsCollected": "收集的数据",
           "diagnostics": "诊断",
           "recentEvents": "最近事件",
-          "rentedGpus": "租用的 GPU"
+          "rentedGpus": "租用的 GPU",
+          "connectedProviders": "已连接服务商",
+          "onThisComputer": "在此电脑上",
+          "providerCatalog": "服务商目录",
+          "customProviders": "自定义端点",
+          "toolPermissions": "工具权限",
+          "agentAccess": "智能体访问",
+          "externalMcpServers": "外部 MCP 服务器",
+          "librarySearch": "素材库搜索",
+          "cloudAccount": "云端账户",
+          "signedInDevices": "已登录设备",
+          "windowBehavior": "窗口行为",
+          "storageHistory": "存储与历史",
+          "application": "应用程序",
+          "operatingSystem": "操作系统",
+          "installationPaths": "安装路径",
+          "features": "功能与版本",
+          "links": "链接",
+          "marketingEmails": "产品邮件"
         }
       },
       "editor": {
@@ -9616,7 +9829,56 @@
         },
         "channel": {
           "label": "更新渠道",
-          "description": "稳定版渠道提供正式发布版本。每夜版渠道提供预发布的每夜构建版本。每夜构建默认使用每夜版渠道。"
+          "description": "Stable 安装经过测试的正式发布版。Nightly 安装每日预发布构建，可更早体验新改动，但稳定性可能较低。"
+        },
+        "check": {
+          "label": "软件更新",
+          "description": "在 GitHub Releases 中检查更新的桌面端版本。",
+          "currentVersion": "当前版本 {{version}}。",
+          "checking": "正在检查更新",
+          "available": "版本 {{version}} 可用，正在开始下载。",
+          "availableNoDownload": "版本 {{version}} 可用。请从 GitHub 下载，或开启自动更新。",
+          "downloading": "正在下载版本 {{version}}",
+          "downloaded": "版本 {{version}} 已准备好安装。",
+          "installing": "正在安装版本 {{version}}…",
+          "installingGeneric": "正在安装更新…",
+          "upToDate": "NodeTool {{version}} 已是最新版本。",
+          "unsupported": "此构建不支持应用内更新。请通过包管理器或 GitHub Releases 更新。",
+          "errorFallback": "无法完成更新。请重试检查，或从 GitHub 下载最新版本。"
+        },
+        "errors": {
+          "missingConfig": "此构建未配置自动更新。请改从 GitHub 下载最新版本。",
+          "network": "无法连接到 GitHub 检查更新。请检查网络连接后重试，或从 GitHub 下载发布版。",
+          "signature": "无法验证更新包。请稍后再试，或直接从 GitHub 下载最新版本。",
+          "download": "更新下载未能完成。请检查网络连接后重试，或从 GitHub 下载。",
+          "install": "无法启动更新安装程序。请关闭其他 NodeTool 窗口后重试，或从 GitHub 下载最新版本。",
+          "ipc": "无法与桌面端更新程序通信。请重启 NodeTool 后重试，或从 GitHub 下载最新版本。",
+          "unknown": "无法完成更新。请重试检查，或从 GitHub 下载最新版本。"
+        },
+        "actions": {
+          "checkNow": "检查更新",
+          "checkAgain": "重新检查",
+          "restartToUpdate": "重启以更新",
+          "installing": "正在安装…",
+          "later": "稍后",
+          "dismiss": "关闭",
+          "releaseNotes": "发布说明",
+          "downloadFromGitHub": "从 GitHub 下载"
+        },
+        "banner": {
+          "regionLabel": "应用更新",
+          "availableTitle": "NodeTool {{version}} 可用",
+          "availableTitleGeneric": "有可用更新",
+          "availableBody": "正在后台下载。",
+          "availableNoDownloadBody": "自动下载已关闭。你可以从 GitHub 下载此版本。",
+          "downloadingTitle": "正在下载 NodeTool {{version}}",
+          "downloadingTitleGeneric": "正在下载更新",
+          "downloadedTitle": "更新已准备就绪",
+          "downloadedBody": "NodeTool {{version}} 已准备就绪。重启以完成安装。",
+          "installingTitle": "正在安装更新",
+          "installingBody": "NodeTool 即将关闭以安装版本 {{version}}。",
+          "installingBodyGeneric": "NodeTool 即将关闭以安装更新。",
+          "errorTitle": "无法完成更新"
         },
         "closeBehavior": {
           "label": "关闭时的行为",
@@ -9626,7 +9888,7 @@
       "appearance": {
         "theme": {
           "label": "主题",
-          "description": "为整个应用选择深色或浅色配色。侧边栏中的太阳和月亮按钮也可以切换主题。右键单击该按钮可打开这些设置。"
+          "description": "为整个应用选择深色或浅色配色。"
         },
         "contrast": {
           "label": "对比度",
@@ -9648,11 +9910,11 @@
         },
         "largeRunThreshold": {
           "label": "大型运行阈值",
-          "description": "当一次运行将执行超过此数量的模型或服务商节点（LLM、图像、音频、API 等）时发出警告。"
+          "description": "当一次运行包含超过此数量的 AI 或 API 节点时，在开始前显示确认对话框。"
         },
         "audioBuffer": {
           "label": "音频缓冲区（毫秒）",
-          "description": "实时音频（模块化合成器补丁）的播放缓冲区。较低的值可减少旋钮操作到听到声音之间的延迟；较高的值可在编辑器繁忙时减少卡顿。"
+          "description": "实时音频（如合成器音色）的播放缓冲区（毫秒）。较低的值可降低延迟，较高的值可在编辑器繁忙时防止音频卡顿。"
         },
         "webCodecs": {
           "label": "使用 WebCodecs 解码时间线预览",
@@ -9681,12 +9943,12 @@
           "description": "拖动时将节点对齐到画布网格。桌面应用的“视图”菜单中也有此选项。"
         },
         "gridSnapPrecision": {
-          "label": "网格对齐精度",
-          "description": "启用“对齐网格”时使用的网格大小。画布网格每隔 25 个单位绘制一次。"
+          "label": "网格吸附精度 (px)",
+          "description": "启用吸附到网格时吸附点之间的像素间距。画布网格线每 25 px 绘制一条。"
         },
         "connectionSnapRange": {
-          "label": "连接吸附范围",
-          "description": "连接节点时的吸附距离。"
+          "label": "连接吸附范围 (px)",
+          "description": "拖拽连线自动吸附到附近节点端口的像素距离。数值越大，端口越容易连接。"
         }
       },
       "autosave": {
@@ -9721,6 +9983,16 @@
         "saveAutoUpdates": "无法保存自动更新偏好设置。",
         "saveUpdateChannel": "无法保存更新渠道偏好设置。",
         "copyToken": "无法将令牌复制到剪贴板"
+      },
+      "intros": {
+        "providers": "连接服务商或使用本机模型，并选择 NodeTool 默认使用的模型。",
+        "general": "选择 NodeTool 的外观、通知方式以及作品的保存方式。",
+        "agents": "设置智能体的权限，并连接与 NodeTool 协作的工具。",
+        "integrations": "连接外部账户、配置搜索，并选择任务的运行位置。",
+        "account": "管理你的 NodeTool 账户、密钥库以及已登录设备。",
+        "privacy": "选择与 NodeTool 共享的内容并查看最近活动。",
+        "about": "查看当前版本、更新桌面应用，或获取用于技术支持的系统信息。",
+        "aboutBrowser": "查看当前版本、复制用于支持的系统详情，或打开 NodeTool 链接。"
       }
     }
   },
@@ -9745,7 +10017,8 @@
       "removeDialogTitle": "移除数据保险库？",
       "removeDialogContent": "“{{name}}”将从列表中移除。其数据库文件仍会保留在磁盘上，可以重新添加，也可以手动删除。",
       "remove": "移除",
-      "cancel": "取消"
+      "cancel": "取消",
+      "switchImpact": "每个密钥库都在磁盘上单独存储各自的工作流、素材库资源和设置。切换密钥库不会影响其他密钥库中的文件，但会重启本地服务器并重新加载窗口。"
     }
   },
   "screens4_8": {
@@ -9860,7 +10133,8 @@
         "manageProfiles": "管理配置",
         "startWorker": "启动工作器",
         "reconcile": "同步工作器状态",
-        "stopAll": "全部停止"
+        "stopAll": "全部停止",
+        "moreWorkerActions": "更多工作节点操作"
       },
       "orphanWarning": {
         "title_other": "{{count}} 个孤立工作器可能仍在产生费用，请在服务商控制台中停止它们",
@@ -10315,7 +10589,13 @@
         "takes": "版本"
       },
       "title": "场景 {{scene}}，镜头 {{shot}}",
-      "untitledEntity": "未命名参考"
+      "untitledEntity": "未命名参考",
+      "closeEditor": "关闭镜头编辑器",
+      "generateStill": "生成静帧",
+      "editStill": "编辑静帧",
+      "closeEditStill": "关闭静帧编辑器",
+      "iterate": "继续迭代片段…",
+      "deleteShot": "删除镜头"
     },
     "shotEditTable": {
       "camera": {
@@ -10421,7 +10701,9 @@
       "sound": {
         "label": "声音",
         "placeholder": "描述声音或环境音"
-      }
+      },
+      "moreDirection": "+ 更多导演说明",
+      "cameraDetails": "镜头与机位详情"
     },
     "shotEditViewer": {
       "clip": "片段",
@@ -10455,7 +10737,10 @@
       "still": "静帧",
       "stillAlt": "镜头 {{shot}}的静帧",
       "stillName": "镜头 {{shot}}",
-      "versionPosition": "第 {{current}} 个版本，共 {{total}} 个"
+      "versionPosition": "第 {{current}} 个版本，共 {{total}} 个",
+      "noClip": "尚未渲染片段。",
+      "zoomMenu": "缩放",
+      "stageActions": "预览区操作"
     }
   },
   "i18n-cont-game-06": {
@@ -10776,7 +11061,8 @@
         "sendStartCommand": "以开始连接。",
         "copyLinkCode": "复制连接代码",
         "waitingForConfirmation": "正在等待 {{provider}} 确认连接…",
-        "cancel": "取消"
+        "cancel": "取消",
+        "intro": "绑定消息账号，以便在应用外部与 NodeTool 智能体对话并启动运行。"
       },
       "integrationLink": {
         "checkingLink": "正在检查连接…",
@@ -10847,7 +11133,8 @@
         "confirmCleanupDescription": "要移除 {{cleanupCount}} 条过期记录，并清除 {{redactionCount}} 个预测中的存储数据吗？",
         "compact": "压缩",
         "clean": "清理",
-        "cancel": "取消"
+        "cancel": "取消",
+        "intro": "自动保存控制创建快照的频率。下方限制控制旧快照、运行记录和生成数据在清理移除前的保留时间。"
       }
     }
   },
@@ -10942,7 +11229,34 @@
       "shotCountOption_6": "6 个镜头",
       "shotCountOption_8": "8 个镜头",
       "shotCountOption_10": "10 个镜头",
-      "shotCountOption_12": "12 个镜头"
+      "shotCountOption_12": "12 个镜头",
+      "briefAndStyle": "简介与风格",
+      "closeBriefAndStyle": "关闭简介与风格",
+      "closeSearch": "关闭搜索",
+      "renderStillsCount_one": "渲染 {{count}} 张静帧",
+      "renderStillsCount_other": "渲染 {{count}} 张静帧",
+      "renderClipsCount_one": "渲染 {{count}} 个片段",
+      "renderClipsCount_other": "渲染 {{count}} 个片段"
+    },
+    "storyboard": {
+      "errors": {
+        "chooseModelAction": "选择模型",
+        "connectProviderAction": "连接服务商",
+        "rememberedClipModelUnavailable": "已记住的片段模型 {{model}} 不再可用，请选择其他模型。",
+        "missingKeyframe": "镜头没有可用于动画的关键帧。请先生成静帧，或将渲染模式设为直接生成。",
+        "missingStillAsset": "镜头静帧没有可用于动画的已保存素材，请先生成静帧。",
+        "missingReferenceImage": "参考模式至少需要一张已解析的参考图片。",
+        "unsupportedClipTask": "请为此镜头选择支持 {{task}} 的片段模型。",
+        "missingClipToRevise": "镜头没有可修改的片段，请先生成一个片段。",
+        "missingRevisionInstruction": "必须填写修改说明。",
+        "missingClipAsset": "镜头片段没有可修改的已保存素材，请重新渲染。",
+        "missingVideoModelToRevise": "修改此镜头前请先选择视频模型。",
+        "unsupportedVideoToVideo": "请为此镜头选择支持视频生视频的片段模型。",
+        "invalidShotDuration": "编辑视频要求镜头具有大于 0 的可播放时长。",
+        "firstShotAlreadyRendering": "第一个镜头已在渲染中，请等待其完成。",
+        "failedRecordUnavailable": "失败的渲染记录已不可用。",
+        "failedShotMissing": "此失败渲染对应的镜头已不存在。"
+      }
     }
   },
   "i18n-cont-panels-12": {
@@ -11010,11 +11324,24 @@
         "examples": "打开内置示例，或将 3D 模型、草图和时间线拖入作品。",
         "timelines": "按时间排列媒体和事件。",
         "jsScripts": "创建和管理可重复使用的 JavaScript 代码。",
-        "skills": "智能体技能：根据目标匹配的 Markdown 指令。",
+        "skills": "用于引导助手的可复用指令。",
         "assets": "浏览当前上下文中可用的素材。",
         "library": "浏览当前项目中的素材。",
         "more": "打开更多工作流、编辑器和开发者面板。",
         "files": "浏览项目文件夹中的文件。"
+      },
+      "workspaceNavigation": "工作区导航",
+      "thisProject": "当前项目",
+      "libraryScope": "素材库范围",
+      "backToMore": "返回“更多”",
+      "backToBrowse": "返回“浏览”",
+      "mobile": {
+        "projectSection": "项目",
+        "activeProject": "当前",
+        "inProject": "在 {{name}} 中",
+        "currentProject": "当前项目",
+        "home": "主页",
+        "switchProject": "切换"
       }
     },
     "queue": {
@@ -13193,7 +13520,24 @@
       "step3": "打开 chrome://extensions，启用开发者模式，点击“加载已解压的扩展程序”并选择该文件夹。",
       "copyAddress": "复制地址",
       "extensionAddressHelp": "Chrome 不会通过链接打开此地址，请将它粘贴到地址栏。如果列表中已有 NodeTool，请改为点击它的重新加载按钮。",
-      "step4": "在 Chrome 中登录 ChatGPT 和 Gemini，并保持这些标签页打开。"
+      "step4": "在 Chrome 中登录 ChatGPT 和 Gemini，并保持这些标签页打开。",
+      "updateExtension": "更新扩展",
+      "updateAvailable": "扩展有可用更新",
+      "updateAvailableWithVersions": "扩展有可用更新（v{{current}} → v{{latest}}）",
+      "updateAvailableToVersion": "扩展有可用更新（v{{latest}}）",
+      "reconnectExtension": "重新连接扩展",
+      "aheadWithVersions": "扩展 v{{current}} 比当前 NodeTool 版本（v{{latest}}）更新",
+      "aheadGeneric": "已连接的扩展比当前 NodeTool 版本更新",
+      "hostOutdated": "更新 NodeTool 后需要重新连接浏览器桥接",
+      "notice": {
+        "outdatedWithVersions": "Chrome 扩展有可用更新（v{{current}} → v{{latest}}）。请在 Chrome 中重新加载扩展，使浏览器提供方保持同步。",
+        "outdatedGeneric": "NodeTool Chrome 扩展有新版本可用。",
+        "legacyWithVersion": "你连接的 Chrome 扩展为旧版构建（可更新至 v{{latest}}）。请在 设置 → 浏览器扩展 中更新。",
+        "legacyGeneric": "你连接的 Chrome 扩展为旧版构建。请在 设置 → 浏览器扩展 中更新。",
+        "aheadWithVersions": "Chrome 扩展 v{{current}} 比当前 NodeTool 版本（v{{latest}}）更新。请更新 NodeTool 或加载匹配的内置扩展。",
+        "aheadGeneric": "你连接的 Chrome 扩展比当前 NodeTool 版本更新。",
+        "hostOutdated": "NodeTool 的浏览器桥接正在运行旧版主机进程。请在浏览器扩展设置中点击“连接到 Chrome”，然后重新加载扩展。"
+      }
     },
     "groupNode": {
       "defaultTitle": "分组",
@@ -13439,7 +13783,8 @@
       "video": "视频",
       "data": "数据",
       "utility": "实用工具"
-    }
+    },
+    "viewModeLabel": "节点视图"
   },
   "missingKeyNodes": {
     "hidden_one": "{{count}} 个节点需要你尚未添加的 API 密钥。",
@@ -14384,7 +14729,8 @@
       "description": "搜索并打开其他面板。",
       "group": {
         "workflow-tools": "工作流工具",
-        "agent-tools": "智能体工具"
+        "agent-tools": "智能体工具",
+        "project": "项目"
       },
       "category": {
         "favorites": {
@@ -14402,6 +14748,14 @@
         "skills": {
           "label": "技能",
           "description": "智能体技能：根据目标匹配的 Markdown 指令。"
+        },
+        "chats": {
+          "label": "对话",
+          "description": "与助手对话并打开以前的对话。"
+        },
+        "library": {
+          "label": "资源库",
+          "description": "浏览、排序和拖动项目中的素材。"
         }
       }
     },
@@ -15464,11 +15818,6 @@
       "newFolderName": "新文件夹名称",
       "newFolder": "新建文件夹…",
       "createError": "无法创建文件夹：{{error}}"
-    },
-    "workflowTree": {
-      "workflows": "工作流",
-      "searchPlaceholder": "搜索工作流",
-      "noWorkflows": "没有工作流"
     }
   },
   "i18n-next42-assets-grid": {
@@ -15480,7 +15829,8 @@
       "retry": "重试",
       "clearSelection": "清除选择",
       "resizeFolderPane": "调整文件夹面板大小",
-      "showAllTypes": "显示所有类型"
+      "showAllTypes": "显示所有类型",
+      "moreOptions": "更多素材库选项"
     },
     "selection": {
       "selected_one": "已选择 {{count}} 项",
@@ -15505,10 +15855,6 @@
         "favorites": {
           "title": "还没有收藏",
           "description": "为素材加星标，即可从任意文件夹找到它。"
-        },
-        "workflow": {
-          "title": "此工作流还没有输出",
-          "description": "运行工作流以生成素材，或将文件拖到这里作为输入。"
         },
         "folder": {
           "title": "此文件夹为空",
@@ -15556,13 +15902,18 @@
       "allAssets": "搜索所有素材",
       "currentFolder": "搜索当前文件夹",
       "switchToLocal": "切换到本地搜索",
-      "switchToGlobal": "切换到全局搜索"
+      "switchToGlobal": "切换到全局搜索",
+      "compactPlaceholder": "搜索"
     },
     "filters": {
       "ariaLabel": "按文件类型筛选",
       "allTypes": "所有类型",
       "collapseAll": "全部折叠",
-      "expandAll": "全部展开"
+      "expandAll": "全部展开",
+      "typeAll": "类型：全部 ({{count}})",
+      "typeSelected": "{{type}} ({{count}})",
+      "clearType": "清除",
+      "typeTrigger": "类型"
     }
   },
   "i18n-next44-fablesynth-controls": {
@@ -16461,7 +16812,10 @@
         "effects": "特效",
         "lipsync": "口型同步",
         "admin": "管理",
-        "scenes": "场景"
+        "scenes": "场景",
+        "apps": "应用",
+        "workflows": "工作流",
+        "documents": "文档"
       }
     },
     "script": {
@@ -16945,7 +17299,8 @@
       "openLeftPanel": "打开左侧面板",
       "inspector": "检查器",
       "inspectorPanel": "检查器面板",
-      "resizeInspectorPanel": "调整检查器面板大小"
+      "resizeInspectorPanel": "调整检查器面板大小",
+      "browse": "浏览"
     },
     "jobs": {
       "duration": {
@@ -18836,7 +19191,8 @@
       "extendStartDescription": "在第一帧之前引入",
       "extendDuration": "添加秒数",
       "extendSeconds_one": "+{{count}} 秒",
-      "extendSeconds_other": "+{{count}} 秒"
+      "extendSeconds_other": "+{{count}} 秒",
+      "attachFilesAndReferences": "附加文件或参考…"
     },
     "message": {
       "addToCanvas": "添加到画布",
@@ -20667,7 +21023,8 @@
     "signInChatGpt": "使用 ChatGPT 登录",
     "signingIn": "正在等待登录…",
     "signInFirst": "请先在这台电脑上登录 {{agent}}，然后即可在这里与它对话。",
-    "connectHint": "让它们在自己的终端里构建工作流、生成媒体并编辑你在 NodeTool 中的项目。"
+    "connectHint": "让它们在自己的终端里构建工作流、生成媒体并编辑你在 NodeTool 中的项目。",
+    "menuLabel": "从 Claude Code 或 Codex 使用 NodeTool"
   },
   "timelineClipPanels": {
     "noClip": "未选择片段",
@@ -20705,7 +21062,14 @@
     "ask": "询问",
     "saveFailed": "无法保存此权限。",
     "loadFailed": "无法加载工具列表。",
-    "noMatches": "没有与搜索匹配的工具。"
+    "noMatches": "没有与搜索匹配的工具。",
+    "expandAll": "全部展开",
+    "collapseAll": "全部折叠",
+    "toolCount_one": "{{count}} 个工具",
+    "toolCount_other": "{{count}} 个工具",
+    "allAsk": "每次询问",
+    "allAllowed": "全部允许",
+    "allowedCount": "已允许 {{count}} 个"
   },
   "projectFolder": {
     "name": "项目文件夹",
@@ -20840,7 +21204,8 @@
       "nodeEditor": "节点编辑器",
       "timeline": "时间线",
       "desktop": "桌面应用"
-    }
+    },
+    "currentDeviceNote": "此列表显示的是桌面应用会话，而非浏览器登录。结束此电脑的会话将退出此电脑上运行的所有 NodeTool 桌面应用。"
   },
   "storyboardText": {
     "mode": "文本",
@@ -21701,7 +22066,16 @@
       "turnOff": "关闭按含义搜索",
       "embedAgain": "重新嵌入",
       "rebuild": "重建索引",
-      "providerHint": "要使用服务商的模型，请在上方设置服务商和模型。发送给该服务商的段落：{{count}}"
+      "providerHint": "要使用服务商的模型，请在上方设置服务商和模型。发送给该服务商的段落：{{count}}",
+      "builtInLocalModel": "内置本地模型",
+      "builtInLocalImageModel": "内置本地图像模型",
+      "indexedPassages": "索引中共有 {{count}} 个片段。",
+      "passagesSentToProvider": "已发送至该服务商的片段数：{{count}}",
+      "providerSetupHint": "如需改用服务商模型，请在上方设置服务商和模型。",
+      "summaryKeyword": "关键词搜索已启用 · 已索引 {{total}} 项",
+      "summaryKeywordPartial": "关键词搜索已启用 · 已索引 {{ready}}/{{total}} 项",
+      "summarySemantic": "语义搜索已启用 ({{model}}) · 已索引 {{total}} 项",
+      "summarySemanticPartial": "语义搜索已启用 ({{model}}) · 已索引 {{ready}}/{{total}} 项"
     }
   },
   "blockout3d": {
@@ -22002,7 +22376,7 @@
       "directing": "正在导演 {{shots}}",
       "writingShots": "正在编写 {{shots}}",
       "rewritingShots": "正在重写 {{shots}}",
-      "next": "接下来查看并编辑场景和镜头。在“风格”步骤之前不会渲染静帧。",
+      "next": "接下来查看并编辑场景和镜头。你可以在画板上渲染静帧。",
       "chooseGenre": "先选择类型",
       "directorNoScreenplay": "导演没有返回剧本。",
       "story": "故事",
@@ -22025,7 +22399,8 @@
       "cameraResult_one": "为你的 {{count}} 镜头剧本添加镜头调度",
       "cameraResult_other": "为你的 {{count}} 镜头剧本添加镜头调度",
       "creatingReferences_one": "正在创建参考",
-      "creatingReferences_other": "正在创建 {{count}} 个参考"
+      "creatingReferences_other": "正在创建 {{count}} 个参考",
+      "openStoryboard": "打开故事板"
     },
     "video": {
       "draft": "起草节拍",
@@ -22254,12 +22629,28 @@
       "imageSecondary": "描述它，它会出现在你的媒体中。",
       "referenceLabel": "参考",
       "referenceSecondary": "可重复使用的角色、地点、风格或道具。",
-      "sceneLabel": "场景",
-      "sceneSecondary": "在看板上排镜头，在时间线上剪辑。",
       "toolLabel": "工具",
       "toolSecondary": "人人可用的表单。编辑会显示工作流。",
       "blankLabel": "空白文档",
-      "blankSecondary": "工作流、聊天、文本、草图、SVG、时间线、脚本、3D 等"
+      "blankSecondary": "文档、文本、草图、SVG、脚本、3D 等",
+      "timelineLabel": "新建时间线",
+      "timelineSecondary": "按顺序排列并剪辑片段与音频。",
+      "storyboardLabel": "新建故事板",
+      "storyboardSecondary": "剪辑前在画板上规划镜头。",
+      "workflowLabel": "工作流",
+      "workflowSecondary": "在画布上连接 AI 与媒体节点。",
+      "chatLabel": "聊天",
+      "chatSecondary": "提问或与助手一起创作。",
+      "mediaLabel": "图像、视频或音频",
+      "mediaSecondary": "直接生成或转换媒体",
+      "timelineTitle": "时间线",
+      "storyboardTitle": "故事板",
+      "appLabel": "应用",
+      "appSecondary": "任何人都能运行的简洁界面。",
+      "startFromExample": "从示例开始",
+      "newGame": "新建游戏",
+      "gameLabel": "游戏",
+      "gameSecondary": "构建并试玩 2D 或 3D 游戏。"
     },
     "modes": {
       "use": "使用",
@@ -22271,10 +22662,11 @@
     },
     "scenes": {
       "title": "场景",
-      "subtitle": "在看板上排镜头，在时间线上剪辑。一个场景，两种视图。",
-      "new": "新建场景",
-      "emptyTitle": "还没有场景",
-      "emptyDescription": "场景收纳你的镜头。在看板上规划，再在时间线上剪辑。"
+      "subtitle": "此项目中的故事板和时间线。",
+      "newTimeline": "新建时间线",
+      "newStoryboard": "新建故事板",
+      "emptyTitle": "还没有故事板或时间线",
+      "emptyDescription": "创建故事板来规划镜头，或创建时间线来排列和剪辑片段。"
     },
     "filter": {
       "label": "显示",
@@ -22292,7 +22684,8 @@
       "product": "湿润黑石上的玻璃香水瓶，影棚产品照",
       "drone": "日出时在雾气松林上空上升的无人机镜头",
       "rain": "夜晚霓虹街道上的雨，缓慢推镜",
-      "theme": "带柔和弦乐的平静钢琴主题，30 秒"
+      "theme": "带柔和弦乐的平静钢琴主题，30 秒",
+      "openExample": "或打开现成示例"
     },
     "take": {
       "edit": "编辑"
@@ -22302,6 +22695,158 @@
       "location": "地点",
       "style": "风格",
       "prop": "道具"
+    }
+  },
+  "portal": {
+    "appsPage": {
+      "title": "应用",
+      "subtitle": "打开你自己的应用，或从现成的示例应用开始。",
+      "scopeLabel": "筛选应用",
+      "scopeAll": "全部",
+      "scopeMine": "我的应用",
+      "scopeExamples": "示例",
+      "myAppsTitle": "我的应用",
+      "examplesTitle": "示例应用",
+      "emptyMineTitle": "还没有应用",
+      "emptyMineDescription": "创建一个应用，把工作流变成面向团队的专用工具。",
+      "operationCount_one": "{{count}} 个操作",
+      "operationCount_other": "{{count}} 个操作",
+      "createFailed": "无法创建应用。",
+      "exampleBadge": "示例"
+    },
+    "workflowsPage": {
+      "title": "工作流",
+      "subtitle": "打开你自己的工作流，或从现成的示例开始。",
+      "searchPlaceholder": "按名称或标签搜索工作流",
+      "searchLabel": "搜索工作流",
+      "scopeLabel": "筛选工作流",
+      "scopeAll": "全部",
+      "scopeMine": "我的工作流",
+      "scopeExamples": "示例",
+      "myWorkflowsTitle": "我的工作流",
+      "examplesTitle": "示例工作流",
+      "count_one": "{{count}} 个工作流",
+      "count_other": "{{count}} 个工作流",
+      "nodeCount_one": "{{count}} 个节点",
+      "nodeCount_other": "{{count}} 个节点",
+      "loading": "正在加载工作流",
+      "loadErrorTitle": "无法加载工作流",
+      "emptyMineTitle": "还没有工作流",
+      "emptyMineDescription": "创建一个工作流，在画布上连接模型、提示词和工具。",
+      "noSearchResultsTitle": "没有符合搜索条件的工作流",
+      "createFailed": "无法创建工作流。",
+      "untitled": "未命名工作流",
+      "exampleBadge": "示例"
+    },
+    "documentsPage": {
+      "eyebrow": "{{project}} · 项目文档",
+      "title": "文档",
+      "subtitle": "{{project}} 中的故事板、时间线、工作流、应用、脚本、草图、3D 模型和游戏。",
+      "startFromExample": "从示例开始",
+      "newDocument": "新建",
+      "searchPlaceholder": "搜索文档",
+      "filterLabel": "文档类型筛选",
+      "filters": {
+        "all": "全部",
+        "storyboards": "故事板",
+        "timelines": "时间线",
+        "workflows": "工作流",
+        "apps": "应用",
+        "sketches": "草图",
+        "text": "文本",
+        "model3d": "3D",
+        "games": "游戏",
+        "scripts": "脚本"
+      },
+      "types": {
+        "storyboard": "故事板",
+        "timeline": "时间线",
+        "workflow": "工作流",
+        "application": "应用",
+        "sketch": "草图",
+        "svg": "SVG",
+        "text": "文本",
+        "script": "脚本",
+        "jsscript": "JS 脚本",
+        "model3d": "3D 模型",
+        "game": "游戏"
+      },
+      "summaries": {
+        "storyboard": "分镜故事板",
+        "timeline": "视频时间线",
+        "workflow": "节点工作流",
+        "application": "迷你应用",
+        "sketch": "分层草图",
+        "svg": "矢量图形",
+        "text": "文本文档",
+        "script": "旁白脚本",
+        "jsscript": "JavaScript 脚本",
+        "model3d": "3D 模型",
+        "game": "可玩游戏"
+      },
+      "loadFailed": "无法加载项目文档",
+      "loading": "正在加载文档…",
+      "emptyTitle": "{{project}} 中还没有文档",
+      "emptyDescription": "新建一个文档，或从现成的示例开始。",
+      "noMatchesTitle": "{{project}} 中没有匹配的文档",
+      "noMatchesDescription": "尝试其他搜索词或清除当前筛选条件。",
+      "clearFilters": "清除筛选",
+      "listLabel": "项目文档",
+      "updated": "更新于 {{time}}",
+      "open": "打开",
+      "sortedByUpdated": "按最近更新排序",
+      "sort": {
+        "updated": "最近更新",
+        "name": "名称 A–Z",
+        "type": "类型",
+        "ariaLabel": "排序文档：{{sort}}"
+      },
+      "view": {
+        "ariaLabel": "视图模式",
+        "grid": "网格视图",
+        "list": "列表视图"
+      }
+    }
+  },
+  "timelineRedesign": {
+    "layout": {
+      "simple": "简洁",
+      "edit": "剪辑",
+      "script": "脚本",
+      "audio": "音频",
+      "custom": "自定义",
+      "customDockable": "自定义（可停靠）",
+      "saveLayoutAs": "布局另存为…",
+      "resetLayout": "重置布局",
+      "resizeLeftPane": "调整左侧面板大小",
+      "resizeRightPane": "调整右侧面板大小",
+      "closePanel": "关闭面板",
+      "versionHistory": "版本历史"
+    },
+    "preview": {
+      "moreOptions": "预览选项",
+      "stepFrameHint": "←/→ 逐帧移动",
+      "volume": "音量"
+    },
+    "toolbar": {
+      "moreTools": "更多工具",
+      "view": "视图",
+      "barsRuler": "小节标尺",
+      "trackHeight": "轨道高度"
+    },
+    "trackHeader": {
+      "moreActions": "轨道操作",
+      "targetTrack": "目标轨道",
+      "syncLock": "同步锁定",
+      "effectsChain": "效果链",
+      "automation": "自动化"
+    },
+    "inspector": {
+      "effectControls": "效果控制",
+      "motion": "运动",
+      "color": "色彩",
+      "ai": "AI",
+      "shot": "镜头"
     }
   }
 }

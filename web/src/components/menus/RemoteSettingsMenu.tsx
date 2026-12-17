@@ -1,19 +1,21 @@
-/** @jsxImportSource @emotion/react */
-import SaveIcon from "@mui/icons-material/Save";
+import SaveOutlinedIcon from "@mui/icons-material/SaveOutlined";
 import { useTranslation } from "react-i18next";
 
 import type React from "react";
 import { useMemo, useState, useCallback, useEffect, memo, Fragment } from "react";
 
 import {
-  TextInput,
-  Text,
+  Box,
+  Caption,
+  CollapsibleSection,
   EditorButton,
-  SelectField,
-  getSpacingPx,
-  SPACING,
   EmptyState,
-  LoadingSpinner
+  FlexColumn,
+  LoadingSpinner,
+  SelectField,
+  SPACING,
+  Text,
+  TextInput
 } from "../ui_primitives";
 import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
 import useRemoteSettingsStore, {
@@ -24,8 +26,6 @@ import {
   MODEL_QUERY_KEYS,
   PROVIDER_QUERY_KEYS
 } from "../../stores/resourceChangeHandler";
-import { useTheme } from "@mui/material/styles";
-import { getSharedSettingsStyles } from "./settingsMenuStyles";
 import { formatSettingLabel } from "./settingsLabel";
 import ExternalLink from "../common/ExternalLink";
 import SearchProviderSection from "./SearchProviderSection";
@@ -271,6 +271,105 @@ const SETTING_CREDENTIAL_KEYS: Record<string, string> = {
   AKI_API_KEY: "AKI_API_KEY"
 };
 
+/** Plain-language descriptions shown below each remote meta-section heading. */
+const SECTION_INTROS: Readonly<Record<string, { key: string; fallback: string }>> = {
+  "local-model-servers": {
+    key: "screens4_5.remoteSettings.sectionIntros.local-model-servers",
+    fallback:
+      "Configure addresses and runtime options for model servers running on this computer or your local network."
+  },
+  "library-search": {
+    key: "screens4_5.remoteSettings.sectionIntros.library-search",
+    fallback:
+      "Search your own saved assets, prompts, and project documents by meaning as well as by file name."
+  },
+  "provider-options": {
+    key: "screens4_5.remoteSettings.sectionIntros.provider-options",
+    fallback:
+      "Optional region endpoints and routing flags for specific cloud model providers."
+  },
+  observability: {
+    key: "screens4_5.remoteSettings.sectionIntros.observability",
+    fallback:
+      "Send workflow run traces to external monitoring tools for debugging and auditing."
+  },
+  "data-and-storage": {
+    key: "screens4_5.remoteSettings.sectionIntros.data-and-storage",
+    fallback:
+      "Configure optional external database and backend storage connections."
+  },
+  other: {
+    key: "screens4_5.remoteSettings.sectionIntros.other",
+    fallback:
+      "Additional server configuration options registered by installed packages."
+  }
+};
+
+/** Friendly labels and placeholders for verbose env-var setting names. */
+const FRIENDLY_SETTING_METADATA: Readonly<
+  Record<string, { labelKey: string; labelFallback: string; placeholder?: string }>
+> = {
+  NODETOOL_SEARCH_SEMANTIC: {
+    labelKey: "screens4_5.remoteSettings.fields.searchSemantic",
+    labelFallback: "Semantic search"
+  },
+  NODETOOL_SEARCH_EMBEDDING_PROVIDER: {
+    labelKey: "screens4_5.remoteSettings.fields.searchEmbeddingProvider",
+    labelFallback: "Embedding provider",
+    placeholder: "transformers_js or openai"
+  },
+  NODETOOL_SEARCH_EMBEDDING_MODEL: {
+    labelKey: "screens4_5.remoteSettings.fields.searchEmbeddingModel",
+    labelFallback: "Embedding model",
+    placeholder: "Xenova/all-MiniLM-L6-v2"
+  },
+  NODETOOL_SEARCH_EXCLUDED_PROJECTS: {
+    labelKey: "screens4_5.remoteSettings.fields.searchExcludedProjects",
+    labelFallback: "Excluded projects",
+    placeholder: "project-id-1, project-id-2"
+  },
+  NODETOOL_SEARCH_DAILY_SPEND_LIMIT: {
+    labelKey: "screens4_5.remoteSettings.fields.searchDailySpendLimit",
+    labelFallback: "Daily spend limit (USD)",
+    placeholder: "No limit"
+  },
+  NODETOOL_SEARCH_CAPTION_MODEL: {
+    labelKey: "screens4_5.remoteSettings.fields.searchCaptionModel",
+    labelFallback: "Image caption model",
+    placeholder: "openai:gpt-4o-mini"
+  },
+  NODETOOL_SEARCH_TRANSCRIPT_MODEL: {
+    labelKey: "screens4_5.remoteSettings.fields.searchTranscriptModel",
+    labelFallback: "Audio & video transcript model",
+    placeholder: "openai:whisper-1"
+  },
+  NODETOOL_SEARCH_IMAGE_EMBEDDING_MODEL: {
+    labelKey: "screens4_5.remoteSettings.fields.searchImageEmbeddingModel",
+    labelFallback: "Image embedding model",
+    placeholder: "transformers_js:Xenova/clip-vit-base-patch32"
+  }
+};
+
+/**
+ * Technical model-ID and limit overrides inside Library Search that stay
+ * folded behind "Advanced model settings" so the calm status card leads.
+ */
+const ADVANCED_LIBRARY_SEARCH_VARS: ReadonlySet<string> = new Set([
+  "NODETOOL_SEARCH_EMBEDDING_PROVIDER",
+  "NODETOOL_SEARCH_EMBEDDING_MODEL",
+  "NODETOOL_SEARCH_IMAGE_EMBEDDING_MODEL",
+  "NODETOOL_SEARCH_CAPTION_MODEL",
+  "NODETOOL_SEARCH_TRANSCRIPT_MODEL",
+  "NODETOOL_SEARCH_EXCLUDED_PROJECTS",
+  "NODETOOL_SEARCH_DAILY_SPEND_LIMIT"
+]);
+
+function formatEnumOptionLabel(option: string): string {
+  if (option === "on") return "On";
+  if (option === "off") return "Off";
+  return option;
+}
+
 interface SettingItemProps {
   setting: SettingWithValue;
   value: string;
@@ -283,6 +382,11 @@ const SettingItem = memo(function SettingItem({
   onChange
 }: SettingItemProps) {
   const { t } = useTranslation();
+  const friendly = FRIENDLY_SETTING_METADATA[setting.env_var];
+  const label = friendly
+    ? t(friendly.labelKey, friendly.labelFallback)
+    : formatSettingLabel(setting.env_var);
+
   const handleChange = useCallback(
     (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
       onChange(setting.env_var, e.target.value);
@@ -297,47 +401,64 @@ const SettingItem = memo(function SettingItem({
     [setting.env_var, onChange]
   );
 
-  const selectOptions = useMemo(
-    () =>
-      (setting.enum ?? []).map((option: string) => ({
-        value: option,
-        label: option
-      })),
-    [setting.enum]
-  );
+  const selectOptions = useMemo(() => {
+    const base = (setting.enum ?? []).map((option: string) => ({
+      value: option,
+      label:
+        option === "on"
+          ? t("screens4_5.remoteSettings.enumOn", "On")
+          : option === "off"
+            ? t("screens4_5.remoteSettings.enumOff", "Off")
+            : formatEnumOptionLabel(option)
+    }));
+    // Show an explicit default choice when the backend setting is unset so
+    // the SelectField never renders as an empty blank box.
+    if (!value && !(setting.enum ?? []).includes("")) {
+      return [
+        {
+          value: "",
+          label: t("screens4_5.remoteSettings.defaultOption", "Default (automatic)")
+        },
+        ...base
+      ];
+    }
+    return base;
+  }, [setting.enum, value, t]);
 
   const handleKeyDown = useCallback((e: React.KeyboardEvent) => {
     e.stopPropagation();
   }, []);
 
   return (
-    <div className="settings-item large">
+    <FlexColumn gap={SPACING.sm} className="settings-item">
       {setting.enum && setting.enum.length > 0 ? (
-        <div onKeyDown={handleKeyDown}>
+        <Box onKeyDown={handleKeyDown}>
           <SelectField
             id={`${setting.env_var.toLowerCase()}-select`}
-            label={formatSettingLabel(setting.env_var)}
+            label={label}
             value={value || ""}
             onChange={handleSelectChange}
             options={selectOptions}
             description={setting.description || undefined}
           />
-        </div>
+        </Box>
       ) : (
         <TextInput
           type={setting.is_secret ? "password" : "text"}
           autoComplete="off"
           id={`${setting.env_var.toLowerCase()}-input`}
-          label={formatSettingLabel(setting.env_var)}
+          label={label}
+          placeholder={friendly?.placeholder}
           helperText={setting.description || undefined}
           value={value || ""}
           onChange={handleChange}
           size="small"
+          fullWidth
           onKeyDown={handleKeyDown}
         />
       )}
       {SETTING_LINKS[setting.env_var] && (
-        <div style={{ marginTop: getSpacingPx(SPACING.md) }}>
+        <Box>
           <ExternalLink
             href={SETTING_LINKS[setting.env_var]}
             tooltipText={SETTING_CREDENTIAL_KEYS[setting.env_var]
@@ -348,9 +469,9 @@ const SettingItem = memo(function SettingItem({
               ? t(`screens4_5.remoteSettings.credentials.${SETTING_CREDENTIAL_KEYS[setting.env_var]}.button`)
               : t("screens4_5.remoteSettings.credentials.genericButton")}
           </ExternalLink>
-        </div>
+        </Box>
       )}
-    </div>
+    </FlexColumn>
   );
 });
 
@@ -377,11 +498,13 @@ const SETTING_SEARCH_ALIASES: Readonly<Record<string, string>> = {
   KLING_REGION: "可灵 地域 区域 中国 china mainland"
 };
 
-const settingMatches = (setting: SettingWithValue, search: string): boolean =>
-  matchesSearch(
-    `${formatSettingLabel(setting.env_var)} ${setting.env_var} ${setting.description ?? ""} ${SETTING_SEARCH_ALIASES[setting.env_var] ?? ""}`,
+const settingMatches = (setting: SettingWithValue, search: string): boolean => {
+  const friendly = FRIENDLY_SETTING_METADATA[setting.env_var]?.labelFallback ?? "";
+  return matchesSearch(
+    `${friendly} ${formatSettingLabel(setting.env_var)} ${setting.env_var} ${setting.description ?? ""} ${SETTING_SEARCH_ALIASES[setting.env_var] ?? ""}`,
     search
   );
+};
 
 const RemoteSettings = ({ search = "", only, exclude }: RemoteSettingsProps) => {
   const { t } = useTranslation();
@@ -400,6 +523,7 @@ const RemoteSettings = ({ search = "", only, exclude }: RemoteSettingsProps) => 
   const [settingValues, setSettingValues] = useState<Record<string, string>>(
     {}
   );
+  const [libraryAdvancedOpen, setLibraryAdvancedOpen] = useState(false);
 
   // Initialize setting values from fetched data or store settings (non-secrets only)
   useEffect(() => {
@@ -569,42 +693,62 @@ const RemoteSettings = ({ search = "", only, exclude }: RemoteSettingsProps) => 
     );
   }, [addNotification, settingValues, updateSettingsMutation, data, t]);
 
-  const theme = useTheme();
+  const showSearchProvider = Boolean(
+    data &&
+      (only
+        ? only.includes("search-provider")
+        : hasVisibleSettings && !(exclude ?? []).includes("search-provider"))
+  );
+  const hasRenderedContent = hasVisibleSettings || showSearchProvider;
 
   return (
     <>
       {isLoading && !only && (
         <LoadingSpinner text={t("screens4_5.remoteSettings.loading")} />
       )}
-      {isSuccess && hasVisibleSettings && (
-        <div
-          className="remote-settings-content"
-          css={getSharedSettingsStyles(theme)}
-        >
-          <div className="settings-main-content">
-            {/* Render meta-sections in the fixed order; the Web-search picker
-                (SearchProviderSection) sits right after Local Model Servers. */}
-            {META_SECTION_GROUPS.map((section) => {
-              const sec = sectionsMap.get(section.key);
-              const heading = t(
-                `screens4_5.remoteSettings.sections.${section.key}`
-              );
-              const headingMatches = sec
-                ? matchesSearch(heading, search)
-                : false;
-              const visibleSettings = sec
-                ? sec.entries.flatMap(({ settings }) =>
-                    headingMatches
-                      ? settings
-                      : settings.filter((setting) =>
-                          settingMatches(setting, search)
-                        )
+      {isSuccess && hasRenderedContent && (
+        <FlexColumn gap={SPACING.xl} className="remote-settings-sections">
+          {/* Render meta-sections in the fixed order; the Web-search picker
+              (SearchProviderSection) sits right after Local Model Servers. */}
+          {META_SECTION_GROUPS.map((section) => {
+            const sec = sectionsMap.get(section.key);
+            const heading = t(
+              `screens4_5.remoteSettings.sections.${section.key}`
+            );
+            const intro = SECTION_INTROS[section.key];
+            const headingMatches = sec
+              ? matchesSearch(heading, search)
+              : false;
+            const visibleSettings = sec
+              ? sec.entries.flatMap(({ settings }) =>
+                  headingMatches
+                    ? settings
+                    : settings.filter((setting) =>
+                        settingMatches(setting, search)
+                      )
+                )
+              : [];
+            const primaryLibrarySettings =
+              section.key === "library-search"
+                ? visibleSettings.filter(
+                    (setting) => !ADVANCED_LIBRARY_SEARCH_VARS.has(setting.env_var)
+                  )
+                : visibleSettings;
+            const advancedLibrarySettings =
+              section.key === "library-search"
+                ? visibleSettings.filter((setting) =>
+                    ADVANCED_LIBRARY_SEARCH_VARS.has(setting.env_var)
                   )
                 : [];
-              return (
-                <Fragment key={section.key}>
-                  {sec && visibleSettings.length > 0 && (
-                    <div className="settings-section">
+            const hasSearchQuery = search.trim().length > 0;
+            const showAdvancedLibrary =
+              libraryAdvancedOpen ||
+              (hasSearchQuery && !headingMatches && advancedLibrarySettings.length > 0);
+            return (
+              <Fragment key={section.key}>
+                {sec && visibleSettings.length > 0 && (
+                  <FlexColumn gap={SPACING.lg} className="settings-section">
+                    <FlexColumn gap={SPACING.xs}>
                       <Text
                         size="big"
                         id={sec.key}
@@ -612,62 +756,108 @@ const RemoteSettings = ({ search = "", only, exclude }: RemoteSettingsProps) => 
                       >
                         {heading}
                       </Text>
-                      {visibleSettings.map((setting) => (
-                        <Fragment key={setting.env_var}>
-                          <SettingItem
-                            setting={setting}
-                            value={settingValues[setting.env_var] || ""}
-                            onChange={handleChange}
-                          />
-                          {/* Saving the address checks the server (study-18-I2). */}
-                          {setting.env_var === "COMFY_SERVER_URL" && (
-                            <ComfyServerStatusLine />
-                          )}
-                        </Fragment>
-                      ))}
-                      {section.key === "library-search" && (
-                        <LibrarySearchStatusPanel />
+                      {intro && (
+                        <Caption color="secondary">
+                          {t(intro.key, intro.fallback)}
+                        </Caption>
                       )}
-                    </div>
-                  )}
-                  {section.key === "local-model-servers" && data && !only && (
-                    <SearchProviderSection
-                      settingValues={settingValues}
-                      onChange={handleChange}
-                      search={search}
-                    />
-                  )}
-                </Fragment>
-              );
-            })}
+                    </FlexColumn>
+                    {section.key === "library-search" && (
+                      <LibrarySearchStatusPanel />
+                    )}
+                    {primaryLibrarySettings.length > 0 && (
+                      <FlexColumn gap={SPACING.lg}>
+                        {primaryLibrarySettings.map((setting) => (
+                          <Fragment key={setting.env_var}>
+                            <SettingItem
+                              setting={setting}
+                              value={settingValues[setting.env_var] || ""}
+                              onChange={handleChange}
+                            />
+                            {/* Saving the address checks the server (study-18-I2). */}
+                            {setting.env_var === "COMFY_SERVER_URL" && (
+                              <ComfyServerStatusLine />
+                            )}
+                          </Fragment>
+                        ))}
+                      </FlexColumn>
+                    )}
+                    {advancedLibrarySettings.length > 0 && (
+                      <CollapsibleSection
+                        title={
+                          <Text size="small">
+                            {t(
+                              "screens4_5.remoteSettings.advancedModelSettings",
+                              { defaultValue: "Advanced model settings" }
+                            )}
+                          </Text>
+                        }
+                        open={showAdvancedLibrary}
+                        onToggle={setLibraryAdvancedOpen}
+                        compact
+                        iconPosition="end"
+                        unmountOnExit
+                      >
+                        <FlexColumn gap={SPACING.lg} sx={{ pt: SPACING.md }}>
+                          {advancedLibrarySettings.map((setting) => (
+                            <SettingItem
+                              key={setting.env_var}
+                              setting={setting}
+                              value={settingValues[setting.env_var] || ""}
+                              onChange={handleChange}
+                            />
+                          ))}
+                        </FlexColumn>
+                      </CollapsibleSection>
+                    )}
+                  </FlexColumn>
+                )}
+                {section.key === "local-model-servers" && showSearchProvider && (
+                  <SearchProviderSection
+                    settingValues={settingValues}
+                    onChange={handleChange}
+                    search={search}
+                  />
+                )}
+              </Fragment>
+            );
+          })}
 
-            {isDirty && (
-              <div className="save-button-container">
-                <Text className="save-bar-message">{t("screens4_5.remoteSettings.unsavedChanges")}</Text>
-                <EditorButton
-                  variant="text"
-                  onClick={handleDiscard}
-                  disabled={updateSettingsMutation.isPending}
-                >
-                  {t("screens4_5.remoteSettings.discard")}
-                </EditorButton>
-                <EditorButton
-                  variant="contained"
-                  color="primary"
-                  onClick={handleSave}
-                  className="save-button"
-                  startIcon={<SaveIcon />}
-                  loading={updateSettingsMutation.isPending}
-                >
-                  {updateSettingsMutation.isPending ? t("screens4_5.remoteSettings.saving") : t("screens4_5.remoteSettings.saveChanges")}
-                </EditorButton>
-              </div>
-            )}
-          </div>
-        </div>
+          {isDirty && (
+            <div className="save-button-container">
+              <Text className="save-bar-message">
+                {t("screens4_5.remoteSettings.unsavedChanges")}
+              </Text>
+              <EditorButton
+                variant="text"
+                color="inherit"
+                onClick={handleDiscard}
+                disabled={updateSettingsMutation.isPending}
+              >
+                {t("screens4_5.remoteSettings.discard")}
+              </EditorButton>
+              <EditorButton
+                variant="contained"
+                color="primary"
+                onClick={handleSave}
+                className="save-button"
+                startIcon={<SaveOutlinedIcon />}
+                loading={updateSettingsMutation.isPending}
+              >
+                {updateSettingsMutation.isPending
+                  ? t("screens4_5.remoteSettings.saving")
+                  : t("screens4_5.remoteSettings.saveChanges")}
+              </EditorButton>
+            </div>
+          )}
+        </FlexColumn>
       )}
-      {isSuccess && !hasVisibleSettings && !only && (
-        <EmptyState variant="no-data" size="small" title={t("screens4_5.remoteSettings.empty")} />
+      {isSuccess && !hasRenderedContent && !only && (
+        <EmptyState
+          variant="no-data"
+          size="small"
+          title={t("screens4_5.remoteSettings.empty")}
+        />
       )}
     </>
   );

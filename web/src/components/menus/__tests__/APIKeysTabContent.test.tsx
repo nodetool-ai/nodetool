@@ -22,7 +22,9 @@ jest.mock("../../../hooks/useProviders", () => ({
   })
 }));
 jest.mock("../GoogleWorkspaceCard", () => () => null);
-jest.mock("../DefaultModelsMenu", () => () => null);
+jest.mock("../DefaultModelsMenu", () => () => (
+  <div data-testid="default-models-menu-stub">Default models form</div>
+));
 jest.mock("../RemoteSettingsMenu", () => () => null);
 // The custom-provider section lists the user's endpoints over tRPC; this suite
 // has no server, and an empty catalog is the state it renders here.
@@ -48,6 +50,7 @@ const mockUpdateSecret = jest.fn();
 const mockValidateSecret = jest.fn();
 const mockDeleteSecret = jest.fn();
 jest.mock("../../../stores/SecretsStore", () => ({
+  ...jest.requireActual("../../../stores/SecretsStore"),
   __esModule: true,
   default: <T,>(
     selector: (state: {
@@ -123,7 +126,7 @@ describe("APIKeysTabContent on a hosted deployment", () => {
     expect(screen.getByText("Anthropic")).toBeInTheDocument();
     expect(screen.getAllByText("OpenAI")).toHaveLength(1);
     expect(
-      screen.getByRole("button", { name: /sign in with openai/i })
+      screen.getByRole("button", { name: /sign in with chatgpt/i })
     ).toBeInTheDocument();
     expect(screen.queryByText("Claude Code")).not.toBeInTheDocument();
   });
@@ -213,5 +216,127 @@ describe("APIKeysTabContent on a hosted deployment", () => {
         "k-or-v1-missing-leading-s"
       )
     );
+  });
+
+  it("renders settings-heading anchors in priority order and auto-expands default-models on anchor request", () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } }
+    });
+    const { container, rerender } = render(
+      <QueryClientProvider client={queryClient}>
+        <ThemeProvider theme={mockTheme}>
+          <APIKeysTabContent />
+        </ThemeProvider>
+      </QueryClientProvider>
+    );
+
+    const headingIds = Array.from(
+      container.querySelectorAll<HTMLElement>(".settings-heading[id]")
+    ).map((el) => el.id);
+    expect(headingIds).toEqual([
+      "default-models",
+      "on-this-computer",
+      "provider-catalog",
+      "custom-providers"
+    ]);
+
+    const defaultModelsButton = screen.getByRole("button", {
+      name: /choose default models/i
+    });
+    expect(defaultModelsButton).toHaveAttribute("aria-expanded", "false");
+
+    rerender(
+      <QueryClientProvider client={queryClient}>
+        <ThemeProvider theme={mockTheme}>
+          <APIKeysTabContent activeAnchor="default-models" />
+        </ThemeProvider>
+      </QueryClientProvider>
+    );
+    expect(defaultModelsButton).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByTestId("default-models-menu-stub")).toBeInTheDocument();
+  });
+
+  it("does not show No providers found when searching default models or custom endpoints", () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } }
+    });
+    const { rerender } = render(
+      <QueryClientProvider client={queryClient}>
+        <ThemeProvider theme={mockTheme}>
+          <APIKeysTabContent searchTerm="default models" />
+        </ThemeProvider>
+      </QueryClientProvider>
+    );
+
+    expect(screen.queryByText("No providers found")).not.toBeInTheDocument();
+    expect(document.getElementById("default-models")).toBeInTheDocument();
+
+    rerender(
+      <QueryClientProvider client={queryClient}>
+        <ThemeProvider theme={mockTheme}>
+          <APIKeysTabContent searchTerm="custom" />
+        </ThemeProvider>
+      </QueryClientProvider>
+    );
+    expect(screen.queryByText("No providers found")).not.toBeInTheDocument();
+    expect(document.getElementById("custom-providers")).toBeInTheDocument();
+  });
+
+  it("exposes Test connection and Remove key inside the Manage dialog for configured providers", async () => {
+    const user = userEvent.setup();
+    const openRouterSecret = mockSecrets.find(
+      (s) => s.key === "OPENROUTER_API_KEY"
+    );
+    if (openRouterSecret) {
+      openRouterSecret.is_configured = true;
+    }
+    try {
+      const queryClient = new QueryClient({
+        defaultOptions: { queries: { retry: false } }
+      });
+      render(
+        <QueryClientProvider client={queryClient}>
+          <ThemeProvider theme={mockTheme}>
+            <APIKeysTabContent />
+          </ThemeProvider>
+        </QueryClientProvider>
+      );
+
+      const openRouterCard = screen.getByRole("article", {
+        name: "OpenRouter"
+      });
+      expect(
+        within(openRouterCard).queryByRole("button", { name: /^test$/i })
+      ).not.toBeInTheDocument();
+      await user.click(
+        within(openRouterCard).getByRole("button", { name: /^manage$/i })
+      );
+
+      const dialog = screen.getByRole("dialog");
+      await user.click(
+        within(dialog).getByRole("button", { name: /test connection/i })
+      );
+      await waitFor(() =>
+        expect(mockValidateSecret).toHaveBeenCalledWith("OPENROUTER_API_KEY")
+      );
+      expect(
+        within(dialog).getByText("OpenRouter accepted the key.")
+      ).toBeInTheDocument();
+
+      await user.click(
+        within(dialog).getByRole("button", { name: /remove key/i })
+      );
+      const confirmDialog = await screen.findByRole("dialog");
+      await user.click(
+        within(confirmDialog).getByRole("button", { name: /^delete$/i })
+      );
+      await waitFor(() =>
+        expect(mockDeleteSecret).toHaveBeenCalledWith("OPENROUTER_API_KEY")
+      );
+    } finally {
+      if (openRouterSecret) {
+        openRouterSecret.is_configured = false;
+      }
+    }
   });
 });

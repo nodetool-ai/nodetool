@@ -2,8 +2,12 @@ import { renderHook, act } from "@testing-library/react";
 import { useBottomPanelStore } from "../../../stores/BottomPanelStore";
 import {
   useResizeBottomPanel,
+  bottomPanelHeight,
+  BOTTOM_PANEL_STRIP_HEIGHT,
   BOTTOM_PANEL_MIN_DRAG_SIZE,
-  BOTTOM_PANEL_MAX_SIZE
+  BOTTOM_PANEL_MAX_SIZE,
+  setBottomStripVisible,
+  useBottomStripVisible
 } from "../useResizeBottomPanel";
 
 beforeEach(() => {
@@ -123,5 +127,18 @@ describe("useResizeBottomPanel", () => {
 
     expect(clearSpy).toHaveBeenCalled();
     clearSpy.mockRestore();
+  });
+
+  it("collapses to 0px when closed without strip content and 32px when strip content is shown", () => {
+    expect(bottomPanelHeight(false, 320, 900, false)).toBe(0);
+    expect(bottomPanelHeight(false, 320, 900, true)).toBe(BOTTOM_PANEL_STRIP_HEIGHT);
+    expect(bottomPanelHeight(true, 320, 900, false)).toBe(320);
+
+    const { result } = renderHook(() => useBottomStripVisible());
+    expect(result.current).toBe(false);
+    act(() => setBottomStripVisible(true));
+    expect(result.current).toBe(true);
+    act(() => setBottomStripVisible(false));
+    expect(result.current).toBe(false);
   });
 });

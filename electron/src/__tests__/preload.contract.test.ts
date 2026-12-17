@@ -31,6 +31,12 @@ const IpcChannels = {
   SERVER_STARTED: "server-started",
   SERVER_LOG: "server-log",
   SERVER_ERROR: "server-error",
+  UPDATE_PROGRESS: "update-progress",
+  UPDATE_AVAILABLE: "update-available",
+  UPDATE_GET_STATE: "update-get-state",
+  UPDATE_CHECK: "update-check",
+  UPDATE_STATE_CHANGED: "update-state-changed",
+  INSTALL_UPDATE: "install-update",
   WINDOW_CLOSE: "window-close",
   WINDOW_MINIMIZE: "window-minimize",
   WINDOW_MAXIMIZE: "window-maximize",
@@ -91,6 +97,7 @@ const IpcChannels = {
   CLOUD_ACCOUNT_CANCEL_SIGN_IN: "cloud-account-cancel-sign-in",
   CLOUD_ACCOUNT_SIGN_OUT: "cloud-account-sign-out",
   CLOUD_ACCOUNT_EVENT: "cloud-account-event",
+  CLOUD_WINDOW_ORIGIN: "cloud-window-origin",
 } as const;
 
 jest.mock("../types.d", () => ({ IpcChannels, IpcEvents: {} }));
@@ -136,6 +143,7 @@ describe("preload contract", () => {
       "workflows",
       "packages",
       "nodePacks",
+      "updates",
       "settings",
       "dialog",
       "files",
@@ -223,8 +231,13 @@ describe("preload contract", () => {
   test("settings update-channel methods route to expected IPC channels", () => {
     jest.mocked(electronMock.ipcRenderer.invoke).mockClear();
 
-    api.settings.getUpdateChannel();
-    api.settings.setUpdateChannel("nightly");
+    expect(api.settings.getAutoUpdates).toBeDefined();
+    expect(api.settings.setAutoUpdates).toBeDefined();
+    expect(api.settings.getUpdateChannel).toBeDefined();
+    expect(api.settings.setUpdateChannel).toBeDefined();
+
+    api.settings.getUpdateChannel!();
+    api.settings.setUpdateChannel!("nightly");
 
     const channels = jest.mocked(electronMock.ipcRenderer.invoke).mock.calls
       .map((c: unknown[]) => c[0]);
@@ -233,6 +246,77 @@ describe("preload contract", () => {
       IpcChannels.SETTINGS_GET_UPDATE_CHANNEL,
       IpcChannels.SETTINGS_SET_UPDATE_CHANNEL,
     ]);
+  });
+
+  test("updates namespace methods route to expected IPC channels in local windows", () => {
+    jest.mocked(electronMock.ipcRenderer.invoke).mockClear();
+    jest.mocked(electronMock.ipcRenderer.on).mockClear();
+
+    const updates = api.updates;
+    expect(updates).toBeDefined();
+    // Compile-time check that Window["api"]["updates"] matches preload exposure.
+    const typedUpdates: NonNullable<Window["api"]["updates"]> = updates!;
+    expect(typedUpdates).toBeDefined();
+
+    updates!.getState();
+    updates!.checkForUpdates();
+    updates!.restartAndInstall();
+    const unsubState = updates!.onStateChange(() => {});
+    const unsubAvailable = updates!.onAvailable(() => {});
+
+    expect(
+      jest.mocked(electronMock.ipcRenderer.invoke).mock.calls.map((c: unknown[]) => c[0]),
+    ).toEqual([
+      IpcChannels.UPDATE_GET_STATE,
+      IpcChannels.UPDATE_CHECK,
+      IpcChannels.INSTALL_UPDATE,
+    ]);
+    expect(
+      jest.mocked(electronMock.ipcRenderer.on).mock.calls.map((c: unknown[]) => c[0]),
+    ).toEqual([
+      IpcChannels.UPDATE_STATE_CHANGED,
+      IpcChannels.UPDATE_AVAILABLE,
+    ]);
+    expect(unsubState).toEqual(expect.any(Function));
+    expect(unsubAvailable).toEqual(expect.any(Function));
+    unsubState();
+    unsubAvailable();
+  });
+
+  test("omits updates and vst namespaces in the isolated cloud window", () => {
+    const ipc = electronMock.ipcRenderer as typeof electronMock.ipcRenderer & {
+      sendSync?: jest.Mock;
+    };
+    const previousSendSync = ipc.sendSync;
+    const expose = jest.mocked(electronMock.contextBridge.exposeInMainWorld);
+    expose.mockClear();
+    ipc.sendSync = jest.fn((channel: string) =>
+      channel === IpcChannels.CLOUD_WINDOW_ORIGIN
+        ? { server: "https://api.nodetool.ai", account: "acc-1" }
+        : null,
+    );
+
+    let cloudApi: PreloadApi | undefined;
+    try {
+      jest.isolateModules(() => {
+        require("../preload");
+      });
+      cloudApi = expose.mock.calls[0]?.[1] as PreloadApi;
+    } finally {
+      ipc.sendSync = previousSendSync;
+    }
+
+    expect(cloudApi).toBeDefined();
+    expect(cloudApi!.cloud.window).toEqual({
+      server: "https://api.nodetool.ai",
+      account: "acc-1",
+    });
+    expect(cloudApi!.updates).toBeUndefined();
+    expect(cloudApi!.vst).toBeUndefined();
+    expect(cloudApi!.settings.getAutoUpdates).toBeUndefined();
+    expect(cloudApi!.settings.setAutoUpdates).toBeUndefined();
+    expect(cloudApi!.settings.getUpdateChannel).toBeUndefined();
+    expect(cloudApi!.settings.setUpdateChannel).toBeUndefined();
   });
 
   test("vst namespace methods route to expected IPC channels", () => {
@@ -369,8 +453,8 @@ describe("preload contract", () => {
     });
 
     test("openExternal rejects non-string URLs", () => {
-      expect(() => api.openExternal(undefined)).toThrow();
-      expect(() => api.openExternal(null)).toThrow();
+      expect(() => api.openExternal(undefined as unknown as string)).toThrow();
+      expect(() => api.openExternal(null as unknown as string)).toThrow();
     });
   });
 

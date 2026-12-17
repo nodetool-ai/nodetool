@@ -689,10 +689,16 @@ describe("AssetStore", () => {
 
       const { load } = useAssetStore.getState();
       const result = await load({
-        workflow_id: "test-workflow"
+        parent_id: "folder-1",
+        project_id: "project-1",
+        content_type: "image/jpeg"
       });
 
-      expect(listQuery).toHaveBeenCalledWith({ workflow_id: "test-workflow" });
+      expect(listQuery).toHaveBeenCalledWith({
+        parent_id: "folder-1",
+        project_id: "project-1",
+        content_type: "image/jpeg"
+      });
       expect(result).toEqual(mockAssetList);
     });
 
@@ -1000,6 +1006,71 @@ describe("AssetStore", () => {
       await expect(createAsset(mockFile)).rejects.toThrow(
         /Failed to create asset/
       );
+    });
+  });
+
+  describe("system style preset exclusion", () => {
+    const systemPreset: Asset = {
+      id: "preset-dark-anime",
+      name: "Dark Anime",
+      content_type: "image/jpeg",
+      size: null,
+      created_at: "2026-01-01T00:00:00Z",
+      parent_id: "",
+      user_id: "test-user",
+      get_url: "/api/storage/preset-dark-anime.jpg",
+      thumb_url: "/api/storage/preset-dark-anime_thumb.jpg",
+      workflow_id: null,
+      metadata: {
+        nodetool_entity: {
+          kind: "style",
+          name: "Dark Anime",
+          descriptor: "cel-shaded dark anime",
+          system: true
+        }
+      }
+    };
+    const userPhoto: Asset = {
+      id: "photo-1",
+      name: "photo.jpg",
+      content_type: "image/jpeg",
+      size: 2048,
+      created_at: "2026-01-02T00:00:00Z",
+      parent_id: "",
+      user_id: "test-user",
+      get_url: "/api/storage/photo-1.jpg",
+      thumb_url: "/api/storage/photo-1_thumb.jpg",
+      workflow_id: null,
+      metadata: {}
+    };
+
+    it("omits system style presets from search, list, and recursive loads", async () => {
+      searchQuery.mockResolvedValueOnce({
+        assets: [systemPreset, userPhoto],
+        next_cursor: null,
+        total_count: 2,
+        is_global_search: true
+      });
+      const searched = await useAssetStore.getState().search({ query: "dark" });
+      expect(searched.assets.map((a) => a.id)).toEqual(["photo-1"]);
+      expect(searched.total_count).toBe(1);
+
+      listQuery.mockResolvedValueOnce({
+        assets: [systemPreset, userPhoto],
+        next: null
+      });
+      const listed = await useAssetStore.getState().load({ parent_id: "test-user" });
+      expect(listed.assets.map((a) => a.id)).toEqual(["photo-1"]);
+
+      recursiveQuery.mockResolvedValueOnce({
+        assets: [systemPreset, userPhoto],
+        next: null
+      });
+      const recursive = await useAssetStore.getState().load({
+        parent_id: "test-user",
+        recursive: true
+      });
+      expect(recursive.assets.map((a) => a.id)).toEqual(["photo-1"]);
     });
   });
 });

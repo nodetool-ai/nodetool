@@ -18,6 +18,7 @@ import {
   timelineEditorModeKey,
   useTimelineEditorModeStore
 } from "../../../stores/timeline/TimelineEditorMode";
+import { useTimelineFixedLayoutStore } from "../../../stores/timeline/TimelineFixedLayoutStore";
 import {
   AssetGridStoreProvider,
   LIBRARY_ASSET_GRID_STORE_KEY
@@ -165,7 +166,8 @@ const renderEditor = () =>
 
 beforeEach(() => {
   jest.clearAllMocks();
-  // DAW mode is Expert mode's.
+  localStorage.clear();
+  useTimelineFixedLayoutStore.setState({ layouts: {}, sizes: {} });
   useTimelineEditorModeStore.setState({
     modes: { [timelineEditorModeKey(null)]: "expert" }
   });
@@ -189,29 +191,26 @@ beforeEach(() => {
   });
 });
 
-/** Opens the Workspace menu and picks one of its workspaces. */
+/** Opens the unified Layout menu and picks a layout. */
 const chooseWorkspace = async (name: string): Promise<void> => {
-  await userEvent.click(
-    screen.getByRole("button", { name: /Video editing|Audio \(DAW\)/ })
-  );
-  // The row's name also carries its shortcut.
+  await userEvent.click(screen.getByTestId("timeline-layout-menu"));
   const rows = await screen.findAllByRole("menuitem");
   const row = rows.find((item) => item.textContent?.startsWith(name));
-  if (!row) throw new Error(`No workspace named ${name}`);
+  if (!row) throw new Error(`No layout named ${name}`);
   await userEvent.click(row);
 };
 
 describe("TimelineEditor DAW mode", () => {
-  it("keeps the video layout by default", () => {
+  it("keeps the fixed Edit video layout by default", () => {
     renderEditor();
     expect(screen.getByTestId("preview-area")).toHaveAttribute("data-audio-only", "false");
     expect(screen.queryByTestId("daw-dock")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Video editing/ })).toBeInTheDocument();
+    expect(screen.getByTestId("timeline-layout-menu")).toHaveTextContent("Edit");
   });
 
-  it("switches to DAW mode from the Workspace menu: transport instead of the preview, and the dock", async () => {
+  it("switches to Audio (DAW) layout from the Layout menu: transport instead of preview, and the dock", async () => {
     renderEditor();
-    await chooseWorkspace("Audio (DAW)");
+    await chooseWorkspace("Audio");
 
     expect(useTimelineLayoutStore.getState().dawMode).toBe(true);
     // One preview, mounted audio-only: playback keeps its graph and clock.
@@ -230,12 +229,12 @@ describe("TimelineEditor DAW mode", () => {
     expect(screen.getByRole("separator", { name: "Resize DAW dock" })).toBeInTheDocument();
   });
 
-  it("reads the ruler in bars while in DAW mode and restores it after", async () => {
+  it("reads the ruler in bars while in Audio mode and restores it after", async () => {
     renderEditor();
     expect(useTimelineUIStore.getState().rulerMode).toBe("timecode");
-    await chooseWorkspace("Audio (DAW)");
+    await chooseWorkspace("Audio");
     expect(useTimelineUIStore.getState().rulerMode).toBe("bars");
-    await chooseWorkspace("Video editing");
+    await chooseWorkspace("Edit");
     expect(useTimelineUIStore.getState().rulerMode).toBe("timecode");
     expect(screen.getByTestId("preview-area")).toHaveAttribute("data-audio-only", "false");
     expect(screen.queryByTestId("daw-dock")).not.toBeInTheDocument();

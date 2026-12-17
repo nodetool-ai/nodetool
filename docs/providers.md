@@ -36,7 +36,7 @@ The company that makes the models also serves them.
 | [Sarvam AI](#sarvam-ai) | ✅ | | | ✅ | ✅ | | |
 | [MiniMax](#minimax) | ✅ | ✅ | ✅ | ✅ | | | |
 | [Z.ai](#zai) | ✅ | ✅ | ✅ | | ✅ | | |
-| [Meta AI](#meta-ai) | ✅ | ✅ | | | ✅ | | |
+| [Meta AI](#meta-ai) | ✅ | ✅ | ✅ | | ✅ | | |
 
 ### Routers and multi-model gateways
 
@@ -203,7 +203,8 @@ Z.ai (Zhipu) serves its GLM models: chat with streaming, tool calling and reason
 Meta AI serves the Muse family. Cloud only, keyed by `META_API_KEY`.
 
 - **Chat.** Muse Spark supports tool calling, web search, and image, video, and audio input.
-- **Images.** Muse Image generates and edits images, with up to 10 source images per edit.
+- **Images.** Muse Image 2 and Muse Image 1 generate and edit images, with up to 10 source images per edit.
+- **Video.** Muse Video 2 makes 4 to 30 second clips with sound at 720p in six aspect ratios. It takes text, a start image, up to 20 reference images, 5 reference videos and 5 audio clips, edits a clip, and continues a clip from its last frame. NodeTool converts source clips to Meta's sizes at 24 fps first. A continuation returns the source followed by the new footage. Meta bills input and output video by the second.
 - **Speech to text.** Muse Voice Transcribe returns the transcript and timed turns, with no word-level timestamps.
 - **Segmentation.** SAM 3.1 segments an image from a short phrase, a box, or points.
 

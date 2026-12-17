@@ -40,8 +40,8 @@ struct ConnectOptions {
     std::filesystem::path appManifest;
     std::string appId;
     std::string appVersion;
-    // Version of the shipped nodetool-daemon binary (semver, e.g. "0.2.0").
-    // Used for section 6.5 upgrade handoff (`retire`). Empty defaults to "0.2.0".
+    // Version of the shipped nodetool-daemon binary (semver, e.g. "0.2.1").
+    // Used for section 6.5 upgrade handoff (`retire`). Empty defaults to "0.2.1".
     std::string daemonVersion;
     // The connection's editing instance, 32 lowercase hex. Generated when empty.
     std::string instanceId;

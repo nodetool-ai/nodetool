@@ -46,4 +46,14 @@ describe("RailButton", () => {
 
     expect(onClick).toHaveBeenCalledTimes(1);
   });
+
+  it("uses restrained rounded corners instead of a full pill on the icon indicator", () => {
+    renderButton({ active: true });
+    const button = screen.getByRole("button", { name: "Chats" });
+    const iconIndicator = button.querySelector(".rail-button-icon");
+
+    expect(iconIndicator).not.toBeNull();
+    expect(getComputedStyle(button).borderRadius).toBe("var(--rounded-sm)");
+    expect(getComputedStyle(iconIndicator!).borderRadius).toBe("var(--rounded-md)");
+  });
 });

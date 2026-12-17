@@ -217,25 +217,3 @@ export function readNativeRelayEntry(
     NATIVE_RELAY_TARGETS[target].serverName
   );
 }
-
-/** Write the `nodetool-timeline` entry. Returns the config file path. */
-export function writeTimelineEntry(
-  client: McpClientId,
-  command: string,
-  home: string
-): string {
-  return writeNativeRelayEntry("timeline", client, command, home);
-}
-
-/** Remove the `nodetool-timeline` entry. Returns false when there was none. */
-export function removeTimelineEntry(client: McpClientId, home: string): boolean {
-  return removeNativeRelayEntry("timeline", client, home);
-}
-
-/** The `nodetool-timeline` entry the client has now, or null. */
-export function readTimelineEntry(
-  client: McpClientId,
-  home: string
-): McpLaunch | null {
-  return readNativeRelayEntry("timeline", client, home);
-}

@@ -36,6 +36,11 @@ import {
 import { corsOriginDelegate } from "./cors.js";
 import { zipExtensionDist } from "./lib/extension-dist.js";
 import {
+  isExtensionBridgeRoute,
+  registerExtensionBridgeRoutes,
+  setExtensionBridgePort
+} from "./lib/extension-bridge.js";
+import {
   isPublicAuthExemptRoute,
   isStaticAppRequest,
   routedPathname
@@ -305,6 +310,7 @@ import {
   initWorkspaceChangeEvents,
   initWorkspaceStorage
 } from "./lib/workflow-workspace.js";
+import { startThumbnailBackfillSweep } from "./lib/thumbnail-repair.js";
 import filesRoutes from "./routes/files.js";
 import collectionsRoutes from "./routes/collections.js";
 import applicationsRoutes from "./routes/applications.js";
@@ -1936,6 +1942,10 @@ async function initializeDatabaseAndServices(
     startErrorTraceMaintenance(),
     "error trace maintenance"
   );
+  registerStartupStopHandle(
+    startThumbnailBackfillSweep(),
+    "thumbnail backfill"
+  );
   // Files a transfer commit recorded and no placement wrote, after a crash
   // (WP2.4). Only a production server takes transfers.
   if (isProduction) {
@@ -2727,6 +2737,7 @@ app.addHook("onRequest", async (req, reply) => {
   if (
     pathname !== null &&
     (isPublicAuthExemptRoute(pathname, req.method) ||
+      (!isCloudProfile() && isExtensionBridgeRoute(pathname, req.method)) ||
       (isSdkV1DiscoveryRequest(pathname, req.method) &&
         !isSdkV1AuthenticationRequired(process.env, enforceAuth)))
   ) {
@@ -3652,6 +3663,11 @@ app.get("/api/extension/download", async (_req, reply) => {
   }
 });
 
+// Local-only direct WebSocket hub + 1-click pairing page for the Chrome extension.
+if (!isCloudProfile()) {
+  registerExtensionBridgeRoutes(app);
+}
+
 // Log all 404s so we can identify missing routes
 app.setNotFoundHandler((req, reply) => {
   const pathname = req.url.split("?")[0] ?? "/";
@@ -3727,6 +3743,9 @@ try {
   const boundAddress = app.server.address();
   const actualPort =
     boundAddress && typeof boundAddress === "object" ? boundAddress.port : port;
+  if (!isCloudProfile()) {
+    setExtensionBridgePort(actualPort);
+  }
   const loopbackBaseUrl = `${proto}://127.0.0.1:${actualPort}`;
   log.info(`Server listening on ${proto}://${host}:${actualPort} [${startupMs()}]`);
   log.info(
