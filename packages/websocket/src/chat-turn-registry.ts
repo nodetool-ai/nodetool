@@ -40,6 +40,10 @@ function envInt(name: string, fallback: number): number {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
 }
 
+/** Queued deliveries past which emitters wait for the socket. */
+const DELIVERY_HIGH_WATER = 256;
+const DELIVERY_LOW_WATER = 128;
+
 const MAX_BUFFERED_EVENTS = () =>
   envInt("NODETOOL_CHAT_REPLAY_BUFFER_EVENTS", 2000);
 const DETACH_GRACE_MS = () =>
@@ -97,6 +101,8 @@ export class ChatTurnSession {
    * arrives after attach, so the client always sees seq order.
    */
   private deliveryChain: Promise<void> = Promise.resolve();
+  private pendingDeliveries = 0;
+  private deliveryWaiters: Array<() => void> = [];
   private detachTimer: NodeJS.Timeout | null = null;
   private drainUnsubscribe: (() => void) | null = null;
   private retentionTimer: NodeJS.Timeout | null = null;
@@ -252,11 +258,34 @@ export class ChatTurnSession {
   }
 
   private enqueueDelivery(fn: () => Promise<void>): void {
-    this.deliveryChain = this.deliveryChain.then(fn).catch((err) => {
-      log.warn("Chat turn delivery failed", {
-        threadId: this.threadId,
-        error: err instanceof Error ? err.message : String(err)
+    this.pendingDeliveries += 1;
+    this.deliveryChain = this.deliveryChain
+      .then(fn)
+      .catch((err) => {
+        log.warn("Chat turn delivery failed", {
+          threadId: this.threadId,
+          error: err instanceof Error ? err.message : String(err)
+        });
+      })
+      .finally(() => {
+        this.pendingDeliveries -= 1;
+        if (this.pendingDeliveries <= DELIVERY_LOW_WATER) {
+          const waiters = this.deliveryWaiters;
+          this.deliveryWaiters = [];
+          for (const resolve of waiters) resolve();
+        }
       });
+  }
+
+  /**
+   * Resolves once the socket has caught up to within the high-water mark.
+   * The relay loop awaits it after each frame, so a slow reader slows the
+   * run's producers instead of growing the delivery chain.
+   */
+  whenDeliveryCaughtUp(): Promise<void> {
+    if (this.pendingDeliveries < DELIVERY_HIGH_WATER) return Promise.resolve();
+    return new Promise<void>((resolve) => {
+      this.deliveryWaiters.push(resolve);
     });
   }
 }

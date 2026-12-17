@@ -263,12 +263,33 @@ export function useRunLiveUpdates(runId: string | null): void {
         refresh();
       }
     );
+    // The server sends `run_trace` frames only for runs a client watches.
+    const sendWatch = (enabled: boolean) => {
+      if (!globalWebSocketManager.isConnectionOpen()) {
+        return;
+      }
+      globalWebSocketManager
+        .send({
+          type: "watch_run_trace",
+          command: "watch_run_trace",
+          data: { run_id: runId, enabled }
+        })
+        .catch((error: unknown) => {
+          console.debug("useRunLiveUpdates: watch failed", error);
+        });
+    };
+    const offWatch = globalWebSocketManager.subscribeEvent("open", () =>
+      sendWatch(true)
+    );
+    sendWatch(true);
     const offOpen = globalWebSocketManager.subscribeEvent("open", refresh);
     const offClose = globalWebSocketManager.subscribeEvent("close", refresh);
     void globalWebSocketManager.ensureConnection().catch(refresh);
     return () => {
       disposed = true;
+      sendWatch(false);
       unsubscribe();
+      offWatch();
       offOpen();
       offClose();
       if (timer) {
