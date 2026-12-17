@@ -638,6 +638,91 @@ export const FEATURE_GRAPHS: readonly SeedGraph[] = [
         edge("z4", "cycleB", "output", "cycleA", "prompt")
       ]
     }
+  },
+  {
+    id: "edge-spellings",
+    graph: {
+      nodes: [
+        node("m1", "feat.Media"),
+        node("m2", "feat.Media"),
+        node("m3", "feat.Media"),
+        node("m4", "feat.Media"),
+        node("m5", "feat.Media"),
+        node("snake", "feat.Media"),
+        node("blank", "feat.Media"),
+        node("modelNode", "feat.Media", { model: LLM("openai", "gpt-5") }),
+        node("controlled", "feat.Media", { model: LLM("anthropic", "x") })
+      ],
+      edges: [
+        // Cycles that close only through a control edge, in each spelling.
+        edge("t-12", "m1", "output", "m2", "prompt", { type: "control" }),
+        edge("t-21", "m2", "output", "m1", "prompt"),
+        edge("d-34", "m3", "output", "m4", "prompt", {
+          data: { edge_type: "control" }
+        }),
+        edge("d-43", "m4", "output", "m3", "prompt"),
+        edge("k-5", "m5", "output", "m5", "prompt", { edge_type: "control" }),
+        // Snake-case handles, alone and next to an empty camel-case one.
+        {
+          id: "s-1",
+          source: "snake",
+          source_handle: "output",
+          target: "m1",
+          target_handle: "negative"
+        },
+        {
+          id: "s-2",
+          source: "blank",
+          sourceHandle: "",
+          source_handle: "output",
+          target: "m2",
+          targetHandle: "",
+          target_handle: "negative"
+        },
+        { id: "s-3", source: "blank", target: "m2" },
+        // A control edge into a model property does not supply the value.
+        edge("c-1", "m5", "output", "controlled", "model", {
+          edge_type: "control"
+        }),
+        edge("c-2", "m5", "output", "modelNode", "model")
+      ]
+    }
+  },
+  {
+    id: "code-node-imports",
+    graph: {
+      nodes: [
+        node("importer", "nodetool.code.Code", {
+          code: "import l from 'skipped-pack';\nimport d from 'left-pad';\nreturn { out: d };",
+          packages: []
+        })
+      ],
+      edges: []
+    }
+  },
+  {
+    id: "malformed-model-refs",
+    graph: {
+      nodes: [
+        node("nullRef", "feat.Media", { model: null }),
+        node("arrayRef", "feat.Media", { model: [] }),
+        node("numberRef", "feat.Media", { model: 7 }),
+        node("stringRef", "feat.Media", { model: "gpt-5" }),
+        node("untagged", "feat.Media", {
+          model: { provider: "nope", id: "x" }
+        }),
+        node("numericTag", "feat.Media", {
+          model: { type: 5, provider: "nope", id: "x" }
+        }),
+        node("foreignTag", "feat.Media", {
+          model: { type: "model_ref", provider: "nope", id: "x" }
+        }),
+        node("bareSuffix", "feat.Media", {
+          model: { type: "_model", provider: "nope", id: "x" }
+        })
+      ],
+      edges: []
+    }
   }
 ];
 

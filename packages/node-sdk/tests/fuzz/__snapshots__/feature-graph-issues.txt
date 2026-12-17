@@ -1907,3 +1907,346 @@ warning missing_secret node=cycleB type=feat.Media edge=- pack=- bytes=- cmd=- N
 error cycle node=selfZero type=0 edge=z2 pack=- bytes=- cmd=- Node "selfZero" is connected to itself by edge "z2"; self-loop edges are not supported and deadlock the run
 error cycle node=cycleA type=false edge=- pack=- bytes=- cmd=- Cycle detected in graph; a cycle may only close on the "next" or "condition" input of a Loop node. Involved nodes: cycleA, cycleB
 info stream_into_output node=zeroOut type=nodetool.output.Output edge=- pack=- bytes=- cmd=- Output "zeroOut" receives one value per item of the nodetool.control.ForEach stream from "0" and keeps only the last one. Put a nodetool.control.Collect node before it to return every item as a list.
+# edge-spellings full lookup=none Workflow has 5 error(s) and 2 warning(s).
+error cycle node=m5 type=feat.Media edge=k-5 pack=- bytes=- cmd=- Node "m5" is connected to itself by edge "k-5"; self-loop edges are not supported and deadlock the run
+error missing_handle node=blank type=feat.Media edge=s-2 pack=- bytes=- cmd=- Edge "s-2" names no source handle on node "blank" — it cannot be routed
+error missing_handle node=m2 type=feat.Media edge=s-2 pack=- bytes=- cmd=- Edge "s-2" names no target handle on node "m2" — it cannot be routed
+error missing_handle node=blank type=feat.Media edge=s-3 pack=- bytes=- cmd=- Edge "s-3" names no source handle on node "blank" — it cannot be routed
+error missing_handle node=m2 type=feat.Media edge=s-3 pack=- bytes=- cmd=- Edge "s-3" names no target handle on node "m2" — it cannot be routed
+warning type_mismatch node=controlled type=feat.Media edge=c-1 pack=- bytes=- cmd=- Edge "c-1" connects feat.Media.output (str) → feat.Media.model (language_model) — types may be incompatible
+warning type_mismatch node=modelNode type=feat.Media edge=c-2 pack=- bytes=- cmd=- Edge "c-2" connects feat.Media.output (str) → feat.Media.model (language_model) — types may be incompatible
+# edge-spellings full lookup=null Workflow has 5 error(s) and 2 warning(s).
+error cycle node=m5 type=feat.Media edge=k-5 pack=- bytes=- cmd=- Node "m5" is connected to itself by edge "k-5"; self-loop edges are not supported and deadlock the run
+error missing_handle node=blank type=feat.Media edge=s-2 pack=- bytes=- cmd=- Edge "s-2" names no source handle on node "blank" — it cannot be routed
+error missing_handle node=m2 type=feat.Media edge=s-2 pack=- bytes=- cmd=- Edge "s-2" names no target handle on node "m2" — it cannot be routed
+error missing_handle node=blank type=feat.Media edge=s-3 pack=- bytes=- cmd=- Edge "s-3" names no source handle on node "blank" — it cannot be routed
+error missing_handle node=m2 type=feat.Media edge=s-3 pack=- bytes=- cmd=- Edge "s-3" names no target handle on node "m2" — it cannot be routed
+warning type_mismatch node=controlled type=feat.Media edge=c-1 pack=- bytes=- cmd=- Edge "c-1" connects feat.Media.output (str) → feat.Media.model (language_model) — types may be incompatible
+warning type_mismatch node=modelNode type=feat.Media edge=c-2 pack=- bytes=- cmd=- Edge "c-2" connects feat.Media.output (str) → feat.Media.model (language_model) — types may be incompatible
+# edge-spellings full lookup=set Workflow has 5 error(s) and 2 warning(s).
+error cycle node=m5 type=feat.Media edge=k-5 pack=- bytes=- cmd=- Node "m5" is connected to itself by edge "k-5"; self-loop edges are not supported and deadlock the run
+error missing_handle node=blank type=feat.Media edge=s-2 pack=- bytes=- cmd=- Edge "s-2" names no source handle on node "blank" — it cannot be routed
+error missing_handle node=m2 type=feat.Media edge=s-2 pack=- bytes=- cmd=- Edge "s-2" names no target handle on node "m2" — it cannot be routed
+error missing_handle node=blank type=feat.Media edge=s-3 pack=- bytes=- cmd=- Edge "s-3" names no source handle on node "blank" — it cannot be routed
+error missing_handle node=m2 type=feat.Media edge=s-3 pack=- bytes=- cmd=- Edge "s-3" names no target handle on node "m2" — it cannot be routed
+warning type_mismatch node=controlled type=feat.Media edge=c-1 pack=- bytes=- cmd=- Edge "c-1" connects feat.Media.output (str) → feat.Media.model (language_model) — types may be incompatible
+warning type_mismatch node=modelNode type=feat.Media edge=c-2 pack=- bytes=- cmd=- Edge "c-2" connects feat.Media.output (str) → feat.Media.model (language_model) — types may be incompatible
+# edge-spellings bare lookup=none Workflow has 5 error(s) and 2 warning(s).
+error cycle node=m5 type=feat.Media edge=k-5 pack=- bytes=- cmd=- Node "m5" is connected to itself by edge "k-5"; self-loop edges are not supported and deadlock the run
+error missing_handle node=blank type=feat.Media edge=s-2 pack=- bytes=- cmd=- Edge "s-2" names no source handle on node "blank" — it cannot be routed
+error missing_handle node=m2 type=feat.Media edge=s-2 pack=- bytes=- cmd=- Edge "s-2" names no target handle on node "m2" — it cannot be routed
+error missing_handle node=blank type=feat.Media edge=s-3 pack=- bytes=- cmd=- Edge "s-3" names no source handle on node "blank" — it cannot be routed
+error missing_handle node=m2 type=feat.Media edge=s-3 pack=- bytes=- cmd=- Edge "s-3" names no target handle on node "m2" — it cannot be routed
+warning type_mismatch node=controlled type=feat.Media edge=c-1 pack=- bytes=- cmd=- Edge "c-1" connects feat.Media.output (str) → feat.Media.model (language_model) — types may be incompatible
+warning type_mismatch node=modelNode type=feat.Media edge=c-2 pack=- bytes=- cmd=- Edge "c-2" connects feat.Media.output (str) → feat.Media.model (language_model) — types may be incompatible
+# edge-spellings bare lookup=null Workflow has 5 error(s) and 2 warning(s).
+error cycle node=m5 type=feat.Media edge=k-5 pack=- bytes=- cmd=- Node "m5" is connected to itself by edge "k-5"; self-loop edges are not supported and deadlock the run
+error missing_handle node=blank type=feat.Media edge=s-2 pack=- bytes=- cmd=- Edge "s-2" names no source handle on node "blank" — it cannot be routed
+error missing_handle node=m2 type=feat.Media edge=s-2 pack=- bytes=- cmd=- Edge "s-2" names no target handle on node "m2" — it cannot be routed
+error missing_handle node=blank type=feat.Media edge=s-3 pack=- bytes=- cmd=- Edge "s-3" names no source handle on node "blank" — it cannot be routed
+error missing_handle node=m2 type=feat.Media edge=s-3 pack=- bytes=- cmd=- Edge "s-3" names no target handle on node "m2" — it cannot be routed
+warning type_mismatch node=controlled type=feat.Media edge=c-1 pack=- bytes=- cmd=- Edge "c-1" connects feat.Media.output (str) → feat.Media.model (language_model) — types may be incompatible
+warning type_mismatch node=modelNode type=feat.Media edge=c-2 pack=- bytes=- cmd=- Edge "c-2" connects feat.Media.output (str) → feat.Media.model (language_model) — types may be incompatible
+# edge-spellings bare lookup=set Workflow has 5 error(s) and 2 warning(s).
+error cycle node=m5 type=feat.Media edge=k-5 pack=- bytes=- cmd=- Node "m5" is connected to itself by edge "k-5"; self-loop edges are not supported and deadlock the run
+error missing_handle node=blank type=feat.Media edge=s-2 pack=- bytes=- cmd=- Edge "s-2" names no source handle on node "blank" — it cannot be routed
+error missing_handle node=m2 type=feat.Media edge=s-2 pack=- bytes=- cmd=- Edge "s-2" names no target handle on node "m2" — it cannot be routed
+error missing_handle node=blank type=feat.Media edge=s-3 pack=- bytes=- cmd=- Edge "s-3" names no source handle on node "blank" — it cannot be routed
+error missing_handle node=m2 type=feat.Media edge=s-3 pack=- bytes=- cmd=- Edge "s-3" names no target handle on node "m2" — it cannot be routed
+warning type_mismatch node=controlled type=feat.Media edge=c-1 pack=- bytes=- cmd=- Edge "c-1" connects feat.Media.output (str) → feat.Media.model (language_model) — types may be incompatible
+warning type_mismatch node=modelNode type=feat.Media edge=c-2 pack=- bytes=- cmd=- Edge "c-2" connects feat.Media.output (str) → feat.Media.model (language_model) — types may be incompatible
+# edge-spellings noProviders lookup=none Workflow has 5 error(s) and 2 warning(s).
+error cycle node=m5 type=feat.Media edge=k-5 pack=- bytes=- cmd=- Node "m5" is connected to itself by edge "k-5"; self-loop edges are not supported and deadlock the run
+error missing_handle node=blank type=feat.Media edge=s-2 pack=- bytes=- cmd=- Edge "s-2" names no source handle on node "blank" — it cannot be routed
+error missing_handle node=m2 type=feat.Media edge=s-2 pack=- bytes=- cmd=- Edge "s-2" names no target handle on node "m2" — it cannot be routed
+error missing_handle node=blank type=feat.Media edge=s-3 pack=- bytes=- cmd=- Edge "s-3" names no source handle on node "blank" — it cannot be routed
+error missing_handle node=m2 type=feat.Media edge=s-3 pack=- bytes=- cmd=- Edge "s-3" names no target handle on node "m2" — it cannot be routed
+warning type_mismatch node=controlled type=feat.Media edge=c-1 pack=- bytes=- cmd=- Edge "c-1" connects feat.Media.output (str) → feat.Media.model (language_model) — types may be incompatible
+warning type_mismatch node=modelNode type=feat.Media edge=c-2 pack=- bytes=- cmd=- Edge "c-2" connects feat.Media.output (str) → feat.Media.model (language_model) — types may be incompatible
+# edge-spellings noProviders lookup=null Workflow has 5 error(s) and 2 warning(s).
+error cycle node=m5 type=feat.Media edge=k-5 pack=- bytes=- cmd=- Node "m5" is connected to itself by edge "k-5"; self-loop edges are not supported and deadlock the run
+error missing_handle node=blank type=feat.Media edge=s-2 pack=- bytes=- cmd=- Edge "s-2" names no source handle on node "blank" — it cannot be routed
+error missing_handle node=m2 type=feat.Media edge=s-2 pack=- bytes=- cmd=- Edge "s-2" names no target handle on node "m2" — it cannot be routed
+error missing_handle node=blank type=feat.Media edge=s-3 pack=- bytes=- cmd=- Edge "s-3" names no source handle on node "blank" — it cannot be routed
+error missing_handle node=m2 type=feat.Media edge=s-3 pack=- bytes=- cmd=- Edge "s-3" names no target handle on node "m2" — it cannot be routed
+warning type_mismatch node=controlled type=feat.Media edge=c-1 pack=- bytes=- cmd=- Edge "c-1" connects feat.Media.output (str) → feat.Media.model (language_model) — types may be incompatible
+warning type_mismatch node=modelNode type=feat.Media edge=c-2 pack=- bytes=- cmd=- Edge "c-2" connects feat.Media.output (str) → feat.Media.model (language_model) — types may be incompatible
+# edge-spellings noProviders lookup=set Workflow has 5 error(s) and 2 warning(s).
+error cycle node=m5 type=feat.Media edge=k-5 pack=- bytes=- cmd=- Node "m5" is connected to itself by edge "k-5"; self-loop edges are not supported and deadlock the run
+error missing_handle node=blank type=feat.Media edge=s-2 pack=- bytes=- cmd=- Edge "s-2" names no source handle on node "blank" — it cannot be routed
+error missing_handle node=m2 type=feat.Media edge=s-2 pack=- bytes=- cmd=- Edge "s-2" names no target handle on node "m2" — it cannot be routed
+error missing_handle node=blank type=feat.Media edge=s-3 pack=- bytes=- cmd=- Edge "s-3" names no source handle on node "blank" — it cannot be routed
+error missing_handle node=m2 type=feat.Media edge=s-3 pack=- bytes=- cmd=- Edge "s-3" names no target handle on node "m2" — it cannot be routed
+warning type_mismatch node=controlled type=feat.Media edge=c-1 pack=- bytes=- cmd=- Edge "c-1" connects feat.Media.output (str) → feat.Media.model (language_model) — types may be incompatible
+warning type_mismatch node=modelNode type=feat.Media edge=c-2 pack=- bytes=- cmd=- Edge "c-2" connects feat.Media.output (str) → feat.Media.model (language_model) — types may be incompatible
+# edge-spellings noRequiredInputs lookup=none Workflow has 5 error(s) and 2 warning(s).
+error cycle node=m5 type=feat.Media edge=k-5 pack=- bytes=- cmd=- Node "m5" is connected to itself by edge "k-5"; self-loop edges are not supported and deadlock the run
+error missing_handle node=blank type=feat.Media edge=s-2 pack=- bytes=- cmd=- Edge "s-2" names no source handle on node "blank" — it cannot be routed
+error missing_handle node=m2 type=feat.Media edge=s-2 pack=- bytes=- cmd=- Edge "s-2" names no target handle on node "m2" — it cannot be routed
+error missing_handle node=blank type=feat.Media edge=s-3 pack=- bytes=- cmd=- Edge "s-3" names no source handle on node "blank" — it cannot be routed
+error missing_handle node=m2 type=feat.Media edge=s-3 pack=- bytes=- cmd=- Edge "s-3" names no target handle on node "m2" — it cannot be routed
+warning type_mismatch node=controlled type=feat.Media edge=c-1 pack=- bytes=- cmd=- Edge "c-1" connects feat.Media.output (str) → feat.Media.model (language_model) — types may be incompatible
+warning type_mismatch node=modelNode type=feat.Media edge=c-2 pack=- bytes=- cmd=- Edge "c-2" connects feat.Media.output (str) → feat.Media.model (language_model) — types may be incompatible
+# edge-spellings noRequiredInputs lookup=null Workflow has 5 error(s) and 2 warning(s).
+error cycle node=m5 type=feat.Media edge=k-5 pack=- bytes=- cmd=- Node "m5" is connected to itself by edge "k-5"; self-loop edges are not supported and deadlock the run
+error missing_handle node=blank type=feat.Media edge=s-2 pack=- bytes=- cmd=- Edge "s-2" names no source handle on node "blank" — it cannot be routed
+error missing_handle node=m2 type=feat.Media edge=s-2 pack=- bytes=- cmd=- Edge "s-2" names no target handle on node "m2" — it cannot be routed
+error missing_handle node=blank type=feat.Media edge=s-3 pack=- bytes=- cmd=- Edge "s-3" names no source handle on node "blank" — it cannot be routed
+error missing_handle node=m2 type=feat.Media edge=s-3 pack=- bytes=- cmd=- Edge "s-3" names no target handle on node "m2" — it cannot be routed
+warning type_mismatch node=controlled type=feat.Media edge=c-1 pack=- bytes=- cmd=- Edge "c-1" connects feat.Media.output (str) → feat.Media.model (language_model) — types may be incompatible
+warning type_mismatch node=modelNode type=feat.Media edge=c-2 pack=- bytes=- cmd=- Edge "c-2" connects feat.Media.output (str) → feat.Media.model (language_model) — types may be incompatible
+# edge-spellings noRequiredInputs lookup=set Workflow has 5 error(s) and 2 warning(s).
+error cycle node=m5 type=feat.Media edge=k-5 pack=- bytes=- cmd=- Node "m5" is connected to itself by edge "k-5"; self-loop edges are not supported and deadlock the run
+error missing_handle node=blank type=feat.Media edge=s-2 pack=- bytes=- cmd=- Edge "s-2" names no source handle on node "blank" — it cannot be routed
+error missing_handle node=m2 type=feat.Media edge=s-2 pack=- bytes=- cmd=- Edge "s-2" names no target handle on node "m2" — it cannot be routed
+error missing_handle node=blank type=feat.Media edge=s-3 pack=- bytes=- cmd=- Edge "s-3" names no source handle on node "blank" — it cannot be routed
+error missing_handle node=m2 type=feat.Media edge=s-3 pack=- bytes=- cmd=- Edge "s-3" names no target handle on node "m2" — it cannot be routed
+warning type_mismatch node=controlled type=feat.Media edge=c-1 pack=- bytes=- cmd=- Edge "c-1" connects feat.Media.output (str) → feat.Media.model (language_model) — types may be incompatible
+warning type_mismatch node=modelNode type=feat.Media edge=c-2 pack=- bytes=- cmd=- Edge "c-2" connects feat.Media.output (str) → feat.Media.model (language_model) — types may be incompatible
+# edge-spellings validating lookup=none Workflow has 14 error(s) and 2 warning(s).
+error property node=m1 type=feat.Media edge=- pack=- bytes=- cmd=- checked feat.Media
+error property node=m2 type=feat.Media edge=- pack=- bytes=- cmd=- checked feat.Media
+error property node=m3 type=feat.Media edge=- pack=- bytes=- cmd=- checked feat.Media
+error property node=m4 type=feat.Media edge=- pack=- bytes=- cmd=- checked feat.Media
+error property node=m5 type=feat.Media edge=- pack=- bytes=- cmd=- checked feat.Media
+error property node=snake type=feat.Media edge=- pack=- bytes=- cmd=- checked feat.Media
+error property node=blank type=feat.Media edge=- pack=- bytes=- cmd=- checked feat.Media
+error property node=modelNode type=feat.Media edge=- pack=- bytes=- cmd=- checked feat.Media
+error property node=controlled type=feat.Media edge=- pack=- bytes=- cmd=- checked feat.Media
+error cycle node=m5 type=feat.Media edge=k-5 pack=- bytes=- cmd=- Node "m5" is connected to itself by edge "k-5"; self-loop edges are not supported and deadlock the run
+error missing_handle node=blank type=feat.Media edge=s-2 pack=- bytes=- cmd=- Edge "s-2" names no source handle on node "blank" — it cannot be routed
+error missing_handle node=m2 type=feat.Media edge=s-2 pack=- bytes=- cmd=- Edge "s-2" names no target handle on node "m2" — it cannot be routed
+error missing_handle node=blank type=feat.Media edge=s-3 pack=- bytes=- cmd=- Edge "s-3" names no source handle on node "blank" — it cannot be routed
+error missing_handle node=m2 type=feat.Media edge=s-3 pack=- bytes=- cmd=- Edge "s-3" names no target handle on node "m2" — it cannot be routed
+warning type_mismatch node=controlled type=feat.Media edge=c-1 pack=- bytes=- cmd=- Edge "c-1" connects feat.Media.output (str) → feat.Media.model (language_model) — types may be incompatible
+warning type_mismatch node=modelNode type=feat.Media edge=c-2 pack=- bytes=- cmd=- Edge "c-2" connects feat.Media.output (str) → feat.Media.model (language_model) — types may be incompatible
+# edge-spellings validating lookup=null Workflow has 14 error(s) and 20 warning(s).
+error property node=m1 type=feat.Media edge=- pack=- bytes=- cmd=- checked feat.Media
+error property node=m2 type=feat.Media edge=- pack=- bytes=- cmd=- checked feat.Media
+error property node=m3 type=feat.Media edge=- pack=- bytes=- cmd=- checked feat.Media
+error property node=m4 type=feat.Media edge=- pack=- bytes=- cmd=- checked feat.Media
+error property node=m5 type=feat.Media edge=- pack=- bytes=- cmd=- checked feat.Media
+error property node=snake type=feat.Media edge=- pack=- bytes=- cmd=- checked feat.Media
+error property node=blank type=feat.Media edge=- pack=- bytes=- cmd=- checked feat.Media
+error property node=modelNode type=feat.Media edge=- pack=- bytes=- cmd=- checked feat.Media
+error property node=controlled type=feat.Media edge=- pack=- bytes=- cmd=- checked feat.Media
+warning missing_secret node=m1 type=feat.Media edge=- pack=- bytes=- cmd=- Node "m1" (feat.Media) needs "FEAT_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=m1 type=feat.Media edge=- pack=- bytes=- cmd=- Node "m1" (feat.Media) needs "OTHER_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=m2 type=feat.Media edge=- pack=- bytes=- cmd=- Node "m2" (feat.Media) needs "FEAT_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=m2 type=feat.Media edge=- pack=- bytes=- cmd=- Node "m2" (feat.Media) needs "OTHER_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=m3 type=feat.Media edge=- pack=- bytes=- cmd=- Node "m3" (feat.Media) needs "FEAT_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=m3 type=feat.Media edge=- pack=- bytes=- cmd=- Node "m3" (feat.Media) needs "OTHER_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=m4 type=feat.Media edge=- pack=- bytes=- cmd=- Node "m4" (feat.Media) needs "FEAT_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=m4 type=feat.Media edge=- pack=- bytes=- cmd=- Node "m4" (feat.Media) needs "OTHER_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=m5 type=feat.Media edge=- pack=- bytes=- cmd=- Node "m5" (feat.Media) needs "FEAT_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=m5 type=feat.Media edge=- pack=- bytes=- cmd=- Node "m5" (feat.Media) needs "OTHER_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=snake type=feat.Media edge=- pack=- bytes=- cmd=- Node "snake" (feat.Media) needs "FEAT_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=snake type=feat.Media edge=- pack=- bytes=- cmd=- Node "snake" (feat.Media) needs "OTHER_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=blank type=feat.Media edge=- pack=- bytes=- cmd=- Node "blank" (feat.Media) needs "FEAT_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=blank type=feat.Media edge=- pack=- bytes=- cmd=- Node "blank" (feat.Media) needs "OTHER_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=modelNode type=feat.Media edge=- pack=- bytes=- cmd=- Node "modelNode" (feat.Media) needs "FEAT_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=modelNode type=feat.Media edge=- pack=- bytes=- cmd=- Node "modelNode" (feat.Media) needs "OTHER_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=controlled type=feat.Media edge=- pack=- bytes=- cmd=- Node "controlled" (feat.Media) needs "FEAT_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=controlled type=feat.Media edge=- pack=- bytes=- cmd=- Node "controlled" (feat.Media) needs "OTHER_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+error cycle node=m5 type=feat.Media edge=k-5 pack=- bytes=- cmd=- Node "m5" is connected to itself by edge "k-5"; self-loop edges are not supported and deadlock the run
+error missing_handle node=blank type=feat.Media edge=s-2 pack=- bytes=- cmd=- Edge "s-2" names no source handle on node "blank" — it cannot be routed
+error missing_handle node=m2 type=feat.Media edge=s-2 pack=- bytes=- cmd=- Edge "s-2" names no target handle on node "m2" — it cannot be routed
+error missing_handle node=blank type=feat.Media edge=s-3 pack=- bytes=- cmd=- Edge "s-3" names no source handle on node "blank" — it cannot be routed
+error missing_handle node=m2 type=feat.Media edge=s-3 pack=- bytes=- cmd=- Edge "s-3" names no target handle on node "m2" — it cannot be routed
+warning type_mismatch node=controlled type=feat.Media edge=c-1 pack=- bytes=- cmd=- Edge "c-1" connects feat.Media.output (str) → feat.Media.model (language_model) — types may be incompatible
+warning type_mismatch node=modelNode type=feat.Media edge=c-2 pack=- bytes=- cmd=- Edge "c-2" connects feat.Media.output (str) → feat.Media.model (language_model) — types may be incompatible
+# edge-spellings validating lookup=set Workflow has 14 error(s) and 2 warning(s).
+error property node=m1 type=feat.Media edge=- pack=- bytes=- cmd=- checked feat.Media
+error property node=m2 type=feat.Media edge=- pack=- bytes=- cmd=- checked feat.Media
+error property node=m3 type=feat.Media edge=- pack=- bytes=- cmd=- checked feat.Media
+error property node=m4 type=feat.Media edge=- pack=- bytes=- cmd=- checked feat.Media
+error property node=m5 type=feat.Media edge=- pack=- bytes=- cmd=- checked feat.Media
+error property node=snake type=feat.Media edge=- pack=- bytes=- cmd=- checked feat.Media
+error property node=blank type=feat.Media edge=- pack=- bytes=- cmd=- checked feat.Media
+error property node=modelNode type=feat.Media edge=- pack=- bytes=- cmd=- checked feat.Media
+error property node=controlled type=feat.Media edge=- pack=- bytes=- cmd=- checked feat.Media
+error cycle node=m5 type=feat.Media edge=k-5 pack=- bytes=- cmd=- Node "m5" is connected to itself by edge "k-5"; self-loop edges are not supported and deadlock the run
+error missing_handle node=blank type=feat.Media edge=s-2 pack=- bytes=- cmd=- Edge "s-2" names no source handle on node "blank" — it cannot be routed
+error missing_handle node=m2 type=feat.Media edge=s-2 pack=- bytes=- cmd=- Edge "s-2" names no target handle on node "m2" — it cannot be routed
+error missing_handle node=blank type=feat.Media edge=s-3 pack=- bytes=- cmd=- Edge "s-3" names no source handle on node "blank" — it cannot be routed
+error missing_handle node=m2 type=feat.Media edge=s-3 pack=- bytes=- cmd=- Edge "s-3" names no target handle on node "m2" — it cannot be routed
+warning type_mismatch node=controlled type=feat.Media edge=c-1 pack=- bytes=- cmd=- Edge "c-1" connects feat.Media.output (str) → feat.Media.model (language_model) — types may be incompatible
+warning type_mismatch node=modelNode type=feat.Media edge=c-2 pack=- bytes=- cmd=- Edge "c-2" connects feat.Media.output (str) → feat.Media.model (language_model) — types may be incompatible
+# code-node-imports full lookup=none Workflow is valid — 1 node(s), 0 edge(s).
+# code-node-imports full lookup=null Workflow is valid — 1 node(s), 0 edge(s).
+# code-node-imports full lookup=set Workflow is valid — 1 node(s), 0 edge(s).
+# code-node-imports bare lookup=none Workflow is valid — 1 node(s), 0 edge(s).
+# code-node-imports bare lookup=null Workflow is valid — 1 node(s), 0 edge(s).
+# code-node-imports bare lookup=set Workflow is valid — 1 node(s), 0 edge(s).
+# code-node-imports noProviders lookup=none Workflow is valid — 1 node(s), 0 edge(s).
+# code-node-imports noProviders lookup=null Workflow is valid — 1 node(s), 0 edge(s).
+# code-node-imports noProviders lookup=set Workflow is valid — 1 node(s), 0 edge(s).
+# code-node-imports noRequiredInputs lookup=none Workflow is valid — 1 node(s), 0 edge(s).
+# code-node-imports noRequiredInputs lookup=null Workflow is valid — 1 node(s), 0 edge(s).
+# code-node-imports noRequiredInputs lookup=set Workflow is valid — 1 node(s), 0 edge(s).
+# code-node-imports validating lookup=none Workflow has 1 error(s).
+error property node=importer type=nodetool.code.Code edge=- pack=- bytes=- cmd=- checked nodetool.code.Code
+# code-node-imports validating lookup=null Workflow has 1 error(s).
+error property node=importer type=nodetool.code.Code edge=- pack=- bytes=- cmd=- checked nodetool.code.Code
+# code-node-imports validating lookup=set Workflow has 1 error(s).
+error property node=importer type=nodetool.code.Code edge=- pack=- bytes=- cmd=- checked nodetool.code.Code
+# malformed-model-refs full lookup=none Workflow has 1 error(s).
+error unknown_provider node=bareSuffix type=feat.Media edge=- pack=- bytes=- cmd=- Property "model" selects provider "nope", which is not registered. Known providers: anthropic, openai
+# malformed-model-refs full lookup=null Workflow has 1 error(s) and 16 warning(s).
+error unknown_provider node=bareSuffix type=feat.Media edge=- pack=- bytes=- cmd=- Property "model" selects provider "nope", which is not registered. Known providers: anthropic, openai
+warning missing_secret node=nullRef type=feat.Media edge=- pack=- bytes=- cmd=- Node "nullRef" (feat.Media) needs "FEAT_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=nullRef type=feat.Media edge=- pack=- bytes=- cmd=- Node "nullRef" (feat.Media) needs "OTHER_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=arrayRef type=feat.Media edge=- pack=- bytes=- cmd=- Node "arrayRef" (feat.Media) needs "FEAT_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=arrayRef type=feat.Media edge=- pack=- bytes=- cmd=- Node "arrayRef" (feat.Media) needs "OTHER_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=numberRef type=feat.Media edge=- pack=- bytes=- cmd=- Node "numberRef" (feat.Media) needs "FEAT_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=numberRef type=feat.Media edge=- pack=- bytes=- cmd=- Node "numberRef" (feat.Media) needs "OTHER_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=stringRef type=feat.Media edge=- pack=- bytes=- cmd=- Node "stringRef" (feat.Media) needs "FEAT_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=stringRef type=feat.Media edge=- pack=- bytes=- cmd=- Node "stringRef" (feat.Media) needs "OTHER_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=untagged type=feat.Media edge=- pack=- bytes=- cmd=- Node "untagged" (feat.Media) needs "FEAT_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=untagged type=feat.Media edge=- pack=- bytes=- cmd=- Node "untagged" (feat.Media) needs "OTHER_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=numericTag type=feat.Media edge=- pack=- bytes=- cmd=- Node "numericTag" (feat.Media) needs "FEAT_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=numericTag type=feat.Media edge=- pack=- bytes=- cmd=- Node "numericTag" (feat.Media) needs "OTHER_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=foreignTag type=feat.Media edge=- pack=- bytes=- cmd=- Node "foreignTag" (feat.Media) needs "FEAT_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=foreignTag type=feat.Media edge=- pack=- bytes=- cmd=- Node "foreignTag" (feat.Media) needs "OTHER_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=bareSuffix type=feat.Media edge=- pack=- bytes=- cmd=- Node "bareSuffix" (feat.Media) needs "FEAT_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=bareSuffix type=feat.Media edge=- pack=- bytes=- cmd=- Node "bareSuffix" (feat.Media) needs "OTHER_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+# malformed-model-refs full lookup=set Workflow has 1 error(s).
+error unknown_provider node=bareSuffix type=feat.Media edge=- pack=- bytes=- cmd=- Property "model" selects provider "nope", which is not registered. Known providers: anthropic, openai
+# malformed-model-refs bare lookup=none Workflow is valid with 16 warning(s).
+warning missing_secret node=nullRef type=feat.Media edge=- pack=- bytes=- cmd=- Node "nullRef" (feat.Media) needs "FEAT_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=nullRef type=feat.Media edge=- pack=- bytes=- cmd=- Node "nullRef" (feat.Media) needs "OTHER_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=arrayRef type=feat.Media edge=- pack=- bytes=- cmd=- Node "arrayRef" (feat.Media) needs "FEAT_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=arrayRef type=feat.Media edge=- pack=- bytes=- cmd=- Node "arrayRef" (feat.Media) needs "OTHER_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=numberRef type=feat.Media edge=- pack=- bytes=- cmd=- Node "numberRef" (feat.Media) needs "FEAT_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=numberRef type=feat.Media edge=- pack=- bytes=- cmd=- Node "numberRef" (feat.Media) needs "OTHER_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=stringRef type=feat.Media edge=- pack=- bytes=- cmd=- Node "stringRef" (feat.Media) needs "FEAT_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=stringRef type=feat.Media edge=- pack=- bytes=- cmd=- Node "stringRef" (feat.Media) needs "OTHER_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=untagged type=feat.Media edge=- pack=- bytes=- cmd=- Node "untagged" (feat.Media) needs "FEAT_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=untagged type=feat.Media edge=- pack=- bytes=- cmd=- Node "untagged" (feat.Media) needs "OTHER_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=numericTag type=feat.Media edge=- pack=- bytes=- cmd=- Node "numericTag" (feat.Media) needs "FEAT_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=numericTag type=feat.Media edge=- pack=- bytes=- cmd=- Node "numericTag" (feat.Media) needs "OTHER_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=foreignTag type=feat.Media edge=- pack=- bytes=- cmd=- Node "foreignTag" (feat.Media) needs "FEAT_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=foreignTag type=feat.Media edge=- pack=- bytes=- cmd=- Node "foreignTag" (feat.Media) needs "OTHER_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=bareSuffix type=feat.Media edge=- pack=- bytes=- cmd=- Node "bareSuffix" (feat.Media) needs "FEAT_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=bareSuffix type=feat.Media edge=- pack=- bytes=- cmd=- Node "bareSuffix" (feat.Media) needs "OTHER_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+# malformed-model-refs bare lookup=null Workflow is valid with 8 warning(s).
+warning missing_secret node=nullRef type=feat.Media edge=- pack=- bytes=- cmd=- Node "nullRef" (feat.Media) needs "OTHER_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=arrayRef type=feat.Media edge=- pack=- bytes=- cmd=- Node "arrayRef" (feat.Media) needs "OTHER_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=numberRef type=feat.Media edge=- pack=- bytes=- cmd=- Node "numberRef" (feat.Media) needs "OTHER_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=stringRef type=feat.Media edge=- pack=- bytes=- cmd=- Node "stringRef" (feat.Media) needs "OTHER_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=untagged type=feat.Media edge=- pack=- bytes=- cmd=- Node "untagged" (feat.Media) needs "OTHER_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=numericTag type=feat.Media edge=- pack=- bytes=- cmd=- Node "numericTag" (feat.Media) needs "OTHER_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=foreignTag type=feat.Media edge=- pack=- bytes=- cmd=- Node "foreignTag" (feat.Media) needs "OTHER_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=bareSuffix type=feat.Media edge=- pack=- bytes=- cmd=- Node "bareSuffix" (feat.Media) needs "OTHER_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+# malformed-model-refs bare lookup=set Workflow is valid — 8 node(s), 0 edge(s).
+# malformed-model-refs noProviders lookup=none Workflow is valid — 8 node(s), 0 edge(s).
+# malformed-model-refs noProviders lookup=null Workflow is valid with 16 warning(s).
+warning missing_secret node=nullRef type=feat.Media edge=- pack=- bytes=- cmd=- Node "nullRef" (feat.Media) needs "FEAT_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=nullRef type=feat.Media edge=- pack=- bytes=- cmd=- Node "nullRef" (feat.Media) needs "OTHER_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=arrayRef type=feat.Media edge=- pack=- bytes=- cmd=- Node "arrayRef" (feat.Media) needs "FEAT_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=arrayRef type=feat.Media edge=- pack=- bytes=- cmd=- Node "arrayRef" (feat.Media) needs "OTHER_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=numberRef type=feat.Media edge=- pack=- bytes=- cmd=- Node "numberRef" (feat.Media) needs "FEAT_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=numberRef type=feat.Media edge=- pack=- bytes=- cmd=- Node "numberRef" (feat.Media) needs "OTHER_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=stringRef type=feat.Media edge=- pack=- bytes=- cmd=- Node "stringRef" (feat.Media) needs "FEAT_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=stringRef type=feat.Media edge=- pack=- bytes=- cmd=- Node "stringRef" (feat.Media) needs "OTHER_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=untagged type=feat.Media edge=- pack=- bytes=- cmd=- Node "untagged" (feat.Media) needs "FEAT_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=untagged type=feat.Media edge=- pack=- bytes=- cmd=- Node "untagged" (feat.Media) needs "OTHER_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=numericTag type=feat.Media edge=- pack=- bytes=- cmd=- Node "numericTag" (feat.Media) needs "FEAT_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=numericTag type=feat.Media edge=- pack=- bytes=- cmd=- Node "numericTag" (feat.Media) needs "OTHER_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=foreignTag type=feat.Media edge=- pack=- bytes=- cmd=- Node "foreignTag" (feat.Media) needs "FEAT_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=foreignTag type=feat.Media edge=- pack=- bytes=- cmd=- Node "foreignTag" (feat.Media) needs "OTHER_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=bareSuffix type=feat.Media edge=- pack=- bytes=- cmd=- Node "bareSuffix" (feat.Media) needs "FEAT_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=bareSuffix type=feat.Media edge=- pack=- bytes=- cmd=- Node "bareSuffix" (feat.Media) needs "OTHER_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+# malformed-model-refs noProviders lookup=set Workflow is valid with 8 warning(s).
+warning missing_secret node=nullRef type=feat.Media edge=- pack=- bytes=- cmd=- Node "nullRef" (feat.Media) needs "OTHER_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=arrayRef type=feat.Media edge=- pack=- bytes=- cmd=- Node "arrayRef" (feat.Media) needs "OTHER_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=numberRef type=feat.Media edge=- pack=- bytes=- cmd=- Node "numberRef" (feat.Media) needs "OTHER_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=stringRef type=feat.Media edge=- pack=- bytes=- cmd=- Node "stringRef" (feat.Media) needs "OTHER_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=untagged type=feat.Media edge=- pack=- bytes=- cmd=- Node "untagged" (feat.Media) needs "OTHER_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=numericTag type=feat.Media edge=- pack=- bytes=- cmd=- Node "numericTag" (feat.Media) needs "OTHER_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=foreignTag type=feat.Media edge=- pack=- bytes=- cmd=- Node "foreignTag" (feat.Media) needs "OTHER_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=bareSuffix type=feat.Media edge=- pack=- bytes=- cmd=- Node "bareSuffix" (feat.Media) needs "OTHER_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+# malformed-model-refs noRequiredInputs lookup=none Workflow has 1 error(s).
+error unknown_provider node=bareSuffix type=feat.Media edge=- pack=- bytes=- cmd=- Property "model" selects provider "nope", which is not registered. Known providers: anthropic, openai
+# malformed-model-refs noRequiredInputs lookup=null Workflow has 1 error(s) and 16 warning(s).
+error unknown_provider node=bareSuffix type=feat.Media edge=- pack=- bytes=- cmd=- Property "model" selects provider "nope", which is not registered. Known providers: anthropic, openai
+warning missing_secret node=nullRef type=feat.Media edge=- pack=- bytes=- cmd=- Node "nullRef" (feat.Media) needs "FEAT_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=nullRef type=feat.Media edge=- pack=- bytes=- cmd=- Node "nullRef" (feat.Media) needs "OTHER_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=arrayRef type=feat.Media edge=- pack=- bytes=- cmd=- Node "arrayRef" (feat.Media) needs "FEAT_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=arrayRef type=feat.Media edge=- pack=- bytes=- cmd=- Node "arrayRef" (feat.Media) needs "OTHER_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=numberRef type=feat.Media edge=- pack=- bytes=- cmd=- Node "numberRef" (feat.Media) needs "FEAT_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=numberRef type=feat.Media edge=- pack=- bytes=- cmd=- Node "numberRef" (feat.Media) needs "OTHER_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=stringRef type=feat.Media edge=- pack=- bytes=- cmd=- Node "stringRef" (feat.Media) needs "FEAT_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=stringRef type=feat.Media edge=- pack=- bytes=- cmd=- Node "stringRef" (feat.Media) needs "OTHER_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=untagged type=feat.Media edge=- pack=- bytes=- cmd=- Node "untagged" (feat.Media) needs "FEAT_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=untagged type=feat.Media edge=- pack=- bytes=- cmd=- Node "untagged" (feat.Media) needs "OTHER_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=numericTag type=feat.Media edge=- pack=- bytes=- cmd=- Node "numericTag" (feat.Media) needs "FEAT_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=numericTag type=feat.Media edge=- pack=- bytes=- cmd=- Node "numericTag" (feat.Media) needs "OTHER_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=foreignTag type=feat.Media edge=- pack=- bytes=- cmd=- Node "foreignTag" (feat.Media) needs "FEAT_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=foreignTag type=feat.Media edge=- pack=- bytes=- cmd=- Node "foreignTag" (feat.Media) needs "OTHER_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=bareSuffix type=feat.Media edge=- pack=- bytes=- cmd=- Node "bareSuffix" (feat.Media) needs "FEAT_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=bareSuffix type=feat.Media edge=- pack=- bytes=- cmd=- Node "bareSuffix" (feat.Media) needs "OTHER_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+# malformed-model-refs noRequiredInputs lookup=set Workflow has 1 error(s).
+error unknown_provider node=bareSuffix type=feat.Media edge=- pack=- bytes=- cmd=- Property "model" selects provider "nope", which is not registered. Known providers: anthropic, openai
+# malformed-model-refs validating lookup=none Workflow has 9 error(s) and 16 warning(s).
+error property node=nullRef type=feat.Media edge=- pack=- bytes=- cmd=- checked feat.Media
+error property node=arrayRef type=feat.Media edge=- pack=- bytes=- cmd=- checked feat.Media
+error property node=numberRef type=feat.Media edge=- pack=- bytes=- cmd=- checked feat.Media
+error property node=stringRef type=feat.Media edge=- pack=- bytes=- cmd=- checked feat.Media
+error property node=untagged type=feat.Media edge=- pack=- bytes=- cmd=- checked feat.Media
+error property node=numericTag type=feat.Media edge=- pack=- bytes=- cmd=- checked feat.Media
+error property node=foreignTag type=feat.Media edge=- pack=- bytes=- cmd=- checked feat.Media
+error property node=bareSuffix type=feat.Media edge=- pack=- bytes=- cmd=- checked feat.Media
+error unknown_provider node=bareSuffix type=feat.Media edge=- pack=- bytes=- cmd=- Property "model" selects provider "nope", which is not registered. Known providers: anthropic, openai
+warning missing_secret node=nullRef type=feat.Media edge=- pack=- bytes=- cmd=- Node "nullRef" (feat.Media) needs "FEAT_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=nullRef type=feat.Media edge=- pack=- bytes=- cmd=- Node "nullRef" (feat.Media) needs "OTHER_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=arrayRef type=feat.Media edge=- pack=- bytes=- cmd=- Node "arrayRef" (feat.Media) needs "FEAT_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=arrayRef type=feat.Media edge=- pack=- bytes=- cmd=- Node "arrayRef" (feat.Media) needs "OTHER_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=numberRef type=feat.Media edge=- pack=- bytes=- cmd=- Node "numberRef" (feat.Media) needs "FEAT_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=numberRef type=feat.Media edge=- pack=- bytes=- cmd=- Node "numberRef" (feat.Media) needs "OTHER_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=stringRef type=feat.Media edge=- pack=- bytes=- cmd=- Node "stringRef" (feat.Media) needs "FEAT_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=stringRef type=feat.Media edge=- pack=- bytes=- cmd=- Node "stringRef" (feat.Media) needs "OTHER_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=untagged type=feat.Media edge=- pack=- bytes=- cmd=- Node "untagged" (feat.Media) needs "FEAT_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=untagged type=feat.Media edge=- pack=- bytes=- cmd=- Node "untagged" (feat.Media) needs "OTHER_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=numericTag type=feat.Media edge=- pack=- bytes=- cmd=- Node "numericTag" (feat.Media) needs "FEAT_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=numericTag type=feat.Media edge=- pack=- bytes=- cmd=- Node "numericTag" (feat.Media) needs "OTHER_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=foreignTag type=feat.Media edge=- pack=- bytes=- cmd=- Node "foreignTag" (feat.Media) needs "FEAT_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=foreignTag type=feat.Media edge=- pack=- bytes=- cmd=- Node "foreignTag" (feat.Media) needs "OTHER_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=bareSuffix type=feat.Media edge=- pack=- bytes=- cmd=- Node "bareSuffix" (feat.Media) needs "FEAT_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=bareSuffix type=feat.Media edge=- pack=- bytes=- cmd=- Node "bareSuffix" (feat.Media) needs "OTHER_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+# malformed-model-refs validating lookup=null Workflow has 9 error(s).
+error property node=nullRef type=feat.Media edge=- pack=- bytes=- cmd=- checked feat.Media
+error property node=arrayRef type=feat.Media edge=- pack=- bytes=- cmd=- checked feat.Media
+error property node=numberRef type=feat.Media edge=- pack=- bytes=- cmd=- checked feat.Media
+error property node=stringRef type=feat.Media edge=- pack=- bytes=- cmd=- checked feat.Media
+error property node=untagged type=feat.Media edge=- pack=- bytes=- cmd=- checked feat.Media
+error property node=numericTag type=feat.Media edge=- pack=- bytes=- cmd=- checked feat.Media
+error property node=foreignTag type=feat.Media edge=- pack=- bytes=- cmd=- checked feat.Media
+error property node=bareSuffix type=feat.Media edge=- pack=- bytes=- cmd=- checked feat.Media
+error unknown_provider node=bareSuffix type=feat.Media edge=- pack=- bytes=- cmd=- Property "model" selects provider "nope", which is not registered. Known providers: anthropic, openai
+# malformed-model-refs validating lookup=set Workflow has 9 error(s) and 16 warning(s).
+error property node=nullRef type=feat.Media edge=- pack=- bytes=- cmd=- checked feat.Media
+error property node=arrayRef type=feat.Media edge=- pack=- bytes=- cmd=- checked feat.Media
+error property node=numberRef type=feat.Media edge=- pack=- bytes=- cmd=- checked feat.Media
+error property node=stringRef type=feat.Media edge=- pack=- bytes=- cmd=- checked feat.Media
+error property node=untagged type=feat.Media edge=- pack=- bytes=- cmd=- checked feat.Media
+error property node=numericTag type=feat.Media edge=- pack=- bytes=- cmd=- checked feat.Media
+error property node=foreignTag type=feat.Media edge=- pack=- bytes=- cmd=- checked feat.Media
+error property node=bareSuffix type=feat.Media edge=- pack=- bytes=- cmd=- checked feat.Media
+error unknown_provider node=bareSuffix type=feat.Media edge=- pack=- bytes=- cmd=- Property "model" selects provider "nope", which is not registered. Known providers: anthropic, openai
+warning missing_secret node=nullRef type=feat.Media edge=- pack=- bytes=- cmd=- Node "nullRef" (feat.Media) needs "FEAT_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=nullRef type=feat.Media edge=- pack=- bytes=- cmd=- Node "nullRef" (feat.Media) needs "OTHER_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=arrayRef type=feat.Media edge=- pack=- bytes=- cmd=- Node "arrayRef" (feat.Media) needs "FEAT_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=arrayRef type=feat.Media edge=- pack=- bytes=- cmd=- Node "arrayRef" (feat.Media) needs "OTHER_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=numberRef type=feat.Media edge=- pack=- bytes=- cmd=- Node "numberRef" (feat.Media) needs "FEAT_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=numberRef type=feat.Media edge=- pack=- bytes=- cmd=- Node "numberRef" (feat.Media) needs "OTHER_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=stringRef type=feat.Media edge=- pack=- bytes=- cmd=- Node "stringRef" (feat.Media) needs "FEAT_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=stringRef type=feat.Media edge=- pack=- bytes=- cmd=- Node "stringRef" (feat.Media) needs "OTHER_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=untagged type=feat.Media edge=- pack=- bytes=- cmd=- Node "untagged" (feat.Media) needs "FEAT_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=untagged type=feat.Media edge=- pack=- bytes=- cmd=- Node "untagged" (feat.Media) needs "OTHER_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=numericTag type=feat.Media edge=- pack=- bytes=- cmd=- Node "numericTag" (feat.Media) needs "FEAT_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=numericTag type=feat.Media edge=- pack=- bytes=- cmd=- Node "numericTag" (feat.Media) needs "OTHER_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=foreignTag type=feat.Media edge=- pack=- bytes=- cmd=- Node "foreignTag" (feat.Media) needs "FEAT_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=foreignTag type=feat.Media edge=- pack=- bytes=- cmd=- Node "foreignTag" (feat.Media) needs "OTHER_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=bareSuffix type=feat.Media edge=- pack=- bytes=- cmd=- Node "bareSuffix" (feat.Media) needs "FEAT_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
+warning missing_secret node=bareSuffix type=feat.Media edge=- pack=- bytes=- cmd=- Node "bareSuffix" (feat.Media) needs "OTHER_KEY", which this install cannot resolve. Set it in Settings → Credentials, or the node may fail when it runs.
