@@ -89,14 +89,11 @@ import {
   useWorkspaceTabsStore
 } from "../../stores/WorkspaceTabsStore";
 import { useAuth } from "../../stores/useAuth";
-import { useSettingsStore } from "../../stores/SettingsStore";
 import { PAGE_TAB_TITLES } from "../workspace/pageTabs";
 import { openPageTab } from "../workspace/openPageTab";
 import {
-  isWorkbenchOnlyLeftPanelView,
   LEFT_PANEL_CATEGORY_TRANSLATION_KEYS,
   RAIL_VIEW_LABEL_KEYS,
-  WORKBENCH_ONLY_LEFT_PANEL_VIEWS,
   getTopLevelCategory
 } from "../../config/quickAccessCategories";
 import { ContextMenuProvider } from "../../providers/ContextMenuProvider";
@@ -1115,7 +1112,7 @@ const MobilePanelLeft: React.FC<{
   const [newProjectOpen, setNewProjectOpen] = useState(false);
 
   // Return to the unified Browse root whenever the sheet closes or the
-  // active sub-view becomes hidden (e.g. Workbench layout turned off).
+  // active sub-view becomes hidden.
   useEffect(() => {
     if (!isVisible || (subView && hiddenViews.includes(subView))) {
       setSubView(null);
@@ -1323,10 +1320,7 @@ const PanelLeft: React.FC = () => {
       setActiveView: state.setActiveView
     }))
   );
-  const workbenchLayout = useSettingsStore(
-    (state) => state.settings.workbenchLayout
-  );
-  const fallbackDrawerView: LeftPanelView = workbenchLayout ? "files" : "more";
+  const fallbackDrawerView: LeftPanelView = "files";
   const activeView = rawActiveView || fallbackDrawerView;
 
   const displayActiveView: LeftPanelView =
@@ -1336,27 +1330,19 @@ const PanelLeft: React.FC = () => {
         ? fallbackDrawerView
         : isWorkflowEditOnlyView(activeView) && !isNodesEditorActive
           ? fallbackDrawerView
-          : !workbenchLayout && isWorkbenchOnlyLeftPanelView(activeView)
-            ? "more"
-            : activeView;
+          : activeView;
 
   const hiddenViews = useMemo<readonly LeftPanelView[]>(() => {
     const hidden: LeftPanelView[] = [];
     if (!isNodesEditorActive) {
       hidden.push(...WORKFLOW_EDIT_ONLY_VIEWS);
     }
-    if (!workbenchLayout) {
-      hidden.push(...WORKBENCH_ONLY_LEFT_PANEL_VIEWS);
-    }
     return hidden.length > 0 ? hidden : EMPTY_LEFT_PANEL_VIEWS;
-  }, [isNodesEditorActive, workbenchLayout]);
+  }, [isNodesEditorActive]);
 
   const onViewChange = useCallback(
     (view: LeftPanelView) => {
       if (isWorkflowEditOnlyView(view) && !isNodesEditorActive) {
-        return;
-      }
-      if (!workbenchLayout && isWorkbenchOnlyLeftPanelView(view)) {
         return;
       }
       // Documents and References open workspace tabs and always close any open
@@ -1378,7 +1364,7 @@ const PanelLeft: React.FC = () => {
       }
       handlePanelToggle(view);
     },
-    [handlePanelToggle, isNodesEditorActive, setVisibility, workbenchLayout]
+    [handlePanelToggle, isNodesEditorActive, setVisibility]
   );
 
   const handleMobileOpen = useCallback(() => {
@@ -1399,16 +1385,13 @@ const PanelLeft: React.FC = () => {
       if (activeView === "nodes") {
         setVisibility(false);
       }
-    } else if (!workbenchLayout && isWorkbenchOnlyLeftPanelView(activeView)) {
-      setActiveView("more");
     }
   }, [
     activeView,
     fallbackDrawerView,
     isNodesEditorActive,
     setActiveView,
-    setVisibility,
-    workbenchLayout
+    setVisibility
   ]);
 
   if (isMobile) {

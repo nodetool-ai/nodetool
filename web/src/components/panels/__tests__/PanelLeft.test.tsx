@@ -304,8 +304,7 @@ describe("PanelLeft desktop rail", () => {
       settings: {
         ...state.settings,
         assetsOrder: "name",
-        assetItemSize: 2,
-        workbenchLayout: false
+        assetItemSize: 2
       }
     }));
     resetLibraryStore();
@@ -548,24 +547,7 @@ describe("PanelLeft desktop rail", () => {
     expect(usePanelStore.getState().panel.isVisible).toBe(false);
   });
 
-  it("hides Files and Skills inside More when Workbench layout is off and falls back from persisted Files view", async () => {
-    const user = userEvent.setup();
-    usePanelStore.getState().setVisibility(true);
-    usePanelStore.getState().setActiveView("files");
-    renderPanel();
-
-    expect(usePanelStore.getState().panel.activeView).toBe("more");
-    expect(screen.queryByTestId("workspace-tree")).toBeNull();
-    expect(screen.queryByRole("button", { name: /Files/ })).toBeNull();
-    expect(screen.queryByRole("button", { name: /Skills/ })).toBeNull();
-
-    await user.click(screen.getByRole("button", { name: /^Examples$/ }));
-    expect(mockOpenPageTab).toHaveBeenCalledWith("examples");
-    expect(usePanelStore.getState().panel.isVisible).toBe(false);
-  });
-
-  it("opens More, navigates to Files and Skills with Back to More buttons, and opens Examples tab when Workbench layout is on", async () => {
-    useSettingsStore.getState().setWorkbenchLayout(true);
+  it("opens More, navigates to Files and Skills with Back to More buttons, and opens Examples tab", async () => {
     const user = userEvent.setup();
     renderPanel();
 

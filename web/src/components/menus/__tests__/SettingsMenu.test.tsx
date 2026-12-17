@@ -219,7 +219,6 @@ describe("SettingsPage", () => {
     mockIsElectron = false;
     mockRemoteSettings = [];
     mockRemoteSettingGroups = [];
-    useSettingsStore.getState().setWorkbenchLayout(false);
     useSettingsPageStore.setState({
       section: "general",
       anchor: null,
@@ -437,9 +436,9 @@ describe("SettingsPage", () => {
     }
   });
 
-  it("collapses General Advanced by default when workbenchLayout is false and expands when workbenchLayout is true", async () => {
+  it("collapses General Advanced by default and auto-expands it on search match", async () => {
     const user = userEvent.setup();
-    const { container, unmount } = renderSettings();
+    const { container } = renderSettings();
 
     const generalPanel = container.querySelector(
       "#settings-tabpanel-general"
@@ -487,32 +486,9 @@ describe("SettingsPage", () => {
 
     await user.clear(search);
     expect(advancedToggle).toHaveAttribute("aria-expanded", "false");
-    unmount();
-
-    // With workbenchLayout enabled, General Advanced starts expanded.
-    useSettingsStore.getState().setWorkbenchLayout(true);
-    const { container: wbContainer } = renderSettings();
-    const wbGeneralPanel = wbContainer.querySelector(
-      "#settings-tabpanel-general"
-    ) as HTMLElement;
-    expect(
-      within(wbGeneralPanel).getByRole("button", { name: "Advanced" })
-    ).toHaveAttribute("aria-expanded", "true");
-    const wbSidebar = screen.getByRole("navigation", {
-      name: "Settings sections"
-    });
-    expect(
-      within(wbSidebar).getByRole("button", { name: "Editor" })
-    ).toBeInTheDocument();
-    expect(
-      within(wbSidebar).getByRole("button", { name: "Canvas & navigation" })
-    ).toBeInTheDocument();
-    expect(
-      within(wbSidebar).getByRole("button", { name: "Execution" })
-    ).toBeInTheDocument();
   });
 
-  it("collapses Integrations Advanced (including Rented GPUs) when workbenchLayout is false, expands when true, and auto-expands on search match", async () => {
+  it("collapses Integrations Advanced (including Rented GPUs) by default and auto-expands on search match", async () => {
     const user = userEvent.setup();
     mockRemoteSettingGroups = [
       { id: "search-provider", label: "Search provider" },
@@ -530,7 +506,7 @@ describe("SettingsPage", () => {
       }
     ];
     useSettingsPageStore.setState({ section: "integrations" });
-    const { container, unmount } = renderSettings();
+    const { container } = renderSettings();
 
     const panel = container.querySelector(
       "#settings-tabpanel-integrations"
@@ -583,29 +559,9 @@ describe("SettingsPage", () => {
 
     await user.clear(search);
     expect(advancedToggle).toHaveAttribute("aria-expanded", "false");
-    unmount();
-
-    // With workbenchLayout enabled, Integrations Advanced starts expanded.
-    useSettingsStore.getState().setWorkbenchLayout(true);
-    const { container: wbContainer } = renderSettings();
-    const wbPanel = wbContainer.querySelector(
-      "#settings-tabpanel-integrations"
-    ) as HTMLElement;
-    expect(
-      within(wbPanel).getByRole("button", { name: "Advanced" })
-    ).toHaveAttribute("aria-expanded", "true");
-    const wbSidebar = screen.getByRole("navigation", {
-      name: "Settings sections"
-    });
-    expect(
-      within(wbSidebar).getByRole("button", { name: "Rented GPUs" })
-    ).toBeInTheDocument();
-    expect(
-      within(wbSidebar).getByRole("button", { name: "Observability" })
-    ).toBeInTheDocument();
   });
 
-  it("auto-expands General and Integrations Advanced on deep-link anchors when workbenchLayout is false", () => {
+  it("auto-expands General and Integrations Advanced on deep-link anchors", () => {
     mockRemoteSettingGroups = [
       { id: "observability", label: "Observability" }
     ];

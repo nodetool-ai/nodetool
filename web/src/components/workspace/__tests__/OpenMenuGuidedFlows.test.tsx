@@ -12,7 +12,6 @@ import {
   mockOpenMenu,
   renderOpenMenu
 } from "../openMenuTestHarness";
-import { useSettingsStore } from "../../../stores/SettingsStore";
 
 const startImage = jest.fn(async () => undefined);
 const startEntity = jest.fn(async () => undefined);
@@ -23,7 +22,6 @@ const startGame = jest.fn(async () => undefined);
 describe("OpenMenu guided flows", () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    useSettingsStore.getState().setWorkbenchLayout(true);
     mockCreationProjectId.value = "p1";
     mockOpenMenu.createNew.mockResolvedValue({
       id: "wf-1",
@@ -86,15 +84,11 @@ describe("OpenMenu guided flows", () => {
       screen.getByText("Plan shots on a board before cutting.")
     ).toBeInTheDocument();
     expect(
-      screen.getByText("Arrange and cut clips and audio in sequence.")
-    ).toBeInTheDocument();
-    expect(
       screen.queryByText("Generate or transform media directly")
     ).toBeNull();
   });
 
-  it("shows concise everyday actions and folds developer formats behind More formats when Workbench layout is off", async () => {
-    useSettingsStore.getState().setWorkbenchLayout(false);
+  it("shows concise everyday actions and folds developer formats behind More formats", async () => {
     const user = userEvent.setup();
     renderOpenMenu();
 
@@ -141,60 +135,6 @@ describe("OpenMenu guided flows", () => {
     await user.click(screen.getByText("More formats"));
     expect(screen.queryByText("Workflow")).toBeNull();
     expect(screen.queryByText("Blank document")).toBeNull();
-  });
-
-  it("uses unified root nouns in order and offers Start from an example when Workbench layout is on", () => {
-    renderOpenMenu();
-
-    const items = screen
-      .getAllByRole("menuitem")
-      .map((item) => item.querySelector(".MuiListItemText-primary")?.textContent);
-
-    expect(items).toEqual([
-      "Image, video or audio",
-      "Reference",
-      "Timeline",
-      "Storyboard",
-      "Workflow",
-      "App",
-      "Game",
-      "Chat",
-      "Blank document",
-      "Start from an example"
-    ]);
-    expect(
-      screen.getByText("Generate or transform media directly")
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText("Arrange and cut clips and audio in sequence.")
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText("Plan shots on a board before cutting.")
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText("Connect AI and media nodes on a canvas.")
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText("A simple screen anyone can run.")
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText("Build and playtest a 2D or 3D game.")
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText("Ask questions or build with an assistant.")
-    ).toBeInTheDocument();
-    expect(
-      screen.getByTestId("AccountTreeOutlinedIcon")
-    ).toBeInTheDocument();
-    expect(
-      screen.queryByTestId("AddOutlinedIcon")
-    ).toBeNull();
-    expect(screen.queryByText("Image or video")).toBeNull();
-    expect(screen.queryByText("New timeline")).toBeNull();
-    expect(screen.queryByText("New storyboard")).toBeNull();
-    expect(screen.queryByText("Tool")).toBeNull();
-    expect(screen.queryByText("Scene")).toBeNull();
-    expect(screen.queryByText("New scene")).toBeNull();
   });
 
   it("shows an icon for every guided starter", () => {
@@ -245,6 +185,7 @@ describe("OpenMenu guided flows", () => {
     const user = userEvent.setup();
     const onClose = jest.fn();
     renderOpenMenu(onClose);
+    await user.click(screen.getByText("More formats"));
     await user.click(screen.getByText("Timeline"));
 
     await waitFor(() =>
@@ -275,6 +216,7 @@ describe("OpenMenu guided flows", () => {
     const user = userEvent.setup();
     renderOpenMenu();
 
+    await user.click(screen.getByText("More formats"));
     await user.click(screen.getByText("Timeline"));
 
     expect(screen.getByText("Creating…")).toBeInTheDocument();
@@ -298,6 +240,7 @@ describe("OpenMenu guided flows", () => {
     const onClose = jest.fn();
     renderOpenMenu(onClose);
 
+    await user.click(screen.getByText("More formats"));
     await user.click(screen.getByText("Workflow"));
 
     await waitFor(() =>

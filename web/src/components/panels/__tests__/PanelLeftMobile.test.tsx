@@ -16,7 +16,6 @@ import { ThemeProvider } from "@mui/material/styles";
 import PanelLeft from "../PanelLeft";
 import mockTheme from "../../../__mocks__/themeMock";
 import { usePanelStore } from "../../../stores/PanelStore";
-import { useSettingsStore } from "../../../stores/SettingsStore";
 
 jest.mock("../../../serverState/useAdminUsers", () => ({
   useIsAdmin: () => false
@@ -154,10 +153,9 @@ beforeEach(() => {
   mockOpenNewProjectTab.mockClear();
   usePanelStore.getState().setVisibility(true);
   usePanelStore.getState().setActiveView("files");
-  useSettingsStore.getState().setWorkbenchLayout(false);
 });
 
-it("renders the unified Browse sheet with a collapsed project switcher and hides Files and Skills under More when Workbench layout is off", async () => {
+it("renders the unified Browse sheet with a collapsed project switcher and lists the More section", async () => {
   const user = userEvent.setup();
   renderPanel();
 
@@ -185,12 +183,9 @@ it("renders the unified Browse sheet with a collapsed project switcher and hides
   expect(screen.getByRole("button", { name: /^Chats$/ })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: /^Library$/ })).toBeInTheDocument();
 
-  // Global More section hides Files and Skills when Workbench layout is off,
-  // while keeping Examples, Tutorials, Costs, Settings.
+  // Global More section keeps Examples, Tutorials, Costs, Settings.
   const moreHeading = screen.getByText("More");
   expect(moreHeading).toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: /^Files$/ })).toBeNull();
-  expect(screen.queryByRole("button", { name: /^Skills$/ })).toBeNull();
   expect(
     screen.getByRole("button", { name: /^Examples$/ })
   ).toBeInTheDocument();
@@ -209,8 +204,7 @@ it("renders the unified Browse sheet with a collapsed project switcher and hides
   expect(screen.getByRole("button", { name: /New project/ })).toBeInTheDocument();
 });
 
-it("shows Files and Skills under More on mobile when Workbench layout is on", () => {
-  useSettingsStore.getState().setWorkbenchLayout(true);
+it("shows Files and Skills under More on mobile", () => {
   renderPanel();
 
   const moreHeading = screen.getByText("More");
@@ -287,8 +281,7 @@ it("highlights Personal as active and resolves the personal project on mobile wh
   expect(screen.getByText("Active")).toBeInTheDocument();
 });
 
-it("drills into Library, Chats, Files, and Skills with a Back to Browse button when Workbench layout is on", async () => {
-  useSettingsStore.getState().setWorkbenchLayout(true);
+it("drills into Library, Chats, Files, and Skills with a Back to Browse button", async () => {
   const user = userEvent.setup();
   renderPanel();
 

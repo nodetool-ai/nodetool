@@ -284,17 +284,6 @@ export const LEFT_PANEL_CATEGORY_TRANSLATION_KEYS: Partial<
   files: "files"
 };
 
-/** Left-panel views gated behind Workbench layout (Settings > General > Workbench layout). */
-export const WORKBENCH_ONLY_LEFT_PANEL_VIEWS: readonly LeftPanelView[] = [
-  "files",
-  "skills"
-];
-
-export const isWorkbenchOnlyLeftPanelView = (
-  view: string
-): view is LeftPanelView =>
-  (WORKBENCH_ONLY_LEFT_PANEL_VIEWS as readonly string[]).includes(view);
-
 /** Group 1 on the left rail: workspace tab destinations (close any drawer). */
 export const LEFT_PANEL_TAB_DESTINATIONS: readonly LeftPanelTopLevelCategory[] =
   [LEFT_PANEL_CATEGORY_BY_ID.documents, LEFT_PANEL_CATEGORY_BY_ID.entities];

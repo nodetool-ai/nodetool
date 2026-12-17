@@ -481,23 +481,12 @@ function SettingsPage() {
   const hasIntegrationsAdvanced =
     hasRentedGpus || integrationsAdvancedGroups.length > 0;
 
-  const workbenchLayout = settings.workbenchLayout;
   const [activeSection, setActiveSection] = useState("connected-providers");
   const [requestedAnchor, setRequestedAnchor] = useState<string | null>(null);
-  const [generalAdvancedOpen, setGeneralAdvancedOpen] =
-    useState(workbenchLayout);
+  const [generalAdvancedOpen, setGeneralAdvancedOpen] = useState(false);
   const [providersAdvancedOpen, setProvidersAdvancedOpen] = useState(false);
   const [integrationsAdvancedOpen, setIntegrationsAdvancedOpen] =
-    useState(workbenchLayout);
-  const prevWorkbenchLayoutRef = useRef(workbenchLayout);
-
-  useEffect(() => {
-    if (prevWorkbenchLayoutRef.current !== workbenchLayout) {
-      prevWorkbenchLayoutRef.current = workbenchLayout;
-      setGeneralAdvancedOpen(workbenchLayout);
-      setIntegrationsAdvancedOpen(workbenchLayout);
-    }
-  }, [workbenchLayout]);
+    useState(false);
 
   const generalAdvancedSearchMatch = matchesGeneralAdvancedSearch(search);
   const integrationsAdvancedSearchMatch = useMemo(() => {
@@ -1694,25 +1683,6 @@ function SettingsPage() {
                         options={timeFormatOptions}
                         description={t(
                           "screens4_6.settings.appearance.timeFormat.description"
-                        )}
-                      />
-                    </SearchItem>
-                    <SearchItem
-                      search={search}
-                      keywords="workbench layout tabs bottom panel logs nodes simple edit mode"
-                    >
-                      <LabeledSwitch
-                        label={t(
-                          "screens4_6.settings.appearance.workbenchLayout.label",
-                          "Workbench layout"
-                        )}
-                        checked={settings.workbenchLayout}
-                        onChange={(checked) =>
-                          updateSettings({ workbenchLayout: checked })
-                        }
-                        description={t(
-                          "screens4_6.settings.appearance.workbenchLayout.description",
-                          "Keep tabs, the bottom panel, logs, and node tools visible everywhere instead of only inside Edit."
                         )}
                       />
                     </SearchItem>

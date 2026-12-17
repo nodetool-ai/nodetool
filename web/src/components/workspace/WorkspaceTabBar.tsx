@@ -26,10 +26,6 @@ import { useRenameDocument } from "../../hooks/useRenameDocument";
 import { useWorkspaceDocumentClose } from "../../hooks/useWorkspaceDocumentClose";
 import { HEADER_HEIGHT, TOOLBAR_WIDTH } from "../../config/constants";
 import AddOutlinedIcon from "@mui/icons-material/AddOutlined";
-import ArrowBackOutlinedIcon from "@mui/icons-material/ArrowBackOutlined";
-import { useSettingsStore } from "../../stores/SettingsStore";
-import { useOpenNewProjectTab } from "../../hooks/useProjects";
-import { showWorkbenchChrome } from "./workbenchLayout";
 
 import {
   BORDER_RADIUS,
@@ -202,21 +198,6 @@ const styles = (theme: Theme) =>
       flexShrink: 0,
       alignSelf: "center",
       margin: `0 ${getSpacingPx(SPACING.xs)}`
-    },
-
-    "& .simple-header-title": {
-      WebkitAppRegion: "no-drag",
-      display: "flex",
-      alignItems: "center",
-      gap: getSpacingPx(SPACING.xs),
-      minWidth: 0,
-      padding: `0 ${getSpacingPx(SPACING.md)}`,
-      color: theme.vars.palette.text.primary,
-      fontSize: "var(--fontSizeSmall)",
-      fontWeight: FONT_WEIGHT.medium,
-      overflow: "hidden",
-      textOverflow: "ellipsis",
-      whiteSpace: "nowrap"
     },
 
     "& .tabbar-spacer": {
@@ -530,12 +511,6 @@ const WorkspaceTabBar = React.memo(function WorkspaceTabBar() {
     />
   );
 
-  const workbenchLayout = useSettingsStore(
-    (state) => state.settings.workbenchLayout
-  );
-  const openProjectHome = useOpenNewProjectTab();
-  const showTabs = showWorkbenchChrome(workbenchLayout, activeTab);
-
   if (isMobile) {
     // Phones render one balanced header row: Browse on the left (which hosts
     // project switching and navigation), the active title in the center, and
@@ -573,52 +548,32 @@ const WorkspaceTabBar = React.memo(function WorkspaceTabBar() {
       className="workspace-tabbar"
     >
       <ProjectSelector />
-      {showTabs ? (
-        <div className="tabs" ref={tabsRef}>
-          {visibleTabs.map((tab) => (
-            <Fragment key={tab.id}>
-              <WorkspaceTabItem
-                tab={tab}
-                isActive={tab.id === activeTabId}
-                isEditing={editingTabId === tab.id}
-                canRename={tabCanRename(tab.type)}
-                dropPosition={
-                  dropTarget?.id === tab.id ? dropTarget.position : null
-                }
-                onActivate={setActiveTab}
-                onBeginRename={handleBeginRename}
-                onClose={handleClose}
-                onCloseOthers={handleCloseOthers}
-                onCloseAll={handleCloseAll}
-                onDragStart={handleDragStart}
-                onDragOver={handleDragOver}
-                onDragLeave={handleDragLeave}
-                onDrop={handleDrop}
-                onCommitRename={commitRename}
-                onCancelRename={handleCancelRename}
-              />
-            </Fragment>
-          ))}
-        </div>
-      ) : (
-        activeTab && (
-          <div className="simple-header-title">
-            <EditorButton
-              variant="text"
-              color="inherit"
-              density="compact"
-              startIcon={<ArrowBackOutlinedIcon />}
-              onClick={() => openProjectHome()}
-              sx={{ flexShrink: 0 }}
-            >
-              {t("pass3_32.projects.home.homeTab", "Home")}
-            </EditorButton>
-            <span className="tab-name" title={tabDisplayTitle(activeTab, t)}>
-              {tabDisplayTitle(activeTab, t)}
-            </span>
-          </div>
-        )
-      )}
+      <div className="tabs" ref={tabsRef}>
+        {visibleTabs.map((tab) => (
+          <Fragment key={tab.id}>
+            <WorkspaceTabItem
+              tab={tab}
+              isActive={tab.id === activeTabId}
+              isEditing={editingTabId === tab.id}
+              canRename={tabCanRename(tab.type)}
+              dropPosition={
+                dropTarget?.id === tab.id ? dropTarget.position : null
+              }
+              onActivate={setActiveTab}
+              onBeginRename={handleBeginRename}
+              onClose={handleClose}
+              onCloseOthers={handleCloseOthers}
+              onCloseAll={handleCloseAll}
+              onDragStart={handleDragStart}
+              onDragOver={handleDragOver}
+              onDragLeave={handleDragLeave}
+              onDrop={handleDrop}
+              onCommitRename={commitRename}
+              onCancelRename={handleCancelRename}
+            />
+          </Fragment>
+        ))}
+      </div>
       <Tooltip title={t("i18n-next51.tabBar.openOrCreateTab")}>
         <EditorButton
           ref={newTabButtonRef}
