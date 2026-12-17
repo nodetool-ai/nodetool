@@ -359,18 +359,21 @@ inline void sql(const fs::path& database, const std::string& statement) {
 // The first column of the first row, or "" for NULL and for no row.
 inline std::string sqlText(const fs::path& database, const std::string& query) {
     sqlite3* db = nullptr;
-    require(sqlite3_open_v2(database.string().c_str(), &db, SQLITE_OPEN_READONLY, nullptr) == SQLITE_OK, "sqlite open");
+    // Open read-write (without CREATE) so SQLite can run WAL recovery after a daemon crash on Windows;
+    // SQLITE_OPEN_READONLY fails with SQLITE_READONLY_RECOVERY on an unrecovered WAL database.
+    require(sqlite3_open_v2(database.string().c_str(), &db, SQLITE_OPEN_READWRITE, nullptr) == SQLITE_OK, "sqlite open");
     (void)sqlite3_busy_timeout(db, 5000);
     sqlite3_stmt* statement = nullptr;
     std::string out;
-    const bool prepared = sqlite3_prepare_v2(db, query.c_str(), -1, &statement, nullptr) == SQLITE_OK;
-    if (prepared && sqlite3_step(statement) == SQLITE_ROW) {
+    const int rc = sqlite3_prepare_v2(db, query.c_str(), -1, &statement, nullptr);
+    const std::string err = rc == SQLITE_OK ? std::string() : std::string(sqlite3_errmsg(db));
+    if (rc == SQLITE_OK && sqlite3_step(statement) == SQLITE_ROW) {
         // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): SQLite text is UTF-8 bytes
         if (const auto* value = reinterpret_cast<const char*>(sqlite3_column_text(statement, 0))) out = value;
     }
     (void)sqlite3_finalize(statement);
     (void)sqlite3_close(db);
-    require(prepared, "sql failed: " + query);
+    require(rc == SQLITE_OK, "sql failed: " + query + ": " + err);
     return out;
 }
 

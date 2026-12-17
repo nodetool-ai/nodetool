@@ -661,11 +661,14 @@ struct GenericDocumentSaveState : std::enable_shared_from_this<GenericDocumentSa
         if (const auto folderIt = proj.find("folder"); folderIt != proj.end() && folderIt->is_object()) {
             const Json& folder = *folderIt;
             const std::string rawPath = jsonString(folder, "path");
-            if (rawPath.empty() || !wire::pathFromUtf8(rawPath).is_absolute()) {
+            if (rawPath.empty()) {
                 return std::optional<std::filesystem::path>();
             }
             if (!folder.value("is_accessible", false)) {
                 return Error{Errc::NotFound, "the folder of the project is not available: " + rawPath, "folder"};
+            }
+            if (!wire::pathFromUtf8(rawPath).is_absolute()) {
+                return std::optional<std::filesystem::path>();
             }
             return std::optional<std::filesystem::path>(wire::pathFromUtf8(rawPath));
         }
