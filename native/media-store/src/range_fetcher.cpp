@@ -60,17 +60,27 @@ public:
             ack({});
         };
         auto reply = [shared, headed, refused](Result<Response> response) {
+            const auto unframedUnknown200 = [](const Response& value) {
+                if (value.status != 200 || value.framed) return false;
+                const auto it = value.headers.find("content-length");
+                return it == value.headers.end() || it->second.empty();
+            };
             if (response && !headed->load(std::memory_order_acquire)) {
                 headed->store(true, std::memory_order_release);
                 if (!shared->head(cache::RangeHead{response.value().status, response.value().headers})) {
                     shared->done({});
                     return;
                 }
+                const Result<void> finalResult = unframedUnknown200(response.value())
+                    ? Result<void>(Error{Errc::Corrupt, "download length unknown", {}})
+                    : Result<void>{};
                 if (!response.value().body.empty()) {
                     const auto span = std::as_bytes(std::span(response.value().body));
                     if (shared->dataAsync) {
                         shared->dataAsync(Bytes(std::vector<std::byte>(span.begin(), span.end())),
-                                          [shared](Result<void> written) { shared->done(std::move(written)); });
+                                          [shared, finalResult](Result<void> written) {
+                                              shared->done(written ? finalResult : std::move(written));
+                                          });
                         return;
                     }
                     if (!shared->data(span)) {
@@ -78,6 +88,8 @@ public:
                         return;
                     }
                 }
+                shared->done(finalResult);
+                return;
             }
             if (refused->load(std::memory_order_acquire)) {
                 shared->done({});
@@ -85,6 +97,10 @@ public:
             }
             if (!response) {
                 shared->done(response.error());
+                return;
+            }
+            if (unframedUnknown200(response.value())) {
+                shared->done(Error{Errc::Corrupt, "download length unknown", {}});
                 return;
             }
             shared->done({});

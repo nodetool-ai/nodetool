@@ -509,6 +509,33 @@ async function assertTextToImageModel(
   }
 }
 
+/**
+ * Whether `modelId` can take reference images through `image_to_image`.
+ * Returns false only when the provider's catalog lists the model with declared
+ * tasks that omit `image_to_image` (a text-only model such as Imagen). An
+ * unlisted model or one with no declared tasks still tries `image_to_image`.
+ */
+async function modelSupportsImageToImage(
+  provider: BaseProvider,
+  modelId: string
+): Promise<boolean> {
+  if (typeof provider.getAvailableImageModels !== "function") {
+    return true;
+  }
+  let models: ProviderImageModel[];
+  try {
+    models = await provider.getAvailableImageModels();
+  } catch {
+    return true;
+  }
+  const model = models.find((candidate) => candidate.id === modelId);
+  const tasks = model?.supportedTasks;
+  if (model && Array.isArray(tasks) && !tasks.includes("image_to_image")) {
+    return false;
+  }
+  return true;
+}
+
 /** Clamp a requested variation count into [1, 8], defaulting non-finite values to 1. */
 function clampVariations(raw: unknown): number {
   const n = Number(raw ?? 1);
@@ -756,7 +783,8 @@ export class DirectGenerationService {
     } else if (
       (req.referenceImages?.length &&
         req.mode !== "video_edit" &&
-        req.mode !== "image_edit") ||
+        req.mode !== "image_edit" &&
+        req.mode !== "image") ||
       req.referenceVideos?.length ||
       req.useReferenceVideoAudio !== undefined
     ) {
@@ -1491,11 +1519,42 @@ export class DirectGenerationService {
     }
 
     let generated: GenerationResult<Uint8Array[]>;
-    if (req.mode === "image" && entityImageBytes.length > 0) {
-      // A mentioned entity carries a reference image: the generation becomes
-      // an edit against those images, mirroring how node prompts with
-      // entity images route through ImageToImage. The provider throws when
-      // the chosen model cannot take input images.
+    const explicitImageReferenceBytes =
+      req.mode === "image" && req.referenceImages?.length
+        ? await resolveReferenceAssets(
+            store,
+            userId,
+            req.referenceImages,
+            "image"
+          )
+        : [];
+    const combinedImageReferenceBytes =
+      req.mode === "image"
+        ? [...explicitImageReferenceBytes, ...entityImageBytes]
+        : [];
+    const supportsImageReferences =
+      req.mode === "image" && combinedImageReferenceBytes.length > 0
+        ? await modelSupportsImageToImage(provider, req.model)
+        : false;
+    if (
+      req.mode === "image" &&
+      explicitImageReferenceBytes.length > 0 &&
+      !supportsImageReferences
+    ) {
+      throw new Error(
+        `${req.model} does not support reference images. Choose a model that supports image-to-image or remove the reference images.`
+      );
+    }
+    const canRouteImageReferences =
+      req.mode === "image" &&
+      combinedImageReferenceBytes.length > 0 &&
+      supportsImageReferences;
+    if (canRouteImageReferences) {
+      // Explicit reference images or a mentioned entity's reference images turn
+      // image generation into an image-to-image call when the model supports
+      // it. Text-only models that explicitly omit image_to_image reject
+      // explicit references above and fall through to text_to_image for
+      // entity-only prompts with the expanded Consistency references text.
       const params: ImageToImageParams = {
         model: imageModel,
         prompt,
@@ -1517,12 +1576,12 @@ export class DirectGenerationService {
           resolution: req.resolution ?? null,
           strength: req.strength ?? null,
           num_images: variations,
-          images: entityImageBytes
+          images: combinedImageReferenceBytes
         },
         {},
         (abort) =>
           provider.imageToImages(
-            entityImageBytes,
+            combinedImageReferenceBytes,
             { ...params, signal: abort },
             variations
           )

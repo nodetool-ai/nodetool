@@ -16,7 +16,11 @@
 
 import { randomBytes } from "node:crypto";
 import { and, eq } from "drizzle-orm";
-import { getDatabase, getPortableDb, getRawDb } from "./db-runtime.js";
+import {
+  getDatabase,
+  getPortableDb,
+  withTransaction
+} from "./db-runtime.js";
 import {
   cloudDrafts,
   cloudOpenState,
@@ -108,18 +112,6 @@ function newId(): string {
   return randomBytes(16).toString("hex");
 }
 
-/**
- * Commit the next transaction with full synchronous flushing. Call
- * {@link endFullSync} in a `finally` after it.
- */
-function beginFullSync(): void {
-  getRawDb().exec("PRAGMA synchronous = FULL");
-}
-
-function endFullSync(): void {
-  getRawDb().exec("PRAGMA synchronous = NORMAL");
-}
-
 export const CloudLocalStore = {
   /**
    * Store the whole edited document as the draft of `doc`, in state
@@ -138,16 +130,17 @@ export const CloudLocalStore = {
     const draftId = newId();
     const c = getDatabase();
     if (c.dialect === "sqlite") {
-      beginFullSync();
-      try {
-        return c.db.transaction((tx) => {
-          const existing = tx
+      return withTransaction(
+        async () => {
+          const tx = getPortableDb();
+          const [existing] = await tx
             .select({ id: cloudDrafts.id })
             .from(cloudDrafts)
             .where(scopeCondition(scope, doc))
-            .get();
+            .limit(1);
           if (existing) {
-            tx.update(cloudDrafts)
+            await tx
+              .update(cloudDrafts)
               .set({
                 base_updated_at: base.updatedAt,
                 base_content_hash: base.contentHash,
@@ -157,33 +150,29 @@ export const CloudLocalStore = {
                 draft_id: draftId,
                 updated_at: at
               })
-              .where(scopeCondition(scope, doc))
-              .run();
+              .where(scopeCondition(scope, doc));
           } else {
-            tx.insert(cloudDrafts)
-              .values({
-                id: newId(),
-                user_id: scope.userId,
-                server_key: scope.serverKey,
-                account_id: scope.accountId,
-                kind: doc.kind,
-                document_id: doc.documentId,
-                base_updated_at: base.updatedAt,
-                base_content_hash: base.contentHash,
-                draft,
-                state: "waiting",
-                refusal_reason: null,
-                draft_id: draftId,
-                created_at: at,
-                updated_at: at
-              })
-              .run();
+            await tx.insert(cloudDrafts).values({
+              id: newId(),
+              user_id: scope.userId,
+              server_key: scope.serverKey,
+              account_id: scope.accountId,
+              kind: doc.kind,
+              document_id: doc.documentId,
+              base_updated_at: base.updatedAt,
+              base_content_hash: base.contentHash,
+              draft,
+              state: "waiting",
+              refusal_reason: null,
+              draft_id: draftId,
+              created_at: at,
+              updated_at: at
+            });
           }
           return draftId;
-        });
-      } finally {
-        endFullSync();
-      }
+        },
+        { fullSync: true }
+      );
     }
     throw new Error(SQLITE_ONLY);
   },
@@ -266,10 +255,10 @@ export const CloudLocalStore = {
     };
     const c = getDatabase();
     if (c.dialect === "sqlite") {
-      beginFullSync();
-      try {
-        return c.db.transaction((tx) => {
-          const draft = tx
+      return withTransaction(
+        async () => {
+          const tx = getPortableDb();
+          const [draft] = await tx
             .select({
               draft_id: cloudDrafts.draft_id,
               base_updated_at: cloudDrafts.base_updated_at,
@@ -277,50 +266,49 @@ export const CloudLocalStore = {
             })
             .from(cloudDrafts)
             .where(scopeCondition(scope, doc))
-            .get();
+            .limit(1);
           let outcome: AcceptOutcome = "no_draft";
           if (draft && draft.draft_id === draftId) {
-            tx.delete(cloudDrafts).where(scopeCondition(scope, doc)).run();
+            await tx.delete(cloudDrafts).where(scopeCondition(scope, doc));
             outcome = "deleted";
           } else if (draft && !sameBase(draft, sentBase)) {
             outcome = "stale";
           } else if (draft) {
-            tx.update(cloudDrafts)
+            await tx
+              .update(cloudDrafts)
               .set({
                 base_updated_at: base.updatedAt,
                 base_content_hash: base.contentHash,
                 updated_at: at
               })
-              .where(scopeCondition(scope, doc))
-              .run();
+              .where(scopeCondition(scope, doc));
             outcome = "rebased";
           }
-          const existing = tx
+          const [existing] = await tx
             .select({
               base_updated_at: cloudOpenState.base_updated_at,
               base_content_hash: cloudOpenState.base_content_hash
             })
             .from(cloudOpenState)
             .where(openStateCondition(scope, doc))
-            .get();
+            .limit(1);
           const openIsOlder =
             existing !== undefined &&
             (existing.base_content_hash === null ||
               sameBase(existing, sentBase) ||
               sameBase(existing, base));
           if (openIsOlder) {
-            tx.update(cloudOpenState)
+            await tx
+              .update(cloudOpenState)
               .set(openUpdate)
-              .where(openStateCondition(scope, doc))
-              .run();
+              .where(openStateCondition(scope, doc));
           } else if (!existing) {
-            tx.insert(cloudOpenState).values(openRow).run();
+            await tx.insert(cloudOpenState).values(openRow);
           }
           return outcome;
-        });
-      } finally {
-        endFullSync();
-      }
+        },
+        { fullSync: true }
+      );
     }
     throw new Error(SQLITE_ONLY);
   },

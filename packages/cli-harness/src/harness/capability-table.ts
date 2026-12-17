@@ -82,7 +82,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-dispatcher.test.ts",
-      "packages/agents/tests/mcp-tools.test.ts",
+      "packages/agents/tests/capabilities-store-port.test.ts",
     ],
   },
   {
@@ -126,6 +126,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-lifecycle.test.ts",
+      "packages/agents/tests/capabilities-store-port.test.ts",
     ],
   },
   {
@@ -444,7 +445,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     name: "generate_image",
     module: "media",
     impl: "packages/agents/src/capabilities/media.ts",
-    contract: "10fe16a1f15e",
+    contract: "4ae8a0e547e8",
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-media.test.ts",
@@ -465,7 +466,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     name: "edit_image",
     module: "media",
     impl: "packages/agents/src/capabilities/media.ts",
-    contract: "bbafa580cf81",
+    contract: "c9b77c3c42ea",
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-media.test.ts",
@@ -476,17 +477,18 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     name: "segment_image",
     module: "media",
     impl: "packages/agents/src/capabilities/media.ts",
-    contract: "e65e3ff23393",
+    contract: "4d3cbd57bea7",
     selfcheck: "capability-suites",
     suites: [
-      "packages/agents/tests/capabilities-segment-image.test.ts",
+      "packages/agents/tests/capabilities-media.test.ts",
+      "packages/agents/tests/capabilities-generations.test.ts",
     ],
   },
   {
     name: "generate_video",
     module: "media",
     impl: "packages/agents/src/capabilities/media.ts",
-    contract: "102cdf7cad02",
+    contract: "6d8fd5d890f9",
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-media.test.ts",
@@ -497,7 +499,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     name: "animate_image",
     module: "media",
     impl: "packages/agents/src/capabilities/media.ts",
-    contract: "03207add2d7c",
+    contract: "e72046a64be1",
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-media.test.ts",
@@ -508,17 +510,18 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     name: "generate_video_from_references",
     module: "media",
     impl: "packages/agents/src/capabilities/media.ts",
-    contract: "d82d1eb90f76",
+    contract: "2206d60a55e3",
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-media.test.ts",
+      "packages/agents/tests/capabilities-generations.test.ts",
     ],
   },
   {
     name: "generate_speech",
     module: "media",
     impl: "packages/agents/src/capabilities/media.ts",
-    contract: "a8fdf1db68ef",
+    contract: "3da6db2fa0f4",
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-media.test.ts",
@@ -529,9 +532,10 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     name: "generate_music",
     module: "media",
     impl: "packages/agents/src/capabilities/media.ts",
-    contract: "2f0cd7a403c9",
+    contract: "aa8bbf3bbe92",
     selfcheck: "capability-suites",
     suites: [
+      "packages/agents/tests/capabilities-media.test.ts",
       "packages/agents/tests/capabilities-generations.test.ts",
     ],
   },
@@ -776,6 +780,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-lifecycle.test.ts",
+      "packages/agents/tests/capabilities-store-port.test.ts",
     ],
   },
   {
@@ -879,7 +884,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-jobs.test.ts",
-      "packages/agents/tests/mcp-tools.test.ts",
+      "packages/agents/tests/capabilities-store-port.test.ts",
     ],
   },
   {
@@ -918,6 +923,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-jobs.test.ts",
+      "packages/agents/tests/capabilities-store-port.test.ts",
     ],
   },
   {
@@ -928,6 +934,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-errors.test.ts",
+      "packages/agents/tests/capabilities-store-port.test.ts",
     ],
   },
   {
@@ -938,6 +945,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-errors.test.ts",
+      "packages/agents/tests/capabilities-store-port.test.ts",
     ],
   },
   {
@@ -1021,6 +1029,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-generations.test.ts",
+      "packages/agents/tests/capabilities-store-port.test.ts",
     ],
     evals: [
       {
@@ -1037,6 +1046,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-generations.test.ts",
+      "packages/agents/tests/capabilities-store-port.test.ts",
     ],
   },
   {
@@ -1058,6 +1068,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-generations.test.ts",
+      "packages/agents/tests/capabilities-store-port.test.ts",
     ],
   },
   {
@@ -1094,7 +1105,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     name: "list_assets",
     module: "assets",
     impl: "packages/agents/src/capabilities/assets.ts",
-    contract: "0a9994a19245",
+    contract: "1c64ce4033f6",
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-assets.test.ts",
@@ -1105,7 +1116,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     name: "get_asset",
     module: "assets",
     impl: "packages/agents/src/capabilities/assets.ts",
-    contract: "9f3234517e74",
+    contract: "de0573e73a9a",
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-assets.test.ts",
@@ -1116,7 +1127,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     name: "save_asset",
     module: "assets",
     impl: "packages/agents/src/capabilities/assets.ts",
-    contract: "dfb0317d6e85",
+    contract: "07a74751b7ae",
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-assets.test.ts",
@@ -1133,7 +1144,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     name: "read_asset",
     module: "assets",
     impl: "packages/agents/src/capabilities/assets.ts",
-    contract: "754ddc200ba0",
+    contract: "6e77c0a80423",
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-assets.test.ts",
@@ -1149,32 +1160,33 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     name: "asset_search",
     module: "assets",
     impl: "packages/agents/src/capabilities/assets.ts",
-    contract: "7825b4f9e558",
+    contract: "9b4bfcc3ea91",
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-assets.test.ts",
-      "packages/agents/tests/memory-tools.test.ts",
+      "packages/agents/tests/capabilities-store-port.test.ts",
     ],
   },
   {
     name: "asset_list",
     module: "assets",
     impl: "packages/agents/src/capabilities/assets.ts",
-    contract: "22be9a0e970d",
+    contract: "728665481fd8",
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-assets.test.ts",
-      "packages/agents/tests/memory-tools.test.ts",
+      "packages/agents/tests/capabilities-store-port.test.ts",
     ],
   },
   {
     name: "list_images",
     module: "assets",
     impl: "packages/agents/src/capabilities/assets.ts",
-    contract: "c7ae881622fd",
+    contract: "c32800a1c433",
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-assets.test.ts",
+      "packages/agents/tests/capabilities-store-port.test.ts",
     ],
   },
   {
@@ -1191,7 +1203,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     name: "update_asset",
     module: "assets",
     impl: "packages/agents/src/capabilities/assets.ts",
-    contract: "598b24b0dd60",
+    contract: "169b6d5d1601",
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-assets.test.ts",
@@ -1233,9 +1245,10 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     name: "browser_restart",
     module: "browser",
     impl: "packages/agents/src/capabilities/browser.ts",
-    contract: "defb85a11e39",
+    contract: "1c6d084c5b18",
     selfcheck: "capability-suites",
     suites: [
+      "packages/agents/tests/capabilities-browser.test.ts",
       "packages/agents/tests/capabilities-browser-page.test.ts",
     ],
   },
@@ -1364,6 +1377,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-lifecycle.test.ts",
+      "packages/agents/tests/capabilities-store-port.test.ts",
     ],
   },
   {
@@ -1385,6 +1399,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-apps.test.ts",
+      "packages/agents/tests/capabilities-store-port.test.ts",
     ],
   },
   {
@@ -1405,6 +1420,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-lifecycle.test.ts",
+      "packages/agents/tests/capabilities-store-port.test.ts",
     ],
   },
   {
@@ -1506,6 +1522,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-memory.test.ts",
+      "packages/agents/tests/capabilities-store-port.test.ts",
     ],
   },
   {
@@ -2082,6 +2099,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-threads.test.ts",
+      "packages/agents/tests/capabilities-store-port.test.ts",
     ],
     evals: [
       {
@@ -2098,6 +2116,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-threads.test.ts",
+      "packages/agents/tests/capabilities-store-port.test.ts",
     ],
     evals: [
       {
@@ -2114,6 +2133,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-threads.test.ts",
+      "packages/agents/tests/capabilities-store-port.test.ts",
     ],
     evals: [
       {
@@ -2160,6 +2180,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-projects.test.ts",
+      "packages/agents/tests/capabilities-store-port.test.ts",
     ],
   },
   {
@@ -2170,6 +2191,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-projects.test.ts",
+      "packages/agents/tests/capabilities-store-port.test.ts",
     ],
   },
   {
@@ -2180,6 +2202,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-projects.test.ts",
+      "packages/agents/tests/capabilities-store-port.test.ts",
     ],
   },
   {
@@ -2190,6 +2213,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-projects.test.ts",
+      "packages/agents/tests/capabilities-assets.test.ts",
     ],
   },
   {
@@ -2210,6 +2234,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-trash.test.ts",
+      "packages/agents/tests/capabilities-store-port.test.ts",
     ],
   },
   {
@@ -2220,6 +2245,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-trash.test.ts",
+      "packages/agents/tests/capabilities-store-port.test.ts",
     ],
   },
   {
@@ -2415,7 +2441,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-timelines.test.ts",
-      "packages/agents/tests/capabilities-timeline-bake.test.ts",
+      "packages/agents/tests/capabilities-store-port.test.ts",
     ],
   },
   {
@@ -2437,6 +2463,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-timelines.test.ts",
+      "packages/agents/tests/capabilities-store-port.test.ts",
     ],
   },
   {
@@ -2447,6 +2474,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-timelines.test.ts",
+      "packages/agents/tests/capabilities-store-port.test.ts",
     ],
   },
   {
@@ -2457,6 +2485,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-timelines.test.ts",
+      "packages/agents/tests/capabilities-store-port.test.ts",
     ],
     evals: [
       {
@@ -2473,6 +2502,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-timelines.test.ts",
+      "packages/agents/tests/capabilities-store-port.test.ts",
     ],
   },
   {
@@ -2483,6 +2513,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-timelines.test.ts",
+      "packages/agents/tests/capabilities-store-port.test.ts",
     ],
   },
   {
@@ -2709,6 +2740,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-lifecycle.test.ts",
+      "packages/agents/tests/capabilities-store-port.test.ts",
     ],
   },
   {
@@ -2887,6 +2919,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-lifecycle.test.ts",
+      "packages/agents/tests/capabilities-store-port.test.ts",
     ],
   },
   {
@@ -2897,6 +2930,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-model3d.test.ts",
+      "packages/agents/tests/capabilities-store-port.test.ts",
     ],
   },
   {
@@ -3273,6 +3307,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-scripts.test.ts",
+      "packages/agents/tests/capabilities-store-port.test.ts",
     ],
   },
   {
@@ -3283,6 +3318,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-scripts.test.ts",
+      "packages/agents/tests/capabilities-store-port.test.ts",
     ],
   },
   {
@@ -3335,6 +3371,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-scripts.test.ts",
+      "packages/agents/tests/capabilities-store-port.test.ts",
     ],
     evals: [
       {
@@ -3423,6 +3460,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-storyboards.test.ts",
+      "packages/agents/tests/capabilities-store-port.test.ts",
     ],
   },
   {
@@ -3558,6 +3596,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-lifecycle.test.ts",
+      "packages/agents/tests/capabilities-store-port.test.ts",
     ],
   },
   {
@@ -3589,6 +3628,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-entities.test.ts",
+      "packages/agents/tests/capabilities-store-port.test.ts",
     ],
   },
   {
@@ -3619,6 +3659,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-entities.test.ts",
+      "packages/agents/tests/capabilities-store-port.test.ts",
     ],
   },
   {
@@ -3629,6 +3670,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-entities.test.ts",
+      "packages/agents/tests/capabilities-store-port.test.ts",
     ],
   },
   {
@@ -3639,6 +3681,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-entities.test.ts",
+      "packages/agents/tests/capabilities-store-port.test.ts",
     ],
   },
   {
@@ -3771,6 +3814,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/js-scripts-capabilities.test.ts",
+      "packages/agents/tests/capabilities-store-port.test.ts",
     ],
   },
   {
@@ -3781,6 +3825,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/js-scripts-capabilities.test.ts",
+      "packages/agents/tests/capabilities-store-port.test.ts",
     ],
   },
   {
@@ -3831,6 +3876,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/js-scripts-capabilities.test.ts",
+      "packages/agents/tests/capabilities-store-port.test.ts",
     ],
   },
   {
@@ -3881,6 +3927,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-lifecycle.test.ts",
+      "packages/agents/tests/capabilities-store-port.test.ts",
     ],
   },
   {
@@ -3911,7 +3958,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-declared-workflow-contracts.test.ts",
-      "packages/agents/tests/capabilities-workflow-revisions.test.ts",
+      "packages/agents/tests/capabilities-store-port.test.ts",
     ],
     evals: [
       {
@@ -4216,6 +4263,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-settings.test.ts",
+      "packages/agents/tests/capabilities-store-port.test.ts",
     ],
     evals: [
       {
@@ -4232,6 +4280,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-settings.test.ts",
+      "packages/agents/tests/capabilities-store-port.test.ts",
     ],
     evals: [
       {
@@ -4265,6 +4314,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-skills.test.ts",
+      "packages/agents/tests/capabilities-store-port.test.ts",
     ],
   },
   {
@@ -4275,6 +4325,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-skills.test.ts",
+      "packages/agents/tests/capabilities-store-port.test.ts",
     ],
   },
   {
@@ -4285,6 +4336,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-skills.test.ts",
+      "packages/agents/tests/capabilities-store-port.test.ts",
     ],
   },
   {
@@ -4295,6 +4347,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-skills.test.ts",
+      "packages/agents/tests/capabilities-store-port.test.ts",
     ],
   },
   {
@@ -4305,6 +4358,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-skills.test.ts",
+      "packages/agents/tests/capabilities-store-port.test.ts",
     ],
   },
   {

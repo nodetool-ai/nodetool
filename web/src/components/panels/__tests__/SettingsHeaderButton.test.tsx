@@ -38,8 +38,8 @@ describe("SettingsHeaderButton", () => {
     expect(screen.getByRole("button", { name: "Settings" })).toBeInTheDocument();
   });
 
-  it("opens the Settings page tab on the General section", async () => {
-    useSettingsPageStore.getState().setSection("providers");
+  it("opens the Settings page tab on Models & providers", async () => {
+    useSettingsPageStore.getState().setSection("general");
     renderButton();
 
     await userEvent.click(screen.getByRole("button", { name: "Settings" }));
@@ -49,7 +49,7 @@ describe("SettingsHeaderButton", () => {
     expect(state.tabs).toEqual([
       expect.objectContaining({ type: "page", ref: "settings", title: "Settings" })
     ]);
-    expect(useSettingsPageStore.getState().section).toBe("general");
+    expect(useSettingsPageStore.getState().section).toBe("providers");
     expect(mockNavigateTo).toHaveBeenCalledWith("/workspace");
   });
 });

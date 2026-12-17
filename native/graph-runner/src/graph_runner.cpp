@@ -30,6 +30,14 @@
 
 #if !defined(_WIN32)
 #include <pthread.h>
+#else
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
 #endif
 
 using nodetool::jobs::AdmissionLedger;
@@ -38,6 +46,40 @@ namespace gr {
 namespace {
 
 using Clock = std::chrono::steady_clock;
+
+#if defined(_WIN32)
+std::filesystem::path utf8Path(const std::string& utf8) {
+  if (utf8.empty()) return {};
+  const int needed = MultiByteToWideChar(CP_UTF8, 0, utf8.data(), static_cast<int>(utf8.size()), nullptr, 0);
+  if (needed <= 0) return std::filesystem::path(utf8);
+  std::wstring wide(static_cast<std::size_t>(needed), L'\0');
+  (void)MultiByteToWideChar(CP_UTF8, 0, utf8.data(), static_cast<int>(utf8.size()), wide.data(), needed);
+  return std::filesystem::path(std::move(wide));
+}
+
+std::string pathToUtf8(const std::filesystem::path& path) {
+  const std::wstring wide = path.wstring();
+  if (wide.empty()) return {};
+  const int needed =
+      WideCharToMultiByte(CP_UTF8, 0, wide.data(), static_cast<int>(wide.size()), nullptr, 0, nullptr, nullptr);
+  if (needed <= 0) return {};
+  std::string out(static_cast<std::size_t>(needed), '\0');
+  (void)WideCharToMultiByte(CP_UTF8, 0, wide.data(), static_cast<int>(wide.size()), out.data(), needed, nullptr, nullptr);
+  return out;
+}
+
+std::filesystem::path bundleAssetsPathFor(const std::string& bundlePath) {
+  const std::filesystem::path p = utf8Path(bundlePath);
+  return p.parent_path() / (p.stem().wstring() + L".assets");
+}
+#else
+std::filesystem::path utf8Path(const std::string& utf8) { return std::filesystem::path(utf8); }
+std::string pathToUtf8(const std::filesystem::path& path) { return path.string(); }
+std::filesystem::path bundleAssetsPathFor(const std::string& bundlePath) {
+  const std::filesystem::path p(bundlePath);
+  return p.parent_path() / (p.stem().string() + ".assets");
+}
+#endif
 
 const char* kLog = "graph-runner";
 
@@ -399,7 +441,7 @@ void GraphRunner::Impl::load(bool asSpare) {
   double firstNodeMs = 0;
   try {
     if (bundle.empty()) {
-      std::ifstream in(bundlePath, std::ios::binary | std::ios::ate);
+      std::ifstream in(utf8Path(bundlePath), std::ios::binary | std::ios::ate);
       if (!in) throw std::runtime_error("cannot read guest bundle " + bundlePath);
       bundle.resize(static_cast<size_t>(in.tellg()));
       in.seekg(0);
@@ -483,12 +525,13 @@ void GraphRunner::Impl::load(bool asSpare) {
     if (!asSpare && options.writeTypeSnapshot && !options.bundleAssetsDir.empty()) {
       const std::string snapshot = next->guest->typeSnapshot();
       if (snapshot != "null") {
-        const std::filesystem::path target = std::filesystem::path(options.bundleAssetsDir) / "types.json";
-        const std::filesystem::path staged = target.string() + ".tmp";
+        const std::filesystem::path target = utf8Path(options.bundleAssetsDir) / "types.json";
+        std::filesystem::path staged = target;
+        staged += ".tmp";
         {
           std::ofstream out(staged, std::ios::binary | std::ios::trunc);
           out << snapshot;
-          if (!out) throw std::runtime_error("cannot write " + staged.string());
+          if (!out) throw std::runtime_error("cannot write " + pathToUtf8(staged));
         }
         std::filesystem::rename(staged, target);
       }
@@ -1055,9 +1098,9 @@ std::shared_ptr<AdmissionLedger> newAdmissionLedger(AdmissionLimits limits) {
 
 GraphRunner::GraphRunner(std::string bundlePath, HostOptions options) {
   if (options.bundleAssetsDir.empty()) {
-    std::string dir = defaultBundleAssetsDir(bundlePath);
+    const std::filesystem::path dir = bundleAssetsPathFor(bundlePath);
     std::error_code ec;
-    if (std::filesystem::is_directory(dir, ec)) options.bundleAssetsDir = std::move(dir);
+    if (std::filesystem::is_directory(dir, ec)) options.bundleAssetsDir = pathToUtf8(dir);
   }
   impl_ = std::make_unique<Impl>(std::move(bundlePath), std::move(options));
 }

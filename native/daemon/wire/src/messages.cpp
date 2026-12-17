@@ -90,6 +90,29 @@ ChangeEvent readChangeEvent(const json& j) {
     return e;
 }
 
+ChangeEvent readWriteEvent(const json& j) {
+    object(j, "event");
+    ChangeEvent e;
+    e.kind = str(require(j, "kind"), "event.kind");
+    if (e.kind.empty()) fail("event.kind", "must not be empty");
+    e.id = str(require(j, "id"), "event.id");
+    e.projectId = optStr(j, "projectId");
+    const auto change = parseChange(str(require(j, "change"), "event.change"));
+    if (!change) fail("event.change", "unknown change");
+    e.change = *change;
+    if (const json* r = find(j, "revision"); r && !r->is_null()) {
+        object(*r, "event.revision");
+        Revision rev{str(require(*r, "updatedAt"), "revision.updatedAt"), std::nullopt};
+        if (const json* sv = find(*r, "schemaVersion"); sv && !sv->is_null()) rev.schemaVersion = i64(*sv, "revision.schemaVersion");
+        e.revision = std::move(rev);
+    }
+    if (const json* ops = find(j, "ops"); ops && !ops->is_null()) {
+        if (!ops->is_array()) fail("event.ops", "must be a list");
+        e.ops = *ops;
+    }
+    return e;
+}
+
 } // namespace
 
 std::optional<std::uint32_t> negotiate(ProtocolRange a, ProtocolRange b) noexcept {
@@ -149,7 +172,7 @@ json toJson(const Limits& v) {
 }
 
 json toJson(const Welcome& v) {
-    return {
+    json out = {
         {"protocol", v.protocol},
         {"daemon", {{"version", v.daemon.version}, {"pid", v.daemon.pid}, {"instanceId", v.daemon.instanceId}}},
         {"database", v.database},
@@ -161,6 +184,8 @@ json toJson(const Welcome& v) {
         {"limits", toJson(v.limits)},
         {"idleTimeoutMs", v.idleTimeoutMs},
     };
+    if (v.vectorDatabase) out["vectorDatabase"] = *v.vectorDatabase;
+    return out;
 }
 
 json toJson(const Request& v) {
@@ -183,6 +208,7 @@ json toJson(const Cancel& v) { return {{"id", v.id}}; }
 json toJson(const Goodbye& v) {
     json out = json::object();
     if (v.reason) out["reason"] = *v.reason;
+    if (v.successorVersion) out["successorVersion"] = *v.successorVersion;
     if (v.error) writeWireError(out, *v.error);
     return out;
 }
@@ -267,6 +293,7 @@ Result<Welcome> parseWelcome(const json& h) {
                     str(require(d, "instanceId"), "daemon.instanceId")};
         v.database = str(require(h, "database"), "database");
         v.dataDir = str(require(h, "dataDir"), "dataDir");
+        v.vectorDatabase = optStr(h, "vectorDatabase");
         v.session = u64(require(h, "session"), "session");
         if (const json& version = require(h, "schemaVersion"); !version.is_null()) v.schemaVersion = str(version, "schemaVersion");
         v.capabilities = strings(require(h, "capabilities"), "capabilities");
@@ -321,6 +348,7 @@ Result<Goodbye> parseGoodbye(const json& h) {
         object(h, "goodbye");
         Goodbye v;
         v.reason = optStr(h, "reason");
+        v.successorVersion = optStr(h, "successorVersion");
         if (find(h, "code")) v.error = readWireError(h);
         return v;
     });
@@ -363,6 +391,20 @@ Result<UnsubscribeParams> parseUnsubscribeParams(const json& p) {
 
 Result<ChangeEvent> parseChangeEvent(const json& value) {
     return guarded([&] { return readChangeEvent(value); });
+}
+
+Result<ChangeEvent> parseWriteEvent(const json& value) {
+    return guarded([&] { return readWriteEvent(value); });
+}
+
+Result<std::vector<ChangeEvent>> parseWriteEvents(const json& value) {
+    return guarded([&] {
+        if (!value.is_array()) fail("events", "expected an array");
+        std::vector<ChangeEvent> out;
+        out.reserve(value.size());
+        for (const auto& item : value) out.push_back(readWriteEvent(item));
+        return out;
+    });
 }
 
 Result<EventFrame> parseEventFrame(const json& h) {

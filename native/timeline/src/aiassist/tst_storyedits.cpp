@@ -323,7 +323,11 @@ private slots:
         row("delete range bad", "deleteRange", {{"startMs", 5}, {"endMs", 5}});
         row("delete range negative", "deleteRange", {{"startMs", -5}, {"endMs", 50}});
         row("delete range empty", "deleteRange", {{"startMs", 20000}, {"endMs", 21000}});
+        row("delete range join fade", "deleteRange", {{"startMs", 8100}, {"endMs", 8300}, {"joinFadeMs", 5}, {"joinFadeTrackIds", QJsonArray{"a2"}}});
+        row("delete range join fade other track", "deleteRange", {{"startMs", 8100}, {"endMs", 8300}, {"joinFadeMs", 5}, {"joinFadeTrackIds", QJsonArray{"a1"}}});
+        row("delete range join fade refused", "deleteRange", {{"startMs", 6100}, {"endMs", 6200}, {"joinFadeMs", 5}, {"joinFadeTrackIds", QJsonArray{"a1"}}});
         row("fillers", "fillers", {});
+        row("fillers measured join fade", "fillers", {{"ranges", QJsonArray{QJsonObject{{"startMs", 8100}, {"endMs", 8300}}}}, {"joinFadeMs", 5}, {"joinFadeTrackIds", QJsonArray{"a2"}}});
         row("transcription", "transcription", {{"clipId", "t2"}, {"words", QJsonArray{QJsonObject{{"word", "a"}, {"startMs", 0}, {"endMs", 10}}, QJsonObject{{"word", 5}, {"startMs", 0}, {"endMs", 10}}}}});
         row("transcription replace", "transcription", {{"clipId", "t1"}, {"words", QJsonArray{}}});
         row("transcription locked", "transcription", {{"clipId", "lk"}, {"words", QJsonArray{}}});
@@ -479,6 +483,41 @@ private slots:
         row("insert image video top", "insertImageVideo", {{"sourceTrackId", "v1"}, {"clip", clip("g5", "", 0, 1000, "video")}});
         row("insert image video unknown", "insertImageVideo", {{"clip", clip("g5", "", 0, 1000, "video")}});
         row("insert image video locked above", "insertImageVideo", {{"sourceTrackId", "frozen"}, {"clip", clip("g5", "", 20000, 1000, "video")}});
+    }
+
+    void wordCutFindsTheWordsBesideTheRange() {
+        const auto doc = nt::app::parseAndNormalizeDocument(fixture());
+        const auto span = [](const std::optional<nt::transcript::Span>& value) {
+            return value ? QStringLiteral("%1-%2").arg(value->startMs).arg(value->endMs) : QStringLiteral("none");
+        };
+        const auto um = typed::wordCut(doc, 600, 800);
+        if (!um) { QFAIL("no cut for \"um\""); }
+        QCOMPARE(um->text, QString("um"));
+        QCOMPARE(um->clipIds, QStringList{"t1"});
+        QCOMPARE(span(um->before), QString("0-500"));
+        QCOMPARE(span(um->after), QString("900-1500"));
+        QCOMPARE(um->clipSpan.startMs, 0.0);
+        QCOMPARE(um->clipSpan.endMs, 2000.0);
+        // "uh," opens t3: no word of t3 comes before it.
+        const auto opening = typed::wordCut(doc, 3900, 4350);
+        if (!opening) { QFAIL("no cut for \"uh,\""); }
+        QCOMPARE(opening->text, QString("uh,"));
+        QCOMPARE(opening->clipIds, QStringList{"t3"});
+        QCOMPARE(span(opening->before), QString("none"));
+        QCOMPARE(span(opening->after), QString("4400-4900"));
+        QCOMPARE(opening->clipSpan.startMs, 4000.0);
+        QCOMPARE(opening->clipSpan.endMs, 5500.0);
+        // A range over two clips removes words of both, and the neighbours are the outer ones.
+        const auto across = typed::wordCut(doc, 1000, 4350);
+        if (!across) { QFAIL("no cut across t1 and t3"); }
+        QCOMPARE(across->text, QString("world uh,"));
+        QCOMPARE(across->clipIds, QStringList({"t1", "t3"}));
+        QCOMPARE(span(across->before), QString("600-800"));
+        QCOMPARE(span(across->after), QString("4400-4900"));
+        QCOMPARE(across->clipSpan.startMs, 0.0);
+        QCOMPARE(across->clipSpan.endMs, 5500.0);
+        QVERIFY(!typed::wordCut(doc, 2500, 3000));
+        QVERIFY(!typed::wordCut(doc, 800, 600));
     }
 
     void parity() {

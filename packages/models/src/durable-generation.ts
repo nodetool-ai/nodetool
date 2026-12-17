@@ -14,7 +14,7 @@ import {
 } from "drizzle-orm";
 import { createHash } from "node:crypto";
 import { DBModel, createTimeOrderedUuid } from "./base-model.js";
-import { getPortableDb, getDbType, type DbTransaction } from "./db-runtime.js";
+import { getPortableDb, withTransaction, type DbTransaction } from "./db-runtime.js";
 import { predictions } from "./schema/predictions.js";
 import { generationAttempts } from "./schema/generation-attempts.js";
 import { generationWebhookDeliveries } from "./schema/generation-webhook-deliveries.js";
@@ -290,7 +290,6 @@ export class DurablePrediction extends DBModel {
         "Durable generation acceptance requires idempotency_key and input_fingerprint"
       );
     }
-    const db = getPortableDb();
     const acceptedAt = new Date();
     const now = acceptedAt.toISOString();
     // The caller claims the lease right after acceptance. Until then the row
@@ -403,39 +402,15 @@ export class DurablePrediction extends DBModel {
       return { generation, created };
     };
 
-    if (getDbType() === "sqlite") {
-      return db.transaction((tx: DbTransaction) => {
-        const inserted = insertGeneration(tx).all();
-        const existing = selectGeneration(tx, inserted[0]?.id).all();
-        const result = accepted(existing[0], inserted.length > 0);
-        if (createAttempt) {
-          insertAttempt(tx, result.generation.id).run();
-        }
-        return result;
-      });
-    }
-
-    return db.transaction(async (tx: DbTransaction) => {
+    return withTransaction(async () => {
+      const tx = getPortableDb();
       const inserted = await insertGeneration(tx);
       const existing = await selectGeneration(tx, inserted[0]?.id);
-      const generation = existing[0]
-        ? new DurablePrediction(existing[0])
-        : null;
-      if (!generation) {
-        throw new Error("Durable generation acceptance was not persisted");
-      }
-      if (generation.input_fingerprint !== input.input_fingerprint) {
-        throw new DurableGenerationIdempotencyConflictError(
-          input.user_id,
-          input.idempotency_key
-        );
-      }
-
+      const result = accepted(existing[0], inserted.length > 0);
       if (createAttempt) {
-        await insertAttempt(tx, generation.id);
+        await insertAttempt(tx, result.generation.id);
       }
-
-      return { generation, created: inserted.length > 0 };
+      return result;
     });
   }
 

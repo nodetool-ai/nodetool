@@ -21,7 +21,7 @@ import {
   type Frame,
   type FrameBounds
 } from "../src/frame.js";
-import { cancelHeader, goodbyeHeader, helloHeader, parseGoodbye, parseResponse, parseWelcome, requestText, type Hello } from "../src/messages.js";
+import { cancelHeader, goodbyeHeader, helloHeader, parseGoodbye, parseResponse, parseWelcome, requestText, WIRE_VERSION, type Hello } from "../src/messages.js";
 
 const FIXTURES = resolve(dirname(fileURLToPath(import.meta.url)), "../../../native/daemon/tests/fixtures/wire");
 
@@ -59,7 +59,7 @@ const UNICODE = 'Ärger 日本 "q" \\ \n\t\u0001 😀';
 const EVERY_BYTE = new Uint8Array(Array.from({ length: 256 }, (_, i) => i));
 
 const HELLO: Hello = {
-  protocol: { min: 1, max: 1 },
+  protocol: { min: WIRE_VERSION, max: WIRE_VERSION },
   client: { name: "sidecar", version: "", pid: 4211, daemonVersion: "" },
   database: "/Users/me/.local/share/nodetool/nodetool.sqlite3",
   instance: "5b1e0c9a7d2f4e6a8c3b1d0f9e8a7b6c",

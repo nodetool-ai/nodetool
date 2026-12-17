@@ -10,13 +10,12 @@ import {
 } from "../ui_primitives";
 import { useSecrets } from "../../hooks/useSecrets";
 import { useProviders } from "../../hooks/useProviders";
-import { useOAuthConnection } from "../../hooks/useOAuthConnection";
-import { useExtensionStatus } from "../../serverState/useExtensionStatus";
 import useProviderOnboardingStore, {
   type OnboardingCapability
 } from "../../stores/ProviderOnboardingStore";
 import { isElectron, isLocalhost } from "../../lib/env";
 import { openSettingsTab } from "../workspace/openPageTab";
+import { openBrowserExtensionSettings } from "../../lib/chromeExtensionProvider";
 import { formatGenericProviderName } from "../../utils/providerDisplay";
 import LocalComfyConnect from "../comfy/LocalComfyConnect";
 import ProviderOnboardingCard from "./ProviderOnboardingCard";
@@ -47,16 +46,6 @@ const COMFY_CAPABILITIES: readonly OnboardingCapability[] = [
   "text_to_image",
   "text_to_video"
 ];
-
-/**
- * ChatGPT is signed in and the extension is not connected. ChatGPT image
- * generation runs through the extension, so its page still matters.
- */
-const useNeedsExtension = (): boolean => {
-  const { status } = useExtensionStatus();
-  const chatgpt = useOAuthConnection("openai");
-  return chatgpt.isConnected && !(status?.connected ?? false);
-};
 
 /**
  * Closes the dialog once the person connects what the blocked action needs.
@@ -100,21 +89,19 @@ const CloseOnceConnected: React.FC = () => {
   return null;
 };
 
-/** A local install waits for the extension page a ChatGPT sign-in leads to. */
+/** Hold auto-close only while the user explicitly opened the Chrome extension sub-page. */
 const LocalCloseOnceConnected: React.FC = () => {
   const step = useProviderOnboardingStore((s) => s.step);
-  const needsExtension = useNeedsExtension();
-  useCloseOnceConnected(needsExtension || step === "extension");
+  useCloseOnceConnected(step === "extension");
   return null;
 };
 
 interface ProviderListActionsProps {
   onOpenSettings: () => void;
-  onNext: () => void;
   onDone: () => void;
 }
 
-const ProviderListActions: React.FC<Omit<ProviderListActionsProps, "onNext">> = ({
+const ProviderListActions: React.FC<ProviderListActionsProps> = ({
   onOpenSettings,
   onDone
 }) => {
@@ -123,25 +110,6 @@ const ProviderListActions: React.FC<Omit<ProviderListActionsProps, "onNext">> = 
     <>
       <Button variant="text" color="inherit" onClick={onOpenSettings} sx={{ mr: "auto" }}>{t("batch2_7.providerOnboarding.allProviders")}</Button>
       <Button variant="contained" onClick={onDone}>{t("batch2_7.providerOnboarding.done")}</Button>
-    </>
-  );
-};
-
-/** On a local install the extension page leads while ChatGPT needs it. */
-const LocalProviderListActions: React.FC<ProviderListActionsProps> = ({
-  onOpenSettings,
-  onNext,
-  onDone
-}) => {
-  const { t } = useTranslation();
-  const needsExtension = useNeedsExtension();
-  if (!needsExtension) {
-    return <ProviderListActions onOpenSettings={onOpenSettings} onDone={onDone} />;
-  }
-  return (
-    <>
-      <Button variant="text" color="inherit" onClick={onDone} sx={{ mr: "auto" }}>{t("batch2_7.providerOnboarding.done")}</Button>
-      <Button variant="contained" onClick={onNext}>{t("i18n-next118.providerOnboarding.nextExtension")}</Button>
     </>
   );
 };
@@ -235,6 +203,10 @@ const OpenProviderOnboardingDialog: React.FC = () => {
     dismiss();
     openSettingsTab("providers");
   }, [dismiss]);
+  const handleOpenExtensionSettings = useCallback(() => {
+    dismiss();
+    openBrowserExtensionSettings();
+  }, [dismiss]);
   const handleNext = useCallback(() => setStep("extension"), [setStep]);
   const handleBack = useCallback(() => setStep("providers"), [setStep]);
   const frame = {
@@ -254,6 +226,7 @@ const OpenProviderOnboardingDialog: React.FC = () => {
         actions={
           <>
             <Button variant="text" color="inherit" onClick={handleBack} sx={{ mr: "auto" }}>{t("i18n-next118.providerOnboarding.back")}</Button>
+            <Button variant="text" color="inherit" onClick={handleOpenExtensionSettings}>{t("batch2_7.providerOnboarding.setUpInSettings")}</Button>
             <Button variant="contained" onClick={dismiss}>{t("batch2_7.providerOnboarding.done")}</Button>
           </>
         }
@@ -272,27 +245,26 @@ const OpenProviderOnboardingDialog: React.FC = () => {
       fullWidth
       title={t("batch2_7.providerOnboarding.title")}
       actions={
-        local ? (
-          <LocalProviderListActions onOpenSettings={handleOpenSettings} onNext={handleNext} onDone={dismiss} />
-        ) : (
-          <ProviderListActions onOpenSettings={handleOpenSettings} onDone={dismiss} />
-        )
+        <ProviderListActions
+          onOpenSettings={handleOpenSettings}
+          onDone={dismiss}
+        />
       }
     >
       {local ? <LocalCloseOnceConnected /> : <CloseOnceConnected />}
       <FlexColumn gap={SPACING.xxl}>
-        <FlexColumn gap={SPACING.md}>
-          <Text sx={{ maxWidth: "60ch" }}>
-            {reason ?? authFailureReason ?? (forStep
-              ? configuredKeys.size > 0
-                ? t("batch2_7.providerOnboarding.stepPrompt")
-                : t("batch2_7.providerOnboarding.stepPromptNone")
-              : capability
-                ? t("batch2_7.providerOnboarding.capabilityPrompt", { capability: t(`batch2_7.providerOnboarding.capabilities.${capability}`) })
-                : t("batch2_7.providerOnboarding.chooseProvider"))}
-          </Text>
-          <Caption size="small">{t("batch2_7.providerOnboarding.billing")}</Caption>
-        </FlexColumn>
+        <Text sx={{ maxWidth: "60ch" }}>
+          {reason ?? authFailureReason ?? (forStep
+            ? configuredKeys.size > 0
+              ? t("batch2_7.providerOnboarding.stepPrompt")
+              : t("batch2_7.providerOnboarding.stepPromptNone")
+            : capability
+              ? t("batch2_7.providerOnboarding.capabilityPrompt", { capability: t(`batch2_7.providerOnboarding.capabilities.${capability}`) })
+              : t("batch2_7.providerOnboarding.chooseProvider", {
+                  defaultValue:
+                    "Choose an account or API key to generate images, video, audio, or chat."
+                }))}
+        </Text>
         {(listed.length > 0 || showGeminiPlan) && (
           <FlexColumn sx={frame}>
             {listed.map((provider) => (
@@ -324,7 +296,12 @@ const OpenProviderOnboardingDialog: React.FC = () => {
         )}
         <FlexRow gap={SPACING.md} align="center">
           <LockOutlinedIcon sx={{ fontSize: ICON_SIZE.md, color: theme.vars.palette.text.secondary }} />
-          <Caption>{t("batch2_7.providerOnboarding.encryptedKeys")}</Caption>
+          <Caption>
+            {t("batch2_7.providerOnboarding.billingAndSecurity", {
+              defaultValue:
+                "API usage is billed directly by your provider. Keys are encrypted and managed in Settings."
+            })}
+          </Caption>
         </FlexRow>
       </FlexColumn>
     </Dialog>

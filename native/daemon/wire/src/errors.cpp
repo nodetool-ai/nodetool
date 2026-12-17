@@ -14,7 +14,7 @@ struct Row {
 };
 
 // One row per line of the 4.5 table, in enum order.
-constexpr std::array<Row, 21> kRows{{
+constexpr std::array<Row, 23> kRows{{
     {ErrorCode::GrantDenied, "grant_denied", Errc::NotGranted, false},
     {ErrorCode::Unauthorized, "unauthorized", Errc::Unauthorized, false},
     {ErrorCode::Conflict, "conflict", Errc::Conflict, false},
@@ -35,6 +35,8 @@ constexpr std::array<Row, 21> kRows{{
     {ErrorCode::Protocol, "protocol", Errc::Internal, false},
     {ErrorCode::Corrupt, "corrupt", Errc::Corrupt, false},
     {ErrorCode::Unavailable, "unavailable", Errc::Offline, false},
+    {ErrorCode::FileChanged, "file_changed", Errc::Conflict, false},
+    {ErrorCode::SqlError, "sql_error", Errc::Invalid, false},
     {ErrorCode::Internal, "internal", Errc::Internal, false},
 }};
 

@@ -7,6 +7,7 @@
 #include <QJsonDocument> // json-boundary: list query and protocol JSON
 #include <QJsonObject>   // json-boundary: tRPC wire values
 #include <QPointer>
+#include <QSet>
 #include <QUrlQuery>
 #include <nodetool/protocol/generated/assets_codecs.h>
 #include <nodetool/rows/typed.h>
@@ -87,47 +88,122 @@ void AssetLibrary::goUp() {
   if (crumbs_.size() < 2) { return; }
   openFolder(crumbs_[crumbs_.size() - 2].toMap()["id"].toString());
 }
+struct AssetLibrary::ListPages {
+  QJsonArray accumulated; // json-boundary: asset rows
+  QSet<QString> seenIds;
+  QSet<QString> seenCursors;
+  QJsonObject baseInput; // json-boundary: list query
+  quint64 epoch = 0;
+  quint64 serial = 0;
+  QString folder;
+  bool global = false;
+};
 void AssetLibrary::list() {
   if (!rows_) { return; }
   const bool global = filtered();
-  QJsonObject input{{"page_size", global ? 1000 : 500}}; // json-boundary: list query
-  if (global) { input.insert("query", search_.trimmed()); }
-  else if (!folder_.isEmpty()) { input.insert("parent_id", folder_); }
+  QJsonObject input{{"page_size", global ? 200 : 500}}; // json-boundary: list query
+  if (global) {
+    input.insert("query", search_.trimmed());
+    if (favorites_) { input.insert("favorite", true); }
+    if (type_ == QLatin1String("image") || type_ == QLatin1String("video") ||
+        type_ == QLatin1String("audio") || type_ == QLatin1String("folder")) {
+      input.insert("content_type", type_);
+    }
+    if (!tag_.trimmed().isEmpty()) {
+      input.insert("tags", QJsonArray{tag_.trimmed()});
+    }
+  } else if (!folder_.isEmpty()) {
+    input.insert("parent_id", folder_);
+  }
   if (!project_.isEmpty()) { input.insert("project_id", project_); }
   error_.clear();
   listing_ = true;
   emit changed();
-  const auto epoch = epoch_;
-  const auto serial = ++listSerial_;
-  const auto folder = folder_;
-  const auto finish = [self = QPointer(this), epoch, serial, folder, global](nodetool::Result<QJsonArray> assets) {
-    if (!self || epoch != self->epoch_ || serial != self->listSerial_ || folder != self->folder_) { return; }
-    self->listing_ = false;
-    if (!assets) {
-      self->error_ = tr("Could not load assets (%1). Refresh to try again.").arg(QString::fromStdString(assets.error().message));
-      emit self->changed();
-      return;
-    }
-    self->apply(std::move(assets).value(), global);
-  };
+  // Shared across sequential receiver_-bound page callbacks on the UI thread until pagination completes or is superseded.
+  auto state = std::make_shared<ListPages>();
+  state->baseInput = std::move(input);
+  state->epoch = epoch_;
+  state->serial = ++listSerial_;
+  state->folder = folder_;
+  state->global = global;
   // A new listing supersedes the one in flight, so its request stops.
   listTask_ = nodetool::Task{};
-  if (global) {
+  listPage(std::move(state), {});
+}
+void AssetLibrary::listPage(std::shared_ptr<ListPages> state, const QString &cursor) {
+  if (!rows_ || !state || state->epoch != epoch_ || state->serial != listSerial_ || state->folder != folder_) { return; }
+  const auto fail = [this](const nodetool::Error &err) {
+    listing_ = false;
+    error_ = tr("Could not load assets (%1). Refresh to try again.").arg(QString::fromStdString(err.message));
+    emit changed();
+  };
+  const auto appendUnique = [](ListPages &pages, const QJsonArray &rows) {
+    for (const auto &entry : rows) {
+      const auto id = entry.toObject().value(QLatin1String("id")).toString();
+      if (!id.isEmpty() && pages.seenIds.contains(id)) { continue; }
+      if (!id.isEmpty()) { pages.seenIds.insert(id); }
+      pages.accumulated.append(entry);
+    }
+  };
+  QJsonObject pageInput = state->baseInput; // json-boundary: list query
+  if (!cursor.isEmpty()) { pageInput.insert(QStringLiteral("cursor"), cursor); }
+  if (state->global) {
     // Search has no Rows procedure; it goes to assets.search.
-    if (!call_) { finish(nodetool::Error{nodetool::Errc::Unsupported, "not available on this server", {}}); return; }
-    listTask_ = call_("GET", "assets.search", input).then(receiver_, [finish](nodetool::Result<QJsonValue> data) { // json-boundary: tRPC wire value
-      if (!data) { finish(data.error()); return; }
+    if (!call_) { fail(nodetool::Error{nodetool::Errc::Unsupported, "not available on this server", {}}); return; }
+    listTask_ = call_("GET", "assets.search", pageInput).then(receiver_, [self = QPointer(this), state = std::move(state), appendUnique](nodetool::Result<QJsonValue> data) mutable { // json-boundary: tRPC wire value
+      if (!self || state->epoch != self->epoch_ || state->serial != self->listSerial_ || state->folder != self->folder_) { return; }
+      if (!data) {
+        self->listing_ = false;
+        self->error_ = tr("Could not load assets (%1). Refresh to try again.").arg(QString::fromStdString(data.error().message));
+        emit self->changed();
+        return;
+      }
       const auto object = data.value().toObject();
-      if (!object.value("assets").isArray()) { finish(nodetool::Error{nodetool::Errc::Corrupt, "search reply has no assets", {}}); return; }
-      finish(object.value("assets").toArray());
+      if (!object.value("assets").isArray()) {
+        self->listing_ = false;
+        self->error_ = tr("Could not load assets (%1). Refresh to try again.").arg(QStringLiteral("search reply has no assets"));
+        emit self->changed();
+        return;
+      }
+      appendUnique(*state, object.value("assets").toArray());
+      QString nextCursor = object.value(QLatin1String("next_cursor")).toString();
+      if (nextCursor.isEmpty()) { nextCursor = object.value(QLatin1String("next")).toString(); }
+      if (!nextCursor.isEmpty() && !state->seenCursors.contains(nextCursor)) {
+        state->seenCursors.insert(nextCursor);
+        self->listPage(std::move(state), nextCursor);
+        return;
+      }
+      self->listing_ = false;
+      self->apply(std::move(state->accumulated), true);
     });
     return;
   }
   nodetool::rows::ListOptions options;
-  options.rawQueryJson = QJsonDocument(input).toJson(QJsonDocument::Compact).toStdString(); // json-boundary: list query
-  listTask_ = rows_->listPage(nodetool::rows::Kind::Asset, std::move(options)).then(receiver_, [finish](nodetool::Result<nodetool::rows::RowPage> page) {
-    if (!page) { finish(page.error()); return; }
-    finish(assetRows(page.value()));
+  options.rawQueryJson = QJsonDocument(pageInput).toJson(QJsonDocument::Compact).toStdString(); // json-boundary: list query
+  listTask_ = rows_->listPage(nodetool::rows::Kind::Asset, std::move(options)).then(receiver_, [self = QPointer(this), state = std::move(state), appendUnique](nodetool::Result<nodetool::rows::RowPage> page) mutable {
+    if (!self || state->epoch != self->epoch_ || state->serial != self->listSerial_ || state->folder != self->folder_) { return; }
+    if (!page) {
+      self->listing_ = false;
+      self->error_ = tr("Could not load assets (%1). Refresh to try again.").arg(QString::fromStdString(page.error().message));
+      emit self->changed();
+      return;
+    }
+    auto decoded = assetRows(page.value());
+    if (!decoded) {
+      self->listing_ = false;
+      self->error_ = tr("Could not load assets (%1). Refresh to try again.").arg(QString::fromStdString(decoded.error().message));
+      emit self->changed();
+      return;
+    }
+    appendUnique(*state, decoded.value());
+    const QString nextCursor = page.value().hasMore ? QString::fromStdString(page.value().nextCursor) : QString();
+    if (!nextCursor.isEmpty() && !state->seenCursors.contains(nextCursor)) {
+      state->seenCursors.insert(nextCursor);
+      self->listPage(std::move(state), nextCursor);
+      return;
+    }
+    self->listing_ = false;
+    self->apply(std::move(state->accumulated), false);
   });
 }
 void AssetLibrary::apply(QJsonArray assets, bool global) { // json-boundary: asset rows

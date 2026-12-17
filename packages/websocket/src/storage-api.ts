@@ -17,6 +17,7 @@ import {
   canReadStorageKey
 } from "./lib/storage-access.js";
 import { streamedResponse } from "./lib/bridge.js";
+import { scheduleThumbnailRepairForKey } from "./lib/thumbnail-repair.js";
 import { lookupExternalAssetPath } from "@nodetool-ai/asset-services/external-asset-lookup";
 
 // ── SVG headers ───────────────────────────────────────────────────
@@ -347,6 +348,9 @@ async function handleStorageRequest(
   // replaced at the path never changes a response under way.
   const file = await openStoredFile(filePath);
   if (!file) {
+    if (key.endsWith("_thumb.jpg")) {
+      scheduleThumbnailRepairForKey(userId, key);
+    }
     return request.method === "HEAD"
       ? new Response(null, { status: 404, headers: cors })
       : new Response(JSON.stringify({ detail: "Not found" }), {

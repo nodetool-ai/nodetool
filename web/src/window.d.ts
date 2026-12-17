@@ -172,6 +172,49 @@ interface McpBundleInstallResult {
   error?: string;
 }
 
+export type AppUpdateStatus =
+  | "idle"
+  | "checking"
+  | "available"
+  | "downloading"
+  | "downloaded"
+  | "installing"
+  | "up-to-date"
+  | "error"
+  | "unsupported";
+
+export type AppUpdateErrorCode =
+  | "missing-config"
+  | "network"
+  | "signature"
+  | "download"
+  | "install"
+  | "ipc"
+  | "unknown";
+
+export interface AppUpdateState {
+  status: AppUpdateStatus;
+  revision: number;
+  requestId?: number;
+  currentVersion: string;
+  channel: "latest" | "nightly";
+  version?: string;
+  releaseUrl?: string;
+  downloading?: boolean;
+  percent?: number;
+  transferred?: number;
+  total?: number;
+  bytesPerSecond?: number;
+  errorCode?: AppUpdateErrorCode;
+  error?: string;
+  manualCheck?: boolean;
+  downloadFailed?: boolean;
+}
+
+export type AppUpdateIpcResult<T> =
+  | { ok: true; data: T }
+  | { ok: false; error: string; code?: AppUpdateErrorCode };
+
 declare global {
   interface Window {
     api: {
@@ -349,6 +392,17 @@ declare global {
         setAutoUpdates?: (enabled: boolean) => Promise<void>;
         getUpdateChannel?: () => Promise<"latest" | "nightly">;
         setUpdateChannel?: (channel: "latest" | "nightly") => Promise<"latest" | "nightly">;
+      };
+
+      // Desktop application updates (Electron only)
+      updates?: {
+        getState: () => Promise<AppUpdateIpcResult<AppUpdateState>>;
+        checkForUpdates: () => Promise<AppUpdateIpcResult<AppUpdateState>>;
+        onStateChange: (callback: (state: AppUpdateState) => void) => () => void;
+        onAvailable: (
+          callback: (info: { version: string; releaseUrl: string; downloaded?: boolean }) => void
+        ) => () => void;
+        restartAndInstall: () => Promise<AppUpdateIpcResult<void>>;
       };
 
       // Vaults module - switchable, isolated data stores (each its own SQLite

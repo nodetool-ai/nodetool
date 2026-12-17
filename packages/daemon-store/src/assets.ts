@@ -26,6 +26,8 @@ export interface DaemonStoreFiles {
   writeStream(target: string, stream: AsyncIterable<Uint8Array>, signal?: AbortSignal): Promise<void>;
   /** Read a file whole. */
   readFile(path: string): Promise<Uint8Array>;
+  /** List entry names directly inside `dirPath` (returns empty array when absent). */
+  listDir?(dirPath: string): Promise<string[]>;
 }
 
 /** The answer of `assets.stage`: the handle, the asset id it reserves and the staging file. */
@@ -66,6 +68,11 @@ export function assetMethods(
   localPath: ((assetId: string) => Promise<string | null>) | undefined
 ): AssetMethods {
   const stage = async (args: AssetSourceParams): Promise<Staged> => {
+    if (args.directory !== undefined && args.directory !== null) {
+      throw new Error(
+        "Custom asset directory placement is not supported on a daemon-backed store."
+      );
+    }
     // A project of null names Personal, which the daemon picks for no project.
     const params = defined({ name: args.name, contentType: args.contentType, projectId: args.projectId ?? undefined });
     const result = resultOf(await call("assets.stage", params));

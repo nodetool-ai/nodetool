@@ -8,6 +8,8 @@ namespace nodetool {
 // Immutable shutdown outcome.
 enum class ShutdownStatus : std::uint8_t { Complete, TimedOut };
 
+class Lane;
+
 namespace detail {
 // Thread-safe cancellation. Only one lane worker calls run.
 class LaneJob {
@@ -16,12 +18,24 @@ public:
     virtual void run() = 0;
     virtual void cancel() = 0;
 };
+
+// Test seam: constructs a Lane using a custom worker spawner so partial spawn failure can be tested.
+std::unique_ptr<Lane> makeLaneWithSpawner(unsigned threads, std::function<std::jthread(std::function<void()>)> spawner);
 } // namespace detail
 
 // Thread-safe. Queue, running jobs and shutdown are guarded by State's mutex.
 class Lane {
 public:
     explicit Lane(unsigned threads);
+    // Passkey for test seam construction via std::make_unique without exposing a public spawner overload.
+    struct SpawnerKey {
+    private:
+        friend class Lane;
+        friend std::unique_ptr<Lane> detail::makeLaneWithSpawner(
+            unsigned threads, std::function<std::jthread(std::function<void()>)> spawner);
+        SpawnerKey() = default;
+    };
+    Lane(SpawnerKey, unsigned threads, std::function<std::jthread(std::function<void()>)> spawner);
     ~Lane();
     Lane(const Lane&) = delete;
     Lane& operator=(const Lane&) = delete;

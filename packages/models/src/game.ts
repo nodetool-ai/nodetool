@@ -12,7 +12,7 @@ import {
   createTimeOrderedUuid,
   nextUpdatedAtAfter
 } from "./base-model.js";
-import { getPortableDb, getDbType, type DbTransaction } from "./db-runtime.js";
+import { getPortableDb, withTransaction } from "./db-runtime.js";
 import { games } from "./schema/games.js";
 import { gameDraftChanges } from "./schema/game-draft-changes.js";
 import { gameRevisionMessages } from "./schema/game-revision-messages.js";
@@ -472,17 +472,8 @@ export class Game extends DBModel {
       before_digest: beforeVersionId, created_at: now
     };
     const condition = and(eq(games.id, game.id), eq(games.user_id, userId), eq(games.draft_updated_at, beforeUpdatedAt));
-    const db = getPortableDb();
-    if (getDbType() === "sqlite") {
-      const row = db.transaction((tx: DbTransaction) => {
-        const rows = tx.update(games).set({ draft_updated_at: now, draft_version_id: versionId, updated_at: now }).where(condition).returning().all();
-        if (!rows[0]) return null;
-        tx.insert(gameDraftChanges).values(values).run();
-        return rows[0];
-      });
-      return row ? new Game(row) : null;
-    }
-    const row = await db.transaction(async (tx: DbTransaction) => {
+    const row = await withTransaction(async () => {
+      const tx = getPortableDb();
       const rows = await tx.update(games).set({ draft_updated_at: now, draft_version_id: versionId, updated_at: now }).where(condition).returning();
       if (!rows[0]) return null;
       await tx.insert(gameDraftChanges).values(values);
@@ -643,23 +634,13 @@ export class Game extends DBModel {
       eq(games.draft_updated_at, capturedDraftUpdatedAt)
     );
     const revisionMessage = { revision, game_id: id, message: message?.trim() || null, created_at: publishedAt };
-    const db = getPortableDb();
-    let row: Record<string, unknown> | null;
-    if (getDbType() === "sqlite") {
-      row = db.transaction((tx: DbTransaction) => {
-        const rows = tx.update(games).set(fields).where(condition).returning().all();
-        if (!rows[0]) return null;
-        tx.insert(gameRevisionMessages).values(revisionMessage).run();
-        return rows[0];
-      });
-    } else {
-      row = await db.transaction(async (tx: DbTransaction) => {
-        const rows = await tx.update(games).set(fields).where(condition).returning();
-        if (!rows[0]) return null;
-        await tx.insert(gameRevisionMessages).values(revisionMessage);
-        return rows[0];
-      });
-    }
+    const row = await withTransaction(async () => {
+      const tx = getPortableDb();
+      const rows = await tx.update(games).set(fields).where(condition).returning();
+      if (!rows[0]) return null;
+      await tx.insert(gameRevisionMessages).values(revisionMessage);
+      return rows[0];
+    });
     if (!row) return null;
     const updated = new Game(row);
     try {

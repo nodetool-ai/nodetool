@@ -60,6 +60,22 @@ std::wstring wide(std::string_view text) {
     return out;
 }
 
+// Reads one wide environment variable, or empty when it is not set or empty.
+std::wstring envWideWin(const wchar_t* name) {
+    if (name == nullptr || *name == L'\0') return {};
+    std::wstring value(256, L'\0');
+    while (true) {
+        const DWORD size = GetEnvironmentVariableW(name, value.data(), static_cast<DWORD>(value.size()));
+        if (size == 0) return {};
+        if (size < value.size()) {
+            value.resize(size);
+            return value;
+        }
+        // The value did not fit: `size` is the length it needs with its NUL.
+        value.resize(size);
+    }
+}
+
 } // namespace
 
 Result<FolderIdentity> readFolderIdentityWin(const fs::path& dbDir) {
@@ -105,27 +121,21 @@ Result<std::string> currentUserSidWin() {
 
 Result<fs::path> userRuntimeDirWin() {
     PWSTR raw = nullptr;
-    const HRESULT result = SHGetKnownFolderPath(FOLDERID_LocalAppData, KF_FLAG_DEFAULT, nullptr, &raw);
+    const HRESULT result = SHGetKnownFolderPath(FOLDERID_LocalAppData, KF_FLAG_DONT_VERIFY, nullptr, &raw);
     // Owns the string of the shell (rule 6).
     const std::unique_ptr<wchar_t, void (*)(wchar_t*)> owned(raw, [](wchar_t* text) { CoTaskMemFree(text); });
-    if (FAILED(result) || raw == nullptr) return Error{Errc::Internal, "the local application data folder is unknown", {}};
-    return fs::path(raw) / kEndpointFolderName;
+    if (SUCCEEDED(result) && raw != nullptr && *raw != L'\0') {
+        return resolveUserRuntimeDir(fs::path(raw), {});
+    }
+    return resolveUserRuntimeDir({}, fs::path(envWideWin(L"LOCALAPPDATA")));
 }
 
 std::string envUtf8Win(const char* name) {
+    if (name == nullptr) return {};
     const std::wstring wideName = wide(name);
     if (wideName.empty()) return {};
-    std::wstring value(256, L'\0');
-    while (true) {
-        const DWORD size = GetEnvironmentVariableW(wideName.c_str(), value.data(), static_cast<DWORD>(value.size()));
-        if (size == 0) return {};
-        if (size < value.size()) {
-            value.resize(size);
-            return pathUtf8(fs::path(value));
-        }
-        // The value did not fit: `size` is the length it needs with its NUL.
-        value.resize(size);
-    }
+    const std::wstring value = envWideWin(wideName.c_str());
+    return value.empty() ? std::string() : pathUtf8(fs::path(value));
 }
 
 bool sameFileNameFoldWin(std::string_view a, std::string_view b) noexcept {

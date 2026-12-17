@@ -161,11 +161,34 @@ export function encodeFrame(frame: Frame, bounds: FrameBounds): Buffer {
 }
 
 const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+const INTEGER_LITERAL = /^-?\d+$/;
+
+interface JsonParseReviverContext {
+  source?: string;
+}
+
+/**
+ * Parse JSON while preserving integer literals outside IEEE-754 safe integer
+ * bounds (`±(2^53 - 1)`) losslessly as `bigint`.
+ */
+export function parseJsonLossless(text: string): unknown {
+  return JSON.parse(text, (_key: string, value: unknown, context?: JsonParseReviverContext) => {
+    if (
+      typeof value === "number" &&
+      typeof context?.source === "string" &&
+      INTEGER_LITERAL.test(context.source) &&
+      !Number.isSafeInteger(value)
+    ) {
+      return BigInt(context.source);
+    }
+    return value;
+  });
+}
 
 function parseHeader(bytes: Uint8Array): Record<string, unknown> {
   let value: unknown;
   try {
-    value = JSON.parse(utf8.decode(bytes));
+    value = parseJsonLossless(utf8.decode(bytes));
   } catch {
     throw new FrameError("header_not_json", "frame header is not one JSON value");
   }

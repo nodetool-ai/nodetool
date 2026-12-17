@@ -27,6 +27,7 @@ import { stagePackageAssets } from "./lib/stage-package-assets.mjs";
  *   <out>/js-sandbox-worker/worker-entry.js
  *                             — QuickJS sandbox worker thread entry
  *   <out>/native-host-bin.js  — Chrome extension native messaging host
+ *   <out>/search-indexer.mjs  — library indexer child the server forks
  *   <out>/db-migrate.mjs      — bundled migration runner (--with-migrate only)
  */
 
@@ -62,6 +63,13 @@ const NATIVE_HOST_ENTRY_POINT = path.join(
   "native-host-bin.js"
 );
 const MIGRATE_ENTRY_POINT = path.join(__dirname, "db-migrate.mjs");
+const SEARCH_INDEXER_ENTRY_POINT = path.join(
+  ROOT_DIR,
+  "packages",
+  "websocket",
+  "dist",
+  "search-indexer-main.js"
+);
 const SANDBOX_WORKER_ENTRY_POINT = path.join(
   ROOT_DIR,
   "packages",
@@ -1037,6 +1045,34 @@ async function buildSandboxWorkerBundle() {
   console.log("  Wrote js-sandbox-worker/worker-entry.js");
 }
 
+/**
+ * Bundle the library indexer child into <out>/search-indexer.mjs.
+ *
+ * The server forks it (`searchIndexerEntry` in search-indexer.ts looks for it
+ * next to its own import.meta.url, which here is server.mjs). Without it the
+ * child forks server.mjs and loads the whole server to run the indexer.
+ */
+async function buildSearchIndexerBundle() {
+  console.log("\nBundling library indexer (search-indexer.mjs)...");
+  await esbuild.build({
+    ...backendServerBuildOptions,
+    entryPoints: [SEARCH_INDEXER_ENTRY_POINT],
+    outfile: path.join(BUNDLE_DIR, "search-indexer.mjs"),
+    external: ESBUILD_EXTERNAL_PACKAGES,
+    define: {
+      __NODETOOL_VERSION__: JSON.stringify(await readBackendVersion()),
+    },
+    banner: {
+      js: [
+        'import { createRequire as __ntCreateRequire } from "node:module";',
+        "const require = __ntCreateRequire(import.meta.url);",
+      ].join("\n"),
+    },
+    logLevel: "warning",
+  });
+  console.log("  Wrote search-indexer.mjs");
+}
+
 // The child must remain a separate executable beside the flattened server.
 async function buildPreviewRenderChildBundle() {
   await esbuild.build({
@@ -1498,6 +1534,7 @@ async function main() {
   await buildSandboxWorkerBundle();
   await buildNativeHostBundle();
   await buildPreviewRenderChildBundle();
+  await buildSearchIndexerBundle();
 
   // --- Migration runner entry (opt-in) ---
   if (OPTIONS.withMigrate) {

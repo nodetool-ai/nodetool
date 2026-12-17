@@ -3,7 +3,6 @@
  */
 import {
   hexToRgba,
-  darkenHexColor,
   NodeTypeCategory,
   getNodeCategoryColor,
   createMinimapNodeColorFn
@@ -51,25 +50,6 @@ describe("ColorUtils", () => {
     it("should handle named colors", () => {
       expect(hexToRgba("red", 0.5)).toBe("rgba(255, 0, 0, 0.5)");
       expect(hexToRgba("blue", 0.7)).toBe("rgba(0, 0, 255, 0.7)");
-    });
-  });
-
-  describe("darkenHexColor", () => {
-    it("should darken hex colors by specified amount", () => {
-      expect(darkenHexColor("#ff0000", 50)).toBe("#e00000");
-      // darken(0.1) subtracts ~1.8 from Lab L (100 → 98.2): a slight dim.
-      expect(darkenHexColor("#ffffff", 10)).toBe("#fafafa");
-    });
-
-    it("should preserve CSS variables", () => {
-      expect(darkenHexColor("var(--color-primary)", 50)).toBe(
-        "var(--color-primary)"
-      );
-    });
-
-    it("should handle edge cases", () => {
-      expect(darkenHexColor("#000000", 50)).toBe("#000000"); // Can't darken black
-      expect(darkenHexColor("#ffffff", 100)).toBe("#cccccc"); // Max darkening
     });
   });
 

@@ -1,12 +1,12 @@
 // One connection to the daemon of one data folder (daemon.md 4.4, 4.7, 4.10
-// and 11.2), the TypeScript twin of native/daemon/client/src/client.cpp for
-// tier 1: requests with payloads, cancel and goodbye. The change feed comes
-// with tier 2, so event frames are ignored.
+// and 11.2), the TypeScript twin of native/daemon/client/src/client.cpp:
+// requests with payloads, cancel, goodbye, change-feed subscriptions and sql.v1.
 
 import { randomBytes } from "node:crypto";
-import type { Socket } from "node:net";
+import { basename, dirname } from "node:path";
 
 import { discover, type Connected, type DiscoveryInput } from "./discovery.js";
+import type { DaemonSocket } from "./windows-pipe.js";
 import { endpointFor } from "./endpoint.js";
 import { ClientErrorCode, DaemonError } from "./errors.js";
 import {
@@ -24,14 +24,44 @@ import {
   cancelHeader,
   goodbyeHeader,
   helloHeader,
+  parseEventFrame,
   parseGoodbye,
   parseResponse,
+  parseSubscribeResult,
   requestText,
+  SHIPPED_DAEMON_VERSION,
+  subscribeParamsHeader,
   WIRE_VERSION,
+  type ChangeEvent,
+  type FeedCursor,
   type Hello,
   type Priority,
-  type Welcome
+  type Welcome,
+  type WriteEvent
 } from "./messages.js";
+import {
+  buildRowsWriteParams,
+  parseRowsWriteResult,
+  type RowsWriteFileOp,
+  type RowsWriteParams,
+  type RowsWriteResult
+} from "./rows.js";
+import {
+  encodeSqlParams,
+  isSqlTransactionClosedError,
+  parseSqlBatchResult,
+  parseSqlExecResult,
+  parseSqlQueryResult,
+  parseSqlTxBeginResult,
+  type SqlBatchResult,
+  type SqlDatabase,
+  type SqlExecResult,
+  type SqlQueryResult,
+  type SqlSavepointAction,
+  type SqlStatement,
+  type SqlTxLease,
+  type SqlValue
+} from "./sql.js";
 
 export interface DaemonIdentity {
   kind: "trusted";
@@ -39,17 +69,35 @@ export interface DaemonIdentity {
 }
 
 export interface ConnectOptions {
-  /** The data folder of the daemon. */
-  dataDir: string;
+  /** The data folder of the daemon. Required unless `database` is supplied. */
+  dataDir?: string;
+  /** Full path to the SQLite database file (derives `dataDir` and `fileName`). */
+  database?: string;
+  /** Database file name inside `dataDir` (default: `nodetool.sqlite3`). */
+  fileName?: string;
   identity: DaemonIdentity;
-  /** Capabilities the caller requires. */
+  /** Capabilities the caller requires on initial connect and every reconnect. */
   want?: string[];
+  /**
+   * Capabilities the caller requires on initial connect and every reconnect.
+   * Merged with `want`; rejects with `missing_capability` if the initial daemon
+   * or any replacement daemon after reconnect does not advertise every entry.
+   */
+  requireCapabilities?: readonly string[];
   /** The nodetool-daemon binary to start. Default: NODETOOL_DAEMON_PATH, then beside process.execPath. */
   daemonPath?: string;
   /** Default true: start the daemon when no endpoint answers. */
   start?: boolean;
   /** Arguments after `serve --database <path> --status <fd>`, for tests. */
   daemonArgs?: string[];
+  /** Shipped daemon version advertised in `hello` and used for §6.5 upgrade handoff (default {@link SHIPPED_DAEMON_VERSION}). */
+  daemonVersion?: string;
+  /**
+   * When true, call `socket.unref()` while the client is idle (no pending or
+   * open requests, no active subscriptions, no active SQL transactions, and not
+   * closing) and `socket.ref()` whenever work resumes. Useful for one-shot CLIs.
+   */
+  unrefWhenIdle?: boolean;
 }
 
 export interface CallOptions {
@@ -58,12 +106,76 @@ export interface CallOptions {
   timeoutMs?: number;
   /** 0 interactive, 1 default, 2 background. */
   priority?: Priority;
+  /**
+   * Capabilities that the active daemon connection must advertise right before
+   * sending this call (including after a reconnect). Rejects with
+   * `missing_capability` without writing the request if any entry is absent.
+   */
+  requireCapabilities?: readonly string[];
+  /**
+   * Optional synchronous guard invoked right before the call is written on the
+   * active socket (both initial send and any reconnect retry). Throwing aborts
+   * the call without writing to the socket (W2-15).
+   */
+  assertWelcome?: (welcome: Welcome) => void;
 }
 
 export interface CallResult {
   result: unknown;
   /** The response payload. Absent when the response carried no bytes. */
   payload?: Uint8Array;
+}
+
+export interface SubscribeOptions {
+  kinds: string[];
+  projectId?: string;
+  id?: string;
+  since?: FeedCursor;
+  onEvent: (event: ChangeEvent) => void;
+  onError?: (error: DaemonError) => void;
+}
+
+export interface Subscription {
+  /** Unsubscribe from the daemon. Idempotent. */
+  unsubscribe(): Promise<void>;
+  /** Last applied feed cursor, or null before the first subscribe answer. */
+  readonly cursor: FeedCursor | null;
+}
+
+export interface SqlQueryOptions extends CallOptions {
+  txId?: string;
+  database?: SqlDatabase;
+}
+
+export interface SqlExecOptions extends CallOptions {
+  txId?: string;
+  events?: readonly WriteEvent[];
+  database?: SqlDatabase;
+}
+
+export interface SqlBatchOptions extends CallOptions {
+  files?: readonly RowsWriteFileOp[];
+  events?: readonly WriteEvent[];
+  database?: SqlDatabase;
+}
+
+export interface SqlTxBeginOptions extends CallOptions {
+  database?: SqlDatabase;
+}
+
+export interface SqlTxCommitOptions extends CallOptions {
+  files?: readonly RowsWriteFileOp[];
+  events?: readonly WriteEvent[];
+}
+
+export interface SqlTransactionContext {
+  readonly txId: string;
+  readonly idleTimeoutMs: number;
+  readonly maxDurationMs: number;
+  query(sql: string, params?: readonly SqlValue[], options?: Omit<SqlQueryOptions, "txId" | "database">): Promise<SqlQueryResult>;
+  exec(sql: string, params?: readonly SqlValue[], options?: Omit<SqlExecOptions, "txId" | "events" | "database">): Promise<SqlExecResult>;
+  savepoint(action: SqlSavepointAction, name: string, options?: CallOptions): Promise<void>;
+  addEvents(events: readonly WriteEvent[]): void;
 }
 
 /** The owner id of a local daemon (`app_host.h:50`). */
@@ -82,7 +194,7 @@ const CLOSE_WAIT_MS = 2_000;
 const MAX_TIMER_MS = 2_147_483_647;
 
 // How the client treats an in-flight request when the connection is lost (4.10).
-type Repeat = "read" | "save" | "import" | "write";
+type Repeat = "read" | "save" | "import" | "write" | "internal";
 
 const READ_METHODS = new Set([
   "documents.load",
@@ -96,23 +208,113 @@ const READ_METHODS = new Set([
   "secrets.get",
   "assets.textVersions",
   "assets.textVersion",
+  "assets.localPath",
+  "projects.documentByFile",
   "rows.get",
   "rows.getMany",
   "rows.list",
-  "rows.loadDocument"
+  "rows.loadDocument",
+  "runs.list",
+  "runs.get",
+  "runs.trace",
+  "runs.logs",
+  "workflows.examples",
+  "workflows.example",
+  "workflows.exampleThumbnail",
+  "triggers.listByWorkflow",
+  "triggers.running",
+  "jobs.triggersRunning"
 ]);
 
-// The repeat classes of client.cpp. Only the named reads are sent again:
-// rows.put, rows.patch and rows.batch, and any method the list does not name,
-// complete with outcome_unknown.
-function repeatOf(method: string): Repeat {
+const utf8Decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+
+function nonEmptyStringField(params: unknown, key: string): string | undefined {
+  if (typeof params !== "object" || params === null || Array.isArray(params)) {
+    return undefined;
+  }
+  const value = (params as Record<string, unknown>)[key];
+  return typeof value === "string" && value.length > 0 ? value : undefined;
+}
+
+function hasNonEmptyStringField(params: unknown, key: string): boolean {
+  return nonEmptyStringField(params, key) !== undefined;
+}
+
+function parseJsonObject(text: string): Record<string, unknown> | null {
+  try {
+    const parsed: unknown = JSON.parse(text);
+    return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Resolve `rows.write` retryability from the effective body the daemon will
+ * execute (non-empty payload takes precedence over header params, matching
+ * `Daemon::acceptRowsWrite`). Rejects inconsistent header vs payload
+ * `mutationId` with `validation`.
+ */
+function resolveRowsWriteRepeat(paramsText: string, payload: Uint8Array): Repeat {
+  const headerObj = parseJsonObject(paramsText);
+  const headerMutationId = nonEmptyStringField(headerObj, "mutationId");
+  if (payload.length === 0) {
+    return headerMutationId !== undefined ? "save" : "write";
+  }
+  let payloadText: string;
+  try {
+    payloadText = utf8Decoder.decode(payload);
+  } catch {
+    return "write";
+  }
+  const payloadObj = parseJsonObject(payloadText);
+  if (payloadObj === null) {
+    return "write";
+  }
+  const hasPayloadMutationKey = Object.prototype.hasOwnProperty.call(payloadObj, "mutationId");
+  const payloadMutationId = nonEmptyStringField(payloadObj, "mutationId");
+  if (headerMutationId !== undefined && hasPayloadMutationKey && payloadMutationId !== headerMutationId) {
+    throw new DaemonError(
+      ClientErrorCode.validation,
+      "rows.write header mutationId does not match payload mutationId"
+    );
+  }
+  return payloadMutationId !== undefined ? "save" : "write";
+}
+
+// The repeat classes of client.cpp and daemon-generic-store.md 3.8.
+// `sql.query` is retryable only without `txId`; `sql.exec`, `sql.batch` and
+// `sql.tx.*` never retry on reconnect. `rows.write` retryability is derived
+// from the serialized body the daemon will actually execute.
+function repeatOf(method: string, paramsText: string, payload: Uint8Array): Repeat {
   if (method === "documents.save") {
     return "save";
+  }
+  if (method === "rows.write") {
+    return resolveRowsWriteRepeat(paramsText, payload);
   }
   if (method === "assets.import") {
     return "import";
   }
+  if (method === "sql.query" || method === "mutations.find") {
+    const headerObj = parseJsonObject(paramsText);
+    return hasNonEmptyStringField(headerObj, "txId") ? "write" : "read";
+  }
   return READ_METHODS.has(method) ? "read" : "write";
+}
+
+function syntheticResyncEvent(kind: string, id: string | undefined, projectId: string | undefined): ChangeEvent {
+  return {
+    kind,
+    id: id ?? "",
+    projectId: projectId ?? null,
+    change: "resync",
+    revision: null,
+    writerInstance: "",
+    ownerId: ""
+  };
 }
 
 // The first `want` entry that the welcome does not list.
@@ -132,16 +334,40 @@ interface Pending {
   payload: Uint8Array;
   priority: Priority;
   repeat: Repeat;
+  requireCapabilities: readonly string[];
+  assertWelcome: ((welcome: Welcome) => void) | undefined;
   /** 0: waiting for credit or for a connection. */
   wireId: number;
+  /** True once the request has been written to a daemon socket at least once (W2-1). */
+  everSent: boolean;
   /** The caller has its result. The id still holds credit until the response. */
   finished: boolean;
   /** An assets.import sent a second time (4.10). */
   resent: boolean;
   timer: NodeJS.Timeout | undefined;
   detach: (() => void) | undefined;
+  /** Synchronous hook invoked before promise resolution (used for subscribe responses). */
+  onSettled?: (outcome: CallResult | DaemonError) => void;
   resolve: (value: CallResult) => void;
   reject: (error: DaemonError) => void;
+}
+
+interface ActiveSubscription {
+  localSubId: number;
+  kinds: string[];
+  projectId: string | undefined;
+  id: string | undefined;
+  initialSince: FeedCursor | undefined;
+  applied: FeedCursor | null;
+  wireSub: number;
+  subscribing: boolean;
+  firstAnswer: boolean;
+  unsubscribed: boolean;
+  onEvent: (event: ChangeEvent) => void;
+  onError: ((error: DaemonError) => void) | undefined;
+  handle: Subscription;
+  initialResolve: ((handle: Subscription) => void) | undefined;
+  initialReject: ((error: DaemonError) => void) | undefined;
 }
 
 /**
@@ -150,17 +376,24 @@ interface Pending {
  * event loop that created the client.
  */
 export class DaemonClient {
-  private socket: Socket | null = null;
+  private socket: DaemonSocket | null = null;
   private decoder = new FrameDecoder();
   private welcomeValue: Welcome;
   private capabilitySet: ReadonlySet<string>;
   private nextLocalId = 1;
   private nextWireId = 1;
+  private nextSubId = 1;
   // By local id, in call order.
   private readonly pending = new Map<number, Pending>();
   // Wire id -> local id and payload bytes, for the ids that hold credit.
   private readonly open = new Map<number, { localId: number; bytes: number }>();
   private openBytes = 0;
+  // Active change-feed subscriptions by localSubId, and by current daemon wireSub.
+  private readonly subscriptions = new Map<number, ActiveSubscription>();
+  private readonly subsByWireId = new Map<number, ActiveSubscription>();
+  // Active SQL transaction lease IDs on this connection (kept ref'd when unrefWhenIdle is set).
+  private readonly activeTxIds = new Set<string>();
+  private readonly unrefWhenIdle: boolean;
   private closed = false;
   private closePromise: Promise<void> | null = null;
   // A discovery runs. The timer below is the backoff wait before the next one.
@@ -173,8 +406,10 @@ export class DaemonClient {
 
   private constructor(
     private readonly input: DiscoveryInput,
-    session: Connected
+    session: Connected,
+    unrefWhenIdle: boolean
   ) {
+    this.unrefWhenIdle = unrefWhenIdle;
     this.welcomeValue = session.welcome;
     this.capabilitySet = new Set(session.welcome.capabilities);
     this.adopt(session);
@@ -187,17 +422,24 @@ export class DaemonClient {
    * daemon can serve the folder.
    */
   static async connect(options: ConnectOptions): Promise<DaemonClient> {
-    if (process.platform === "win32") {
-      throw new DaemonError(ClientErrorCode.unsupported, "The daemon client has no Windows named pipe transport yet");
-    }
     if (options.identity?.kind !== "trusted" || !options.identity.name) {
       throw new DaemonError(ClientErrorCode.validation, "identity must be {kind: \"trusted\", name}");
     }
-    const endpoint = await endpointFor(options.dataDir);
-    const want = [...(options.want ?? [])];
+    const resolvedDataDir = options.database ? dirname(options.database) : options.dataDir;
+    if (!resolvedDataDir) {
+      throw new DaemonError(ClientErrorCode.validation, "connect requires dataDir or database");
+    }
+    const resolvedFileName = options.fileName ?? (options.database ? basename(options.database) : undefined);
+    const endpoint = await endpointFor(resolvedDataDir, resolvedFileName);
+    const want = [...new Set([...(options.want ?? []), ...(options.requireCapabilities ?? [])])];
     const hello: Hello = {
       protocol: { min: WIRE_VERSION, max: WIRE_VERSION },
-      client: { name: options.identity.name, version: "", pid: process.pid, daemonVersion: "" },
+      client: {
+        name: options.identity.name,
+        version: "",
+        pid: process.pid,
+        daemonVersion: options.daemonVersion ?? SHIPPED_DAEMON_VERSION
+      },
       database: endpoint.database,
       instance: randomBytes(16).toString("hex"),
       userId: LOCAL_USER_ID,
@@ -227,7 +469,7 @@ export class DaemonClient {
       session.socket.destroy();
       throw lacks(missing);
     }
-    return new DaemonClient(input, session);
+    return new DaemonClient(input, session, options.unrefWhenIdle === true);
   }
 
   /** The capabilities of the current connection's welcome. */
@@ -238,6 +480,16 @@ export class DaemonClient {
   /** The welcome of the current connection. */
   get welcome(): Welcome {
     return this.welcomeValue;
+  }
+
+  /** Canonical vector database path advertised in `welcome`, when `sql.vectors.v1` is active (W2-15). */
+  get vectorDatabase(): string | undefined {
+    return this.welcomeValue.vectorDatabase;
+  }
+
+  /** This client session's 32-hex writer instance id sent in `hello`. */
+  get instance(): string {
+    return this.input.hello.instance;
   }
 
   /**
@@ -284,6 +536,14 @@ export class DaemonClient {
         new DaemonError(ClientErrorCode.tooLarge, `the payload is above the daemon's limit of ${limit} bytes`, { limit })
       );
     }
+    let repeat: Repeat;
+    try {
+      repeat = repeatOf(method, paramsText, body);
+    } catch (error) {
+      return Promise.reject(
+        error instanceof DaemonError ? error : new DaemonError(ClientErrorCode.validation, String(error))
+      );
+    }
     return new Promise<CallResult>((resolve, reject) => {
       const localId = this.nextLocalId++;
       const entry: Pending = {
@@ -294,8 +554,11 @@ export class DaemonClient {
         // Not slice(): Buffer.prototype.slice returns a view.
         payload: new Uint8Array(body),
         priority,
-        repeat: repeatOf(method),
+        repeat,
+        requireCapabilities: [...(options.requireCapabilities ?? [])],
+        assertWelcome: options.assertWelcome,
         wireId: 0,
+        everSent: false,
         finished: false,
         resent: false,
         timer: undefined,
@@ -308,7 +571,7 @@ export class DaemonClient {
       const timeout =
         requested > 0
           ? Math.min(requested, MAX_TIMER_MS)
-          : method === "documents.save" || method === "assets.import"
+          : method === "documents.save" || method === "assets.import" || method === "rows.write"
             ? SAVE_TIMEOUT_MS
             : REQUEST_TIMEOUT_MS;
       entry.timer = setTimeout(() => this.end(localId, new DaemonError(ClientErrorCode.timeout, "the daemon did not answer in time")), timeout);
@@ -319,12 +582,359 @@ export class DaemonClient {
         entry.detach = () => signal.removeEventListener("abort", onAbort);
       }
       this.pending.set(localId, entry);
+      this.syncSocketRef();
       if (this.socket) {
         this.pump();
       } else {
         this.scheduleReconnect(0);
       }
     });
+  }
+
+  /**
+   * Subscribe to the daemon's change feed (`changes.subscribe` / `FrameType.event`).
+   * Tracks the applied cursor `{epoch, seq}`, advances on marks (`event === null`),
+   * resubscribes on `prev` mismatch or reconnect, and delivers synthetic `resync`
+   * events when the daemon reports `resync: true`.
+   */
+  subscribe(options: SubscribeOptions): Promise<Subscription> {
+    if (this.closed) {
+      return Promise.reject(new DaemonError(ClientErrorCode.closed, "the daemon client is closed"));
+    }
+    if (!Array.isArray(options.kinds) || options.kinds.some((k) => typeof k !== "string" || k.length === 0)) {
+      return Promise.reject(new DaemonError(ClientErrorCode.validation, "subscribe kinds must be an array of non-empty strings"));
+    }
+    if (typeof options.onEvent !== "function") {
+      return Promise.reject(new DaemonError(ClientErrorCode.validation, "subscribe requires an onEvent callback"));
+    }
+    if (options.projectId !== undefined && typeof options.projectId !== "string") {
+      return Promise.reject(new DaemonError(ClientErrorCode.validation, "subscribe projectId must be a string"));
+    }
+    if (options.id !== undefined && typeof options.id !== "string") {
+      return Promise.reject(new DaemonError(ClientErrorCode.validation, "subscribe id must be a string"));
+    }
+    if (
+      options.since !== undefined &&
+      (typeof options.since.epoch !== "string" ||
+        typeof options.since.seq !== "number" ||
+        !Number.isSafeInteger(options.since.seq) ||
+        options.since.seq < 0)
+    ) {
+      return Promise.reject(new DaemonError(ClientErrorCode.validation, "subscribe since must be {epoch: string, seq: uint}"));
+    }
+
+    return new Promise<Subscription>((resolve, reject) => {
+      const localSubId = this.nextSubId++;
+      const sub: ActiveSubscription = {
+        localSubId,
+        kinds: [...options.kinds],
+        projectId: options.projectId,
+        id: options.id,
+        initialSince: options.since ? { epoch: options.since.epoch, seq: options.since.seq } : undefined,
+        applied: null,
+        wireSub: 0,
+        subscribing: false,
+        firstAnswer: true,
+        unsubscribed: false,
+        onEvent: options.onEvent,
+        onError: options.onError,
+        handle: {
+          unsubscribe: () => this.unsubscribeInternal(sub),
+          get cursor(): FeedCursor | null {
+            return sub.applied ? { epoch: sub.applied.epoch, seq: sub.applied.seq } : null;
+          }
+        },
+        initialResolve: resolve,
+        initialReject: reject
+      };
+      this.subscriptions.set(localSubId, sub);
+      this.syncSocketRef();
+      if (this.socket !== null) {
+        this.sendSubscribe(sub, sub.initialSince);
+        this.pump();
+      } else {
+        this.scheduleReconnect(0);
+      }
+    });
+  }
+
+  // ---- store.generic.v1 ---------------------------------------------------
+
+  /**
+   * Commit one atomic batch of row operations, staged file operations, and
+   * change-feed events (`rows.write`, daemon-generic-store.md section 3.3).
+   * Retryable on reconnect ONLY when `params.mutationId` is a non-empty string;
+   * without `mutationId`, connection loss rejects with `offline` (`subject: "outcome_unknown"`).
+   */
+  async rowsWrite(params: RowsWriteParams, options: CallOptions = {}): Promise<RowsWriteResult> {
+    const wireParams = buildRowsWriteParams(params);
+    const reply = await this.call("rows.write", wireParams, undefined, options);
+    return parseRowsWriteResult(reply.result, reply.payload);
+  }
+
+  // ---- sql.v1 -------------------------------------------------------------
+
+  /**
+   * Run a read-only SQL query (`sql.query`). Retryable on reconnect ONLY when
+   * `options.txId` is not set. When `options.txId` is set, connection loss
+   * rejects with `offline` (`subject: "outcome_unknown"`).
+   */
+  async sqlQuery(sql: string, params?: readonly SqlValue[], options: SqlQueryOptions = {}): Promise<SqlQueryResult> {
+    if (typeof sql !== "string" || sql.length === 0) {
+      throw new DaemonError(ClientErrorCode.validation, "sql.query requires a non-empty SQL string");
+    }
+    const wireParams: Record<string, unknown> = { sql };
+    if (params !== undefined) {
+      wireParams.params = encodeSqlParams(params);
+    }
+    if (options.txId !== undefined) {
+      wireParams.txId = options.txId;
+    }
+    if (options.database !== undefined) {
+      wireParams.database = options.database;
+    }
+    const reply = await this.call("sql.query", wireParams, undefined, options);
+    return parseSqlQueryResult(reply.result, reply.payload);
+  }
+
+  /**
+   * Run a write SQL statement (`sql.exec`). Rejects locally with `validation`
+   * if both `txId` and `events` are supplied. Never retries on reconnect.
+   */
+  async sqlExec(sql: string, params?: readonly SqlValue[], options: SqlExecOptions = {}): Promise<SqlExecResult> {
+    if (typeof sql !== "string" || sql.length === 0) {
+      throw new DaemonError(ClientErrorCode.validation, "sql.exec requires a non-empty SQL string");
+    }
+    if (options.txId !== undefined && options.events !== undefined) {
+      throw new DaemonError(ClientErrorCode.validation, "sql.exec cannot specify both txId and events");
+    }
+    const wireParams: Record<string, unknown> = { sql };
+    if (params !== undefined) {
+      wireParams.params = encodeSqlParams(params);
+    }
+    if (options.txId !== undefined) {
+      wireParams.txId = options.txId;
+    }
+    if (options.events !== undefined) {
+      wireParams.events = [...options.events];
+    }
+    if (options.database !== undefined) {
+      wireParams.database = options.database;
+    }
+    const reply = await this.call("sql.exec", wireParams, undefined, options);
+    return parseSqlExecResult(reply.result, reply.payload);
+  }
+
+  /** Run multiple SQL statements atomically in one transaction (`sql.batch`). Never retries on reconnect. */
+  async sqlBatch(statements: readonly SqlStatement[], options: SqlBatchOptions = {}): Promise<SqlBatchResult> {
+    if (!Array.isArray(statements)) {
+      throw new DaemonError(ClientErrorCode.validation, "sql.batch requires an array of statements");
+    }
+    const wireStatements = statements.map((statement) => {
+      if (typeof statement?.sql !== "string" || statement.sql.length === 0) {
+        throw new DaemonError(ClientErrorCode.validation, "each sql.batch statement requires a non-empty SQL string");
+      }
+      return statement.params !== undefined
+        ? { sql: statement.sql, params: encodeSqlParams(statement.params) }
+        : { sql: statement.sql };
+    });
+    const wireParams: Record<string, unknown> = { statements: wireStatements };
+    if (options.files !== undefined) {
+      if (!Array.isArray(options.files)) {
+        throw new DaemonError(ClientErrorCode.validation, "sql.batch files must be an array");
+      }
+      wireParams.files = [...options.files];
+    }
+    if (options.events !== undefined) {
+      wireParams.events = [...options.events];
+    }
+    if (options.database !== undefined) {
+      wireParams.database = options.database;
+    }
+    const reply = await this.call("sql.batch", wireParams, undefined, options);
+    return parseSqlBatchResult(reply.result, reply.payload);
+  }
+
+  /** Begin an interactive SQLite transaction lease (`sql.tx.begin`). Never retries on reconnect. */
+  async sqlTxBegin(options: SqlTxBeginOptions = {}): Promise<SqlTxLease> {
+    const wireParams: Record<string, unknown> = {};
+    if (options.database !== undefined) {
+      wireParams.database = options.database;
+    }
+    const reply = await this.call("sql.tx.begin", wireParams, undefined, options);
+    const lease = parseSqlTxBeginResult(reply.result);
+    this.activeTxIds.add(lease.txId);
+    this.syncSocketRef();
+    return lease;
+  }
+
+  /** Manage a savepoint inside an interactive SQLite transaction (`sql.tx.savepoint`). Never retries on reconnect. */
+  async sqlTxSavepoint(txId: string, action: SqlSavepointAction, name: string, options: CallOptions = {}): Promise<void> {
+    if (typeof txId !== "string" || txId.length === 0) {
+      throw new DaemonError(ClientErrorCode.validation, "sql.tx.savepoint requires a non-empty txId");
+    }
+    if (action !== "create" && action !== "release" && action !== "rollback") {
+      throw new DaemonError(ClientErrorCode.validation, "sql.tx.savepoint action must be create, release or rollback");
+    }
+    if (typeof name !== "string" || name.length === 0) {
+      throw new DaemonError(ClientErrorCode.validation, "sql.tx.savepoint requires a non-empty name");
+    }
+    await this.call("sql.tx.savepoint", { txId, action, name }, undefined, options);
+  }
+
+  /** Commit an interactive SQLite transaction (`sql.tx.commit`). Never retries on reconnect. */
+  async sqlTxCommit(txId: string, options: SqlTxCommitOptions = {}): Promise<void> {
+    if (typeof txId !== "string" || txId.length === 0) {
+      throw new DaemonError(ClientErrorCode.validation, "sql.tx.commit requires a non-empty txId");
+    }
+    const wireParams: Record<string, unknown> = { txId };
+    if (options.files !== undefined) {
+      if (!Array.isArray(options.files)) {
+        throw new DaemonError(ClientErrorCode.validation, "sql.tx.commit files must be an array");
+      }
+      wireParams.files = [...options.files];
+    }
+    if (options.events !== undefined) {
+      wireParams.events = [...options.events];
+    }
+    try {
+      await this.call("sql.tx.commit", wireParams, undefined, options);
+    } finally {
+      this.activeTxIds.delete(txId);
+      this.syncSocketRef();
+    }
+  }
+
+  /** Roll back an interactive SQLite transaction (`sql.tx.rollback`). Never retries on reconnect. */
+  async sqlTxRollback(txId: string, options: CallOptions = {}): Promise<void> {
+    if (typeof txId !== "string" || txId.length === 0) {
+      throw new DaemonError(ClientErrorCode.validation, "sql.tx.rollback requires a non-empty txId");
+    }
+    try {
+      await this.call("sql.tx.rollback", { txId }, undefined, options);
+    } finally {
+      this.activeTxIds.delete(txId);
+      this.syncSocketRef();
+    }
+  }
+
+  /**
+   * Run `fn` inside a leased SQLite transaction, committing on resolve and
+   * rolling back on error (skipping rollback when SQLite already closed the
+   * transaction with `details.transactionClosed === true`). If SQLite closed
+   * the transaction on an error that `fn` caught, rejects with that retained
+   * error rather than reporting success. Truncates events queued inside any
+   * rolled-back savepoint.
+   */
+  async withSqlTransaction<T>(fn: (tx: SqlTransactionContext) => Promise<T>, options: SqlTxBeginOptions = {}): Promise<T> {
+    const lease = await this.sqlTxBegin(options);
+    const events: WriteEvent[] = [];
+    const savepoints: Array<{ name: string; eventOffset: number }> = [];
+    let closedError: unknown = null;
+    let hasClosedError = false;
+    const findLastSavepoint = (name: string): number => {
+      const target = name.toLowerCase();
+      for (let i = savepoints.length - 1; i >= 0; i -= 1) {
+        if (savepoints[i].name.toLowerCase() === target) {
+          return i;
+        }
+      }
+      return -1;
+    };
+    const track = async <R>(promise: Promise<R>): Promise<R> => {
+      try {
+        return await promise;
+      } catch (error) {
+        if (isSqlTransactionClosedError(error)) {
+          if (!hasClosedError) {
+            closedError = error;
+            hasClosedError = true;
+          }
+          this.activeTxIds.delete(lease.txId);
+          this.syncSocketRef();
+        }
+        throw error;
+      }
+    };
+    const inheritedOptions: CallOptions = {};
+    if (options.assertWelcome) {
+      inheritedOptions.assertWelcome = options.assertWelcome;
+    }
+    if (options.requireCapabilities) {
+      inheritedOptions.requireCapabilities = options.requireCapabilities;
+    }
+    const hasInherited = options.assertWelcome !== undefined || options.requireCapabilities !== undefined;
+    const mergeCallOptions = <O extends CallOptions>(callOptions?: O): O => {
+      if (!hasInherited) {
+        return (callOptions ?? {}) as O;
+      }
+      const merged: CallOptions = { ...inheritedOptions, ...callOptions };
+      if (options.assertWelcome && callOptions?.assertWelcome) {
+        const parentAssert = options.assertWelcome;
+        const childAssert = callOptions.assertWelcome;
+        merged.assertWelcome = (welcome) => {
+          parentAssert(welcome);
+          childAssert(welcome);
+        };
+      }
+      if (options.requireCapabilities && callOptions?.requireCapabilities) {
+        merged.requireCapabilities = [...options.requireCapabilities, ...callOptions.requireCapabilities];
+      }
+      return merged as O;
+    };
+    const tx: SqlTransactionContext = {
+      txId: lease.txId,
+      idleTimeoutMs: lease.idleTimeoutMs,
+      maxDurationMs: lease.maxDurationMs,
+      query: (sql, params, queryOptions) =>
+        track(this.sqlQuery(sql, params, { ...mergeCallOptions(queryOptions), txId: lease.txId })),
+      exec: (sql, params, execOptions) =>
+        track(this.sqlExec(sql, params, { ...mergeCallOptions(execOptions), txId: lease.txId })),
+      savepoint: async (action, name, spOptions) => {
+        await track(this.sqlTxSavepoint(lease.txId, action, name, mergeCallOptions(spOptions)));
+        if (action === "create") {
+          savepoints.push({ name, eventOffset: events.length });
+        } else if (action === "rollback") {
+          const idx = findLastSavepoint(name);
+          if (idx !== -1) {
+            events.length = savepoints[idx].eventOffset;
+            savepoints.length = idx + 1;
+          }
+        } else if (action === "release") {
+          const idx = findLastSavepoint(name);
+          if (idx !== -1) {
+            savepoints.length = idx;
+          }
+        }
+      },
+      addEvents: (batch) => {
+        events.push(...batch);
+      }
+    };
+    try {
+      const result = await fn(tx);
+      if (hasClosedError) {
+        throw closedError;
+      }
+      const commitOptions: SqlTxCommitOptions = { ...inheritedOptions };
+      if (events.length > 0) {
+        commitOptions.events = events;
+      }
+      await this.sqlTxCommit(lease.txId, hasInherited || events.length > 0 ? commitOptions : undefined);
+      return result;
+    } catch (error) {
+      if (isSqlTransactionClosedError(error)) {
+        this.activeTxIds.delete(lease.txId);
+        this.syncSocketRef();
+      } else if (!hasClosedError) {
+        try {
+          await this.sqlTxRollback(lease.txId, hasInherited ? inheritedOptions : undefined);
+        } catch {
+          // Preserve the original failure from the transaction body.
+        }
+      }
+      throw error;
+    }
   }
 
   /**
@@ -348,6 +958,17 @@ export class DaemonClient {
     this.pending.clear();
     this.open.clear();
     this.openBytes = 0;
+    for (const sub of this.subscriptions.values()) {
+      sub.unsubscribed = true;
+      sub.wireSub = 0;
+      const reject = sub.initialReject;
+      sub.initialResolve = undefined;
+      sub.initialReject = undefined;
+      reject?.(error);
+    }
+    this.subscriptions.clear();
+    this.subsByWireId.clear();
+    this.activeTxIds.clear();
     const socket = this.socket;
     this.socket = null;
     if (socket === null || socket.destroyed) {
@@ -356,6 +977,7 @@ export class DaemonClient {
       return this.closePromise;
     }
     this.closePromise = new Promise<void>((resolve) => {
+      socket.ref();
       socket.once("close", () => resolve());
       const timer = setTimeout(() => socket.destroy(), CLOSE_WAIT_MS);
       timer.unref();
@@ -398,10 +1020,34 @@ export class DaemonClient {
       this.lost(socket, "end of stream");
       return;
     }
+    // Re-register every active change-feed subscription with its last applied cursor.
+    for (const sub of this.subscriptions.values()) {
+      if (!sub.unsubscribed && sub.wireSub === 0 && !sub.subscribing) {
+        this.sendSubscribe(sub, sub.applied ?? sub.initialSince);
+      }
+    }
     this.pump();
+    this.syncSocketRef();
   }
 
-  private onData(socket: Socket, chunk: Uint8Array): void {
+  private syncSocketRef(): void {
+    if (!this.unrefWhenIdle || this.socket === null || this.socket.destroyed) {
+      return;
+    }
+    const busy =
+      this.pending.size > 0 ||
+      this.open.size > 0 ||
+      this.subscriptions.size > 0 ||
+      this.activeTxIds.size > 0 ||
+      this.closePromise !== null;
+    if (busy) {
+      this.socket.ref();
+    } else {
+      this.socket.unref();
+    }
+  }
+
+  private onData(socket: DaemonSocket, chunk: Uint8Array): void {
     if (socket !== this.socket) {
       return;
     }
@@ -418,6 +1064,8 @@ export class DaemonClient {
       }
       if (frame.type === FrameType.response) {
         this.onResponse(socket, frame);
+      } else if (frame.type === FrameType.event) {
+        this.onEvent(socket, frame);
       } else if (frame.type === FrameType.goodbye) {
         let why = "goodbye";
         try {
@@ -435,7 +1083,182 @@ export class DaemonClient {
     }
   }
 
-  private onResponse(socket: Socket, frame: Frame): void {
+  private onEvent(socket: DaemonSocket, frame: Frame): void {
+    let eventFrame;
+    try {
+      eventFrame = parseEventFrame(frame.header);
+    } catch (error) {
+      this.lost(socket, `bad event frame from the daemon: ${(error as Error).message}`, true);
+      return;
+    }
+    const sub = this.subsByWireId.get(eventFrame.sub);
+    if (sub === undefined || sub.unsubscribed) {
+      return;
+    }
+    const baseline = eventFrame.event !== null && eventFrame.event.change === "resync" && eventFrame.event.id === "";
+    if (!baseline && (sub.applied === null || eventFrame.prev !== sub.applied.seq)) {
+      // The sequence chain broke: replace the daemon subscription from the last applied cursor.
+      this.subsByWireId.delete(eventFrame.sub);
+      sub.wireSub = 0;
+      this.sendUnsubscribe(eventFrame.sub);
+      this.sendSubscribe(sub, sub.applied ?? sub.initialSince);
+      this.pump();
+      return;
+    }
+    if (sub.applied !== null) {
+      sub.applied = { epoch: sub.applied.epoch, seq: eventFrame.seq };
+    }
+    if (eventFrame.event !== null) {
+      this.deliverEvent(sub, eventFrame.event);
+    }
+  }
+
+  private deliverEvent(sub: ActiveSubscription, event: ChangeEvent): void {
+    try {
+      sub.onEvent(event);
+    } catch (error) {
+      sub.onError?.(
+        error instanceof DaemonError ? error : new DaemonError(ClientErrorCode.validation, `subscription listener threw: ${(error as Error).message}`)
+      );
+    }
+  }
+
+  private sendSubscribe(sub: ActiveSubscription, sentSince: FeedCursor | undefined): void {
+    sub.subscribing = true;
+    const params = subscribeParamsHeader({
+      kinds: sub.kinds,
+      projectId: sub.projectId,
+      id: sub.id,
+      since: sentSince
+    });
+    this.enqueueInternal("changes.subscribe", params, 0, (outcome) => {
+      sub.subscribing = false;
+      if (outcome instanceof DaemonError) {
+        if (sub.initialReject !== undefined) {
+          // Connection drops are retried via adopt() unless this is a non-retryable daemon answer.
+          if (outcome.code === ClientErrorCode.offline && !this.closed && !sub.unsubscribed) {
+            return;
+          }
+          this.subscriptions.delete(sub.localSubId);
+          const reject = sub.initialReject;
+          sub.initialResolve = undefined;
+          sub.initialReject = undefined;
+          reject(outcome);
+          return;
+        }
+        if (!sub.unsubscribed && !this.closed && outcome.code !== ClientErrorCode.offline) {
+          sub.onError?.(outcome);
+        }
+        return;
+      }
+      let answer;
+      try {
+        answer = parseSubscribeResult(outcome.result);
+      } catch (error) {
+        const failure = new DaemonError(ClientErrorCode.protocol, `bad changes.subscribe result: ${(error as Error).message}`);
+        if (sub.initialReject !== undefined) {
+          this.subscriptions.delete(sub.localSubId);
+          const reject = sub.initialReject;
+          sub.initialResolve = undefined;
+          sub.initialReject = undefined;
+          reject(failure);
+        } else {
+          sub.onError?.(failure);
+        }
+        return;
+      }
+      if (sub.unsubscribed || this.closed) {
+        this.sendUnsubscribe(answer.sub);
+        this.pump();
+        return;
+      }
+      sub.wireSub = answer.sub;
+      this.subsByWireId.set(answer.sub, sub);
+      const replay = !answer.resync && sentSince !== undefined;
+      sub.applied = { epoch: answer.epoch, seq: replay ? sentSince.seq : answer.head };
+      const isFirstAnswer = sub.firstAnswer;
+      sub.firstAnswer = false;
+      const resolve = sub.initialResolve;
+      sub.initialResolve = undefined;
+      sub.initialReject = undefined;
+      resolve?.(sub.handle);
+      if (answer.resync || (isFirstAnswer && sentSince === undefined)) {
+        const kinds = sub.kinds.length > 0 ? sub.kinds : [""];
+        for (const kind of kinds) {
+          if (sub.unsubscribed || this.closed) {
+            break;
+          }
+          this.deliverEvent(sub, syntheticResyncEvent(kind, sub.id, sub.projectId));
+        }
+      }
+    });
+  }
+
+  private sendUnsubscribe(wireSub: number): Promise<void> {
+    if (this.closed || this.socket === null) {
+      return Promise.resolve();
+    }
+    return new Promise<void>((resolve) => {
+      this.enqueueInternal("changes.unsubscribe", { sub: wireSub }, 1, () => resolve());
+      this.pump();
+    });
+  }
+
+  private async unsubscribeInternal(sub: ActiveSubscription): Promise<void> {
+    if (sub.unsubscribed) {
+      return;
+    }
+    sub.unsubscribed = true;
+    this.subscriptions.delete(sub.localSubId);
+    const wireSub = sub.wireSub;
+    sub.wireSub = 0;
+    if (wireSub !== 0) {
+      this.subsByWireId.delete(wireSub);
+      await this.sendUnsubscribe(wireSub);
+    }
+    this.syncSocketRef();
+  }
+
+  private enqueueInternal(
+    method: string,
+    params: Record<string, unknown>,
+    priority: Priority,
+    onSettled: (outcome: CallResult | DaemonError) => void
+  ): void {
+    const localId = this.nextLocalId++;
+    const paramsText = headerText(params);
+    const entry: Pending = {
+      localId,
+      method,
+      paramsText,
+      payload: new Uint8Array(),
+      priority,
+      repeat: "internal",
+      requireCapabilities: [],
+      assertWelcome: undefined,
+      wireId: 0,
+      everSent: false,
+      finished: false,
+      resent: false,
+      timer: undefined,
+      detach: undefined,
+      onSettled,
+      resolve: () => undefined,
+      reject: () => undefined
+    };
+    entry.timer = setTimeout(
+      () => this.end(localId, new DaemonError(ClientErrorCode.timeout, "the daemon did not answer in time")),
+      REQUEST_TIMEOUT_MS
+    );
+    this.pending.set(localId, entry);
+    this.syncSocketRef();
+  }
+
+  private wantsConnection(): boolean {
+    return this.pending.size > 0 || this.subscriptions.size > 0;
+  }
+
+  private onResponse(socket: DaemonSocket, frame: Frame): void {
     let response;
     try {
       response = parseResponse(frame.header);
@@ -453,6 +1276,7 @@ export class DaemonClient {
     const entry = this.pending.get(opened.localId);
     this.pending.delete(opened.localId);
     this.pump();
+    this.syncSocketRef();
     if (entry === undefined || entry.finished) {
       return;
     }
@@ -478,7 +1302,7 @@ export class DaemonClient {
   // After a violation of the daemon (4.2) no in-flight request is sent again:
   // the client cannot tell which one the bad frame answered, and a repeat
   // could meet the same fault until its deadline. Each fails with `protocol`.
-  private lost(socket: Socket, reason: string, violation = false): void {
+  private lost(socket: DaemonSocket, reason: string, violation = false): void {
     if (socket !== this.socket) {
       return;
     }
@@ -512,7 +1336,25 @@ export class DaemonClient {
     }
     this.open.clear();
     this.openBytes = 0;
-    if (this.pending.size > 0) {
+    // Internal subscribe/unsubscribe requests belong to the lost connection.
+    for (const [localId, entry] of this.pending.entries()) {
+      if (entry.repeat === "internal") {
+        this.pending.delete(localId);
+        if (!entry.finished) {
+          this.settle(
+            entry,
+            new DaemonError(ClientErrorCode.offline, `the connection to the NodeTool daemon was lost: ${reason}`, { subject: "outcome_unknown" })
+          );
+        }
+      }
+    }
+    this.subsByWireId.clear();
+    this.activeTxIds.clear();
+    for (const sub of this.subscriptions.values()) {
+      sub.wireSub = 0;
+      sub.subscribing = false;
+    }
+    if (this.wantsConnection()) {
       this.scheduleReconnect(BACKOFF_MIN_MS);
     }
   }
@@ -537,7 +1379,7 @@ export class DaemonClient {
   }
 
   private async reconnect(): Promise<void> {
-    if (this.closed || this.pending.size === 0) {
+    if (this.closed || !this.wantsConnection()) {
       return;
     }
     this.discovering = true;
@@ -561,7 +1403,7 @@ export class DaemonClient {
         this.failWaiting(failure);
         return;
       }
-      if (this.pending.size === 0) {
+      if (!this.wantsConnection()) {
         this.backoffMs = BACKOFF_MIN_MS;
         return;
       }
@@ -588,10 +1430,36 @@ export class DaemonClient {
   private failWaiting(error: DaemonError): void {
     for (const entry of this.pending.values()) {
       if (!entry.finished) {
-        this.settle(entry, error);
+        if (entry.everSent && entry.repeat !== "read" && error.code === ClientErrorCode.missingCapability) {
+          const details: Record<string, unknown> = { subject: "outcome_unknown" };
+          if (error.details && typeof error.details === "object") {
+            Object.assign(details, error.details);
+          }
+          this.settle(
+            entry,
+            new DaemonError(
+              ClientErrorCode.offline,
+              `the reconnected daemon lacks a required capability after the request was already sent: ${error.message}`,
+              details
+            )
+          );
+        } else {
+          this.settle(entry, error);
+        }
       }
     }
     this.pending.clear();
+    for (const sub of this.subscriptions.values()) {
+      if (sub.initialReject !== undefined) {
+        this.subscriptions.delete(sub.localSubId);
+        const reject = sub.initialReject;
+        sub.initialResolve = undefined;
+        sub.initialReject = undefined;
+        reject(error);
+      } else if (!sub.unsubscribed) {
+        sub.onError?.(error);
+      }
+    }
   }
 
   // ---- requests -----------------------------------------------------------
@@ -621,6 +1489,41 @@ export class DaemonClient {
       if (best.priority > 0 && limits.maxRequests > 1 && this.open.size === limits.maxRequests - 1) {
         return;
       }
+      // A call with required capabilities must never be written to a daemon that lacks them (including after reconnect).
+      // W2-1: If the request was already transmitted on a previous connection, downgrade must report `offline`
+      // (`subject: "outcome_unknown"`) instead of `missing_capability`, so callers never fall back to a second write.
+      const missing = best.requireCapabilities.find((capability) => !this.capabilitySet.has(capability));
+      if (missing !== undefined) {
+        this.pending.delete(best.localId);
+        this.settle(
+          best,
+          best.everSent && best.repeat !== "read"
+            ? new DaemonError(
+                ClientErrorCode.offline,
+                `the reconnected daemon lacks ${missing} after the request was already sent`,
+                { subject: "outcome_unknown", capability: missing }
+              )
+            : lacks(missing)
+        );
+        continue;
+      }
+      if (best.assertWelcome !== undefined) {
+        try {
+          best.assertWelcome(this.welcomeValue);
+        } catch (error) {
+          this.pending.delete(best.localId);
+          const daemonError =
+            error instanceof DaemonError
+              ? error
+              : new DaemonError(
+                  ClientErrorCode.offline,
+                  error instanceof Error ? error.message : String(error),
+                  best.everSent && best.repeat !== "read" ? { subject: "outcome_unknown" } : undefined
+                );
+          this.settle(best, daemonError);
+          continue;
+        }
+      }
       // A request can wait through a reconnect to a daemon with a smaller limit.
       if (best.payload.length > limits.maxPayloadBytes) {
         this.pending.delete(best.localId);
@@ -646,6 +1549,7 @@ export class DaemonClient {
       }
       this.nextWireId += 1;
       best.wireId = wireId;
+      best.everSent = true;
       this.open.set(wireId, { localId: best.localId, bytes: best.payload.length });
       this.openBytes += best.payload.length;
       socket.cork();
@@ -675,12 +1579,14 @@ export class DaemonClient {
     if (!sent) {
       this.pump();
     }
+    this.syncSocketRef();
   }
 
   private settle(entry: Pending, outcome: CallResult | DaemonError): void {
     clearTimeout(entry.timer);
     entry.detach?.();
     entry.finished = true;
+    entry.onSettled?.(outcome);
     if (outcome instanceof DaemonError) {
       entry.reject(outcome);
     } else {

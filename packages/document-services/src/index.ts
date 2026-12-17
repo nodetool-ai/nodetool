@@ -47,8 +47,8 @@ import type {
   ProcessingContextModelInterfaces
 } from "@nodetool-ai/runtime/context";
 
-/** How many of the caller's image assets a library scan reads. */
-const ENTITY_ASSET_LIMIT = 1000;
+/** Image assets scanned per database page when walking the entity library. */
+const ENTITY_ASSET_PAGE_SIZE = 1000;
 
 const norm = (value: string): string => value.trim().toLowerCase();
 
@@ -65,28 +65,49 @@ const norm = (value: string): string => value.trim().toLowerCase();
  * run, instead of gaining a duplicate beside it.
  */
 async function findUpsertTarget(args: EntityUpsertArgs): Promise<Asset | null> {
-  const [assets] = await Asset.paginate(args.userId, {
-    contentType: "image",
-    projectId: args.projectId,
-    limit: ENTITY_ASSET_LIMIT
-  });
-  const markers = assets.map(
-    (asset) => [asset, readEntityMarker(asset.metadata)] as const
-  );
   const key = args.source?.key?.trim();
-  if (key) {
-    const bySource = markers.find(([, marker]) => marker?.source?.key === key);
-    if (bySource) return bySource[0];
-  }
   const name = norm(args.name);
-  const byName = markers.find(
-    ([, marker]) =>
-      !!marker &&
-      marker.kind === args.kind &&
-      norm(marker.name) === name &&
-      (!key || !marker.source?.key?.trim())
-  );
-  return byName?.[0] ?? null;
+  const seenCursors = new Set<string>();
+  let startKey: string | undefined;
+  let nameFallback: Asset | null = null;
+
+  for (;;) {
+    const paginateOptions: Parameters<typeof Asset.paginate>[1] = {
+      contentType: "image",
+      projectId: args.projectId,
+      limit: ENTITY_ASSET_PAGE_SIZE
+    };
+    if (startKey) {
+      paginateOptions.startKey = startKey;
+    }
+    const [assets, nextKey] = await Asset.paginate(args.userId, paginateOptions);
+    for (const asset of assets) {
+      const marker = readEntityMarker(asset.metadata);
+      if (!marker) continue;
+      if (key) {
+        if (marker.source?.key === key) {
+          return asset;
+        }
+        if (
+          !nameFallback &&
+          marker.kind === args.kind &&
+          norm(marker.name) === name &&
+          !marker.source?.key?.trim()
+        ) {
+          nameFallback = asset;
+        }
+      } else if (marker.kind === args.kind && norm(marker.name) === name) {
+        return asset;
+      }
+    }
+    if (!nextKey || seenCursors.has(nextKey)) {
+      break;
+    }
+    seenCursors.add(nextKey);
+    startKey = nextKey;
+  }
+
+  return nameFallback;
 }
 
 /**
@@ -234,6 +255,16 @@ export function storyboardModelInterfaces(): Pick<
  * read here is an owner-scoped asset read and every write is a metadata write —
  * the same path the `entities` agent capability takes.
  */
+function normalizeEntityLimit(limit: number | undefined): number | undefined {
+  if (limit === undefined) {
+    return undefined;
+  }
+  if (!Number.isFinite(limit)) {
+    return limit > 0 ? undefined : 0;
+  }
+  return Math.max(Math.trunc(limit), 0);
+}
+
 export function entityModelInterfaces(): Pick<
   ProcessingContextModelInterfaces,
   "listEntities" | "getEntity" | "upsertEntity" | "updateEntity" | "deleteEntity"
@@ -247,27 +278,47 @@ export function entityModelInterfaces(): Pick<
       nameContains,
       limit
     }) => {
-      const [assets] = await Asset.paginate(userId, {
-        contentType: "image",
-        projectId,
-        limit: ENTITY_ASSET_LIMIT
-      });
+      const maxResults = normalizeEntityLimit(limit);
+      if (maxResults === 0) return [];
       const wanted = nameContains ? norm(nameContains) : "";
-      const matched = assets
-        .map((asset) => entityFromAsset(asset))
-        .filter((entity): entity is Entity => entity !== null)
-        .filter((entity) => {
-          if (kind && entity.kind !== kind) return false;
-          if (wanted && !norm(entity.name).includes(wanted)) return false;
+      const matched: Entity[] = [];
+      const seenCursors = new Set<string>();
+      const seenIds = new Set<string>();
+      let startKey: string | undefined;
+
+      for (;;) {
+        const paginateOptions: Parameters<typeof Asset.paginate>[1] = {
+          contentType: "image",
+          projectId,
+          limit: ENTITY_ASSET_PAGE_SIZE
+        };
+        if (startKey) {
+          paginateOptions.startKey = startKey;
+        }
+        const [assets, nextKey] = await Asset.paginate(userId, paginateOptions);
+        for (const asset of assets) {
+          if (seenIds.has(asset.id)) continue;
+          seenIds.add(asset.id);
+          const entity = entityFromAsset(asset);
+          if (!entity) continue;
+          if (kind && entity.kind !== kind) continue;
+          if (wanted && !norm(entity.name).includes(wanted)) continue;
           if (tags && tags.length > 0) {
             const own = entity.tags ?? [];
-            if (!tags.every((tag) => own.includes(tag))) return false;
+            if (!tags.every((tag) => own.includes(tag))) continue;
           }
-          return true;
-        });
-      return limit !== undefined
-        ? matched.slice(0, Math.max(limit, 0))
-        : matched;
+          matched.push(entity);
+          if (maxResults !== undefined && matched.length >= maxResults) {
+            return matched;
+          }
+        }
+        if (!nextKey || seenCursors.has(nextKey)) {
+          break;
+        }
+        seenCursors.add(nextKey);
+        startKey = nextKey;
+      }
+      return matched;
     },
     getEntity: async ({ userId, id }) => {
       // An asset owned by someone else reads as missing, and an untagged one is

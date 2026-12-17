@@ -86,7 +86,11 @@ void SetupController::setHost(const std::shared_ptr<EditorHost> &host) {
                 return op;
             }
             if (hasDaemon(live) && procedure == QLatin1String("workflows.examples")) {
-                return daemonCallJson(live, QStringLiteral("workflows.examples"), input.toObject());
+                // Daemon v2 does not serve remote example templates; return an empty list locally.
+                nodetool::Completion<QJsonValue> done;
+                auto op = done.operation();
+                done.complete(QJsonValue(QJsonObject{{"workflows", QJsonArray{}}})); // json-boundary: tRPC wire values
+                return op;
             }
             if (hasDaemon(live) && procedure == QLatin1String("workflows.create")) {
                 return daemonCallJson(live, QStringLiteral("workflows.create"), {},

@@ -35,6 +35,7 @@ vi.mock("@nodetool-ai/models", async (orig) => {
     Workflow: {
       ...actual.Workflow,
       get: vi.fn(),
+      getMany: vi.fn(),
       find: vi.fn(),
       paginate: vi.fn(),
       paginateSummaries: vi.fn(),
@@ -1723,12 +1724,13 @@ describe("workflows.sharing router", () => {
         makeGrant({ workflow_id: "wf-1", user_id: "user-1", role: "editor" }),
         makeGrant({ workflow_id: "wf-gone", user_id: "user-1", role: "viewer" })
       ]);
-      asMock(Workflow.get).mockImplementation(async (id: string) =>
-        id === "wf-1" ? makeWorkflow({ id: "wf-1", user_id: "owner-1" }) : null
+      asMock(Workflow.getMany).mockImplementation(async (ids: string[]) =>
+        ids.includes("wf-1") ? [makeWorkflow({ id: "wf-1", user_id: "owner-1" })] : []
       );
 
       const caller = createCaller(makeCtx());
       const result = await caller.workflows.sharing.sharedWithMe({});
+      expect(Workflow.getMany).toHaveBeenCalledTimes(1);
       expect(result.workflows).toHaveLength(1);
       expect(result.workflows[0].id).toBe("wf-1");
       expect(result.workflows[0].shared_role).toBe("editor");

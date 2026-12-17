@@ -1563,3 +1563,346 @@ describe("generate_video_from_references", () => {
     expect(sentParams(context)["aspect_ratio"]).toBe("9:16");
   });
 });
+
+describe("media project_id and directory routing", () => {
+  const PNG = new Uint8Array([
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13
+  ]);
+  const PROJECT_ID = "abcd1234567890abcdef1234567890ab";
+
+  function makeStore() {
+    return {
+      getProject: async ({ id }: { userId: string; id: string }) =>
+        id === PROJECT_ID || id === PROJECT_ID.slice(0, 12)
+          ? {
+              id: PROJECT_ID,
+              name: "Episode 01",
+              kind: "video",
+              isPersonal: false,
+              threadId: null,
+              archivedAt: null,
+              createdAt: "2026-01-01T00:00:00.000Z",
+              updatedAt: "2026-01-01T00:00:00.000Z"
+            }
+          : null
+    };
+  }
+
+  it("resolves 12-char project_id and forwards projectId + directory to generation persist on generate_image and edit_image", async () => {
+    const capturedRequests: Array<{ persist?: Record<string, unknown> }> = [];
+    const predict = vi.fn(async () => PNG);
+    const context = {
+      userId: "user-1",
+      runProviderPrediction: predict,
+      hasModelInterface: (name: string) => name === "createAsset",
+      resolveAssetBytes: vi.fn(async () => ({ bytes: PNG, attempts: [] })),
+      runGeneration: vi.fn(async (req: { persist?: Record<string, unknown> }) => {
+        capturedRequests.push(req);
+        return {
+          id: "gen-1",
+          output: PNG,
+          assets: [
+            {
+              asset_id: "11112222333344445555666677778888",
+              uri: "asset://11112222333344445555666677778888.png"
+            }
+          ]
+        };
+      })
+    } as unknown as ProcessingContext;
+
+    const run = createCapabilityRun({
+      context,
+      gate: UNGATED,
+      store: makeStore()
+    });
+
+    const generated = (await run.invoke("generate_image", {
+      provider: "fal_ai",
+      model: "flux",
+      prompt: "stormy coastline",
+      project_id: PROJECT_ID.slice(0, 12),
+      directory: "renders/ep01"
+    })) as Record<string, unknown>;
+    expect(generated.asset_id).toBe("11112222333344445555666677778888");
+    expect(capturedRequests[0]?.persist).toMatchObject({
+      projectId: PROJECT_ID,
+      directory: "renders/ep01"
+    });
+
+    const edited = (await run.invoke("edit_image", {
+      provider: "fal_ai",
+      model: "flux-edit",
+      input_file: "asset://11112222333344445555666677778888.png",
+      prompt: "add rain",
+      project_id: PROJECT_ID,
+      directory: "."
+    })) as Record<string, unknown>;
+    expect(edited.asset_id).toBe("11112222333344445555666677778888");
+    expect(capturedRequests[1]?.persist).toMatchObject({
+      projectId: PROJECT_ID,
+      directory: ""
+    });
+  });
+
+  it("refuses an unknown or unowned project_id before calling the provider", async () => {
+    const runGeneration = vi.fn();
+    const context = {
+      userId: "user-1",
+      runGeneration
+    } as unknown as ProcessingContext;
+
+    const run = createCapabilityRun({
+      context,
+      gate: UNGATED,
+      store: makeStore()
+    });
+
+    const result = (await run.invoke("generate_image", {
+      provider: "fal_ai",
+      model: "flux",
+      prompt: "never billed",
+      project_id: "999999999999"
+    })) as Record<string, unknown>;
+    expect(String(result.error)).toContain("was not found");
+    expect(runGeneration).not.toHaveBeenCalled();
+  });
+
+  it("refuses custom directory placement on a daemon-backed store before calling the provider", async () => {
+    const runGeneration = vi.fn();
+    const context = {
+      userId: "user-1",
+      hasModelInterface: (name: string) => name === "createAssetFromStream",
+      runGeneration
+    } as unknown as ProcessingContext;
+
+    const run = createCapabilityRun({
+      context,
+      gate: UNGATED,
+      store: makeStore()
+    });
+
+    const result = (await run.invoke("generate_image", {
+      provider: "fal_ai",
+      model: "flux",
+      prompt: "should fail before billing",
+      project_id: PROJECT_ID,
+      directory: "renders/ep01"
+    })) as Record<string, unknown>;
+    expect(String(result.error)).toContain("daemon-backed store");
+    expect(runGeneration).not.toHaveBeenCalled();
+  });
+});
+
+describe("media generation signal forwarding", () => {
+  const PNG = new Uint8Array([
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00
+  ]);
+  const MP3 = new Uint8Array([0x49, 0x44, 0x33, 4, 0, 0, 0, 0, 0, 0]);
+
+  function makeSpyContext() {
+    const generationRequests: Array<Record<string, unknown>> = [];
+    const audioRequests: Array<Record<string, unknown>> = [];
+    const runGeneration = vi.fn(async (req: Record<string, unknown>) => {
+      generationRequests.push(req);
+      const signal = req.signal as AbortSignal | undefined;
+      signal?.throwIfAborted();
+      if (req.capability === "segment_image") {
+        return {
+          id: "gen-seg",
+          output: [{ mask: PNG, mimeType: "image/png", label: "subject" }],
+          assets: []
+        };
+      }
+      return {
+        id: String(req.id ?? "gen-1"),
+        output: PNG,
+        assets: [
+          {
+            asset_id: "11112222333344445555666677778888",
+            uri: "asset://11112222333344445555666677778888.png"
+          }
+        ]
+      };
+    });
+    const runGenerationWith = vi.fn(
+      async (
+        req: Record<string, unknown>,
+        call: (provider: unknown, signal: AbortSignal) => Promise<unknown>,
+        opts?: {
+          finalizeOutput?: (
+            output: unknown,
+            assets: ReadonlyArray<{ asset_id?: string | null; uri: string }>
+          ) => Promise<unknown>;
+        }
+      ) => {
+        audioRequests.push(req);
+        const signal = (req.signal as AbortSignal | undefined) ?? new AbortController().signal;
+        signal.throwIfAborted();
+        const output = await call(null, signal);
+        const assets = [
+          {
+            asset_id: "22223333444455556666777788889999",
+            uri: "asset://22223333444455556666777788889999.mp3"
+          }
+        ];
+        await opts?.finalizeOutput?.(output, assets);
+        return {
+          id: String(req.id ?? "gen-audio"),
+          output,
+          assets
+        };
+      }
+    );
+    const context = {
+      userId: "user-1",
+      hasModelInterface: (name: string) => name === "createAsset",
+      createAsset: vi.fn(async () => ({
+        id: "33334444555566667777888899990000"
+      })),
+      resolveAssetBytes: vi.fn(async () => ({ bytes: PNG, attempts: [] })),
+      textToSpeechEncoded: vi.fn(async () => ({
+        data: MP3,
+        mimeType: "audio/mpeg"
+      })),
+      textToMusic: vi.fn(async () => ({
+        data: MP3,
+        mimeType: "audio/mpeg"
+      })),
+      runGeneration,
+      runGenerationWith
+    } as unknown as ProcessingContext;
+    return { context, generationRequests, audioRequests, runGeneration, runGenerationWith };
+  }
+
+  it("forwards run.signal to GenerationRequest.signal on foreground media capabilities", async () => {
+    const { context, generationRequests, audioRequests } = makeSpyContext();
+    const controller = new AbortController();
+    const run = createCapabilityRun({
+      context,
+      gate: UNGATED,
+      signal: controller.signal
+    });
+
+    await run.invoke("generate_image", {
+      provider: "fal_ai",
+      model: "flux",
+      prompt: "a red fox"
+    });
+    await run.invoke("edit_image", {
+      provider: "fal_ai",
+      model: "flux-edit",
+      input_file: "asset://11112222333344445555666677778888.png",
+      prompt: "add snow"
+    });
+    await run.invoke("segment_image", {
+      provider: "fal_ai",
+      model: "sam",
+      input_file: "asset://11112222333344445555666677778888.png",
+      prompt: "fox"
+    });
+    await run.invoke("generate_video", {
+      provider: "fal_ai",
+      model: "kling",
+      prompt: "a fox running"
+    });
+    await run.invoke("animate_image", {
+      provider: "fal_ai",
+      model: "kling-i2v",
+      input_file: "asset://11112222333344445555666677778888.png",
+      prompt: "pan right"
+    });
+    await run.invoke("generate_video_from_references", {
+      provider: "fal_ai",
+      model: "kling-ref",
+      reference_files: ["asset://11112222333344445555666677778888.png"],
+      prompt: "walking"
+    });
+    await run.invoke("generate_speech", {
+      provider: "openai",
+      model: "tts-1",
+      text: "hello world"
+    });
+    await run.invoke("generate_music", {
+      provider: "fal_ai",
+      model: "beatoven/music-generation",
+      prompt: "ambient piano"
+    });
+
+    expect(generationRequests).toHaveLength(6);
+    for (const req of generationRequests) {
+      expect(req.signal, String(req.capability)).toBe(controller.signal);
+    }
+    expect(audioRequests).toHaveLength(2);
+    for (const req of audioRequests) {
+      expect(req.signal, String(req.capability)).toBe(controller.signal);
+    }
+  });
+
+  it("does not attach per-call run.signal on background: true media generations", async () => {
+    const { context, generationRequests, audioRequests } = makeSpyContext();
+    const controller = new AbortController();
+    const run = createCapabilityRun({
+      context,
+      gate: UNGATED,
+      signal: controller.signal
+    });
+
+    await run.invoke("generate_image", {
+      provider: "fal_ai",
+      model: "flux",
+      prompt: "a red fox",
+      background: true
+    });
+    await run.invoke("edit_image", {
+      provider: "fal_ai",
+      model: "flux-edit",
+      input_file: "asset://11112222333344445555666677778888.png",
+      prompt: "add snow",
+      background: true
+    });
+    await run.invoke("generate_video", {
+      provider: "fal_ai",
+      model: "kling",
+      prompt: "a fox running",
+      background: true
+    });
+    await run.invoke("animate_image", {
+      provider: "fal_ai",
+      model: "kling-i2v",
+      input_file: "asset://11112222333344445555666677778888.png",
+      prompt: "pan right",
+      background: true
+    });
+    await run.invoke("generate_video_from_references", {
+      provider: "fal_ai",
+      model: "kling-ref",
+      reference_files: ["asset://11112222333344445555666677778888.png"],
+      prompt: "walking",
+      background: true
+    });
+    await run.invoke("generate_speech", {
+      provider: "openai",
+      model: "tts-1",
+      text: "hello world",
+      background: true
+    });
+    await run.invoke("generate_music", {
+      provider: "fal_ai",
+      model: "beatoven/music-generation",
+      prompt: "ambient piano",
+      background: true
+    });
+
+    await new Promise((r) => setTimeout(r, 20));
+
+    expect(generationRequests).toHaveLength(5);
+    for (const req of generationRequests) {
+      expect(req.signal, String(req.capability)).toBeUndefined();
+    }
+    expect(audioRequests).toHaveLength(2);
+    for (const req of audioRequests) {
+      expect(req.signal, String(req.capability)).toBeUndefined();
+    }
+  });
+});

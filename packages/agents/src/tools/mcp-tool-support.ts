@@ -75,26 +75,47 @@ export function outcomeResult(outcome: RunWorkflowOutcome): unknown {
     : outcome.missingPack ?? { error: outcome.detail, status: outcome.status };
 }
 
+export interface WorkflowRecordLike {
+  id: string;
+  access: string;
+  created_at?: string | null;
+  updated_at?: string | null;
+  name: string;
+  tool_name?: string | null;
+  description?: string | null;
+  tags?: string[] | null;
+  thumbnail?: string | null;
+  thumbnail_url?: string | null;
+  graph?: unknown;
+  settings?: unknown;
+  package_name?: string | null;
+  path?: string | null;
+  run_mode?: string | null;
+  workspace_id?: string | null;
+  html_app?: string | null;
+  app_doc?: unknown;
+}
+
 /** A stored workflow as the tools report it — the same fields the API returns. */
-export function workflowRecord(workflow: Workflow) {
+export function workflowRecord(workflow: WorkflowRecordLike) {
   return {
     id: workflow.id,
     access: workflow.access,
-    created_at: workflow.created_at,
-    updated_at: workflow.updated_at,
+    created_at: workflow.created_at ?? null,
+    updated_at: workflow.updated_at ?? null,
     name: workflow.name,
-    tool_name: workflow.tool_name,
-    description: workflow.description,
-    tags: workflow.tags,
-    thumbnail: workflow.thumbnail,
-    thumbnail_url: workflow.thumbnail_url,
-    graph: workflow.graph,
-    settings: workflow.settings,
-    package_name: workflow.package_name,
-    path: workflow.path,
-    run_mode: workflow.run_mode,
-    workspace_id: workflow.workspace_id,
-    html_app: workflow.html_app,
+    tool_name: workflow.tool_name ?? null,
+    description: workflow.description ?? "",
+    tags: workflow.tags ?? [],
+    thumbnail: workflow.thumbnail ?? null,
+    thumbnail_url: workflow.thumbnail_url ?? null,
+    graph: workflow.graph ?? null,
+    settings: workflow.settings ?? null,
+    package_name: workflow.package_name ?? null,
+    path: workflow.path ?? null,
+    run_mode: workflow.run_mode ?? null,
+    workspace_id: workflow.workspace_id ?? null,
+    html_app: workflow.html_app ?? null,
     app_doc: workflow.app_doc ?? null
   };
 }

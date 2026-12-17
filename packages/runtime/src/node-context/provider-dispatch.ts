@@ -408,7 +408,13 @@ export async function dispatchCapability(
       const images = coerceByteList(params.reference_images);
       const videos = coerceByteList(params.reference_videos);
       const audios = coerceByteList(params.reference_audios);
-      if (images.length === 0 && videos.length === 0) {
+      const entities = await coerceEntityList(params, host);
+      const hasEntityImage =
+        entities?.some(
+          (entity) =>
+            entity.image instanceof Uint8Array && entity.image.byteLength > 0
+        ) ?? false;
+      if (images.length === 0 && videos.length === 0 && !hasEntityImage) {
         throw new Error(
           "reference_to_video requires at least one reference image or video"
         );
@@ -420,7 +426,7 @@ export async function dispatchCapability(
         {
           model: { id: req.model, name: req.model, provider: req.provider },
           prompt: isString(params.prompt) ? params.prompt : "",
-          entities: await coerceEntityList(params, host),
+          entities,
           useReferenceVideoAudio: isBoolean(params.use_reference_video_audio)
             ? params.use_reference_video_audio
             : undefined,

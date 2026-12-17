@@ -56,6 +56,7 @@ import { ApiErrorCode } from "../../error-codes.js";
 import {
   effectiveAccess,
   loadSharedDocument,
+  loadSharedDocuments,
   peopleOn,
   type SharedDocumentRow
 } from "../../lib/document-access.js";
@@ -406,15 +407,18 @@ export const documentSharingRouter = router({
           byDocument.set(key, grant);
         }
       }
-      const loaded = await Promise.all(
-        [...byDocument.values()].map(async (grant) => ({
-          grant,
-          document: await loadSharedDocument(
-            grant.document_type,
-            grant.document_id
-          )
+      const grantsHeld = [...byDocument.values()];
+      // One query per document kind, not one per grant.
+      const rows = await loadSharedDocuments(
+        grantsHeld.map((grant) => ({
+          type: grant.document_type,
+          id: grant.document_id
         }))
       );
+      const loaded = grantsHeld.map((grant) => ({
+        grant,
+        document: rows.get(`${grant.document_type}:${grant.document_id}`) ?? null
+      }));
       const documents: SharedDocumentItem[] = [];
       for (const { grant, document } of loaded) {
         // A grant can outlive its document when a delete skipped the cascade.

@@ -66,6 +66,27 @@ A call is refused during a drag, in trim mode and while recording take switches.
 A command with a required selection may be given `clip_ids` instead. Effect value
 changes are denied until C++ holds a table of parameter ranges.
 
+The Assistant's edits wait for review by default (`src/aiassist/AssistantReview.h`,
+issue #8146). While `ui_timeline_run_command`, `ui_timeline_move_clip`,
+`ui_timeline_delete_clip` or `ui_timeline_split_clip` runs, the model hands each
+document commit to the review queue instead of the undo stack
+(`TimelineModel::StagingScope`), so the document does not change. The tool
+result carries `review` with the staged group. Filler removal waits for its
+audio analysis, and the edit it applies later is staged too. Each call is one
+group, and filler removal splits into one edit per cut. The Assistant Review panel
+(right dock) lists the edits the model flagged with `needs_review` and those
+that no longer apply first, then the groups. Keep, Keep all and Reject decide;
+each Keep is one undo entry. Cuts kept in separate steps are moved by the
+earlier ones. A later change to the timeline that overlaps an open edit, in time
+or by clip, marks it stale, and a stale edit is not applied. The focused card
+loops its range with 2 s handles in an isolated `CandidatePreview` document;
+hold B to hear the version before it, and Left and Right step through the
+edits. Send back puts a note and the edit into the chat, and the reply's edit
+replaces the card as the next attempt. Review first off (`assistant/editMode`
+= `direct`) applies the Assistant's edits at once, as before. Check with me
+(`assistant/checkLevel`) changes only the sentence of the `run_command`
+description that says when to set `needs_review`.
+
 In a music project the host also advertises `ui_timeline_music_generate`,
 `ui_timeline_music_regenerate` and `ui_timeline_music_add_instrument`
 (`src/music/MusicAssistant.cpp`). Each takes a track, a 1-based bar range with
@@ -801,8 +822,11 @@ Tests: `tst_markerops`, `tst_markers`, `wiring_markers`.
 The Text panel (Window > Text, `panelText`, panel ID `transcript`) has Transcript and Captions tabs.
 Words come from `clip.caption.words`, local to the clip. Click selects, Shift+click extends, and Left
 and Right move the selection. The selection sets In and Out. Delete lifts it, and Shift+Delete or
-Backspace extracts it, through `removeRange` and its sync locks. Disabled, reversed and time-remapped
-clips give no transcript words, because their clip-local times do not match the picture.
+Backspace extracts it, through `removeRange` and its sync locks. When the words have sound, the cut
+first waits for an `AudioRoles` job that moves each edge onto the quiet beside the words, as Remove
+Filler Words does (`src/edit/audioroles/README.md`). Words that run straight into speech are not cut,
+and the status line says so. Disabled, reversed and time-remapped clips give no transcript words,
+because their clip-local times do not match the picture.
 
 The Captions tab lists the cues the renderers show. Edits are `captions.setText`, `captions.setTimes`,
 `captions.split`, `captions.merge`, `captions.delete` and `captions.add`.
@@ -1335,14 +1359,15 @@ scripts/build-ffmpeg-lgpl.sh      # FFmpeg 8.0 as LGPL shared libraries
 
 ### Releases
 
-[NodeTool release workflow](../../.github/workflows/release.yaml), on a `v*`
-tag or a nightly, calls the
-[timeline release workflow](../../.github/workflows/native-timeline-release.yml).
-The desktop release publishes as soon as its own checks pass. The Timeline
-downloads join it once every Timeline package has passed its checks. A desktop
-recovery run with `source_tag` builds another commit than its own and skips the
-timeline. The NodeTool release
-version names the downloads. `--version` reports `PROJECT_VERSION` from
+The [native release workflow](../../.github/workflows/release-native.yml),
+on a `native-v<version>` tag, calls the
+[timeline release workflow](../../.github/workflows/native-timeline-release.yml)
+and publishes a separate GitHub release once every Timeline package has passed
+its checks. The desktop `v*` releases do not carry the Timeline. To recover a
+failed native release, dispatch the native release workflow on the same tag: it
+rebuilds that tag and uploads only the missing downloads. A fix to the release
+itself needs a new tag, because the timeline release builds only its own
+commit. The version in the tag names the downloads. `--version` reports `PROJECT_VERSION` from
 `CMakeLists.txt`.
 
 Each platform has one download, `nodetool-timeline-<version>-<platform>`,
@@ -1848,6 +1873,7 @@ lives in [`native/audio-io`](../audio-io/README.md).
 | `src/interchange/` | Premiere XML export and import transfers |
 | `src/export/` | Export engine, queue, frame export and `FrameCapture` |
 | `src/aiassist/AssistantCommands.cpp`, `AssistantCommandTable.cpp` | The Assistant's command tools and allow and deny tables |
+| `src/aiassist/AssistantReview.cpp`, `qml/aiassist/AssistantReviewPanel.qml` | The review queue of staged Assistant edits and its panel |
 | `src/bench/BenchReport` | Bench measurements, the budget parser, and the verdict. Pure |
 | `licenses/FilmCraft-MIT.txt` | FilmCraft (MIT), the source of the ported algorithms. The macOS package copies it by name |
 | `budgets/m1a.json`, `budgets/m1b.json`, `budgets/m1c.json` | The M1a, M1b and M1c exit budgets |

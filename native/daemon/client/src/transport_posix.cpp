@@ -5,6 +5,7 @@
 #include <chrono>
 #include <cstring>
 #include <csignal>
+#include <thread>
 #include <vector>
 #include <system_error>
 
@@ -52,6 +53,15 @@ Result<Fd> streamSocket() {
     (void)::setsockopt(fd.get(), SOL_SOCKET, SO_NOSIGPIPE, &on, sizeof(on));
 #endif
     return fd;
+}
+
+Result<void> clearNonBlocking(int fd) {
+    const int flags = ::fcntl(fd, F_GETFL, 0);
+    if (flags < 0 ||
+        ::fcntl(fd, F_SETFL, static_cast<int>(static_cast<unsigned>(flags) & ~static_cast<unsigned>(O_NONBLOCK))) != 0) {
+        return systemError(Errc::Internal, "fcntl", errno);
+    }
+    return {};
 }
 
 } // namespace
@@ -159,16 +169,72 @@ Result<Fd> connectEndpoint(const Endpoint& endpoint) {
     if (!address) return address.error();
     auto fd = streamSocket();
     if (!fd) return fd.error();
-    int rc = 0;
-    do {
+    // FS-20: use non-blocking connect() with bounded poll/retry slices so a stalled
+    // daemon with a full listen backlog never blocks the client IO thread indefinitely.
+    if (auto nb = setNonBlocking(fd.value().get()); !nb) return nb.error();
+    constexpr auto kConnectTimeout = std::chrono::milliseconds(1000);
+    const auto deadline = std::chrono::steady_clock::now() + kConnectTimeout;
+    while (true) {
         // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): the sockaddr idiom
-        rc = ::connect(fd.value().get(), reinterpret_cast<const sockaddr*>(&address.value()), sizeof(sockaddr_un));
-    } while (rc != 0 && errno == EINTR);
-    if (rc != 0) {
+        const int rc = ::connect(fd.value().get(), reinterpret_cast<const sockaddr*>(&address.value()), sizeof(sockaddr_un));
+        if (rc == 0) break;
         const int err = errno;
-        if (err == ENOENT || err == ECONNREFUSED) return Error{Errc::NotFound, "no daemon listens at " + endpoint.socket.string(), {}};
-        return systemError(Errc::Offline, "connect " + endpoint.socket.string(), err);
+        if (err == EINTR) continue;
+        if (err == EISCONN) break;
+        if (err == ENOENT || err == ECONNREFUSED) {
+            return Error{Errc::NotFound, "no daemon listens at " + endpoint.socket.string(), {}};
+        }
+        if (err == EINPROGRESS) {
+            while (true) {
+                const auto now = std::chrono::steady_clock::now();
+                if (now >= deadline) {
+                    return Error{Errc::Offline, "connect " + endpoint.socket.string() + ": timed out", "connect_timeout", true};
+                }
+                const auto leftMs = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now).count();
+                const int sliceMs = static_cast<int>(leftMs < 50 ? (leftMs > 0 ? leftMs : 1) : 50);
+                pollfd pfd{fd.value().get(), POLLOUT, 0};
+                const int ready = ::poll(&pfd, 1, sliceMs);
+                if (ready < 0) {
+                    if (errno == EINTR) continue;
+                    return Error{Errc::Offline,
+                                 "poll connect " + endpoint.socket.string() + ": " + std::generic_category().message(errno),
+                                 {},
+                                 true};
+                }
+                if (ready == 0) continue;
+                int soErr = 0;
+                socklen_t soLen = sizeof(soErr);
+                if (::getsockopt(fd.value().get(), SOL_SOCKET, SO_ERROR, &soErr, &soLen) != 0) {
+                    return Error{Errc::Offline,
+                                 "getsockopt SO_ERROR " + endpoint.socket.string() + ": " +
+                                     std::generic_category().message(errno),
+                                 {},
+                                 true};
+                }
+                if (soErr == 0) break;
+                if (soErr == ENOENT || soErr == ECONNREFUSED) {
+                    return Error{Errc::NotFound, "no daemon listens at " + endpoint.socket.string(), {}};
+                }
+                return Error{Errc::Offline,
+                             "connect " + endpoint.socket.string() + ": " + std::generic_category().message(soErr),
+                             {},
+                             true};
+            }
+            break;
+        }
+        if (err == EAGAIN || err == EWOULDBLOCK) {
+            const auto now = std::chrono::steady_clock::now();
+            if (now >= deadline) {
+                return Error{Errc::Offline, "connect " + endpoint.socket.string() + ": timed out", "connect_timeout", true};
+            }
+            const auto leftMs = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now).count();
+            const int sliceMs = static_cast<int>(leftMs < 25 ? (leftMs > 0 ? leftMs : 1) : 25);
+            std::this_thread::sleep_for(std::chrono::milliseconds(sliceMs));
+            continue;
+        }
+        return Error{Errc::Offline, "connect " + endpoint.socket.string() + ": " + std::generic_category().message(err), {}, true};
     }
+    if (auto blk = clearNonBlocking(fd.value().get()); !blk) return blk.error();
     uid_t uid = 0;
 #if defined(__APPLE__)
     gid_t gid = 0;

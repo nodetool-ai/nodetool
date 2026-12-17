@@ -1,7 +1,5 @@
 #include "schema_check.h"
 
-#include "migrations.generated.h"
-
 #include "nodetool/daemon/wire/paths.h"
 
 #include <sqlite3.h>
@@ -31,8 +29,6 @@ Statement prepare(sqlite3* db, const char* sql) {
 }
 
 } // namespace
-
-std::span<const std::string_view> builtMigrationVersions() noexcept { return kMigrationVersions; }
 
 SchemaReport checkSchema(const std::filesystem::path& database, std::span<const std::string_view> expected) {
     SchemaReport report;
@@ -101,6 +97,13 @@ SchemaReport checkSchema(const std::filesystem::path& database, std::span<const 
         report.state = SchemaState::Equal;
     }
     return report;
+}
+
+SchemaReport checkSchema(const std::filesystem::path& database, const std::vector<std::string>& expected) {
+    std::vector<std::string_view> views;
+    views.reserve(expected.size());
+    for (const auto& version : expected) views.emplace_back(version);
+    return checkSchema(database, std::span<const std::string_view>(views));
 }
 
 } // namespace nodetool::daemon::server

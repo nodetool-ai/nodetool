@@ -26,12 +26,11 @@ void killBeforeCommit() {
     require(!saved.result.at("replayed").get<bool>(), "the save did not commit before the crash, so the retry is the first run");
     require(client->welcome().daemon.instanceId != old && client->stats().connects == 2, "the client reached a new daemon");
     require(labelOf(*client, f.timeline()) == "before", "the document holds the save");
-    require(readFile(timelineFile(f)).find("before") != std::string::npos, "the project file holds the save");
     close(client);
     finish(f);
 }
 
-// The daemon dies after COMMIT and before the work that follows it. The
+// The daemon dies after COMMIT and before the reply is sent. The
 // client's retry is a replay: it answers the committed revision.
 void killAfterCommit() {
     const Fixture f = makeFixture("crash-after");
@@ -47,32 +46,31 @@ void killAfterCommit() {
     finish(f);
 }
 
-// The same crash with a client that never returns: the row is committed and
-// the work after the commit is missing (6.4). A later replay repairs it.
+// The same crash with a client that never returns: the row is committed,
+// a later replay with the same mutationId answers replayed=true with no duplicate events.
 void crashAfterCommitClientGone() {
     const Fixture f = makeFixture("crash-gone");
     auto keeper = connect(f.database);
     const std::string mutation = hex32();
+    const std::string body = saveWriteBody(f.timeline(), f.updatedAt(), "gone", mutation);
     {
         Raw raw = Raw::open(f.database);
         close(keeper);
         (void)raw.call("test.crashAfterCommit", {{"mutationId", mutation}});
-        (void)raw.request("documents.save", saveParams(f.timeline(), f.updatedAt(), mutation), timelineBody("gone"));
+        (void)raw.request("rows.write", {{"mutationId", mutation}}, body);
         while (raw.read(milliseconds(20000))) {}
         require(raw.closed(), "the daemon died");
     }
     require(waitFor([&] { return !lockHeld(f.dir); }), "the crashed daemon's lock is free");
     require(storedDocument(f).find("gone") != std::string::npos, "the row committed before the crash");
-    require(!fs::exists(timelineFile(f)), "the project file was not written: the work after the commit is missing");
     auto client = connect(f.database);
     Watch watch;
     (void)load(*client, f.timeline());
     watch.attach(*client, "timeline", f.timeline());
-    const Reply replay = okValue(save(*client, f.timeline(), f.updatedAt(), "gone", mutation), "replay");
+    const Reply replay = okValue(client->call("rows.write", {{"mutationId", mutation}}, bytes(body)).wait(), "replay");
     require(replay.result.at("replayed").get<bool>(), "the same mutationId replays");
-    std::cout << "replay afterCommit: " << replay.result.at("afterCommit").dump() << ", file "
-              << (fs::exists(timelineFile(f)) ? "written" : "missing") << ", events " << watch.settle() << std::endl;
-    require(fs::exists(timelineFile(f)) && readFile(timelineFile(f)).find("gone") != std::string::npos, "the replay wrote the project file");
+    require(watch.settle() == 0, "replay emits no duplicate events");
+    require(Json::parse(text(load(*client, f.timeline()).payload)).at("updatedAt") == updatedAtOf(replay), "replay returns committed revision");
     close(client);
     finish(f);
 }
@@ -83,10 +81,11 @@ void lostReplySave() {
     const Fixture f = makeFixture("crash-lost-save");
     auto b = connect(f.database);
     const std::string mutation = hex32();
+    const std::string bodyA = saveWriteBody(f.timeline(), f.updatedAt(), "from-a", mutation);
     {
         Raw a = Raw::open(f.database);
-        (void)a.call("test.dropNextReply", {{"method", "documents.save"}});
-        (void)a.request("documents.save", saveParams(f.timeline(), f.updatedAt(), mutation), timelineBody("from-a"));
+        (void)a.call("test.dropNextReply", {{"method", "rows.write"}});
+        (void)a.request("rows.write", {{"mutationId", mutation}}, bodyA);
         while (a.read(milliseconds(20000))) {}
         require(a.closed(), "the daemon closed A's connection in place of the reply");
     }
@@ -94,29 +93,42 @@ void lostReplySave() {
     require(afterA != f.updatedAt() && labelOf(*b, f.timeline()) == "from-a", "A's save committed");
     const Reply fromB = okValue(save(*b, f.timeline(), afterA, "from-b"), "B's save");
     Raw again = Raw::open(f.database);
-    const auto reply = again.response(again.request("documents.save", saveParams(f.timeline(), f.updatedAt(), mutation), timelineBody("from-a")));
+    std::string replayPayload;
+    const auto reply = again.response(again.request("rows.write", {{"mutationId", mutation}}, bodyA), nullptr, &replayPayload);
     require(reply.ok(), "A's second delivery is not a conflict: " + (reply.error ? reply.error->message : std::string()));
     require(reply.result.at("replayed").get<bool>(), "A's second delivery is a replay");
-    require(reply.result.at("revision").at("updatedAt") == afterA, "the replay answers A's own revision");
+    require(Json::parse(replayPayload).at("results").at(0).at("updated_at") == afterA, "the replay answers A's own revision");
     require(labelOf(*b, f.timeline()) == "from-b", "B's write is not undone");
     require(Json::parse(text(load(*b, f.timeline()).payload)).at("updatedAt") == updatedAtOf(fromB), "the document is at B's revision");
     close(b);
     finish(f);
 }
 
-// A settings write is not repeated after a lost reply: the client reports that
-// the outcome is unknown, and B's later write stays.
+// A non-idempotent write (rows.write without mutationId) is NOT repeated after a lost reply:
+// the client reports outcome_unknown, and B's later write stays.
 void lostReplySetting() {
     const Fixture f = makeFixture("crash-lost-setting", 0);
     auto a = connect(f.database);
     auto b = connect(f.database);
-    (void)okValue(a->call("test.dropNextReply", {{"method", "settings.update"}}).wait(), "hook");
-    auto lost = a->call("settings.update", Json::object(), bytes(R"({"settings":{"FONT_PATH":"/from/a"}})")).wait();
+    const std::string settingId = hex32();
+    const std::string t1 = nextTimestamp("2026-01-01T00:00:00.000Z");
+    const std::string putA =
+        Json{{"ops", Json::array({{{"put", "setting"},
+                                   {"values", {{"id", settingId}, {"key", "FONT_PATH"}, {"value", "/from/a"},
+                                               {"created_at", "2026-01-01T00:00:00.000Z"},
+                                               {"updated_at", t1}}}}})}}.dump();
+    (void)okValue(a->call("test.dropNextReply", {{"method", "rows.write"}}).wait(), "hook");
+    auto lost = a->call("rows.write", Json::object(), bytes(putA)).wait();
     require(!lost && lost.error().code == Errc::Offline && lost.error().subject == "outcome_unknown",
-            "a write that is not a save ends with outcome_unknown: " + (lost ? std::string() : describe(lost.error())));
-    (void)okValue(b->call("settings.update", Json::object(), bytes(R"({"settings":{"FONT_PATH":"/from/b"}})")).wait(), "B's write");
-    const std::string listed = text(okValue(a->call("settings.list", Json::object(), bytes("{}")).wait(), "settings.list").payload);
-    require(listed.find("/from/b") != std::string::npos && listed.find("/from/a") == std::string::npos,
+            "a write without mutationId ends with outcome_unknown: " + (lost ? std::string() : describe(lost.error())));
+    const std::string patchB =
+        Json{{"ops", Json::array({{{"patch", "setting"},
+                                   {"id", settingId},
+                                   {"expect", {{"updated_at", t1}, {"value", "/from/a"}}},
+                                   {"set", {{"value", "/from/b"}, {"updated_at", nextTimestamp(t1)}}}}})}}.dump();
+    (void)okValue(b->call("rows.write", Json::object(), bytes(patchB)).wait(), "B's write");
+    const std::string got = text(okValue(a->call("rows.get", {{"kind", "setting"}, {"id", settingId}}).wait(), "rows.get").payload);
+    require(got.find("/from/b") != std::string::npos && got.find("/from/a") == std::string::npos,
             "A's write ran once, before B's, and was not delivered again");
     require(a->stats().connects == 2, "A connected again for its next call");
     close(a); close(b);

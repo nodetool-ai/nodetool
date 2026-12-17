@@ -49,6 +49,8 @@ struct WsRequest {
     std::optional<bool> useSystemProxy;    // nullopt inherits ClientOptions::useSystemProxy; loopback is always direct
     std::optional<std::chrono::milliseconds> connectTimeout;
     std::optional<std::chrono::milliseconds> pingInterval;
+    // Maximum wait for a Pong (or any inbound frame) after sending a Ping; defaults to pingInterval when unset.
+    std::optional<std::chrono::milliseconds> pongTimeout;
     std::size_t maxMessageBytes = kDefaultWsMaxMessageBytes;
     std::size_t maxSendQueueBytes = kDefaultWsMaxSendQueueBytes;
     std::size_t maxSendQueueFrames = kDefaultWsMaxSendQueueFrames;

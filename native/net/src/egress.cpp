@@ -842,6 +842,30 @@ std::vector<Header> buildCredentialFreeProbeHeaders(
     return out;
 }
 
+void stripCrossOriginCredentialHeaders(
+    const EgressPolicy* policy,
+    const std::optional<std::size_t>& initialRuleIndex,
+    std::vector<Header>& headers) {
+    const std::vector<OriginRule>* allRules = policy != nullptr ? &policy->config().rules : nullptr;
+    const OriginRule* initialRule =
+        (allRules != nullptr && initialRuleIndex.has_value() && *initialRuleIndex < allRules->size())
+            ? &(*allRules)[*initialRuleIndex]
+            : nullptr;
+    std::erase_if(headers, [&](const Header& h) {
+        const std::string lowerName = toLowerAscii(h.name);
+        if (isAuthHeaderName(lowerName)) {
+            return true;
+        }
+        if (allRules != nullptr && containsAnyPlaceholder(h.value, *allRules)) {
+            return true;
+        }
+        if (initialRule != nullptr && isRuleCredentialHeader(initialRule, lowerName)) {
+            return true;
+        }
+        return false;
+    });
+}
+
 }  // namespace detail
 
 }  // namespace nodetool::net

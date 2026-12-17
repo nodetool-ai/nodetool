@@ -18,6 +18,10 @@ cp "$build/nodetool-timeline.exe" "$out/"
 # 8). It sits beside the daemon and reads migrate.bin from `modules`.
 [[ -f "$build/nodetool-migrate.exe" && -s "$build/modules/migrate.bin" ]] ||
     { echo "error: the build has no nodetool-migrate.exe with its migrate.bin in $build" >&2; exit 1; }
+[[ -f "$build/nodetool-scheduler.exe" ]] ||
+    { echo "error: the build has no nodetool-scheduler.exe in $build" >&2; exit 1; }
+[[ -s "$build/modules/descriptors.json" ]] ||
+    { echo "error: the build has no descriptors.json in $build/modules" >&2; exit 1; }
 # nodetool-mcp-relay.exe, the stdio MCP server an agent client starts
 # (nodetool_mcp_ship_relay). It sits beside the daemon.
 [[ -f "$build/nodetool-mcp-relay.exe" ]] ||
@@ -40,6 +44,10 @@ done
     { echo "error: no LICENSE under WASMTIME_ROOT ($WASMTIME_ROOT)" >&2; exit 1; }
 cp "$build/nodetool-daemon.exe" "$out/"
 cp "$build/nodetool-migrate.exe" "$out/"
+cp "$build/nodetool-scheduler.exe" "$out/"
+if [[ -f "$build/nodetool-graph-runner.exe" ]]; then
+    cp "$build/nodetool-graph-runner.exe" "$out/"
+fi
 cp "$build/nodetool-mcp-relay.exe" "$out/"
 cp "$FFMPEG_LGPL_BIN/ffmpeg.exe" "$out/"
 cp "$wasmtime_dll" "$out/"
@@ -50,7 +58,11 @@ cmake --build "$build" --target nodetool_sidecar_bundle
 NT_SIDECAR_LOG_DIR="$build" native/timeline/scripts/stage-sidecar.sh "$out/backend"
 windeployqt --release --qmldir native/timeline/qml --no-translations "$out/nodetool-timeline.exe"
 cp "$FFMPEG_LGPL_BIN"/*.dll "$out/"
-for bin in nodetool-timeline.exe nodetool-daemon.exe nodetool-migrate.exe nodetool-mcp-relay.exe; do
+bins=(nodetool-timeline.exe nodetool-daemon.exe nodetool-migrate.exe nodetool-scheduler.exe nodetool-mcp-relay.exe)
+if [[ -f "$out/nodetool-graph-runner.exe" ]]; then
+  bins+=(nodetool-graph-runner.exe)
+fi
+for bin in "${bins[@]}"; do
   pwsh -NoProfile -File "$VCPKG_INSTALLATION_ROOT/scripts/buildsystems/msbuild/applocal.ps1" \
     -targetBinary "$out/$bin" \
     -installedDir "$VCPKG_INSTALLATION_ROOT/installed/x64-windows/bin"

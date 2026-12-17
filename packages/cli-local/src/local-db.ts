@@ -9,6 +9,7 @@ import {
   SQLiteMigrationAdapter,
   closeDb,
   getRawDb,
+  initDaemonDb,
   initDb,
   runGuardedSqliteMigration,
   type CloseableSqliteHandle
@@ -24,6 +25,11 @@ import {
   type WriterLockHandle,
   type WriterLockLossControl
 } from "@nodetool-ai/config/writer-lock";
+import {
+  DaemonCapability,
+  DaemonClient,
+  daemonBinary
+} from "@nodetool-ai/daemon-client";
 import { hasErrnoCode, isCallable } from "./predicates.js";
 
 /** Local single-user id used across the TS stack. */
@@ -32,6 +38,8 @@ export const LOCAL_USER_ID = "1";
 export interface SetupLocalDbOptions {
   /** Whether to also unlock the local secret store (default `true`). */
   unlockSecrets?: boolean;
+  /** Optional explicit path to the `nodetool-daemon` executable. */
+  daemonPath?: string;
   /** Optional RPC timeout for `writer.lock` helper pings (in ms). */
   rpcTimeoutMs?: number;
   /**
@@ -53,6 +61,7 @@ let dbOpenReady: Promise<void> | null = null;
 let ready: Promise<void> | null = null;
 let heldWriterLock: WriterLockHandle | null = null;
 let lostWriterLockControl: WriterLockLossControl | null = null;
+let activeDaemonClient: DaemonClient | null = null;
 let localDbOpened = false;
 let localWriterLockLost = false;
 let activeMigrationAbort: AbortController | null = null;
@@ -63,6 +72,29 @@ let activeTeardownPromise: Promise<void> | null = null;
 let pendingSetup: PendingLocalSetup | null = null;
 let forceTerminateRequested = false;
 let setupGeneration = 0;
+
+/** Active `DaemonClient` when `setupLocalDb()` connected to `nodetool-daemon`, else `null`. */
+export function getActiveDaemonClient(): DaemonClient | null {
+  return activeDaemonClient;
+}
+
+/** Whether the active local database connection is backed by `nodetool-daemon`. */
+export function isUsingDaemon(): boolean {
+  return activeDaemonClient !== null;
+}
+
+function shouldUseDaemonForLocalDb(transient: boolean, daemonPath?: string): boolean {
+  if (transient) {
+    return false;
+  }
+  if (process.env.NODETOOL_DAEMON === "0") {
+    return false;
+  }
+  if (process.env.NODETOOL_DAEMON === "1") {
+    return true;
+  }
+  return daemonBinary(daemonPath) !== null;
+}
 
 function isEsrchError(cause: unknown): boolean {
   return hasErrnoCode(cause) && cause.code === "ESRCH";
@@ -133,6 +165,7 @@ async function teardownLocalDb(options: {
     const hasPendingSetupToJoin = !options.fromSetupFailure && pendingSetup !== null;
     if (
       !localDbOpened &&
+      !activeDaemonClient &&
       !heldWriterLock &&
       !lostWriterLockControl &&
       !hasPendingSetupToJoin
@@ -158,6 +191,11 @@ async function teardownLocalDb(options: {
       // SQLite writable). Propagate the error so retries re-attempt closeDb().
       await closeDb();
       localDbOpened = false;
+      activeDaemonClient = null;
+    } else if (activeDaemonClient) {
+      const clientToClose = activeDaemonClient;
+      activeDaemonClient = null;
+      await clientToClose.close().catch(() => undefined);
     }
 
     const control = lostWriterLockControl;
@@ -258,6 +296,7 @@ function openLocalSqliteDb(options: SetupLocalDbOptions = {}): Promise<void> {
     dbOpenReady === null &&
     (heldWriterLock !== null ||
       lostWriterLockControl !== null ||
+      activeDaemonClient !== null ||
       localDbOpened ||
       pendingSetup !== null)
   ) {
@@ -297,6 +336,30 @@ function openLocalSqliteDb(options: SetupLocalDbOptions = {}): Promise<void> {
         try {
           const rawDbPath = getDefaultDbPath();
           const targetSpec = classifySqliteTarget(rawDbPath);
+
+          if (!targetSpec.transient && shouldUseDaemonForLocalDb(targetSpec.transient, options.daemonPath)) {
+            const location = await resolveCanonicalDbLocation(targetSpec.rawDiskPath);
+            assertNotCancelled("before connecting to nodetool-daemon");
+            const connectOptions: Parameters<typeof DaemonClient.connect>[0] = {
+              database: location.dbPath,
+              identity: { kind: "trusted", name: "nodetool-cli" },
+              want: [DaemonCapability.sql, DaemonCapability.rowsRead, DaemonCapability.secrets],
+              unrefWhenIdle: true
+            };
+            if (options.daemonPath) {
+              connectOptions.daemonPath = options.daemonPath;
+            }
+            const client = await DaemonClient.connect(connectOptions);
+            if (setup.cancelled) {
+              await client.close().catch(() => undefined);
+              assertNotCancelled("after connecting to nodetool-daemon");
+            }
+            activeDaemonClient = client;
+            initDaemonDb(client, { ownsClient: true });
+            localDbOpened = true;
+            registerExitCleanup();
+            return;
+          }
 
           let acquiredLock: WriterLockHandle | null = null;
           let effectiveDbPath = targetSpec.transient ? targetSpec.sqlitePath : targetSpec.rawDiskPath;
@@ -478,6 +541,9 @@ export function setupLocalDb(options: SetupLocalDbOptions = {}): Promise<void> {
         throw new Error(
           "Local database setup cancelled before unlocking secrets"
         );
+      }
+      if (activeDaemonClient !== null) {
+        return;
       }
       await unlockLocalSecrets();
       // A1R8-10: Reject if `closeLocalDb()` or lock loss cancelled this setup

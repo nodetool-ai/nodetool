@@ -13,10 +13,56 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { getTableConfig } from "drizzle-orm/sqlite-core";
-import { generationAttachments, generationAttempts, generationOutputs, predictions } from "@nodetool-ai/models";
+import {
+  appSettings,
+  applications,
+  assets,
+  games,
+  generationAttachments,
+  generationAttempts,
+  generationOutputs,
+  imageDocuments,
+  imageDocumentVersions,
+  jobs,
+  jsScripts,
+  memories,
+  messages,
+  predictions,
+  projects,
+  runEvents,
+  scripts,
+  storyboards,
+  threads,
+  timelineSequences,
+  timelineSequenceVersions,
+  triggerInputs,
+  triggerRegistrations,
+  workflows,
+  workflowVersions,
+  workspaces
+} from "@nodetool-ai/models";
+import { migrations } from "@nodetool-ai/models/migrations";
+import {
+  applicationVersions,
+  documentRefs,
+  documentRefSets,
+  jsScriptVersions,
+  skills,
+  textDocumentVersions
+} from "../packages/models/dist/schema/index.js";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 export const TARGET = resolve(root, "native/daemon/server/row_descriptors.generated.h");
+export const DESCRIPTORS_TARGET = resolve(root, "native/daemon/server/descriptors.json");
+
+const RESERVED_TABLES = new Set([
+  "nodetool_secrets",
+  "_nodetool_migrations",
+  "_nodetool_migration_lock",
+  "document_mutations",
+  "recovery_copies"
+]);
+const ALLOWED_OPERATIONS = new Set(["get", "list", "put", "patch", "delete"]);
 
 /**
  * The daemon's rules for each kind, in the order of the descriptor table.
@@ -89,6 +135,340 @@ export const POLICY = [
   }
 ];
 
+const CRUD_OPS = ["get", "list", "put", "patch", "delete"];
+const GENERIC_V1_OPS = ["get", "list", "put", "patch"];
+
+function documentCommonChildren(documentType) {
+  return [
+    { table: "nodetool_document_collaborators", column: "document_id", filterColumn: "document_type", filterValue: documentType },
+    { table: "nodetool_document_shares", column: "document_id", filterColumn: "document_type", filterValue: documentType },
+    { table: "nodetool_share_role_limits", column: "document_id", filterColumn: "document_type", filterValue: documentType },
+    { table: "nodetool_document_refs", column: "document_id", filterColumn: "document_type", filterValue: documentType },
+    { table: "nodetool_document_ref_sets", column: "document_id", filterColumn: "document_type", filterValue: documentType },
+    { table: "nodetool_document_admitted_files", column: "document_id", filterColumn: "document_type", filterValue: documentType }
+  ];
+}
+
+/**
+ * Runtime table descriptors for native/daemon/server/descriptors.json (T1, T6).
+ * Starts with the four generation tables of rows.generic.v1 and adds the core
+ * tables explicitly enabled for generic row access. Reserved tables
+ * (nodetool_secrets, migration metadata, retry/recovery tables) are never listed.
+ */
+export const RUNTIME_POLICY = [
+  ...POLICY.map((entry) => ({
+    ...entry,
+    operations: GENERIC_V1_OPS,
+    legacyGeneric: true
+  })),
+  {
+    kind: "script",
+    table: scripts,
+    operations: CRUD_OPS,
+    fixed: ["id", "user_id"],
+    shortText: ["id", "user_id", "project_id", "timeline_id", "storyboard_id", "created_at", "updated_at"],
+    revision: "updated_at",
+    children: documentCommonChildren("script")
+  },
+  {
+    kind: "timeline",
+    table: timelineSequences,
+    operations: CRUD_OPS,
+    fixed: ["id", "user_id"],
+    shortText: ["id", "user_id", "project_id", "workflow_id", "last_writer_instance", "created_at", "updated_at"],
+    revision: "updated_at",
+    schemaVersion: "schema_version",
+    writer: "last_writer_instance",
+    versions: {
+      table: "timeline_sequence_versions",
+      foreignKey: "timeline_id",
+      copyColumns: ["name", "fps", "width", "height", "duration_ms", "document"],
+      minIntervalMs: 300000,
+      maxKeep: 20
+    },
+    children: [{ table: "timeline_sequence_versions", column: "timeline_id" }, ...documentCommonChildren("timeline")]
+  },
+  {
+    kind: "storyboard",
+    table: storyboards,
+    operations: CRUD_OPS,
+    fixed: ["id", "user_id"],
+    shortText: ["id", "user_id", "project_id", "timeline_id", "created_at", "updated_at"],
+    revision: "updated_at",
+    children: documentCommonChildren("storyboard")
+  },
+  {
+    kind: "image_document",
+    table: imageDocuments,
+    operations: CRUD_OPS,
+    fixed: ["id", "user_id"],
+    shortText: ["id", "user_id", "project_id", "workflow_id", "thumbnail_asset_id", "created_at", "updated_at"],
+    revision: "updated_at",
+    versions: {
+      table: "image_document_versions",
+      foreignKey: "image_document_id",
+      copyColumns: ["name", "width", "height", "background_color", "document"],
+      minIntervalMs: 300000,
+      maxKeep: 20
+    },
+    children: [{ table: "image_document_versions", column: "image_document_id" }, ...documentCommonChildren("sketch")]
+  },
+  {
+    kind: "jsscript",
+    table: jsScripts,
+    operations: CRUD_OPS,
+    fixed: ["id", "user_id"],
+    shortText: ["id", "user_id", "project_id", "created_at", "updated_at"],
+    revision: "updated_at",
+    versions: {
+      table: "js_script_versions",
+      foreignKey: "js_script_id",
+      copyColumns: ["name", "document"],
+      minIntervalMs: 300000,
+      maxKeep: 20
+    },
+    children: [{ table: "js_script_versions", column: "js_script_id" }, ...documentCommonChildren("jsscript")]
+  },
+  {
+    kind: "application",
+    table: applications,
+    operations: CRUD_OPS,
+    fixed: ["id", "user_id"],
+    shortText: ["id", "user_id", "project_id", "created_at", "updated_at"],
+    revision: "updated_at",
+    children: [{ table: "application_versions", column: "application_id" }, ...documentCommonChildren("application")]
+  },
+  {
+    kind: "workflow",
+    table: workflows,
+    operations: CRUD_OPS,
+    fixed: ["id", "user_id"],
+    shortText: ["id", "user_id", "project_id", "workspace_id", "run_mode", "access", "last_writer_instance", "created_at", "updated_at"],
+    revision: "updated_at",
+    schemaVersion: "schema_version",
+    writer: "last_writer_instance",
+    versions: {
+      table: "nodetool_workflow_versions",
+      foreignKey: "workflow_id",
+      copyColumns: ["name", "description", "graph"],
+      minIntervalMs: 300000,
+      maxKeep: 20
+    },
+    children: [
+      { table: "nodetool_workflow_versions", column: "workflow_id" },
+      { table: "nodetool_workflow_collaborators", column: "workflow_id" },
+      { table: "nodetool_workflow_shares", column: "workflow_id" },
+      { table: "trigger_registrations", column: "workflow_id" },
+      { table: "nodetool_share_role_limits", column: "document_id", filterColumn: "document_type", filterValue: "workflow" },
+      { table: "nodetool_document_refs", column: "document_id", filterColumn: "document_type", filterValue: "workflow" },
+      { table: "nodetool_document_ref_sets", column: "document_id", filterColumn: "document_type", filterValue: "workflow" },
+      { table: "nodetool_document_admitted_files", column: "document_id", filterColumn: "document_type", filterValue: "workflow" }
+    ]
+  },
+  {
+    kind: "workflow_version",
+    table: workflowVersions,
+    operations: CRUD_OPS,
+    fixed: ["id", "workflow_id", "user_id"],
+    shortText: ["id", "workflow_id", "user_id", "save_type", "created_at"]
+  },
+  {
+    kind: "timeline_version",
+    table: timelineSequenceVersions,
+    operations: CRUD_OPS,
+    fixed: ["id", "timeline_id", "user_id"],
+    shortText: ["id", "timeline_id", "user_id", "save_type", "created_at"]
+  },
+  {
+    kind: "image_document_version",
+    table: imageDocumentVersions,
+    operations: CRUD_OPS,
+    fixed: ["id", "image_document_id", "user_id"],
+    shortText: ["id", "image_document_id", "user_id", "save_type", "created_at"]
+  },
+  {
+    kind: "jsscript_version",
+    table: jsScriptVersions,
+    operations: CRUD_OPS,
+    fixed: ["id", "js_script_id", "user_id"],
+    shortText: ["id", "js_script_id", "user_id", "save_type", "created_at"]
+  },
+  {
+    kind: "application_version",
+    table: applicationVersions,
+    operations: CRUD_OPS,
+    fixed: ["id", "application_id", "user_id"],
+    shortText: ["id", "application_id", "user_id", "created_at"]
+  },
+  {
+    kind: "text_document_version",
+    table: textDocumentVersions,
+    operations: CRUD_OPS,
+    fixed: ["id", "asset_id", "user_id"],
+    shortText: ["id", "asset_id", "user_id", "save_type", "cause_id", "content_hash", "created_at"]
+  },
+  {
+    kind: "project",
+    table: projects,
+    operations: CRUD_OPS,
+    fixed: ["id", "user_id"],
+    shortText: ["id", "user_id", "kind", "archived_at", "deleted_at", "thread_id", "workspace_id", "created_at", "updated_at"],
+    revision: "updated_at"
+  },
+  {
+    kind: "asset",
+    table: assets,
+    operations: CRUD_OPS,
+    fixed: ["id", "user_id"],
+    shortText: ["id", "user_id", "project_id", "parent_id", "content_type", "created_at", "updated_at"],
+    children: [{ table: "text_document_versions", column: "asset_id" }]
+  },
+  {
+    kind: "memory",
+    table: memories,
+    operations: CRUD_OPS,
+    fixed: ["id", "user_id"],
+    shortText: ["id", "user_id", "thread_id", "kind", "created_at", "updated_at"],
+    revision: "updated_at"
+  },
+  {
+    kind: "skill",
+    table: skills,
+    operations: CRUD_OPS,
+    fixed: ["id", "user_id"],
+    shortText: ["id", "user_id", "name", "created_at", "updated_at"],
+    revision: "updated_at"
+  },
+  {
+    kind: "game",
+    table: games,
+    operations: CRUD_OPS,
+    fixed: ["id", "user_id"],
+    shortText: [
+      "id",
+      "user_id",
+      "project_id",
+      "workspace_id",
+      "current_revision",
+      "draft_updated_at",
+      "draft_base_revision",
+      "draft_version_id",
+      "created_at",
+      "updated_at"
+    ],
+    revision: "updated_at"
+  },
+  {
+    kind: "thread",
+    table: threads,
+    operations: CRUD_OPS,
+    fixed: ["id", "user_id"],
+    shortText: ["id", "user_id", "workflow_id", "project_id", "kind", "created_at", "updated_at"],
+    revision: "updated_at",
+    children: [
+      { table: "nodetool_messages", column: "thread_id" },
+      { table: "nodetool_memories", column: "thread_id" }
+    ]
+  },
+  {
+    kind: "message",
+    table: messages,
+    operations: CRUD_OPS,
+    fixed: ["id", "user_id", "thread_id"],
+    shortText: ["id", "user_id", "thread_id", "role", "workflow_id", "created_at"]
+  },
+  {
+    kind: "setting",
+    table: appSettings,
+    operations: CRUD_OPS,
+    fixed: ["id", "user_id"],
+    shortText: ["id", "user_id", "key", "created_at", "updated_at"],
+    revision: "updated_at"
+  },
+  {
+    kind: "workspace",
+    table: workspaces,
+    operations: CRUD_OPS,
+    fixed: ["id", "user_id"],
+    shortText: ["id", "user_id", "project_id", "origin", "created_at", "updated_at"],
+    revision: "updated_at"
+  },
+  {
+    kind: "document_ref",
+    table: documentRefs,
+    operations: CRUD_OPS,
+    fixed: ["id"],
+    shortText: ["id", "document_type", "document_id", "scope", "version_id", "file"]
+  },
+  {
+    kind: "document_ref_set",
+    table: documentRefSets,
+    operations: CRUD_OPS,
+    fixed: ["id"],
+    shortText: ["id", "document_type", "document_id", "version_id", "content_hash", "written_at"]
+  },
+  {
+    kind: "trigger_registration",
+    table: triggerRegistrations,
+    operations: CRUD_OPS,
+    fixed: ["id", "user_id", "workflow_id", "node_id"],
+    shortText: [
+      "id",
+      "user_id",
+      "workflow_id",
+      "node_id",
+      "kind",
+      "last_fired_at",
+      "disabled_reason",
+      "expires_at",
+      "created_at",
+      "updated_at"
+    ],
+    revision: "updated_at"
+  },
+  {
+    kind: "trigger_input",
+    table: triggerInputs,
+    operations: CRUD_OPS,
+    fixed: ["id", "input_id", "run_id", "node_id"],
+    shortText: ["id", "input_id", "run_id", "node_id", "processed_at", "created_at", "updated_at"],
+    revision: "updated_at"
+  },
+  {
+    kind: "run_event",
+    table: runEvents,
+    operations: CRUD_OPS,
+    fixed: ["id", "run_id"],
+    shortText: ["id", "run_id", "event_type", "event_time", "node_id"]
+  },
+  {
+    kind: "job",
+    table: jobs,
+    operations: CRUD_OPS,
+    fixed: ["id", "user_id"],
+    shortText: [
+      "id",
+      "user_id",
+      "job_type",
+      "workflow_id",
+      "project_id",
+      "status",
+      "worker_id",
+      "heartbeat_at",
+      "started_at",
+      "finished_at",
+      "completed_at",
+      "failed_at",
+      "execution_strategy",
+      "execution_id",
+      "runner_instance",
+      "created_at",
+      "updated_at"
+    ],
+    revision: "updated_at"
+  }
+];
+
 const IDENTIFIER = /^[a-z][a-z0-9_]*$/;
 
 /** True for a `jsonText` column of packages/models/src/schema/helpers.ts: TEXT that stores JSON.stringify of the value. */
@@ -122,7 +502,10 @@ function fallbackOf(table, column, type) {
   const where = `${table}.${column.name}`;
   if (type === "Text" && typeof value === "string") return value;
   if (type === "Integer" && Number.isSafeInteger(value)) return String(value);
+  if (type === "Real" && typeof value === "number" && Number.isFinite(value)) return String(value);
   if (type === "Boolean" && typeof value === "boolean") return value ? "1" : "0";
+  if (type === "JsonText" && value !== undefined) return JSON.stringify(value);
+  if (typeof value === "object" && value !== null && "queryChunks" in value) return null;
   throw new Error(`${where}: the daemon cannot store the default ${JSON.stringify(value)} of a ${type} column`);
 }
 
@@ -219,29 +602,164 @@ export function render(entries = POLICY) {
   return lines.join("\n");
 }
 
+function isReservedTable(name) {
+  const lower = String(name).toLowerCase();
+  return RESERVED_TABLES.has(lower) || lower.startsWith("sqlite_");
+}
+
+/** Describes one runtime policy entry for descriptors.json. */
+export function describeRuntime(entry) {
+  const config = getTableConfig(entry.table);
+  const table = config.name;
+  if (!IDENTIFIER.test(entry.kind) || !IDENTIFIER.test(table)) {
+    throw new Error(`${entry.kind}: the kind or the table ${table} is not a plain identifier`);
+  }
+  if (isReservedTable(table)) {
+    throw new Error(`${entry.kind}: table ${table} is reserved and cannot be exposed`);
+  }
+  const ops = entry.operations ?? [];
+  if (!Array.isArray(ops) || ops.length === 0) {
+    throw new Error(`${entry.kind}: operations must be a non-empty array`);
+  }
+  for (const op of ops) {
+    if (!ALLOWED_OPERATIONS.has(op)) throw new Error(`${entry.kind}: unknown operation ${op}`);
+  }
+  const fixed = entry.fixed ?? [];
+  const shortText = entry.shortText ?? [];
+  const names = config.columns.map((column) => column.name);
+  const referenced = [
+    ...fixed,
+    ...shortText,
+    ...(entry.link ? [entry.link.column] : []),
+    ...(entry.revision ? [entry.revision] : []),
+    ...(entry.schemaVersion ? [entry.schemaVersion] : []),
+    ...(entry.writer ? [entry.writer] : [])
+  ];
+  const unknown = referenced.filter((name) => !names.includes(name));
+  if (unknown.length > 0) {
+    throw new Error(`${table}: the policy names columns the schema does not have: ${unknown.join(", ")}`);
+  }
+  if (entry.versions) {
+    if (isReservedTable(entry.versions.table)) {
+      throw new Error(`${entry.kind}: versions table ${entry.versions.table} is reserved`);
+    }
+    for (const col of entry.versions.copyColumns) {
+      if (!names.includes(col)) {
+        throw new Error(`${table}: versions.copyColumns names unknown column ${col}`);
+      }
+    }
+  }
+  if (entry.children) {
+    for (const child of entry.children) {
+      if (isReservedTable(child.table)) {
+        throw new Error(`${entry.kind}: child cascade table ${child.table} is reserved`);
+      }
+      const hasCol = child.filterColumn !== undefined;
+      const hasVal = child.filterValue !== undefined;
+      if (hasCol !== hasVal) {
+        throw new Error(`${entry.kind}: child cascade on ${child.table} must specify both filterColumn and filterValue`);
+      }
+      if (hasCol && (!IDENTIFIER.test(child.filterColumn) || typeof child.filterValue !== "string" || child.filterValue.length === 0)) {
+        throw new Error(`${entry.kind}: child cascade on ${child.table} has invalid filterColumn/filterValue`);
+      }
+    }
+  }
+  const columns = config.columns.map((column) => {
+    if (!IDENTIFIER.test(column.name)) throw new Error(`${table}.${column.name}: the column is not a plain identifier`);
+    const type = typeOf(table, column);
+    const isShort = shortText.includes(column.name);
+    if (isShort && type !== "Text") throw new Error(`${table}.${column.name}: a short text column must be text`);
+    return {
+      name: column.name,
+      type,
+      notNull: column.notNull,
+      fallback: fallbackOf(table, column, type),
+      fixed: fixed.includes(column.name),
+      shortText: isShort
+    };
+  });
+  const out = {
+    kind: entry.kind,
+    table,
+    operations: [...new Set(ops)],
+    legacyGeneric: Boolean(entry.legacyGeneric),
+    child: Boolean(entry.child),
+    link: entry.link ?? null,
+    columns
+  };
+  if (entry.revision) out.revision = entry.revision;
+  if (entry.schemaVersion) out.schemaVersion = entry.schemaVersion;
+  if (entry.writer) out.writer = entry.writer;
+  if (entry.versions) out.versions = entry.versions;
+  if (entry.children && entry.children.length > 0) out.children = entry.children;
+  return out;
+}
+
+/** The JSON text for native/daemon/server/descriptors.json. */
+export function renderDescriptorsJson(entries = RUNTIME_POLICY, migrationList = migrations) {
+  if (entries.length === 0) throw new Error("the runtime policy is empty");
+  const kinds = entries.map((entry) => entry.kind);
+  if (new Set(kinds).size !== kinds.length) throw new Error("the runtime policy has a duplicate kind");
+  const versions = migrationList.map((m) => m.version);
+  if (versions.length === 0) throw new Error("the migration list is empty");
+  if (new Set(versions).size !== versions.length) throw new Error("the migration list has a duplicate version");
+  const tables = entries.map(describeRuntime);
+  tables.forEach((entry, index) => {
+    if (entry.link && !kinds.slice(0, index).includes(entry.link.kind)) {
+      throw new Error(`${entry.kind}: the link kind ${entry.link.kind} is not an earlier kind`);
+    }
+  });
+  return JSON.stringify(
+    {
+      version: 1,
+      migrations: versions,
+      tables
+    },
+    null,
+    2
+  ) + "\n";
+}
+
 if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
-  let text;
+  let headerText;
+  let jsonText;
   try {
-    text = render();
+    headerText = render();
+    jsonText = renderDescriptorsJson();
   } catch (error) {
     console.error(`generate-daemon-rows: ${error.message}`);
     process.exit(1);
   }
   if (process.argv.includes("--check")) {
-    let current = "";
+    let currentHeader = "";
+    let currentJson = "";
     try {
-      current = readFileSync(TARGET, "utf8");
+      currentHeader = readFileSync(TARGET, "utf8");
     } catch {
-      // A missing header is drift.
+      // Missing header is drift.
     }
-    if (current.replaceAll("\r\n", "\n") !== text) {
+    try {
+      currentJson = readFileSync(DESCRIPTORS_TARGET, "utf8");
+    } catch {
+      // Missing descriptors.json is drift.
+    }
+    let drift = false;
+    if (currentHeader.replaceAll("\r\n", "\n") !== headerText) {
       console.error("native/daemon/server/row_descriptors.generated.h is out of date.");
+      drift = true;
+    }
+    if (currentJson.replaceAll("\r\n", "\n") !== jsonText) {
+      console.error("native/daemon/server/descriptors.json is out of date.");
+      drift = true;
+    }
+    if (drift) {
       console.error("Run: node scripts/generate-daemon-rows.mjs");
       process.exit(1);
     }
-    console.log(`row_descriptors.generated.h is current (${POLICY.length} kinds).`);
+    console.log(`row_descriptors.generated.h (${POLICY.length} kinds) and descriptors.json (${RUNTIME_POLICY.length} tables, ${migrations.length} migrations) are current.`);
   } else {
-    writeFileSync(TARGET, text);
-    console.log(`wrote ${TARGET} (${POLICY.length} kinds).`);
+    writeFileSync(TARGET, headerText);
+    writeFileSync(DESCRIPTORS_TARGET, jsonText);
+    console.log(`wrote ${TARGET} (${POLICY.length} kinds) and ${DESCRIPTORS_TARGET} (${RUNTIME_POLICY.length} tables, ${migrations.length} migrations).`);
   }
 }

@@ -74,6 +74,7 @@ vi.mock("@nodetool-ai/models", async (orig) => {
     }
     static listByUser = vi.fn();
     static listByProject = vi.fn();
+    static listSummaries = vi.fn();
     // `update` is retained as the spy the assertions inspect; the atomic
     // helpers below route their write through it so existing assertions on
     // `TS.update.mock.calls[...]` keep working. These helpers are plain static
@@ -155,6 +156,7 @@ const TS = TimelineSequence as unknown as {
   findById: ReturnType<typeof vi.fn>;
   listByUser: ReturnType<typeof vi.fn>;
   listByProject: ReturnType<typeof vi.fn>;
+  listSummaries: ReturnType<typeof vi.fn>;
   update: ReturnType<typeof vi.fn>;
 };
 const WF = Workflow as unknown as {
@@ -186,24 +188,24 @@ describe("timeline router", () => {
 
   describe("list", () => {
     it("returns sequences for the user when no projectId given", async () => {
-      TS.listByUser.mockResolvedValue([
+      TS.listSummaries.mockResolvedValue([
         makeSeq({ id: "a" }),
         makeSeq({ id: "b" })
       ]);
       const caller = createCaller(makeCtx());
       const out = await caller.timeline.list({});
-      expect(TS.listByUser).toHaveBeenCalledWith("user-1");
+      expect(TS.listSummaries).toHaveBeenCalledWith("user-1", undefined);
       expect(out.map((s) => s.id)).toEqual(["a", "b"]);
     });
 
     it("scopes project listing by user before applying its limit", async () => {
-      TS.listByProject.mockResolvedValue([
+      TS.listSummaries.mockResolvedValue([
         makeSeq({ id: "a", user_id: "user-1" })
       ]);
       const caller = createCaller(makeCtx());
       const out = await caller.timeline.list({ projectId: "p-1" });
       expect(out.map((s) => s.id)).toEqual(["a"]);
-      expect(TS.listByProject).toHaveBeenCalledWith("p-1", "user-1");
+      expect(TS.listSummaries).toHaveBeenCalledWith("user-1", "p-1");
     });
 
     it("rejects unauthenticated callers", async () => {

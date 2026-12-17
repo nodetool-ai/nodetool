@@ -135,7 +135,11 @@ done
 migrate="$app/Contents/Helpers/nodetool-migrate"
 [[ -x "$migrate" ]] || fail+=("Contents/Helpers/nodetool-migrate is missing")
 codesign --verify --strict "$migrate" 2> /dev/null || fail+=("the signature of nodetool-migrate does not verify")
+scheduler="$app/Contents/Helpers/nodetool-scheduler"
+[[ -x "$scheduler" ]] || fail+=("Contents/Helpers/nodetool-scheduler is missing")
+codesign --verify --strict "$scheduler" 2> /dev/null || fail+=("the signature of nodetool-scheduler does not verify")
 [[ -s "$app/Contents/Resources/modules/migrate.bin" ]] || fail+=("Contents/Resources/modules has no migrate.bin")
+[[ -s "$app/Contents/Resources/modules/descriptors.json" ]] || fail+=("Contents/Resources/modules has no descriptors.json")
 # The MCP stdio relay helper an agent client starts.
 relay="$app/Contents/Helpers/nodetool-mcp-relay"
 [[ -x "$relay" ]] || fail+=("Contents/Helpers/nodetool-mcp-relay is missing")
@@ -164,6 +168,9 @@ addons=$(find "$backend" -type f -name '*.node' 2> /dev/null | head -5)
 migrate_status=0
 "$migrate" > "$out/migrate-usage.txt" 2>&1 || migrate_status=$?
 [[ "$migrate_status" == 2 ]] || fail+=("nodetool-migrate exited with $migrate_status, not with its usage status 2")
+scheduler_status=0
+"$scheduler" > "$out/scheduler-usage.txt" 2>&1 || scheduler_status=$?
+[[ "$scheduler_status" == 2 ]] || fail+=("nodetool-scheduler exited with $scheduler_status, not with its usage status 2")
 # No daemon serves a fresh folder, so `status` starts none and reports that.
 "$daemon" status --database "$out/daemon-probe/nodetool.sqlite3" > "$out/daemon-status.txt" 2>&1
 grep -q "Killed\|Library not loaded\|image not found" "$out/daemon-status.txt" && fail+=("the daemon does not load")

@@ -785,4 +785,382 @@ describe("view_image", () => {
     expect(direct.error).toBe("invalid_tool_arguments");
     expect(executed).toEqual(direct);
   });
+
+  it("save_asset forwards resolved project_id (full and 12-char prefix) and directory, and rejects unowned or ambiguous projects", async () => {
+    const target = await Project.create<Project>({
+      id: "aaaa1111222233334444555566667777",
+      user_id: USER,
+      name: "Episode 01"
+    });
+    const dupA = await Project.create<Project>({
+      id: "bbbb11112222aaaaaaaaaaaaaaaaaaaa",
+      user_id: USER,
+      name: "Dup A"
+    });
+    const dupB = await Project.create<Project>({
+      id: "bbbb11112222bbbbbbbbbbbbbbbbbbbb",
+      user_id: USER,
+      name: "Dup B"
+    });
+    const otherUsers = await Project.create<Project>({
+      id: "cccc1111222233334444555566667777",
+      user_id: "other-user",
+      name: "Theirs"
+    });
+
+    const createCalls: Array<Record<string, unknown>> = [];
+    const ctx = makeContext({
+      hasModelInterface: (name: string) => name === "createAsset",
+      createAsset: vi.fn(async (args: Record<string, unknown>) => {
+        createCalls.push(args);
+        return {
+          id: "0123456789abcdef0123456789abcdef",
+          project_id: args.projectId
+        };
+      })
+    });
+
+    const byPrefix = (await asTool("save_asset", ctx).process(ctx, {
+      name: "shot.png",
+      content_base64: Buffer.from("png").toString("base64"),
+      project_id: target.id.slice(0, 12),
+      directory: "refs/animatic"
+    })) as Record<string, unknown>;
+    expect(byPrefix.success).toBe(true);
+    expect(byPrefix.project_id).toBe(target.id);
+    expect(createCalls[0]).toMatchObject({
+      projectId: target.id,
+      directory: "refs/animatic"
+    });
+
+    const ambiguous = (await asTool("save_asset", ctx).process(ctx, {
+      name: "dup.txt",
+      content: "hi",
+      project_id: dupA.id.slice(0, 12)
+    })) as Record<string, unknown>;
+    expect(ambiguous.success).toBe(false);
+    expect(String(ambiguous.error)).toContain("matches more than one");
+    expect(dupB.id.slice(0, 12)).toBe(dupA.id.slice(0, 12));
+
+    const unowned = (await asTool("save_asset", ctx).process(ctx, {
+      name: "nope.txt",
+      content: "hi",
+      project_id: otherUsers.id
+    })) as Record<string, unknown>;
+    expect(unowned.success).toBe(false);
+    expect(String(unowned.error)).toContain("was not found");
+    expect(createCalls).toHaveLength(1);
+  });
+
+  it("update_asset moves an asset to another owned project and read tools honor explicit project_id", async () => {
+    const target = await Project.create<Project>({
+      id: "dddd1111222233334444555566667777",
+      user_id: USER,
+      name: "Target Project"
+    });
+    const asset = await Asset.create<Asset>({
+      user_id: USER,
+      name: "animatic.png",
+      content_type: "image/png"
+    });
+    const ctx = makeContext();
+
+    const moved = (await asTool("update_asset", ctx).process(ctx, {
+      asset_id: asset.id,
+      project_id: target.id.slice(0, 12)
+    })) as Record<string, unknown>;
+    expect(moved.id).toBe(asset.id);
+    expect(moved.project_id).toBe(target.id);
+    expect((await Asset.find(USER, asset.id))?.project_id).toBe(target.id);
+
+    const listed = (await asTool("list_assets", ctx).process(ctx, {
+      project_id: target.id.slice(0, 12)
+    })) as { assets: Array<{ id: string; project_id: string }> };
+    expect(listed.assets.map((entry) => entry.id)).toEqual([asset.id]);
+    expect(listed.assets[0]?.project_id).toBe(target.id);
+
+    const got = (await asTool("get_asset", ctx).process(ctx, {
+      asset_id: asset.id,
+      project_id: target.id.slice(0, 12)
+    })) as Record<string, unknown>;
+    expect(got.id).toBe(asset.id);
+    expect(got.project_id).toBe(target.id);
+
+    const searched = (await asTool("asset_search", ctx).process(ctx, {
+      query: "animatic",
+      project_id: target.id.slice(0, 12)
+    })) as { assets: Array<{ asset_id: string }> };
+    expect(searched.assets.map((entry) => entry.asset_id)).toEqual([asset.id]);
+  });
+
+  it("move_to_project moves an asset through run.store when getProject and updateAsset are wired", async () => {
+    const projectId = "eeee1111222233334444555566667777";
+    const assetId = "ffff1111222233334444555566667777";
+    const updateAssetSpy = vi.fn(async ({ id, projectId: nextProjectId }) => ({
+      id,
+      user_id: USER,
+      project_id: nextProjectId,
+      name: "vo.wav",
+      content_type: "audio/wav",
+      created_at: "2026-01-01T00:00:00.000Z"
+    }));
+    const run = createCapabilityRun({
+      context: makeContext(),
+      gate: UNGATED,
+      store: {
+        getProject: async ({ id }) =>
+          id === projectId || id === projectId.slice(0, 12)
+            ? {
+                id: projectId,
+                name: "Episode 01",
+                kind: "video",
+                isPersonal: false,
+                threadId: null,
+                archivedAt: null,
+                createdAt: "2026-01-01T00:00:00.000Z",
+                updatedAt: "2026-01-01T00:00:00.000Z"
+              }
+            : null,
+        updateAsset: updateAssetSpy
+      }
+    });
+
+    const moved = (await run.invoke("move_to_project", {
+      type: "asset",
+      id: assetId,
+      project_id: projectId.slice(0, 12)
+    })) as Record<string, unknown>;
+    expect(moved).toEqual({
+      moved: true,
+      type: "asset",
+      id: assetId,
+      project_id: projectId
+    });
+    expect(updateAssetSpy).toHaveBeenCalledWith({
+      userId: USER,
+      id: assetId,
+      projectId,
+      parentId: USER
+    });
+  });
+
+  it("resets parent_id to user root when moving a nested asset to another project and refuses moving folders across projects", async () => {
+    const target = await Project.create<Project>({
+      id: "abcd1111222233334444555566667777",
+      user_id: USER,
+      name: "Destination"
+    });
+    const folder = await Asset.create<Asset>({
+      user_id: USER,
+      name: "Subfolder",
+      content_type: "folder"
+    });
+    const nested = await Asset.create<Asset>({
+      user_id: USER,
+      name: "nested.png",
+      content_type: "image/png",
+      parent_id: folder.id
+    });
+    const ctx = makeContext();
+
+    const folderMove = (await asTool("update_asset", ctx).process(ctx, {
+      asset_id: folder.id,
+      project_id: target.id
+    })) as Record<string, unknown>;
+    expect(String(folderMove.error)).toContain("Folders cannot be moved");
+
+    const moved = (await asTool("update_asset", ctx).process(ctx, {
+      asset_id: nested.id,
+      project_id: target.id
+    })) as Record<string, unknown>;
+    expect(moved.project_id).toBe(target.id);
+    expect(moved.parent_id).toBe(USER);
+    expect((await Asset.find(USER, nested.id))?.parent_id).toBe(USER);
+  });
+
+  it("refuses explicit project_id when store lacks getProject instead of passing an unresolved prefix", async () => {
+    const run = createCapabilityRun({
+      context: makeContext({
+        hasModelInterface: (name: string) => name === "createAsset",
+        createAsset: vi.fn()
+      }),
+      gate: UNGATED,
+      store: {
+        ownsProject: async () => true
+      }
+    });
+
+    const result = (await run.invoke("save_asset", {
+      name: "note.txt",
+      content: "hello",
+      project_id: "abcd12345678"
+    })) as Record<string, unknown>;
+    expect(result.success).toBe(false);
+    expect(String(result.error)).toContain("Project lookup is not available");
+  });
+
+  it("storage-only save_asset and read_asset honor explicit project_id and reject directory traversal", async () => {
+    const target = await Project.create<Project>({
+      id: "99991111222233334444555566667777",
+      user_id: USER,
+      name: "Storage Project"
+    });
+    const stored = new Map<string, Uint8Array>();
+    const ctx = makeContext({
+      hasModelInterface: () => false,
+      storage: {
+        store: vi.fn(async (key: string, data: Uint8Array) => {
+          stored.set(`memory://${key}`, data);
+          return `memory://${key}`;
+        }),
+        retrieve: vi.fn(async (uri: string) => stored.get(uri) ?? null)
+      }
+    });
+
+    const traversal = (await asTool("save_asset", ctx).process(ctx, {
+      name: "bad.txt",
+      content: "nope",
+      project_id: target.id,
+      directory: "../escape"
+    })) as Record<string, unknown>;
+    expect(traversal.success).toBe(false);
+    expect(String(traversal.error)).toContain("Invalid directory");
+
+    const saved = (await asTool("save_asset", ctx).process(ctx, {
+      name: "ok.txt",
+      content: "in-target-project",
+      project_id: target.id.slice(0, 12),
+      directory: "notes"
+    })) as Record<string, unknown>;
+    expect(saved.success).toBe(true);
+    expect(saved.uri).toBe(`memory://projects/${target.id}/assets/notes/ok.txt`);
+
+    const readBack = (await asTool("read_asset", ctx).process(ctx, {
+      name: "notes/ok.txt",
+      project_id: target.id.slice(0, 12)
+    })) as Record<string, unknown>;
+    expect(readBack.success).toBe(true);
+    expect(readBack.content).toBe("in-target-project");
+  });
+
+  it("list_assets with query pages past 200 and returns the search continuation cursor (F20)", async () => {
+    const makeRow = (i: number) => ({
+      id: `f0${i.toString(16).padStart(30, "0")}`,
+      user_id: USER,
+      project_id: `personal:${USER}`,
+      name: `shot-${i}.png`,
+      content_type: "image/png",
+      created_at: `2026-01-01T00:00:${String(i % 60).padStart(2, "0")}.000Z`
+    });
+    const searchAssetsSpy = vi
+      .fn()
+      .mockResolvedValueOnce({
+        assets: Array.from({ length: 200 }, (_, i) => makeRow(i)),
+        total: 310,
+        matchedFields: {},
+        nextCursor: "200"
+      })
+      .mockResolvedValueOnce({
+        assets: Array.from({ length: 50 }, (_, i) => makeRow(200 + i)),
+        total: 310,
+        matchedFields: {},
+        nextCursor: "250"
+      });
+    const run = createCapabilityRun({
+      context: makeContext(),
+      gate: UNGATED,
+      store: { searchAssets: searchAssetsSpy }
+    });
+
+    const first = (await run.invoke("list_assets", {
+      query: "shot",
+      limit: 250
+    })) as { assets: Array<{ id: string }>; next: string | null };
+
+    expect(first.assets).toHaveLength(250);
+    expect(first.next).toBe("250");
+    expect(searchAssetsSpy).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({ query: "shot", limit: 200 })
+    );
+    expect(searchAssetsSpy).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({ query: "shot", limit: 50, cursor: "200" })
+    );
+
+    searchAssetsSpy.mockResolvedValueOnce({
+      assets: [makeRow(250)],
+      total: 310,
+      matchedFields: {},
+      nextCursor: "251"
+    });
+    const resumed = (await run.invoke("list_assets", {
+      query: "shot",
+      limit: 1,
+      cursor: "250"
+    })) as { assets: Array<{ id: string }>; next: string | null };
+    expect(resumed.assets.map((a) => a.id)).toEqual([makeRow(250).id]);
+    expect(resumed.next).toBe("251");
+  });
+
+  it("list_assets reports truncation when searchAssets repeats a cursor (F20)", async () => {
+    const row = {
+      id: `f1${"0".repeat(30)}`,
+      user_id: USER,
+      project_id: `personal:${USER}`,
+      name: "shot-0.png",
+      content_type: "image/png",
+      created_at: "2026-01-01T00:00:00.000Z"
+    };
+    const searchAssetsSpy = vi.fn().mockResolvedValue({
+      assets: [row],
+      total: 50,
+      matchedFields: {},
+      nextCursor: "stuck"
+    });
+    const run = createCapabilityRun({
+      context: makeContext(),
+      gate: UNGATED,
+      store: { searchAssets: searchAssetsSpy }
+    });
+
+    const result = (await run.invoke("list_assets", {
+      query: "shot",
+      limit: 5
+    })) as { assets: unknown[]; next: string | null; truncated?: boolean; warning?: string };
+    expect(result.assets).toHaveLength(1);
+    expect(result.next).toBeNull();
+    expect(result.truncated).toBe(true);
+    expect(result.warning).toContain("repeated cursor");
+  });
+
+  it("drizzle-fallback-store searchAssets forwards cursor and returns nextCursor (F20)", async () => {
+    const projectId = `personal:${USER}`;
+    for (let i = 0; i < 4; i += 1) {
+      await Asset.create({
+        user_id: USER,
+        project_id: projectId,
+        name: `paged-banner-${i}.png`,
+        content_type: "image/png"
+      });
+    }
+    const ctx = makeContext();
+    const page1 = (await asTool("list_assets", ctx).process(ctx, {
+      query: "paged-banner",
+      limit: 2
+    })) as { assets: Array<{ id: string }>; next: string | null };
+    expect(page1.assets).toHaveLength(2);
+    expect(page1.next).toBeTruthy();
+
+    const page2 = (await asTool("list_assets", ctx).process(ctx, {
+      query: "paged-banner",
+      limit: 2,
+      cursor: page1.next
+    })) as { assets: Array<{ id: string }>; next: string | null };
+    expect(page2.assets).toHaveLength(2);
+    expect(page2.next).toBeNull();
+    expect(
+      new Set([...page1.assets.map((a) => a.id), ...page2.assets.map((a) => a.id)]).size
+    ).toBe(4);
+  });
 });

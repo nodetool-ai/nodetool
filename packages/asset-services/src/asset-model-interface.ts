@@ -40,6 +40,11 @@ export interface CreateAssetArgs {
    * file is written there instead of under a free name in `Generated/`.
    */
   path?: string | null;
+  /**
+   * Project-relative subdirectory used when `path` is absent (defaults to
+   * `Generated/`). Empty string targets the project folder root.
+   */
+  directory?: string | null;
 }
 
 /**
@@ -75,6 +80,9 @@ export async function createAssetModelInterface(
         : null
   };
   if (args.path) save.path = args.path;
+  if (args.directory !== undefined && args.directory !== null) {
+    save.directory = args.directory;
+  }
   return saveProjectAsset(save);
 }
 

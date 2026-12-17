@@ -103,6 +103,7 @@ const SURFACE_FOCUS: Record<string, UiSurfaceType | undefined> = {
   jsscript: "jsscript",
   svg: "svg",
   audio: "audio",
+  entity: "entity",
   app: "app",
   "workflow-authoring": "workflow"
 };

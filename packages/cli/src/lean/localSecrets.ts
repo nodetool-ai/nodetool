@@ -3,6 +3,7 @@ import { existsSync, renameSync, rmSync } from "node:fs";
 import { open, readFile, realpath, rm } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 import { getDefaultDbPath } from "@nodetool-ai/config";
 import {
@@ -13,10 +14,53 @@ import {
   type CanonicalDbLocation,
   type WriterLockHandle
 } from "@nodetool-ai/config/writer-lock";
+import {
+  ClientErrorCode,
+  DaemonCapability,
+  DaemonClient,
+  LOCAL_USER_ID as DAEMON_LOCAL_USER_ID,
+  daemonBinary
+} from "@nodetool-ai/daemon-client";
 import { createSqliteRepository } from "@nodetool-ai/database-sqlite";
+import { decrypt } from "@nodetool-ai/security-core";
 import { isCallable, isNonNullObject } from "./predicates.js";
 
 type Repository = ReturnType<typeof createSqliteRepository>;
+
+/**
+ * Whether local secret operations should route through `nodetool-daemon`
+ * (`secrets.v1`) instead of opening `@nodetool-ai/database-sqlite` under
+ * `writer.lock`.
+ *
+ * Uses the daemon only for the single local owner (`"1"`), on a persistent
+ * disk database, when `NODETOOL_DAEMON !== "0"` and either
+ * `NODETOOL_DAEMON === "1"` or `daemonBinary(...)` locates `nodetool-daemon`.
+ */
+export function usesDaemonLocalSecretStore(
+  env: NodeJS.ProcessEnv,
+  userId: string,
+  daemonPath?: string
+): boolean {
+  if (env.NODETOOL_DAEMON === "0") {
+    return false;
+  }
+  if (userId !== DAEMON_LOCAL_USER_ID) {
+    return false;
+  }
+  let targetSpec: ReturnType<typeof classifySqliteTarget>;
+  try {
+    targetSpec = classifySqliteTarget(getDefaultDbPath(env));
+  } catch {
+    return false;
+  }
+  if (targetSpec.transient) {
+    return false;
+  }
+  if (env.NODETOOL_DAEMON === "1") {
+    return true;
+  }
+  return daemonBinary(daemonPath, { env }) !== null;
+}
 
 /**
  * The local secret store is the application database that every run reads
@@ -278,10 +322,315 @@ export async function migrateLegacySecrets(
 export interface LocalSecretStoreOptions {
   readonly env: NodeJS.ProcessEnv;
   readonly userId: string;
+  /** Optional explicit path to the `nodetool-daemon` executable. */
+  readonly daemonPath?: string;
   /** Called once for each legacy database that contributed secrets. */
   readonly onMigrated?: (migration: SecretMigration, target: string) => void;
   /** Optional hook invoked immediately before atomic marker rename (for deterministic testing). */
   readonly beforeMarkerCommit?: () => Promise<void> | void;
+}
+
+const legacySecretRowSchema = z.object({
+  key: z.string(),
+  encrypted_value: z.string()
+});
+
+const daemonSecretsListResultSchema = z.object({
+  secrets: z.array(z.unknown())
+});
+
+const daemonSecretNameEntrySchema = z.object({
+  name: z.string()
+});
+
+const daemonSecretGetResultSchema = z.object({
+  value: z.string()
+});
+
+const daemonSecretSetResultSchema = z.object({
+  created: z.boolean()
+});
+
+const secretPutDocumentSchema = z.object({
+  key: z.string().min(1).optional().catch(undefined),
+  id: z.string().min(1).optional().catch(undefined),
+  value: z.string().optional().catch(undefined),
+  encrypted_value: z.string().optional().catch(undefined),
+  description: z.string().optional().catch(undefined)
+});
+
+function isNotFoundDaemonError(error: unknown): boolean {
+  return isNonNullObject(error) && "code" in error && error.code === "not_found";
+}
+
+function readLegacySecretsReadOnly(
+  legacyDbPath: string,
+  userId: string
+): Array<{ readonly key: string; readonly encrypted_value: string }> {
+  const db = new DatabaseSync(legacyDbPath, { readOnly: true });
+  try {
+    const table = db
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'nodetool_secrets'")
+      .get();
+    if (!table) {
+      return [];
+    }
+    const rows = db
+      .prepare("SELECT key, encrypted_value FROM nodetool_secrets WHERE user_id = ? ORDER BY key")
+      .all(userId);
+    const out: Array<{ readonly key: string; readonly encrypted_value: string }> = [];
+    for (const row of rows) {
+      const parsed = legacySecretRowSchema.safeParse(row);
+      if (parsed.success) {
+        out.push({ key: parsed.data.key, encrypted_value: parsed.data.encrypted_value });
+      }
+    }
+    return out;
+  } finally {
+    db.close();
+  }
+}
+
+async function listDaemonSecretNames(client: DaemonClient): Promise<string[]> {
+  const reply = await client.call("secrets.list", {});
+  const parsed = daemonSecretsListResultSchema.safeParse(reply.result);
+  if (!parsed.success) {
+    return [];
+  }
+  const names: string[] = [];
+  for (const entry of parsed.data.secrets) {
+    const parsedEntry = daemonSecretNameEntrySchema.safeParse(entry);
+    if (parsedEntry.success) {
+      names.push(parsedEntry.data.name);
+    }
+  }
+  return names;
+}
+
+function createDaemonSecretRepository(client: DaemonClient, localUserId: string): Repository {
+  const unsupportedKind = (kind: string): never => {
+    throw new Error(`Daemon local secret repository only supports "secrets" (got "${kind}")`);
+  };
+  return {
+    async list(kind, userId) {
+      if (kind !== "secrets") {
+        unsupportedKind(kind);
+      }
+      if (userId !== localUserId) {
+        return [];
+      }
+      const names = await listDaemonSecretNames(client);
+      return names.map((name) => ({
+        id: name,
+        user_id: userId,
+        key: name,
+        encrypted_value: "",
+        description: "",
+        created_at: "",
+        updated_at: ""
+      }));
+    },
+    async get(kind, userId, id) {
+      if (kind !== "secrets") {
+        unsupportedKind(kind);
+      }
+      if (userId !== localUserId) {
+        return null;
+      }
+      try {
+        const reply = await client.call("secrets.get", { name: id });
+        const parsed = daemonSecretGetResultSchema.safeParse(reply.result);
+        if (!parsed.success) {
+          return null;
+        }
+        return {
+          id,
+          user_id: userId,
+          key: id,
+          value: parsed.data.value,
+          encrypted_value: "",
+          description: "",
+          created_at: "",
+          updated_at: ""
+        };
+      } catch (error) {
+        if (isNotFoundDaemonError(error)) {
+          return null;
+        }
+        throw error;
+      }
+    },
+    async put(kind, userId, document) {
+      if (kind !== "secrets") {
+        unsupportedKind(kind);
+      }
+      if (userId !== localUserId) {
+        throw new Error("Daemon secrets are only available for the local owner");
+      }
+      const parsed = secretPutDocumentSchema.safeParse(document);
+      const fields = parsed.success ? parsed.data : {};
+      const name = fields.key ?? fields.id ?? "";
+      if (!name) {
+        throw new Error("Secret key is required");
+      }
+      const value = fields.value ?? fields.encrypted_value ?? "";
+      await client.call("secrets.set", { name, value });
+      const now = new Date().toISOString();
+      return {
+        id: name,
+        user_id: userId,
+        key: name,
+        encrypted_value: "",
+        description: fields.description ?? "",
+        created_at: now,
+        updated_at: now
+      };
+    },
+    async delete(kind, userId, id) {
+      if (kind !== "secrets") {
+        unsupportedKind(kind);
+      }
+      if (userId !== localUserId) {
+        return false;
+      }
+      try {
+        await client.call("secrets.remove", { name: id });
+        return true;
+      } catch (error) {
+        if (isNotFoundDaemonError(error)) {
+          return false;
+        }
+        throw error;
+      }
+    },
+    close() {
+      // DaemonClient lifecycle is owned by withLocalSecretStore.
+    }
+  };
+}
+
+/** Daemon capability advertising atomic `secrets.set(..., { ifAbsent: true })` support. */
+export const SECRETS_IF_ABSENT_CAPABILITY = DaemonCapability.secretsIfAbsent;
+
+function isMissingCapabilityDaemonError(error: unknown): boolean {
+  return (
+    isNonNullObject(error) &&
+    "code" in error &&
+    error.code === ClientErrorCode.missingCapability
+  );
+}
+
+function hasSecretsIfAbsentCapability(client: DaemonClient): boolean {
+  return (
+    client.capabilities instanceof Set &&
+    client.capabilities.has(SECRETS_IF_ABSENT_CAPABILITY)
+  );
+}
+
+async function migrateLegacySecretsToDaemon(
+  client: DaemonClient,
+  legacyPath: string,
+  userId: string,
+  env: NodeJS.ProcessEnv,
+  options: {
+    readonly extraMigratedUsers?: readonly string[];
+    readonly beforeMarkerCommit?: () => Promise<void> | void;
+  } = {}
+): Promise<SecretMigration | null> {
+  if (!existsSync(legacyPath)) {
+    return null;
+  }
+  const canonicalDone = await migratedUsers(legacyPath);
+  const done = [...new Set([...canonicalDone, ...(options.extraMigratedUsers ?? [])])];
+  if (done.includes(userId)) {
+    if (done.length > canonicalDone.length) {
+      try {
+        await writeMarkerAtomically(markerPath(legacyPath), done, {
+          beforeCommit: options.beforeMarkerCommit
+        });
+      } catch {
+        // Read-only legacy directory: ignore best-effort marker merge.
+      }
+    }
+    return null;
+  }
+
+  // Older `secrets.v1` daemons ignore `ifAbsent: true` and upsert unconditionally,
+  // which could overwrite a newer secret during concurrent runs. Refuse legacy
+  // import and leave `.secrets-migrated.json` unwritten until the daemon
+  // advertises `secrets.if_absent.v1`.
+  if (!hasSecretsIfAbsentCapability(client)) {
+    return null;
+  }
+
+  const legacyRows = readLegacySecretsReadOnly(legacyPath, userId);
+  const present = new Set(await listDaemonSecretNames(client));
+  const copied: string[] = [];
+  const masterKey = env.SECRETS_MASTER_KEY;
+  let skippedUnreadable = false;
+
+  for (const row of legacyRows) {
+    if (present.has(row.key)) {
+      continue;
+    }
+    if (!masterKey) {
+      skippedUnreadable = true;
+      continue;
+    }
+    let plaintext: string;
+    try {
+      plaintext = decrypt(masterKey, userId, row.encrypted_value);
+    } catch {
+      skippedUnreadable = true;
+      continue;
+    }
+    if (!plaintext.trim()) {
+      continue;
+    }
+    // Re-verify capability on every write AND enforce it inside DaemonClient
+    // across reconnects so a mid-migration downgrade to a `secrets.v1`-only
+    // daemon aborts without sending `secrets.set` or writing the marker.
+    if (!hasSecretsIfAbsentCapability(client)) {
+      return null;
+    }
+    let reply: Awaited<ReturnType<DaemonClient["call"]>>;
+    try {
+      reply = await client.call(
+        "secrets.set",
+        {
+          name: row.key,
+          value: plaintext,
+          ifAbsent: true
+        },
+        undefined,
+        {
+          requireCapabilities: [SECRETS_IF_ABSENT_CAPABILITY]
+        }
+      );
+    } catch (error) {
+      if (isMissingCapabilityDaemonError(error)) {
+        return null;
+      }
+      throw error;
+    }
+    present.add(row.key);
+    const parsedSetResult = daemonSecretSetResultSchema.safeParse(reply.result);
+    const created = parsedSetResult.success ? parsedSetResult.data.created : true;
+    if (created) {
+      copied.push(row.key);
+    }
+  }
+
+  if (!skippedUnreadable) {
+    try {
+      await writeMarkerAtomically(markerPath(legacyPath), [...done, userId], {
+        beforeCommit: options.beforeMarkerCommit
+      });
+    } catch {
+      // Read-only legacy directory: next run copies nothing new because keys are already present.
+    }
+  }
+  return { from: legacyPath, copied };
 }
 
 function createLockGuardedRepository(
@@ -392,6 +741,86 @@ export async function withLocalSecretStore<T>(options: LocalSecretStoreOptions &
       aliasMarkerPath: aliasMarkerExists ? aliasMarker : null,
       aliasDir: aliasMarkerExists ? aliasDir : null
     });
+  }
+
+  if (usesDaemonLocalSecretStore(options.env, options.userId, options.daemonPath) && targetLocation) {
+    const connectOptions: Parameters<typeof DaemonClient.connect>[0] = {
+      database: effectiveTarget,
+      identity: { kind: "trusted", name: "nodetool-cli" },
+      want: [DaemonCapability.secrets]
+    };
+    const configuredDaemonPath = options.daemonPath ?? options.env.NODETOOL_DAEMON_PATH;
+    if (configuredDaemonPath) {
+      connectOptions.daemonPath = configuredDaemonPath;
+    }
+    const client = await DaemonClient.connect(connectOptions);
+    try {
+      const markerGuard: MarkerCommitGuard = {
+        beforeCommit: options.beforeMarkerCommit
+      };
+      for (const marker of markersToSync) {
+        const latestCanonical = await migratedUsers(marker.canonicalDbPath);
+        const latestAlias =
+          marker.aliasMarkerPath !== null && existsSync(marker.aliasMarkerPath)
+            ? await migratedUsers(marker.rawPath)
+            : [];
+        const combined = [...new Set([...latestCanonical, ...latestAlias])];
+        try {
+          await writeMarkerAtomically(markerPath(marker.canonicalDbPath), combined, markerGuard);
+        } catch {
+          // Read-only canonical legacy directory: ignore best-effort marker merge.
+        }
+        if (
+          marker.aliasMarkerPath !== null &&
+          marker.aliasMarkerPath !== markerPath(marker.canonicalDbPath) &&
+          existsSync(marker.aliasMarkerPath)
+        ) {
+          try {
+            await writeMarkerAtomically(marker.aliasMarkerPath, combined, markerGuard);
+          } catch {
+            // Read-only alias directory: ignore best-effort marker merge.
+          }
+        }
+      }
+      for (const item of pendingLegacy) {
+        const latestAlias =
+          item.aliasMarkerPath !== null && existsSync(item.aliasMarkerPath)
+            ? await migratedUsers(item.rawPath)
+            : [];
+        const migration = await migrateLegacySecretsToDaemon(
+          client,
+          item.canonicalDbPath,
+          options.userId,
+          options.env,
+          {
+            extraMigratedUsers: latestAlias,
+            beforeMarkerCommit: options.beforeMarkerCommit
+          }
+        );
+        if (
+          migration !== null &&
+          item.aliasMarkerPath !== null &&
+          item.aliasMarkerPath !== markerPath(item.canonicalDbPath) &&
+          existsSync(item.aliasMarkerPath)
+        ) {
+          const latestCanonical = await migratedUsers(item.canonicalDbPath);
+          const currentAlias = await migratedUsers(item.rawPath);
+          const combined = [...new Set([...latestCanonical, ...currentAlias])];
+          try {
+            await writeMarkerAtomically(item.aliasMarkerPath, combined, markerGuard);
+          } catch {
+            // Read-only alias directory: ignore best-effort marker sync.
+          }
+        }
+        if (migration && migration.copied.length > 0) {
+          options.onMigrated?.({ from: item.rawPath, copied: migration.copied }, target);
+        }
+      }
+      const repository = createDaemonSecretRepository(client, options.userId);
+      return await operate(repository);
+    } finally {
+      await client.close();
+    }
   }
 
   // Include EVERY marker destination directory (canonical + alias-side) in the

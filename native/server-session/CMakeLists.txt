@@ -97,7 +97,9 @@ if(BUILD_TESTING)
             feed_a4r2_hardening
             session_a4r3_egress_and_probe
             session_a4r3_concurrency_and_lifetime
-            transport_and_feed_a4r3_hardening)
+            transport_and_feed_a4r3_hardening
+            feed_ws_connect_exception_recovery
+            feed_open_project_reconnect_race)
         add_test(NAME server_session_${case} COMMAND tst_server_session ${case})
         set_tests_properties(server_session_${case} PROPERTIES TIMEOUT 30)
     endforeach()

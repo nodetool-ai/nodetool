@@ -2,8 +2,9 @@
  * SQLite-backed vector store using sqlite-vec extension.
  *
  * Replaces ChromaDB with a zero-dependency embedded vector database.
- * Uses node:sqlite for the database driver and sqlite-vec for
- * vector similarity search.
+ * Uses node:sqlite + sqlite-vec locally, or delegates over `nodetool-daemon`'s
+ * `sql.vectors.v1` (`database: "vectors"`) when a daemon client advertising
+ * that capability is active (Q6).
  */
 
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
@@ -11,13 +12,81 @@ import * as sqliteVec from "sqlite-vec";
 import { dirname } from "node:path";
 import { mkdirSync } from "node:fs";
 import { createLogger, getDefaultVectorstoreDbPath } from "@nodetool-ai/config";
-import { runSqliteTransaction } from "@nodetool-ai/models-core/node-sqlite";
 
 const log = createLogger("nodetool.vectorstore.sqlite-vec");
+
+/** Daemon capability required to route local vectorstore SQL to `database: "vectors"`. */
+export const SQL_VECTORS_CAPABILITY = "sql.vectors.v1";
 
 // ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------
+
+export type VectorSqlValue = null | boolean | number | bigint | string | Uint8Array;
+
+export interface VectorDaemonWelcome {
+  readonly capabilities?: readonly string[];
+  readonly vectorDatabase?: string;
+}
+
+export interface VectorDaemonCallOptions {
+  readonly database?: "main" | "vectors";
+  readonly txId?: string;
+  readonly assertWelcome?: (welcome: VectorDaemonWelcome) => void;
+}
+
+export interface VectorDaemonTx {
+  query(
+    sql: string,
+    params?: readonly VectorSqlValue[],
+    options?: { assertWelcome?: (welcome: VectorDaemonWelcome) => void }
+  ): Promise<{ columns: string[]; rows: VectorSqlValue[][] }>;
+  exec(
+    sql: string,
+    params?: readonly VectorSqlValue[],
+    options?: { assertWelcome?: (welcome: VectorDaemonWelcome) => void }
+  ): Promise<{ changes: number; lastInsertRowid: number | bigint }>;
+}
+
+/**
+ * Structural subset of `DaemonClient` (`@nodetool-ai/daemon-client`) used when
+ * delegating vector queries and writes to `nodetool-daemon` (`database: "vectors"`).
+ */
+export interface VectorDaemonClient {
+  readonly capabilities?: ReadonlySet<string>;
+  readonly vectorDatabase?: string;
+  readonly welcome?: VectorDaemonWelcome;
+  sqlQuery(
+    sql: string,
+    params?: readonly VectorSqlValue[],
+    options?: VectorDaemonCallOptions
+  ): Promise<{ columns: string[]; rows: VectorSqlValue[][] }>;
+  sqlExec(
+    sql: string,
+    params?: readonly VectorSqlValue[],
+    options?: VectorDaemonCallOptions
+  ): Promise<{ changes: number; lastInsertRowid: number | bigint }>;
+  withSqlTransaction<T>(
+    fn: (tx: VectorDaemonTx) => Promise<T>,
+    options?: VectorDaemonCallOptions
+  ): Promise<T>;
+}
+
+export interface SqliteVecStoreOptions {
+  /** Delegate all vector SQL to this daemon client with `database: "vectors"`. */
+  readonly daemonClient?: VectorDaemonClient | null;
+  /**
+   * Optional dynamic guard evaluated before every daemon SQL call (e.g. W2-15
+   * path parity check across daemon reconnects). Returning false refuses daemon
+   * delegation rather than silently reading/writing a different vector DB.
+   */
+  readonly validateDaemon?: ((client: VectorDaemonClient) => boolean) | null;
+}
+
+export interface DefaultVectorDaemonOptions {
+  /** Dynamic predicate checked on singleton creation and before every daemon SQL call. */
+  readonly validateDaemon?: ((client: VectorDaemonClient) => boolean) | null;
+}
 
 export interface CollectionMetadata {
   [key: string]: string | number | boolean | undefined;
@@ -57,6 +126,189 @@ export interface GetResult {
 export const PARTITION_KEY_METADATA_KEY = "partition_key";
 /** Collection metadata key recording the vector dimension once known. */
 export const DIMENSION_METADATA_KEY = "dimension";
+
+interface SqlRunner {
+  queryAll<T extends Record<string, unknown>>(
+    sql: string,
+    params?: readonly VectorSqlValue[]
+  ): Promise<T[]>;
+  queryOne<T extends Record<string, unknown>>(
+    sql: string,
+    params?: readonly VectorSqlValue[]
+  ): Promise<T | undefined>;
+  exec(
+    sql: string,
+    params?: readonly VectorSqlValue[]
+  ): Promise<{ changes: number; lastInsertRowid: number | bigint }>;
+}
+
+function rowsToObjects<T extends Record<string, unknown>>(result: {
+  columns: string[];
+  rows: VectorSqlValue[][];
+}): T[] {
+  return result.rows.map((row) => {
+    const obj: Record<string, unknown> = {};
+    for (let i = 0; i < result.columns.length; i += 1) {
+      obj[result.columns[i]!] = row[i];
+    }
+    return obj as T;
+  });
+}
+
+function toLocalSqliteParams(params: readonly VectorSqlValue[]): SQLInputValue[] {
+  return params.map((value) => {
+    if (typeof value === "boolean") {
+      return value ? 1 : 0;
+    }
+    return value;
+  });
+}
+
+function createLocalRunner(db: DatabaseSync): SqlRunner {
+  return {
+    async queryAll<T extends Record<string, unknown>>(
+      sql: string,
+      params: readonly VectorSqlValue[] = []
+    ): Promise<T[]> {
+      return db.prepare(sql).all(...toLocalSqliteParams(params)) as T[];
+    },
+    async queryOne<T extends Record<string, unknown>>(
+      sql: string,
+      params: readonly VectorSqlValue[] = []
+    ): Promise<T | undefined> {
+      return db.prepare(sql).get(...toLocalSqliteParams(params)) as T | undefined;
+    },
+    async exec(
+      sql: string,
+      params: readonly VectorSqlValue[] = []
+    ): Promise<{ changes: number; lastInsertRowid: number | bigint }> {
+      if (params.length === 0) {
+        const stmt = db.prepare(sql);
+        const info = stmt.run();
+        return {
+          changes: Number(info.changes),
+          lastInsertRowid: info.lastInsertRowid
+        };
+      }
+      const info = db.prepare(sql).run(...toLocalSqliteParams(params));
+      return {
+        changes: Number(info.changes),
+        lastInsertRowid: info.lastInsertRowid
+      };
+    }
+  };
+}
+
+function buildAssertWelcomeGuard(
+  client: VectorDaemonClient,
+  validateDaemon: ((client: VectorDaemonClient) => boolean) | null
+): ((welcome: VectorDaemonWelcome) => void) | undefined {
+  if (!validateDaemon) {
+    return undefined;
+  }
+  return (welcome: VectorDaemonWelcome): void => {
+    const capabilities =
+      welcome.capabilities !== undefined
+        ? new Set(welcome.capabilities)
+        : client.capabilities;
+    if (capabilities && !capabilities.has(SQL_VECTORS_CAPABILITY)) {
+      throw new Error(
+        `Daemon no longer advertises ${SQL_VECTORS_CAPABILITY}; refusing vector SQL delegation`
+      );
+    }
+    const snapshot: VectorDaemonClient = {
+      ...client,
+      capabilities,
+      welcome,
+      vectorDatabase: welcome.vectorDatabase
+    };
+    if (!validateDaemon(snapshot)) {
+      throw new Error(
+        "Daemon vector database no longer matches expected VECTORSTORE_DB_PATH; refusing vector SQL delegation"
+      );
+    }
+  };
+}
+
+function createDaemonRunner(
+  client: VectorDaemonClient,
+  assertWelcome?: (welcome: VectorDaemonWelcome) => void
+): SqlRunner {
+  const callOptions: VectorDaemonCallOptions = assertWelcome
+    ? { database: "vectors", assertWelcome }
+    : { database: "vectors" };
+  return {
+    async queryAll<T extends Record<string, unknown>>(
+      sql: string,
+      params: readonly VectorSqlValue[] = []
+    ): Promise<T[]> {
+      const result = await client.sqlQuery(
+        sql,
+        params.length > 0 ? params : undefined,
+        callOptions
+      );
+      return rowsToObjects<T>(result);
+    },
+    async queryOne<T extends Record<string, unknown>>(
+      sql: string,
+      params: readonly VectorSqlValue[] = []
+    ): Promise<T | undefined> {
+      const result = await client.sqlQuery(
+        sql,
+        params.length > 0 ? params : undefined,
+        callOptions
+      );
+      return rowsToObjects<T>(result)[0];
+    },
+    async exec(
+      sql: string,
+      params: readonly VectorSqlValue[] = []
+    ): Promise<{ changes: number; lastInsertRowid: number | bigint }> {
+      return client.sqlExec(
+        sql,
+        params.length > 0 ? params : undefined,
+        callOptions
+      );
+    }
+  };
+}
+
+function createDaemonTxRunner(
+  tx: VectorDaemonTx,
+  assertWelcome?: (welcome: VectorDaemonWelcome) => void
+): SqlRunner {
+  const txOptions = assertWelcome ? { assertWelcome } : undefined;
+  return {
+    async queryAll<T extends Record<string, unknown>>(
+      sql: string,
+      params: readonly VectorSqlValue[] = []
+    ): Promise<T[]> {
+      const result = await tx.query(
+        sql,
+        params.length > 0 ? params : undefined,
+        txOptions
+      );
+      return rowsToObjects<T>(result);
+    },
+    async queryOne<T extends Record<string, unknown>>(
+      sql: string,
+      params: readonly VectorSqlValue[] = []
+    ): Promise<T | undefined> {
+      const result = await tx.query(
+        sql,
+        params.length > 0 ? params : undefined,
+        txOptions
+      );
+      return rowsToObjects<T>(result)[0];
+    },
+    async exec(
+      sql: string,
+      params: readonly VectorSqlValue[] = []
+    ): Promise<{ changes: number; lastInsertRowid: number | bigint }> {
+      return tx.exec(sql, params.length > 0 ? params : undefined, txOptions);
+    }
+  };
+}
 
 /** Read a float32 little-endian buffer written by `serializeEmbedding`. */
 function deserializeEmbedding(bytes: Uint8Array): number[] {
@@ -145,26 +397,25 @@ export class VecCollection {
   }
 
   /** Get the vector dimension for this collection (recorded, else from the first stored doc, else 0). */
-  private getDimension(): number {
+  private async getDimension(): Promise<number> {
     const recorded = this.metadata[DIMENSION_METADATA_KEY];
     if (typeof recorded === "number" && recorded > 0) return recorded;
-    const row = this.db
-      .prepare(
-        `SELECT embedding FROM "${this.docsTable}" WHERE embedding IS NOT NULL LIMIT 1`
-      )
-      .get() as { embedding: Uint8Array } | undefined;
-    if (!row) return 0;
+    const row = await this.store._queryOne<{ embedding: Uint8Array }>(
+      `SELECT embedding FROM "${this.docsTable}" WHERE embedding IS NOT NULL LIMIT 1`
+    );
+    if (!row || !(row.embedding instanceof Uint8Array)) return 0;
     // Each float32 = 4 bytes
     return row.embedding.byteLength / 4;
   }
 
   /** Ensure the vec0 virtual table exists with the right dimensions. */
-  private ensureIndex(dimension: number): void {
+  private async ensureIndex(dimension: number): Promise<void> {
     if (dimension <= 0) return;
 
-    const exists = this.db
-      .prepare(`SELECT name FROM sqlite_master WHERE type='table' AND name=?`)
-      .get(this.idxTable) as { name: string } | undefined;
+    const exists = await this.store._queryOne<{ name: string }>(
+      `SELECT name FROM sqlite_master WHERE type='table' AND name=?`,
+      [this.idxTable]
+    );
 
     if (!exists) {
       // A partitioned index keeps one partition per value of the key, so a
@@ -172,55 +423,62 @@ export class VecCollection {
       const columns = this.partitionKey
         ? `partition text partition key, embedding float[${dimension}]`
         : `embedding float[${dimension}]`;
-      this.db.exec(
+      await this.store._exec(
         `CREATE VIRTUAL TABLE IF NOT EXISTS "${this.idxTable}" USING vec0(${columns})`
       );
 
       // Backfill any existing docs that have embeddings but no vec_rowid
-      const docs = this.db
-        .prepare(
-          `SELECT rowid, embedding, metadata FROM "${this.docsTable}" WHERE embedding IS NOT NULL AND vec_rowid IS NULL`
-        )
-        .all() as Array<{ rowid: number; embedding: Uint8Array; metadata: string }>;
+      const docs = await this.store._queryAll<{
+        rowid: number;
+        embedding: Uint8Array;
+        metadata: string;
+      }>(
+        `SELECT rowid, embedding, metadata FROM "${this.docsTable}" WHERE embedding IS NOT NULL AND vec_rowid IS NULL`
+      );
 
       if (docs.length > 0) {
-        const idxInsert = this.prepareIndexInsert();
-        const updateVecRowid = this.db.prepare(
-          `UPDATE "${this.docsTable}" SET vec_rowid = ? WHERE rowid = ?`
-        );
-        runSqliteTransaction(this.db, () => {
+        await this.store._runTransaction(async (tx) => {
           for (const doc of docs) {
-            const info = idxInsert(doc.embedding, parseMetadata(doc.metadata));
-            updateVecRowid.run(info.lastInsertRowid, doc.rowid);
+            const info = await this.insertIndexRow(
+              tx,
+              doc.embedding,
+              parseMetadata(doc.metadata)
+            );
+            await tx.exec(
+              `UPDATE "${this.docsTable}" SET vec_rowid = ? WHERE rowid = ?`,
+              [info.lastInsertRowid, doc.rowid]
+            );
           }
         });
       }
     }
-    this.recordDimension(dimension);
+    await this.recordDimension(dimension);
   }
 
-  /** An insert into the vec0 index that fills the partition column when there is one. */
-  private prepareIndexInsert(): (
+  private async insertIndexRow(
+    runner: SqlRunner,
     embedding: Uint8Array,
     metadata: Record<string, unknown> | null | undefined
-  ) => { lastInsertRowid: number | bigint } {
+  ): Promise<{ lastInsertRowid: number | bigint }> {
     if (this.partitionKey) {
-      const statement = this.db.prepare(
-        `INSERT INTO "${this.idxTable}"(partition, embedding) VALUES (?, ?)`
+      return runner.exec(
+        `INSERT INTO "${this.idxTable}"(partition, embedding) VALUES (?, ?)`,
+        [this.partitionOf(metadata), embedding]
       );
-      return (embedding, metadata) => statement.run(this.partitionOf(metadata), embedding);
     }
-    const statement = this.db.prepare(`INSERT INTO "${this.idxTable}"(embedding) VALUES (?)`);
-    return (embedding) => statement.run(embedding);
+    return runner.exec(`INSERT INTO "${this.idxTable}"(embedding) VALUES (?)`, [
+      embedding
+    ]);
   }
 
   /** Write the dimension into the collection metadata the first time it is known. */
-  private recordDimension(dimension: number): void {
+  private async recordDimension(dimension: number): Promise<void> {
     if (this.metadata[DIMENSION_METADATA_KEY] === dimension) return;
     this.metadata = { ...this.metadata, [DIMENSION_METADATA_KEY]: dimension };
-    this.db
-      .prepare(`UPDATE vec_collections SET metadata = ? WHERE id = ?`)
-      .run(JSON.stringify(this.metadata), this.collectionId);
+    await this.store._exec(
+      `UPDATE vec_collections SET metadata = ? WHERE id = ?`,
+      [JSON.stringify(this.metadata), this.collectionId]
+    );
   }
 
   /** Serialize a float32 array to a Buffer for sqlite-vec. */
@@ -233,10 +491,10 @@ export class VecCollection {
   }
 
   async count(): Promise<number> {
-    const row = this.db
-      .prepare(`SELECT COUNT(*) as cnt FROM "${this.docsTable}"`)
-      .get() as { cnt: number };
-    return row.cnt;
+    const row = await this.store._queryOne<{ cnt: number }>(
+      `SELECT COUNT(*) as cnt FROM "${this.docsTable}"`
+    );
+    return Number(row?.cnt ?? 0);
   }
 
   async add(opts: {
@@ -267,7 +525,7 @@ export class VecCollection {
 
     // Ensure vec0 index exists before inserting
     if (dimension > 0) {
-      const existing = this.getDimension();
+      const existing = await this.getDimension();
       if (existing > 0 && existing !== dimension) {
         throw new Error(
           `Collection '${this.name}' holds ${existing}-dimension vectors, got ${dimension}.`
@@ -280,38 +538,37 @@ export class VecCollection {
           );
         }
       }
-      this.ensureIndex(dimension);
+      await this.ensureIndex(dimension);
     }
 
-    const insert = this.db.prepare(
-      `INSERT INTO "${this.docsTable}" (doc_id, document, embedding, uri, metadata) VALUES (?, ?, ?, ?, ?)`
-    );
-    const idxInsert = dimension > 0 ? this.prepareIndexInsert() : null;
-    const updateVecRowid =
-      dimension > 0
-        ? this.db.prepare(
-            `UPDATE "${this.docsTable}" SET vec_rowid = ? WHERE rowid = ?`
-          )
-        : null;
-
-    runSqliteTransaction(this.db, () => {
+    await this.store._runTransaction(async (tx) => {
       for (let i = 0; i < opts.ids.length; i++) {
         const embBuf = embeddings?.[i]
           ? this.serializeEmbedding(embeddings[i])
           : null;
 
-        const info = insert.run(
-          opts.ids[i],
-          opts.documents?.[i] ?? null,
-          embBuf,
-          opts.uris?.[i] ?? null,
-          JSON.stringify(opts.metadatas?.[i] ?? {})
+        const info = await tx.exec(
+          `INSERT INTO "${this.docsTable}" (doc_id, document, embedding, uri, metadata) VALUES (?, ?, ?, ?, ?)`,
+          [
+            opts.ids[i],
+            opts.documents?.[i] ?? null,
+            embBuf,
+            opts.uris?.[i] ?? null,
+            JSON.stringify(opts.metadatas?.[i] ?? {})
+          ]
         );
 
         // Insert into vec0 index and record the mapping
-        if (embBuf && idxInsert && updateVecRowid) {
-          const idxInfo = idxInsert(embBuf, opts.metadatas?.[i]);
-          updateVecRowid.run(idxInfo.lastInsertRowid, info.lastInsertRowid);
+        if (embBuf && dimension > 0) {
+          const idxInfo = await this.insertIndexRow(
+            tx,
+            embBuf,
+            opts.metadatas?.[i]
+          );
+          await tx.exec(
+            `UPDATE "${this.docsTable}" SET vec_rowid = ? WHERE rowid = ?`,
+            [idxInfo.lastInsertRowid, info.lastInsertRowid]
+          );
         }
       }
     });
@@ -335,9 +592,11 @@ export class VecCollection {
     offset?: number;
     includeEmbeddings?: boolean;
   }): Promise<GetResult> {
-    const columns = opts?.includeEmbeddings ? "doc_id, document, uri, metadata, embedding" : "doc_id, document, uri, metadata";
+    const columns = opts?.includeEmbeddings
+      ? "doc_id, document, uri, metadata, embedding"
+      : "doc_id, document, uri, metadata";
     let sql = `SELECT ${columns} FROM "${this.docsTable}"`;
-    const params: unknown[] = [];
+    const params: VectorSqlValue[] = [];
 
     if (opts?.ids && opts.ids.length > 0) {
       sql += ` WHERE doc_id IN (${opts.ids.map(() => "?").join(",")})`;
@@ -355,28 +614,26 @@ export class VecCollection {
       params.push(opts.offset);
     }
 
-    const rows = this.db.prepare(sql).all(...(params as SQLInputValue[])) as Array<{
+    const rows = await this.store._queryAll<{
       doc_id: string;
       document: string | null;
       uri: string | null;
       metadata: string;
       embedding?: Uint8Array | null;
-    }>;
+    }>(sql, params);
 
     const result: GetResult = {
       ids: rows.map((r) => r.doc_id),
       documents: rows.map((r) => r.document),
       uris: rows.map((r) => r.uri ?? null),
-      metadatas: rows.map((r) => {
-        try {
-          return JSON.parse(r.metadata ?? "{}");
-        } catch {
-          return {};
-        }
-      })
+      metadatas: rows.map((r) => parseMetadata(r.metadata))
     };
     if (opts?.includeEmbeddings) {
-      result.embeddings = rows.map((r) => (r.embedding ? deserializeEmbedding(r.embedding) : null));
+      result.embeddings = rows.map((r) =>
+        r.embedding instanceof Uint8Array
+          ? deserializeEmbedding(r.embedding)
+          : null
+      );
     }
     return result;
   }
@@ -388,34 +645,34 @@ export class VecCollection {
   async delete(opts: { ids: string[] }): Promise<void> {
     if (opts.ids.length === 0) return;
 
-    // Get vec_rowids first for index cleanup
     const placeholders = opts.ids.map(() => "?").join(",");
-    const rows = this.db
-      .prepare(
-        `SELECT vec_rowid FROM "${this.docsTable}" WHERE doc_id IN (${placeholders}) AND vec_rowid IS NOT NULL`
-      )
-      .all(...opts.ids) as Array<{ vec_rowid: number }>;
+    await this.store._runTransaction(async (tx) => {
+      // Get vec_rowids first for index cleanup
+      const rows = await tx.queryAll<{ vec_rowid: number }>(
+        `SELECT vec_rowid FROM "${this.docsTable}" WHERE doc_id IN (${placeholders}) AND vec_rowid IS NOT NULL`,
+        opts.ids
+      );
 
-    // Delete from vec0 index if it exists
-    const idxExists = this.db
-      .prepare(`SELECT name FROM sqlite_master WHERE type='table' AND name=?`)
-      .get(this.idxTable);
-    if (idxExists && rows.length > 0) {
-      const vecRowids = rows.map((r) => r.vec_rowid);
-      const idxPlaceholders = vecRowids.map(() => "?").join(",");
-      this.db
-        .prepare(
-          `DELETE FROM "${this.idxTable}" WHERE rowid IN (${idxPlaceholders})`
-        )
-        .run(...vecRowids);
-    }
+      // Delete from vec0 index if it exists
+      const idxExists = await tx.queryOne<{ name: string }>(
+        `SELECT name FROM sqlite_master WHERE type='table' AND name=?`,
+        [this.idxTable]
+      );
+      if (idxExists && rows.length > 0) {
+        const vecRowids = rows.map((r) => r.vec_rowid);
+        const idxPlaceholders = vecRowids.map(() => "?").join(",");
+        await tx.exec(
+          `DELETE FROM "${this.idxTable}" WHERE rowid IN (${idxPlaceholders})`,
+          vecRowids
+        );
+      }
 
-    // Delete from docs table
-    this.db
-      .prepare(
-        `DELETE FROM "${this.docsTable}" WHERE doc_id IN (${placeholders})`
-      )
-      .run(...opts.ids);
+      // Delete from docs table
+      await tx.exec(
+        `DELETE FROM "${this.docsTable}" WHERE doc_id IN (${placeholders})`,
+        opts.ids
+      );
+    });
   }
 
   async query(opts: {
@@ -453,13 +710,13 @@ export class VecCollection {
       return emptyQueryResult();
     }
 
-    const dimension = this.getDimension();
+    const dimension = await this.getDimension();
     if (dimension === 0) {
       // No embeddings stored, return empty
       return emptyQueryResult();
     }
 
-    this.ensureIndex(dimension);
+    await this.ensureIndex(dimension);
 
     const allIds: string[][] = [];
     const allDocs: (string | null)[][] = [];
@@ -472,7 +729,7 @@ export class VecCollection {
 
       // Apply whereDocument filter if specified
       let docFilter = "";
-      const filterParams: unknown[] = [];
+      const filterParams: VectorSqlValue[] = [];
       if (opts.whereDocument) {
         const conditions = this.buildWhereDocumentConditions(
           opts.whereDocument
@@ -484,9 +741,11 @@ export class VecCollection {
       }
 
       let sql: string;
-      let params: unknown[];
-      const partitionSql = opts.partition !== undefined ? "AND v.partition = ?" : "";
-      const partitionParams = opts.partition !== undefined ? [opts.partition] : [];
+      let params: VectorSqlValue[];
+      const partitionSql =
+        opts.partition !== undefined ? "AND v.partition = ?" : "";
+      const partitionParams: VectorSqlValue[] =
+        opts.partition !== undefined ? [opts.partition] : [];
 
       if (docFilter) {
         // Filter first, then rank by distance
@@ -510,29 +769,21 @@ export class VecCollection {
         params = [queryBuf, nResults, ...partitionParams];
       }
 
-      const rows = this.db.prepare(sql).all(...(params as SQLInputValue[])) as Array<{
+      const rows = await this.store._queryAll<{
         doc_id: string;
         document: string | null;
         uri: string | null;
         metadata: string;
         distance: number;
-      }>;
+      }>(sql, params);
 
       const limited = docFilter ? rows.slice(0, nResults) : rows;
 
       allIds.push(limited.map((r) => r.doc_id));
       allDocs.push(limited.map((r) => r.document));
       allUris.push(limited.map((r) => r.uri ?? null));
-      allMetas.push(
-        limited.map((r) => {
-          try {
-            return JSON.parse(r.metadata ?? "{}");
-          } catch {
-            return {};
-          }
-        })
-      );
-      allDistances.push(limited.map((r) => r.distance));
+      allMetas.push(limited.map((r) => parseMetadata(r.metadata)));
+      allDistances.push(limited.map((r) => Number(r.distance)));
     }
 
     return {
@@ -545,11 +796,11 @@ export class VecCollection {
   }
 
   /** Keyword-based search fallback when no embedding function is available. */
-  private keywordSearch(
+  private async keywordSearch(
     queryTexts: string[],
     nResults: number,
     whereDocument?: Record<string, unknown>
-  ): QueryResult {
+  ): Promise<QueryResult> {
     const allIds: string[][] = [];
     const allDocs: (string | null)[][] = [];
     const allMetas: (Record<string, unknown> | null)[][] = [];
@@ -559,7 +810,7 @@ export class VecCollection {
     for (const queryText of queryTexts) {
       let sql = `SELECT doc_id, document, uri, metadata FROM "${this.docsTable}" WHERE document LIKE ? ESCAPE '\\'`;
       const escapedQuery = queryText.replace(/[%_\\]/g, "\\$&");
-      const params: unknown[] = [`%${escapedQuery}%`];
+      const params: VectorSqlValue[] = [`%${escapedQuery}%`];
 
       if (whereDocument) {
         const conditions = this.buildWhereDocumentConditions(whereDocument);
@@ -572,25 +823,17 @@ export class VecCollection {
       sql += ` LIMIT ?`;
       params.push(nResults);
 
-      const rows = this.db.prepare(sql).all(...(params as SQLInputValue[])) as Array<{
+      const rows = await this.store._queryAll<{
         doc_id: string;
         document: string | null;
         uri: string | null;
         metadata: string;
-      }>;
+      }>(sql, params);
 
       allIds.push(rows.map((r) => r.doc_id));
       allDocs.push(rows.map((r) => r.document));
       allUris.push(rows.map((r) => r.uri ?? null));
-      allMetas.push(
-        rows.map((r) => {
-          try {
-            return JSON.parse(r.metadata ?? "{}");
-          } catch {
-            return {};
-          }
-        })
-      );
+      allMetas.push(rows.map((r) => parseMetadata(r.metadata)));
       allDistances.push(rows.map(() => 0)); // no distance for keyword search
     }
 
@@ -604,7 +847,10 @@ export class VecCollection {
   }
 
   /** URI-based search. */
-  private uriSearch(queryURIs: string[], nResults: number): QueryResult {
+  private async uriSearch(
+    queryURIs: string[],
+    nResults: number
+  ): Promise<QueryResult> {
     const allIds: string[][] = [];
     const allDocs: (string | null)[][] = [];
     const allMetas: (Record<string, unknown> | null)[][] = [];
@@ -613,29 +859,20 @@ export class VecCollection {
 
     for (const uri of queryURIs) {
       const escapedUri = uri.replace(/[%_\\]/g, "\\$&");
-      const rows = this.db
-        .prepare(
-          `SELECT doc_id, document, uri, metadata FROM "${this.docsTable}" WHERE uri LIKE ? ESCAPE '\\' LIMIT ?`
-        )
-        .all(`%${escapedUri}%`, nResults) as Array<{
+      const rows = await this.store._queryAll<{
         doc_id: string;
         document: string | null;
         uri: string | null;
         metadata: string;
-      }>;
+      }>(
+        `SELECT doc_id, document, uri, metadata FROM "${this.docsTable}" WHERE uri LIKE ? ESCAPE '\\' LIMIT ?`,
+        [`%${escapedUri}%`, nResults]
+      );
 
       allIds.push(rows.map((r) => r.doc_id));
       allDocs.push(rows.map((r) => r.document));
       allUris.push(rows.map((r) => r.uri ?? null));
-      allMetas.push(
-        rows.map((r) => {
-          try {
-            return JSON.parse(r.metadata ?? "{}");
-          } catch {
-            return {};
-          }
-        })
-      );
+      allMetas.push(rows.map((r) => parseMetadata(r.metadata)));
       allDistances.push(rows.map(() => 0));
     }
 
@@ -649,13 +886,16 @@ export class VecCollection {
   }
 
   /** Build SQL conditions from ChromaDB-style whereDocument filter. */
-  private buildWhereDocumentConditions(where: Record<string, unknown>) {
+  private buildWhereDocumentConditions(where: Record<string, unknown>): {
+    sql: string;
+    params: VectorSqlValue[];
+  } {
     const parts: string[] = [];
-    const params: unknown[] = [];
+    const params: VectorSqlValue[] = [];
 
     if ("$contains" in where) {
       parts.push(`document LIKE ?`);
-      params.push(`%${where.$contains}%`);
+      params.push(`%${String(where.$contains)}%`);
     }
 
     if ("$or" in where && Array.isArray(where.$or)) {
@@ -667,7 +907,9 @@ export class VecCollection {
           "$contains" in condition
         ) {
           orParts.push(`document LIKE ?`);
-          params.push(`%${(condition as Record<string, unknown>).$contains}%`);
+          params.push(
+            `%${String((condition as Record<string, unknown>).$contains)}%`
+          );
         }
       }
       if (orParts.length > 0) {
@@ -683,15 +925,17 @@ export class VecCollection {
     metadata?: CollectionMetadata;
   }): Promise<void> {
     if (opts.name !== undefined) {
-      this.db
-        .prepare(`UPDATE vec_collections SET name = ? WHERE id = ?`)
-        .run(opts.name, this.collectionId);
+      await this.store._exec(
+        `UPDATE vec_collections SET name = ? WHERE id = ?`,
+        [opts.name, this.collectionId]
+      );
       this.name = opts.name;
     }
     if (opts.metadata !== undefined) {
-      this.db
-        .prepare(`UPDATE vec_collections SET metadata = ? WHERE id = ?`)
-        .run(JSON.stringify(opts.metadata), this.collectionId);
+      await this.store._exec(
+        `UPDATE vec_collections SET metadata = ? WHERE id = ?`,
+        [JSON.stringify(opts.metadata), this.collectionId]
+      );
       this.metadata = { ...opts.metadata };
     }
   }
@@ -702,41 +946,222 @@ export class VecCollection {
 // ---------------------------------------------------------------------------
 
 let _defaultStore: SqliteVecStore | null = null;
+let _defaultDaemonClient: VectorDaemonClient | null = null;
+let _defaultDaemonValidator: ((client: VectorDaemonClient) => boolean) | null =
+  null;
+
+function daemonSupportsVectors(
+  client: VectorDaemonClient | null | undefined,
+  validateDaemon?: ((client: VectorDaemonClient) => boolean) | null
+): client is VectorDaemonClient {
+  if (!client) return false;
+  if (client.capabilities && !client.capabilities.has(SQL_VECTORS_CAPABILITY)) {
+    return false;
+  }
+  if (validateDaemon && !validateDaemon(client)) {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Register the process's active `nodetool-daemon` client for vectorstore
+ * delegation (Q6). Passing `null` clears it and falls back to local SQLite.
+ */
+export function setDefaultVectorDaemonClient(
+  client: VectorDaemonClient | null,
+  options?: DefaultVectorDaemonOptions
+): void {
+  _defaultDaemonClient = client;
+  _defaultDaemonValidator = client ? (options?.validateDaemon ?? null) : null;
+  if (_defaultStore) {
+    _defaultStore.close();
+    _defaultStore = null;
+  }
+}
+
+export function getDefaultVectorDaemonClient(): VectorDaemonClient | null {
+  return _defaultDaemonClient;
+}
+
+const CREATE_COLLECTIONS_TABLE_SQL = `
+  CREATE TABLE IF NOT EXISTS vec_collections (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL UNIQUE,
+    metadata TEXT NOT NULL DEFAULT '{}'
+  )
+`;
 
 export class SqliteVecStore {
-  readonly db: DatabaseSync;
+  private readonly _db: DatabaseSync | null;
+  private readonly _daemon: VectorDaemonClient | null;
+  private readonly _validateDaemon:
+    | ((client: VectorDaemonClient) => boolean)
+    | null;
+  private readonly _assertWelcome:
+    | ((welcome: VectorDaemonWelcome) => void)
+    | undefined;
+  private readonly _runner: SqlRunner;
+  private _schemaReady: Promise<void> | null = null;
+  private _localTxChain: Promise<void> = Promise.resolve();
 
-  constructor(dbPath?: string) {
+  constructor(dbPath?: string, options?: SqliteVecStoreOptions) {
+    const daemonClient = options?.daemonClient ?? null;
+    if (daemonClient) {
+      this._db = null;
+      this._daemon = daemonClient;
+      this._validateDaemon = options?.validateDaemon ?? null;
+      this._assertWelcome = buildAssertWelcomeGuard(
+        daemonClient,
+        this._validateDaemon
+      );
+      this._runner = createDaemonRunner(daemonClient, this._assertWelcome);
+      log.info("Configured daemon-backed vector store (database: vectors)");
+      return;
+    }
+
     const resolvedPath = dbPath ?? getDefaultVectorstoreDbPath();
 
     // Ensure parent directory exists
     mkdirSync(dirname(resolvedPath), { recursive: true });
 
-    this.db = new DatabaseSync(resolvedPath, {
+    const localDb = new DatabaseSync(resolvedPath, {
       allowExtension: true,
       timeout: 5000
     });
     // The library indexer writes from its own process (R1).
-    this.db.exec("PRAGMA journal_mode = WAL");
+    localDb.exec("PRAGMA journal_mode = WAL");
 
     // Load sqlite-vec extension
-    sqliteVec.load(this.db);
+    sqliteVec.load(localDb);
 
     // Create collections registry table
-    this.db.exec(`
-      CREATE TABLE IF NOT EXISTS vec_collections (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        name TEXT NOT NULL UNIQUE,
-        metadata TEXT NOT NULL DEFAULT '{}'
-      )
-    `);
+    localDb.exec(CREATE_COLLECTIONS_TABLE_SQL);
+
+    this._db = localDb;
+    this._daemon = null;
+    this._validateDaemon = null;
+    this._assertWelcome = undefined;
+    this._runner = createLocalRunner(localDb);
+    this._schemaReady = Promise.resolve();
 
     log.info(`Opened vector store at ${resolvedPath}`);
   }
 
+  private assertDaemonValid(): void {
+    if (!this._daemon) return;
+    if (
+      this._daemon.capabilities &&
+      !this._daemon.capabilities.has(SQL_VECTORS_CAPABILITY)
+    ) {
+      throw new Error(
+        `Daemon no longer advertises ${SQL_VECTORS_CAPABILITY}; refusing vector SQL delegation`
+      );
+    }
+    if (this._validateDaemon && !this._validateDaemon(this._daemon)) {
+      throw new Error(
+        "Daemon vector database no longer matches expected VECTORSTORE_DB_PATH; refusing vector SQL delegation"
+      );
+    }
+  }
+
+  /** Whether this store routes SQL to `nodetool-daemon` (`database: "vectors"`). */
+  get isDaemonBacked(): boolean {
+    return this._daemon !== null;
+  }
+
+  get db(): DatabaseSync {
+    if (!this._db) {
+      throw new Error(
+        "Direct DatabaseSync access is unavailable on a daemon-backed SqliteVecStore"
+      );
+    }
+    return this._db;
+  }
+
+  private ensureSchema(): Promise<void> {
+    this.assertDaemonValid();
+    if (!this._schemaReady) {
+      this._schemaReady = this._runner
+        .exec(CREATE_COLLECTIONS_TABLE_SQL)
+        .then(() => undefined)
+        .catch((err) => {
+          this._schemaReady = null;
+          throw err;
+        });
+    }
+    return this._schemaReady;
+  }
+
+  /** @internal */
+  async _queryAll<T extends Record<string, unknown>>(
+    sql: string,
+    params?: readonly VectorSqlValue[]
+  ): Promise<T[]> {
+    await this.ensureSchema();
+    this.assertDaemonValid();
+    return this._runner.queryAll<T>(sql, params);
+  }
+
+  /** @internal */
+  async _queryOne<T extends Record<string, unknown>>(
+    sql: string,
+    params?: readonly VectorSqlValue[]
+  ): Promise<T | undefined> {
+    await this.ensureSchema();
+    this.assertDaemonValid();
+    return this._runner.queryOne<T>(sql, params);
+  }
+
+  /** @internal */
+  async _exec(
+    sql: string,
+    params?: readonly VectorSqlValue[]
+  ): Promise<{ changes: number; lastInsertRowid: number | bigint }> {
+    await this.ensureSchema();
+    this.assertDaemonValid();
+    return this._runner.exec(sql, params);
+  }
+
+  /** @internal */
+  async _runTransaction<T>(fn: (tx: SqlRunner) => Promise<T>): Promise<T> {
+    await this.ensureSchema();
+    this.assertDaemonValid();
+    if (this._daemon) {
+      return this._daemon.withSqlTransaction(
+        (tx) => fn(createDaemonTxRunner(tx, this._assertWelcome)),
+        this._assertWelcome
+          ? { database: "vectors", assertWelcome: this._assertWelcome }
+          : { database: "vectors" }
+      );
+    }
+    const localDb = this._db!;
+    const run = async (): Promise<T> => {
+      localDb.exec("BEGIN");
+      try {
+        const value = await fn(this._runner);
+        localDb.exec("COMMIT");
+        return value;
+      } catch (err) {
+        try {
+          localDb.exec("ROLLBACK");
+        } catch {
+          // Ignore if SQLite already rolled back the transaction.
+        }
+        throw err;
+      }
+    };
+    const next = this._localTxChain.then(run, run);
+    this._localTxChain = next.then(
+      () => undefined,
+      () => undefined
+    );
+    return next;
+  }
+
   /** Ensure the document table for a collection exists. */
-  private ensureDocsTable(collectionId: number): void {
-    this.db.exec(`
+  private async ensureDocsTable(collectionId: number): Promise<void> {
+    await this._exec(`
       CREATE TABLE IF NOT EXISTS "vec_docs_${collectionId}" (
         rowid INTEGER PRIMARY KEY AUTOINCREMENT,
         doc_id TEXT NOT NULL UNIQUE,
@@ -755,15 +1180,20 @@ export class SqliteVecStore {
     embeddingFunction?: EmbeddingFunction | null;
   }): Promise<VecCollection> {
     const meta = JSON.stringify(opts.metadata ?? {});
-    this.db
-      .prepare(`INSERT INTO vec_collections (name, metadata) VALUES (?, ?)`)
-      .run(opts.name, meta);
+    await this._exec(
+      `INSERT INTO vec_collections (name, metadata) VALUES (?, ?)`,
+      [opts.name, meta]
+    );
 
-    const row = this.db
-      .prepare(`SELECT id, metadata FROM vec_collections WHERE name = ?`)
-      .get(opts.name) as { id: number; metadata: string };
+    const row = await this._queryOne<{ id: number; metadata: string }>(
+      `SELECT id, metadata FROM vec_collections WHERE name = ?`,
+      [opts.name]
+    );
+    if (!row) {
+      throw new Error(`Failed to read created collection '${opts.name}'`);
+    }
 
-    this.ensureDocsTable(row.id);
+    await this.ensureDocsTable(row.id);
 
     return new VecCollection(
       opts.name,
@@ -778,15 +1208,16 @@ export class SqliteVecStore {
     name: string;
     embeddingFunction?: EmbeddingFunction | null;
   }): Promise<VecCollection> {
-    const row = this.db
-      .prepare(`SELECT id, metadata FROM vec_collections WHERE name = ?`)
-      .get(opts.name) as { id: number; metadata: string } | undefined;
+    const row = await this._queryOne<{ id: number; metadata: string }>(
+      `SELECT id, metadata FROM vec_collections WHERE name = ?`,
+      [opts.name]
+    );
 
     if (!row) {
       throw new VecNotFoundError(`Collection '${opts.name}' not found`);
     }
 
-    this.ensureDocsTable(row.id);
+    await this.ensureDocsTable(row.id);
 
     return new VecCollection(
       opts.name,
@@ -816,9 +1247,11 @@ export class SqliteVecStore {
   }
 
   async listCollections(): Promise<VecCollection[]> {
-    const rows = this.db
-      .prepare(`SELECT id, name, metadata FROM vec_collections ORDER BY name`)
-      .all() as Array<{ id: number; name: string; metadata: string }>;
+    const rows = await this._queryAll<{
+      id: number;
+      name: string;
+      metadata: string;
+    }>(`SELECT id, name, metadata FROM vec_collections ORDER BY name`);
 
     return rows.map(
       (r) => new VecCollection(r.name, JSON.parse(r.metadata), this, r.id)
@@ -826,25 +1259,24 @@ export class SqliteVecStore {
   }
 
   async deleteCollection(opts: { name: string }): Promise<void> {
-    const row = this.db
-      .prepare(`SELECT id FROM vec_collections WHERE name = ?`)
-      .get(opts.name) as { id: number } | undefined;
+    const row = await this._queryOne<{ id: number }>(
+      `SELECT id FROM vec_collections WHERE name = ?`,
+      [opts.name]
+    );
 
     if (!row) {
       throw new VecNotFoundError(`Collection '${opts.name}' not found`);
     }
 
-    // Drop the docs and index tables
-    this.db.exec(`DROP TABLE IF EXISTS "vec_idx_${row.id}"`);
-    this.db.exec(`DROP TABLE IF EXISTS "vec_docs_${row.id}"`);
-
-    // Remove from registry
-    this.db.prepare(`DELETE FROM vec_collections WHERE id = ?`).run(row.id);
+    // Drop the docs and index tables, then remove from registry
+    await this._exec(`DROP TABLE IF EXISTS "vec_idx_${row.id}"`);
+    await this._exec(`DROP TABLE IF EXISTS "vec_docs_${row.id}"`);
+    await this._exec(`DELETE FROM vec_collections WHERE id = ?`, [row.id]);
   }
 
   close(): void {
-    if (this.db.isOpen) {
-      this.db.close();
+    if (this._db?.isOpen) {
+      this._db.close();
     }
   }
 }
@@ -865,8 +1297,22 @@ export class VecNotFoundError extends Error {
 // ---------------------------------------------------------------------------
 
 export function getDefaultStore(): SqliteVecStore {
+  if (
+    _defaultStore?.isDaemonBacked &&
+    !daemonSupportsVectors(_defaultDaemonClient, _defaultDaemonValidator)
+  ) {
+    _defaultStore.close();
+    _defaultStore = null;
+  }
   if (!_defaultStore) {
-    _defaultStore = new SqliteVecStore();
+    if (daemonSupportsVectors(_defaultDaemonClient, _defaultDaemonValidator)) {
+      _defaultStore = new SqliteVecStore(undefined, {
+        daemonClient: _defaultDaemonClient,
+        validateDaemon: _defaultDaemonValidator
+      });
+    } else {
+      _defaultStore = new SqliteVecStore();
+    }
   }
   return _defaultStore;
 }

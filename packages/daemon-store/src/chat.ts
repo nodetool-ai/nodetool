@@ -19,7 +19,9 @@ import type {
 import { pageOf } from "./models.js";
 import { eq } from "./rows.js";
 import {
+  codeOf,
   defined,
+  nextIsoAfter,
   numberOrNull,
   payloadRow,
   recordOrNull,
@@ -30,6 +32,19 @@ import {
   type DaemonCall,
   type Row
 } from "./wire.js";
+
+const STORE_GENERIC_CAPABILITY = "store.generic.v1";
+const HEX_32 = /^[0-9a-f]{32}$/;
+
+function validMessageId(value: unknown): string | undefined {
+  return typeof value === "string" && HEX_32.test(value) ? value : undefined;
+}
+
+export interface ChatMethodsOptions {
+  supports?: (capability: string) => boolean;
+  newId?: () => string;
+  now?: () => Date;
+}
 
 type ChatMethods = Pick<
   ProcessingContextModelInterfaces,
@@ -125,12 +140,37 @@ function threadGenerationOf(row: Row): ThreadGenerationRecord {
   };
 }
 
-export function chatMethods(call: DaemonCall, ownerId: string): ChatMethods {
+export function chatMethods(call: DaemonCall, ownerId: string, options: ChatMethodsOptions = {}): ChatMethods {
   const personal = `personal:${ownerId}`;
+  const supports = options.supports ?? (() => false);
+  const newId = options.newId ?? (() => globalThis.crypto.randomUUID().replaceAll("-", ""));
+  const now = options.now ?? (() => new Date());
   const row = async (kind: string, id: string): Promise<Row | null> => {
     if (!id) return null;
     const reply = await call("rows.get", { kind, id });
     return isRecord(reply.payload) ? reply.payload : null;
+  };
+  const createChatMessageLegacy = async (
+    message: Parameters<NonNullable<ChatMethods["createChatMessage"]>>[0]["message"]
+  ): Promise<ChatMessageRecord> => {
+    if (message.execution_event_type) {
+      throw new Error("The daemon stores no execution_event_type on a message (gap C8)");
+    }
+    const body = defined({
+      id: validMessageId(message.id),
+      thread_id: message.thread_id,
+      role: message.role,
+      name: message.name,
+      content: message.content ?? null,
+      tool_calls: message.tool_calls,
+      tool_call_id: message.tool_call_id,
+      workflow_id: message.workflow_id,
+      provider: message.provider,
+      model: message.model
+    });
+    const stored = payloadRow(await call("messages.create", {}, body));
+    if (!stored) throw new Error("messages.create answered no row");
+    return chatMessageOf(stored);
   };
   return {
     async getThreadProject({ threadId }) {
@@ -155,24 +195,112 @@ export function chatMethods(call: DaemonCall, ownerId: string): ChatMethods {
       return (await row("project", projectId)) !== null;
     },
     async createChatMessage({ message }) {
-      if (message.execution_event_type) {
-        throw new Error("The daemon stores no execution_event_type on a message (gap C8)");
+      if (!supports(STORE_GENERIC_CAPABILITY)) {
+        return createChatMessageLegacy(message);
       }
-      const body = defined({
-        id: message.id,
-        thread_id: message.thread_id,
-        role: message.role,
-        name: message.name,
-        content: message.content ?? null,
-        tool_calls: message.tool_calls,
-        tool_call_id: message.tool_call_id,
-        workflow_id: message.workflow_id,
-        provider: message.provider,
-        model: message.model
-      });
-      const stored = payloadRow(await call("messages.create", {}, body));
-      if (!stored) throw new Error("messages.create answered no row");
-      return chatMessageOf(stored);
+      const thread = await row("thread", message.thread_id);
+      if (!thread) {
+        throw new Error(`Thread not found: ${message.thread_id}`);
+      }
+      let createdAt = message.created_at ?? now().toISOString();
+      if (!message.created_at) {
+        try {
+          const latestPage = pageOf(
+            await call(
+              "rows.list",
+              {
+                kind: "message",
+                where: [eq("thread_id", message.thread_id)],
+                order: [{ column: "created_at", direction: "desc" }],
+                columns: ["created_at"],
+                limit: 1
+              },
+              undefined,
+              { requireCapabilities: [STORE_GENERIC_CAPABILITY] }
+            )
+          );
+          const lastCreatedAt = latestPage.rows[0] ? text(latestPage.rows[0], "created_at") : "";
+          if (lastCreatedAt) {
+            createdAt = nextIsoAfter(lastCreatedAt, now);
+          }
+        } catch (listError) {
+          if (codeOf(listError) === "missing_capability") {
+            return createChatMessageLegacy(message);
+          }
+          throw listError;
+        }
+      }
+      // W2P2-NEW2: Honor caller-supplied `id` only when it is a valid 32-hex resource id
+      // and does not collide with an existing message; otherwise mint a fresh id.
+      const requestedId = validMessageId(message.id);
+      const buildValues = (id: string): Row =>
+        defined({
+          id,
+          user_id: ownerId,
+          thread_id: message.thread_id,
+          role: message.role,
+          name: message.name,
+          content: message.content ?? null,
+          tool_calls: message.tool_calls,
+          tool_call_id: message.tool_call_id,
+          input_files: message.input_files,
+          output_files: message.output_files,
+          provider: message.provider,
+          model: message.model,
+          cost: message.cost,
+          workflow_id: message.workflow_id,
+          graph: message.graph,
+          tools: message.tools,
+          collections: message.collections,
+          agent_mode: message.agent_mode,
+          help_mode: message.help_mode,
+          agent_execution_id: message.agent_execution_id,
+          execution_event_type: message.execution_event_type,
+          workflow_target: message.workflow_target,
+          media_generation: message.media_generation,
+          provider_session: message.provider_session,
+          turn_context: message.turn_context,
+          created_at: createdAt
+        });
+      const attemptPut = async (id: string): Promise<ChatMessageRecord> => {
+        const mutationId = newId();
+        const values = buildValues(id);
+        const reply = await call(
+          "rows.write",
+          { mutationId },
+          {
+            mutationId,
+            ops: [{ put: "message", values }],
+            events: [{ kind: "message", id, change: "created" }]
+          },
+          { requireCapabilities: [STORE_GENERIC_CAPABILITY] }
+        );
+        const body = payloadRow(reply);
+        const results = body && Array.isArray(body.results) ? body.results : null;
+        const written = results && isRecord(results[0]) ? results[0] : values;
+        return chatMessageOf(written);
+      };
+
+      const initialId = requestedId ?? newId();
+      try {
+        return await attemptPut(initialId);
+      } catch (error) {
+        if (codeOf(error) === "missing_capability") {
+          return createChatMessageLegacy(message);
+        }
+        if (codeOf(error) === "conflict" && requestedId !== undefined) {
+          const freshId = newId();
+          try {
+            return await attemptPut(freshId);
+          } catch (retryError) {
+            if (codeOf(retryError) === "missing_capability") {
+              return createChatMessageLegacy({ ...message, id: freshId });
+            }
+            throw retryError;
+          }
+        }
+        throw error;
+      }
     },
     async threadUsesTools({ threadId, toolNames }) {
       if (toolNames.length === 0) return false;

@@ -10,10 +10,16 @@ import { formatWriterLockBusySignal } from "@nodetool-ai/config/writer-lock-sign
 const electronMock = jest.requireActual("../__mocks__/electron");
 jest.mock("electron", () => electronMock);
 jest.mock("../logger", () => ({ logMessage: jest.fn(), LOG_FILE: "/mock/log" }));
+const mockGetProcessEnv = jest.fn<Record<string, string>, []>(() => ({}));
 jest.mock("../config", () => ({
   getOptionalNodeModulesPath: () => "/mock/optional",
-  getPythonPath: () => "/mock/python", getProcessEnv: () => ({}),
+  getPythonPath: () => "/mock/python", getProcessEnv: () => mockGetProcessEnv(),
   getLocalFileRootsEnv: () => "", PID_FILE_PATH: "/mock/backend.pid", webPath: "/mock/web"
+}));
+jest.mock("../serverProof", () => ({
+  getServerProofSecret: () => "mock-proof-secret",
+  probeServerProof: jest.fn().mockResolvedValue({ ok: true, verified: true }),
+  setTrustedServerPort: jest.fn()
 }));
 jest.mock("../events", () => ({
   emitBootMessage: jest.fn(), emitServerError: jest.fn(),
@@ -82,6 +88,8 @@ function dialogOptions(): { title: string; message: string; detail: string } {
 beforeEach(() => {
   jest.resetModules();
   delete process.env.CI;
+  mockGetProcessEnv.mockReset();
+  mockGetProcessEnv.mockReturnValue({});
   jest.mocked(electronMock.app.getPath).mockImplementation(() => userData);
   electronMock.app.isPackaged = true;
   Object.defineProperty(process, "resourcesPath", { value: "/mock/resources", configurable: true });
@@ -134,8 +142,22 @@ test("another NodeTool server holding writer.lock is named with its process ID",
   expect(dialogOptions().detail).toContain("Stop the server with process ID 4321, then try again.");
 });
 
-test("a failure with no signal line keeps the generic error and shows no dialog", async () => {
-  backendPrints("Server startup failed: Error: boom");
+test.each([
+  ["Server startup failed: Error: boom\n    at main (server.js:12)", "Error: boom"],
+  ["18:35:36 | ERROR | nodetool.security.master-key | Could not open keychain\n18:35:36 | ERROR | nodetool.websocket.server | Database setup failed KeychainAccessError: missing keytar.node\n    at setup", "Database setup failed KeychainAccessError: missing keytar.node"],
+  ["TypeError: invalid setting password=example", "TypeError: invalid setting password=[REDACTED:credential]"]
+])("reports the server's own startup error: %s", async (output, reason) => {
+  backendPrints(output);
+  const server = load();
+  await expect(server.initializeBackendServer()).rejects.toThrow(reason);
+  expect(require("../events").emitServerError).toHaveBeenCalledWith(reason);
+  expect(require("../state").serverState.error).toBe(reason);
+  backendPrints("Loading modules...");
+  await expect(server.initializeBackendServer()).rejects.toThrow(DIED);
+});
+
+test("a failure without a server diagnostic keeps the watchdog error", async () => {
+  backendPrints("Loading modules...");
   const server = load();
 
   await expect(server.initializeBackendServer()).rejects.toThrow(DIED);
@@ -152,7 +174,95 @@ test("a signal from an earlier start does not name the holder of a later failure
   jest.mocked(electronMock.dialog.showMessageBox).mockClear();
 
   backendPrints("Server startup failed: Error: boom");
-  await expect(server.initializeBackendServer()).rejects.toThrow(DIED);
+  await expect(server.initializeBackendServer()).rejects.toThrow("Error: boom");
 
   expect(electronMock.dialog.showMessageBox).not.toHaveBeenCalled();
+});
+
+test("bundled daemon resources pass NODETOOL_DAEMON_PATH and start cleanly without writer.lock dialogs", async () => {
+  const resourcesDir = fs.mkdtempSync(path.join(os.tmpdir(), "nodetool-res-daemon-"));
+  const daemonDir = path.join(resourcesDir, "daemon");
+  const modulesDir = path.join(daemonDir, "modules");
+  fs.mkdirSync(modulesDir, { recursive: true });
+  const daemonExe = path.join(
+    daemonDir,
+    process.platform === "win32" ? "nodetool-daemon.exe" : "nodetool-daemon"
+  );
+  fs.writeFileSync(daemonExe, "#!/bin/sh\nexit 0\n");
+  if (process.platform !== "win32") {
+    fs.chmodSync(daemonExe, 0o755);
+  }
+  fs.writeFileSync(path.join(modulesDir, "descriptors.json"), "{}");
+  fs.writeFileSync(path.join(modulesDir, "migrate.bin"), "bin");
+
+  try {
+    Object.defineProperty(process, "resourcesPath", { value: resourcesDir, configurable: true });
+    let capturedEnv: Record<string, string> | undefined;
+    const { Watchdog } = require("../watchdog");
+    jest.mocked(Watchdog).mockImplementation((opts: { env?: Record<string, string>; onOutput?: (line: string) => void }) => {
+      capturedEnv = opts.env;
+      return {
+        start: jest.fn(async () => {
+          opts.onOutput?.("Application startup complete.");
+          expect(require("../events").emitServerStarted).not.toHaveBeenCalled();
+        }),
+        stopGracefully: jest.fn()
+      };
+    });
+
+    const server = load();
+    await server.initializeBackendServer();
+
+    expect(require("../events").emitServerStarted).toHaveBeenCalledTimes(1);
+    expect(capturedEnv?.NODETOOL_DAEMON_PATH).toBe(daemonExe);
+    expect(electronMock.dialog.showMessageBox).not.toHaveBeenCalled();
+    expect(electronMock.dialog.showErrorBox).not.toHaveBeenCalled();
+  } finally {
+    fs.rmSync(resourcesDir, { recursive: true, force: true });
+  }
+});
+
+test("NODETOOL_DAEMON=0 skips bundled NODETOOL_DAEMON_PATH and preserves writer.lock busy dialog", async () => {
+  const resourcesDir = fs.mkdtempSync(path.join(os.tmpdir(), "nodetool-res-daemon-off-"));
+  const daemonDir = path.join(resourcesDir, "daemon");
+  const modulesDir = path.join(daemonDir, "modules");
+  fs.mkdirSync(modulesDir, { recursive: true });
+  const daemonExe = path.join(
+    daemonDir,
+    process.platform === "win32" ? "nodetool-daemon.exe" : "nodetool-daemon"
+  );
+  fs.writeFileSync(daemonExe, "#!/bin/sh\nexit 0\n");
+  if (process.platform !== "win32") {
+    fs.chmodSync(daemonExe, 0o755);
+  }
+  fs.writeFileSync(path.join(modulesDir, "descriptors.json"), "{}");
+  fs.writeFileSync(path.join(modulesDir, "migrate.bin"), "bin");
+
+  try {
+    Object.defineProperty(process, "resourcesPath", { value: resourcesDir, configurable: true });
+    mockGetProcessEnv.mockReturnValue({ NODETOOL_DAEMON: "0" });
+    let capturedEnv: Record<string, string> | undefined;
+    const { Watchdog } = require("../watchdog");
+    jest.mocked(Watchdog).mockImplementation((opts: { env?: Record<string, string>; onOutput?: (line: string) => void }) => {
+      capturedEnv = opts.env;
+      return {
+        start: jest.fn(async () => {
+          opts.onOutput?.(
+            formatWriterLockBusySignal({ lockPath, holder: { pid: 4321, appName: "nodetool-server" } })
+          );
+          throw new Error(DIED);
+        }),
+        stopGracefully: jest.fn()
+      };
+    });
+
+    const server = load();
+    await expect(server.initializeBackendServer()).rejects.toThrow(
+      "Another NodeTool server has this data folder open."
+    );
+    expect(capturedEnv?.NODETOOL_DAEMON_PATH).toBeUndefined();
+    expect(dialogOptions().detail).toContain("Stop the server with process ID 4321, then try again.");
+  } finally {
+    fs.rmSync(resourcesDir, { recursive: true, force: true });
+  }
 });

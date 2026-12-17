@@ -48,6 +48,15 @@ import {
 import { documentCollaborators, documentShares, shareRoleLimits } from "./schema/document-sharing.js";
 import { changingAccess } from "./access-epoch.js";
 
+/** The fields a timeline list shows, read without the document. */
+export interface TimelineSequenceSummary {
+  id: string;
+  user_id: string;
+  project_id: string;
+  name: string;
+  updated_at: string;
+}
+
 export class TimelineSequenceConflictError extends Error {
   constructor(id: string) {
     super(`Timeline sequence ${id} was modified concurrently`);
@@ -612,6 +621,38 @@ export class TimelineSequence extends DBModel {
       .orderBy(desc(timelineSequences.updated_at))
       .limit(limit);
     return rows.map((r: Record<string, unknown>) => new TimelineSequence(r));
+  }
+
+  /**
+   * The newest timelines of a user, or of one of their projects, without
+   * their documents. A list shows names and dates, and the document is the
+   * whole edit.
+   */
+  static async listSummaries(
+    userId: string,
+    projectId?: string,
+    limit = 50
+  ): Promise<TimelineSequenceSummary[]> {
+    const db = getPortableDb();
+    return db
+      .select({
+        id: timelineSequences.id,
+        user_id: timelineSequences.user_id,
+        project_id: timelineSequences.project_id,
+        name: timelineSequences.name,
+        updated_at: timelineSequences.updated_at
+      })
+      .from(timelineSequences)
+      .where(
+        projectId === undefined
+          ? eq(timelineSequences.user_id, userId)
+          : and(
+              eq(timelineSequences.user_id, userId),
+              projectScopeCondition(timelineSequences.project_id, userId, projectId)
+            )
+      )
+      .orderBy(desc(timelineSequences.updated_at))
+      .limit(limit);
   }
 
   static async listByProject(

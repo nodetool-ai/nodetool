@@ -8,12 +8,7 @@
  */
 
 import type { Asset } from "@nodetool-ai/models";
-import { loadAssetStorageConfig, type StorageConfig } from "@nodetool-ai/config";
-import {
-  assetObjectKey,
-  createAssetUrlBuilder,
-  type AssetUrlBuilder
-} from "@nodetool-ai/storage";
+import { assetObjectKey } from "@nodetool-ai/storage";
 import type { AssetResponse } from "@nodetool-ai/protocol/api-schemas/assets.js";
 
 import {
@@ -26,6 +21,8 @@ import {
   isExternalAssetOffline
 } from "@nodetool-ai/asset-services/external-asset-lookup";
 import { videoProxyState } from "./video-proxy.js";
+import { getRepairedThumbnailVersion } from "./thumbnail-repair.js";
+import { sharedAssetUrlBuilder } from "./asset-url-builder.js";
 import { getAssetAdapter } from "@nodetool-ai/asset-services/storage";
 import {
   isProjectAssetOffline,
@@ -39,22 +36,6 @@ import {
   listsByDirectory,
   parentDirectory
 } from "@nodetool-ai/protocol";
-
-let cachedConfig: StorageConfig | null = null;
-let cachedBuilder: AssetUrlBuilder | null = null;
-
-/**
- * The URL builder for the configured storage backend, rebuilt when the
- * backend kind changes (a test switching backends mid-process).
- */
-function assetUrlBuilder(): AssetUrlBuilder {
-  const config = loadAssetStorageConfig();
-  if (!cachedBuilder || cachedConfig?.kind !== config.kind) {
-    cachedConfig = config;
-    cachedBuilder = createAssetUrlBuilder(config);
-  }
-  return cachedBuilder;
-}
 
 /**
  * The storage key `get_url` is built for. It is the asset's id key
@@ -118,7 +99,7 @@ export async function toAssetResponse(
   // The row's `updated_at` versions the URL: an unchanged asset gets the URL
   // it got last time, so the browser serves the bytes from its cache.
   const version = asset.updated_at;
-  const buildUrl = assetUrlBuilder();
+  const buildUrl = sharedAssetUrlBuilder();
   const hasThumbnail = assetHasRasterThumbnail(asset.content_type);
   const [getUrl, thumbKeyUrl] = await Promise.all([
     fileName
@@ -139,10 +120,15 @@ export async function toAssetResponse(
   // URL keeps a cached thumbnail of the previous file from standing in for
   // the new one. `get_url` stays unversioned (D5).
   const fileMtime = externalAssetMtime(asset) ?? projectAssetMtime(asset);
-  const thumbUrl =
-    thumbKeyUrl && fileMtime !== null
-      ? `${thumbKeyUrl}?v=${Math.trunc(fileMtime)}`
-      : thumbKeyUrl;
+  const repairedVersion = getRepairedThumbnailVersion(asset.id);
+  let thumbUrl = thumbKeyUrl;
+  if (thumbUrl) {
+    if (fileMtime !== null) {
+      thumbUrl = `${thumbUrl}?v=${Math.trunc(fileMtime)}${repairedVersion !== null ? `-${repairedVersion}` : ""}`;
+    } else if (repairedVersion !== null && thumbUrl.startsWith("/api/storage/")) {
+      thumbUrl = `${thumbUrl}?v=${repairedVersion}`;
+    }
+  }
 
   const response: AssetResponse = {
     id: asset.id,
@@ -189,7 +175,7 @@ export async function toAssetResponse(
     response.proxy_status = proxy.status;
     response.proxy_url =
       proxy.key !== null
-        ? await assetUrlBuilder()(proxy.key)
+        ? await sharedAssetUrlBuilder()(proxy.key)
             .then((url) => `${url}?v=${proxy.version}`)
             .catch(() => null)
         : null;

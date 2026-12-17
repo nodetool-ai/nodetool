@@ -41,18 +41,6 @@ const mockDocumentConflicts = {
   discard: jest.fn()
 };
 
-// The look step reaches the generation store, the entity library and the
-// cost estimate. `LookStep.test.tsx` covers what it does; these suites only
-// need it to exist so the flow can mount.
-jest.mock("../../../components/setup/storyboard/LookStep", () => ({
-  LookStep: () => null,
-  LookFooterControls: () => null,
-  useLookStep: () => ({
-    canAdvance: true,
-    primaryDetail: undefined,
-    generate: jest.fn(async () => {})
-  })
-}));
 jest.mock("../../../components/setup/storyboard/EntitiesStep", () => ({
   EntitiesStep: () => null
 }));
@@ -225,14 +213,23 @@ describe("StoryboardSurface setup stages", () => {
     ["idea", "Write shots"],
     ["genre", "Generate screenplay"],
     ["review", "Set up references"],
-    ["entities", "Choose the look"],
-    ["look", "Generate your storyboard"]
+    ["entities", "Open storyboard"]
   ] as const)("mounts the %s step, not the board", (stage, primary) => {
     seedBoard(stage);
     renderSurface();
 
     expect(screen.getByRole("button", { name: primary })).toBeInTheDocument();
     expect(screen.queryByTestId("board")).not.toBeInTheDocument();
+  });
+
+  it("mounts the board directly for a retired look stage", () => {
+    seedBoard("look");
+    renderSurface();
+
+    expect(screen.getByTestId("board")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("navigation", { name: "Setup steps" })
+    ).toBeNull();
   });
 
   it("mounts each step's own body", () => {

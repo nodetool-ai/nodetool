@@ -5,10 +5,10 @@
 # under AddressSanitizer. The Windows legs also run tst_daemon_pipe_win, the
 # named pipe suite of step S2 (docs/plans/native-apps/daemon.md, section 12).
 #
-# The daemon links no JavaScript engine and no graph runner. Its configure
-# step reaches native/graph-runner only for cmake/base-libs.cmake: SQLite, the
-# libvips image adapter of the sketch file, and QuickJS for nodetool-migrate,
-# the child process that runs the migrations. No leg needs FFmpeg, ICU,
+# The daemon links no JavaScript engine, no graph runner, and no libvips
+# (native/datastore sets GR_BASE_LIBS_NO_IMAGE for nodetool-migrate). The
+# client library and tst_daemon_client link nodetool_documents' OpenRaster
+# sketch codec, which requires libvips >= 8.18.7. No leg needs FFmpeg, ICU,
 # Tesseract, Wasmtime or wgpu-native.
 #
 # The tests need migrate.bin, which the datastore project builds from the dist
@@ -110,7 +110,10 @@ jobs:
       contents: read
       packages: write
 
-  # The package build output is platform-independent: one leg builds it.
+  # The package build output is platform-independent: one leg produces it and
+  # caches `packages/*/dist` under the exact hash of all TypeScript package
+  # build inputs. Native-only changes restore the cached dist in seconds without
+  # installing node_modules, restoring Turbo's cache, or rebuilding ~120 packages.
   ts-dist:
     name: TypeScript package dist
     if: ${{ !(github.event_name == 'pull_request' && github.event.action == 'labeled' && github.event.label.name != 'full-matrix') }}
@@ -122,20 +125,48 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Compute TypeScript dist cache key
+        id: dist-key
+        run: |
+          set -euo pipefail
+          key=$(
+            {
+              git rev-parse HEAD:packages
+              git rev-parse HEAD:reliability/harness
+              git ls-tree HEAD -- \
+                .nvmrc package.json package-lock.json tsconfig.base.json tsconfig.build.json turbo.json \
+                native/game/browser/emsdk.version native/realtime/schema/plan-v1.schema.json \
+                scripts/build-typescript-workspace.mjs scripts/copy-manifests.mjs scripts/preflight.mjs \
+                scripts/resolve-tsc.mjs scripts/run-tsc.mjs scripts/run-turbo.mjs
+            } | sha256sum | cut -d' ' -f1
+          )
+          echo "key=ts-packages-dist-v1-$key" >> "$GITHUB_OUTPUT"
+
+      - name: Restore TypeScript package dist cache
+        id: dist-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: packages/*/dist
+          key: ${{ steps.dist-key.outputs.key }}
 
       - name: Set up Node, install deps, build packages
+        if: steps.dist-cache.outputs.cache-hit != 'true'
         uses: ./.github/actions/setup-build
         with:
           build-packages: "true"
           package-media: "false"
 
-      # The daemon compiles headers generated from the TypeScript migrations
-      # and settingCatalog(). A change on the TypeScript side fails here until
-      # the header is generated again.
-      - name: Check the generated daemon headers
-        run: |
-          node scripts/generate-daemon-migrations.mjs --check
-          node scripts/generate-daemon-settings-catalog.mjs --check
+      - name: Save TypeScript package dist cache
+        if: steps.dist-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: packages/*/dist
+          key: ${{ steps.dist-key.outputs.key }}
 
       - name: Upload package dist
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -212,6 +243,16 @@ jobs:
           name: daemon-packages-dist
           path: packages
 
+      # The daemon compiles headers generated from the TypeScript migrations
+      # and settingCatalog(). Checked once on Linux Release right after
+      # restoring node_modules and packages/*/dist so drift fails before
+      # Configure/Build even when ts-dist hits its dist cache.
+      - name: Check the generated daemon headers
+        if: matrix.leg.slug == 'linux-release'
+        run: |
+          node scripts/generate-daemon-migrations.mjs --check
+          node scripts/generate-daemon-settings-catalog.mjs --check
+
       # libvips and libwebp at the versions native/graph-runner pins. The action
       # builds them on Linux only, with Tesseract, which the daemon does not use.
       - name: Pinned graph runner dependencies
@@ -227,14 +268,16 @@ jobs:
           clang++ --version
           xcrun --show-sdk-version
 
+      # libvips and libwebp for the OpenRaster sketch codec in nodetool_documents,
+      # linked by nodetool_daemon_client and tested by tst_daemon_client (the
+      # nodetool-daemon server binary itself still links no libvips).
       - name: Install dependencies (macOS)
         if: runner.os == 'macOS'
         run: | # zizmor: ignore[github-env]
-          # libvips and libwebp for the image adapter of the sketch file.
           brew install ninja pkgconf vips webp
-          # vips-cpp.pc requires libarchive, which is keg-only. Without its .pc file
-          # pkg-config returns no cflags for vips-cpp, and <vips/vips8> is not found.
-          echo "PKG_CONFIG_PATH=$(brew --prefix libarchive)/lib/pkgconfig" >> "$GITHUB_ENV"
+          # vips.pc requires libarchive, which is keg-only. Without its .pc file
+          # pkg-config returns no cflags for vips, and the sketch codec is stubbed.
+          echo "PKG_CONFIG_PATH=$(brew --prefix libarchive)/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}" >> "$GITHUB_ENV"
 
       # The daemon only needs libvips, libwebp, curl, ninja, pkg-config, and MSVC on
       # Windows — no Qt, FFmpeg, Wasmtime, HarfBuzz, FreeType, Tesseract or ICU.

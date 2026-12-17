@@ -87,6 +87,12 @@ Controls.Control {
     property QtObject cloudSaver: typeof nativeCloudSaver !== "undefined" ? nativeCloudSaver : null
     property var chatSession: typeof nativeChatSession !== "undefined" ? nativeChatSession : null
     property var chatHost: typeof nativeChatHost !== "undefined" ? nativeChatHost : null
+    // The Assistant's staged edits. The Review panel opens when a tool call proposes one.
+    readonly property AssistantReview assistantReview: AssistantReviewRegistry.forTimeline(timeline)
+    Connections {
+        target: root.assistantReview
+        function onProposed() { if (root.chatAvailable) layoutStore.dispatch({type: "reveal", panelId: "assistantReview"}) }
+    }
     // main sets chatAvailable via initial properties to false while agents edit
     // through the app's MCP server: the Assistant panel then stays out of the layout.
     property bool chatAvailable: true
@@ -120,13 +126,13 @@ Controls.Control {
     readonly property var dockPanels: {
         // The tab icons of the panels that have one.
         const dockPanelIcons = {assets: "all", script: "subtitles", storyboard: "gridGoldenratio", inspector: "tune",
-            activity: "recent", assistant: "autoAwesome", mixer: "graphicEq", trackEffects: "graphicEq", source: "videocam",
+            activity: "recent", assistant: "autoAwesome", assistantReview: "autoAwesome", mixer: "graphicEq", trackEffects: "graphicEq", source: "videocam",
             program: "movieOutlined", tracks: "layers"}
         const panels = [{id: "program", title: "Program", icon: dockPanelIcons.program, defaultRegion: "viewport"},
                         {id: "tracks", title: "Timeline", icon: dockPanelIcons.tracks, defaultRegion: "bottom"}]
         for (const slot of ["left", "right", "bottom"]) {
             for (const panel of PanelRegistry.forSlot(slot)) {
-                if (panel.id === "assistant" && !root.chatAvailable) continue
+                if ((panel.id === "assistant" || panel.id === "assistantReview") && !root.chatAvailable) continue
                 panels.push({id: panel.id, title: panel.title || panel.id, icon: dockPanelIcons[panel.id] || "",
                     defaultRegion: panel.id === "source" ? "viewport" : slot})
             }

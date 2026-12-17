@@ -200,14 +200,24 @@ describe("ProviderOnboardingDialog on a local install", () => {
     expect(isOpen()).toBe(false);
   });
 
-  it("leads with the extension page after a ChatGPT sign-in without the extension", async () => {
+  it("keeps Done as the primary button even after a ChatGPT sign-in without the extension", async () => {
     oauthState((provider) => provider === "openai");
     renderDialog();
-    const next = screen.getByRole("button", { name: "Next: Chrome extension" });
-    expect(next).toHaveClass("MuiButton-contained");
-    expect(screen.getByRole("button", { name: "Done" })).toHaveClass("MuiButton-text");
-    await userEvent.click(next);
-    expect(screen.getByText("Add the Chrome extension")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Next: Chrome extension" })).toBeNull();
+    const done = screen.getByRole("button", { name: "Done" });
+    expect(done).toHaveClass("MuiButton-contained");
+    await userEvent.click(done);
+    expect(isOpen()).toBe(false);
+  });
+
+  it("uses one concise billing and security footer notice", () => {
+    renderDialog();
+    expect(
+      screen.getByText(/API usage is billed directly by your provider\. Keys are encrypted/i)
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText("Your API usage is billed directly to your provider account.")
+    ).toBeNull();
   });
 
   it("moves to the extension page from the Gemini row and back", async () => {
@@ -220,11 +230,30 @@ describe("ProviderOnboardingDialog on a local install", () => {
     expect(screen.getByText("Connect an AI provider")).toBeInTheDocument();
   });
 
-  it("shows Gemini as ready once the extension is connected", () => {
+  it("shows Gemini as ready once the extension is connected and offers Manage", async () => {
     mockUseExtensionStatus.mockReturnValue(extensionStatus(true));
     renderDialog();
     expect(screen.queryByRole("button", { name: "Set up" })).toBeNull();
     expect(screen.getByText("Extension connected")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Manage" }));
+    expect(screen.getByText("Add the Chrome extension")).toBeInTheDocument();
+  });
+
+  it("links from the extension page to Settings -> Integrations -> browser-extension and lists flow.google.com", async () => {
+    useSettingsPageStore.setState({
+      section: "general",
+      anchor: null,
+      anchorRequestId: 0
+    });
+    act(() => useProviderOnboardingStore.getState().setStep("extension"));
+    renderDialog();
+    expect(screen.getByRole("link", { name: "flow.google.com" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Set up in Settings" }));
+    expect(isOpen()).toBe(false);
+    expect(useSettingsPageStore.getState()).toMatchObject({
+      section: "integrations",
+      anchor: "browser-extension"
+    });
   });
 
   it("closes from Done on the extension page", async () => {
@@ -291,12 +320,11 @@ describe("ProviderOnboardingDialog once a provider is connected", () => {
     expect(isOpen()).toBe(true);
   });
 
-  it("stays open after a ChatGPT sign-in until the extension is set up", async () => {
+  it("closes once the needed capability arrives even after a ChatGPT sign-in without the extension", async () => {
     oauthState((provider) => provider === "openai");
     act(() => openProviderOnboarding({ capability: "text_to_image" }));
     renderDialog();
     await setProviders([["text_to_image"]]);
-    expect(isOpen()).toBe(true);
-    expect(screen.getByRole("button", { name: "Next: Chrome extension" })).toBeInTheDocument();
+    expect(isOpen()).toBe(false);
   });
 });

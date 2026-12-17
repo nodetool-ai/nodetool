@@ -136,6 +136,48 @@ export function runtimeBinPath(
   return bins;
 }
 
+/** Markers of an activated conda or virtual environment that would redirect uv and Python. */
+const INHERITED_ENV_MARKERS = new Set([
+  "CONDA_PREFIX",
+  "CONDA_DEFAULT_ENV",
+  "CONDA_PROMPT_MODIFIER",
+  "CONDA_SHLVL",
+  "CONDA_EXE",
+  "CONDA_PYTHON_EXE",
+  "_CE_CONDA",
+  "_CE_M",
+  "VIRTUAL_ENV",
+  "PYTHONHOME",
+  "PYTHONPATH",
+  "UV_PYTHON",
+  "UV_PROJECT_ENVIRONMENT",
+]);
+
+const environmentValue = z.string();
+interface RuntimeChildEnvironment {
+  [key: string]: string;
+}
+
+/** Copy the parent environment without redirecting the managed Python runtime. */
+export function runtimeChildEnv(
+  parent: NodeJS.ProcessEnv,
+  platform: NodeJS.Platform,
+  cleared?: string[]
+): RuntimeChildEnvironment {
+  const child: RuntimeChildEnvironment = {};
+  for (const [key, value] of Object.entries(parent)) {
+    const parsed = environmentValue.safeParse(value);
+    if (!parsed.success) { continue; }
+    const name = platform === "win32" ? key.toUpperCase() : key;
+    if (INHERITED_ENV_MARKERS.has(name)) {
+      cleared?.push(key);
+      continue;
+    }
+    child[name === "PATH" ? name : key] = parsed.data;
+  }
+  return child;
+}
+
 /** Set managed paths before imports. Existing overrides win, including absent-on-disk paths. */
 export function applyRuntimeEnv(
   env: NodeJS.ProcessEnv = safeProcessEnv(),
@@ -147,6 +189,15 @@ export function applyRuntimeEnv(
   if (env["NODETOOL_HOST"] === undefined) { env["NODETOOL_HOST"] = locations.host; }
   if (locations.optionalNodeRoot && env["NODETOOL_OPTIONAL_NODE_MODULES"] === undefined) {
     env["NODETOOL_OPTIONAL_NODE_MODULES"] = paths.join(locations.optionalNodeRoot, "node_modules");
+  }
+  // A plain copy loses process.env's case-insensitive Windows lookups.
+  if (platform === "win32" && env !== safeProcessEnv()) {
+    for (const key of Object.keys(env)) {
+      if (key !== "PATH" && key.toUpperCase() === "PATH") {
+        env["PATH"] ??= env[key];
+        delete env[key];
+      }
+    }
   }
   const current = (env["PATH"] ?? "").split(paths.delimiter).filter(Boolean);
   const bins = runtimeBinPath(locations, platform);

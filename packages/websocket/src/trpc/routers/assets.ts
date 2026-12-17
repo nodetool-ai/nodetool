@@ -59,12 +59,14 @@ import {
   directoryName,
   directoryOfParentId,
   folderNameAsDirectory,
+  isSystemEntityMetadata,
   isWithinDirectory,
   joinDirectory,
   listsByDirectory,
   parentDirectory,
   parseProjectDirectoryId,
   normalizeSearchTags,
+  PROJECT_DIRECTORY_ID_PREFIX,
   type ProjectDirectoryRef
 } from "@nodetool-ai/protocol";
 import {
@@ -104,10 +106,15 @@ import {
   resolveLocalPath
 } from "../../lib/local-file-access.js";
 import {
+  assetHasRasterThumbnail,
   generateThumbnailForStoredAsset,
   storeAssetThumbnail,
   thumbnailKey
 } from "@nodetool-ai/asset-services/thumbnail";
+import {
+  cancelThumbnailRepair,
+  ensureAssetThumbnail
+} from "../../lib/thumbnail-repair.js";
 import {
   discardVideoProxy,
   scheduleVideoProxy,
@@ -119,6 +126,7 @@ import {
 import { ApiErrorCode } from "../../error-codes.js";
 import { router } from "../index.js";
 import { protectedProcedure } from "../middleware.js";
+import { withProjectFolderCache } from "@nodetool-ai/asset-services/project-folder-cache";
 import { throwApiError } from "../error-formatter.js";
 import {
   listInput,
@@ -135,6 +143,8 @@ import {
   externalImportConfigOutput,
   ensureProxyInput,
   ensureProxyOutput,
+  ensureThumbnailInput,
+  ensureThumbnailOutput,
   finalizeUploadInput,
   finalizeUploadOutput,
   deleteInput,
@@ -180,31 +190,40 @@ import {
 async function deleteAssetObjects(asset: AssetModel): Promise<void> {
   if (asset.content_type === "folder") return;
   const adapter = getAssetAdapter();
-  // A proxy still encoding would land after the delete.
+  // A proxy or thumbnail repair still running would land after the delete.
   videoProxyQueue.cancel(asset.id);
+  void cancelThumbnailRepair(asset.id);
   // An external asset's bytes are the user's own file, outside the storage
   // root. Only its thumbnail and proxy are ours to remove.
   const derived = [thumbnailKey(asset.id), ...videoProxyFileNames(asset.id)];
   const fileNames = asset.external_path
     ? derived
     : [...assetFileNameCandidates(asset.id, asset.content_type), ...derived];
-  for (const fileName of fileNames) {
-    for (const key of assetKeyCandidates(asset.user_id, fileName)) {
-      try {
-        const uri = adapter.uriForKey(key);
-        if (await adapter.exists(uri)) {
-          await adapter.delete(uri);
+  const keys = fileNames.flatMap((fileName) =>
+    assetKeyCandidates(asset.user_id, fileName)
+  );
+  // `delete` answers false for a key with nothing under it, so no `exists`
+  // first: that was a second round trip per key on an object store. The
+  // keys are independent, so they go in small groups.
+  for (let start = 0; start < keys.length; start += OBJECT_DELETE_CONCURRENCY) {
+    await Promise.all(
+      keys.slice(start, start + OBJECT_DELETE_CONCURRENCY).map(async (key) => {
+        try {
+          await adapter.delete(adapter.uriForKey(key));
+        } catch (err) {
+          log.warn("asset object delete failed", {
+            assetId: asset.id,
+            key,
+            error: String(err)
+          });
         }
-      } catch (err) {
-        log.warn("asset object delete failed", {
-          assetId: asset.id,
-          key,
-          error: String(err)
-        });
-      }
-    }
+      })
+    );
   }
 }
+
+/** Storage requests one asset delete keeps in flight, and folder children deleted at once. */
+const OBJECT_DELETE_CONCURRENCY = 8;
 
 /**
  * Delete an asset row together with the bytes it points at.
@@ -263,17 +282,21 @@ async function deleteFolderRecursive(
   visited.add(folderId);
 
   const children = await Asset.getChildren(userId, folderId, 10000);
-  const deletedIdsArrays = await Promise.all(
-    children.map(async (child) => {
-      if (child.content_type === "folder") {
-        return deleteFolderRecursive(userId, child.id, visited);
-      } else {
+  const deletedIds: string[] = [];
+  // In groups: every child at once opened a request per object of a folder
+  // with thousands of assets.
+  for (let start = 0; start < children.length; start += OBJECT_DELETE_CONCURRENCY) {
+    const group = await Promise.all(
+      children.slice(start, start + OBJECT_DELETE_CONCURRENCY).map(async (child) => {
+        if (child.content_type === "folder") {
+          return deleteFolderRecursive(userId, child.id, visited);
+        }
         await deleteAssetWithObjects(child);
         return [child.id];
-      }
-    })
-  );
-  const deletedIds = deletedIdsArrays.flat();
+      })
+    );
+    deletedIds.push(...group.flat());
+  }
   const folder = await Asset.find(userId, folderId);
   if (folder) {
     await folder.delete();
@@ -299,34 +322,81 @@ function pageTree<T extends AssetModel>(
   }
 }
 
+/** Rows read per database page while walking a recursive listing. */
+const RECURSIVE_PAGE_LIMIT = 10_000;
+
+async function paginateAllAssets(
+  userId: string,
+  projectId?: string
+): Promise<AssetModel[]> {
+  const all: AssetModel[] = [];
+  const seenCursors = new Set<string>();
+  let startKey: string | undefined;
+  for (;;) {
+    const opts: Parameters<typeof Asset.paginate>[1] = {
+      projectId,
+      limit: RECURSIVE_PAGE_LIMIT
+    };
+    if (startKey !== undefined) {
+      opts.startKey = startKey;
+    }
+    const [page, nextCursor] = await Asset.paginate(userId, opts);
+    all.push(...page);
+    if (!nextCursor || seenCursors.has(nextCursor)) break;
+    seenCursors.add(nextCursor);
+    startKey = nextCursor;
+  }
+  return all;
+}
+
+/**
+ * Every asset under a folder, at any depth, depth first and newest first in
+ * each folder.
+ *
+ * The rows in scope are paged into memory and the tree is walked once.
+ * Reading each folder's children with its own queries cost two round trips
+ * per folder, one folder after the other.
+ */
 async function getAllAssetsRecursive(
   userId: string,
   folderId: string,
-  projectId?: string,
-  visited: Set<string> = new Set()
+  projectId?: string
 ): Promise<AssetModel[]> {
-  if (visited.has(folderId)) return [];
-  visited.add(folderId);
-
   if (projectId !== undefined && folderId !== userId) {
     const folder = await Asset.find(userId, folderId);
     if (!folder || folder.project_id !== projectId) return [];
   }
-
-  const collected: AssetModel[] = [];
-  const children = await Asset.getChildren(userId, folderId, 10000, projectId);
-  for (const child of children) {
-    collected.push(child);
-    if (child.content_type === "folder") {
-      const subAssets = await getAllAssetsRecursive(
-        userId,
-        child.id,
-        projectId,
-        visited
-      );
-      collected.push(...subAssets);
-    }
+  const rows = await paginateAllAssets(userId, projectId);
+  // The folder each row lists under. A row with no parent, or filed in a
+  // directory of a project folder, lists at Home, as `Asset.paginate` reads it.
+  const childrenOf = new Map<string, AssetModel[]>();
+  for (const row of rows) {
+    if (isSystemEntityMetadata(row.metadata)) continue;
+    const parent =
+      !row.parent_id || row.parent_id.startsWith(PROJECT_DIRECTORY_ID_PREFIX)
+        ? userId
+        : row.parent_id;
+    const list = childrenOf.get(parent);
+    if (list) list.push(row);
+    else childrenOf.set(parent, [row]);
   }
+  const collected: AssetModel[] = [];
+  const visited = new Set<string>();
+  const walk = (id: string): void => {
+    if (visited.has(id)) return;
+    visited.add(id);
+    const children = childrenOf.get(id) ?? [];
+    for (const child of children) {
+      collected.push(child);
+      if (
+        child.content_type === "folder" &&
+        (projectId === undefined || child.project_id === projectId)
+      ) {
+        walk(child.id);
+      }
+    }
+  };
+  walk(folderId);
   return collected;
 }
 
@@ -609,24 +679,32 @@ function readResponseOptions(ctx: { localPaths?: boolean }): AssetResponseOption
   return { localPath: ctx.localPaths === true && externalAssetsAvailable() };
 }
 
-/** The assets and subfolders of one directory, as `list` answers. */
+/**
+ * The assets and subfolders of one directory, as `list` answers, newest
+ * first and one page at a time. The subfolders come on the first page.
+ */
 async function listDirectoryResponses(
   userId: string,
   index: ProjectDirectoryIndex,
   path: string,
-  limit: number,
+  page: { size: number; cursor: string | undefined },
   options: AssetResponseOptions
-): Promise<AssetResponse[]> {
+): Promise<{ assets: AssetResponse[]; next: string | null }> {
   const contents = await listProjectDirectory(index, path);
-  const assets = [...contents.assets]
-    .sort((a, b) => b.created_at.localeCompare(a.created_at))
-    .slice(0, limit);
-  return [
-    ...contents.directories.map((dir) =>
-      directoryFolderResponse(userId, index.projectId, dir)
-    ),
-    ...(await Promise.all(assets.map((a) => toAssetResponse(a, options))))
-  ];
+  const files = pageTree(contents.assets, page.size, page.cursor);
+  const directories =
+    page.cursor === undefined
+      ? contents.directories.map((dir) =>
+          directoryFolderResponse(userId, index.projectId, dir)
+        )
+      : [];
+  return {
+    assets: [
+      ...directories,
+      ...(await Promise.all(files.items.map((a) => toAssetResponse(a, options))))
+    ],
+    next: files.next
+  };
 }
 
 /**
@@ -1074,8 +1152,16 @@ async function resolveAsset(
   return { asset_id: assetId, original, proxy, thumbnail, error: null };
 }
 
+/**
+ * A read that builds asset responses. Each project file in a response
+ * reaches its project folder, so the folder is resolved once per request.
+ */
+const assetReadProcedure = protectedProcedure.use(({ next }) =>
+  withProjectFolderCache(() => next())
+);
+
 export const assetsRouter = router({
-  list: protectedProcedure
+  list: assetReadProcedure
     .input(listInput)
     .output(listOutput)
     .query(async ({ ctx, input }) => {
@@ -1102,28 +1188,53 @@ export const assetsRouter = router({
           };
         }
         const path = index.resolver.directoryOfParent(input.parent_id);
-        return {
-          assets: await listDirectoryResponses(
-            ctx.userId,
-            index,
-            path,
-            input.page_size,
-            readResponseOptions(ctx)
-          ),
-          next: null
-        };
+        return listDirectoryResponses(
+          ctx.userId,
+          index,
+          path,
+          { size: input.page_size, cursor: input.cursor },
+          readResponseOptions(ctx)
+        );
       }
 
-      const page = await listAssets(ctx.userId, input);
+      const firstPage = await listAssets(ctx.userId, input);
+      const collected = firstPage.assets.filter(
+        (asset) => !isSystemEntityMetadata(asset.metadata)
+      );
+      let nextCursor = firstPage.next;
+      const targetSize = input.page_size ?? 50;
+      let filteredAny = collected.length < firstPage.assets.length;
+      while (filteredAny && nextCursor && collected.length < targetSize) {
+        const page = await listAssets(ctx.userId, {
+          ...input,
+          cursor: nextCursor,
+          page_size: targetSize - collected.length
+        });
+        if (page.assets.length === 0) {
+          nextCursor = null;
+          break;
+        }
+        const visible = page.assets.filter(
+          (asset) => !isSystemEntityMetadata(asset.metadata)
+        );
+        collected.push(...visible);
+        filteredAny = visible.length < page.assets.length;
+        if (!page.next || page.next === nextCursor) {
+          nextCursor = null;
+          break;
+        }
+        nextCursor = page.next;
+      }
+      const responseOptions = readResponseOptions(ctx);
       return {
         assets: await Promise.all(
-          page.assets.map((a) => toAssetResponse(a, readResponseOptions(ctx)))
+          collected.map((a) => toAssetResponse(a, responseOptions))
         ),
-        next: page.next
+        next: nextCursor
       };
     }),
 
-  get: protectedProcedure
+  get: assetReadProcedure
     .input(getInput)
     .output(assetResponse)
     .query(async ({ ctx, input }) => {
@@ -1511,8 +1622,10 @@ export const assetsRouter = router({
         });
       }
 
-      // Drop the previous file's thumbnail first, so a new file that yields
-      // none does not keep showing the old one.
+      // Cancel any in-flight repair for the previous file and drop its
+      // thumbnail first, so a new file that yields none does not keep showing
+      // the old one or get overwritten by a late repair.
+      await cancelThumbnailRepair(asset.id);
       const adapter = getAssetAdapter();
       for (const key of assetKeyCandidates(
         asset.user_id,
@@ -1574,6 +1687,33 @@ export const assetsRouter = router({
       };
     }),
 
+  /**
+   * Check whether a media asset has its stored thumbnail, enqueueing a
+   * deduplicated background repair when missing. Works on both local storage
+   * and signed-URL object storage.
+   */
+  ensureThumbnail: protectedProcedure
+    .input(ensureThumbnailInput)
+    .output(ensureThumbnailOutput)
+    .mutation(async ({ ctx, input }) => {
+      const asset = await Asset.find(ctx.userId, input.id);
+      if (!asset) {
+        throwApiError(ApiErrorCode.NOT_FOUND, "Asset not found");
+      }
+      if (!assetHasRasterThumbnail(asset.content_type)) {
+        throwApiError(
+          ApiErrorCode.INVALID_INPUT,
+          "Asset does not support thumbnails"
+        );
+      }
+      const status = await ensureAssetThumbnail(asset);
+      const response = await toAssetResponse(asset);
+      return {
+        status,
+        thumb_url: status === "ready" ? response.thumb_url : null
+      };
+    }),
+
   update: protectedProcedure
     .input(updateInput)
     .output(assetResponse)
@@ -1595,6 +1735,7 @@ export const assetsRouter = router({
         );
       }
       if (!mayMoveIntoFolder(loaded)) {
+        if (input.data != null) await cancelThumbnailRepair(loaded.id);
         return toAssetResponse(await updateFolderAsset(ctx.userId, loaded, input));
       }
       // The move of legacy asset bytes writes the row under the project
@@ -1618,11 +1759,13 @@ export const assetsRouter = router({
       if (!locked.saved) {
         // The move named a file on the row while this request waited. Its
         // file changes take the folder lock themselves.
+        if (input.data != null) await cancelThumbnailRepair(locked.asset.id);
         return toAssetResponse(
           await updateFolderAsset(ctx.userId, locked.asset, input)
         );
       }
       if (locked.stored) {
+        await cancelThumbnailRepair(locked.asset.id);
         // Made after the lock, so a slow thumbnail holds up no other save.
         await storeAssetThumbnail(
           locked.asset.user_id,
@@ -1707,7 +1850,7 @@ export const assetsRouter = router({
       return { deleted_asset_ids: deletedAssetIds };
     }),
 
-  recursive: protectedProcedure
+  recursive: assetReadProcedure
     .input(recursiveInput)
     .output(recursiveOutput)
     .query(async ({ ctx, input }) => {
@@ -1717,9 +1860,11 @@ export const assetsRouter = router({
       if (listsByDirectory(projectId)) {
         if (directory) await requireOwnDirectory(ctx.userId, directory);
         const index = await loadProjectDirectoryIndex(ctx.userId, projectId);
+        // Only the first page lists the folders, so later pages skip the walk.
         const tree = await listProjectDirectoryTree(
           index,
-          index.resolver.directoryOfParent(input.id)
+          index.resolver.directoryOfParent(input.id),
+          { directories: input.page_size === undefined || input.cursor === undefined }
         );
         const folders = tree.directories.map((dir) =>
           directoryFolderResponse(ctx.userId, projectId, dir)
@@ -1766,7 +1911,7 @@ export const assetsRouter = router({
       };
     }),
 
-  search: protectedProcedure
+  search: assetReadProcedure
     .input(searchInput)
     .output(searchOutput)
     .query(async ({ ctx, input }) => {
@@ -1781,11 +1926,12 @@ export const assetsRouter = router({
         // References list, answers empty and the client caches that. Claim
         // them first, as threads.list and documents.index do.
         if (input.project_id === `personal:${ctx.userId}`) {
-          await Project.migrateToPersonal(ctx.userId);
+          await Project.preparePersonal(ctx.userId);
         }
         options.projectId = input.project_id;
       }
       if (input.workflow_id) options.workflowId = input.workflow_id;
+      if (input.kind) options.kinds = [input.kind];
       if (input.cursor) options.cursor = input.cursor;
       const filter: NonNullable<AssetSearchOptions["filter"]> = {};
       if (input.favorite !== undefined) filter.favorite = input.favorite;
@@ -1816,7 +1962,7 @@ export const assetsRouter = router({
    * a local server with file storage. An id the caller cannot read, or a
    * folder, is an error for that id alone.
    */
-  resolve: protectedProcedure
+  resolve: assetReadProcedure
     .input(resolveInput)
     .output(resolveOutput)
     .query(async ({ ctx, input }) => {

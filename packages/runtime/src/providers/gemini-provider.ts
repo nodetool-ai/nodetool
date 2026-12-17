@@ -2,7 +2,7 @@ import { PROVIDER_IDS, type Chunk, type ProviderId } from "@nodetool-ai/protocol
 import { createLogger } from "@nodetool-ai/config";
 import { BaseProvider, type ProviderCapability } from "./base-provider.js";
 import { geminiContextExceeded } from "./context-exceeded.js";
-import { sniffAudioMime } from "./audio-mime.js";
+import { sniffAudioMime, sniffAudioMimeOrNull } from "./audio-mime.js";
 import { sniffVideoMime } from "./video-mime.js";
 import { detectImageMime } from "./image-mime.js";
 import { safeFetch } from "./safe-url.js";
@@ -40,7 +40,13 @@ import type {
   MessageImageContent,
   MessageTextContent,
   MessageVideoContent,
+  MusicConditioning,
+  MusicCoverParams,
+  MusicExtendParams,
+  MusicInpaintParams,
   MusicModel,
+  MusicSourceParams,
+  MusicTask,
   ProviderEffort,
   ProviderStreamItem,
   ProviderTool,
@@ -171,6 +177,66 @@ function requireVideoTask(modelId: string, task: string): void {
   if (!model?.supportedTasks?.includes(task)) {
     throw new Error(`Gemini model ${modelId} does not support ${task}`);
   }
+}
+
+/**
+ * Lyria models, newest first. Only Lyria 4 edits a song: it takes one purely
+ * instrumental WAV or MP3 per call and rejects singing, speech or humming.
+ */
+const LYRIA_MODELS: readonly MusicModel[] = [
+  {
+    id: "lyria-4",
+    name: "Lyria 4",
+    provider: "gemini",
+    supportedTasks: [
+      "text_to_music",
+      "music_cover",
+      "music_extend",
+      "music_inpaint"
+    ],
+    inpaintModes: ["replace", "layer", "extract"]
+  },
+  {
+    id: "lyria-3.5",
+    name: "Lyria 3.5",
+    provider: "gemini",
+    supportedTasks: ["text_to_music"]
+  },
+  {
+    id: "lyria-3-clip-preview",
+    name: "Lyria 3 Clip Preview",
+    provider: "gemini",
+    supportedTasks: ["text_to_music"]
+  }
+];
+
+/** Upload formats Lyria 4 accepts for a source song. */
+const LYRIA_SOURCE_MIME_TYPES = new Set(["audio/wav", "audio/mpeg", "audio/mp3"]);
+
+function requireMusicTask(modelId: string, task: MusicTask): void {
+  const model = LYRIA_MODELS.find((entry) => entry.id === modelId);
+  if (!model?.supportedTasks?.includes(task)) {
+    throw new Error(`Gemini model ${modelId} does not support ${task}`);
+  }
+}
+
+/** Seconds as `m:ss`, the form Lyria's editing prompts use. */
+function songTime(seconds: number): string {
+  const whole = Math.max(0, Math.round(seconds));
+  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
+}
+
+function capitalize(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+/** Tempo, key and meter as prompt lines. Lyria has no fields for them. */
+function musicConditioningLines(params: MusicConditioning): string[] {
+  const lines: string[] = [];
+  if (params.bpm) lines.push(`Tempo: ${params.bpm} BPM.`);
+  if (params.key) lines.push(`Key: ${params.key}.`);
+  if (params.timeSignature) lines.push(`Time signature: ${params.timeSignature} beats per bar.`);
+  return lines;
 }
 
 function combineSignals(
@@ -909,6 +975,9 @@ export class GeminiProvider extends BaseProvider {
       "extend_video",
       "text_to_speech",
       "text_to_music",
+      "music_cover",
+      "music_extend",
+      "music_inpaint",
       "automatic_speech_recognition",
       "generate_embedding"
     ];
@@ -1997,8 +2066,8 @@ export class GeminiProvider extends BaseProvider {
     return this.liveModels(
       this.knownImageModels(),
       (entry, id) =>
-        /image/i.test(id) &&
-        hasMethod(entry, "generateContent", "predict"),
+        (/image/i.test(id) && hasMethod(entry, "generateContent", "predict")) ||
+        (/^(?:gemini-)?nano-banana-/i.test(id) && hasMethod(entry, "generateContent")),
       (id, name) => ({
         id,
         name,
@@ -2226,20 +2295,11 @@ export class GeminiProvider extends BaseProvider {
   }
 
   override async getAvailableMusicModels(): Promise<MusicModel[]> {
-    return [
-      {
-        id: "lyria-3.5",
-        name: "Lyria 3.5",
-        provider: "gemini",
-        supportedTasks: ["text_to_music"]
-      },
-      {
-        id: "lyria-3-clip-preview",
-        name: "Lyria 3 Clip Preview",
-        provider: "gemini",
-        supportedTasks: ["text_to_music"]
-      }
-    ];
+    return LYRIA_MODELS.map((model) => ({
+      ...model,
+      supportedTasks: [...(model.supportedTasks ?? [])],
+      ...(model.inpaintModes && { inpaintModes: [...model.inpaintModes] })
+    }));
   }
 
   private knownEmbeddingModels(): EmbeddingModel[] {
@@ -2328,7 +2388,7 @@ export class GeminiProvider extends BaseProvider {
     }
 
     const modelId = params.model.id;
-    if (!modelId.startsWith("gemini-")) {
+    if (!modelId.startsWith("gemini-") && !modelId.startsWith("nano-banana-")) {
       // Google shut down Imagen in the Gemini API; `predict` now answers 404.
       throw new Error(
         `Model ${modelId} is not available. Use a gemini-*-image model for text-to-image.`
@@ -2357,7 +2417,7 @@ export class GeminiProvider extends BaseProvider {
     }
 
     const modelId = params.model.id;
-    if (!modelId.startsWith("gemini-")) {
+    if (!modelId.startsWith("gemini-") && !modelId.startsWith("nano-banana-")) {
       throw new Error(
         `Model ${modelId} does not support image-to-image. Only gemini-* models supported.`
       );
@@ -3319,29 +3379,190 @@ export class GeminiProvider extends BaseProvider {
       );
     }
 
-    // Lyria takes length and lyrics from the prompt; it has no fields for them.
+    // Lyria takes length, lyrics and tempo from the prompt; it has no fields for them.
     const input = [
       params.prompt,
       params.durationSeconds
         ? `Length: about ${Math.round(params.durationSeconds)} seconds.`
         : undefined,
+      ...musicConditioningLines(params),
       params.lyrics ? `Lyrics:\n${params.lyrics}` : undefined
     ]
       .filter((part): part is string => part !== undefined)
       .join("\n\n");
+    return this.runLyria(modelId, input, params, "music generation");
+  }
+
+  /** Re-render an instrumental song in a new style with Lyria 4. */
+  override async musicCover(
+    source: Uint8Array,
+    params: MusicCoverParams
+  ): Promise<EncodedAudioResult> {
+    const modelId = params.model.id;
+    requireMusicTask(modelId, "music_cover");
+    if (params.styleReference?.length) {
+      throw new Error(
+        "Lyria 4 takes one audio file per call. Describe the target style in the prompt instead of a style reference."
+      );
+    }
+    const style = params.prompt?.trim();
+    const instruction = [
+      `Make a cover of this track${style ? ` in this style: ${style}` : " in a new style"}.`,
+      "Keep its melody and song structure.",
+      params.instrumental ? "Instrumental only, no vocals." : undefined
+    ];
+    return this.editLyriaSong(source, params, instruction, "music cover");
+  }
+
+  /** Continue an instrumental song, add an intro, or branch off inside it. */
+  override async musicExtend(
+    source: Uint8Array,
+    params: MusicExtendParams
+  ): Promise<EncodedAudioResult> {
+    const modelId = params.model.id;
+    requireMusicTask(modelId, "music_extend");
+    const after = params.extendAfterSeconds ?? 0;
+    const before = params.extendBeforeSeconds ?? 0;
+    const continueAt = params.continueAtSeconds;
+    if (after <= 0 && before <= 0 && continueAt == null) {
+      throw new Error(
+        "Set extendAfterSeconds, extendBeforeSeconds or continueAtSeconds to extend a song."
+      );
+    }
+    const instruction: Array<string | undefined> = [];
+    if (continueAt != null) {
+      instruction.push(
+        `Keep everything before ${songTime(continueAt)} identical and replace the rest with a new continuation${after > 0 ? ` of about ${Math.round(after)} seconds` : ""}.`
+      );
+    } else if (after > 0) {
+      instruction.push(
+        `Extend this track by about ${Math.round(after)} seconds after its end, continuing it naturally.`
+      );
+    }
+    if (before > 0) {
+      instruction.push(
+        `Add an intro of about ${Math.round(before)} seconds before its start that leads into it.`
+      );
+    }
+    instruction.push(
+      params.prompt?.trim() ? `New section: ${params.prompt.trim()}` : undefined,
+      continueAt == null ? "Keep the existing audio unchanged." : undefined
+    );
+    return this.editLyriaSong(source, params, instruction, "music extension");
+  }
+
+  /** Regenerate a window, add one part, or isolate one stem with Lyria 4. */
+  override async musicInpaint(
+    source: Uint8Array,
+    params: MusicInpaintParams
+  ): Promise<EncodedAudioResult> {
+    const modelId = params.model.id;
+    requireMusicTask(modelId, "music_inpaint");
+    const mode = params.mode ?? "replace";
+    const track = params.track?.trim();
+    if (mode !== "replace" && !track) {
+      throw new Error(`Inpaint mode ${mode} needs a track, e.g. drums or bass.`);
+    }
+    const { startSeconds: start, endSeconds: end } = params;
+    const window =
+      start != null && end != null
+        ? `between ${songTime(start)} and ${songTime(end)}`
+        : start != null
+          ? `from ${songTime(start)} to the end`
+          : end != null
+            ? `from the start to ${songTime(end)}`
+            : undefined;
+    const prompt = params.prompt?.trim();
+    const instruction: Array<string | undefined> = [];
+    if (mode === "replace") {
+      instruction.push(
+        `${window ? capitalize(window) : "Across the whole track"}, regenerate the music${prompt ? `: ${prompt}` : "."}`,
+        window
+          ? "Keep everything outside that section identical."
+          : "Keep its tempo and key."
+      );
+    } else if (mode === "layer") {
+      instruction.push(
+        `Add a ${track} part ${window ?? "across the whole track"}${prompt ? `: ${prompt}` : "."}`,
+        "Keep every other part unchanged."
+      );
+    } else {
+      instruction.push(
+        `Isolate the ${track} stem ${window ?? "across the whole track"} and remove every other part.`
+      );
+    }
+    return this.editLyriaSong(source, params, instruction, "music inpainting");
+  }
+
+  /** Send one source song and an editing instruction to Lyria 4. */
+  private async editLyriaSong(
+    source: Uint8Array,
+    params: MusicSourceParams,
+    instruction: Array<string | undefined>,
+    label: string
+  ): Promise<EncodedAudioResult> {
+    const text = [
+      ...instruction,
+      ...musicConditioningLines(params),
+      params.lyrics ? `Lyrics:\n${params.lyrics}` : undefined
+    ]
+      .filter((part): part is string => Boolean(part))
+      .join("\n\n");
+    const input: GeminiInteractionContent[] = [
+      await this.lyriaSourceInput(source, params.sourceMimeType),
+      { type: "text", text }
+    ];
+    return this.runLyria(params.model.id, input, params, label);
+  }
+
+  /** A source song as an Interactions API audio block: WAV or MP3 only. */
+  private async lyriaSourceInput(
+    source: Uint8Array,
+    declaredMime?: string | null
+  ): Promise<GeminiInteractionContent> {
+    if (source.length === 0) {
+      throw new Error("The source audio is empty.");
+    }
+    const mimeType = sniffAudioMimeOrNull(source) ?? declaredMime ?? null;
+    if (!mimeType || !LYRIA_SOURCE_MIME_TYPES.has(mimeType)) {
+      throw new Error(
+        `Lyria 4 edits WAV or MP3 audio, and this file is ${mimeType ?? "an unknown format"}. Convert it first.`
+      );
+    }
+    if (source.length > GEMINI_INLINE_VIDEO_MAX_BYTES) {
+      const uri = await this.uploadFileToGemini(source, mimeType);
+      return { type: "audio", uri, mime_type: mimeType };
+    }
+    return {
+      type: "audio",
+      data: Buffer.from(source).toString("base64"),
+      mime_type: mimeType
+    };
+  }
+
+  /** Run one Lyria interaction and return its audio. */
+  private async runLyria(
+    modelId: string,
+    input: string | GeminiInteractionContent[],
+    params: {
+      audioFormat?: string | null;
+      signal?: AbortSignal;
+      timeoutSeconds?: number | null;
+    },
+    label: string
+  ): Promise<EncodedAudioResult> {
     const body: Record<string, unknown> = { model: modelId, input };
-    // Lyria answers MP3 by default. Only Lyria 3.5 returns WAV, on request.
-    if (params.audioFormat === "wav" && modelId === "lyria-3.5") {
-      body.response_format = { type: "audio" };
+    // Lyria answers MP3 by default. Lyria 4 and 3.5 return WAV on request.
+    if (params.audioFormat === "wav") {
+      if (modelId === "lyria-4") {
+        body.response_format = { type: "audio", mime_type: "audio/wav" };
+      } else if (modelId === "lyria-3.5") {
+        body.response_format = { type: "audio" };
+      }
     }
 
-    const signal = combineSignals(undefined, params.timeoutSeconds);
-    const interaction = await this.createInteraction(
-      body,
-      "music generation",
-      modelId,
-      signal
-    );
+    const signal = combineSignals(params.signal, params.timeoutSeconds);
+    const interaction = await this.createInteraction(body, label, modelId, signal);
     const audio = await this.interactionMedia(interaction, "audio", signal);
     return {
       data: audio.data,

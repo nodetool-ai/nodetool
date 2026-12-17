@@ -645,6 +645,27 @@ describe("expandEntitiesForGeneration", () => {
     expect(out.prompt).toContain("asset://style1.png");
     expect(out.referenceImages.map((r) => r.uri)).toEqual(["asset://e1.png"]);
   });
+
+  it("extracts entity reference images stored as image/avif, image/tiff, image/x-png, or image/pjpeg", async () => {
+    const avifEntity = {
+      content_type: "image/avif",
+      name: "hero.avif",
+      metadata: { nodetool_entity: { kind: "character", name: "Hero", descriptor: "red scarf" } }
+    };
+    const xpngEntity = {
+      content_type: "image/x-png",
+      name: "prop.png",
+      metadata: { nodetool_entity: { kind: "prop", name: "Lantern", descriptor: "brass" } }
+    };
+    const out = await expandEntitiesForGeneration(
+      "entity://a1 holding entity://a2",
+      entityContext({ a1: avifEntity, a2: xpngEntity })
+    );
+    expect(out.referenceImages.map((r) => r.uri)).toEqual([
+      "asset://a1.avif",
+      "asset://a2.png"
+    ]);
+  });
 });
 
 describe("mapPromptAssetsToInputs entity mentions", () => {

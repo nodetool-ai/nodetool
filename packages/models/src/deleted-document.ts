@@ -24,8 +24,11 @@ import {
   forUpdate,
   getDbType,
   getPortableDb,
+  isDaemonDb,
+  withTransaction,
   type DbTransaction
 } from "./db-runtime.js";
+import { DocumentMutations } from "./document-mutations.js";
 import { deletedDocuments } from "./schema/deleted-documents.js";
 import { projects } from "./schema/projects.js";
 import {
@@ -98,33 +101,10 @@ export function lockedRows(query: unknown): TransactionStep {
   return rowsOf(getDbType() === "sqlite" ? query : forUpdate(query));
 }
 
-/** A Drizzle statement built on a SQLite transaction. */
-interface SqliteStatement {
-  all(): RetainedRows;
-  run(): void;
-}
-
 /** Runs `body` in one transaction. A throw anywhere rolls all of it back. */
 export async function runDocumentTransaction<R>(body: TransactionBody<R>): Promise<R> {
-  const db = getPortableDb();
-  if (getDbType() === "sqlite") {
-    // better-sqlite3 transactions must be fully synchronous.
-    return db.transaction((tx: DbTransaction): R => {
-      const steps = body(tx);
-      let next = steps.next([]);
-      while (!next.done) {
-        const statement = next.value.query as SqliteStatement;
-        if (next.value.rows) {
-          next = steps.next(statement.all());
-        } else {
-          statement.run();
-          next = steps.next([]);
-        }
-      }
-      return next.value;
-    });
-  }
-  return db.transaction(async (tx: DbTransaction): Promise<R> => {
+  return withTransaction(async (): Promise<R> => {
+    const tx = getPortableDb();
     const steps = body(tx);
     let next = steps.next([]);
     while (!next.done) {
@@ -303,16 +283,20 @@ export async function deleteDocumentKeeping(
       yield runOf(tx.delete(table).where(where));
     }
     // Save results are never kept: a restored document starts without them.
-    yield runOf(
-      tx
-        .delete(documentMutations)
-        .where(
-          and(
-            eq(documentMutations.kind, spec.kind),
-            eq(documentMutations.document_id, spec.describe(row).documentId)
+    if (isDaemonDb()) {
+      yield runOf(DocumentMutations.removeDocument(spec.kind, spec.describe(row).documentId));
+    } else {
+      yield runOf(
+        tx
+          .delete(documentMutations)
+          .where(
+            and(
+              eq(documentMutations.kind, spec.kind),
+              eq(documentMutations.document_id, spec.describe(row).documentId)
+            )
           )
-        )
-    );
+      );
+    }
     yield runOf(tx.delete(spec.table).where(spec.where));
     return { row, sharedWith };
   });

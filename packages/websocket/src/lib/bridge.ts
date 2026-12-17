@@ -2,8 +2,30 @@ import type { FastifyRequest, FastifyReply } from "fastify";
 import type {} from "../types/fastify.js";
 import { Readable } from "node:stream";
 import type { ReadableStream as NodeWebReadableStream } from "node:stream/web";
-import { gzipSync } from "node:zlib";
+import { promisify } from "node:util";
+import { gzip as gzipCallback } from "node:zlib";
 import { GZIP_THRESHOLD } from "./compression.js";
+
+const gzip = promisify(gzipCallback);
+
+/**
+ * Whether a body of this type shrinks under gzip. Media, archives and other
+ * binary formats are compressed already, and gzipping them cost CPU for
+ * nothing.
+ */
+export function isCompressibleContentType(contentType: string | null): boolean {
+  if (!contentType) return false;
+  const type = (contentType.split(";")[0] ?? "").trim().toLowerCase();
+  return (
+    type.startsWith("text/") ||
+    type === "application/json" ||
+    type.endsWith("+json") ||
+    type === "application/javascript" ||
+    type === "application/xml" ||
+    type.endsWith("+xml") ||
+    type === "image/svg+xml"
+  );
+}
 
 /** Responses whose body `bridge` pipes to the client instead of buffering. */
 const streamedResponses = new WeakSet<Response>();
@@ -117,8 +139,14 @@ export async function bridge(
   const enc = Array.isArray(acceptEncoding)
     ? acceptEncoding.join(", ")
     : acceptEncoding;
-  if (bodyBuffer.length > GZIP_THRESHOLD && enc.includes("gzip")) {
-    const compressed = gzipSync(bodyBuffer);
+  if (
+    bodyBuffer.length > GZIP_THRESHOLD &&
+    enc.includes("gzip") &&
+    !response.headers.has("content-encoding") &&
+    isCompressibleContentType(response.headers.get("content-type"))
+  ) {
+    // Async, so compressing a large reply doesn't block every other request.
+    const compressed = await gzip(bodyBuffer);
     reply.header("content-encoding", "gzip");
     reply.header("content-length", String(compressed.length));
     reply.send(compressed);

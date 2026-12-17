@@ -3,7 +3,9 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdio>
 #include <deque>
+#include <exception>
 
 namespace nodetool {
 namespace {
@@ -25,52 +27,119 @@ struct Lane::State {
     std::array<std::deque<std::shared_ptr<detail::LaneJob>>, 3> queues;
     std::vector<std::shared_ptr<detail::LaneJob>> active;
     std::vector<std::jthread> threads;
+    // Off-caller cancellation thread used by shutdown() so blocking stop_callbacks cannot defeat deadline.
+    std::jthread cancelThread;
     std::size_t depth = 0;
     unsigned busy = 0;
     unsigned exited = 0;
     bool stopping = false;
     bool shuttingDown = false;
+    bool cancelPending = false;
     // Intentional retention on TimedOut: no detached thread or static registry.
     // A shutdown retry breaks this pin only after every worker has exited.
     std::shared_ptr<State> retained;
 };
 
-Lane::Lane(unsigned threads) : m_state(std::make_shared<State>()) {
+namespace {
+std::vector<std::shared_ptr<detail::LaneJob>> collectJobsForStopLocked(
+    std::array<std::deque<std::shared_ptr<detail::LaneJob>>, 3>& queues,
+    std::vector<std::shared_ptr<detail::LaneJob>>& active,
+    std::size_t& depth,
+    bool& stopping) {
+    std::vector<std::shared_ptr<detail::LaneJob>> jobs;
+    if (stopping) return jobs;
+    stopping = true;
+    for (auto& queue : queues) {
+        for (auto& job : queue) jobs.push_back(std::move(job));
+        queue.clear();
+    }
+    depth = 0;
+    for (auto& job : active) if (job) jobs.push_back(job);
+    return jobs;
+}
+
+void cancelJobsNoThrow(std::vector<std::shared_ptr<detail::LaneJob>>& jobs) noexcept {
+    for (const auto& job : jobs) {
+        try {
+            job->cancel();
+        } catch (const std::exception& e) {
+            std::fprintf(stderr, "nodetool::Lane: job cancel threw: %s\n", e.what());
+        } catch (...) {
+            std::fprintf(stderr, "nodetool::Lane: job cancel threw an unknown exception\n");
+        }
+    }
+}
+} // namespace
+
+Lane::Lane(unsigned threads) : Lane(SpawnerKey{}, threads, {}) {}
+
+Lane::Lane(SpawnerKey, unsigned threads, std::function<std::jthread(std::function<void()>)> spawner)
+    : m_state(std::make_shared<State>()) {
     threads = std::max(1U, threads);
     m_state->active.resize(threads);
-    for (unsigned index = 0; index < threads; ++index) {
-        m_state->threads.emplace_back([state = m_state, index, threads] {
-            setThreadRole(ThreadRole::HostLane);
-            std::unique_lock lock(state->mutex);
-            for (;;) {
-                auto ready = [&] {
-                    return state->stopping || !state->queues[0].empty() || !state->queues[1].empty() ||
-                        (!state->queues[2].empty() && (threads == 1 || state->busy < threads - 1));
-                };
-                state->changed.wait(lock, ready);
-                if (state->stopping) break;
-                std::size_t priority = 0;
-                while (state->queues[priority].empty()) ++priority;
-                auto job = std::move(state->queues[priority].front());
-                state->queues[priority].pop_front();
-                --state->depth;
-                ++state->busy;
-                state->active[index] = job;
-                lock.unlock();
-                job->run();
-                lock.lock();
-                state->active[index].reset();
-                --state->busy;
-                // Destroy user captures outside the queue lock.
-                lock.unlock();
-                job.reset();
-                state->changed.notify_all();
-                lock.lock();
+    m_state->threads.reserve(threads);
+    try {
+        for (unsigned index = 0; index < threads; ++index) {
+            auto worker = [state = m_state, index, threads] {
+                setThreadRole(ThreadRole::HostLane);
+                std::unique_lock lock(state->mutex);
+                for (;;) {
+                    auto ready = [&] {
+                        return state->stopping || !state->queues[0].empty() || !state->queues[1].empty() ||
+                            (!state->queues[2].empty() && (threads == 1 || state->busy < threads - 1));
+                    };
+                    state->changed.wait(lock, ready);
+                    if (state->stopping) break;
+                    std::size_t priority = 0;
+                    while (state->queues[priority].empty()) ++priority;
+                    auto job = std::move(state->queues[priority].front());
+                    state->queues[priority].pop_front();
+                    --state->depth;
+                    ++state->busy;
+                    state->active[index] = job;
+                    lock.unlock();
+                    try {
+                        job->run();
+                    } catch (const std::exception& e) {
+                        std::fprintf(stderr, "nodetool::Lane: worker job threw: %s\n", e.what());
+                    } catch (...) {
+                        std::fprintf(stderr, "nodetool::Lane: worker job threw an unknown exception\n");
+                    }
+                    lock.lock();
+                    state->active[index].reset();
+                    --state->busy;
+                    // Destroy user captures outside the queue lock.
+                    lock.unlock();
+                    job.reset();
+                    state->changed.notify_all();
+                    lock.lock();
+                }
+                ++state->exited;
+                std::notify_all_at_thread_exit(state->ended, std::move(lock));
+            };
+            if (spawner) {
+                m_state->threads.push_back(spawner(std::move(worker)));
+            } else {
+                m_state->threads.emplace_back(std::move(worker));
             }
-            ++state->exited;
-            std::notify_all_at_thread_exit(state->ended, std::move(lock));
-        });
+        }
+    } catch (...) {
+        {
+            std::lock_guard lock(m_state->mutex);
+            m_state->stopping = true;
+        }
+        m_state->changed.notify_all();
+        for (auto& thread : m_state->threads) {
+            if (thread.joinable()) thread.join();
+        }
+        m_state->threads.clear();
+        throw;
     }
+}
+
+std::unique_ptr<Lane> detail::makeLaneWithSpawner(
+    unsigned threads, std::function<std::jthread(std::function<void()>)> spawner) {
+    return std::make_unique<Lane>(Lane::SpawnerKey{}, threads, std::move(spawner));
 }
 
 Lane::~Lane() {
@@ -106,7 +175,16 @@ Result<void> Lane::post(Priority priority, std::function<void(std::stop_token)> 
     class PostedJob final : public detail::LaneJob {
     public:
         explicit PostedJob(std::function<void(std::stop_token)> function) : work(std::move(function)) {}
-        void run() override { if (!stop.stop_requested()) work(stop.get_token()); }
+        void run() override {
+            if (stop.stop_requested()) return;
+            try {
+                work(stop.get_token());
+            } catch (const std::exception& e) {
+                std::fprintf(stderr, "nodetool::Lane: posted job threw: %s\n", e.what());
+            } catch (...) {
+                std::fprintf(stderr, "nodetool::Lane: posted job threw an unknown exception\n");
+            }
+        }
         void cancel() override { stop.request_stop(); }
     private:
         std::stop_source stop;
@@ -121,17 +199,14 @@ void Lane::stop() {
     std::vector<std::shared_ptr<detail::LaneJob>> jobs;
     {
         std::lock_guard lock(m_state->mutex);
-        if (m_state->stopping) return;
-        m_state->stopping = true;
-        for (auto& queue : m_state->queues) {
-            for (auto& job : queue) jobs.push_back(std::move(job));
-            queue.clear();
-        }
-        m_state->depth = 0;
-        for (auto& job : m_state->active) if (job) jobs.push_back(job);
+        jobs = collectJobsForStopLocked(m_state->queues, m_state->active, m_state->depth, m_state->stopping);
+    }
+    if (jobs.empty()) {
+        m_state->changed.notify_all();
+        return;
     }
     m_state->changed.notify_all();
-    for (const auto& job : jobs) job->cancel();
+    cancelJobsNoThrow(jobs);
 }
 
 ShutdownStatus Lane::shutdown(std::chrono::steady_clock::time_point deadline) {
@@ -161,15 +236,53 @@ ShutdownStatus Lane::shutdown(std::chrono::steady_clock::time_point deadline) {
             state->shutdownDone.notify_all();
         }
     } guard(m_state.get(), &lock);
-    lock.unlock();
-    stop();
-    lock.lock();
-    if (!m_state->ended.wait_until(lock, waitDeadline, [&] { return m_state->exited == m_state->threads.size(); })) {
+    auto jobs = collectJobsForStopLocked(m_state->queues, m_state->active, m_state->depth, m_state->stopping);
+    if (!jobs.empty()) {
+        m_state->cancelPending = true;
+        lock.unlock();
+        m_state->changed.notify_all();
+        // Shared with the cancel thread so the catch fallback still owns the full job list
+        // if std::jthread construction throws after lambda capture.
+        std::shared_ptr<std::vector<std::shared_ptr<detail::LaneJob>>> sharedJobs;
+        try {
+            sharedJobs = std::make_shared<std::vector<std::shared_ptr<detail::LaneJob>>>();
+            *sharedJobs = std::move(jobs);
+            m_state->cancelThread = std::jthread([state = m_state, sharedJobs]() mutable {
+                cancelJobsNoThrow(*sharedJobs);
+                sharedJobs->clear();
+                sharedJobs.reset();
+                std::unique_lock cancelLock(state->mutex);
+                state->cancelPending = false;
+                std::notify_all_at_thread_exit(state->ended, std::move(cancelLock));
+            });
+            sharedJobs.reset();
+        } catch (...) {
+            if (sharedJobs) {
+                cancelJobsNoThrow(*sharedJobs);
+                sharedJobs->clear();
+                sharedJobs.reset();
+            } else {
+                cancelJobsNoThrow(jobs);
+                jobs.clear();
+            }
+            lock.lock();
+            m_state->cancelPending = false;
+            lock.unlock();
+        }
+        lock.lock();
+    } else {
+        lock.unlock();
+        m_state->changed.notify_all();
+        lock.lock();
+    }
+    if (!m_state->ended.wait_until(
+            lock, waitDeadline, [&] { return m_state->exited == m_state->threads.size() && !m_state->cancelPending; })) {
         m_state->retained = m_state;
         return ShutdownStatus::TimedOut;
     }
     lock.unlock();
     for (auto& thread : m_state->threads) if (thread.joinable()) thread.join();
+    if (m_state->cancelThread.joinable()) m_state->cancelThread.join();
     lock.lock();
     m_state->retained.reset();
     return ShutdownStatus::Complete;

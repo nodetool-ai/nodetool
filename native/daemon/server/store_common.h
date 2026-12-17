@@ -70,13 +70,21 @@ std::string stringOf(const Json& object, std::string_view key);
 // A 12-character prefix of a 32-hex id (isShortResourceId of the protocol).
 bool isShortId(std::string_view id) noexcept;
 
-// new Date().toISOString() of now, and a revision later than `previous`
-// (nextUpdatedAtAfter of the models).
+// new Date().toISOString() of now, bounded ISO-8601 UTC timestamp parser, and a revision
+// strictly later than `previous` both chronologically and lexicographically (N7).
 std::string nowIso();
+std::optional<std::int64_t> parseIsoMs(std::string_view text) noexcept;
+// Returns nullopt if `previous` is not a valid bounded ISO-8601 timestamp or if advancing
+// past it would overflow 9999-12-31T23:59:59.999Z (N7).
+std::optional<std::string> tryNextIsoAfter(const std::string& previous);
 std::string nextIsoAfter(const std::string& previous);
 
 // Opens the database. Read-only connections also run under query_only.
-Db openDb(const std::filesystem::path& database, bool readOnly, std::string* error);
+// Optional `vfsName` selects a registered SQLite VFS (used by durability trace tests).
+// When `createIfMissing` is true (read-write only), passes SQLITE_OPEN_CREATE.
+// When `enableSqliteVec` is true, registers the statically linked sqlite-vec extension.
+Db openDb(const std::filesystem::path& database, bool readOnly, std::string* error, const char* vfsName = nullptr,
+          bool createIfMissing = false, bool enableSqliteVec = false);
 
 // A row as the models answer it: the columns in `json` parsed from their
 // text, the columns in `boolean` as true or false, every other column as stored.
@@ -105,16 +113,18 @@ struct ProjectFolder {
 std::optional<ProjectFolder> folderOf(sqlite3* db, const std::string& userId, const std::string& projectId);
 // The folders of the owner's workspace rows that are on a disk (workspaces.folders, D13).
 std::vector<std::string> workspaceFolders(sqlite3* db, const std::string& userId);
-// Whether `path` is inside `folder` after links are resolved. `path` may not exist yet: its parent decides.
+// Whether `path` is inside `folder` after symlinks and `..` segments are resolved.
+// Rejects `..` final segments, symlink escapes (including dangling symlinks), and symlink loops.
 bool insideFolder(const std::filesystem::path& folder, const std::filesystem::path& path);
 
 // One thread with one SQLite connection and a queue of jobs. Thread-safe:
-// `post` and `shutdown` hand work to the thread through a mutex-guarded queue.
+// `post`, `postWithDb` and `shutdown` hand work to the thread through a mutex-guarded queue.
 // The thread, a std::jthread this object owns, is the only one that touches
 // the connection, and it closes the connection before it ends.
 class Worker {
 public:
     using Job = std::function<void(sqlite3*)>;
+    using DbJob = std::function<void(Db&)>;
     explicit Worker(Db db);
     ~Worker();
     Worker(const Worker&) = delete;
@@ -122,6 +132,8 @@ public:
 
     // Runs `job` on the thread. After shutdown() began the job is dropped.
     void post(Job job);
+    // Runs `job` on the thread with mutable access to the owned Db handle (e.g. for connection recovery).
+    void postWithDb(DbJob job);
     // Ends the thread after the queued jobs. Complete: the thread is joined and the connection is closed.
     ShutdownStatus shutdown(std::chrono::steady_clock::time_point deadline);
 

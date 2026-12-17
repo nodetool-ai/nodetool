@@ -41,7 +41,10 @@ const IMAGE_EXT_MIME: Record<string, string> = {
   jpeg: "image/jpeg",
   gif: "image/gif",
   webp: "image/webp",
+  avif: "image/avif",
   bmp: "image/bmp",
+  tif: "image/tiff",
+  tiff: "image/tiff",
   svg: "image/svg+xml"
 };
 
@@ -146,7 +149,9 @@ function extForContentType(contentType: string): string | null {
   if (slash <= 0) return null;
   const top = ct.slice(0, slash);
   let sub = ct.slice(slash + 1).split("+")[0];
-  if (ct === "audio/mpeg" || ct === "audio/mp3") sub = "mp3";
+  if (ct === "image/x-png") sub = "png";
+  else if (ct === "image/pjpeg") sub = "jpeg";
+  else if (ct === "audio/mpeg" || ct === "audio/mp3") sub = "mp3";
   else if (ct === "audio/mp4") sub = "m4a";
   else if (ct === "video/quicktime") sub = "mov";
   if (top === "image" && Object.hasOwn(IMAGE_EXT_MIME, sub)) return sub;

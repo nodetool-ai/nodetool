@@ -180,6 +180,17 @@ struct SecretStore::State {
         const auto token = secrets::encryptFernet(key, op.value);
         if (!token) return refusal(ErrorCode::Internal, "the encryption failed");
         const std::string now = isoNow();
+        if (op.ifAbsent) {
+            auto statement = prepare(db,
+                "INSERT INTO nodetool_secrets (id, user_id, key, encrypted_value, description, created_at, updated_at) "
+                "VALUES (?1, ?2, ?3, ?4, '', ?5, ?5) "
+                "ON CONFLICT(user_id, key) DO NOTHING",
+                {transport::randomHex32(), op.userId, op.name, *token, now});
+            if (!statement) return sqlRefusal(db, sqlite3_errcode(db));
+            const int rc = sqlite3_step(statement.value().get());
+            if (rc != SQLITE_DONE) return sqlRefusal(db, rc);
+            return {Json{{"created", sqlite3_changes(db) > 0}}, std::nullopt};
+        }
         // Secret.upsert: a new row gets an id and both times, an old row keeps its id and created_at.
         auto statement = prepare(db,
             "INSERT INTO nodetool_secrets (id, user_id, key, encrypted_value, description, created_at, updated_at) "

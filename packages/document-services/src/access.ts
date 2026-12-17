@@ -298,6 +298,42 @@ export function loadSharedDocument(
   return LOADERS[type](id);
 }
 
+const MANY_LOADERS = {
+  storyboard: (ids) => Storyboard.getMany<Storyboard>(ids),
+  script: (ids) => Script.getMany<Script>(ids),
+  timeline: (ids) => TimelineSequence.getMany<TimelineSequence>(ids),
+  sketch: (ids) => ImageDocument.getMany<ImageDocument>(ids),
+  application: (ids) => Application.getMany<Application>(ids),
+  jsscript: (ids) => JsScript.getMany<JsScript>(ids)
+} satisfies Record<
+  SharedDocumentType,
+  (ids: readonly string[]) => Promise<SharedDocumentRow[]>
+>;
+
+/**
+ * Shared document rows by kind and full id, one query per kind. A missing
+ * id gives no row.
+ */
+export async function loadSharedDocuments(
+  refs: ReadonlyArray<{ type: SharedDocumentType; id: string }>
+): Promise<Map<string, SharedDocumentRow>> {
+  const idsByType = new Map<SharedDocumentType, string[]>();
+  for (const ref of refs) {
+    const ids = idsByType.get(ref.type);
+    if (ids) ids.push(ref.id);
+    else idsByType.set(ref.type, [ref.id]);
+  }
+  const found = new Map<string, SharedDocumentRow>();
+  await Promise.all(
+    [...idsByType].map(async ([type, ids]) => {
+      for (const row of await MANY_LOADERS[type](ids)) {
+        found.set(`${type}:${row.id}`, row);
+      }
+    })
+  );
+  return found;
+}
+
 /**
  * Each person who holds a grant on a document, once, with their effective
  * role and options and the grants that give them (P6). The owner is left

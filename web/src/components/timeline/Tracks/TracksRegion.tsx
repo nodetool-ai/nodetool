@@ -108,8 +108,7 @@ import { TimeRuler } from "./TimeRuler";
 import { Playhead } from "./Playhead";
 import { AddTextButton } from "./AddTextButton";
 import { AddTrackButton } from "./AddTrackButton";
-import { ScriptToggleButton } from "./ScriptToggleButton";
-import { TimelineZoomControls, TrackHeightSlider } from "./TimelineZoomControls";
+import { TimelineZoomControls } from "./TimelineZoomControls";
 import {
   TimelineScrollbar,
   TIMELINE_SCROLLBAR_HEIGHT_PX
@@ -127,7 +126,6 @@ import {
   trackSupportsAutomation,
   type AutomationLayoutInput
 } from "./automation/automationLayout";
-import { ShowAutomationButton } from "./ShowAutomationButton";
 import { automationTargetSpecs } from "./automation/automationTargets";
 import { layoutTrackRows, scriptVoiceoverTrackId, TRACK_FOLDER_HEIGHT_PX, visibleTrackWindow } from "./trackWindow";
 import { ToolToggle } from "../ToolToggle";
@@ -140,17 +138,11 @@ import {
   Caption,
   EditorButton,
   FlexRow,
-  HelpButton,
   ResizeHandle,
   Toolbar,
-  TYPOGRAPHY,
-  FONT_SIZE_MONO,
-  FONT_WEIGHT,
-  BORDER_RADIUS,
   SPACING,
   getSpacingPx,
-  Z_INDEX,
-  EYEBROW
+  Z_INDEX
 } from "../../ui_primitives";
 import { useHasScript } from "../../../hooks/timeline/useHasScript";
 import { useTimelineIsMobile } from "../../../hooks/timeline/useTimelineIsMobile";
@@ -296,43 +288,19 @@ const toolbarSx = (compact: boolean) => ({
   gap: SPACING.micro,
   pl: compact ? SPACING.sm : SPACING.md,
   pr: compact ? SPACING.sm : SPACING.lg,
-  // Labelled controls keep their width, so a row that does not fit overflows
-  // (and switches to the compact controls) instead of wrapping a label onto
-  // two lines.
-  ...(compact ? null : { whiteSpace: "nowrap" as const, "& > *": { flexShrink: 0 } })
+  whiteSpace: compact ? undefined : ("nowrap" as const),
+  "& > *": compact ? undefined : { flexShrink: 0 }
 });
 
-const tracksSectionHeaderStyles = (theme: Theme, compact: boolean) =>
+/** Quiet corner spacer aligned over the track header column beside TimeRuler (T4). */
+const rulerCornerStyles = (theme: Theme) =>
   css({
     width: trackHeaderWidthCss,
     height: 28,
     flexShrink: 0,
-    display: "flex",
-    alignItems: "center",
-    gap: getSpacingPx(SPACING.sm),
-    padding: `0 ${getSpacingPx(compact ? SPACING.sm : SPACING.lg)}`,
     backgroundColor: theme.vars.palette.background.paper,
     borderBottom: `1px solid ${theme.vars.palette.divider}`,
-    color: theme.vars.palette.text.secondary,
-    ...EYEBROW,
-    userSelect: "none"
-  });
-
-const trackCountChipStyles = (theme: Theme) =>
-  css({
-    minWidth: 18,
-    height: 16,
-    padding: theme.spacing(0, 1.5),
-    display: "inline-flex",
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: BORDER_RADIUS.sm,
-    backgroundColor: theme.vars.palette.action.hover,
-    color: theme.vars.palette.text.secondary,
-    fontFamily: TYPOGRAPHY.mono.caption.fontFamily,
-    fontSize: FONT_SIZE_MONO.caption,
-    fontWeight: FONT_WEIGHT.semibold,
-    letterSpacing: "0"
+    borderRight: `1px solid ${theme.vars.palette.divider}`
   });
 
 /** The lanes side of a track's automation header row. */
@@ -379,10 +347,12 @@ interface TracksRegionProps {
   heightPx: number;
   /** Opens the Generate dialog. The toolbar offers no Generate without it. */
   onGenerate?: () => void;
+  /** Incremented by the document bar's ⋮ -> Keyboard shortcuts item. */
+  shortcutsTrigger?: number;
 }
 
 export const TracksRegion: React.FC<TracksRegionProps> = memo(
-  ({ heightPx, onGenerate }) => {
+  ({ heightPx, onGenerate, shortcutsTrigger }) => {
     const theme = useTheme();
     const { t } = useTranslation();
     const isMobile = useTimelineIsMobile();
@@ -530,8 +500,16 @@ export const TracksRegion: React.FC<TracksRegionProps> = memo(
 
     const toolbarCompact = isMobile || toolbarFit.narrow;
 
-    // Keyboard-shortcut reference sheet (opened with `?` or the toolbar button).
+    // Keyboard-shortcut reference sheet (opened with `?` or doc-bar ⋮ menu).
     const [shortcutsOpen, setShortcutsOpen] = useState(false);
+    const prevShortcutsTriggerRef = useRef(shortcutsTrigger ?? 0);
+    useEffect(() => {
+      const next = shortcutsTrigger ?? 0;
+      if (next > prevShortcutsTriggerRef.current) {
+        prevShortcutsTriggerRef.current = next;
+        setShortcutsOpen(true);
+      }
+    }, [shortcutsTrigger]);
     const [clipDialog, setClipDialog] = useState<ClipDialogRequest | null>(
       null
     );
@@ -2406,7 +2384,7 @@ export const TracksRegion: React.FC<TracksRegionProps> = memo(
         data-testid="tracks-region"
         aria-label={t("i18n-next73.tracks.region")}
       >
-        {/* ── Tool toolbar (above the ruler) ──────────────────────────── */}
+        {/* ── Tool toolbar (above the ruler, T6) ──────────────────────── */}
         <Toolbar
           ref={toolbarRef}
           density="compact"
@@ -2414,63 +2392,41 @@ export const TracksRegion: React.FC<TracksRegionProps> = memo(
           data-testid="timeline-toolbar"
         >
           {!simpleMode && <ToolToggle compact={toolbarCompact} />}
-          {!simpleMode && <ShowAutomationButton />}
+          <div style={{ flex: "1 1 auto" }} />
+          <AddTrackButton compact={toolbarCompact} />
+          {!simpleMode && <AddTextButton compact={toolbarCompact} />}
           {onGenerate && (
             <EditorButton
-              variant="contained"
+              variant="outlined"
               size="small"
               startIcon={<AutoAwesomeIcon />}
               onClick={onGenerate}
               aria-label={t("i18n-next73.tracks.generate")}
               data-testid="timeline-generate"
-              sx={{
-                ml: SPACING.xs,
-                flexShrink: 0,
-                ...(toolbarCompact && {
-                  minWidth: 0,
-                  "& .MuiButton-startIcon": { m: 0 }
-                })
-              }}
+              sx={
+                toolbarCompact
+                  ? {
+                      ml: SPACING.xs,
+                      flexShrink: 0,
+                      minWidth: 0,
+                      "& .MuiButton-startIcon": { m: 0 }
+                    }
+                  : { ml: SPACING.xs, flexShrink: 0 }
+              }
             >
               {toolbarCompact ? null : t("i18n-next73.tracks.generate")}
             </EditorButton>
           )}
-          <div style={{ flex: "1 1 auto" }} />
-          {!simpleMode && <AddTextButton compact={toolbarCompact} />}
-          {!simpleMode && <ScriptToggleButton compact={toolbarCompact} />}
-          <AddTrackButton compact={toolbarCompact} />
-          {/* The shortcut sheet documents keyboard bindings — nothing a phone
-              can act on, and the row has no width to spare. */}
-          {!isMobile && !simpleMode && (
-            <HelpButton
-              onClick={() => setShortcutsOpen(true)}
-              iconVariant="helpOutline"
-              tooltip={t("i18n-next73.tracks.keyboardShortcuts")}
-            />
-          )}
           <TimelineZoomControls
             compact={toolbarCompact}
             onZoomToFit={zoomToFit}
+            showTrackHeight={!simpleMode}
           />
         </Toolbar>
 
-        {/* ── Sub-header: TRACKS label + ruler ────────────────────────── */}
+        {/* ── Ruler row (T4: tracks sub-header chrome removed) ────────── */}
         <FlexRow align="stretch" fullWidth>
-          <div css={tracksSectionHeaderStyles(theme, isMobile)}>
-            {!simpleMode && (
-              <>
-                <span>{t("i18n-next73.tracks.title")}</span>
-                <TrackHeightSlider />
-                <span
-                  css={trackCountChipStyles(theme)}
-                  aria-label={t("i18n-next73.tracks.count", { count: tracks.length })}
-                >
-                  {tracks.length}
-                </span>
-                <AddTrackButton compact testId="tracks-header-add-track" />
-              </>
-            )}
-          </div>
+          <div css={rulerCornerStyles(theme)} aria-hidden="true" />
           <div style={{ flex: "1 1 auto", minWidth: 0 }}>
             <TimeRuler totalWidthPx={totalWidthPx} headerWidthPx={0} />
           </div>

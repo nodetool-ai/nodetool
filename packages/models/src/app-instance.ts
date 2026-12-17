@@ -26,7 +26,7 @@ import {
 } from "@nodetool-ai/protocol/api-schemas/app-runs.js";
 import type { NewApplicationInvocation } from "./schema/application-budgets.js";
 import { createTimeOrderedUuid } from "./base-model.js";
-import { getDatabase } from "./db-runtime.js";
+import { getDatabase, getPortableDb, withTransaction } from "./db-runtime.js";
 import {
   redactCredentialText,
   redactErrorText,
@@ -871,12 +871,13 @@ export async function reserveAppRun(
     ...fields
   };
   const rows = c.dialect === "sqlite"
-    ? c.db.transaction((tx) => {
+    ? await withTransaction(async () => {
+      const tx = getPortableDb();
       const i = c.schema.appInstances;
-      const current = tx.select({ revision: i.revision }).from(i)
-        .where(and(eq(i.id, instance.id), eq(i.user_id, input.userId))).get();
+      const [current] = await tx.select({ revision: i.revision }).from(i)
+        .where(and(eq(i.id, instance.id), eq(i.user_id, input.userId)));
       if (!current || current.revision !== instance.revision) { throw new AppInstanceConflictError(); }
-      return tx.insert(c.schema.applicationInvocations).values(row).onConflictDoNothing().returning().all();
+      return tx.insert(c.schema.applicationInvocations).values(row).onConflictDoNothing().returning();
     })
     : await c.db.transaction(async (tx) => {
       const i = c.schema.appInstances;
@@ -1061,9 +1062,10 @@ export async function settleAppRun(
     patch.error = input.contentSuppressed && input.error ? "Error" : patch.error;
   }
   if (c.dialect === "sqlite") {
-    c.db.transaction((tx) => {
+    await withTransaction(async () => {
+      const tx = getPortableDb();
       const t = c.schema.applicationInvocations;
-      const matched = tx
+      const [matched] = await tx
         .update(t)
         .set({ ...patch,
           snapshot: sql`case when ${t.content_expired} = 1 then null else ${patch.snapshot === null || patch.snapshot === undefined ? null : JSON.stringify(patch.snapshot)} end`,
@@ -1079,8 +1081,7 @@ export async function settleAppRun(
             isNotNull(t.instance_id)
           )
         )
-        .returning({ id: t.id })
-        .get();
+        .returning({ id: t.id });
       if (
         !matched ||
         run.origin === "public" ||
@@ -1092,15 +1093,13 @@ export async function settleAppRun(
       }
       const i = c.schema.appInstances;
       const baseline = input.expectedRevision ?? run.instance_revision;
-      const current = tx
+      const [current] = await tx
         .select()
         .from(i)
-        .where(and(eq(i.id, run.instance_id), eq(i.user_id, userId)))
-        .get();
-      const changed =
-        current &&
-        !outputsAreStale(current.variables, instanceOutputs, baseline) &&
-        tx
+        .where(and(eq(i.id, run.instance_id), eq(i.user_id, userId)));
+      let changed: { id: string } | undefined;
+      if (current && !outputsAreStale(current.variables, instanceOutputs, baseline)) {
+        [changed] = await tx
           .update(i)
           .set({
             variables: stampKeyRevisions(
@@ -1123,10 +1122,10 @@ export async function settleAppRun(
               run.version === null ? isNull(i.version) : eq(i.version, run.version)
             )
           )
-          .returning({ id: i.id })
-          .get();
+          .returning({ id: i.id });
+      }
       if (!changed) {
-        tx.update(t).set({ state_conflict: 1 }).where(eq(t.id, run.id)).run();
+        await tx.update(t).set({ state_conflict: 1 }).where(eq(t.id, run.id));
       }
     });
   } else {
@@ -1275,36 +1274,36 @@ async function removeAppRuns(
       : undefined
   );
   if (c.dialect === "sqlite") {
-    c.db.transaction((tx) => {
-      const records = tx
+    await withTransaction(async () => {
+      const tx = getPortableDb();
+      const records = await tx
         .select({ id: c.schema.applicationInvocations.id })
         .from(c.schema.applicationInvocations)
-        .where(condition)
-        .all();
+        .where(condition);
       for (let offset = 0; offset < records.length; offset += 500) {
         const ids = records.slice(offset, offset + 500).map((r) => r.id);
         const a = c.schema.generationAttachments;
         const r = c.schema.applicationInvocations;
-        tx.delete(a)
-          .where(and(eq(a.target_type, "app_run"), inArray(a.target_id, ids)))
-          .run();
-        tx.update(r)
+        await tx
+          .delete(a)
+          .where(and(eq(a.target_type, "app_run"), inArray(a.target_id, ids)));
+        await tx
+          .update(r)
           .set(BILLING_TOMBSTONE)
-          .where(and(inArray(r.id, ids), isNotNull(r.application_id)))
-          .run();
-        tx.delete(r)
-          .where(and(inArray(r.id, ids), isNull(r.application_id)))
-          .run();
+          .where(and(inArray(r.id, ids), isNotNull(r.application_id)));
+        await tx
+          .delete(r)
+          .where(and(inArray(r.id, ids), isNull(r.application_id)));
       }
       if (deleteInstanceId) {
-        tx.delete(c.schema.appInstances)
+        await tx
+          .delete(c.schema.appInstances)
           .where(
             and(
               eq(c.schema.appInstances.id, deleteInstanceId),
               eq(c.schema.appInstances.user_id, userId)
             )
-          )
-          .run();
+          );
       }
     });
   } else {
@@ -1379,62 +1378,59 @@ export async function attachGenerationToAppRun(
     updated_at: now
   };
   if (c.dialect === "sqlite") {
-    return c.db.transaction((tx) => {
+    return withTransaction(async () => {
+      const tx = getPortableDb();
       const t = c.schema.applicationInvocations;
       const p = c.schema.predictions;
       const o = c.schema.generationOutputs;
       const a = c.schema.generationAttachments;
-      if (
-        !tx
-          .select({ id: t.id })
-          .from(t)
-          .where(
-            and(
-              eq(t.id, run.id),
-              eq(t.user_id, userId),
-              isNotNull(t.instance_id)
-            )
+      const [parent] = await tx
+        .select({ id: t.id })
+        .from(t)
+        .where(
+          and(
+            eq(t.id, run.id),
+            eq(t.user_id, userId),
+            isNotNull(t.instance_id)
           )
-          .get()
-      ) {
+        )
+        .limit(1);
+      if (!parent) {
         return null;
       }
-      if (
-        !tx
-          .select({ id: p.id })
-          .from(p)
-          .where(and(eq(p.id, generationId), eq(p.user_id, userId)))
-          .get()
-      ) {
+      const [generation] = await tx
+        .select({ id: p.id })
+        .from(p)
+        .where(and(eq(p.id, generationId), eq(p.user_id, userId)))
+        .limit(1);
+      if (!generation) {
         throw new AppRunError("not_found", "Generation not found");
       }
-      if (
-        !tx
-          .select({ id: o.id })
-          .from(o)
-          .where(and(eq(o.id, outputId), eq(o.generation_id, generationId)))
-          .get()
-      ) {
+      const [output] = await tx
+        .select({ id: o.id })
+        .from(o)
+        .where(and(eq(o.id, outputId), eq(o.generation_id, generationId)))
+        .limit(1);
+      if (!output) {
         throw new AppRunError(
           "invalid_input",
           "Output does not belong to generation"
         );
       }
-      tx.insert(a).values(row).onConflictDoNothing().run();
-      return (
-        tx
-          .select({ id: a.id })
-          .from(a)
-          .where(
-            and(
-              eq(a.generation_id, generationId),
-              eq(a.output_id, outputId),
-              eq(a.target_type, "app_run"),
-              eq(a.target_id, run.id)
-            )
+      await tx.insert(a).values(row).onConflictDoNothing();
+      const [attached] = await tx
+        .select({ id: a.id })
+        .from(a)
+        .where(
+          and(
+            eq(a.generation_id, generationId),
+            eq(a.output_id, outputId),
+            eq(a.target_type, "app_run"),
+            eq(a.target_id, run.id)
           )
-          .get() ?? null
-      );
+        )
+        .limit(1);
+      return attached ?? null;
     });
   }
   return c.db.transaction(async (tx) => {
@@ -1869,21 +1865,24 @@ export async function updateAppRunEstimate(
     return now.toISOString();
   };
   if (c.dialect === "sqlite") {
-    c.db.transaction((tx) => {
+    await withTransaction(async () => {
+      const tx = getPortableDb();
       const b = c.schema.applicationBudgets;
       const t = c.schema.applicationInvocations;
       const budget = run.application_id
-        ? tx
-            .select()
-            .from(b)
-            .where(eq(b.application_id, run.application_id))
-            .get()
+        ? (
+            await tx
+              .select()
+              .from(b)
+              .where(eq(b.application_id, run.application_id))
+              .limit(1)
+          )[0]
         : undefined;
-      const current = tx
+      const [current] = await tx
         .select()
         .from(t)
         .where(and(eq(t.id, run.id), eq(t.user_id, userId)))
-        .get();
+        .limit(1);
       if (
         !current ||
         current.instance_id === null ||
@@ -1897,26 +1896,27 @@ export async function updateAppRunEstimate(
       }
       const cutoff = since(budget?.period ?? "total");
       const totals = run.application_id
-        ? tx
-            .select({
-              spent: sql<number>`sum(coalesce(${t.actual_usd},${t.estimated_usd}))`,
-              n: count()
-            })
-            .from(t)
-            .where(
-              and(
-                eq(t.application_id, run.application_id),
-                sql`${t.id} <> ${run.id}`,
-                cutoff ? sql`${t.created_at} >= ${cutoff}` : undefined
+        ? (
+            await tx
+              .select({
+                spent: sql<number>`sum(coalesce(${t.actual_usd},${t.estimated_usd}))`,
+                n: count()
+              })
+              .from(t)
+              .where(
+                and(
+                  eq(t.application_id, run.application_id),
+                  sql`${t.id} <> ${run.id}`,
+                  cutoff ? sql`${t.created_at} >= ${cutoff}` : undefined
+                )
               )
-            )
-            .get()
+          )[0]
         : undefined;
       decision(budget, Number(totals?.spent ?? 0), Number(totals?.n ?? 0));
-      tx.update(t)
+      await tx
+        .update(t)
         .set({ estimated_usd: estimatedUsd })
-        .where(and(eq(t.id, run.id), eq(t.user_id, userId)))
-        .run();
+        .where(and(eq(t.id, run.id), eq(t.user_id, userId)));
     });
   } else {
     await c.db.transaction(async (tx) => {

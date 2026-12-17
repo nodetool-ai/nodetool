@@ -19,6 +19,17 @@ function acceptsGzip(acceptEncoding: string | string[] | undefined): boolean {
 }
 
 /**
+ * Gzip a JSON web `Response` over {@link TRPC_GZIP_THRESHOLD} when the client
+ * accepts gzip. The `/mcp` mount answers with one; so does the tRPC adapter.
+ */
+export function compressJsonResponse(
+  response: Response,
+  acceptEncoding: string | string[] | undefined
+): Promise<Response> {
+  return compressTrpcPayload(response, acceptEncoding) as Promise<Response>;
+}
+
+/**
  * Gzip a tRPC reply. The Fastify tRPC adapter sends a web `Response`, which
  * reaches `onSend` before Fastify unpacks it. A JSON body over
  * {@link TRPC_GZIP_THRESHOLD} comes back as a gzipped `Response`. Anything

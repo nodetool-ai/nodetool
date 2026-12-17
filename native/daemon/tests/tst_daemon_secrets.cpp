@@ -220,6 +220,21 @@ void contract() {
     require(sqlText(f.database, "SELECT id FROM nodetool_secrets WHERE key = 'CUSTOM_KEY'") == id && id.size() == 32, "an update keeps the row");
     require(sqlText(f.database, "SELECT count(*) FROM nodetool_secrets WHERE user_id = '1'") == "2", "two rows for user 1");
 
+    // ifAbsent inserts atomically when absent and preserves existing values without overwriting.
+    require(client->supports("secrets.if_absent.v1"), "daemon advertises secrets.if_absent.v1 capability");
+    auto badIfAbsent = client->call("secrets.set", {{"name", "IF_ABSENT_KEY"}, {"value", "v"}, {"ifAbsent", "yes"}}).wait();
+    require(!badIfAbsent && badIfAbsent.error().code == Errc::Invalid, "non-boolean ifAbsent is refused");
+    const auto inserted = okValue(client->call("secrets.set", {{"name", "IF_ABSENT_KEY"}, {"value", "  first-secret  "}, {"ifAbsent", true}}).wait(),
+                                  "secrets.set ifAbsent first");
+    require(inserted.result.value("created", false), "ifAbsent inserts absent secret and reports created=true");
+    require(secrets->source()->read("IF_ABSENT_KEY") == std::string("first-secret"), "ifAbsent stores trimmed value");
+    const auto skipped = okValue(client->call("secrets.set", {{"name", "IF_ABSENT_KEY"}, {"value", "second-secret"}, {"ifAbsent", true}}).wait(),
+                                 "secrets.set ifAbsent existing");
+    require(skipped.result.contains("created") && !skipped.result.at("created").get<bool>(),
+            "ifAbsent leaves existing secret untouched and reports created=false");
+    require(secrets->source()->read("IF_ABSENT_KEY") == std::string("first-secret"), "ifAbsent did not overwrite existing secret");
+    okValue(secrets->remove("IF_ABSENT_KEY").wait(), "remove IF_ABSENT_KEY");
+
     // A row that neither format decrypts is corrupt.
     sql(f.database, "INSERT INTO nodetool_secrets (id, user_id, key, encrypted_value, description, created_at, updated_at) "
                     "VALUES ('bad', '1', 'BROKEN', 'bm90IGEgc2VjcmV0IHZhbHVlIGF0IGFsbCwgbm8=', '', 'now', 'now')");
@@ -480,6 +495,9 @@ void drainWithReadInFlight() {
 } // namespace
 
 int main(int argc, char** argv) try {
+    // Each case sets NODETOOL_DAEMON_TEST_KEY_STORE or SECRETS_MASTER_KEY explicitly;
+    // clear an inherited SECRETS_MASTER_KEY so test key-store cases exercise their FileKeyStore.
+    unsetEnv(kMasterKeyEnv);
     return runTests(argc, argv, {{"crypto-parity", cryptoParity}, {"master-key-rules", masterKeyRules}, {"contract", contract},
                                  {"first-use-and-restart", firstUseAndRestart}, {"store-refuses-or-is-silent", storeRefusesOrIsSilent},
                                  {"two-daemons-first-use", twoDaemonsFirstUse}, {"node-rows", nodeRows},

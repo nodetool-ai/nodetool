@@ -424,7 +424,7 @@ describe("ImageToImageNode — empty image validation", () => {
 // ---------------------------------------------------------------------------
 
 describe("ImageToImageNode — inline asset prompt mapping", () => {
-  it("routes an asset:// image mentioned in the prompt into the input and strips the mention", async () => {
+  it("routes an asset:// image mentioned in the prompt into the input and numbers the mention", async () => {
     const node = new ImageToImageNode();
     node.assign({
       // image left at its empty default — the prompt mention should supply it
@@ -450,12 +450,13 @@ describe("ImageToImageNode — inline asset prompt mapping", () => {
     const images = params.images as Uint8Array[];
     expect(images).toHaveLength(1);
     expect(Array.from(images[0])).toEqual(Array.from(assetBytes));
-    expect(params.prompt).toBe("make it a watercolor image please");
+    expect(params.prompt).toBe("make it a watercolor image 1 please");
   });
 
-  it("keeps an explicitly wired image and still strips the prompt mention", async () => {
+  it("keeps an explicitly wired image first and appends inline mentioned images after it", async () => {
     const node = new ImageToImageNode();
     const wired = new Uint8Array(await makePngBuffer(2, 2));
+    const mentioned = new Uint8Array(await makePngBuffer(3, 3));
     node.assign({
       image: {
         type: "image",
@@ -467,8 +468,9 @@ describe("ImageToImageNode — inline asset prompt mapping", () => {
 
     let captured: Record<string, unknown> | undefined;
     const context = {
-      resolveAssetBytes: async () => {
-        throw new Error("explicit image must take precedence over the mention");
+      resolveAssetBytes: async (uri: string) => {
+        expect(uri).toBe("asset://other.png");
+        return { bytes: mentioned };
       },
       runProviderPrediction: async (req: Record<string, unknown>) => {
         captured = req;
@@ -480,9 +482,10 @@ describe("ImageToImageNode — inline asset prompt mapping", () => {
 
     const params = (captured as { params: Record<string, unknown> }).params;
     const images = params.images as Uint8Array[];
-    expect(images).toHaveLength(1);
+    expect(images).toHaveLength(2);
     expect(Array.from(images[0])).toEqual(Array.from(wired));
-    expect(params.prompt).toBe("enhance now");
+    expect(Array.from(images[1])).toEqual(Array.from(mentioned));
+    expect(params.prompt).toBe("enhance image 2 now");
   });
 });
 

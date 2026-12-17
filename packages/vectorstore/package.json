@@ -11,6 +11,7 @@
   "scripts": {
     "build": "node ../../scripts/build-typescript-workspace.mjs",
     "test": "node ../../scripts/run-vitest.mjs run",
+    "test:loopback": "node ../../scripts/run-vitest.mjs run --config vitest.loopback.config.ts",
     "test:watch": "node ../../scripts/run-vitest.mjs",
     "lint": "node ../../scripts/run-tsc.mjs --noEmit"
   },
@@ -21,6 +22,7 @@
     "sqlite-vec": "^0.1.7-alpha.2"
   },
   "devDependencies": {
+    "@nodetool-ai/daemon-client": "*",
     "@types/node": "^22.0.0",
     "typescript": "npm:@typescript/typescript6@6.0.2",
     "vitest": "^5.0.1"

@@ -31,6 +31,10 @@ export {
 } from "./browser.js";
 export {
   PackagedDriver,
+  daemonBinaryName,
+  hasRequiredDaemonModules,
+  resolvePackagedDaemonBinary,
   stageBackendBundle,
-  type PackagedDriverOptions
+  type PackagedDriverOptions,
+  type ResolvePackagedDaemonOptions
 } from "./packaged.js";

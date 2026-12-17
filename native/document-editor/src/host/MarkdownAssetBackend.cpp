@@ -4,13 +4,14 @@
 //
 // The daemon has no text read method. The asset row comes from Rows::get and
 // the bytes of the file from MediaStore, as a file under its media roots. Writes, versions and the asset change
-// events go to the daemon (`assets.text.v1`).
+// events go to the daemon (`store.generic.v1`).
 
 #include "host/BackendUtil.h"
 #include "host/DocumentBackend.h"
 
 #if defined(NODETOOL_DOCUMENT_EDITOR_DAEMON)
 #include <nodetool/daemon/client.h>
+#include <nodetool/daemon/generic_ops.h>
 #include <nodetool/daemon/text_documents.h>
 #endif
 
@@ -431,7 +432,7 @@ private:
             return QStringLiteral("Markdown documents need the NodeTool daemon in this build.");
         }
         if (!m_options.daemon->supports(nodetool::daemon::kTextDocumentsCapability)) {
-            return QStringLiteral("The NodeTool daemon of this install has no Markdown documents (assets.text.v1).");
+            return QStringLiteral("The NodeTool daemon of this install has no Markdown documents (store.generic.v1).");
         }
         return {};
     }
@@ -514,7 +515,9 @@ private:
             completion(out);
         };
         Json cache = blockIdCache(blocks);
-        if (!m_options.daemon->supports("assets.write.v1") || cache == m_storedBlocks) {
+        if ((!m_options.daemon->supports(nodetool::daemon::wire::capability::kStoreGeneric) &&
+             !m_options.daemon->supports(nodetool::daemon::wire::capability::kAssetsWrite)) ||
+            cache == m_storedBlocks) {
             finish(*this, textRevision, done);
             return;
         }
@@ -539,7 +542,8 @@ private:
                     next[kDocumentBlocksKey] = cache;
                     Json params = {{"id", self->id()}, {"expectedMetadata", expected}, {"metadata", std::move(next)}};
                     self->m_tasks.track(
-                        self->m_options.daemon->call("assets.updateMetadata", std::move(params))
+                        nodetool::daemon::callGenericOrLegacy(self->m_options.daemon, self->m_options.daemon->workLane(),
+                                                              "assets.updateMetadata", std::move(params))
                             .then(self->m_options.receiver, [self, textRevision, finish, cache = std::move(cache),
                                                              done = std::move(done)](Result<Reply> updated) mutable {
                                 if (!self) {

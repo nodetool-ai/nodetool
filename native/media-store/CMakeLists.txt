@@ -74,7 +74,7 @@ if(BUILD_TESTING)
 
     add_executable(tst_cache tests/tst_cache.cpp)
     target_link_libraries(tst_cache PRIVATE nodetool_media_store)
-    foreach(case IN ITEMS layout cancel signout recovery cross-cache lru publish-lock failed-part)
+    foreach(case IN ITEMS layout cancel signout recovery cross-cache lru publish-lock failed-part evict-concurrent)
         add_test(NAME media_cache_${case} COMMAND tst_cache ${case})
         set_tests_properties(media_cache_${case} PROPERTIES TIMEOUT 20)
     endforeach()
@@ -82,7 +82,8 @@ if(BUILD_TESTING)
     add_executable(tst_partial tests/tst_partial.cpp)
     target_link_libraries(tst_partial PRIVATE nodetool_media_store)
     foreach(case IN ITEMS replace no-validator weak-validator ignores-range short-body signed-same signed-changed signed-refused crash stop promote t5a-faststart t5a-trailing t5b t5c t11
-        work-lane prefetch priority cache-ranged cache-stop cache-signout)
+        work-lane prefetch priority cache-ranged cache-stop cache-signout
+        unknown-length-sequential promote-failure recovered-and-empty-complete cache-ranged-budget-pin)
         add_test(NAME media_partial_${case} COMMAND tst_partial ${case})
         set_tests_properties(media_partial_${case} PROPERTIES TIMEOUT 60)
     endforeach()
@@ -98,7 +99,7 @@ if(BUILD_TESTING)
     foreach(case IN ITEMS grants file file-alias file-missing grant-batch transient reprove shed disk-errors errors batch
         forwarded different forged replay project linked proxy symlink swapped truncated wrong-size failed dedup
         cancel shutdown request-stop-read wait shutdown-wait request-stop-wait refresh-background refresh variants
-        signout retry progress net-closed net-watcher shared-lane refresh-single-worker metadata-size-cap
+        signout retry progress net-closed net-watcher shared-lane refresh-single-worker range-refresh-revision-changed range-unframed-unknown metadata-size-cap
         loopback-transfer loopback-proxy loopback-cancel loopback-shutdown loopback-priority loopback-unframed loopback-chunked loopback-signout
         loopback-inactivity-timeout
         loopback-range-replace loopback-range-no-validator loopback-range-ignores-range loopback-range-short-body

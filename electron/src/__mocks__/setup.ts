@@ -13,6 +13,7 @@ jest.mock('electron', () => {
     app: {
       isPackaged: false,
       getPath: jest.fn().mockReturnValue('/mock/userData'),
+      getAppPath: jest.fn().mockReturnValue('/mock/app'),
       on: jest.fn(),
       quit: jest.fn(),
     },

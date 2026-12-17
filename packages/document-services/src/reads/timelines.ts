@@ -7,7 +7,9 @@ import { inIdOrder, underPersonal } from "./scope.js";
 
 type TimelineResponse = ReturnType<TimelineSequence["toTimelineSequence"]>;
 
-export function toTimelineListItem(seq: TimelineSequence): TimelineSequenceListItem {
+export function toTimelineListItem(
+  seq: Pick<TimelineSequence, "id" | "project_id" | "name" | "updated_at">
+): TimelineSequenceListItem {
   return {
     id: seq.id,
     projectId: seq.project_id,
@@ -45,8 +47,7 @@ export async function listTimelines(
   userId: string,
   input: { projectId?: string }
 ): Promise<TimelineSequenceListItem[]> {
-  const seqs = input.projectId
-    ? await TimelineSequence.listByProject(input.projectId, userId)
-    : await TimelineSequence.listByUser(userId);
+  // Names and dates only: the list never shows the document.
+  const seqs = await TimelineSequence.listSummaries(userId, input.projectId || undefined);
   return seqs.map((seq) => toTimelineListItem(underPersonal(seq)));
 }

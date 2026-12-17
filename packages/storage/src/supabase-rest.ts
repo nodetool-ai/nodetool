@@ -71,8 +71,10 @@ export interface SupabaseBucketApi {
     data: Buffer | Uint8Array,
     options?: SupabaseUploadOptions
   ): Promise<{ error: SupabaseError | null }>;
+  /** `range` is an inclusive byte range, answered with just those bytes. */
   download(
-    key: string
+    key: string,
+    range?: { start: number; end: number }
   ): Promise<{
     data: SupabaseDownloadData | null;
     error: SupabaseError | null;
@@ -83,6 +85,11 @@ export interface SupabaseBucketApi {
     error: SupabaseError | null;
   }>;
   remove(keys: string[]): Promise<{ error: SupabaseError | null }>;
+  /** Copy inside the bucket, replacing an object under `destinationKey`. */
+  copy(
+    sourceKey: string,
+    destinationKey: string
+  ): Promise<{ error: SupabaseError | null }>;
   list(
     dir: string,
     options?: SupabaseListOptions
@@ -297,10 +304,12 @@ export function createSupabaseStorageClient(
             return { error: null };
           },
 
-          async download(key) {
+          async download(key, range) {
             const response = await send(objectUrl(key), {
               method: "GET",
-              headers: authHeaders
+              headers: range
+                ? { ...authHeaders, Range: `bytes=${range.start}-${range.end}` }
+                : authHeaders
             });
             if (!response.ok) {
               return { data: null, error: await readError(response) };
@@ -343,6 +352,26 @@ export function createSupabaseStorageClient(
                 body: JSON.stringify({ prefixes: keys })
               }
             );
+            if (!response.ok) {
+              return { error: await readError(response) };
+            }
+            return { error: null };
+          },
+
+          async copy(sourceKey, destinationKey) {
+            const response = await send(`${base}/storage/v1/object/copy`, {
+              method: "POST",
+              headers: {
+                ...authHeaders,
+                "Content-Type": "application/json",
+                "x-upsert": "true"
+              },
+              body: JSON.stringify({
+                bucketId: bucket,
+                sourceKey,
+                destinationKey
+              })
+            });
             if (!response.ok) {
               return { error: await readError(response) };
             }

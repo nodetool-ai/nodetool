@@ -12,24 +12,22 @@ void methods() {
     const Fixture f = makeFixture("loopback-methods");
     auto client = connect(f.database);
     const auto welcome = client->welcome();
-    for (const auto* capability : {"documents.core.v1", "documents.versions.v1", "rows.read.v1", "settings.v1", "changes.v1"}) {
+    for (const auto* capability : {"store.generic.v1", "rows.read.v1", "rows.generic.v1", "sql.v1", "changes.v1"}) {
         require(client->supports(capability), std::string("capability missing: ") + capability);
     }
+    require(welcome.protocol == 2U, "welcome protocol is 2");
     require(welcome.database == f.database.string() && welcome.dataDir == f.dir.string(), "welcome names the database");
     require(welcome.grants.value("trusted", false), "trusted grants");
 
-    // documents.load, documents.save, documents.versions
+    // documents.load, rows.write
     const std::string id = f.timeline();
     const Reply loaded = load(*client, id);
     require(updatedAtOf(loaded) == f.updatedAt(), "load revision");
     require(loaded.result.at("cursor").at("epoch") == welcome.daemon.instanceId, "load cursor epoch");
     require(Json::parse(text(loaded.payload)).at("id") == id, "load payload");
     const Reply saved = okValue(save(*client, id, f.updatedAt(), "one"), "save");
-    require(!saved.result.at("replayed").get<bool>() && saved.result.at("afterCommit").empty(), "save reply");
-    require(saved.result.at("projectId") == f.users["1"]["projectId"], "save projectId");
+    require(!saved.result.at("replayed").get<bool>(), "save reply");
     require(Json::parse(text(load(*client, id).payload)).at("markers").at(0).at("label") == "one", "saved marker");
-    const Reply versions = okValue(client->call("documents.versions", {{"kind", "timeline"}, {"id", id}}).wait(), "versions");
-    require(Json::parse(text(versions.payload)).is_object() || Json::parse(text(versions.payload)).is_array(), "versions payload");
 
     // rows.get, rows.getMany, rows.list, rows.loadDocument
     const Reply row = okValue(client->call("rows.get", {{"kind", "timeline"}, {"id", id}}).wait(), "rows.get");
@@ -62,7 +60,7 @@ void methods() {
     (void)okValue(client->call("changes.unsubscribe", {{"sub", sub.result.at("sub")}}).wait(), "unsubscribe");
     (void)okValue(client->call("session.setProject", {{"projectId", f.users["1"]["projectId"]}}).wait(), "setProject");
     const Json state = status(*client);
-    require(state.at("connections").size() == 1 && state.at("head").get<int>() >= 1 && state.at("foldersReads").get<int>() == 1, "status");
+    require(state.at("connections").size() == 1 && state.at("head").get<int>() >= 1, "status");
 
     // An unknown method and a method of a later step.
     auto unknown = client->call("nope.method").wait();
@@ -209,7 +207,9 @@ void settingsModule() {
     auto settings = settings::module(client->moduleCall());
     const std::string before = text(okValue(settings->list().wait(), "settings.list"));
     require(Json::parse(before).is_object(), "settings.list JSON");
-    (void)okValue(client->call("settings.list").wait(), "raw settings.list");
+    // Raw legacy settings.list RPC is removed in v2 (served via generic rows.* inside settings::module).
+    auto legacySettings = client->call("settings.list").wait();
+    require(!legacySettings && legacySettings.error().code == Errc::Unsupported, "legacy settings.list is Unsupported on v2");
     {
         auto updated = settings->update({{"FONT_PATH", "/tmp/loopback-comfy"}}).wait();
         require(updated.has_value(), "settings.update: " + (updated ? std::string() : describe(updated.error())));
@@ -228,10 +228,62 @@ void settingsModule() {
     finish(f);
 }
 
+// F10: listEntities filters by entity marker, kind, and tags before limiting, so
+// older entities remain visible behind more than 1,000 newer ordinary images.
+void entitiesListBeyondImageLimit() {
+    const Fixture f = makeFixture("loopback-entities-limit");
+    const std::string userId = "1";
+    const std::string projectId = f.users.at("1").at("projectId").get<std::string>();
+    const std::string olderPropId = "00000000000000000000000000000001";
+    const std::string olderCharId = "00000000000000000000000000000002";
+    std::string batch = "BEGIN IMMEDIATE;";
+    batch += "INSERT INTO nodetool_assets (id, user_id, project_id, parent_id, name, content_type, metadata, created_at) VALUES "
+             "('" + olderPropId + "','" + userId + "','" + projectId + "','" + userId + "','old-prop.png','image/png',"
+             "'{\"nodetool_entity\":{\"kind\":\"prop\",\"name\":\"Old Lamp\",\"descriptor\":\"brass\",\"tags\":[\"vintage\"]}}','2020-01-01T00:00:00.000Z');";
+    batch += "INSERT INTO nodetool_assets (id, user_id, project_id, parent_id, name, content_type, metadata, created_at) VALUES "
+             "('" + olderCharId + "','" + userId + "','" + projectId + "','" + userId + "','old-hero.png','image/png',"
+             "'{\"nodetool_entity\":{\"kind\":\"character\",\"name\":\"Old Hero\",\"descriptor\":\"coat\",\"tags\":[\"lead\"]}}','2020-01-02T00:00:00.000Z');";
+    for (int i = 0; i < 1005; ++i) {
+        char idBuf[33];
+        std::snprintf(idBuf, sizeof(idBuf), "1000000000000000000000000000%04d", i);
+        char tsBuf[32];
+        std::snprintf(tsBuf, sizeof(tsBuf), "2026-06-01T00:%02d:%02d.000Z", i / 60, i % 60);
+        batch += "INSERT INTO nodetool_assets (id, user_id, project_id, parent_id, name, content_type, metadata, created_at) VALUES "
+                 "('" + std::string(idBuf) + "','" + userId + "','" + projectId + "','" + userId + "','img.png','image/png','{}','" + tsBuf + "');";
+    }
+    batch += "COMMIT;";
+    sql(f.database, batch);
+
+    auto client = connect(f.database);
+    const Reply all = okValue(
+        client->call("rows.list", {{"kind", "entity"}, {"query", {{"projectId", projectId}}}}).wait(),
+        "rows.list entity all");
+    const Json allArr = Json::parse(text(all.payload));
+    require(allArr.is_array() && allArr.size() == 2, "both older entities returned behind 1005 images: " + allArr.dump());
+    require(allArr.at(0).at("id") == olderCharId && allArr.at(1).at("id") == olderPropId, "newest entity first");
+
+    const Reply filtered = okValue(
+        client->call("rows.list", {{"kind", "entity"}, {"query", {{"projectId", projectId}, {"kind", "prop"}, {"tags", {"vintage"}}, {"limit", 1}}}}).wait(),
+        "rows.list entity filtered");
+    const Json filteredArr = Json::parse(text(filtered.payload));
+    require(filteredArr.is_array() && filteredArr.size() == 1 && filteredArr.at(0).at("id") == olderPropId,
+            "filtered entity returned with limit 1: " + filteredArr.dump());
+
+    const Reply zero = okValue(
+        client->call("rows.list", {{"kind", "entity"}, {"query", {{"projectId", projectId}, {"limit", 0}}}}).wait(),
+        "rows.list entity limit 0");
+    const Json zeroArr = Json::parse(text(zero.payload));
+    require(zeroArr.is_array() && zeroArr.empty(), "limit 0 returns empty array");
+
+    close(client);
+    finish(f);
+}
+
 } // namespace
 
 int main(int argc, char** argv) try {
-    return runTests(argc, argv, {{"methods", methods}, {"facades", facades}, {"settings-module", settingsModule}});
+    return runTests(argc, argv, {{"methods", methods}, {"facades", facades}, {"settings-module", settingsModule},
+                                 {"entities-list-beyond-image-limit", entitiesListBeyondImageLimit}});
 } catch (...) {
     return EXIT_FAILURE;
 }

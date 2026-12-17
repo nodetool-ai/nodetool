@@ -196,11 +196,7 @@ describe("tRPC /trpc/messages.list over Fastify", () => {
 describe("tRPC /trpc/threads.list over Fastify", () => {
   it("returns the threads list shape", async () => {
     const { Project, Thread } = await import("@nodetool-ai/models");
-    vi.spyOn(Project, "migrateToPersonal").mockResolvedValue({
-      project: {} as never,
-      migrated: 0,
-      dangling: 0
-    });
+    vi.spyOn(Project, "preparePersonal").mockResolvedValue({} as never);
     vi.spyOn(Thread, "paginate").mockResolvedValue([[], ""]);
 
     const app = buildTestApp();

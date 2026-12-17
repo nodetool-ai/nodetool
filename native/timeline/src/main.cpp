@@ -64,6 +64,7 @@
 
 #include "aiassist/AgentBridge.h"
 #include "aiassist/AssistantCommands.h"
+#include "aiassist/AssistantReview.h"
 #include "aiassist/AssistantSession.h"
 #include "local/LocalChat.h"
 #include "chat/TimelineChatHost.h"
@@ -1337,6 +1338,22 @@ int main(int argc, char** argv) {
     hostTools.append(nt::aiassist::AssistantCommands::tools());
     chatSession.setHostTools(hostTools);
     nt::aiassist::AssistantCommands assistantCommands(model, clock);
+    // Staged Assistant edits wait here for the person's Keep (issue #8146).
+    // Owned by the model, which outlives every connection below.
+    AssistantReview& assistantReview = *AssistantReview::forTimeline(&model);
+    QObject::connect(&assistantReview, &AssistantReview::settingsChanged, &chatSession, [&chatSession, hostTools] {
+        // The run_command description carries the "Check with me" sentence.
+        QVariantList tools;
+        for (const auto& tool : hostTools) {
+            if (!nt::aiassist::AssistantCommands::handles(tool.toMap().value("name").toString())) tools.append(tool);
+        }
+        tools.append(nt::aiassist::AssistantCommands::tools());
+        chatSession.setHostTools(tools);
+    });
+    QObject::connect(&assistantReview, &AssistantReview::sendBackRequested, &chatSession, [&chatSession](const QString& message) {
+        chatSession.setDraft(message);
+        chatSession.send();
+    });
     const auto chatContext = [&chatHost]() -> QVariantMap {
         const auto state = chatHost.context();
         const auto id = state.value("timeline_id").toString();
@@ -1356,9 +1373,9 @@ int main(int argc, char** argv) {
             assistantTools.setProperty("model", chatSession.model());
     });
     QObject::connect(&chatSession, &nt::chat::ChatSession::hostToolRequested, &chatHost,
-                     [&chatSession, &chatHost, &assistantTools, &assistantCommands, &clock](const QString& id, const QString& name, const QVariantMap& args) {
+                     [&chatSession, &chatHost, &assistantTools, &assistantCommands, &assistantReview, &clock](const QString& id, const QString& name, const QVariantMap& args) {
         if (nt::aiassist::AssistantCommands::handles(name)) {
-            const auto result = assistantCommands.execute(name, args, id);
+            const auto result = assistantReview.run(name, args, [&] { return assistantCommands.execute(name, args, id); });
             if (!result.value("deferred").toBool()) { chatSession.completeHostTool(id, result, result.value("error").toString()); }
             return;
         }
@@ -1372,9 +1389,11 @@ int main(int argc, char** argv) {
         assistantTools.setProperty("playheadMs", clock.currentTimeMs());
         assistantTools.setProperty("provider", chatSession.provider());
         assistantTools.setProperty("model", chatSession.model());
-        const auto result = assistantTools.executeHostTool(name, QJsonObject::fromVariantMap(args), id);
+        const auto result = assistantReview.run(name, args, [&] {
+            return assistantTools.executeHostTool(name, QJsonObject::fromVariantMap(args), id).toVariantMap();
+        });
         if (!result.value("deferred").toBool()) {
-            chatSession.completeHostTool(id, result.toVariantMap(), result.value("error").toString());
+            chatSession.completeHostTool(id, result, result.value("error").toString());
         }
     });
     QObject::connect(&assistantTools, &AssistantSession::hostToolCompleted, &chatSession,

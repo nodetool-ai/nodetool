@@ -157,9 +157,9 @@ describe("functionsInCppSource", () => {
     const src = readFileSync(join(root, "native/core/src/lane.cpp"), "utf8");
     const fns = byName(src, "native/core/src/lane.cpp");
     expect(fns["Lane::Lane"]).toBeDefined();
-    expect(fns["Lane::Lane"].line).toBe(38);
+    expect(fns["Lane::Lane"].line).toBe(74);
     expect(fns["Lane::enqueue"].complexity).toBe(5);
-    expect(fns["Lane::shutdown"].complexity).toBe(6);
+    expect(fns["Lane::shutdown"].complexity).toBe(11);
     expect(fns["Lane::liveThreads"].complexity).toBe(1);
   });
 

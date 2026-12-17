@@ -1,4 +1,6 @@
 #include "transcript/TranscriptSession.h"
+#include "aiassist/StoryEdits.h"
+#include "edit/audioroles/AudioRoles.h"
 
 #include "playback/PlaybackClock.h"
 #include "ui/TimelineViewState.h"
@@ -272,6 +274,9 @@ void TranscriptSession::rangeChanged() {
     }
 }
 
+// The cut lands on measured quiet beside the words (issue #8145): AudioRoles renders the sound under them
+// on its worker and moves each edge, and the cut runs when it finishes. Words with no sound to measure are
+// cut at once, at the word span.
 bool TranscriptSession::cut(bool ripple) {
     flush();
     if (m_first < 0) {
@@ -279,12 +284,68 @@ bool TranscriptSession::cut(bool ripple) {
         return false;
     }
     if (!m_gestures || !m_timeline) { return false; }
+    if (m_measuring) {
+        setStatus(QStringLiteral("Still finding the quiet around the words."));
+        return false;
+    }
+    const auto& first = m_words[static_cast<size_t>(m_first)];
+    const auto& last = m_words[static_cast<size_t>(m_last)];
+    const auto words = nt::aiassist::typed::wordCut(*m_timeline->root(), first.startMs, last.endMs);
+    auto* roles = AudioRoles::forTimeline(m_timeline);
+    if (!words || !roles || !nt::audioroles::hasSpeechSound(m_timeline->timeline(), words->clipIds)) {
+        return applyCut(ripple, m_span, {});
+    }
+    const nt::audioroles::WordCutRequest request{words->clipIds, words->clipSpan.startMs, words->clipSpan.endMs,
+                                                 words->removed, words->before, words->after};
+    const QPointer<TranscriptSession> self(this);
+    const auto span = m_span;
+    const QString text = words->text;
+    const bool started = roles->measureWordCut(request, [self, ripple, span, text](const nt::audioroles::WordCutPlan& plan) {
+        if (!self) { return false; }
+        self->m_measuring = false;
+        if (plan.held) {
+            self->setStatus(QStringLiteral("Nothing was cut: \"%1\" runs straight into speech, with no quiet to cut at. "
+                                           "Mark In and Out on the timeline to cut there anyway.").arg(text));
+            return false;
+        }
+        if (!plan.measured) { return self->applyCut(ripple, span, {}); }
+        nt::edit::JoinFade fade{nt::edit::kSpeechJoinFadeMs, {}};
+        for (const auto& id : plan.fadeTrackIds) { fade.trackIds.insert(id); }
+        return self->applyCut(ripple, {plan.startMs, plan.endMs}, fade);
+    });
+    if (!started) {
+        setStatus(QStringLiteral("An audio job is running. Cut the words when it finishes."));
+        return false;
+    }
+    m_measuring = true;
+    setStatus(QStringLiteral("Finding the quiet around the words…"));
+    // A cancelled job, or one whose timeline changed, never calls back: its message says why.
+    const QPointer<AudioRoles> job(roles);
+    connect(roles, &AudioRoles::finished, this, [this, job] {
+        if (!m_measuring) { return; }
+        m_measuring = false;
+        setStatus(job ? job->message() : QString());
+    }, Qt::SingleShotConnection);
+    return true;
+}
+
+bool TranscriptSession::applyCut(bool ripple, nt::transcript::TimeSpan span, const nt::edit::JoinFade& fade) {
+    if (!m_gestures || !m_timeline || !m_gestures->viewState()) { return false; }
     const auto before = document().value("clips");
+    QVariantMap context;
+    if (fade.active()) {
+        context.insert("joinFadeMs", fade.ms);
+        context.insert("joinFadeTrackIds", QStringList(fade.trackIds.begin(), fade.trackIds.end()));
+    }
     m_settingRange = true;
-    m_gestures->runAction(ripple ? QStringLiteral("extractRange") : QStringLiteral("liftRange"));
+    auto* view = m_gestures->viewState();
+    view->clearRange();
+    view->setRangeIn(span.startMs);
+    view->setRangeOut(span.endMs);
+    m_gestures->runAction(ripple ? QStringLiteral("extractRange") : QStringLiteral("liftRange"), context);
     m_settingRange = false;
     if (document().value("clips") == before) {
-        // The range edit clears In and Out even when it changes nothing, so they go back.
+        // The range edit clears In and Out even when it changes nothing, so they go back to the words.
         markRange();
         setStatus(QStringLiteral("Nothing was cut. Unlock or target a track under these words."));
         return false;

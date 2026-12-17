@@ -1,6 +1,7 @@
 #include "nodetool/daemon/model_call.h"
 
 #include "facade_util.h"
+#include "nodetool/daemon/generic_ops.h"
 
 #include "nodetool/daemon/wire/errors.h"
 
@@ -50,7 +51,7 @@ ModelCall modelCall(const std::shared_ptr<Client>& client) {
             done(false, failure(Error{Errc::Invalid, "the params of " + method + " are not a JSON object", "params"}));
             return;
         }
-        (void)self->call(std::move(method), std::move(params), detail::bytesOf(payload))
+        (void)callGenericOrLegacy(self, self->workLane(), std::move(method), std::move(params), detail::bytesOf(payload))
             .forward([done = std::move(done)](Result<Reply> reply) {
                 if (!reply) {
                     done(false, failure(reply.error()));

@@ -54,6 +54,7 @@ import {
   LIST_MODELS_SCHEMA
 } from "./models.specs.js";
 import { unknownArgKeys } from "./args.js";
+import { cachedModelListing } from "./model-catalog-cache.js";
 import {
   isFunction,
   isNonBlankString,
@@ -318,6 +319,32 @@ function capabilityToRecommendedModalities(
     case "generate_embedding":
     case "generate_message":
       return new Set(["language"]);
+  }
+}
+
+/** The listing a capability reads, so capabilities that share one share its cache entry. */
+function modelFamilyOf(capability: SupportedCapability): string {
+  switch (capability) {
+    case "text_to_image":
+    case "image_to_image":
+    case "segment_image":
+      return "image";
+    case "text_to_video":
+    case "image_to_video":
+    case "reference_to_video":
+      return "video";
+    case "text_to_speech":
+      return "tts";
+    case "text_to_music":
+      return "music";
+    case "audio_to_audio":
+      return "audio_to_audio";
+    case "automatic_speech_recognition":
+      return "asr";
+    case "generate_embedding":
+      return "embedding";
+    case "generate_message":
+      return "language";
   }
 }
 
@@ -727,47 +754,69 @@ const findModel: CapabilityExport = {
     const wantsFake = providerHint?.toLowerCase() === "fake" ||
       /\bfake\b/i.test(query ?? "") ||
       [...modelHints].some((id) => id.startsWith("fake-"));
-    for (const [providerId, instance] of providerEntries) {
-      // Fake is an explicit test choice. Keep automatic choices real, and
-      // never answer a fake request with a provider that can spend money.
-      if ((providerId === "fake") !== wantsFake) {
-        continue;
-      }
-      const hinted = providerId === providerHint;
-      let supports: boolean;
-      try {
-        supports = instance
-          .getCapabilities()
-          .includes(capability);
-      } catch {
-        supports = false;
-      }
-      if (!supports) {
-        if (hinted) hintMiss = `does not offer ${capability}`;
-        continue;
-      }
-
-      const blocked = await unavailableReasonOf(instance);
-      if (blocked) {
-        unavailable.push(`${providerId} (${blocked})`);
-        if (hinted) hintMiss = `cannot run here (${blocked})`;
-        continue;
-      }
-
-      let models: AnyModel[];
-      try {
-        models = await fetchModelsForCapability(instance, capability);
-      } catch (e) {
-        if (hinted) {
-          hintMiss = `failed to list models (${e instanceof Error ? e.message : String(e)})`;
+    // Every provider is asked at once, and its listing is cached, so one
+    // slow provider no longer holds the others. The outcomes are read back
+    // in provider order, as the serial loop read them.
+    type ProviderOutcome =
+      | { kind: "skip" }
+      | { kind: "unsupported" }
+      | { kind: "blocked"; reason: string }
+      | { kind: "failed"; error: unknown }
+      | { kind: "models"; models: AnyModel[] };
+    const outcomes = await Promise.all(
+      providerEntries.map(async ([providerId, instance]): Promise<ProviderOutcome> => {
+        // Fake is an explicit test choice. Keep automatic choices real, and
+        // never answer a fake request with a provider that can spend money.
+        if ((providerId === "fake") !== wantsFake) {
+          return { kind: "skip" };
         }
-        continue;
+        let supports: boolean;
+        try {
+          supports = instance.getCapabilities().includes(capability);
+        } catch {
+          supports = false;
+        }
+        if (!supports) return { kind: "unsupported" };
+        const blocked = await unavailableReasonOf(instance);
+        if (blocked) return { kind: "blocked", reason: blocked };
+        try {
+          return {
+            kind: "models",
+            models: await cachedModelListing(
+              instance,
+              modelFamilyOf(capability),
+              () => fetchModelsForCapability(instance, capability)
+            )
+          };
+        } catch (error) {
+          return { kind: "failed", error };
+        }
+      })
+    );
+    providerEntries.forEach(([providerId], index) => {
+      const outcome = outcomes[index]!;
+      const hinted = providerId === providerHint;
+      switch (outcome.kind) {
+        case "skip":
+          return;
+        case "unsupported":
+          if (hinted) hintMiss = `does not offer ${capability}`;
+          return;
+        case "blocked":
+          unavailable.push(`${providerId} (${outcome.reason})`);
+          if (hinted) hintMiss = `cannot run here (${outcome.reason})`;
+          return;
+        case "failed":
+          if (hinted) {
+            hintMiss = `failed to list models (${outcome.error instanceof Error ? outcome.error.message : String(outcome.error)})`;
+          }
+          return;
+        case "models":
+          for (const m of outcome.models) {
+            candidates.push({ providerId, model: m });
+          }
       }
-
-      for (const m of models) {
-        candidates.push({ providerId, model: m });
-      }
-    }
+    });
 
     // Drop the models that cannot do what the capability asks before anything
     // ranks or filters them: an `image_to_video` endpoint is not an answer to
@@ -1147,35 +1196,50 @@ const listModels: CapabilityExport = {
     const collected: ListedModel[] = [];
     const unavailable: string[] = [];
 
-    for (const [providerId, instance] of entries) {
-      const downloaded = LOCAL_PROVIDER_IDS.has(providerId);
-      if (downloadedOnly && !downloaded) continue;
-
-      let capabilities: ProviderCapability[];
-      try {
-        capabilities = instance.getCapabilities();
-      } catch {
-        continue;
-      }
-
-      const blocked = await unavailableReasonOf(instance);
-      if (blocked) {
-        unavailable.push(`${providerId} (${blocked})`);
-        continue;
-      }
-
-      for (const type of wantedTypes) {
-        if (!capabilities.includes(TYPE_CAPABILITY[type])) continue;
-
-        let models: ListedModelSource[];
+    // Every provider and type is asked at once, from the shared listing
+    // cache; the rows are read back in provider and type order.
+    const perProvider = await Promise.all(
+      entries.map(async ([providerId, instance]) => {
+        const downloaded = LOCAL_PROVIDER_IDS.has(providerId);
+        if (downloadedOnly && !downloaded) return null;
+        let capabilities: ProviderCapability[];
         try {
-          models = await fetchModelsOfType(instance, type);
+          capabilities = instance.getCapabilities();
         } catch {
-          // A provider that can't be reached (no key, server down) drops out
-          // of the listing rather than failing the whole call.
-          continue;
+          return null;
         }
+        const blocked = await unavailableReasonOf(instance);
+        if (blocked) return { providerId, downloaded, blocked, listings: [] };
+        const listings = await Promise.all(
+          wantedTypes
+            .filter((type) => capabilities.includes(TYPE_CAPABILITY[type]))
+            .map(async (type) => {
+              try {
+                const models = await cachedModelListing(instance, type, () =>
+                  fetchModelsOfType(instance, type)
+                );
+                return { type, models };
+              } catch {
+                // A provider that can't be reached (no key, server down)
+                // drops out of the listing rather than failing the whole call.
+                return null;
+              }
+            })
+        );
+        return { providerId, downloaded, blocked: null, listings };
+      })
+    );
 
+    for (const listed of perProvider) {
+      if (!listed) continue;
+      const { providerId, downloaded } = listed;
+      if (listed.blocked) {
+        unavailable.push(`${providerId} (${listed.blocked})`);
+        continue;
+      }
+      for (const listing of listed.listings) {
+        if (!listing) continue;
+        const { type, models } = listing;
         for (const model of models) {
           if (!model?.id) continue;
           const row: ListedModel = {

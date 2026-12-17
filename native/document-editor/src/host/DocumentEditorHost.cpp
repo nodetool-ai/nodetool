@@ -154,7 +154,7 @@ Result<DocumentHostServices> openLocalDocumentServices(LocalDocumentHostOptions 
         connect.userId = options.userId;
         connect.appName = options.appName;
         connect.instanceId = options.instanceId;
-        connect.want = {"documents.core.v1", "rows.read.v1", "changes.v1"};
+        connect.want = {"store.generic.v1", "rows.replace_refs.v1", "rows.read.v1", "changes.v1"};
         auto connected = nodetool::daemon::Client::connect(std::move(connect));
         if (!connected) {
             return connected.error();
@@ -204,10 +204,8 @@ Result<DocumentHostServices> openLocalDocumentServices(LocalDocumentHostOptions 
     if (daemon) {
         services.documents = nodetool::daemon::openDocuments(daemon, docGrants);
         services.ownsDocumentsShutdown = true;
-        if (daemon->supports("settings.v1")) {
+        if (daemon->supports("store.generic.v1")) {
             services.settings = std::shared_ptr<nodetool::Settings>(nodetool::settings::module(daemon->moduleCall()));
-        }
-        if (daemon->supports("documents.versions.v1")) {
             // Holds the connection: the call can outlive the services bundle by one operation.
             services.versions = [daemon](DocumentKind kind, std::string id) {
                 return nodetool::daemon::documentVersions(*daemon, kind, std::move(id));

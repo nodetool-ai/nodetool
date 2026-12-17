@@ -23,11 +23,11 @@ std::shared_ptr<documents::Documents> documentsOf(const std::shared_ptr<Client>&
     return openDocuments(client, grants);
 }
 
-// The wire error of a refused save, with its code string and data.
-wire::WireError rawRefusal(const Fixture& f, Json params, const std::string& body) {
+// The wire error of a refused rows.write, with its code string and data.
+wire::WireError rawWriteRefusal(const Fixture& f, const std::string& body) {
     Raw raw = Raw::open(f.database);
-    auto reply = raw.response(raw.request("documents.save", std::move(params), body));
-    return need(reply.error, "the save was not refused");
+    auto reply = raw.response(raw.request("rows.write", Json::object(), body));
+    return need(reply.error, "the write was not refused");
 }
 
 void conflict() {
@@ -37,8 +37,8 @@ void conflict() {
     auto refused = docs->save(request(f, "2020-01-01T00:00:00.000Z", timelineBody("stale"))).wait();
     require(!refused && refused.error().code == Errc::Conflict, "a stale base is a conflict");
     require(refused.error().subject == f.updatedAt(), "conflict subject is currentUpdatedAt, got " + refused.error().subject);
-    const auto wireError = rawRefusal(f, saveParams(f.timeline(), "2020-01-01T00:00:00.000Z", hex32()), timelineBody("stale"));
-    require(wireError.code == wire::ErrorCode::Conflict && wireError.data.at("currentUpdatedAt") == f.updatedAt(), "conflict data");
+    const auto wireError = rawWriteRefusal(f, saveWriteBody(f.timeline(), "2020-01-01T00:00:00.000Z", "stale", hex32()));
+    require(wireError.code == wire::ErrorCode::Conflict, "raw rows.write conflict");
     close(client);
     finish(f);
 }
@@ -46,14 +46,17 @@ void conflict() {
 void unknownFields() {
     const Fixture f = makeFixture("refusals-unknown");
     auto client = connect(f.database);
+    auto docs = documentsOf(client);
     const std::string body = R"({"document":{"tracks":[],"clips":[],"markers":[],"unexpectedExtraKey":1}})";
-    // The raw call skips the facade's own strict codec: the daemon's module refuses.
-    auto refused = client->call("documents.save", saveParams(f.timeline(), f.updatedAt(), hex32()), bytes(body)).wait();
+    auto refused = docs->save(request(f, f.updatedAt(), body)).wait();
     require(!refused && refused.error().code == Errc::Invalid, "unknown field is Invalid");
     require(refused.error().unknownFields == std::vector<std::string>{"document.unexpectedExtraKey"},
             "unknown field paths, got " + Json(refused.error().unknownFields).dump());
-    const auto wireError = rawRefusal(f, saveParams(f.timeline(), f.updatedAt(), hex32()), body);
-    require(wireError.code == wire::ErrorCode::Validation && wireError.data.at("unknownFields").size() == 1, "validation data");
+    // Unknown column in raw rows.write is refused with Validation.
+    const std::string badCol = Json{{"ops", Json::array({{{"patch", "timeline"}, {"id", f.timeline()},
+                                                           {"set", {{"no_such_column", 1}}}}})}}.dump();
+    const auto wireError = rawWriteRefusal(f, badCol);
+    require(wireError.code == wire::ErrorCode::Validation, "unknown column validation refusal");
     close(client);
     finish(f);
 }
@@ -71,15 +74,15 @@ void validationAndNotFound() {
     // Another owner's document is not found.
     auto foreign = docs->load(documents::DocumentKind::Timeline, f.timeline("2"), Priority::Default).wait();
     require(!foreign && foreign.error().code == Errc::NotFound, "another owner's document is NotFound");
-    auto badMutation = client->call("documents.save", saveParams(f.timeline(), f.updatedAt(), "not-hex"), bytes(timelineBody("x"))).wait();
-    require(!badMutation && badMutation.error().code == Errc::Invalid, "bad mutationId is Invalid");
+    // Removed v1 methods are Unsupported on v2.
+    auto legacyRemoved = client->call("documents.save", saveParams(f.timeline(), f.updatedAt(), hex32()), bytes(timelineBody("x"))).wait();
+    require(!legacyRemoved && legacyRemoved.error().code == Errc::Unsupported, "removed v1 documents.save is Unsupported");
     auto badKind = client->call("documents.load", {{"kind", "nope"}, {"id", "x"}}).wait();
     require(!badKind && badKind.error().code == Errc::Invalid, "unknown kind is Invalid");
-    auto missingShape = client->call("documents.save", saveParams(f.timeline(), f.updatedAt(), hex32()), bytes(R"({"document":{"clips":[]}})")).wait();
-    require(!missingShape && missingShape.error().code == Errc::Invalid && missingShape.error().unknownFields.empty(),
-            "a schema failure with no unknown field");
+    auto badOps = client->call("rows.write", Json::object(), bytes(R"({"ops":"not-an-array"})")).wait();
+    require(!badOps && badOps.error().code == Errc::Invalid, "malformed rows.write ops is Invalid");
     auto unsupported = client->call("projects.relocate", {{"id", "x"}}).wait();
-    require(!unsupported && unsupported.error().code == Errc::Unsupported, "a method of a later step is Unsupported");
+    require(!unsupported && unsupported.error().code == Errc::Unsupported, "removed/unknown method is Unsupported");
     auto payloadOnRead = client->call("documents.load", {{"kind", "timeline"}, {"id", f.timeline()}}, bytes("x")).wait();
     require(!payloadOnRead && payloadOnRead.error().code == Errc::Invalid, "a payload on a read is too_large");
     close(client);
@@ -94,9 +97,16 @@ void schemaDowngrade() {
     auto refused = docs->save(request(f, f.updatedAt(), timelineBody("old"))).wait();
     require(!refused, "a downgrade is refused");
     require(refused.error().code == Errc::SchemaMismatch, "a downgrade is SchemaMismatch: " + describe(refused.error()));
-    require(Json::parse(refused.error().subject) == Json({{"stored", 2}, {"sent", 1}}), "downgrade data in the subject: " + refused.error().subject);
-    const auto wireError = rawRefusal(f, saveParams(f.timeline(), f.updatedAt(), hex32()), timelineBody("old"));
-    require(wireError.code == wire::ErrorCode::SchemaDowngrade && wireError.data == Json({{"stored", 2}, {"sent", 1}}), "downgrade data");
+    const std::string rawBody = Json{{"ops", Json::array({{{"patch", "timeline"}, {"id", f.timeline()},
+                                                            {"expect", {{"updated_at", f.updatedAt()}}},
+                                                            {"set", {{"schema_version", 1}, {"name", "old"}}}}})}}.dump();
+    const auto wireError = rawWriteRefusal(f, rawBody);
+    require(wireError.code == wire::ErrorCode::SchemaDowngrade &&
+                wireError.data.is_object() &&
+                wireError.data.value("current", 0) == 2 &&
+                wireError.data.value("requested", 0) == 1 &&
+                wireError.data.value("index", -1) == 0,
+            "downgrade data: " + wireError.data.dump());
     close(client);
     finish(f);
 }
@@ -104,13 +114,14 @@ void schemaDowngrade() {
 void attachNotChecked() {
     const Fixture f = makeFixture("refusals-attach");
     auto client = connect(f.database);
+    auto docs = documentsOf(client);
     // The daemon runs no attach check (daemon-native-store.md, "Removed from the
     // local daemon"): a reference to an asset of another owner is saved as it is.
     const std::string asset = "asset://" + f.users["2"]["assetId"].get<std::string>();
     const std::string body = Json{{"document", {{"tracks", Json::array({{{"id", "t1"}, {"name", asset}, {"type", "video"}, {"index", 0}, {"visible", true}, {"locked", false}}})},
                                                 {"clips", Json::array()}, {"markers", Json::array()}}}}.dump();
-    const Reply saved = okValue(client->call("documents.save", saveParams(f.timeline(), f.updatedAt(), hex32()), bytes(body)).wait(), "a save with a reference");
-    require(saved.result.at("replayed") == false, "the save is stored");
+    const auto saved = okValue(docs->save(request(f, f.updatedAt(), body)).wait(), "a save with a reference");
+    require(!saved.replayed, "the save is stored");
     close(client);
     finish(f);
 }

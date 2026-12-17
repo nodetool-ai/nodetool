@@ -134,6 +134,8 @@ async function assetFromFile(args: AssetFromFileParams): Promise<AssetInfoEntry>
     // No explicit parent means the user's home folder, as `createAsset` and
     // the upload path default it.
     parentId: args.parentId ?? args.userId,
+    ...(args.directory !== undefined &&
+      args.directory !== null && { directory: args.directory }),
     ...(args.id !== undefined && { id: args.id }),
     metadata:
       args.metadata && Object.keys(args.metadata).length > 0
@@ -174,6 +176,7 @@ export function generationModelInterfaces(): GenerationModelInterfaces {
           name: args.name,
           contentType: args.contentType,
           parentId: args.parentId,
+          ...(args.directory !== undefined && { directory: args.directory }),
           metadata: args.metadata,
           filePath
         });

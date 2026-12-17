@@ -147,3 +147,64 @@ describe("nodes routes — /api/nodes/metadata", () => {
     expect(body[0].node_type).toBe("other.Beta");
   });
 });
+
+describe("nodes routes — cached metadata replies", () => {
+  let app: FastifyInstance;
+  let calls = 0;
+  let nodes = [fakeMetadata[0]];
+  const registry = {
+    revision: 1,
+    listMetadata: () => {
+      calls += 1;
+      return [...nodes];
+    }
+  };
+
+  beforeEach(async () => {
+    calls = 0;
+    nodes = [fakeMetadata[0]];
+    registry.revision = 1;
+    app = Fastify({ logger: false });
+    await app.register(nodesRoutes, {
+      apiOptions: { registry: registry as unknown as NodeRegistry }
+    });
+    await app.ready();
+  });
+
+  afterEach(async () => {
+    await app.close();
+  });
+
+  it("builds a reply once per registry revision and answers a matching ETag with 304", async () => {
+    const url = "/api/nodes/metadata?fields=full&limit=10000";
+    const first = await app.inject({ method: "GET", url });
+    expect(first.statusCode).toBe(200);
+    const etag = first.headers.etag;
+    expect(typeof etag).toBe("string");
+    expect(first.headers["cache-control"]).toBe("no-cache");
+
+    const repeat = await app.inject({ method: "GET", url });
+    expect(repeat.json()).toEqual(first.json());
+    expect(calls).toBe(1);
+
+    const revalidated = await app.inject({
+      method: "GET",
+      url,
+      headers: { "if-none-match": String(etag) }
+    });
+    expect(revalidated.statusCode).toBe(304);
+    expect(revalidated.body).toBe("");
+
+    // A pack install bumps the revision: the reply is rebuilt.
+    nodes = [fakeMetadata[0], fakeMetadata[1]];
+    registry.revision = 2;
+    const rebuilt = await app.inject({
+      method: "GET",
+      url,
+      headers: { "if-none-match": String(etag) }
+    });
+    expect(rebuilt.statusCode).toBe(200);
+    expect(rebuilt.json()).toHaveLength(2);
+    expect(rebuilt.headers.etag).not.toBe(etag);
+  });
+});

@@ -971,11 +971,24 @@ private slots:
     // in-flight seeks land and paint instead of freezing until release.
     void continuousFastForwardJumpScrubUpdatesLive() {
         FfmpegDecoder d(media("numbered-a-1080p30.mp4"), 0.0);
+        QVERIFY(waitExact(d, 0.0));
+        // Time a real mid-GOP seek (near the end of the 0..1 s GOP) rather than
+        // keyframe 0.0 s so step pacing scales to actual 1080p software GOP
+        // decode cost on loaded CI runners.
+        QElapsedTimer seekTimer;
+        seekTimer.start();
+        auto probe = waitExact(d, 0.9, 6000);
+        QVERIFY(probe);
+        const qint64 seekMs = seekTimer.elapsed();
         auto first = waitExact(d, 0.0);
         QVERIFY(first);
         double lastShownPts = first->ptsSec;
         int distinctShown = 1;
-        for (int i = 1; i <= 16; ++i) {
+        const int steps = 16;
+        // Span at least six mid-GOP seeks across the 16 jump steps while each
+        // step still arrives faster than a seek lands.
+        const qint64 stepMs = std::max<qint64>(16, seekMs * 6 / steps);
+        for (int i = 1; i <= steps; ++i) {
             const double target = std::min(19.5, i * 1.25);
             auto f = d.frameAt(target);
             QVERIFY(f);
@@ -983,9 +996,10 @@ private slots:
                 lastShownPts = f->ptsSec;
                 ++distinctShown;
             }
-            QThread::msleep(16);
+            QThread::msleep(static_cast<unsigned long>(stepMs));
         }
-        qInfo("fwd-jump-60hz: distinctShown=%d seeks=%lld", distinctShown, d.seeks());
+        qInfo("fwd-jump-60hz: seekMs=%lld stepMs=%lld distinctShown=%d seeks=%lld",
+              seekMs, stepMs, distinctShown, d.seeks());
         QVERIFY2(distinctShown >= 3, qPrintable(QStringLiteral("only %1 distinct frames shown").arg(distinctShown)));
         auto settled = waitExact(d, 19.5);
         QVERIFY(settled);

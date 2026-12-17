@@ -106,7 +106,7 @@ export const threadsRouter = router({
     .query(async ({ ctx, input }) => {
       // The chat list filters by project, and nothing asks for the loose
       // bucket. Claim loose threads for Personal first, as documents.index does.
-      await Project.migrateToPersonal(ctx.userId);
+      await Project.preparePersonal(ctx.userId);
       return listThreads(ctx.userId, input);
     }),
 

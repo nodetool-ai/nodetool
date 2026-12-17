@@ -13,6 +13,12 @@ export interface DaemonReply {
   payload?: unknown;
 }
 
+/** Optional per-call requirements forwarded to the underlying daemon client. */
+export interface DaemonCallOptions {
+  /** Capabilities that the active daemon connection must advertise right before sending. */
+  requireCapabilities?: readonly string[];
+}
+
 /**
  * One daemon request (daemon.md section 4). `payload` is a JSON value that
  * the transport sends as the request payload, absent for none. A refusal
@@ -22,7 +28,8 @@ export interface DaemonReply {
 export type DaemonCall = (
   method: string,
   params?: Record<string, unknown>,
-  payload?: unknown
+  payload?: unknown,
+  options?: DaemonCallOptions
 ) => Promise<DaemonReply>;
 
 /** A row of the daemon, as JSON. */
@@ -33,6 +40,14 @@ export function codeOf(error: unknown): string | undefined {
   return isRecord(error) && typeof error.code === "string"
     ? error.code
     : undefined;
+}
+
+/** The wire details/data object of a daemon refusal, or null. */
+export function detailsOf(error: unknown): Row | null {
+  if (!isRecord(error)) return null;
+  if (isRecord(error.details)) return error.details;
+  if (isRecord(error.data)) return error.data;
+  return null;
 }
 
 /** Resolves to null when the daemon answers `not_found`. */
@@ -116,4 +131,17 @@ export function defined(value: Record<string, unknown>): Row {
     if (member !== undefined) out[key] = member;
   }
   return out;
+}
+
+/** Return an ISO timestamp strictly greater than `previous` (for monotonic thread ordering). */
+export function nextIsoAfter(previous: string, now: () => Date): string {
+  const nowMs = now().getTime();
+  const prevMs = Date.parse(previous);
+  let nextMs = Number.isFinite(prevMs) && prevMs >= nowMs ? prevMs + 1 : nowMs;
+  let iso = new Date(nextMs).toISOString();
+  if (previous && iso <= previous) {
+    nextMs = Math.floor(prevMs / 1000) * 1000 + 1000;
+    iso = new Date(nextMs).toISOString();
+  }
+  return iso;
 }

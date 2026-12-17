@@ -26,8 +26,10 @@
 #include <atomic>
 #include <cassert>
 #include <condition_variable>
+#include <cstdio>
 #include <cstring>
 #include <deque>
+#include <exception>
 #include <iostream>
 #include <mutex>
 #include <thread>
@@ -120,33 +122,55 @@ struct ChatState : std::enable_shared_from_this<ChatState> {
             if (!on) return;
             posted = true;
         }
-        on->post([state = shared_from_this()] {
-            std::vector<ChatChunk> batch;
-            std::optional<Result<ChatEnd>> last;
-            std::function<void(std::span<const ChatChunk>)> chunks;
-            std::function<void(Result<ChatEnd>)> ended;
+        auto handlePostFailure = [&] {
+            std::function<void(std::span<const ChatChunk>)> droppedChunks;
+            std::function<void(Result<ChatEnd>)> droppedEnd;
             {
-                std::lock_guard lock(state->mutex);
-                state->posted = false;
-                if (state->silenced || state->delivered) return;
-                batch.assign(std::make_move_iterator(state->queued.begin()), std::make_move_iterator(state->queued.end()));
-                state->queued.clear();
-                chunks = state->onChunks;
-                if (state->end) {
-                    state->delivered = true;
-                    last.emplace(*state->end);
-                    ended = std::move(state->onEnd);
+                std::lock_guard lock(mutex);
+                posted = false;
+                if (end && !delivered) {
+                    silenced = true;
+                    queued.clear();
+                    droppedChunks = std::exchange(onChunks, {});
+                    droppedEnd = std::exchange(onEnd, {});
                 }
             }
-            if (!batch.empty() && chunks) chunks(batch);
-            if (!last || !ended) return;
-            {
-                // The chunk callback can destroy the Task, which silences the end.
-                std::lock_guard lock(state->mutex);
-                if (state->silenced) return;
-            }
-            ended(std::move(*last));
-        });
+        };
+        try {
+            on->post([state = shared_from_this()] {
+                std::vector<ChatChunk> batch;
+                std::optional<Result<ChatEnd>> last;
+                std::function<void(std::span<const ChatChunk>)> chunks;
+                std::function<void(Result<ChatEnd>)> ended;
+                {
+                    std::lock_guard lock(state->mutex);
+                    state->posted = false;
+                    if (state->silenced || state->delivered) return;
+                    batch.assign(std::make_move_iterator(state->queued.begin()), std::make_move_iterator(state->queued.end()));
+                    state->queued.clear();
+                    chunks = state->onChunks;
+                    if (state->end) {
+                        state->delivered = true;
+                        last.emplace(*state->end);
+                        ended = std::move(state->onEnd);
+                    }
+                }
+                if (!batch.empty() && chunks) chunks(batch);
+                if (!last || !ended) return;
+                {
+                    // The chunk callback can destroy the Task, which silences the end.
+                    std::lock_guard lock(state->mutex);
+                    if (state->silenced) return;
+                }
+                ended(std::move(*last));
+            });
+        } catch (const std::exception& error) {
+            std::fprintf(stderr, "nodetool::providers: receiver->post threw: %s\n", error.what());
+            handlePostFailure();
+        } catch (...) {
+            std::fprintf(stderr, "nodetool::providers: receiver->post threw an unknown exception\n");
+            handlePostFailure();
+        }
     }
 };
 
@@ -1139,27 +1163,33 @@ public:
         std::weak_ptr<Sidecar> weak = m_sidecar;
         const auto id = m_nextId.fetch_add(1);
         auto posted = m_work.post(Priority::Interactive, [shared = m_shared, done, weak, id](std::stop_token) {
-            Json ids = Json::array();
-            Json keys = Json::object();
-            for (const auto& p : offeredProviders()) {
-                if (!shared->granted(p.id)) continue;
-                auto key = shared->readKey(p);
-                if (key.empty()) continue;
-                ids.push_back(p.id);
-                keys[p.keyName] = std::move(key);
-            }
-            auto sidecar = weak.lock();
-            std::string error = "the provider host closed";
-            const bool ok = sidecar && sidecar->call(id, callLine("listModels", id, dumpText(ids), keys), Handler{{}, [done](Json end) {
-                if (!end.value("ok", false)) { done.complete(guestError(end)); return; }
-                std::vector<ModelInfo> models;
-                for (const auto& m : end["models"]) {
-                    models.push_back({m.value("providerId", std::string()), m.value("id", std::string()),
-                                      m.value("name", std::string()), {Capability::Chat}});
+            try {
+                Json ids = Json::array();
+                Json keys = Json::object();
+                for (const auto& p : offeredProviders()) {
+                    if (!shared->granted(p.id)) continue;
+                    auto key = shared->readKey(p);
+                    if (key.empty()) continue;
+                    ids.push_back(p.id);
+                    keys[p.keyName] = std::move(key);
                 }
-                done.complete(std::move(models));
-            }}, &error);
-            if (!ok) done.complete(Error{Errc::Internal, error, {}});
+                auto sidecar = weak.lock();
+                std::string error = "the provider host closed";
+                const bool ok = sidecar && sidecar->call(id, callLine("listModels", id, dumpText(ids), keys), Handler{{}, [done](Json end) {
+                    if (!end.value("ok", false)) { done.complete(guestError(end)); return; }
+                    std::vector<ModelInfo> models;
+                    for (const auto& m : end["models"]) {
+                        models.push_back({m.value("providerId", std::string()), m.value("id", std::string()),
+                                          m.value("name", std::string()), {Capability::Chat}});
+                    }
+                    done.complete(std::move(models));
+                }}, &error);
+                if (!ok) done.complete(Error{Errc::Internal, error, {}});
+            } catch (const std::exception& e) {
+                done.complete(Error{Errc::Internal, e.what(), {}});
+            } catch (...) {
+                done.complete(Error{Errc::Internal, "listModels failed", {}});
+            }
         });
         if (!posted) done.complete(posted.error());
         return op;
@@ -1179,24 +1209,30 @@ public:
         std::weak_ptr<Sidecar> weak = m_sidecar;
         const auto id = m_nextId.fetch_add(1);
         auto posted = m_work.post(Priority::Interactive, [shared = m_shared, done, weak, id, p = *offered](std::stop_token) {
-            auto key = shared->readKey(p);
-            if (key.empty()) {
-                done.complete(Error{Errc::NotFound, std::string("no key stored for ") + p.keyName, p.keyName});
-                return;
+            try {
+                auto key = shared->readKey(p);
+                if (key.empty()) {
+                    done.complete(Error{Errc::NotFound, std::string("no key stored for ") + p.keyName, p.keyName});
+                    return;
+                }
+                auto sidecar = weak.lock();
+                std::string error = "the provider host closed";
+                const bool ok = sidecar && sidecar->call(id, callLine("checkKey", id, dumpText(Json{{"providerId", p.id}}),
+                                                                      Json{{p.keyName, std::move(key)}}),
+                                                         Handler{{}, [done](Json end) {
+                    if (!end.value("ok", false)) { done.complete(guestError(end)); return; }
+                    const int status = end.value("status", 0);
+                    if (status >= 200 && status < 300) done.complete(Result<void>());
+                    else if (status == 401 || status == 403) done.complete(Error{Errc::Unauthorized, "the vendor refused the key", {}});
+                    else if (status == 429) done.complete(Error{Errc::Busy, "the vendor limits requests", {}, true});
+                    else done.complete(Error{Errc::Internal, "the vendor answered status " + std::to_string(status), {}});
+                }}, &error);
+                if (!ok) done.complete(Error{Errc::Internal, error, {}});
+            } catch (const std::exception& e) {
+                done.complete(Error{Errc::Internal, e.what(), p.keyName});
+            } catch (...) {
+                done.complete(Error{Errc::Internal, "checkKey failed", p.keyName});
             }
-            auto sidecar = weak.lock();
-            std::string error = "the provider host closed";
-            const bool ok = sidecar && sidecar->call(id, callLine("checkKey", id, dumpText(Json{{"providerId", p.id}}),
-                                                                  Json{{p.keyName, std::move(key)}}),
-                                                     Handler{{}, [done](Json end) {
-                if (!end.value("ok", false)) { done.complete(guestError(end)); return; }
-                const int status = end.value("status", 0);
-                if (status >= 200 && status < 300) done.complete(Result<void>());
-                else if (status == 401 || status == 403) done.complete(Error{Errc::Unauthorized, "the vendor refused the key", {}});
-                else if (status == 429) done.complete(Error{Errc::Busy, "the vendor limits requests", {}, true});
-                else done.complete(Error{Errc::Internal, "the vendor answered status " + std::to_string(status), {}});
-            }}, &error);
-            if (!ok) done.complete(Error{Errc::Internal, error, {}});
         });
         if (!posted) done.complete(posted.error());
         return op;
@@ -1241,37 +1277,43 @@ private:
         auto posted = m_work.post(priority, [shared = m_shared, weak, weakSidecar, id, p = *offered, json = std::move(json), method](std::stop_token) {
             auto s = weak.lock();
             if (!s) return;
-            auto key = shared->readKey(p);
-            if (key.empty()) {
-                s->finish(Error{Errc::Unauthorized, std::string("no key for provider ") + p.id, p.id});
-                return;
+            try {
+                auto key = shared->readKey(p);
+                if (key.empty()) {
+                    s->finish(Error{Errc::Unauthorized, std::string("no key for provider ") + p.id, p.id});
+                    return;
+                }
+                auto sidecar = weakSidecar.lock();
+                std::string error = "the provider host closed";
+                // A start takes milliseconds: it runs before the stream's mutex.
+                if (!sidecar || !sidecar->start(&error)) {
+                    s->finish(Error{Errc::Internal, error, {}});
+                    return;
+                }
+                std::string line = callLine(method, id, json, Json{{p.keyName, std::move(key)}});
+                Handler handler{
+                    [weak, id](Json chunk) { if (auto st = weak.lock()) st->push(chunkFrom(chunk, id)); },
+                    [weak](Json end) {
+                        auto st = weak.lock();
+                        if (!st) return;
+                        if (!end.value("ok", false)) { st->finish(guestError(end)); return; }
+                        st->finish(endFrom(end));
+                    }};
+                bool sent = false;
+                {
+                    // The stream's mutex orders this line before the cancel line
+                    // of ChatState::cancel, which sets the end under it first: a
+                    // cancel finds no call sent, or its line follows this one.
+                    std::lock_guard lock(s->mutex);
+                    if (s->end) return;
+                    sent = sidecar->call(id, std::move(line), std::move(handler), &error);
+                }
+                if (!sent) s->finish(Error{Errc::Internal, error, {}});
+            } catch (const std::exception& e) {
+                s->finish(Error{Errc::Internal, e.what(), p.id});
+            } catch (...) {
+                s->finish(Error{Errc::Internal, "provider startup failed", p.id});
             }
-            auto sidecar = weakSidecar.lock();
-            std::string error = "the provider host closed";
-            // A start takes milliseconds: it runs before the stream's mutex.
-            if (!sidecar || !sidecar->start(&error)) {
-                s->finish(Error{Errc::Internal, error, {}});
-                return;
-            }
-            std::string line = callLine(method, id, json, Json{{p.keyName, std::move(key)}});
-            Handler handler{
-                [weak, id](Json chunk) { if (auto st = weak.lock()) st->push(chunkFrom(chunk, id)); },
-                [weak](Json end) {
-                    auto st = weak.lock();
-                    if (!st) return;
-                    if (!end.value("ok", false)) { st->finish(guestError(end)); return; }
-                    st->finish(endFrom(end));
-                }};
-            bool sent = false;
-            {
-                // The stream's mutex orders this line before the cancel line
-                // of ChatState::cancel, which sets the end under it first: a
-                // cancel finds no call sent, or its line follows this one.
-                std::lock_guard lock(s->mutex);
-                if (s->end) return;
-                sent = sidecar->call(id, std::move(line), std::move(handler), &error);
-            }
-            if (!sent) s->finish(Error{Errc::Internal, error, {}});
         });
         if (!posted) state->finish(posted.error());
         return stream;

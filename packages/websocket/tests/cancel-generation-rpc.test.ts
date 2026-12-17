@@ -28,22 +28,24 @@ const port = vi.hoisted(() => ({
 vi.mock("../src/session/model-interfaces.js", async (orig) => {
   const actual =
     await orig<typeof import("../src/session/model-interfaces.js")>();
+  const wrap = (real: ReturnType<typeof actual.serverModelInterfaces>) => {
+    const scripted = <K extends keyof typeof port>(name: K) =>
+      ((args: never) =>
+        port[name].getMockImplementation()
+          ? port[name](args)
+          : (real[name] as (a: never) => unknown)(args)) as never;
+    return {
+      ...real,
+      listGenerationsByRequestIds: scripted("listGenerationsByRequestIds"),
+      getGeneration: scripted("getGeneration"),
+      requestGenerationCancellation: scripted("requestGenerationCancellation")
+    };
+  };
   return {
     ...actual,
-    serverModelInterfaces: () => {
-      const real = actual.serverModelInterfaces();
-      const scripted = <K extends keyof typeof port>(name: K) =>
-        ((args: never) =>
-          port[name].getMockImplementation()
-            ? port[name](args)
-            : (real[name] as (a: never) => unknown)(args)) as never;
-      return {
-        ...real,
-        listGenerationsByRequestIds: scripted("listGenerationsByRequestIds"),
-        getGeneration: scripted("getGeneration"),
-        requestGenerationCancellation: scripted("requestGenerationCancellation")
-      };
-    }
+    serverModelInterfaces: () => wrap(actual.serverModelInterfaces()),
+    resolveSessionModelInterfaces: (userId?: string | null) =>
+      wrap(actual.resolveSessionModelInterfaces(userId))
   };
 });
 

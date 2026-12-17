@@ -19,6 +19,12 @@
       "types": "./dist/node-sqlite.d.ts",
       "import": "./dist/node-sqlite.js",
       "default": "./dist/node-sqlite.js"
+    },
+    "./daemon-sqlite": {
+      "nodetool-dev": "./src/daemon-sqlite.ts",
+      "types": "./dist/daemon-sqlite.d.ts",
+      "import": "./dist/daemon-sqlite.js",
+      "default": "./dist/daemon-sqlite.js"
     }
   },
   "scripts": {

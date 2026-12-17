@@ -12,10 +12,13 @@ import {
   ScriptedProvider,
   type ASRResult,
   type EncodedAudioResult,
+  type ImageModel as ProviderImageModel,
+  type ImageToImageParams,
   type SvgLayeringParams,
   type SvgLayeringResult,
   type TextToImageParams
 } from "@nodetool-ai/runtime";
+import { ENTITY_METADATA_KEY } from "@nodetool-ai/protocol";
 
 import {
   DirectGenerationService,
@@ -297,6 +300,200 @@ describe("DirectGenerationService media", () => {
     await expect(service.runDirectMediaGeneration(imageRequest())).rejects.toThrow(
       "No provider resolver configured"
     );
+  });
+
+  it("routes entity reference images to imageToImages when supported and falls back to textToImages when text-only", async () => {
+    class ScriptedEditMediaProvider extends ScriptedMediaProvider {
+      readonly editCalls: Array<{ image: Uint8Array | Uint8Array[]; params: ImageToImageParams }> = [];
+      availableModels: ProviderImageModel[] = [];
+
+      protected override declaredCapabilities() {
+        return ["text_to_image", "image_to_image"] as const;
+      }
+
+      override async getAvailableImageModels(): Promise<ProviderImageModel[]> {
+        return this.availableModels;
+      }
+
+      override async imageToImages(
+        image: Uint8Array | Uint8Array[],
+        params: ImageToImageParams,
+        count: number
+      ): Promise<Uint8Array[]> {
+        this.editCalls.push({ image, params });
+        return Array.from({ length: count }, () => PNG_1x1);
+      }
+    }
+
+    const memory = createMemoryPort();
+    const refAssetId = "a".repeat(32);
+    const entityAssetId = "b".repeat(32);
+    memory.addAsset("u1", refAssetId, "image/png", PNG_1x1);
+    memory.addAsset("u1", entityAssetId, "application/json", new Uint8Array(), {
+      [ENTITY_METADATA_KEY]: {
+        kind: "character",
+        name: "Mara",
+        descriptor: "red scarf, linen coat",
+        reference_asset_id: refAssetId
+      }
+    });
+
+    const provider = new ScriptedEditMediaProvider();
+    provider.availableModels = [
+      {
+        id: "edit-model",
+        provider: "scripted-media",
+        name: "Edit Model",
+        supportedTasks: ["text_to_image", "image_to_image"]
+      },
+      {
+        id: "text-only-model",
+        provider: "scripted-media",
+        name: "Text Only Model",
+        supportedTasks: ["text_to_image"]
+      },
+      {
+        id: "empty-tasks-model",
+        provider: "scripted-media",
+        name: "Empty Tasks Model",
+        supportedTasks: []
+      }
+    ];
+    const service = new DirectGenerationService(host(memory, provider));
+
+    // Model that supports image_to_image receives the reference image bytes.
+    await service.runDirectMediaGeneration(
+      imageRequest({
+        model: "edit-model",
+        prompt: `A portrait\nentity://${entityAssetId}`
+      })
+    );
+    expect(provider.editCalls).toHaveLength(1);
+    const firstInput = Array.isArray(provider.editCalls[0].image)
+      ? provider.editCalls[0].image[0]
+      : provider.editCalls[0].image;
+    expect(Array.from(firstInput)).toEqual(Array.from(PNG_1x1));
+    expect(provider.editCalls[0].params.prompt).toContain("red scarf, linen coat");
+    expect(provider.imageCalls).toHaveLength(0);
+
+    // Unlisted model (not present in catalog) still routes reference images to imageToImages.
+    await service.runDirectMediaGeneration(
+      imageRequest({
+        model: "unlisted-model",
+        prompt: `A portrait\nentity://${entityAssetId}`
+      })
+    );
+    expect(provider.editCalls).toHaveLength(2);
+    expect(provider.imageCalls).toHaveLength(0);
+
+    // Model explicitly declaring text_to_image only falls back to textToImages with expanded text.
+    await service.runDirectMediaGeneration(
+      imageRequest({
+        model: "text-only-model",
+        prompt: `A portrait\nentity://${entityAssetId}`
+      })
+    );
+    expect(provider.editCalls).toHaveLength(2);
+    expect(provider.imageCalls).toHaveLength(1);
+    expect(provider.imageCalls[0].prompt).toContain("red scarf, linen coat");
+    expect(provider.imageCalls[0].prompt).not.toContain("entity://");
+
+    // Model declaring an empty supportedTasks list also falls back to textToImages (aligned with client).
+    await service.runDirectMediaGeneration(
+      imageRequest({
+        model: "empty-tasks-model",
+        prompt: `A portrait\nentity://${entityAssetId}`
+      })
+    );
+    expect(provider.editCalls).toHaveLength(2);
+    expect(provider.imageCalls).toHaveLength(2);
+  });
+
+  it("accepts explicit referenceImages in image mode when supported and rejects them on text-only models", async () => {
+    class ScriptedImageRefProvider extends ScriptedMediaProvider {
+      readonly editCalls: Array<{ image: Uint8Array | Uint8Array[]; params: ImageToImageParams }> = [];
+      availableModels: ProviderImageModel[] = [
+        {
+          id: "nano-banana-3",
+          provider: "scripted-media",
+          name: "Nano Banana 3",
+          supportedTasks: ["text_to_image", "image_to_image"]
+        },
+        {
+          id: "text-only-model",
+          provider: "scripted-media",
+          name: "Text Only Model",
+          supportedTasks: ["text_to_image"]
+        }
+      ];
+
+      protected override declaredCapabilities() {
+        return ["text_to_image", "image_to_image"] as const;
+      }
+
+      override async getAvailableImageModels(): Promise<ProviderImageModel[]> {
+        return this.availableModels;
+      }
+
+      override async imageToImages(
+        image: Uint8Array | Uint8Array[],
+        params: ImageToImageParams,
+        count: number
+      ): Promise<Uint8Array[]> {
+        this.editCalls.push({ image, params });
+        return Array.from({ length: count }, () => PNG_1x1);
+      }
+    }
+
+    const memory = createMemoryPort();
+    const refOneId = "c".repeat(32);
+    const refTwoId = "d".repeat(32);
+    const entityAssetId = "e".repeat(32);
+    const entityRefId = "f".repeat(32);
+    const refOneBytes = new Uint8Array([...PNG_1x1, 1]);
+    const refTwoBytes = new Uint8Array([...PNG_1x1, 2]);
+    const entityBytes = new Uint8Array([...PNG_1x1, 3]);
+    memory.addAsset("u1", refOneId, "image/png", refOneBytes);
+    memory.addAsset("u1", refTwoId, "image/png", refTwoBytes);
+    memory.addAsset("u1", entityRefId, "image/png", entityBytes);
+    memory.addAsset("u1", entityAssetId, "application/json", new Uint8Array(), {
+      [ENTITY_METADATA_KEY]: {
+        kind: "character",
+        name: "Fox",
+        descriptor: "red fox",
+        reference_asset_id: entityRefId
+      }
+    });
+
+    const provider = new ScriptedImageRefProvider();
+    const service = new DirectGenerationService(host(memory, provider));
+
+    await service.runDirectMediaGeneration(
+      imageRequest({
+        model: "nano-banana-3",
+        prompt: `Combine both with entity://${entityAssetId}`,
+        referenceImages: [{ asset_id: refOneId }, { asset_id: refTwoId }]
+      })
+    );
+
+    expect(provider.editCalls).toHaveLength(1);
+    const sent = provider.editCalls[0].image;
+    expect(Array.isArray(sent)).toBe(true);
+    expect(sent as Uint8Array[]).toHaveLength(3);
+    expect(Array.from((sent as Uint8Array[])[0])).toEqual(Array.from(refOneBytes));
+    expect(Array.from((sent as Uint8Array[])[1])).toEqual(Array.from(refTwoBytes));
+    expect(Array.from((sent as Uint8Array[])[2])).toEqual(Array.from(entityBytes));
+    expect(provider.imageCalls).toHaveLength(0);
+
+    await expect(
+      service.runDirectMediaGeneration(
+        imageRequest({
+          model: "text-only-model",
+          prompt: "Use this style",
+          referenceImages: [{ asset_id: refOneId }]
+        })
+      )
+    ).rejects.toThrow(/does not support reference images/i);
   });
 });
 

@@ -11,8 +11,10 @@
 
 #include <sqlite3.h>
 
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <cstdio>
 #include <cstdlib>
 #include <deque>
 #include <filesystem>
@@ -267,6 +269,53 @@ inline std::string timelineBody(const std::string& label, std::size_t filler = 0
     return body.dump();
 }
 
+inline std::string timelineDocJson(const std::string& label, std::size_t filler = 0) {
+    const Json doc = {{"tracks", Json::array()}, {"clips", Json::array()},
+                      {"markers", Json::array({{{"id", "m1"}, {"timeMs", 0}, {"label", label + std::string(filler, 'x')}}})}};
+    return doc.dump();
+}
+
+// Monotonically increasing ISO-8601 timestamp strictly greater than `base`.
+inline std::string nextTimestamp(const std::string& base) {
+    static std::atomic<std::uint64_t> counter{1};
+    const std::uint64_t n = counter.fetch_add(1, std::memory_order_relaxed);
+    // Format as 2027-01-01T00:00:00.000Z + n milliseconds (always > 2026 fixture timestamps).
+    const std::uint64_t sec = n / 1000U;
+    const std::uint64_t ms = n % 1000U;
+    const std::uint64_t mins = sec / 60U;
+    const std::uint64_t remSec = sec % 60U;
+    const std::uint64_t hrs = mins / 60U;
+    const std::uint64_t remMin = mins % 60U;
+    char buf[40];
+    std::snprintf(buf, sizeof(buf), "2027-01-01T%02llu:%02llu:%02llu.%03lluZ",
+                  static_cast<unsigned long long>(hrs % 24U),
+                  static_cast<unsigned long long>(remMin),
+                  static_cast<unsigned long long>(remSec),
+                  static_cast<unsigned long long>(ms));
+    std::string out(buf);
+    if (out <= base) out = base + "1";
+    return out;
+}
+
+// Builds a v2 `rows.write` payload that patches a timeline row with optimistic
+// concurrency (`expect.updated_at`), mutation idempotency, and a timeline update event.
+inline std::string saveWriteBody(const std::string& id, const std::string& base, const std::string& label,
+                                 const std::string& mutationId, std::size_t filler = 0,
+                                 const std::string& projectId = {}, const Json& ops = nullptr) {
+    const std::string next = nextTimestamp(base);
+    Json ev = {{"kind", "timeline"}, {"id", id}, {"change", "updated"},
+               {"revision", {{"updatedAt", next}, {"schemaVersion", 1}}}};
+    if (!projectId.empty()) ev["projectId"] = projectId;
+    if (ops.is_array()) ev["ops"] = ops;
+    Json body = {{"mutationId", mutationId},
+                 {"ops", Json::array({{{"patch", "timeline"},
+                                       {"id", id},
+                                       {"expect", {{"updated_at", base}}},
+                                       {"set", {{"document", timelineDocJson(label, filler)}, {"updated_at", next}}}}})},
+                 {"events", Json::array({std::move(ev)})}};
+    return body.dump();
+}
+
 inline Json saveParams(const std::string& id, const std::string& base, const std::string& mutationId,
                        const std::string& editingInstance = {}) {
     Json params = {{"kind", "timeline"}, {"id", id}, {"mutationId", mutationId}, {"base", {{"updatedAt", base}, {"schemaVersion", 1}}}};
@@ -277,10 +326,16 @@ inline Json saveParams(const std::string& id, const std::string& base, const std
 inline Result<Reply> save(Client& client, const std::string& id, const std::string& base, const std::string& label,
                           std::string mutationId = {}, Priority priority = Priority::Default, std::size_t filler = 0) {
     if (mutationId.empty()) mutationId = hex32();
-    return client.call("documents.save", saveParams(id, base, mutationId), bytes(timelineBody(label, filler)), {priority, {}}).wait();
+    return client.call("rows.write", {{"mutationId", mutationId}},
+                       bytes(saveWriteBody(id, base, label, mutationId, filler)), {priority, {}}).wait();
 }
 
-inline std::string updatedAtOf(const Reply& reply) { return reply.result.at("revision").at("updatedAt").get<std::string>(); }
+inline std::string updatedAtOf(const Reply& reply) {
+    if (reply.result.is_object() && reply.result.contains("revision")) {
+        return reply.result.at("revision").at("updatedAt").get<std::string>();
+    }
+    return Json::parse(text(reply.payload)).at("results").at(0).at("updated_at").get<std::string>();
+}
 
 inline Reply load(Client& client, const std::string& id) {
     return okValue(client.call("documents.load", {{"kind", "timeline"}, {"id", id}}).wait(), "documents.load");

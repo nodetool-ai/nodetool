@@ -282,4 +282,96 @@ describe("authenticated lean host", () => {
     expect(nullGraph.statusCode).toBe(400);
     expect(nullGraph.json()).toMatchObject({ error: "Invalid request" });
   });
+
+  it("NEW2 & P2-NEW3: PUT /api/workflows/:id binds updated_at to its read snapshot and returns 409 with current revision details on stale PUT/DELETE", async () => {
+    const { app, repository } = await fixture();
+    const saved = await repository.put("workflows", "alice", {
+      name: "Initial",
+      graph: { nodes: [], edges: [] }
+    });
+    const originalUpdatedAt = saved.updated_at;
+    const newerUpdatedAt = "2099-01-01T00:00:00.000Z";
+
+    // P2-NEW3: PUT must pass existing.updated_at (not body-supplied updated_at) to repository.put,
+    // and NEW2: a conflict error carrying statusCode=409, code="CONFLICT", and data returns HTTP 409 with details.
+    const seenPutDocs: Array<Record<string, unknown>> = [];
+    const originalPut = repository.put.bind(repository);
+    repository.put = async (kind, userId, document) => {
+      if (kind === "workflows") {
+        seenPutDocs.push({ ...document });
+        const conflict = Object.assign(new Error("Workflow revision conflict"), {
+          statusCode: 409,
+          code: "CONFLICT",
+          data: { actual: { updated_at: newerUpdatedAt } }
+        });
+        throw conflict;
+      }
+      return originalPut(kind, userId, document);
+    };
+
+    const putRes = await app.inject({
+      method: "PUT",
+      url: `/api/workflows/${saved.id}`,
+      headers: { authorization: "Bearer alice" },
+      payload: { name: "Stale Edit", updated_at: "2099-12-31T23:59:59.000Z" }
+    });
+    expect(seenPutDocs).toHaveLength(1);
+    expect(seenPutDocs[0]?.updated_at).toBe(originalUpdatedAt);
+    expect(putRes.statusCode).toBe(409);
+    expect(putRes.json()).toEqual({
+      error: "Workflow revision conflict",
+      code: "CONFLICT",
+      details: { actual: { updated_at: newerUpdatedAt } }
+    });
+
+    // NEW2: stale DELETE returning daemon conflict also maps to HTTP 409 with revision details.
+    repository.delete = async () => {
+      const conflict = Object.assign(new Error("Workflow delete revision conflict"), {
+        statusCode: 409,
+        code: "CONFLICT",
+        data: { actual: { updated_at: newerUpdatedAt } }
+      });
+      throw conflict;
+    };
+    const deleteRes = await app.inject({
+      method: "DELETE",
+      url: `/api/workflows/${saved.id}`,
+      headers: { authorization: "Bearer alice" }
+    });
+    expect(deleteRes.statusCode).toBe(409);
+    expect(deleteRes.json()).toEqual({
+      error: "Workflow delete revision conflict",
+      code: "CONFLICT",
+      details: { actual: { updated_at: newerUpdatedAt } }
+    });
+  });
+
+  it("P3-NEW2: POST /api/workflows strips caller-supplied updated_at and created_at so create timestamps stay server-owned", async () => {
+    const { app, repository } = await fixture();
+    const seenPutDocs: Array<Record<string, unknown>> = [];
+    const originalPut = repository.put.bind(repository);
+    repository.put = async (kind, userId, document) => {
+      if (kind === "workflows") {
+        seenPutDocs.push({ ...document });
+      }
+      return originalPut(kind, userId, document);
+    };
+
+    const res = await app.inject({
+      method: "POST",
+      url: "/api/workflows",
+      headers: { authorization: "Bearer alice" },
+      payload: {
+        name: "Created Flow",
+        graph: { nodes: [], edges: [] },
+        updated_at: "legacy",
+        created_at: "legacy-created"
+      }
+    });
+    expect(res.statusCode).toBe(200);
+    expect(seenPutDocs).toHaveLength(1);
+    expect(seenPutDocs[0]).not.toHaveProperty("updated_at");
+    expect(seenPutDocs[0]).not.toHaveProperty("created_at");
+    expect(res.json().updated_at).not.toBe("legacy");
+  });
 });

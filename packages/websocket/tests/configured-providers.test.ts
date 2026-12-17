@@ -3,6 +3,7 @@ import { clearProviderCache } from "@nodetool-ai/runtime";
 import type { BaseProvider } from "@nodetool-ai/runtime";
 import {
   ConfiguredProviderCache,
+  batchedSecretResolver,
   type ProviderSet
 } from "../src/configured-providers.js";
 
@@ -63,5 +64,68 @@ describe("ConfiguredProviderCache", () => {
     now = 1000;
     await cache.get("user-1");
     expect(load).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("ConfiguredProviderCache single flight", () => {
+  it("shares one build between callers that miss together", async () => {
+    const load = vi.fn(async () => providerSet("openai"));
+    const cache = new ConfiguredProviderCache({ load, now: () => 0 });
+
+    const [a, b] = await Promise.all([cache.get("u"), cache.get("u")]);
+
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(b).toBe(a);
+  });
+
+  it("builds again after a failed build", async () => {
+    let calls = 0;
+    const cache = new ConfiguredProviderCache({
+      load: async () => {
+        calls += 1;
+        if (calls === 1) throw new Error("db down");
+        return providerSet("openai");
+      },
+      now: () => 0
+    });
+
+    await expect(cache.get("u")).rejects.toThrow("db down");
+    expect(Object.keys(await cache.get("u"))).toEqual(["openai"]);
+  });
+});
+
+describe("batchedSecretResolver", () => {
+  it("reads the keys asked for in one turn with one batch", async () => {
+    const readMany = vi.fn(
+      async (keys: string[]) =>
+        new Map(keys.map((key) => [key, key === "A" ? "a" : null]))
+    );
+    const resolve = batchedSecretResolver(readMany);
+
+    const values = await Promise.all([resolve("A"), resolve("B"), resolve("A")]);
+
+    expect(values).toEqual(["a", undefined, "a"]);
+    expect(readMany).toHaveBeenCalledTimes(1);
+    expect(readMany.mock.calls[0]![0].sort()).toEqual(["A", "B"]);
+  });
+
+  it("starts a new batch for keys asked for later", async () => {
+    const readMany = vi.fn(async (keys: string[]) => new Map(keys.map((k) => [k, k])));
+    const resolve = batchedSecretResolver(readMany);
+
+    await resolve("A");
+    await resolve("B");
+
+    expect(readMany).toHaveBeenCalledTimes(2);
+  });
+
+  it("rejects every waiter of a failed batch", async () => {
+    const resolve = batchedSecretResolver(async () => {
+      throw new Error("db down");
+    });
+
+    const results = await Promise.allSettled([resolve("A"), resolve("B")]);
+
+    expect(results.map((r) => r.status)).toEqual(["rejected", "rejected"]);
   });
 });

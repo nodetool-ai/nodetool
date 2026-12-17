@@ -104,6 +104,8 @@ const isLocalAgentTarget = (target: McpTarget): target is LocalAgentTarget =>
 export interface UseLocalAgentsResult {
   /** Installed agents, connected or not. Empty until the status loads. */
   agents: LocalAgent[];
+  /** True while the first localhost MCP status request is in flight. */
+  isLoading: boolean;
   /** Write the NodeTool entry for these agents. Resolves with the ones written. */
   connect: (targets: LocalAgentTarget[]) => Promise<LocalAgent[]>;
   connecting: boolean;
@@ -111,7 +113,7 @@ export interface UseLocalAgentsResult {
 
 export const useLocalAgents = (): UseLocalAgentsResult => {
   const queryClient = useQueryClient();
-  const { data } = useQuery({
+  const { data, isLoading } = useQuery({
     queryKey: MCP_STATUS_QUERY_KEY,
     queryFn: () => trpcClient.mcpConfig.status.query(),
     enabled: isLocalhost && !isCloudProfile(),
@@ -164,5 +166,5 @@ export const useLocalAgents = (): UseLocalAgentsResult => {
     [mutateAsync]
   );
 
-  return { agents, connect, connecting: mutation.isPending };
+  return { agents, isLoading, connect, connecting: mutation.isPending };
 };

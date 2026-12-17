@@ -108,6 +108,13 @@ inline Cell cellOf(const Row& row, std::string_view column) {
     return it == row.end() ? Cell(nullptr) : it->second;
 }
 
+// Captured SQLite error from a failed COMMIT before ROLLBACK overwrites it (N26).
+struct CommitError {
+    int errcode = SQLITE_OK;
+    int extendedErrcode = SQLITE_OK;
+    std::string message;
+};
+
 // One write transaction. Rolls back unless commit() ran.
 class Transaction {
 public:
@@ -122,13 +129,20 @@ public:
         if (!m_open) return false;
         m_open = false;
         if (exec(m_db, "COMMIT")) return true;
-        (void)exec(m_db, "ROLLBACK");
+        // N26: capture original COMMIT error before ROLLBACK replaces sqlite3_errcode with SQLITE_OK.
+        m_error.errcode = sqlite3_errcode(m_db);
+        m_error.extendedErrcode = sqlite3_extended_errcode(m_db);
+        const char* rawMsg = sqlite3_errmsg(m_db);
+        m_error.message = rawMsg != nullptr ? std::string(rawMsg) : std::string("SQLite commit failed");
+        if (sqlite3_get_autocommit(m_db) == 0) (void)exec(m_db, "ROLLBACK");
         return false;
     }
+    const CommitError& commitError() const noexcept { return m_error; }
 
 private:
     sqlite3* m_db;
     bool m_open;
+    CommitError m_error;
 };
 
 // One savepoint inside a transaction. Rolls back to it unless release() ran.

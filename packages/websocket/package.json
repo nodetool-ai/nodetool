@@ -37,6 +37,8 @@
     "@nodetool-ai/chat": "*",
     "@nodetool-ai/compute": "*",
     "@nodetool-ai/config": "*",
+    "@nodetool-ai/daemon-client": "*",
+    "@nodetool-ai/daemon-store": "*",
     "@nodetool-ai/dsl": "*",
     "@nodetool-ai/execution": "*",
     "@nodetool-ai/game-runtime": "*",

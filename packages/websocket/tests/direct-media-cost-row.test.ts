@@ -36,7 +36,7 @@ vi.mock("@nodetool-ai/models", async (orig) => {
 });
 
 /** A curated video model whose delegate the catalog bills per second. */
-const MODEL = "nodetool/kling-turbo";
+const MODEL = "nodetool/seedance-fast";
 const SECONDS = 5;
 
 const makeRunner = (totalCost: number): WebSocketClientSession =>

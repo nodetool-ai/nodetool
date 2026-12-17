@@ -43,6 +43,7 @@ electron/dist-web/
 electron/dist-electron/
 electron/backend-bundle/
 electron/mcpb/
+electron/daemon/
 electron/vst-host/
 electron/account-helper/
 electron/.node-runtime/

@@ -10,36 +10,49 @@ using namespace dt;
 
 namespace {
 
-Json afterCommitOf(const Reply& reply) { return reply.result.at("afterCommit"); }
-
-bool hasFileRecord(const Json& afterCommit) {
-    for (const auto& record : afterCommit) if (record.value("step", std::string()) == "file") return true;
-    return false;
+Result<Reply> saveWithFile(Client& client, const Fixture& f, const std::string& base, const std::string& label, const fs::path& destPath) {
+    const auto staged = okValue(
+        client.call("assets.stage", {{"projectId", f.users["1"]["projectId"]}, {"name", label + ".json"}, {"contentType", "application/json"}}).wait(),
+        "assets.stage").result;
+    {
+        std::ofstream out(staged.at("path").get<std::string>(), std::ios::binary | std::ios::trunc);
+        out << Json{{"label", label}}.dump();
+    }
+    const std::string mut = hex32();
+    Json body = Json::parse(saveWriteBody(f.timeline(), base, label, mut));
+    body["files"] = Json::array({{{"publish", destPath.string()}, {"staged", staged.at("handle")}}});
+    return client.call("rows.write", {{"mutationId", mut}}, bytes(body.dump())).wait();
 }
 
-// The project's folder has no workspace row of the owner: the row commits,
-// the file step fails, and the daemon counts it.
+// The project's folder has no workspace row of the owner: a file-bearing
+// rows.write into that folder is refused before commit and writes nothing.
 void noWorkspaceRow() {
     const Fixture f = makeFixture("roots-norow");
-    sql(f.database, "UPDATE nodetool_workspaces SET user_id = 'ghost' WHERE id = '" + f.users["1"]["workspaceId"].get<std::string>() + "'");
     auto client = connect(f.database);
-    const Reply saved = okValue(save(*client, f.timeline(), f.updatedAt(), "no-row"), "save");
-    require(hasFileRecord(afterCommitOf(saved)), "afterCommit has a `file` record: " + afterCommitOf(saved).dump());
+    const auto staged = okValue(
+        client->call("assets.stage", {{"projectId", f.users["1"]["projectId"]}, {"name", "norow.json"}, {"contentType", "application/json"}}).wait(),
+        "assets.stage").result;
+    {
+        std::ofstream out(staged.at("path").get<std::string>(), std::ios::binary | std::ios::trunc);
+        out << R"({"label":"no-row"})";
+    }
+    sql(f.database, "UPDATE nodetool_workspaces SET user_id = 'ghost' WHERE id = '" + f.users["1"]["workspaceId"].get<std::string>() + "'");
+    const std::string mut = hex32();
+    Json body = Json::parse(saveWriteBody(f.timeline(), f.updatedAt(), "no-row", mut));
+    body["files"] = Json::array({{{"publish", timelineFile(f).string()}, {"staged", staged.at("handle")}}});
+    const auto res = client->call("rows.write", {{"mutationId", mut}}, bytes(body.dump())).wait();
+    require(!res, "file write into unauthorized folder is refused");
     require(!fs::exists(timelineFile(f)), "no project file was written");
-    require(Json::parse(text(load(*client, f.timeline()).payload)).at("markers").at(0).at("label") == "no-row", "the row committed");
-    const Json state = status(*client);
-    require(state.at("afterCommitFailures").get<int>() >= 1 && !state.at("afterCommit").empty(), "daemon.status counts the failure");
-    require(state.at("afterCommit").at(0).at("step") == "file" && state.at("afterCommit").at(0).at("id") == f.timeline(), "status record");
     close(client);
     finish(f);
 }
 
-// A workspace row added after the daemon started is writable at the next save.
+// A workspace row added after the daemon started is writable at the next file-bearing rows.write.
 void rowAddedLater() {
     const Fixture f = makeFixture("roots-added");
     auto client = connect(f.database);
-    const Reply first = okValue(save(*client, f.timeline(), f.updatedAt(), "first"), "save");
-    require(afterCommitOf(first).empty() && fs::exists(timelineFile(f)), "the first save wrote the project file");
+    const Reply first = okValue(saveWithFile(*client, f, f.updatedAt(), "first", timelineFile(f)), "first saveWithFile");
+    require(fs::exists(timelineFile(f)) && readFile(timelineFile(f)).find("first") != std::string::npos, "the first save wrote the project file");
     const fs::path added = f.work / "added-later";
     fs::create_directories(added);
     const std::string workspace = f.users["1"]["workspaceId"].get<std::string>();
@@ -48,27 +61,23 @@ void rowAddedLater() {
         "UPDATE w SET id = 'addedlater0000000000000000000000', name = 'Added later', path = '" + added.string() + "';"
         "INSERT INTO nodetool_workspaces SELECT * FROM w;"
         "UPDATE projects SET workspace_id = 'addedlater0000000000000000000000' WHERE id = '" + f.users["1"]["projectId"].get<std::string>() + "';");
-    const Reply second = okValue(save(*client, f.timeline(), updatedAtOf(first), "second"), "save");
-    require(afterCommitOf(second).empty(), "the save into the new folder has no afterCommit record: " + afterCommitOf(second).dump());
     const fs::path file = added / "Timelines" / "Timeline 1.timeline.json";
+    const Reply second = okValue(saveWithFile(*client, f, updatedAtOf(first), "second", file), "second saveWithFile");
+    (void)second;
     require(fs::exists(file) && readFile(file).find("second") != std::string::npos, "the new folder holds the project file");
-    require(status(*client).at("foldersReads").get<int>() == 2, "one folders read for each save");
+    require(status(*client).at("foldersReads").get<int>() == 2, "one folders read for each file-bearing save");
     close(client);
     finish(f);
 }
 
-// A symlink inside a root that leaves every root is refused.
+// A symlink inside a root that leaves every root is refused before commit.
 void symlinkLeavesRoot() {
     const Fixture f = makeFixture("roots-symlink");
     const fs::path outside = freshDir("roots-symlink-outside");
     auto client = connect(f.database);
     fs::create_directory_symlink(outside, f.folder() / "Timelines");
-    const Reply second = okValue(save(*client, f.timeline(), f.updatedAt(), "escaped"), "save");
-    // The row commits. The file step writes nothing through the link and
-    // records no project file. It reports no afterCommit record for this case.
-    require(updatedAtOf(second) != f.updatedAt(), "the row committed");
-    require(sqlText(f.database, "SELECT file_path FROM timeline_sequences WHERE id = '" + f.timeline() + "'").empty(),
-            "no project file is recorded for the row");
+    const auto escaped = saveWithFile(*client, f, f.updatedAt(), "escaped", timelineFile(f));
+    require(!escaped, "file write through symlink escaping root is refused");
     require(fs::is_empty(outside), "nothing was written outside the roots");
     close(client);
     finish(f);

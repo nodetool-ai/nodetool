@@ -20,7 +20,7 @@ import {
   ModelObserver,
   createTimeOrderedUuid
 } from "./base-model.js";
-import { getPortableDb, getDatabase } from "./db-runtime.js";
+import { getPortableDb, getDatabase, withTransaction } from "./db-runtime.js";
 import { assets } from "./schema/assets.js";
 
 /** What an asset row says about where its bytes are. */
@@ -712,25 +712,24 @@ export class Asset extends DBModel {
 
     if (connection.dialect === "sqlite") {
       const table = connection.schema.assets;
-      connection.db.transaction((tx) => {
+      await withTransaction(async () => {
+        const tx = getPortableDb();
         for (const patch of updates) {
-          const row = tx
+          const [row] = await tx
             .update(table)
             .set(buildBatchUpdateValues(patch, now))
             .where(and(eq(table.id, patch.id), eq(table.user_id, userId)))
-            .returning()
-            .get();
+            .returning();
           if (!row) {
             throw new Error(`Asset "${patch.id}" was not found for user.`);
           }
           updatedRows.push(row);
         }
         for (const id of deleteIds) {
-          const row = tx
+          const [row] = await tx
             .delete(table)
             .where(and(eq(table.id, id), eq(table.user_id, userId)))
-            .returning()
-            .get();
+            .returning();
           if (!row) {
             throw new Error(`Asset "${id}" was not found for user.`);
           }
@@ -1191,7 +1190,15 @@ export class Asset extends DBModel {
     if (startKey) {
       const cursorAsset = await Asset.get<Asset>(startKey);
       if (cursorAsset && cursorAsset.user_id === userId) {
-        conditions.push(lt(assets.created_at, cursorAsset.created_at));
+        conditions.push(
+          or(
+            lt(assets.created_at, cursorAsset.created_at),
+            and(
+              eq(assets.created_at, cursorAsset.created_at),
+              lt(assets.id, cursorAsset.id)
+            )
+          )!
+        );
       }
     }
 
@@ -1199,7 +1206,7 @@ export class Asset extends DBModel {
       .select()
       .from(assets)
       .where(and(...conditions))
-      .orderBy(desc(assets.created_at))
+      .orderBy(desc(assets.created_at), desc(assets.id))
       .limit(limit + 1);
 
     const items = rows.map((row) => new Asset(row));
@@ -1319,7 +1326,8 @@ export class Asset extends DBModel {
   static async getAssetsRecursive(
     userId: string,
     folderId: string,
-    projectId?: string
+    projectId?: string,
+    opts?: { pageSize?: number }
   ): Promise<{ assets: Record<string, unknown>[] }> {
     const folder = await Asset.find(userId, folderId);
     if (
@@ -1333,24 +1341,33 @@ export class Asset extends DBModel {
     // terminates, and since better-sqlite3 is synchronous it starves the
     // event loop instead of overflowing the stack.
     const visited = new Set<string>();
+    const pageSize = Math.max(1, opts?.pageSize ?? 10000);
 
     async function recursiveFetch(
       currentFolderId: string
     ): Promise<Record<string, unknown>[]> {
       if (visited.has(currentFolderId)) return [];
       visited.add(currentFolderId);
-      const [assetList] = await Asset.paginate(userId, {
-        parentId: currentFolderId,
-        projectId,
-        limit: 10000
-      });
       const result: Record<string, unknown>[] = [];
-      for (const asset of assetList) {
-        const dict = asset.toRow();
-        if (asset.content_type === "folder") {
-          dict.children = await recursiveFetch(asset.id);
+      const seenCursors = new Set<string>();
+      let startKey: string | undefined;
+      for (;;) {
+        const [assetList, nextCursor] = await Asset.paginate(userId, {
+          parentId: currentFolderId,
+          projectId,
+          limit: pageSize,
+          startKey
+        });
+        for (const asset of assetList) {
+          const dict = asset.toRow();
+          if (asset.content_type === "folder") {
+            dict.children = await recursiveFetch(asset.id);
+          }
+          result.push(dict);
         }
-        result.push(dict);
+        if (!nextCursor || seenCursors.has(nextCursor)) break;
+        seenCursors.add(nextCursor);
+        startKey = nextCursor;
       }
       return result;
     }

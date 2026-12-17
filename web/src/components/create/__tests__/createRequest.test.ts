@@ -6,6 +6,7 @@ import {
   createBlocker,
   type CreateSettings
 } from "../createRequest";
+import { referenceRole } from "../CreateReferences";
 
 const imageModel = (id: string) => ({
   type: "image_model" as const,
@@ -164,11 +165,51 @@ describe("buildCreateBatch", () => {
     expect(request).not.toHaveProperty("extend_direction");
   });
 
+  it("omits reference_images in image mode by default and forwards them when the model supports image_to_image", () => {
+    const [textOnly] = buildCreateBatch("image", settings(), "a fox", 1, [
+      picture("ref-1"),
+      picture("ref-2")
+    ]);
+    expect(textOnly).not.toHaveProperty("reference_images");
+
+    const [withRefs] = buildCreateBatch(
+      "image",
+      settings(),
+      "a fox",
+      1,
+      [picture("ref-1"), clip("ignored-clip"), picture("ref-2")],
+      [42],
+      { imageReferences: true }
+    );
+    expect(withRefs).toMatchObject({
+      mode: "image",
+      model: "flux",
+      seed: 42,
+      reference_images: [
+        { type: "image", asset_id: "ref-1" },
+        { type: "image", asset_id: "ref-2" }
+      ]
+    });
+  });
+
   it("sends speech and music with their own settings", () => {
     const [speech] = buildCreateBatch("audio", settings(), "Hello", 1);
     expect(speech).toMatchObject({ mode: "audio", model: "tts", voice: settings().audio.voice });
     const [music] = buildCreateBatch("music", settings(), "piano", 1);
     expect(music).toMatchObject({ mode: "music", model: "song", duration: settings().music.duration });
+  });
+});
+
+describe("referenceRole", () => {
+  it("marks image attachments as references in image mode only when supported", () => {
+    const refs = [picture("a"), clip("v")];
+    expect(referenceRole("image", refs[0], refs)).toBe("unused");
+    expect(
+      referenceRole("image", refs[0], refs, { supportsImageReferences: true })
+    ).toBe("reference");
+    expect(
+      referenceRole("image", refs[1], refs, { supportsImageReferences: true })
+    ).toBe("unused");
   });
 });
 

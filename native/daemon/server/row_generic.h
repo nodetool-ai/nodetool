@@ -1,6 +1,7 @@
 #pragma once
 
-#include "row_write_store.h"
+#include "descriptor_registry.h"
+#include "generic_write_store.h"
 #include "store_common.h"
 
 #include <cstdint>
@@ -63,19 +64,29 @@ const Descriptor* descriptor(std::string_view kind) noexcept;
 // True for rows.put, rows.patch and rows.batch.
 bool serves(std::string_view method) noexcept;
 
-// The read procedure of a rows.list of a descriptor-backed kind on the read store.
+// The read procedures of descriptor-backed kinds on the read store.
 inline constexpr std::string_view kListProcedure = "generic.list";
+inline constexpr std::string_view kGetProcedure = "generic.get";
 
 // Runs rows.put, rows.patch or rows.batch in one write transaction on the
 // write connection `db`. `input` is the JSON body, with `scope` for a limited
 // session (5.4). The answered row, or `{rows}` of a batch, is the payload. An
 // answer above `maxReplyBytes`, the payload limit of the session, is
 // `too_large` before the commit, so the write changes no row.
-RowWriteOutcome write(sqlite3* db, const std::string& userId, std::string_view method, const std::string& input, std::uint64_t maxReplyBytes);
+// When `registry` is provided, every operation is checked against the runtime
+// descriptor allowlist.
+RowWriteOutcome write(sqlite3* db, const std::string& userId, std::string_view method, const std::string& input,
+                      std::uint64_t maxReplyBytes, const DescriptorRegistry* registry = nullptr);
 
 // One page of rows.list for a descriptor-backed kind: `{rows, next}`. `input`
 // holds kind, where, order, limit, cursor and columns. With `columns`, each
 // row holds those columns and the id. Throws store::Refusal.
-store::Json list(sqlite3* db, const std::string& userId, const store::Json& input, const store::Scope& scope);
+store::Json list(sqlite3* db, const std::string& userId, const store::Json& input, const store::Scope& scope,
+                 const DescriptorRegistry* registry = nullptr);
+
+// One row of rows.get for a descriptor-backed kind, or null when not found.
+// Throws store::Refusal.
+store::Json get(sqlite3* db, const std::string& userId, const store::Json& input, const store::Scope& scope,
+                const DescriptorRegistry* registry = nullptr);
 
 } // namespace nodetool::daemon::server::rowgeneric

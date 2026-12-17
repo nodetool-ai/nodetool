@@ -9,6 +9,7 @@
 #include <QQmlComponent>
 #include <QJsonDocument>
 #include <QJSValue>
+#include <QUrlQuery>
 #include <memory>
 using namespace nodetool::node_editor;
 class ResourcePickerTest final : public QObject {
@@ -195,6 +196,66 @@ private slots:
    QVERIFY(!seen.contains(name));
    seen.insert(name);
   }
+ }
+ void remainingEntitiesUsesEntityKindAndPaginates() {
+  QTcpServer server; QVERIFY(server.listen(QHostAddress::LocalHost));
+  QList<QJsonObject> searchInputs;
+  bool repeatCursor = false;
+  connect(&server, &QTcpServer::newConnection, &server, [&] {
+   auto* socket = server.nextPendingConnection();
+   connect(socket, &QTcpSocket::readyRead, socket, [&, socket] {
+    const auto request = socket->readAll();
+    const QUrl target(QString::fromUtf8(request.split(' ').value(1)));
+    const auto input = QJsonDocument::fromJson(QUrlQuery(target).queryItemValue("input", QUrl::FullyDecoded).toUtf8()).object();
+    searchInputs.append(input);
+    const QString cursor = input.value("cursor").toString();
+    QJsonObject data;
+    if (repeatCursor) {
+     data = QJsonObject{
+         {"assets", QJsonArray{QJsonObject{{"id", "e1"}, {"name", "One"}, {"metadata", QJsonObject{{"nodetool_entity", QJsonObject{{"kind", "character"}, {"name", "One"}, {"descriptor", "Hero"}}}}}}}},
+         {"next_cursor", "loop"}
+     };
+    } else if (cursor.isEmpty()) {
+     data = QJsonObject{
+         {"assets", QJsonArray{QJsonObject{{"id", "e1"}, {"name", "One"}, {"metadata", QJsonObject{{"nodetool_entity", QJsonObject{{"kind", "character"}, {"name", "One"}, {"descriptor", "Hero"}}}}}}}},
+         {"next_cursor", "p2"}
+     };
+    } else {
+     data = QJsonObject{
+         {"assets", QJsonArray{
+             QJsonObject{{"id", "e1"}, {"name", "One"}, {"metadata", QJsonObject{{"nodetool_entity", QJsonObject{{"kind", "character"}, {"name", "One"}, {"descriptor", "Hero"}}}}}}},
+             QJsonObject{{"id", "e2"}, {"name", "Two"}, {"metadata", QJsonObject{{"nodetool_entity", QJsonObject{{"kind", "style"}, {"name", "Two"}, {"descriptor", "Ink"}}}}}}
+         }},
+         {"next_cursor", QJsonValue::Null}
+     };
+    }
+    const auto body = QJsonDocument(QJsonObject{{"result", QJsonObject{{"data", data}}}}).toJson(QJsonDocument::Compact);
+    socket->write("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: " + QByteArray::number(body.size()) + "\r\n\r\n" + body);
+    socket->disconnectFromHost();
+   });
+  });
+  ResourcePickerController controller;
+  const auto host = testhost::openHost(QUrl(QString("http://127.0.0.1:%1").arg(server.serverPort())), "secret", "owner");
+  QVERIFY(host);
+  controller.setHost(host);
+  QSignalSpy listed(&controller, &ResourcePickerController::remainingListed);
+  QSignalSpy failed(&controller, &ResourcePickerController::failed);
+  controller.remaining("ent", "entity", "proj-1");
+  QTRY_COMPARE(listed.count(), 1);
+  const auto rows = listed.first().at(1).toList();
+  QCOMPARE(rows.size(), 2);
+  QCOMPARE(rows.at(0).toMap().value("id").toString(), QString("e1"));
+  QCOMPARE(rows.at(1).toMap().value("id").toString(), QString("e2"));
+  QCOMPARE(searchInputs.size(), 2);
+  QCOMPARE(searchInputs.at(0).value("kind").toString(), QString("entity"));
+  QCOMPARE(searchInputs.at(0).value("page_size").toInt(), 200);
+  QCOMPARE(searchInputs.at(0).value("project_id").toString(), QString("proj-1"));
+  QCOMPARE(searchInputs.at(1).value("cursor").toString(), QString("p2"));
+
+  repeatCursor = true;
+  controller.remaining("ent-loop", "entity", "proj-1");
+  QTRY_COMPARE(failed.count(), 1);
+  QVERIFY(failed.first().at(1).toString().contains("cursor"));
  }
 };
 QTEST_MAIN(ResourcePickerTest)

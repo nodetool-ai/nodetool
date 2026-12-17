@@ -164,7 +164,8 @@ describe("ShotStillModifyPanel", () => {
     const user = userEvent.setup();
     renderPanel();
 
-    await user.click(screen.getByRole("tab", { name: "Upscale" }));
+    await user.click(screen.getByRole("button", { name: "Edit still" }));
+    await user.click(screen.getByRole("menuitem", { name: "Upscale" }));
     await user.click(screen.getByRole("button", { name: "Pick upscale model" }));
     await user.click(screen.getByRole("button", { name: "4×" }));
     await user.click(screen.getByRole("button", { name: /^Upscale/ }));
@@ -180,7 +181,8 @@ describe("ShotStillModifyPanel", () => {
     const user = userEvent.setup();
     renderPanel();
 
-    await user.click(screen.getByRole("tab", { name: "Reframe" }));
+    await user.click(screen.getByRole("button", { name: "Edit still" }));
+    await user.click(screen.getByRole("menuitem", { name: "Reframe" }));
     await user.click(screen.getByRole("button", { name: "Pick outpaint model" }));
     // A 16:9 board offers the first other ratio, 9:16, by default.
     await user.click(screen.getByRole("button", { name: /Reframe to 9:16/ }));
@@ -213,7 +215,9 @@ describe("ShotStillModifyPanel", () => {
       blob: async () => new Blob(["jpg"], { type: "image/jpeg" })
     });
     const originalFetch = global.fetch;
+    // SAFETY: the fetch double resolves only ok and blob, the two members the importer reads.
     global.fetch = fetchMock as unknown as typeof fetch;
+    // SAFETY: the importer reads only the created asset id.
     const createAsset = jest
       .spyOn(useAssetStore.getState(), "createAsset")
       .mockResolvedValue({ id: "imported-1" } as never);

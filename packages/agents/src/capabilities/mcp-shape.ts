@@ -46,10 +46,52 @@ function jsonSchemaPropToZod(prop: Record<string, unknown>): z.ZodTypeAny {
   }
 }
 
-/** The Zod raw shape of an object schema, for `McpServer.tool`. */
+/**
+ * Built shapes by schema text. Zod schemas are immutable, so every MCP session
+ * can share them. Building them per session cost about 2 MB of heap and 5 ms
+ * for the 27 direct tools.
+ */
+const shapeCache = new Map<string, z.ZodRawShape>();
+const SHAPE_CACHE_LIMIT = 1024;
+
+/**
+ * The Zod raw shape of an object schema, for `McpServer.tool`. The returned
+ * record is the caller's own; the Zod types in it are shared.
+ */
 export function jsonSchemaToZodShape(
   schema: JsonSchema | undefined
 ): z.ZodRawShape {
+  const key = JSON.stringify(schema ?? null);
+  let shape = shapeCache.get(key);
+  if (!shape) {
+    shape = buildZodShape(schema);
+    if (shapeCache.size >= SHAPE_CACHE_LIMIT) shapeCache.clear();
+    shapeCache.set(key, shape);
+  }
+  return { ...shape };
+}
+
+const objectCache = new Map<string, z.ZodObject<z.ZodRawShape>>();
+
+/**
+ * The object schema of a JSON Schema, shared across calls. The MCP SDK wraps
+ * a raw shape in a new object schema at every registration, so a server that
+ * registers per session passes this instead.
+ */
+export function jsonSchemaToZodObject(
+  schema: JsonSchema | undefined
+): z.ZodObject<z.ZodRawShape> {
+  const key = JSON.stringify(schema ?? null);
+  let object = objectCache.get(key);
+  if (!object) {
+    object = z.object(jsonSchemaToZodShape(schema));
+    if (objectCache.size >= SHAPE_CACHE_LIMIT) objectCache.clear();
+    objectCache.set(key, object);
+  }
+  return object;
+}
+
+function buildZodShape(schema: JsonSchema | undefined): z.ZodRawShape {
   const shape: Record<string, z.ZodTypeAny> = {};
   const s = schema;
   if (!s || s["type"] !== "object") return shape;

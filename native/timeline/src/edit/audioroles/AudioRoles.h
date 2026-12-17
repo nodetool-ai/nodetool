@@ -74,6 +74,14 @@ public:
     // kept word is clipped (issue #8145). A filler that runs straight into speech is left in place and named
     // in the message.
     Q_INVOKABLE void removeFillers();
+    // Ripple-cuts the caption words in [startMs, endMs) (sequence time) with each edge moved onto the
+    // quiet beside the words, and short fades at the join (issue #8145). Words that run straight into
+    // speech are left in place and the message says so. Without readable sound the cut is at the word times.
+    Q_INVOKABLE void deleteWords(double startMs, double endMs);
+    // Measures a cut of transcript words on the worker thread, then calls `apply` on this object's thread
+    // with the plan, unless the job is cancelled or the timeline changed meanwhile. `apply` returns whether
+    // it changed the document. False when a job is already running, and `apply` is not called.
+    bool measureWordCut(const nt::audioroles::WordCutRequest& request, std::function<bool(const nt::audioroles::WordCutPlan&)> apply);
     Q_INVOKABLE void cancel();
     Q_INVOKABLE void dismissMessage();
 

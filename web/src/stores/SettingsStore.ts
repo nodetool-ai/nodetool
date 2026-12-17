@@ -338,6 +338,9 @@ export const useSettingsStore = create<SettingsStore>()(
             ...persistedSettings?.autosave
           }
         };
+        // Drop the retired Workbench layout setting from older installs.
+        delete (settings as Settings & { workbenchLayout?: unknown })
+          .workbenchLayout;
         if (legacyGridSnap) {
           settings.gridSnap = defaultSettings.gridSnap;
         }

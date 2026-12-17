@@ -1,6 +1,8 @@
 #pragma once
 
+#include "file_batch.h"
 #include "nodetool/core/result.h"
+#include "nodetool/daemon/wire/messages.h"
 
 #include <cstdint>
 #include <deque>
@@ -34,6 +36,12 @@ struct WriteJob {
     bool refreshRoots = false;
     // Whether the session that submitted this job is trusted (5.1).
     bool trusted = false;
+    // Target SQL database for sql.v1 operations ("main" or "vectors", Q6).
+    std::string database = "main";
+    // Pre-validated write events published in request order after commit (T1/T8).
+    std::vector<wire::ChangeEvent> events;
+    // Pre-validated file operations for file-bearing SQL batch commits (T3).
+    std::vector<filebatch::FileOp> files;
 };
 
 // Orders every job that reaches the write lane. IO thread only: no lock.

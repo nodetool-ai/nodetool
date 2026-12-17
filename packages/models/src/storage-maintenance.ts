@@ -16,7 +16,7 @@ import { statSync } from "node:fs";
 import { and, count, desc, eq, inArray, isNotNull, lt, or } from "drizzle-orm";
 import { sqlitePragmaSimple } from "@nodetool-ai/models-core/node-sqlite";
 import { isAutomaticStorageCleanupEnabled } from "@nodetool-ai/config";
-import { getPortableDb, getDbType, getRawDb } from "./db-runtime.js";
+import { getPortableDb, getDbType, getRawDb, isDaemonDb } from "./db-runtime.js";
 import { appRunRetentionCandidates, pruneAppRuns } from "./app-instance.js";
 import { jobs } from "./schema/jobs.js";
 import { predictions } from "./schema/predictions.js";
@@ -411,7 +411,7 @@ function sqliteFileStatus(): {
   databaseBytes: number | null;
   unusedBytes: number | null;
 } {
-  if (getDbType() !== "sqlite") {
+  if (getDbType() !== "sqlite" || isDaemonDb()) {
     return { databaseBytes: null, unusedBytes: null };
   }
   const rawDb = getRawDb();
@@ -529,6 +529,11 @@ export async function cleanupStorage(
 export async function compactStorage(): Promise<void> {
   if (getDbType() !== "sqlite") {
     throw new Error("Database compaction is only available for local SQLite.");
+  }
+  if (isDaemonDb()) {
+    throw new Error(
+      "Database compaction is not available through the daemon SQLite connection."
+    );
   }
   getRawDb().exec("VACUUM");
 }

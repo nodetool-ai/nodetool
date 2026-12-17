@@ -23,6 +23,8 @@ import {
   DocumentRefs,
   ModelChangeEvent,
   ModelObserver,
+  heldNotifications,
+  isDaemonDb,
   lockAccessEpochs,
   lockDocumentRow,
   projectAccessKey,
@@ -203,6 +205,18 @@ export async function saveDocument<K extends RefDocumentKind>(
         leftFile: plan.previousFile ?? null
       });
     }
+    // Ensure the document's own change event rides the originating transaction
+    // commit (e.g. daemon `sql.tx.commit`) even if `plan.write()` did not emit
+    // a held notification itself. Because we are inside `withHeldEffects`,
+    // local `ModelObserver` delivery remains deferred until `afterCommit`.
+    const heldInTx = heldNotifications();
+    if (!heldInTx?.some((item) => item.instance === written)) {
+      ModelObserver.notify(
+        written,
+        ModelChangeEvent.UPDATED,
+        changeMeta(kind, request, written)
+      );
+    }
     return { outcome: "written", row: written, snapshot };
   });
 
@@ -365,8 +379,11 @@ async function afterCommit<K extends RefDocumentKind>(
       await attempt("reference set", () => publishSave(request.kind, row, [], refs));
     }
     // A save that a later one has passed is silent. The later one announces
-    // its own revision.
-    if (current) {
+    // its own revision. In local daemon mode, a replay of an already-committed
+    // mutation writes nothing and must not emit a duplicate change-feed event;
+    // on direct SQLite/Postgres, a replay after a post-commit crash still
+    // announces the committed revision.
+    if (current && (!isDaemonDb() || save.written !== null)) {
       ModelObserver.notify(row, ModelChangeEvent.UPDATED, changeMeta(kind, request, row));
     }
     if (request.kind === "workflow") {

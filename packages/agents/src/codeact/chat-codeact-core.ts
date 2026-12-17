@@ -94,6 +94,13 @@ export interface ChatCodeActToolCall {
   id: string;
   name: string;
   args: Record<string, unknown>;
+  /** Effective abort signal for the enclosing `execute_code` action, if any. */
+  signal?: AbortSignal;
+}
+
+export interface ExecuteCodeActionOptions {
+  /** Per-call abort signal (e.g. MCP request cancellation / disconnect). */
+  signal?: AbortSignal;
 }
 
 export interface ChatCodeActSandboxOptions {
@@ -229,7 +236,10 @@ export interface ChatCodeActSession {
    */
   turnPromptSection: string;
   /** Run one code action; returns the observation envelope as JSON text. */
-  executeAction(args: Record<string, unknown>): Promise<string>;
+  executeAction(
+    args: Record<string, unknown>,
+    callOptions?: ExecuteCodeActionOptions
+  ): Promise<string>;
   /** Bridged tool calls consumed so far this turn (across actions). */
   toolCallCount(): number;
 }
@@ -485,11 +495,14 @@ export function createChatCodeActSessionCore(
   // Each action counts its own calls and discloses each tool's signature on
   // its own so concurrent actions cannot lift each other's budget.
   const callToolFor =
-    (action: {
-      calls: number;
-      disclosure: SignatureDisclosure;
-      completed: string[];
-    }): CallTool =>
+    (
+      action: {
+        calls: number;
+        disclosure: SignatureDisclosure;
+        completed: string[];
+      },
+      actionSignal?: AbortSignal
+    ): CallTool =>
     async (name, argsJson) => {
       try {
         if (!isString(name) || !byName.has(name)) {
@@ -534,7 +547,8 @@ export function createChatCodeActSessionCore(
             : await options.executeTool({
                 id: `codeact_${toolCallIdPrefix}_${totalCalls}`,
                 name,
-                args
+                args,
+                ...(actionSignal !== undefined && { signal: actionSignal })
               });
         const value = stripImagePayload(normalizeToolResult(raw));
         const errorPayload = extractErrorPayload(value);
@@ -683,8 +697,40 @@ export function createChatCodeActSessionCore(
           )
       : undefined);
 
+  const combineSignals = (
+    a?: AbortSignal,
+    b?: AbortSignal
+  ): { signal?: AbortSignal; cleanup: () => void } => {
+    if (!a) return { signal: b, cleanup: () => {} };
+    if (!b || a === b) return { signal: a, cleanup: () => {} };
+    const abortSignalCtor = globalThis.AbortSignal as
+      | (typeof AbortSignal & { any?: (signals: AbortSignal[]) => AbortSignal })
+      | undefined;
+    if (typeof abortSignalCtor?.any === "function") {
+      return { signal: abortSignalCtor.any([a, b]), cleanup: () => {} };
+    }
+    const controller = new AbortController();
+    const forward = () => {
+      if (!controller.signal.aborted) controller.abort();
+    };
+    if (a.aborted || b.aborted) {
+      controller.abort();
+      return { signal: controller.signal, cleanup: () => {} };
+    }
+    a.addEventListener("abort", forward, { once: true });
+    b.addEventListener("abort", forward, { once: true });
+    return {
+      signal: controller.signal,
+      cleanup: () => {
+        a.removeEventListener("abort", forward);
+        b.removeEventListener("abort", forward);
+      }
+    };
+  };
+
   const executeAction = async (
-    args: Record<string, unknown>
+    args: Record<string, unknown>,
+    callOptions?: ExecuteCodeActionOptions
   ): Promise<string> => {
     const code = isString(args?.["code"]) ? args["code"] : "";
     if (!code.trim()) {
@@ -706,136 +752,150 @@ export function createChatCodeActSessionCore(
       }
     }
 
-    const action = {
-      calls: 0,
-      disclosure: createSignatureDisclosure(),
-      completed: [] as string[]
-    };
-    const callTool = callToolFor(action);
-    const sessionModules = sessionModulesFor(callTool);
-    const mountOptions: MountCapabilityModulesOptions = {
-      disclosure: action.disclosure,
-      onCallCompleted: (name) => action.completed.push(name)
-    };
-    if (options.signal !== undefined) mountOptions.signal = options.signal;
-    if (sessionModules.length > 0) mountOptions.session = sessionModules;
+    const { signal: effectiveSignal, cleanup: cleanupSignal } = combineSignals(
+      options.signal,
+      callOptions?.signal
+    );
 
-    const baseRegistry = adapter.capabilityRegistry;
-    const budgetedRegistry: CapabilityRegistryAdapter | undefined =
-      baseRegistry === undefined
-        ? undefined
-        : {
-            listModules: () => baseRegistry.listModules(),
-            moduleOf: (name) => baseRegistry.moduleOf(name),
-            moduleSpecs: (modules) => baseRegistry.moduleSpecs(modules),
-            createDispatcher: (run, modules, dispatcherOptions) => {
-              const inner = baseRegistry.createDispatcher(
-                run,
-                modules,
-                dispatcherOptions
-              );
-              return {
-                call: async (moduleKey, exportName, callArgs) => {
-                  const budgetError = reserveToolCallSlot(action);
-                  if (budgetError !== null) {
-                    throw new Error(budgetError);
+    try {
+      const action = {
+        calls: 0,
+        disclosure: createSignatureDisclosure(),
+        completed: [] as string[]
+      };
+      const callTool = callToolFor(action, effectiveSignal);
+      const sessionModules = sessionModulesFor(callTool);
+      const mountOptions: MountCapabilityModulesOptions = {
+        disclosure: action.disclosure,
+        onCallCompleted: (name) => action.completed.push(name)
+      };
+      if (effectiveSignal !== undefined) mountOptions.signal = effectiveSignal;
+      if (sessionModules.length > 0) mountOptions.session = sessionModules;
+
+      const baseRegistry = adapter.capabilityRegistry;
+      const budgetedRegistry: CapabilityRegistryAdapter | undefined =
+        baseRegistry === undefined
+          ? undefined
+          : {
+              listModules: () => baseRegistry.listModules(),
+              moduleOf: (name) => baseRegistry.moduleOf(name),
+              moduleSpecs: (modules) => baseRegistry.moduleSpecs(modules),
+              createDispatcher: (run, modules, dispatcherOptions) => {
+                const inner = baseRegistry.createDispatcher(
+                  run,
+                  modules,
+                  dispatcherOptions
+                );
+                return {
+                  call: async (moduleKey, exportName, callArgs) => {
+                    const budgetError = reserveToolCallSlot(action);
+                    if (budgetError !== null) {
+                      throw new Error(budgetError);
+                    }
+                    const firstArg = callArgs[0];
+                    options.onToolCall?.({
+                      name: exportName,
+                      args: isRecord(firstArg)
+                        ? (firstArg as Record<string, unknown>)
+                        : {}
+                    });
+                    return inner.call(moduleKey, exportName, callArgs);
                   }
-                  const firstArg = callArgs[0];
-                  options.onToolCall?.({
-                    name: exportName,
-                    args: isRecord(firstArg)
-                      ? (firstArg as Record<string, unknown>)
-                      : {}
-                  });
-                  return inner.call(moduleKey, exportName, callArgs);
-                }
-              };
-            }
-          };
+                };
+              }
+            };
 
-    const platform = await mountCapabilityModulesCore(
-      code,
-      adapter.capabilityRun,
-      mountOptions,
-      budgetedRegistry
-    );
-    if (!platform.ok) {
-      return JSON.stringify({
-        ok: false,
-        error: platform.error,
-        toolCalls: 0
-      } satisfies ActionObservation);
-    }
+      const actionCapabilityRun =
+        effectiveSignal !== undefined && adapter.capabilityRun?.withSignal
+          ? adapter.capabilityRun.withSignal(effectiveSignal)
+          : adapter.capabilityRun;
 
-    const preparedApi = prepareNodetoolModules(code);
-    if (!preparedApi.ok) {
-      return JSON.stringify({
-        ok: false,
-        error: preparedApi.error,
-        toolCalls: 0
-      } satisfies ActionObservation);
-    }
-
-    const mount = mountPackages(
-      code,
-      new Set(platform.mount?.facades.keys() ?? [])
-    );
-    if (!mount.ok) {
-      return JSON.stringify({
-        ok: false,
-        error: mount.error,
-        toolCalls: 0
-      } satisfies ActionObservation);
-    }
-
-    const effectivePrelude = `${preparedApi.imports}${prelude}`;
-    const mergedCapabilities = mergeCapabilityFacades(
-      platform.mount,
-      preparedApi.facades
-    );
-
-    const outcome = await adapter.runSandbox({
-      code: `${effectivePrelude}\n${code}`,
-      timeoutMs: actionTimeoutMs(
-        args,
-        options.actionTimeoutMs ?? DEFAULT_CODEACT_ACTION_TIMEOUT_MS
-      ),
-      signal: options.signal,
-      limits: { maxFetchCalls: 0 },
-      modules: mount.modules,
-      capabilities: mergedCapabilities,
-      globals: {
-        __callTool: callTool,
-        __toolNames: toolNames,
-        __toolModules: graftedModules,
-        __finish: finishBridge,
-        __searchTools: searchToolsBridge,
-        __graphQueues: graphQueues,
-        ...dslSourceLineGlobals(actionLineOffset(effectivePrelude, code), code)
-      }
-    });
-
-    const observation: ActionObservation = {
-      ok: outcome.success,
-      toolCalls: action.calls
-    };
-    if (mount.typeWarnings !== undefined) {
-      observation.typeWarnings = mount.typeWarnings;
-    }
-    if (outcome.success) {
-      if (outcome.result !== undefined) observation.result = outcome.result;
-    } else {
-      Object.assign(
-        observation,
-        annotateFailure(outcome.error, outcome.stack, effectivePrelude, code)
+      const platform = await mountCapabilityModulesCore(
+        code,
+        actionCapabilityRun,
+        mountOptions,
+        budgetedRegistry
       );
-      const ran = completedCallsNote(action.completed);
-      if (ran !== null) observation.error = `${observation.error ?? ""}\n${ran}`;
+      if (!platform.ok) {
+        return JSON.stringify({
+          ok: false,
+          error: platform.error,
+          toolCalls: 0
+        } satisfies ActionObservation);
+      }
+
+      const preparedApi = prepareNodetoolModules(code);
+      if (!preparedApi.ok) {
+        return JSON.stringify({
+          ok: false,
+          error: preparedApi.error,
+          toolCalls: 0
+        } satisfies ActionObservation);
+      }
+
+      const mount = mountPackages(
+        code,
+        new Set(platform.mount?.facades.keys() ?? [])
+      );
+      if (!mount.ok) {
+        return JSON.stringify({
+          ok: false,
+          error: mount.error,
+          toolCalls: 0
+        } satisfies ActionObservation);
+      }
+
+      const effectivePrelude = `${preparedApi.imports}${prelude}`;
+      const mergedCapabilities = mergeCapabilityFacades(
+        platform.mount,
+        preparedApi.facades
+      );
+
+      const outcome = await adapter.runSandbox({
+        code: `${effectivePrelude}\n${code}`,
+        timeoutMs: actionTimeoutMs(
+          args,
+          options.actionTimeoutMs ?? DEFAULT_CODEACT_ACTION_TIMEOUT_MS
+        ),
+        signal: effectiveSignal,
+        limits: { maxFetchCalls: 0 },
+        modules: mount.modules,
+        capabilities: mergedCapabilities,
+        globals: {
+          __callTool: callTool,
+          __toolNames: toolNames,
+          __toolModules: graftedModules,
+          __finish: finishBridge,
+          __searchTools: searchToolsBridge,
+          __graphQueues: graphQueues,
+          ...dslSourceLineGlobals(actionLineOffset(effectivePrelude, code), code)
+        }
+      });
+
+      const observation: ActionObservation = {
+        ok: outcome.success,
+        toolCalls: action.calls
+      };
+      if (mount.typeWarnings !== undefined) {
+        observation.typeWarnings = mount.typeWarnings;
+      }
+      if (outcome.success) {
+        if (outcome.result !== undefined) observation.result = outcome.result;
+      } else {
+        Object.assign(
+          observation,
+          annotateFailure(outcome.error, outcome.stack, effectivePrelude, code)
+        );
+        const ran = completedCallsNote(action.completed);
+        if (ran !== null) observation.error = `${observation.error ?? ""}\n${ran}`;
+      }
+      if (outcome.logs && outcome.logs.length > 0) {
+        observation.logs = outcome.logs;
+      }
+      return truncateToolResult(JSON.stringify(observation));
+    } finally {
+      cleanupSignal();
     }
-    if (outcome.logs && outcome.logs.length > 0) {
-      observation.logs = outcome.logs;
-    }
-    return truncateToolResult(JSON.stringify(observation));
   };
 
   return {

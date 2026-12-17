@@ -38,6 +38,7 @@ import {
   readProviderCredit
 } from "@nodetool-ai/runtime";
 import { ApiErrorCode } from "../../error-codes.js";
+import { GAME_PLAY_SIGNING_SECRET_NAME } from "../../lib/game-play-token.js";
 import { onePasswordRouter } from "./onepassword.js";
 import { router } from "../index.js";
 import { protectedProcedure } from "../middleware.js";
@@ -151,9 +152,11 @@ const secretsRouter = router({
       })
     );
 
-    // DB secrets not in the registry.
+    // DB secrets not in the registry (excluding internal server-managed keys).
     const registrySecretKeys = new Set(registrySecrets.map((d) => d.envVar));
-    const extraSecrets = configuredSecrets.filter((s) => !registrySecretKeys.has(s.key));
+    const extraSecrets = configuredSecrets.filter(
+      (s) => !registrySecretKeys.has(s.key) && s.key !== GAME_PLAY_SIGNING_SECRET_NAME
+    );
     const extraResponses = await Promise.all(extraSecrets.map((s) => toSecretResponse(s)));
     normalizedResults.push(...extraResponses);
 
@@ -164,6 +167,9 @@ const secretsRouter = router({
     .input(secretGetInput)
     .output(secretResponse)
     .query(async ({ ctx, input }) => {
+      if (input.key === GAME_PLAY_SIGNING_SECRET_NAME) {
+        throwApiError(ApiErrorCode.NOT_FOUND, "Secret not found");
+      }
       const secret = await Secret.find(ctx.userId, input.key);
       if (!secret) {
         throwApiError(ApiErrorCode.NOT_FOUND, "Secret not found");
@@ -176,6 +182,9 @@ const secretsRouter = router({
     .output(secretResponse)
     .mutation(async ({ ctx, input }) => {
       await requirePermission(ctx.userId, "manage_own_keys");
+      if (input.key === GAME_PLAY_SIGNING_SECRET_NAME) {
+        throwApiError(ApiErrorCode.FORBIDDEN, "Internal signing secret cannot be modified");
+      }
       const refused = refusedHostSettingKeys([input.key]);
       if (refused.length > 0) {
         throwApiError(ApiErrorCode.FORBIDDEN, hostSettingsRefusalMessage(refused));
@@ -199,6 +208,9 @@ const secretsRouter = router({
     .output(secretDeleteOutput)
     .mutation(async ({ ctx, input }) => {
       await requirePermission(ctx.userId, "manage_own_keys");
+      if (input.key === GAME_PLAY_SIGNING_SECRET_NAME) {
+        throwApiError(ApiErrorCode.FORBIDDEN, "Internal signing secret cannot be deleted");
+      }
       const deleted = await Secret.deleteSecret(ctx.userId, input.key);
       if (!deleted) {
         throwApiError(ApiErrorCode.NOT_FOUND, "Secret not found");

@@ -980,6 +980,135 @@ void testInheritFds() {
 #endif
 }
 
+// NET-3: Exceptions from SecretSource::read during listModels, checkKey, chat, and runTurn
+// must settle the Op/ChatStream with Errc::Internal instead of crashing or stranding waiters.
+void testSecretSourceThrow() {
+    // Thread-safe: stateless throwing SecretSource.
+    class ThrowingSecrets final : public SecretSource {
+    public:
+        std::optional<std::string> read(std::string_view) override {
+            throw std::runtime_error("keychain locked");
+        }
+    };
+
+    ProviderOptions options;
+    options.sidecarScript = NODETOOL_PROVIDER_SIDECAR_SCRIPT;
+    if (const char* node = std::getenv("NODETOOL_NODE")) options.node = node;
+    options.baseUrls = {{"openai", "http://127.0.0.1:9"}};
+    options.secrets = std::make_shared<ThrowingSecrets>();
+    ProviderGrants grants;
+    grants.providerIds = {"openai"};
+    grants.providerChat = true;
+    auto opened = providers::open(std::move(options), std::move(grants));
+    require(opened.has_value(), "open failed");
+    auto host = std::move(opened).value();
+
+    const auto models = host->listModels(Capability::Chat).wait();
+    require(!models && models.error().code == Errc::Internal &&
+                models.error().message.find("keychain locked") != std::string::npos,
+            "listModels did not settle with Errc::Internal on SecretSource throw");
+
+    const auto checked = host->checkKey("OPENAI_API_KEY").wait();
+    require(!checked && checked.error().code == Errc::Internal &&
+                checked.error().message.find("keychain locked") != std::string::npos,
+            "checkKey did not settle with Errc::Internal on SecretSource throw");
+
+    auto chatStream = host->chat(request("openai", "say hi"));
+    const auto chatGot = collect(chatStream);
+    require(chatGot.error && chatGot.error->code == Errc::Internal &&
+                chatGot.error->message.find("keychain locked") != std::string::npos,
+            "chat did not settle with Errc::Internal on SecretSource throw");
+
+    auto turnStream = host->runTurn(turn("say hi", {}));
+    const auto turnGot = collectTurn(turnStream);
+    require(turnGot.error && turnGot.error->code == Errc::Internal &&
+                turnGot.error->message.find("keychain locked") != std::string::npos,
+            "runTurn did not settle with Errc::Internal on SecretSource throw");
+
+    std::cout << "secret source throw ok\n";
+}
+
+// NET-8 (providers): A throwing Receiver::post must not leave ChatState::posted stuck true
+// or stall subsequent chunk/completion delivery.
+void testThrowingReceiverPost() {
+    fake_vendor::Server server(fake_vendor::Dialect::OpenAI);
+    auto host = openHost({{{"openai", server.origin()}}});
+
+    // 1) Transient throw on first post: subsequent schedule() retries and delivers all buffered chunks + end.
+    {
+        // Thread-safe: throws on first post(), then executes inline on subsequent posts.
+        class FlakyReceiver final : public Receiver {
+        public:
+            void post(std::function<void()> fn) override {
+                if (calls.fetch_add(1) == 0) {
+                    throw std::runtime_error("transient receiver post failure");
+                }
+                fn();
+            }
+            std::thread::id callbackThread() const noexcept override { return std::this_thread::get_id(); }
+            std::atomic<int> calls{0};
+        };
+
+        auto rx = std::make_shared<FlakyReceiver>();
+        std::mutex mu;
+        std::string text;
+        std::promise<Result<ChatEnd>> donePromise;
+        auto doneFuture = donePromise.get_future();
+
+        auto task = host->chat(request("openai", "say hi")).then(
+            rx,
+            [&](std::span<const ChatChunk> batch) {
+                std::lock_guard lock(mu);
+                for (const auto& c : batch) {
+                    if (c.kind == ChatChunk::Kind::Text) text += c.text;
+                }
+            },
+            [&](Result<ChatEnd> end) { donePromise.set_value(std::move(end)); });
+
+        require(doneFuture.wait_for(15s) == std::future_status::ready,
+                "ChatState stalled after transient Receiver::post throw");
+        const auto end = doneFuture.get();
+        require(end.has_value(),
+                "chat end failed after transient throw: " + (end.has_value() ? std::string() : end.error().message));
+        require(text == "Hello world", "buffered chunks lost after transient throw: '" + text + "'");
+        require(rx->calls.load() >= 2, "FlakyReceiver should have been called more than once");
+        require(!task.pending(), "task should not be pending after completion");
+    }
+
+    // 2) Permanent throw on every post: stream ends cleanly, silences, and drops callback captures.
+    {
+        // Thread-safe: always throws on post().
+        class BrokenReceiver final : public Receiver {
+        public:
+            void post(std::function<void()>) override {
+                calls.fetch_add(1);
+                throw std::runtime_error("broken receiver");
+            }
+            std::thread::id callbackThread() const noexcept override { return std::this_thread::get_id(); }
+            std::atomic<int> calls{0};
+        };
+
+        auto rx = std::make_shared<BrokenReceiver>();
+        auto captured = std::make_shared<int>(42);
+        std::weak_ptr<int> weakCaptured = captured;
+        auto task = host->chat(request("openai", "say hi")).then(
+            rx,
+            [held = captured](std::span<const ChatChunk>) { (void)held; },
+            [held = std::move(captured)](Result<ChatEnd>) { (void)held; });
+        captured.reset();
+
+        const auto deadline = Clock::now() + 15s;
+        while (Clock::now() < deadline && task.pending()) {
+            std::this_thread::sleep_for(10ms);
+        }
+        require(!task.pending(), "task stayed pending after terminal Receiver::post throw");
+        require(weakCaptured.expired(), "callback captures leaked after terminal Receiver::post throw");
+        require(rx->calls.load() >= 1, "BrokenReceiver was never called");
+    }
+
+    std::cout << "throwing receiver post ok\n";
+}
+
 } // namespace
 
 int main(int argc, char** argv) try {
@@ -997,7 +1126,9 @@ int main(int argc, char** argv) try {
         {"list_models_throw", testListModelsThrow}, {"malformed_lines", testMalformedLines},
         {"invalid_utf8", testInvalidUtf8}, {"then_destroy_host", testThenDestroyHost},
         {"web_fetch_limit", testWebFetchLimit}, {"concurrent_usage", testConcurrentUsage},
-        {"stdout_closed", testStdoutClosed}, {"inherit_fds", testInheritFds}};
+        {"stdout_closed", testStdoutClosed}, {"inherit_fds", testInheritFds},
+        {"secret_source_throw", testSecretSourceThrow},
+        {"throwing_receiver_post", testThrowingReceiverPost}};
     try {
         if (which == "all") {
             for (const auto& [name, fn] : cases) fn();

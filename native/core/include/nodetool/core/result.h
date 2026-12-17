@@ -3,6 +3,8 @@
 #include <cassert>
 #include <condition_variable>
 #include <cstdint>
+#include <cstdio>
+#include <exception>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -189,21 +191,40 @@ template<class T> struct OpState final : TaskState, std::enable_shared_from_this
         }
         if (!on) return;
         auto state = this->shared_from_this();
-        on->post([state] {
-            std::function<void(Result<T>)> callback;
-            std::optional<Result<T>> value;
+        auto handlePostFailure = [&] {
+            std::function<void(Result<T>)> failedDone;
             {
-                std::lock_guard lock(state->mutex);
-                auto receiver = state->receiver.lock();
-                if (state->silenced || !receiver || state->delivered) return;
-                assert(receiver->isCurrentThread());
-                state->delivered = true;
-                callback = std::move(state->done);
-                if (state->cancelRequested) value.emplace(cancelled());
-                else value.emplace(std::move(*state->result));
+                std::lock_guard lock(mutex);
+                posted = false;
+                if (!delivered) {
+                    silenced = true;
+                    failedDone = std::exchange(done, {});
+                }
             }
-            callback(std::move(*value));
-        });
+        };
+        try {
+            on->post([state] {
+                std::function<void(Result<T>)> callback;
+                std::optional<Result<T>> value;
+                {
+                    std::lock_guard lock(state->mutex);
+                    auto receiver = state->receiver.lock();
+                    if (state->silenced || !receiver || state->delivered) return;
+                    assert(receiver->isCurrentThread());
+                    state->delivered = true;
+                    callback = std::move(state->done);
+                    if (state->cancelRequested) value.emplace(cancelled());
+                    else value.emplace(std::move(*state->result));
+                }
+                callback(std::move(*value));
+            });
+        } catch (const std::exception& error) {
+            std::fprintf(stderr, "nodetool::core: receiver->post threw: %s\n", error.what());
+            handlePostFailure();
+        } catch (...) {
+            std::fprintf(stderr, "nodetool::core: receiver->post threw an unknown exception\n");
+            handlePostFailure();
+        }
     }
     void complete(Result<T> value) {
         {

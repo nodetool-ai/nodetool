@@ -386,6 +386,11 @@ export const SANDBOX_API_COVERAGE: Readonly<
       "A preview proxy only speeds up seeking in the timeline editor's " +
       "preview. No headless consumer: renders and exports read the original."
   },
+  "assets.ensureThumbnail": {
+    gap:
+      "Background thumbnail repair only serves asset browser previews in the " +
+      "UI. No headless consumer: runs read the asset bytes directly."
+  },
   "assets.externalImportConfig": {
     gap:
       "Tells the desktop renderer when to reference a dropped file in " +
@@ -603,6 +608,12 @@ export const SANDBOX_API_COVERAGE: Readonly<
       "Writes a native messaging host into the user's browser profiles " +
       "and an executable wrapper into their home directory. Host setup the " +
       "user asks for in the app, never something sandboxed code may do."
+  },
+  "extension.pairInfo": {
+    withheld:
+      "Returns the local pairing secret that authorizes Chrome to open the " +
+      "CDP bridge to the user's signed-in browser; sandboxed code must never " +
+      "read bridge credentials."
   },
   "extension.status": {
     gap:

@@ -89,6 +89,7 @@
 #endif
 #include <windows.h>
 #include <psapi.h>
+#include <shellapi.h>
 #else
 #include <sys/resource.h>
 #include <unistd.h>
@@ -124,8 +125,47 @@ int usage(const char* message) {
   return 2;
 }
 
+#if defined(_WIN32)
+std::string wideToUtf8(std::wstring_view input) {
+  if (input.empty()) return {};
+  const int needed =
+      WideCharToMultiByte(CP_UTF8, 0, input.data(), static_cast<int>(input.size()), nullptr, 0, nullptr, nullptr);
+  if (needed <= 0) return {};
+  std::string out(static_cast<std::size_t>(needed), '\0');
+  (void)WideCharToMultiByte(CP_UTF8, 0, input.data(), static_cast<int>(input.size()), out.data(), needed, nullptr,
+                            nullptr);
+  return out;
+}
+
+std::wstring utf8ToWide(std::string_view input) {
+  if (input.empty()) return {};
+  const int needed =
+      MultiByteToWideChar(CP_UTF8, 0, input.data(), static_cast<int>(input.size()), nullptr, 0);
+  if (needed <= 0) return {};
+  std::wstring out(static_cast<std::size_t>(needed), L'\0');
+  (void)MultiByteToWideChar(CP_UTF8, 0, input.data(), static_cast<int>(input.size()), out.data(), needed);
+  return out;
+}
+
+std::filesystem::path utf8Path(const std::string& utf8) {
+  return utf8.empty() ? std::filesystem::path{} : std::filesystem::path(utf8ToWide(utf8));
+}
+
+std::string pathToUtf8(const std::filesystem::path& path) {
+  return wideToUtf8(path.wstring());
+}
+#else
+std::filesystem::path utf8Path(const std::string& utf8) {
+  return std::filesystem::path(utf8);
+}
+
+std::string pathToUtf8(const std::filesystem::path& path) {
+  return path.string();
+}
+#endif
+
 bool readFile(const std::string& path, std::string& out) {
-  std::ifstream in(path, std::ios::binary);
+  std::ifstream in(utf8Path(path), std::ios::binary);
   if (!in) return false;
   out.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
   return true;
@@ -133,8 +173,8 @@ bool readFile(const std::string& path, std::string& out) {
 
 std::string absolute(const std::string& path) {
   std::error_code ec;
-  auto p = std::filesystem::absolute(path, ec);
-  return ec ? path : p.lexically_normal().string();
+  auto p = std::filesystem::absolute(utf8Path(path), ec);
+  return ec ? path : pathToUtf8(p.lexically_normal());
 }
 
 std::string trimAscii(std::string value) {
@@ -146,11 +186,14 @@ std::string trimAscii(std::string value) {
 
 std::string envVar(const char* name) {
 #if defined(_WIN32)
-  char* raw = nullptr;
-  size_t len = 0;
-  if (_dupenv_s(&raw, &len, name) != 0 || raw == nullptr) return {};
-  const std::unique_ptr<char, decltype(&std::free)> owned(raw, &std::free);
-  return trimAscii(std::string(owned.get()));
+  const std::wstring wideName = utf8ToWide(name);
+  const DWORD needed = GetEnvironmentVariableW(wideName.c_str(), nullptr, 0);
+  if (needed == 0) return {};
+  std::wstring buf(needed, L'\0');
+  const DWORD got = GetEnvironmentVariableW(wideName.c_str(), buf.data(), needed);
+  if (got == 0 || got >= needed) return {};
+  buf.resize(got);
+  return trimAscii(wideToUtf8(buf));
 #else
   const char* raw = std::getenv(name);
   return raw ? trimAscii(std::string(raw)) : std::string();
@@ -183,14 +226,14 @@ std::filesystem::path selfExecutableDir() {
 std::string findDefaultBundle() {
   std::error_code ec;
   if (const std::string fromEnv = envVar("NODETOOL_GUEST_BUNDLE"); !fromEnv.empty()) {
-    if (std::filesystem::exists(fromEnv, ec)) return fromEnv;
+    if (std::filesystem::exists(utf8Path(fromEnv), ec)) return fromEnv;
     return {};
   }
   const auto dir = selfExecutableDir();
   if (dir.empty()) return {};
   for (const char* name : {"guest.bin", "guest.js"}) {
     const auto candidate = dir / name;
-    if (std::filesystem::exists(candidate, ec)) return candidate.string();
+    if (std::filesystem::exists(candidate, ec)) return pathToUtf8(candidate);
   }
   return {};
 }
@@ -198,41 +241,41 @@ std::string findDefaultBundle() {
 // Mirrors getNodetoolDataDir in packages/config and nodetoolDataDir in RunController.cpp.
 std::filesystem::path defaultDataDir() {
   if (const std::string fromEnv = envVar("NODETOOL_DATA_DIR"); !fromEnv.empty()) {
-    return std::filesystem::path(fromEnv);
+    return utf8Path(fromEnv);
   }
 #if defined(_WIN32)
   std::string base = envVar("APPDATA");
   if (base.empty()) {
     std::string home = envVar("USERPROFILE");
     if (home.empty()) home = envVar("HOME");
-    if (!home.empty()) base = (std::filesystem::path(home) / "AppData" / "Roaming").string();
+    if (!home.empty()) base = pathToUtf8(utf8Path(home) / "AppData" / "Roaming");
   }
 #else
   std::string base = envVar("XDG_DATA_HOME");
   if (base.empty()) {
     if (const std::string home = envVar("HOME"); !home.empty()) {
-      base = (std::filesystem::path(home) / ".local" / "share").string();
+      base = pathToUtf8(utf8Path(home) / ".local" / "share");
     }
   }
 #endif
   if (base.empty()) return {};
-  return std::filesystem::path(base) / "nodetool";
+  return utf8Path(base) / "nodetool";
 }
 
 // Mirrors localWorkspaceDir in RunController.cpp.
 std::filesystem::path defaultWorkspaceDir(const std::filesystem::path& dataDir, const std::string& userId) {
   if (const std::string root = envVar("NODETOOL_WORKSPACES_DIR"); !root.empty()) {
-    return std::filesystem::path(root) / userId;
+    return utf8Path(root) / utf8Path(userId);
   }
   if (dataDir.empty()) return {};
-  return dataDir / "workspaces" / userId;
+  return dataDir / "workspaces" / utf8Path(userId);
 }
 
 // Mirrors localAssetDir in RunController.cpp and getDefaultAssetsPath in packages/config.
 std::filesystem::path defaultAssetDir(const std::filesystem::path& dataDir) {
   for (const char* name : {"ASSET_FOLDER", "STORAGE_PATH"}) {
     if (const std::string value = envVar(name); !value.empty()) {
-      return std::filesystem::path(value);
+      return utf8Path(value);
     }
   }
   if (dataDir.empty()) return {};
@@ -602,11 +645,34 @@ std::string runOnce(gr::GraphRunner& runner, const std::string& jobId, const std
 }  // namespace
 
 int main(int argc, char** argv) {
+  std::vector<std::string> cliArgs;
+#if defined(_WIN32)
+  (void)argc;
+  (void)argv;
+  int wargc = 0;
+  LPWSTR* wargv = CommandLineToArgvW(GetCommandLineW(), &wargc);
+  struct LocalFreeGuard {
+    LPWSTR* ptr = nullptr;
+    ~LocalFreeGuard() {
+      if (ptr != nullptr) LocalFree(ptr);
+    }
+  } wargvGuard{wargv};
+  if (wargv == nullptr || wargc < 2) return usage(nullptr);
+  cliArgs.reserve(static_cast<std::size_t>(wargc));
+  for (int i = 0; i < wargc; ++i) {
+    cliArgs.push_back(wideToUtf8(wargv[i] != nullptr ? std::wstring_view(wargv[i]) : std::wstring_view()));
+  }
+#else
   if (argc < 2) return usage(nullptr);
-  std::string command = argv[1];
+  cliArgs.reserve(static_cast<std::size_t>(argc));
+  for (int i = 0; i < argc; ++i) {
+    cliArgs.emplace_back(argv[i] != nullptr ? argv[i] : "");
+  }
+#endif
+  const std::string& command = cliArgs[1];
   if (command == "live") {
 #ifdef NODETOOL_GRAPH_RUNNER_REALTIME
-    const std::vector<std::string> arguments(argv + 2, argv + argc);
+    const std::vector<std::string> arguments(cliArgs.begin() + 2, cliArgs.end());
     if (!arguments.empty() && arguments[0] == "bench") {
       return nt::realtime::liveBenchMain(std::span<const std::string>(arguments).subspan(1));
     }
@@ -630,8 +696,9 @@ int main(int argc, char** argv) {
   host.spareContext = false;
   // The CLI's one runner owns the process's admission limits.
   host.admissionLedger = gr::newAdmissionLedger();
-  for (int i = 2; i < argc; ++i) {
-    std::string a = argv[i];
+  const std::size_t argCount = cliArgs.size();
+  for (std::size_t i = 2; i < argCount; ++i) {
+    const std::string& a = cliArgs[i];
     if (a == "--job-summary") {
       printSummary = true;
       continue;
@@ -654,9 +721,9 @@ int main(int argc, char** argv) {
       explicitMedia = true;
       continue;
     }
-    if (a == "--media-encoder" && i + 1 < argc) {
+    if (a == "--media-encoder" && i + 1 < argCount) {
       // Grants one libav encoder to the media host; repeat for more.
-      host.mediaEncoders.push_back(argv[++i]);
+      host.mediaEncoders.push_back(cliArgs[++i]);
       explicitMediaEncoders = true;
       continue;
     }
@@ -664,12 +731,12 @@ int main(int argc, char** argv) {
       host.fakeProviders = true;
       continue;
     }
-    if (a == "--read-root" && i + 1 < argc) {
-      host.readRoots.push_back(absolute(argv[++i]));
+    if (a == "--read-root" && i + 1 < argCount) {
+      host.readRoots.push_back(absolute(cliArgs[++i]));
       continue;
     }
-    if (a.rfind("--", 0) != 0 || i + 1 >= argc) return usage(("bad argument " + a).c_str());
-    flags[a.substr(2)] = argv[++i];
+    if (a.rfind("--", 0) != 0 || i + 1 >= argCount) return usage(("bad argument " + a).c_str());
+    flags[a.substr(2)] = cliArgs[++i];
   }
   if (command == "module-serve") {
     // One module instance for tests and benchmarks: each stdin line is
@@ -798,7 +865,7 @@ int main(int argc, char** argv) {
       std::fprintf(stderr, "compile failed: %s\n", e.what());
       return 1;
     }
-    std::ofstream out(flags["out"], std::ios::binary);
+    std::ofstream out(utf8Path(flags["out"]), std::ios::binary);
     out.write(reinterpret_cast<const char*>(bytecode.data()), std::streamsize(bytecode.size()));
     if (!out) return usage("cannot write --out");
     std::fprintf(stderr, "wrote %zu bytes to %s\n", bytecode.size(), flags["out"].c_str());
@@ -806,10 +873,16 @@ int main(int argc, char** argv) {
     // node modules on first use. It sits in <stem>.assets, which the source
     // bundle and the bytecode share. The load that makes it evaluates every
     // module, so the old snapshot goes first.
-    const std::string assets = gr::defaultBundleAssetsDir(flags["bundle"]);
+    const std::filesystem::path bundleFsPath = utf8Path(flags["bundle"]);
+#if defined(_WIN32)
+    const std::filesystem::path assetsPath = bundleFsPath.parent_path() / (bundleFsPath.stem().wstring() + L".assets");
+#else
+    const std::filesystem::path assetsPath = bundleFsPath.parent_path() / (bundleFsPath.stem().string() + ".assets");
+#endif
+    const std::string assets = pathToUtf8(assetsPath);
     std::error_code ec;
-    if (std::filesystem::is_directory(assets, ec)) {
-      std::filesystem::remove(std::filesystem::path(assets) / "types.json", ec);
+    if (std::filesystem::is_directory(assetsPath, ec)) {
+      std::filesystem::remove(assetsPath / "types.json", ec);
       gr::HostOptions snapshotHost = host;
       snapshotHost.writeTypeSnapshot = true;
       gr::GraphRunner runner(flags["bundle"], snapshotHost);
@@ -817,7 +890,7 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "type snapshot failed: %s\n", runner.loadError().c_str());
         return 1;
       }
-      if (std::filesystem::exists(std::filesystem::path(assets) / "types.json", ec)) {
+      if (std::filesystem::exists(assetsPath / "types.json", ec)) {
         std::fprintf(stderr, "wrote the node type snapshot to %s/types.json\n", assets.c_str());
       }
     }
@@ -874,7 +947,7 @@ int main(int argc, char** argv) {
     return usage("--data-dir and --no-daemon cannot be used together");
   }
   const std::filesystem::path dataDir =
-      explicitDataDir ? std::filesystem::path(absolute(flags["data-dir"])) : defaultDataDir();
+      explicitDataDir ? utf8Path(absolute(flags["data-dir"])) : defaultDataDir();
   const bool useDaemon = explicitDataDir ||
       (!benchLoad && !noDaemon && !hasModelsDb && envVar("NODETOOL_DAEMON") != "0");
 
@@ -905,7 +978,7 @@ int main(int argc, char** argv) {
     connect.userId = userId;
     if (!projectId.empty()) connect.projectId = projectId;
     connect.appName = "nodetool-graph-runner";
-    connect.want = {"documents.core.v1", "rows.read.v1"};
+    connect.want = {"rows.read.v1", "store.generic.v1"};
     auto connected = nodetool::daemon::Client::connect(std::move(connect));
     if (!connected) {
       std::fprintf(stderr, "error: cannot reach the daemon of %s: %s\n", dataDir.string().c_str(),
@@ -920,7 +993,7 @@ int main(int argc, char** argv) {
       std::error_code sqliteEc;
       std::filesystem::create_directories(sqliteDir, sqliteEc);
       if (!sqliteEc || std::filesystem::is_directory(sqliteDir, sqliteEc)) {
-        host.sqliteDirectory = sqliteDir.string();
+        host.sqliteDirectory = pathToUtf8(sqliteDir);
       }
     }
     if (daemon->supports("assets.localPath.v1")) {
@@ -957,13 +1030,13 @@ int main(int argc, char** argv) {
   if (flags.count("workspace")) {
     host.workspaceDir = absolute(flags["workspace"]);
     std::error_code ec;
-    std::filesystem::create_directories(host.workspaceDir, ec);
+    std::filesystem::create_directories(utf8Path(host.workspaceDir), ec);
     if (ec) return usage("cannot create --workspace");
   } else if (!benchLoad) {
     const auto ws = defaultWorkspaceDir(dataDir, host.context.userId);
     std::error_code ec;
     if (!ws.empty() && (std::filesystem::create_directories(ws, ec), !ec || std::filesystem::is_directory(ws, ec))) {
-      host.workspaceDir = ws.lexically_normal().string();
+      host.workspaceDir = pathToUtf8(ws.lexically_normal());
     }
   }
   if (flags.count("asset-dir")) {
@@ -973,7 +1046,7 @@ int main(int argc, char** argv) {
     std::error_code ec;
     if (!assets.empty() &&
         (std::filesystem::create_directories(assets, ec), !ec || std::filesystem::is_directory(assets, ec))) {
-      host.assetDir = assets.lexically_normal().string();
+      host.assetDir = pathToUtf8(assets.lexically_normal());
     }
   }
   if (!benchLoad) {
@@ -982,9 +1055,9 @@ int main(int argc, char** argv) {
   if (flags.count("package-assets")) {
     host.packageAssetsDir = absolute(flags["package-assets"]);
     std::error_code ec;
-    if (!std::filesystem::is_directory(host.packageAssetsDir, ec)) return usage("--package-assets must name a directory");
+    if (!std::filesystem::is_directory(utf8Path(host.packageAssetsDir), ec)) return usage("--package-assets must name a directory");
   } else if (!benchLoad) {
-    if (auto found = discoverPackageAssetsDir(std::filesystem::path(bundlePath).parent_path(), selfExecutableDir());
+    if (auto found = discoverPackageAssetsDir(utf8Path(bundlePath).parent_path(), selfExecutableDir());
         !found.empty()) {
       host.packageAssetsDir = std::move(found);
     }

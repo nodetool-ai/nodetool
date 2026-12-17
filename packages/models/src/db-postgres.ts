@@ -15,6 +15,8 @@ export {
   allowLegacyProjectWritesForTests,
   closeDb,
   executeRaw,
+  executeRawQuery,
+  executeRawWrite,
   forUpdate,
   getDatabase,
   getDb,
@@ -22,6 +24,7 @@ export {
   getPortableDb,
   heldNotifications,
   inTransaction,
+  isDaemonDb,
   pingDb,
   portableDbOf,
   setTestDatabaseConnection,
@@ -34,7 +37,8 @@ export type {
   DbDialect,
   DbTransaction,
   HeldNotification,
-  NodetoolDatabase
+  NodetoolDatabase,
+  RawWriteResult
 } from "./db-runtime.js";
 
 const DEFAULT_PG_POOL_MAX = 10;

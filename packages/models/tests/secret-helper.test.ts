@@ -151,6 +151,42 @@ describe("secret-helper", () => {
       });
     });
 
+    describe("local service addresses on the cloud profile", () => {
+      const KEYS = ["COMFY_SERVER_URL", "COMFY_TARGET", "OLLAMA_API_URL"];
+      const saved: Record<string, string | undefined> = {};
+      beforeEach(async () => {
+        for (const name of ["NODETOOL_NODE_PROFILE", "NODETOOL_ENV", ...KEYS]) {
+          saved[name] = process.env[name];
+          delete process.env[name];
+        }
+        await Setting.upsert({ userId: "user-1", key: "COMFY_SERVER_URL", value: "http://10.0.0.5:8188" });
+        await Setting.upsert({ userId: "user-1", key: "COMFY_TARGET", value: "server" });
+        await Setting.upsert({ userId: "user-1", key: "OLLAMA_API_URL", value: "http://10.0.0.5:11434" });
+      });
+      afterEach(() => {
+        for (const [name, value] of Object.entries(saved)) {
+          if (value === undefined) delete process.env[name];
+          else process.env[name] = value;
+        }
+      });
+
+      it("serves the user's address on a single-user install", async () => {
+        process.env.NODETOOL_NODE_PROFILE = "full";
+        expect(await getSecret("COMFY_SERVER_URL", "user-1")).toBe("http://10.0.0.5:8188");
+        expect(await getSecret("COMFY_TARGET", "user-1")).toBe("server");
+      });
+
+      it("never reads a saved address on the cloud profile", async () => {
+        process.env.NODETOOL_NODE_PROFILE = "cloud";
+        for (const key of KEYS) {
+          expect(await getSecret(key, "user-1")).toBeNull();
+          expect(await hasSecret(key, "user-1")).toBe(false);
+        }
+        process.env.COMFY_TARGET = "cloud";
+        expect(await getSecret("COMFY_TARGET", "user-1")).toBe("cloud");
+      });
+    });
+
     it("returns default when neither DB nor env has it", async () => {
       expect(await getSecret("MISSING_KEY", "user-1", "fallback")).toBe(
         "fallback"

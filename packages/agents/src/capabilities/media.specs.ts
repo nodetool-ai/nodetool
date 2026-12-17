@@ -18,6 +18,19 @@ export const DEFAULT_VIDEO_PROMPT = "Describe this video in detail.";
 export const DEFAULT_UNDERSTAND_VIDEO_TOKENS = 1500;
 export const MAX_UNDERSTAND_VIDEO_TOKENS = 8192;
 
+const ASSET_DESTINATION_PROPERTIES = {
+  project_id: {
+    type: "string" as const,
+    description:
+      "Optional destination project id (full id, 12-char prefix, or personal:<user_id>). Defaults to the current project or Personal."
+  },
+  directory: {
+    type: "string" as const,
+    description:
+      "Optional project-relative subfolder (e.g. 'renders/ep01', or '.' for the project root). Ignored when output_file is set; defaults to 'Generated'."
+  }
+};
+
 export const GENERATE_IMAGE_SCHEMA: JsonSchema = {
   type: "object" as const,
   properties: {
@@ -44,6 +57,7 @@ export const GENERATE_IMAGE_SCHEMA: JsonSchema = {
       description:
         "Optional workspace-relative path to also write the result. Omit to rely on the asset URI."
     },
+    ...ASSET_DESTINATION_PROPERTIES,
     negative_prompt: { type: "string" as const },
     width: { type: "number" as const },
     height: { type: "number" as const },
@@ -100,6 +114,7 @@ export const EDIT_IMAGE_SCHEMA: JsonSchema = {
       type: "string" as const,
       description: "Optional workspace-relative path to also write the result."
     },
+    ...ASSET_DESTINATION_PROPERTIES,
     negative_prompt: { type: "string" as const },
     target_width: { type: "number" as const },
     target_height: { type: "number" as const },
@@ -173,7 +188,8 @@ export const SEGMENT_IMAGE_SCHEMA: JsonSchema = {
     min_confidence: {
       type: "number" as const,
       description: "Drop masks the model scores below this (0-1)."
-    }
+    },
+    ...ASSET_DESTINATION_PROPERTIES
   },
   required: ["provider", "model", "input_file"]
 };
@@ -203,6 +219,7 @@ export const GENERATE_VIDEO_SCHEMA: JsonSchema = {
       type: "string" as const,
       description: "Optional workspace-relative path to also write the result."
     },
+    ...ASSET_DESTINATION_PROPERTIES,
     negative_prompt: { type: "string" as const },
     num_frames: { type: "number" as const },
     duration_seconds: {
@@ -242,6 +259,7 @@ export const ANIMATE_IMAGE_SCHEMA: JsonSchema = {
       type: "string" as const,
       description: "Optional workspace-relative path to also write the result."
     },
+    ...ASSET_DESTINATION_PROPERTIES,
     prompt: { type: "string" as const },
     num_frames: { type: "number" as const },
     duration_seconds: {
@@ -276,6 +294,7 @@ export const VIDEO_FROM_REFERENCES_SCHEMA: JsonSchema = {
       type: "string" as const,
       description: "Optional workspace-relative path to also write the result."
     },
+    ...ASSET_DESTINATION_PROPERTIES,
     prompt: {
       type: "string" as const,
       description:
@@ -316,6 +335,7 @@ export const GENERATE_SPEECH_SCHEMA: JsonSchema = {
       description:
         "Optional workspace-relative path to also write the audio file (mp3/wav/pcm depending on provider)."
     },
+    ...ASSET_DESTINATION_PROPERTIES,
     voice: {
       type: "string" as const,
       description:
@@ -368,7 +388,8 @@ export const GENERATE_MUSIC_SCHEMA: JsonSchema = {
       type: "string" as const,
       description:
         "Optional workspace-relative path to also write the audio file."
-    }
+    },
+    ...ASSET_DESTINATION_PROPERTIES
   },
   required: ["provider", "model", "prompt"]
 };

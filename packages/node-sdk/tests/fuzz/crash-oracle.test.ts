@@ -205,6 +205,22 @@ it(`${GRAPH} survives a graph whose halves are not arrays`, () => {
   expect(codesOf(report.issues)).toContain("invalid_graph");
 });
 
+it(`${GRAPH} names the kind of every malformed node and edge`, async () => {
+  const report = validateGraph(
+    {
+      nodes: [null, [], 3, "text", { id: "ok", type: "nodetool.text.Concat" }],
+      edges: [null, [1], false]
+    } as never,
+    registry,
+    { sandboxModuleCatalog: null }
+  );
+  assertWellFormed(report);
+  await expectPinned(
+    report.issues.map((issue) => `${issue.code} ${issue.message}`).join("\n"),
+    "malformed-members.txt"
+  );
+});
+
 it(`${GRAPH} scales to a wide graph without a quadratic blowup`, () => {
   // 4000 nodes in one chain: an `edges.some()` inside the node loop is
   // O(n·m) and only shows up at this size.
@@ -442,7 +458,8 @@ const featureRegistries = {
   full: featureRegistry(),
   bare: featureRegistry({ bare: true }),
   noProviders: featureRegistry({ providers: [] }),
-  noRequiredInputs: featureRegistry({ noRequiredInputs: true })
+  noRequiredInputs: featureRegistry({ noRequiredInputs: true }),
+  validating: featureRegistry({ validating: true })
 };
 const featureMutants = graphCorpus(SEED, COUNT, FEATURE_GRAPHS);
 

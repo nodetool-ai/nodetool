@@ -1,3 +1,4 @@
+import { useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import AccountTreeOutlinedIcon from "@mui/icons-material/AccountTreeOutlined";
 import {
@@ -12,6 +13,48 @@ import {
 } from "../../stores/WorkspaceTabsStore";
 import { useNotificationStore } from "../../stores/NotificationStore";
 import { ToolbarIconButton } from "../ui_primitives";
+
+export function useOpenRenderAsWorkflow(): (
+  record: RenderInputs
+) => Promise<void> {
+  const { t } = useTranslation();
+  const create = useWorkflowManager((s) => s.createNew);
+
+  return useCallback(
+    async (record: RenderInputs) => {
+      try {
+        const graph = storyboardRenderToWorkflow(record);
+        const projectId = creationProjectId();
+        const workflow = await create(projectId, {
+          name: t("ejection.open"),
+          graph: {
+            nodes: graph.nodes.map(({ position, ...node }) => ({
+              ...node,
+              ui_properties: { position }
+            })),
+            edges: graph.edges
+          }
+        });
+        useWorkspaceTabsStore.getState().openForegroundTab({
+          type: "workflow",
+          ref: workflow.id,
+          title: workflow.name,
+          mode: "edit",
+          projectId
+        });
+      } catch (error) {
+        useNotificationStore.getState().addNotification({
+          type: "error",
+          alert: true,
+          content: t("ejection.failed", {
+            reason: error instanceof Error ? error.message : String(error)
+          })
+        });
+      }
+    },
+    [create, t]
+  );
+}
 
 export function OpenGraphAsWorkflow({
   build

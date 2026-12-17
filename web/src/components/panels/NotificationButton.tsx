@@ -2,11 +2,25 @@
 import { css } from "@emotion/react";
 
 import React, { useCallback, useMemo, useState } from "react";
-import { Popover, getSpacingPx, SPACING, EmptyState } from "../ui_primitives";
+import {
+  Popover,
+  getSpacingPx,
+  SPACING,
+  EmptyState,
+  CopyButton,
+  EditorButton,
+  FlexRow,
+  Text,
+  Caption,
+  CountBadge,
+  ToolbarIconButton,
+  Box,
+  MOTION,
+  BORDER_RADIUS
+} from "../ui_primitives";
 import NotificationsIcon from "@mui/icons-material/Notifications";
 import { useNotificationStore } from "../../stores/NotificationStore";
 import { useTheme } from "@mui/material/styles";
-import { CopyButton, Text, Caption, CountBadge, ToolbarIconButton, Box, MOTION, BORDER_RADIUS } from "../ui_primitives";
 import { useShallow } from "zustand/react/shallow";
 import ReportBugButton from "../support/ReportBugButton";
 import { useTranslation } from "react-i18next";
@@ -174,15 +188,32 @@ const NotificationButton: React.FC = React.memo(() => {
                     className="copy-button"
                     tooltip={t("batch2_3.notifications.copy")}
                   />
-                  {notification.type === "error" ? (
-                    <ReportBugButton
-                      context={{
-                        source: "notification",
-                        summary: notification.content,
-                        errorText: notification.content
-                      }}
-                    />
-                  ) : null}
+                  {(notification.action || notification.type === "error") && (
+                    <FlexRow align="center" gap={SPACING.xs} wrap sx={{ mt: SPACING.xs }}>
+                      {notification.action && (
+                        <EditorButton
+                          size="small"
+                          variant="outlined"
+                          color="inherit"
+                          onClick={() => {
+                            void notification.action?.onClick();
+                            handleNotificationClose();
+                          }}
+                        >
+                          {notification.action.label}
+                        </EditorButton>
+                      )}
+                      {notification.type === "error" && (
+                        <ReportBugButton
+                          context={{
+                            source: "notification",
+                            summary: notification.content,
+                            errorText: notification.content
+                          }}
+                        />
+                      )}
+                    </FlexRow>
+                  )}
                 </Box>
               ))}
             </Box>

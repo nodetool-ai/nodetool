@@ -27,6 +27,9 @@ struct DiscoveryInput {
     const std::atomic<bool>& stop;
     // Counts the daemon processes this run started.
     std::atomic<std::uint64_t>& launches;
+    // When true, do not spawn a daemon or send retire frames (used during the
+    // 5 s post-upgrade-goodbye grace window of daemon.md 6.5).
+    bool connectOnly = false;
 };
 
 // Step 2 alone: connect, send hello, read welcome. NotFound: nothing listens.

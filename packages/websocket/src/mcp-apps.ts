@@ -537,6 +537,32 @@ async function slice(
   };
 }
 
+// Tool input schemas, shared by every session: Zod schemas are immutable.
+const OPEN_APP_SCHEMA = z.object({
+  application_id: z
+    .string()
+    .describe("The app's id, or its 12-character short id.")
+});
+
+const RUN_APP_OPERATION_SCHEMA = z.object({
+  instance_id: z.string().describe("instance_id from open_app."),
+  operation_id: z.string().describe("The operation to run."),
+  params: z
+    .record(z.string(), z.unknown())
+    .optional()
+    .describe("Workflow input values by input name."),
+  property_overrides: z
+    .record(z.string(), z.unknown())
+    .optional()
+    .describe("Bound node properties, keyed nodeId#property, each { value }.")
+});
+
+const POLL_APP_RUN_SCHEMA = z.object({
+  run_id: z.string().describe("run_id from run_app_operation."),
+  cursor: z.number().int().min(0).optional().describe("cursor from the previous call."),
+  cancel: z.boolean().optional().describe("Cancel the run instead of reading it.")
+});
+
 /** Register the mini app resource and its three tools on one MCP session. */
 export function registerMiniAppMcpTools(server: McpServer, deps: MiniAppToolDeps): void {
   const { userId } = deps;
@@ -582,11 +608,7 @@ export function registerMiniAppMcpTools(server: McpServer, deps: MiniAppToolDeps
         "Apps the app's screen appears in the conversation and the user runs it " +
         "there. Opens the released version when the app has one, otherwise the " +
         "draft. Find app ids with nodetool.apps.list in execute_code.",
-      inputSchema: {
-        application_id: z
-          .string()
-          .describe("The app's id, or its 12-character short id.")
-      },
+      inputSchema: OPEN_APP_SCHEMA,
       _meta: { ui: { resourceUri: MINI_APP_RESOURCE_URI } }
     },
     async ({ application_id }) => {
@@ -658,18 +680,7 @@ export function registerMiniAppMcpTools(server: McpServer, deps: MiniAppToolDeps
       description:
         "Used by the open_app screen: run one operation of an opened app instance " +
         "and return its first messages. Continue with poll_app_run.",
-      inputSchema: {
-        instance_id: z.string().describe("instance_id from open_app."),
-        operation_id: z.string().describe("The operation to run."),
-        params: z
-          .record(z.string(), z.unknown())
-          .optional()
-          .describe("Workflow input values by input name."),
-        property_overrides: z
-          .record(z.string(), z.unknown())
-          .optional()
-          .describe("Bound node properties, keyed nodeId#property, each { value }.")
-      },
+      inputSchema: RUN_APP_OPERATION_SCHEMA,
       _meta: { ui: { resourceUri: MINI_APP_RESOURCE_URI, visibility: ["app"] } }
     },
     async ({ instance_id, operation_id, params, property_overrides }) => {
@@ -770,11 +781,7 @@ export function registerMiniAppMcpTools(server: McpServer, deps: MiniAppToolDeps
       description:
         "Used by the open_app screen: return the messages a run produced after " +
         "cursor, waiting briefly for new ones, or cancel the run.",
-      inputSchema: {
-        run_id: z.string().describe("run_id from run_app_operation."),
-        cursor: z.number().int().min(0).optional().describe("cursor from the previous call."),
-        cancel: z.boolean().optional().describe("Cancel the run instead of reading it.")
-      },
+      inputSchema: POLL_APP_RUN_SCHEMA,
       _meta: { ui: { resourceUri: MINI_APP_RESOURCE_URI, visibility: ["app"] } }
     },
     async ({ run_id, cursor, cancel }) => {

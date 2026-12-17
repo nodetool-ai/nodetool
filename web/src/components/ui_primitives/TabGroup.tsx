@@ -8,7 +8,7 @@
 import React from "react";
 import { Tabs, Tab, TabsProps, Box, BoxProps } from "@mui/material";
 import { useTheme } from "@mui/material/styles";
-import { CONTROL, FONT_SIZE_SANS, MOTION, TYPOGRAPHY, reducedMotion } from "./tokens";
+import { CONTROL, FONT_SIZE_SANS, MOTION, TYPOGRAPHY, reducedMotion, sxEntries } from "./tokens";
 import { SPACING, getSpacingPx } from "./spacing";
 
 export interface TabItem {
@@ -97,20 +97,22 @@ export const TabGroup: React.FC<TabGroupProps> = ({
       orientation={orientation}
       variant={fullWidth ? "fullWidth" : "scrollable"}
       scrollButtons="auto"
-      sx={{
-        minHeight: isSmall ? `${CONTROL.height.lg}px` : "40px",
-        // Small tabs sit in docked panels whose body pads SPACING.lg: this
-        // inset plus the tab padding puts the first icon on that edge.
-        ...(isSmall && !isVertical && {
-          paddingLeft: getSpacingPx(SPACING.xs),
-          paddingRight: getSpacingPx(SPACING.xs),
-        }),
-        "& .MuiTabs-indicator": {
-          ...(isVertical ? { width: "2px" } : { height: "2px" }),
-          backgroundColor: theme.vars.palette.primary.main,
+      sx={[
+        {
+          minHeight: isSmall ? `${CONTROL.height.lg}px` : "40px",
+          // Small tabs sit in docked panels whose body pads SPACING.lg: this
+          // inset plus the tab padding puts the first icon on that edge.
+          ...(isSmall && !isVertical && {
+            paddingLeft: getSpacingPx(SPACING.xs),
+            paddingRight: getSpacingPx(SPACING.xs),
+          }),
+          "& .MuiTabs-indicator": {
+            ...(isVertical ? { width: "2px" } : { height: "2px" }),
+            backgroundColor: theme.vars.palette.c_link ?? theme.vars.palette.primary.main,
+          },
         },
-        ...sx,
-      }}
+        ...sxEntries(sx),
+      ]}
       {...props}
     >
       {tabs.map((tab) => (
@@ -163,8 +165,10 @@ export const TabGroup: React.FC<TabGroupProps> = ({
               fontVariantNumeric: "tabular-nums",
             },
             "&.Mui-selected": {
-              color: theme.vars.palette.primary.main,
-              "& .tab-group-count": { color: theme.vars.palette.primary.main },
+              color: theme.vars.palette.c_link ?? theme.vars.palette.primary.main,
+              "& .tab-group-count": {
+                color: theme.vars.palette.c_link ?? theme.vars.palette.primary.main,
+              },
             },
           }}
         />
@@ -195,7 +199,7 @@ export const TabPanel: React.FC<TabPanelProps> = ({
   return (
     <Box
       role="tabpanel"
-      sx={{ py: 1, ...sx }}
+      sx={[{ py: 1 }, ...sxEntries(sx)]}
       {...props}
     >
       {children}

@@ -1590,8 +1590,14 @@ void runWsLoop(std::shared_ptr<detail::WsState> state, std::stop_token extStop) 
         std::optional<Error> pendingErrorDelivery;
 
         const bool pingEnabled = req.pingInterval.has_value() && req.pingInterval->count() > 0;
+        const std::chrono::milliseconds pongTimeout =
+            (req.pongTimeout.has_value() && req.pongTimeout->count() > 0)
+                ? *req.pongTimeout
+                : (pingEnabled ? *req.pingInterval : std::chrono::milliseconds{0});
         Clock::time_point nextPingAt =
             pingEnabled ? detail::saturatingDeadline(Clock::now(), *req.pingInterval) : Clock::time_point::max();
+        bool awaitingPong = false;
+        Clock::time_point pongDeadline = Clock::time_point::max();
 
         auto rawRecvAvail = [&]() noexcept -> std::size_t {
             return rawRecvBuf.size() - rawRecvOffset;
@@ -1719,7 +1725,7 @@ void runWsLoop(std::shared_ptr<detail::WsState> state, std::stop_token extStop) 
                 });
             }
 
-            if (!closingAfterReply && pingEnabled && !localCloseQueued && Clock::now() >= nextPingAt) {
+            if (!closingAfterReply && pingEnabled && !localCloseQueued && !awaitingPong && Clock::now() >= nextPingAt) {
                 if (!outbound.hasQueuedPing()) {
                     bool allowed = false;
                     {
@@ -1741,7 +1747,10 @@ void runWsLoop(std::shared_ptr<detail::WsState> state, std::stop_token extStop) 
                         });
                     }
                 }
-                nextPingAt = detail::saturatingDeadline(Clock::now(), *req.pingInterval);
+                const auto pingNow = Clock::now();
+                awaitingPong = true;
+                pongDeadline = detail::saturatingDeadline(pingNow, pongTimeout);
+                nextPingAt = detail::saturatingDeadline(pingNow, *req.pingInterval);
             }
 
             // 3a. Flush outbound frames.
@@ -1986,6 +1995,13 @@ void runWsLoop(std::shared_ptr<detail::WsState> state, std::stop_token extStop) 
                     }
                     rawRecvOffset += headerLen + frameLen;
 
+                    // NET-7: Any valid non-close inbound frame (especially Pong) proves peer liveness.
+                    if (pingEnabled && opcode != 0x8U) {
+                        awaitingPong = false;
+                        pongDeadline = Clock::time_point::max();
+                        nextPingAt = detail::saturatingDeadline(Clock::now(), *req.pingInterval);
+                    }
+
                     if (opcode == 0x8U) {
                         auto decoded = decodeClosePayload(payload);
                         if (!decoded.valid) {
@@ -2088,6 +2104,12 @@ void runWsLoop(std::shared_ptr<detail::WsState> state, std::stop_token extStop) 
                 break;
             }
 
+            if (!closingAfterReply && !localCloseQueued && pingEnabled && awaitingPong &&
+                Clock::now() >= pongDeadline) {
+                deliverError(Error{Errc::Timeout, "WebSocket ping timed out waiting for pong", targetUrl, true});
+                break;
+            }
+
             if (needImmediateFlush) {
                 continue;
             }
@@ -2104,8 +2126,12 @@ void runWsLoop(std::shared_ptr<detail::WsState> state, std::stop_token extStop) 
 
             int pollMs = 100;
             const auto now = Clock::now();
-            if (pingEnabled && !localCloseQueued && nextPingAt != Clock::time_point::max()) {
+            if (pingEnabled && !localCloseQueued && !awaitingPong && nextPingAt != Clock::time_point::max()) {
                 const MsRep left = std::chrono::duration_cast<std::chrono::milliseconds>(nextPingAt - now).count();
+                pollMs = clampPollTimeoutMs(std::max<MsRep>(1, left), pollMs);
+            }
+            if (pingEnabled && !localCloseQueued && awaitingPong && pongDeadline != Clock::time_point::max()) {
+                const MsRep left = std::chrono::duration_cast<std::chrono::milliseconds>(pongDeadline - now).count();
                 pollMs = clampPollTimeoutMs(std::max<MsRep>(1, left), pollMs);
             }
             if (localCloseQueued) {

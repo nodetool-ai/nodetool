@@ -4,7 +4,7 @@
  * Port of Python's `nodetool.models.workflow`.
  */
 
-import { eq, and, desc, or, isNull, lt, inArray, count, max, type SQL } from "drizzle-orm";
+import { eq, and, desc, or, isNull, lt, inArray, count, max, sql, type SQL } from "drizzle-orm";
 import { projectScopeCondition } from "./project-scope.js";
 import {
   DBModel,
@@ -675,27 +675,35 @@ export class Workflow extends DBModel {
       }
     }
 
+    if (tag) {
+      // `tags` is a JSON array stored as text, so the database narrows the
+      // rows to those whose text holds the tag as a whole JSON string. The
+      // exact check below drops the rare row that holds it in another form.
+      const escaped = JSON.stringify(tag).replace(/[\\%_]/g, "\\$&");
+      conditions.push(sql`${workflows.tags} LIKE ${`%${escaped}%`} ESCAPE '\\'`);
+    }
+
     const rows = await db
       .select()
       .from(workflows)
       .where(and(...conditions))
       .orderBy(desc(workflows.updated_at))
-      .limit(tag ? 10_000 : limit + 1);
+      .limit(limit + 1);
 
-    let items = rows.map(
+    const items = rows.map(
       (r: Record<string, unknown>) => new Workflow(r)
     );
 
-    // Filter by tag in-memory (JSON array field)
     if (tag) {
-      items = items.filter(
+      // The cursor is the last row read, kept or not, so the next page
+      // continues after it.
+      const scanned = items.slice(0, limit);
+      const kept = scanned.filter(
         (w: Workflow) => Array.isArray(w.tags) && w.tags.includes(tag)
       );
-      const capped = items.slice(0, limit + 1);
-      if (capped.length <= limit) return [capped, ""];
-      capped.pop();
-      const cursor = capped[capped.length - 1]?.id ?? "";
-      return [capped, cursor];
+      const cursor =
+        items.length > limit ? (scanned[scanned.length - 1]?.id ?? "") : "";
+      return [kept, cursor];
     }
 
     if (items.length <= limit) return [items, ""];

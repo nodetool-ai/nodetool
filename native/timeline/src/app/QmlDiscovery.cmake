@@ -112,6 +112,7 @@ if(NOT DEFINED NT_QML_DISCOVERY_FILES)
         qml/ai/LineDelivery.qml
         qml/ai/RegenerateClip.qml
         qml/ai/WorkflowClip.qml
+        qml/aiassist/AssistantReviewPanel.qml
         qml/aiassist/TimelineAgentPanel.qml
         qml/assets/AssetContext.js
         qml/assets/AssetDropOverlay.qml

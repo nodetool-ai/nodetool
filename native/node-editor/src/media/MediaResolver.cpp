@@ -69,11 +69,11 @@ void MediaResolver::setHost(const std::shared_ptr<EditorHost> &host) {
     auto live = weak.lock();
     if (!live) { nodetool::Completion<QByteArray> done; done.complete(closed()); return done.operation(); }
     constexpr QLatin1String kExampleThumbPrefix("/api/workflows/examples/thumbnails/");
-    if (live->isLocal() && hasDaemon(live) && path.startsWith(kExampleThumbPrefix)) {
-      const QUrl parsed(path);
-      const QString rawName = parsed.path().mid(kExampleThumbPrefix.size());
-      const QString filename = QUrl::fromPercentEncoding(rawName.toUtf8());
-      return daemonCallBytes(live, QStringLiteral("workflows.exampleThumbnail"), QJsonObject{{"filename", filename}}); // json-boundary: daemon RPC params
+    if (live->isLocal() && path.startsWith(kExampleThumbPrefix)) {
+      // Daemon v2 does not serve server example thumbnails in local mode.
+      nodetool::Completion<QByteArray> done;
+      done.complete(nodetool::Error{nodetool::Errc::NotFound, "example thumbnail unavailable in local mode", {}});
+      return done.operation();
     }
     return live->rpc().rest("GET", path);
   };

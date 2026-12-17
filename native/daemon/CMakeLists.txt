@@ -87,6 +87,7 @@ if(NODETOOL_DAEMON_BUILD_SERVER)
         add_subdirectory(${CMAKE_CURRENT_LIST_DIR}/../protocol ${CMAKE_CURRENT_BINARY_DIR}/protocol EXCLUDE_FROM_ALL)
     endif()
     add_subdirectory(client)
+    add_subdirectory(scheduler)
     add_subdirectory(server)
 endif()
 

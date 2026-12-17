@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { appRouter } from "../src/trpc/router.js";
 import { createCallerFactory } from "../src/trpc/index.js";
 import type { Context } from "../src/trpc/context.js";
+import { serverModelInterfaces } from "../src/session/model-interfaces.js";
 
 // Mock @nodetool-ai/models — router orchestrates Asset static + instance methods.
 vi.mock("@nodetool-ai/models", async (orig) => {
@@ -442,35 +443,32 @@ describe("assets router", () => {
   });
 
   // ── recursive ───────────────────────────────────────────────────
+  // The walk reads every row in scope with one `Asset.paginate` and builds
+  // the tree from `parent_id` in memory.
+  const scopeRows = (rows: unknown[]) =>
+    (Asset.paginate as ReturnType<typeof vi.fn>).mockResolvedValue([rows, ""]);
+
   describe("recursive", () => {
     it("returns a flat list of all descendants", async () => {
-      const child1 = makeAsset({ id: "c1", content_type: "image/png" });
-      const folder = makeAsset({ id: "f1", content_type: "folder" });
-      const grandchild = makeAsset({ id: "gc", content_type: "image/png" });
-
-      (Asset.getChildren as ReturnType<typeof vi.fn>).mockImplementation(
-        (_userId: string, parentId: string) => {
-          if (parentId === "root") return Promise.resolve([child1, folder]);
-          if (parentId === "f1") return Promise.resolve([grandchild]);
-          return Promise.resolve([]);
-        }
-      );
+      const child1 = makeAsset({ id: "c1", parent_id: "root", content_type: "image/png" });
+      const folder = makeAsset({ id: "f1", parent_id: "root", content_type: "folder" });
+      const grandchild = makeAsset({ id: "gc", parent_id: "f1", content_type: "image/png" });
+      const elsewhere = makeAsset({ id: "x", parent_id: "other", content_type: "image/png" });
+      scopeRows([child1, folder, grandchild, elsewhere]);
 
       const caller = createCaller(makeCtx());
       const result = await caller.assets.recursive({ id: "root" });
       expect(result.assets.map((a) => a.id)).toEqual(["c1", "f1", "gc"]);
+      expect(Asset.paginate).toHaveBeenCalledTimes(1);
+      expect(Asset.getChildren).not.toHaveBeenCalled();
     });
 
     it("walks only descendants from the requested loose scope", async () => {
-      const childA = makeAsset({ id: "a", project_id: "default" });
-      const childB = makeAsset({ id: "b", project_id: "project-b" });
+      const childA = makeAsset({ id: "a", parent_id: "root", project_id: "default" });
       (Asset.find as ReturnType<typeof vi.fn>).mockResolvedValue(
         makeAsset({ id: "root", content_type: "folder", project_id: "default" })
       );
-      (Asset.getChildren as ReturnType<typeof vi.fn>).mockImplementation(
-        (_userId: string, _folderId: string, _limit: number, projectId?: string) =>
-          Promise.resolve(projectId === "default" ? [childA] : [childB])
-      );
+      scopeRows([childA]);
 
       const caller = createCaller(makeCtx());
       const result = await caller.assets.recursive({
@@ -479,12 +477,23 @@ describe("assets router", () => {
       });
 
       expect(result.assets.map((a) => a.id)).toEqual(["a"]);
-      expect(Asset.getChildren).toHaveBeenCalledWith(
+      expect(Asset.paginate).toHaveBeenCalledWith(
         "user-1",
-        "root",
-        10000,
-        "default"
+        expect.objectContaining({ projectId: "default" })
       );
+    });
+
+    it("does not descend into a folder of another project", async () => {
+      (Asset.find as ReturnType<typeof vi.fn>).mockResolvedValue(
+        makeAsset({ id: "root", content_type: "folder", project_id: "default" })
+      );
+      scopeRows([
+        makeAsset({ id: "f", parent_id: "root", content_type: "folder", project_id: "p9" }),
+        makeAsset({ id: "inside", parent_id: "f", project_id: "default" })
+      ]);
+      const caller = createCaller(makeCtx());
+      const result = await caller.assets.recursive({ id: "root", project_id: "default" });
+      expect(result.assets.map((a) => a.id)).toEqual(["f"]);
     });
   });
 
@@ -492,21 +501,18 @@ describe("assets router", () => {
     const tree = () => {
       const folder = makeAsset({
         id: "f1",
+        parent_id: "root",
         content_type: "folder",
         created_at: "2026-01-01T00:00:00Z"
       });
       const files = [1, 2, 3, 4, 5].map((n) =>
-        makeAsset({ id: `a${n}`, created_at: `2026-01-0${n}T00:00:00Z` })
+        makeAsset({
+          id: `a${n}`,
+          parent_id: n >= 4 ? "f1" : "root",
+          created_at: `2026-01-0${n}T00:00:00Z`
+        })
       );
-      (Asset.getChildren as ReturnType<typeof vi.fn>).mockImplementation(
-        (_userId: string, parentId: string) => {
-          if (parentId === "root") {
-            return Promise.resolve([files[0], folder, files[1], files[2]]);
-          }
-          if (parentId === "f1") return Promise.resolve([files[3], files[4]]);
-          return Promise.resolve([]);
-        }
-      );
+      scopeRows([files[0], folder, files[1], files[2], files[3], files[4]]);
     };
 
     it("walks the tree in pages, newest files first, folders on page one", async () => {
@@ -547,6 +553,91 @@ describe("assets router", () => {
         caller.assets.recursive({ id: "root", page_size: 2, cursor: "nope" })
       ).rejects.toMatchObject({ code: "BAD_REQUEST" });
     });
+
+    it("walks every Asset.paginate page and does not truncate past 10,000 root assets", async () => {
+      const total = 10_001;
+      const firstBatch = Array.from({ length: 10_000 }, (_, i) =>
+        makeAsset({
+          id: `asset-${String(i).padStart(5, "0")}`,
+          parent_id: "root",
+          created_at: `2026-01-01T00:00:00.${String(i % 1000).padStart(3, "0")}Z`
+        })
+      );
+      const secondBatch = [
+        makeAsset({
+          id: "asset-10000",
+          parent_id: "root",
+          created_at: "2025-12-31T23:59:59.000Z"
+        })
+      ];
+      (Asset.paginate as ReturnType<typeof vi.fn>).mockImplementation(
+        async (_userId: string, opts?: { startKey?: string }) => {
+          if (!opts?.startKey) return [firstBatch, "cursor-page-2"];
+          if (opts.startKey === "cursor-page-2") return [secondBatch, ""];
+          return [[], ""];
+        }
+      );
+
+      const caller = createCaller(makeCtx());
+      const collected: string[] = [];
+      let cursor: string | undefined;
+      for (;;) {
+        const page = await caller.assets.recursive({
+          id: "root",
+          page_size: 5_000,
+          cursor
+        });
+        collected.push(...page.assets.map((asset) => asset.id));
+        if (!page.next) break;
+        cursor = page.next;
+      }
+
+      expect(collected).toHaveLength(total);
+      expect(new Set(collected).size).toBe(total);
+      expect(collected).toContain("asset-10000");
+    });
+  });
+
+  describe("listFolderAssets pagination", () => {
+    it("walks all Asset.paginate pages for folders and nested subfolders", async () => {
+      const rootFolder = makeAsset({ id: "dir-root", content_type: "folder" });
+      const subFolder = makeAsset({
+        id: "dir-sub",
+        parent_id: "dir-root",
+        content_type: "folder"
+      });
+      const f1 = makeAsset({ id: "f1", name: "charlie.png", parent_id: "dir-root" });
+      const f2 = makeAsset({ id: "f2", name: "alpha.png", parent_id: "dir-root" });
+      const f3 = makeAsset({ id: "f3", name: "bravo.png", parent_id: "dir-sub" });
+      const f4 = makeAsset({ id: "f4", name: "delta.png", parent_id: "dir-sub" });
+
+      (Asset.find as ReturnType<typeof vi.fn>).mockResolvedValue(rootFolder);
+      (Asset.paginate as ReturnType<typeof vi.fn>).mockImplementation(
+        async (_userId: string, opts?: { parentId?: string; startKey?: string }) => {
+          if (opts?.parentId === "dir-root") {
+            if (!opts.startKey) return [[f1], "root-p2"];
+            if (opts.startKey === "root-p2") return [[f2, subFolder], ""];
+          }
+          if (opts?.parentId === "dir-sub") {
+            if (!opts.startKey) return [[f3], "sub-p2"];
+            if (opts.startKey === "sub-p2") return [[f4], ""];
+          }
+          return [[], ""];
+        }
+      );
+
+      const ifaces = serverModelInterfaces();
+      const listed = await ifaces.listFolderAssets!({
+        userId: "user-1",
+        folderId: "dir-root"
+      });
+      expect(listed).toEqual([
+        { id: "f2", content_type: "image/png", name: "alpha.png" },
+        { id: "f3", content_type: "image/png", name: "bravo.png" },
+        { id: "f1", content_type: "image/png", name: "charlie.png" },
+        { id: "f4", content_type: "image/png", name: "delta.png" }
+      ]);
+    });
   });
 
   // ── search ──────────────────────────────────────────────────────
@@ -584,7 +675,7 @@ describe("assets router", () => {
       expect(result.is_global_search).toBe(true);
     });
 
-    it("forwards content_type, page_size, cursor, project and workflow", async () => {
+    it("forwards content_type, page_size, cursor, project, workflow and kind", async () => {
       searchMock().mockResolvedValue(found([]));
 
       const caller = createCaller(makeCtx());
@@ -594,7 +685,8 @@ describe("assets router", () => {
         page_size: 24,
         cursor: "24",
         project_id: "project-a",
-        workflow_id: "wf-1"
+        workflow_id: "wf-1",
+        kind: "entity"
       });
 
       expect(searchAssets).toHaveBeenCalledWith("user-1", "cat", {
@@ -602,19 +694,31 @@ describe("assets router", () => {
         limit: 24,
         cursor: "24",
         projectId: "project-a",
-        workflowId: "wf-1"
+        workflowId: "wf-1",
+        kinds: ["entity"]
       });
       expect(result.is_global_search).toBe(false);
+    });
+
+    it("rejects an invalid kind at the tRPC input boundary", async () => {
+      const caller = createCaller(makeCtx());
+      await expect(
+        caller.assets.search({
+          query: "",
+          kind: "not-a-valid-kind" as never
+        })
+      ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+      expect(searchAssets).not.toHaveBeenCalled();
     });
 
     it("claims loose rows for Personal before a search scoped to Personal", async () => {
       searchMock().mockResolvedValue(found([]));
       const order: string[] = [];
       const migrate = vi
-        .spyOn(Project, "migrateToPersonal")
+        .spyOn(Project, "preparePersonal")
         .mockImplementation(async () => {
           order.push("migrate");
-          return {} as Awaited<ReturnType<typeof Project.migrateToPersonal>>;
+          return {} as Awaited<ReturnType<typeof Project.preparePersonal>>;
         });
       searchMock().mockImplementation(async () => {
         order.push("search");

@@ -14,6 +14,14 @@ const storageMocks = vi.hoisted(() => ({
   sign: vi.fn(async (key: string) => `https://cdn.test/${key}?token=sig`)
 }));
 
+const assetMocks = vi.hoisted(() => ({
+  getMany: vi.fn(async (_ids: string[]) => [] as Array<{ id: string; updated_at: string }>)
+}));
+
+vi.mock("@nodetool-ai/models", () => ({
+  Asset: { getMany: assetMocks.getMany }
+}));
+
 vi.mock("@nodetool-ai/config", () => ({
   buildAssetUrl: (key: string) => `/api/storage/${key}`,
   getAssetFilePath: (key: string) => `/var/assets/${key}`,
@@ -46,6 +54,41 @@ describe("resolveContentUrls across storage backends", () => {
     const out = (await resolveContentUrls(imageContent, "user-1")) as ImageBlock[];
     expect(storageMocks.sign).toHaveBeenCalledWith("user-1/abc.png");
     expect(out[0].image.uri).toBe("https://cdn.test/user-1/abc.png?token=sig");
+  });
+
+  it("signs with the asset row's updated_at so the browser reuses the URL", async () => {
+    storageMocks.kind = "supabase";
+    assetMocks.getMany.mockResolvedValueOnce([
+      { id: "abc", updated_at: "2026-12-01T00:00:00Z" }
+    ]);
+    await resolveContentUrls(imageContent, "user-1");
+    expect(assetMocks.getMany).toHaveBeenCalledWith(["abc"]);
+    expect(storageMocks.sign).toHaveBeenCalledWith(
+      "user-1/abc.png",
+      "2026-12-01T00:00:00Z"
+    );
+  });
+
+  it("looks the versions up once for every ref of a message", async () => {
+    storageMocks.kind = "s3";
+    assetMocks.getMany.mockClear();
+    await resolveContentUrls(
+      [
+        { type: "image_url", image: { asset_id: "a1" } },
+        { type: "image_url", image: { asset_id: "a2" } },
+        { type: "video", video: { asset_id: "v1" } }
+      ],
+      "user-1"
+    );
+    expect(assetMocks.getMany).toHaveBeenCalledTimes(1);
+    expect(assetMocks.getMany).toHaveBeenCalledWith(["a1", "a2", "v1"]);
+  });
+
+  it("does not look versions up on the file backend", async () => {
+    storageMocks.kind = "file";
+    assetMocks.getMany.mockClear();
+    await resolveContentUrls(imageContent, "user-1");
+    expect(assetMocks.getMany).not.toHaveBeenCalled();
   });
 
   it("signs video and audio refs too", async () => {

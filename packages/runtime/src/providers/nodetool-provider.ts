@@ -51,11 +51,16 @@ import type { ReferenceToVideoInputs, ReferenceToVideoParams } from "./types.js"
 import { FalProvider } from "./fal-provider.js";
 import { AnthropicProvider } from "./anthropic-provider.js";
 import { OpenRouterProvider } from "./openrouter-provider.js";
+import { GeminiProvider } from "./gemini-provider.js";
+import { GeminiVertexProvider } from "./gemini-vertex-provider.js";
+import { ComfyCloudProvider } from "./comfy-cloud-provider.js";
 
 const PLATFORM_KEYS: Record<string, string> = {
   fal_ai: "NODETOOL_PLATFORM_FAL_KEY",
   anthropic: "NODETOOL_PLATFORM_ANTHROPIC_KEY",
-  openrouter: "NODETOOL_PLATFORM_OPENROUTER_KEY"
+  openrouter: "NODETOOL_PLATFORM_OPENROUTER_KEY",
+  gemini: "NODETOOL_PLATFORM_GEMINI_KEY",
+  comfy_cloud: "NODETOOL_PLATFORM_COMFY_KEY"
 };
 
 /** A delegate provider, constructed on its platform key. */
@@ -67,6 +72,15 @@ function platformDelegate(provider: string, key: string): BaseProvider {
       return new AnthropicProvider({ ANTHROPIC_API_KEY: key });
     case "openrouter":
       return new OpenRouterProvider({ OPENROUTER_API_KEY: key });
+    case "gemini":
+      return key.startsWith("AQ.")
+        ? new GeminiVertexProvider({
+            GOOGLE_VERTEX_API_KEY: key,
+            GOOGLE_CLOUD_PROJECT: "vertex-express"
+          })
+        : new GeminiProvider({ GEMINI_API_KEY: key });
+    case "comfy_cloud":
+      return new ComfyCloudProvider({ COMFY_API_KEY: key });
     default:
       throw new Error(`No platform delegate for provider "${provider}".`);
   }

@@ -15,8 +15,8 @@
 // safe on any thread. The Op completes on the client's IO thread.
 namespace nodetool::daemon {
 
-// The capability a daemon with these methods lists in its welcome.
-inline constexpr std::string_view kDocumentVersionsCapability = "documents.versions.v2";
+// The capability a v2 daemon serving generic document versions lists in its welcome.
+inline constexpr std::string_view kDocumentVersionsCapability = wire::capability::kStoreGeneric;
 
 // `documents.version`: the version row with the copy of the document it holds
 // (`document`, or `graph` for a workflow).

@@ -35,6 +35,7 @@ jest.mock("../EntityEditorDialog", () => ({
 }));
 
 import EntityListPanel, { CreateEntityButton } from "../EntityListPanel";
+import { useWorkspaceTabsStore } from "../../../stores/WorkspaceTabsStore";
 
 const entity: Entity = {
   type: "entity",
@@ -50,6 +51,12 @@ const renderWithTheme = (ui: React.ReactElement) =>
 describe("EntityListPanel", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    useWorkspaceTabsStore.setState({
+      tabs: [],
+      activeTabId: null,
+      activeProjectId: null,
+      projectSessions: {}
+    });
   });
 
   it("lists the entities", () => {
@@ -69,6 +76,25 @@ describe("EntityListPanel", () => {
     renderWithTheme(<EntityListPanel projectId="default" />);
     await userEvent.click(screen.getByRole("button", { name: /remove/i }));
     expect(mockDelete).toHaveBeenCalledWith("asset-1");
+  });
+
+  it("opens an entity in a workspace tab when edit is clicked", async () => {
+    mockUseEntities.mockReturnValue({ data: [entity], isLoading: false });
+    renderWithTheme(<EntityListPanel projectId="project-a" />);
+    await userEvent.click(screen.getByRole("button", { name: /edit/i }));
+
+    expect(screen.queryByTestId("entity-editor")).not.toBeInTheDocument();
+    expect(useWorkspaceTabsStore.getState().activeTabId).toBe("entity:asset-1");
+    expect(useWorkspaceTabsStore.getState().tabs).toEqual([
+      expect.objectContaining({
+        id: "entity:asset-1",
+        type: "entity",
+        ref: "asset-1",
+        mode: "edit",
+        title: "Mara",
+        projectId: "project-a"
+      })
+    ]);
   });
 });
 

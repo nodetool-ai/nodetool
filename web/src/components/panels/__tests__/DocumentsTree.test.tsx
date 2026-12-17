@@ -96,14 +96,6 @@ jest.mock("react-router-dom", () => ({
   useNavigate: () => mockNavigate
 }));
 
-jest.mock("../../entities/EntityEditorDialog", () => ({
-  EntityEditorDialog: ({
-    entity
-  }: {
-    entity: { id: string; name: string };
-  }) => <div data-testid="entity-editor">Editing {entity.name}</div>
-}));
-
 const renderTree = () =>
   render(
     <ThemeProvider theme={mockTheme}>
@@ -200,7 +192,7 @@ it("opens a workflow using the workspace tab contract", async () => {
   expect(mockSetVisibility).toHaveBeenCalledWith(false);
 });
 
-it("opens an entity in the existing entity editor", async () => {
+it("opens an entity in a workspace tab", async () => {
   const user = userEvent.setup();
   mockUseDocumentTreeData.mockReturnValue({
     ...data,
@@ -228,8 +220,14 @@ it("opens an entity in the existing entity editor", async () => {
 
   await user.click(screen.getByRole("treeitem", { name: /^Mara Reference$/ }));
 
-  expect(screen.getByTestId("entity-editor")).toHaveTextContent("Editing Mara");
-  expect(mockOpenTab).not.toHaveBeenCalled();
+  expect(mockOpenTab).toHaveBeenCalledWith({
+    type: "entity",
+    ref: "entity-1",
+    mode: "edit",
+    title: "Mara",
+    projectId: "project-a"
+  });
+  expect(mockSetVisibility).toHaveBeenCalledWith(false);
 });
 
 it("uses the primitive loading and error states", () => {

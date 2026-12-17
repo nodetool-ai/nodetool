@@ -28,7 +28,14 @@ import {
   createTimeOrderedUuid
 } from "./base-model.js";
 import { createLogger } from "@nodetool-ai/config";
-import { executeRaw, getPortableDb, type DbTransaction } from "./db-runtime.js";
+import {
+  executeRawQuery,
+  executeRawWrite,
+  getPortableDb,
+  isDaemonDb,
+  withTransaction,
+  type DbTransaction
+} from "./db-runtime.js";
 import { rowsOf, type RetainedRows, type TransactionStep } from "./deleted-document.js";
 import { projects } from "./schema/projects.js";
 import { jobs } from "./schema/jobs.js";
@@ -88,6 +95,25 @@ export function setPersonalFolderProvider(
  */
 const LOOSE_ROW_SQL = `(project_id IS NULL OR project_id = '' OR project_id = '${LOOSE_PROJECT_ID}')`;
 
+/** Every table whose loose rows {@link Project.migrateToPersonal} claims. */
+const PERSONAL_SWEEP_TABLES = [
+  "storyboards",
+  "scripts",
+  "timeline_sequences",
+  "image_documents",
+  "applications",
+  "js_scripts",
+  "nodetool_assets",
+  "nodetool_workflows",
+  "nodetool_threads",
+  "nodetool_jobs",
+  "nodetool_workspaces",
+  "nodetool_predictions"
+] as const;
+
+/** One preparation pass per user at a time, shared by concurrent callers. */
+const personalPreparations = new Map<string, Promise<Project>>();
+
 /** Bound on the ids one `IN (...)` list carries, under every driver's limit. */
 const ID_CHUNK = 500;
 
@@ -107,7 +133,7 @@ async function projectRowIds(
   owner: string,
   project: string
 ): Promise<string[]> {
-  const { rows } = await executeRaw(
+  const { rows } = await executeRawQuery(
     `SELECT id FROM ${table} WHERE user_id = '${owner}' AND project_id = '${project}'`
   );
   return rows.map((row) => String((row as { id: unknown }).id));
@@ -366,6 +392,45 @@ export class Project extends DBModel {
     return new Project(resolved[0]);
   }
 
+  /**
+   * The user's Personal project, after claiming any loose rows for it.
+   *
+   * For request paths that read projects, threads or documents.
+   * {@link migrateToPersonal} runs about 27 statements, a dozen of them
+   * UPDATEs, and most reads find nothing to claim. This asks once whether any
+   * loose row exists and runs the migration only then. Concurrent calls for
+   * one user share one pass, so a page that fires several reads at once
+   * doesn't run the UPDATEs against the same rows in parallel.
+   */
+  static preparePersonal(userId: string): Promise<Project> {
+    const running = personalPreparations.get(userId);
+    if (running) return running;
+    const pass = (async () => {
+      if (await Project.hasLooseRows(userId)) {
+        return (await Project.migrateToPersonal(userId)).project;
+      }
+      return Project.ensurePersonal(userId);
+    })().finally(() => {
+      personalPreparations.delete(userId);
+    });
+    personalPreparations.set(userId, pass);
+    return pass;
+  }
+
+  /** Whether any table {@link migrateToPersonal} sweeps holds a loose row of the user. */
+  static async hasLooseRows(userId: string): Promise<boolean> {
+    const owner = userId.replace(/'/g, "''");
+    const probes = PERSONAL_SWEEP_TABLES.map(
+      (table) =>
+        `EXISTS (SELECT 1 FROM ${table} WHERE user_id = '${owner}' AND ${LOOSE_ROW_SQL})`
+    );
+    const result = await executeRawQuery(
+      `SELECT CASE WHEN ${probes.join(" OR ")} THEN 1 ELSE 0 END AS loose`
+    );
+    const value = (result.rows[0] as { loose?: unknown } | undefined)?.loose;
+    return Number(value ?? 0) === 1;
+  }
+
   /** Claim only loose legacy rows. Explicit project ids are never rewritten. */
   static async migrateToPersonal(
     userId: string
@@ -381,7 +446,7 @@ export class Project extends DBModel {
     // pointer is not authority to move a row the user placed. Two projects
     // naming one thread is a broken legacy reference, so the oldest wins
     // rather than whichever row the engine reaches first.
-    await executeRaw(
+    await executeRawWrite(
       `UPDATE nodetool_threads SET project_id = (` +
         `SELECT p.id FROM projects p WHERE p.thread_id = nodetool_threads.id ` +
         `AND p.user_id = nodetool_threads.user_id ` +
@@ -393,7 +458,7 @@ export class Project extends DBModel {
     // Runs created from an already-assigned workflow inherit that ownership.
     // Jobs without a project column were otherwise indistinguishable from
     // genuinely unassigned runs.
-    await executeRaw(
+    await executeRawWrite(
       `UPDATE nodetool_jobs SET project_id = (` +
         `SELECT w.project_id FROM nodetool_workflows w ` +
         `WHERE w.id = nodetool_jobs.workflow_id AND w.user_id = nodetool_jobs.user_id) ` +
@@ -401,23 +466,10 @@ export class Project extends DBModel {
         `SELECT 1 FROM nodetool_workflows w WHERE w.id = nodetool_jobs.workflow_id ` +
         `AND w.user_id = nodetool_jobs.user_id AND w.project_id <> 'default') RETURNING id`
     );
-    const tables = [
-      "storyboards",
-      "scripts",
-      "timeline_sequences",
-      "image_documents",
-      "applications",
-      "js_scripts",
-      "nodetool_assets",
-      "nodetool_workflows",
-      "nodetool_threads",
-      "nodetool_jobs",
-      "nodetool_workspaces",
-      "nodetool_predictions"
-    ];
+    const tables = PERSONAL_SWEEP_TABLES;
     const claimedIds: string[] = [];
     for (const table of tables) {
-      const result = await executeRaw(
+      const result = await executeRawWrite(
         `UPDATE ${table} SET project_id = '${target}' ` +
           `WHERE user_id = '${owner}' AND ${LOOSE_ROW_SQL} RETURNING id`
       );
@@ -437,7 +489,7 @@ export class Project extends DBModel {
         .slice(i, i + ID_CHUNK)
         .map((id) => `'${id.replace(/'/g, "''")}'`)
         .join(", ");
-      await executeRaw(
+      await executeRawWrite(
         `UPDATE nodetool_search_items SET project_id = '${target}' ` +
           `WHERE user_id = '${owner}' AND ${LOOSE_ROW_SQL} ` +
           `AND resource_id IN (${list}) RETURNING id`
@@ -447,7 +499,7 @@ export class Project extends DBModel {
     // repair decision, and moving them would hide a broken legacy reference.
     let dangling = 0;
     for (const table of tables) {
-      const result = await executeRaw(
+      const result = await executeRawQuery(
         `SELECT COUNT(*) AS count FROM ${table} r ` +
           `WHERE r.user_id = '${owner}' AND r.project_id IS NOT NULL ` +
           `AND r.project_id <> 'default' AND r.project_id <> '${target}' ` +
@@ -699,79 +751,81 @@ export class Project extends DBModel {
 
   /** Delete all project-owned rows and leave a tombstone for late run writes. */
   static async deleteOwned(userId: string, id: string): Promise<boolean> {
-    return changingAccess([{ kind: "project", id }], async () => {
-      // `get` resolves a short resource id. Every write below must use the full
-      // id, or it matches no row and the delete silently does nothing.
-      const row = await Project.findOwnedIncludingDeleted(userId, id);
-      if (!row) return false;
-      if (row.kind === PERSONAL_PROJECT_KIND) return false;
-      const projectId = row.id;
-      const db = getPortableDb();
-      const now = new Date().toISOString();
-      await Project.tombstoneOwned(userId, projectId);
+    return withTransaction(() =>
+      changingAccess([{ kind: "project", id }], async () => {
+        // `get` resolves a short resource id. Every write below must use the full
+        // id, or it matches no row and the delete silently does nothing.
+        const row = await Project.findOwnedIncludingDeleted(userId, id);
+        if (!row) return false;
+        if (row.kind === PERSONAL_PROJECT_KIND) return false;
+        const projectId = row.id;
+        const db = getPortableDb();
+        const now = new Date().toISOString();
+        await Project.tombstoneOwned(userId, projectId);
 
-      // Mark active jobs before removing them. Their runner observes
-      // cancellation, and the tombstone blocks delayed output writes.
-      await db
-        .update(jobs)
-        .set({ status: "cancelled", finished_at: now, updated_at: now })
-        .where(
-          and(
-            eq(jobs.user_id, userId),
-            eq(jobs.project_id, projectId),
-            notInArray(jobs.status, ["completed", "failed", "cancelled"])
-          )
-        );
+        // Mark active jobs before removing them. Their runner observes
+        // cancellation, and the tombstone blocks delayed output writes.
+        await db
+          .update(jobs)
+          .set({ status: "cancelled", finished_at: now, updated_at: now })
+          .where(
+            and(
+              eq(jobs.user_id, userId),
+              eq(jobs.project_id, projectId),
+              notInArray(jobs.status, ["completed", "failed", "cancelled"])
+            )
+          );
 
-      const owner = userId.replace(/'/g, "''");
-      const project = projectId.replace(/'/g, "''");
-      await executeRaw(
-        `DELETE FROM nodetool_messages WHERE thread_id IN (SELECT id FROM nodetool_threads WHERE user_id = '${owner}' AND project_id = '${project}') RETURNING id`
-      );
-      await executeRaw(
-        `DELETE FROM nodetool_memories WHERE user_id = '${owner}' AND thread_id IN (SELECT id FROM nodetool_threads WHERE user_id = '${owner}' AND project_id = '${project}') RETURNING id`
-      );
-      await removeProjectDependents(owner, project);
-      // This mirrors the complete ownership inventory. Global credentials,
-      // templates, and copies in other projects carry no matching project id.
-      for (const table of [
-        "storyboards",
-        "scripts",
-        "timeline_sequences",
-        "image_documents",
-        "applications",
-        "js_scripts",
-        "games",
-        "nodetool_assets",
-        "nodetool_workflows",
-        "nodetool_threads",
-        "nodetool_jobs",
-        "nodetool_workspaces",
-        "nodetool_predictions",
-        // The blob cleanup deletes the objects no row names any more.
-        "project_blobs",
-        "project_workspace_hashes",
-        "transfer_placements",
-        "recovery_copies",
-        "transferred_conversations",
-        "revision_set_files",
-        "revision_set_workspace_files",
-        "revision_set_entries",
-        "revision_sets",
-        // A local project's link to a cloud project goes with it.
-        "cloud_receives",
-        "cloud_sends",
-        "cloud_link_files",
-        "cloud_link_workspace_files",
-        "cloud_link_documents",
-        "cloud_links"
-      ]) {
-        await executeRaw(
-          `DELETE FROM ${table} WHERE user_id = '${owner}' AND project_id = '${project}' RETURNING id`
+        const owner = userId.replace(/'/g, "''");
+        const project = projectId.replace(/'/g, "''");
+        await executeRawWrite(
+          `DELETE FROM nodetool_messages WHERE thread_id IN (SELECT id FROM nodetool_threads WHERE user_id = '${owner}' AND project_id = '${project}') RETURNING id`
         );
-      }
-      return true;
-    });
+        await executeRawWrite(
+          `DELETE FROM nodetool_memories WHERE user_id = '${owner}' AND thread_id IN (SELECT id FROM nodetool_threads WHERE user_id = '${owner}' AND project_id = '${project}') RETURNING id`
+        );
+        await removeProjectDependents(owner, project);
+        // This mirrors the complete ownership inventory. Global credentials,
+        // templates, and copies in other projects carry no matching project id.
+        for (const table of [
+          "storyboards",
+          "scripts",
+          "timeline_sequences",
+          "image_documents",
+          "applications",
+          "js_scripts",
+          "games",
+          "nodetool_assets",
+          "nodetool_workflows",
+          "nodetool_threads",
+          "nodetool_jobs",
+          "nodetool_workspaces",
+          "nodetool_predictions",
+          // The blob cleanup deletes the objects no row names any more.
+          "project_blobs",
+          "project_workspace_hashes",
+          "transfer_placements",
+          ...(isDaemonDb() ? [] : ["recovery_copies"]),
+          "transferred_conversations",
+          "revision_set_files",
+          "revision_set_workspace_files",
+          "revision_set_entries",
+          "revision_sets",
+          // A local project's link to a cloud project goes with it.
+          "cloud_receives",
+          "cloud_sends",
+          "cloud_link_files",
+          "cloud_link_workspace_files",
+          "cloud_link_documents",
+          "cloud_links"
+        ]) {
+          await executeRawWrite(
+            `DELETE FROM ${table} WHERE user_id = '${owner}' AND project_id = '${project}' RETURNING id`
+          );
+        }
+        return true;
+      })
+    );
   }
 
   static async archiveOwned(

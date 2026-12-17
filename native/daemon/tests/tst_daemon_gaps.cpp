@@ -5,6 +5,7 @@
 #include "daemon_test.h"
 
 #include "gap_files.h"
+#include "gap_store.h"
 
 #include <fstream>
 
@@ -63,9 +64,12 @@ void capabilities() {
     const Fixture f = makeFixture("gaps-caps");
     auto client = connect(f.database);
     require(client->supports("assets.write.v1"), "assets.write.v1");
-    require(client->supports("projects.write.v1"), "projects.write.v1");
-    require(client->supports("documents.lifecycle.v1"), "documents.lifecycle.v1");
+    require(client->supports("assets.discard.v1"), "assets.discard.v1");
+    require(client->supports("assets.localPath.v1"), "assets.localPath.v1");
     require(client->supports("assets.manage.v1"), "assets.manage.v1");
+    require(client->supports("projects.create.v1"), "projects.create.v1");
+    require(!client->supports("projects.write.v1"), "legacy projects.write.v1 removed in v2");
+    require(!client->supports("documents.lifecycle.v1"), "legacy documents.lifecycle.v1 removed in v2");
     close(client);
     finish(f);
 }
@@ -98,6 +102,14 @@ void metadataRace() {
     // A stale base after the win.
     const auto stale = updateMetadata(*a, id, before, {{"note", "late"}});
     require(!stale && stale.error().code == Errc::Conflict, "a stale base is a conflict");
+    // F3: a 12-character short ID prefix resolves and actually updates the full asset row.
+    const std::string shortId = id.substr(0, 12);
+    const Json curMeta = assetRow(*a, id).at("metadata");
+    const auto shortUpdated = okValue(updateMetadata(*a, shortId, curMeta, {{"note", "via-short-id"}}), "updateMetadata via 12-char prefix");
+    const Json shortRow = payloadOf(shortUpdated);
+    require(shortRow.at("id") == id, "short-id updateMetadata returns full id: " + shortRow.dump());
+    require(shortRow.at("metadata").at("note") == "via-short-id", "short-id updateMetadata payload reflects update");
+    require(assetRow(*b, id).at("metadata").at("note") == "via-short-id", "short-id updateMetadata persisted to sqlite");
     const auto missing = updateMetadata(*a, hex32(), nullptr, Json::object());
     require(!missing && missing.error().code == Errc::NotFound, "an unknown asset is not_found");
     close(a);
@@ -539,45 +551,7 @@ void rescanAndLikeEscape() {
     finish(f);
 }
 
-// 7.1: documents.rename gives one `updated` event, and create and remove their own.
-void lifecycle() {
-    const Fixture f = makeFixture("gaps-lifecycle");
-    auto client = connect(f.database);
-    const std::string id = f.timeline();
-    Watch watch;
-    watch.attach(*client, "timeline", id);
-    const auto renamed = okValue(client->call("documents.rename", {{"kind", "timeline"}, {"id", id}, {"name", "Renamed"}}).wait(), "documents.rename");
-    require(waitChange(watch, wire::Change::Updated, 1), "an event");
-    (void)watch.settle();
-    require(watch.count(wire::Change::Updated) == 1 && watch.count(wire::Change::Created) == 0 && watch.count(wire::Change::Deleted) == 0,
-            "one updated event: " + watch.dump());
-    const Reply loaded = load(*client, id);
-    require(payloadOf(loaded).at("name") == "Renamed", "the name");
-    require(renamed.result.at("revision") == loaded.result.at("revision"), "the revision of the rename");
-    require(fs::exists(f.folder() / "Timelines" / "Renamed.timeline.json") || fs::exists(timelineFile(f)), "the project file exists");
-    const auto missing = client->call("documents.rename", {{"kind", "timeline"}, {"id", hex32()}, {"name", "x"}}).wait();
-    require(!missing && missing.error().code == Errc::NotFound, "an unknown document is not_found");
-
-    const std::string newId = hex32();
-    Watch created;
-    created.attach(*client, "timeline", newId);
-    const Json body = {{"id", newId}, {"name", "Made here"}};
-    const auto made = okValue(
-        client->call("documents.create", {{"kind", "timeline"}, {"projectId", f.users.at("1").at("projectId")}}, bytes(body.dump())).wait(),
-        "documents.create");
-    require(made.result.at("id") == newId, "the id");
-    require(payloadOf(made).at("name") == "Made here", "the payload is the document");
-    require(waitChange(created, wire::Change::Created, 1), "a created event: " + created.dump());
-    require(payloadOf(load(*client, newId)).at("name") == "Made here", "the document loads");
-    (void)okValue(client->call("documents.remove", {{"kind", "timeline"}, {"id", newId}}).wait(), "documents.remove");
-    require(waitChange(created, wire::Change::Deleted, 1), "a deleted event: " + created.dump());
-    const auto gone = client->call("documents.load", {{"kind", "timeline"}, {"id", newId}}).wait();
-    require(!gone && gone.error().code == Errc::NotFound, "the removed document is gone");
-    close(client);
-    finish(f);
-}
-
-// 7.6: projects.create makes the folder, and projects.assignDocument files an entity.
+// 7.6: projects.create makes the folder and workspace manifest, and loose entities update metadata.
 void projects() {
     const Fixture f = makeFixture("gaps-projects");
     auto client = connect(f.database);
@@ -607,43 +581,172 @@ void projects() {
     require(waitChange(watch, wire::Change::Updated, 1), "an event for the loose entity: " + watch.dump());
     // A watcher also gets `resync` marks, so the event is the last one.
     require(watch.events->back().projectId == std::optional<std::string>("personal:1"), "the event names personal:<owner>: " + watch.dump());
-    // A workflow that names the entity is a dependent: in_use with data.referencedBy (4.5).
-    const std::string workflow = hex32();
-    sql(f.database, "INSERT INTO nodetool_workflows (id, user_id, graph, created_at, updated_at) VALUES ('" + workflow +
-                        "', '1', '{\"nodes\":[{\"ref\":\"" + entity + "\"}],\"edges\":[]}', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')");
+
+    // T13-7: projects.disposeFolder trashes created folders, keeps adopted folders (removing only .nodetool),
+    // refuses Personal and missing/foreign projects, and resolves 12-char short IDs.
     {
-        Raw raw = Raw::open(f.database);
-        const auto inUse = raw.response(raw.request("projects.assignDocument", {{"projectId", projectId}, {"type", "entity"}, {"ref", entity}}));
-        require(refusedWith(inUse, wire::ErrorCode::InUse), "a referenced entity answers in_use");
-        const Json data = inUse.error.has_value() ? inUse.error->data : Json();
-        require(data.is_object() && data.value("referencedBy", Json()) == Json::array({{{"kind", "workflow"}, {"id", workflow}}}),
-                "data.referencedBy names the workflow: " + data.dump());
+        // (1) Created folder via projects.create (also works after tombstoning deleted_at).
+        sql(f.database, "UPDATE projects SET deleted_at = '2026-01-02T00:00:00.000Z' WHERE id = '" + projectId + "'");
+        const Reply disposedCreated = okValue(
+            client->call("projects.disposeFolder", {{"id", projectId.substr(0, 12)}}).wait(),
+            "projects.disposeFolder on created project (12-char prefix)");
+        const Json fInfo = disposedCreated.result.at("folder");
+        const std::string action = fInfo.at("action").get<std::string>();
+        require(action == "trashed" || action == "moved_aside",
+                "created project folder trashed or moved_aside, got: " + fInfo.dump());
+        require(!fs::exists(folder), "original created project folder moved away");
+        // T13P2-7: tombstoned project's nodetool_workspaces row is deleted and workspace_id cleared after disposal.
+        require(sqlText(f.database, "SELECT count(*) FROM nodetool_workspaces WHERE project_id = '" + projectId + "'") == "0",
+                "T13P2-7: tombstoned project workspace row cleaned up by projects.disposeFolder");
+        require(sqlText(f.database, "SELECT COALESCE(workspace_id, '') FROM projects WHERE id = '" + projectId + "'").empty(),
+                "T13P2-7: tombstoned project workspace_id cleared");
+        // Idempotent retry returns action: "none".
+        const Reply retryDisposed = okValue(
+            client->call("projects.disposeFolder", {{"id", projectId}}).wait(),
+            "projects.disposeFolder idempotent retry");
+        require(retryDisposed.result.at("folder").at("action") == "none",
+                "T13P2-7: retry returns action none: " + retryDisposed.result.dump());
+        if (fInfo.contains("path") && fInfo.at("path").is_string()) {
+            const fs::path movedPath = wire::pathFromUtf8(fInfo.at("path").get<std::string>());
+            std::error_code ec;
+            fs::remove_all(movedPath, ec);
+        }
+
+        // (2) Adopted folder: keeps user files, removes only .nodetool.
+        const fs::path adoptedDir = f.work / "adopted-project";
+        fs::create_directories(adoptedDir / ".nodetool" / "nested");
+        writeFile(adoptedDir / "keep.txt", "user-data");
+        writeFile(adoptedDir / ".nodetool" / "project.json", R"({"format":"nodetool.project"})");
+        writeFile(adoptedDir / ".nodetool" / "nested" / "state.txt", "nested");
+        const std::string adoptedProj = hex32();
+        const std::string adoptedWs = hex32();
+        sql(f.database, "INSERT INTO nodetool_workspaces (id, user_id, name, path, is_default, created_at, updated_at, project_id, origin) "
+                        "VALUES ('" + adoptedWs + "', '1', 'Adopted', '" + adoptedDir.string() +
+                        "', 0, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z', '" + adoptedProj + "', 'adopted')");
+        sql(f.database, "INSERT INTO projects (id, user_id, name, kind, workspace_id, created_at, updated_at) "
+                        "VALUES ('" + adoptedProj + "', '1', 'Adopted', '', '" + adoptedWs +
+                        "', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')");
+        const Reply disposedAdopted = okValue(
+            client->call("projects.disposeFolder", {{"id", adoptedProj}}).wait(),
+            "projects.disposeFolder on adopted project");
+        require(disposedAdopted.result.at("folder").at("action") == "kept",
+                "adopted folder kept: " + disposedAdopted.result.dump());
+        require(readFile(adoptedDir / "keep.txt") == "user-data", "adopted user file preserved");
+        require(!fs::exists(adoptedDir / ".nodetool"), "adopted .nodetool removed");
+
+#if !defined(_WIN32)
+        // (2b) T13P2-6: symlinked ancestor component MUST NOT redirect .nodetool deletion.
+        const fs::path realOutside = f.work / "outside-target";
+        fs::create_directories(realOutside / "inner" / ".nodetool");
+        writeFile(realOutside / "inner" / ".nodetool" / "sentinel.txt", "must-stay");
+        const fs::path symParent = f.work / "sym-parent";
+        fs::create_directory_symlink(realOutside, symParent);
+        const fs::path viaSym = symParent / "inner";
+        const std::string symProj = hex32();
+        const std::string symWs = hex32();
+        sql(f.database, "INSERT INTO nodetool_workspaces (id, user_id, name, path, is_default, created_at, updated_at, project_id, origin) "
+                        "VALUES ('" + symWs + "', '1', 'SymParent', '" + viaSym.string() +
+                        "', 0, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z', '" + symProj + "', 'adopted')");
+        sql(f.database, "INSERT INTO projects (id, user_id, name, kind, workspace_id, deleted_at, created_at, updated_at) "
+                        "VALUES ('" + symProj + "', '1', 'SymParent', '', '" + symWs +
+                        "', '2026-01-02T00:00:00.000Z', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')");
+        const Reply disposedSym = okValue(
+            client->call("projects.disposeFolder", {{"id", symProj}}).wait(),
+            "projects.disposeFolder with symlinked ancestor");
+        require(disposedSym.result.at("folder").at("action") == "kept",
+                "T13P2-6: symlinked ancestor kept: " + disposedSym.result.dump());
+        require(readFile(realOutside / "inner" / ".nodetool" / "sentinel.txt") == "must-stay",
+                "T13P2-6: symlinked ancestor did NOT redirect .nodetool deletion");
+        require(sqlText(f.database, "SELECT count(*) FROM nodetool_workspaces WHERE project_id = '" + symProj + "'") == "0",
+                "T13P2-7: tombstoned workspace row still cleaned up");
+
+        // (2c) T13P2-6: `symlink/..` traversal path MUST NOT be collapsed by lexically_normal() before O_NOFOLLOW.
+        const fs::path dotDotViaSym = symParent / ".." / "outside-target" / "inner";
+        const std::string dotDotProj = hex32();
+        const std::string dotDotWs = hex32();
+        sql(f.database, "INSERT INTO nodetool_workspaces (id, user_id, name, path, is_default, created_at, updated_at, project_id, origin) "
+                        "VALUES ('" + dotDotWs + "', '1', 'DotDotSym', '" + dotDotViaSym.string() +
+                        "', 0, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z', '" + dotDotProj + "', 'adopted')");
+        sql(f.database, "INSERT INTO projects (id, user_id, name, kind, workspace_id, deleted_at, created_at, updated_at) "
+                        "VALUES ('" + dotDotProj + "', '1', 'DotDotSym', '', '" + dotDotWs +
+                        "', '2026-01-02T00:00:00.000Z', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')");
+        const Reply disposedDotDot = okValue(
+            client->call("projects.disposeFolder", {{"id", dotDotProj}}).wait(),
+            "projects.disposeFolder with symlink/.. path");
+        require(disposedDotDot.result.at("folder").at("action") == "kept",
+                "T13P2-6: symlink/.. path kept: " + disposedDotDot.result.dump());
+        require(readFile(realOutside / "inner" / ".nodetool" / "sentinel.txt") == "must-stay",
+                "T13P2-6: symlink/.. did NOT redirect .nodetool deletion");
+
+        // (2d) T13P2-7: when .nodetool removal fails (e.g. symlinked .nodetool), nodetool_workspaces row
+        // and projects.workspace_id MUST be retained so a retry can still dispose once fixed.
+        const fs::path retryDir = f.work / "adopted-retry-fail";
+        const fs::path fakeMetaTarget = f.work / "fake-meta-target";
+        fs::create_directories(retryDir);
+        fs::create_directories(fakeMetaTarget);
+        writeFile(fakeMetaTarget / "keep-meta.txt", "safe");
+        fs::create_directory_symlink(fakeMetaTarget, retryDir / ".nodetool");
+        const std::string retryProj = hex32();
+        const std::string retryWs = hex32();
+        sql(f.database, "INSERT INTO nodetool_workspaces (id, user_id, name, path, is_default, created_at, updated_at, project_id, origin) "
+                        "VALUES ('" + retryWs + "', '1', 'RetryAdopted', '" + retryDir.string() +
+                        "', 0, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z', '" + retryProj + "', 'adopted')");
+        sql(f.database, "INSERT INTO projects (id, user_id, name, kind, workspace_id, deleted_at, created_at, updated_at) "
+                        "VALUES ('" + retryProj + "', '1', 'RetryAdopted', '', '" + retryWs +
+                        "', '2026-01-02T00:00:00.000Z', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')");
+        const Reply failedMetaDispose = okValue(
+            client->call("projects.disposeFolder", {{"id", retryProj}}).wait(),
+            "projects.disposeFolder when .nodetool removal fails");
+        require(failedMetaDispose.result.at("folder").at("action") == "kept",
+                "T13P2-7: failed .nodetool cleanup returns kept");
+        require(readFile(fakeMetaTarget / "keep-meta.txt") == "safe",
+                "T13P2-6: symlinked .nodetool target untouched");
+        require(sqlText(f.database, "SELECT count(*) FROM nodetool_workspaces WHERE project_id = '" + retryProj + "'") == "1",
+                "T13P2-7: nodetool_workspaces retained on failed .nodetool removal for retry");
+        require(sqlText(f.database, "SELECT workspace_id FROM projects WHERE id = '" + retryProj + "'") == retryWs,
+                "T13P2-7: projects.workspace_id retained on failed .nodetool removal for retry");
+        // Replace symlink with real .nodetool and retry -> now succeeds and cleans DB row!
+        fs::remove(retryDir / ".nodetool");
+        fs::create_directories(retryDir / ".nodetool");
+        writeFile(retryDir / ".nodetool" / "real.txt", "cleanme");
+        const Reply retriedMetaDispose = okValue(
+            client->call("projects.disposeFolder", {{"id", retryProj}}).wait(),
+            "projects.disposeFolder retry after fixing .nodetool");
+        require(retriedMetaDispose.result.at("folder").at("action") == "kept",
+                "T13P2-7: retried adopted dispose returns kept");
+        require(!fs::exists(retryDir / ".nodetool"), "T13P2-7: real .nodetool removed on retry");
+        require(sqlText(f.database, "SELECT count(*) FROM nodetool_workspaces WHERE project_id = '" + retryProj + "'") == "0",
+                "T13P2-7: nodetool_workspaces deleted once disposal succeeds");
+        require(sqlText(f.database, "SELECT COALESCE(workspace_id, '') FROM projects WHERE id = '" + retryProj + "'").empty(),
+                "T13P2-7: projects.workspace_id cleared once disposal succeeds");
+#endif
+
+        // (3) Personal project (both alias and kind='personal' row) refused with Invalid; unknown/foreign refused with NotFound.
+        (void)okValue(client->call("rows.list", {{"kind", "project"}}).wait(), "ensure Personal project exists");
+        const std::string personalRowId =
+            sqlText(f.database, "SELECT id FROM projects WHERE user_id = '1' AND kind = 'personal' LIMIT 1");
+        require(!personalRowId.empty(), "Personal project row exists");
+        const auto persAliasRes = client->call("projects.disposeFolder", {{"id", "personal:1"}}).wait();
+        require(!persAliasRes && persAliasRes.error().code == Errc::Invalid, "Personal alias refused with Invalid");
+        const auto persRes = client->call("projects.disposeFolder", {{"id", personalRowId}}).wait();
+        require(!persRes && persRes.error().code == Errc::Invalid, "Personal project row refused with Invalid");
+        const auto missRes = client->call("projects.disposeFolder", {{"id", hex32()}}).wait();
+        require(!missRes && missRes.error().code == Errc::NotFound, "missing project refused with NotFound");
+        const std::string foreignId = f.users.at("2").at("projectId");
+        const auto foreignRes = client->call("projects.disposeFolder", {{"id", foreignId}}).wait();
+        require(!foreignRes && foreignRes.error().code == Errc::NotFound, "other owner project refused with NotFound");
     }
-    require(sqlText(f.database, "SELECT project_id FROM nodetool_assets WHERE id = '" + entity + "'") == "default", "the referenced entity did not move");
-    sql(f.database, "DELETE FROM nodetool_workflows WHERE id = '" + workflow + "'");
-    (void)okValue(client->call("projects.assignDocument", {{"projectId", projectId}, {"type", "entity"}, {"ref", entity}}).wait(), "assignDocument");
-    require(sqlText(f.database, "SELECT project_id FROM nodetool_assets WHERE id = '" + entity + "'") == projectId, "the entity moved");
-    require(sqlText(f.database, "SELECT count(*) FROM access_epochs WHERE id = 'entity:" + entity + "'") == "1", "the access epoch moved");
-    require(waitChange(watch, wire::Change::Updated, 2), "an event for the entity: " + watch.dump());
-    require(watch.events->back().projectId == std::optional<std::string>(projectId), "the event names the new project: " + watch.dump());
-    const auto plain = client->call("projects.assignDocument", {{"projectId", projectId}, {"type", "entity"}, {"ref", f.users.at("1").at("assetId")}}).wait();
-    require(!plain && plain.error().code == Errc::NotFound, "an asset without the marker is not an entity");
-    const auto other = client->call("projects.assignDocument", {{"projectId", f.users.at("2").at("projectId")}, {"type", "entity"}, {"ref", entity}}).wait();
-    require(!other && other.error().code == Errc::NotFound, "a project of another user is not_found");
+
     close(client);
     finish(f);
 }
 
-// Row S5: the daemon and the real Node server run the same operations on two
+// Row S5: the daemon and the real Node server run the same asset operations on two
 // copies of one folder. The rows and the imported file must be equal.
 void nodeOracle() {
     const Fixture f = makeFixture("gaps-oracle");
     const std::string asset = f.users.at("1").at("assetId");
     const std::string project = f.users.at("1").at("projectId");
-    const std::string entity = hex32();
-    sql(f.database, "INSERT INTO nodetool_assets (id, user_id, project_id, name, content_type, metadata, created_at, updated_at, favorite) VALUES ('" +
-                        entity + "', '1', 'default', 'hero.png', 'image/png', '{\"nodetool_entity\":{\"kind\":\"character\",\"name\":\"Hero\"}}', "
-                        "'2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z', 0)");
     // The copy for the server: the data folder and the project folders, with the folder rows pointed at the copy.
     const fs::path copy = freshDir("gaps-oracle-node");
     const fs::path copyWork = freshDir("gaps-oracle-node-work");
@@ -661,7 +764,6 @@ void nodeOracle() {
     const auto record = [&mine](const Result<Reply>& reply) { mine.push_back(reply.has_value()); };
     record(updateMetadata(*client, asset, nullptr, metadata));
     record(updateMetadata(*client, asset, nullptr, {{"note", "stale"}}));
-    record(client->call("projects.assignDocument", {{"projectId", project}, {"type", "entity"}, {"ref", entity}}).wait());
     const Json staged = stage(*client, f, "Notes.txt", content);
     record(client->call("assets.import", {{"handle", staged.at("handle")}, {"metadata", importMetadata}}).wait());
     close(client);
@@ -670,7 +772,6 @@ void nodeOracle() {
     // The server.
     const Json ops = Json::array({{{"op", "updateMetadata"}, {"id", asset}, {"expectedMetadata", nullptr}, {"metadata", metadata}},
                                   {{"op", "updateMetadata"}, {"id", asset}, {"expectedMetadata", nullptr}, {"metadata", {{"note", "stale"}}}},
-                                  {{"op", "assignEntity"}, {"projectId", project}, {"ref", entity}},
                                   {{"op", "import"}, {"projectId", project}, {"name", "Notes.txt"}, {"contentType", "text/plain"},
                                    {"content", content}, {"metadata", importMetadata}}});
     writeFile(copy / "ops.json", ops.dump());
@@ -681,7 +782,7 @@ void nodeOracle() {
     Json theirs = Json::array();
     for (const auto& item : Json::parse(readFile(out))) theirs.push_back(item.at("ok"));
     require(mine == theirs, "the outcome of each operation: daemon " + mine.dump() + ", server " + theirs.dump());
-    require(mine == Json::array({true, false, true, true}), "the expected outcomes: " + mine.dump());
+    require(mine == Json::array({true, false, true}), "the expected outcomes: " + mine.dump());
 
     const auto same = [&](const std::string& what, const std::string& query) {
         const std::string a = sqlText(f.database, query);
@@ -692,8 +793,6 @@ void nodeOracle() {
                                 "coalesce(parent_id, '') || '|' || project_id || '|' || coalesce(content_hash, '') || '|' || favorite || '|' || "
                                 "coalesce(json_remove(metadata, '$.workspace_mtime'), '')";
     same("the row after assets.updateMetadata", "SELECT " + columns + " FROM nodetool_assets WHERE id = '" + asset + "'");
-    same("the entity after projects.assignDocument", "SELECT " + columns + " FROM nodetool_assets WHERE id = '" + entity + "'");
-    same("the access epoch", "SELECT kind || '|' || object_id || '|' || epoch FROM access_epochs WHERE id = 'entity:" + entity + "'");
     same("the imported row", "SELECT " + columns + " FROM nodetool_assets WHERE name = 'Notes.txt' AND user_id = '1'");
     same("the mtime key", "SELECT json_type(metadata, '$.workspace_mtime') FROM nodetool_assets WHERE name = 'Notes.txt' AND user_id = '1'");
     same("the asset count", "SELECT count(*) FROM nodetool_assets");
@@ -1118,6 +1217,286 @@ void importAudioTypes() {
     finish(f);
 }
 
+// FS-11, FS-12, FS-14, FS-15, FS-16 regression tests.
+void fsHardeningRegressions() {
+    // FS-11: startup recovery must NOT follow symlinked .nodetool or .nodetool/staging.
+#if !defined(_WIN32)
+    {
+        const Fixture f = makeFixture("gaps-fs11-symlink-staging");
+        const fs::path outsideA = f.dir / "fs11-outside-nodetool";
+        fs::create_directories(outsideA / "staging");
+        writeFile(outsideA / "staging" / "keep.json", R"({"state":"staged"})");
+        writeFile(outsideA / "staging" / "keep.part", "part");
+        writeFile(outsideA / "staging" / "keep.tmp", "tmp");
+        fs::create_directory_symlink(outsideA, f.folder() / ".nodetool");
+        {
+            auto client = connect(f.database);
+            close(client);
+            stopDaemon(f.database);
+        }
+        require(fs::exists(outsideA / "staging" / "keep.json"), "FS-11: symlinked .nodetool kept outside .json");
+        require(fs::exists(outsideA / "staging" / "keep.part"), "FS-11: symlinked .nodetool kept outside .part");
+        require(fs::exists(outsideA / "staging" / "keep.tmp"), "FS-11: symlinked .nodetool kept outside .tmp");
+        fs::remove(f.folder() / ".nodetool");
+
+        const fs::path outsideB = f.dir / "fs11-outside-staging";
+        fs::create_directories(outsideB);
+        writeFile(outsideB / "keep.json", R"({"state":"staged"})");
+        writeFile(outsideB / "keep.part", "part");
+        writeFile(outsideB / "keep.tmp", "tmp");
+        fs::create_directories(f.folder() / ".nodetool");
+        fs::create_directory_symlink(outsideB, f.folder() / ".nodetool" / "staging");
+        {
+            auto client = connect(f.database);
+            close(client);
+            stopDaemon(f.database);
+        }
+        require(fs::exists(outsideB / "keep.json"), "FS-11: symlinked staging kept outside .json");
+        require(fs::exists(outsideB / "keep.part"), "FS-11: symlinked staging kept outside .part");
+        require(fs::exists(outsideB / "keep.tmp"), "FS-11: symlinked staging kept outside .tmp");
+        fs::remove(f.folder() / ".nodetool" / "staging");
+        finish(f);
+    }
+
+    // FS-12: assets.delete must NOT follow a symlinked parent directory inside the project folder.
+    {
+        const Fixture f = makeFixture("gaps-fs12-delete-symlink-parent");
+        const std::string project = f.users.at("1").at("projectId");
+        const fs::path outsideDir = f.dir / "fs12-outside";
+        fs::create_directories(outsideDir);
+        const fs::path outsideFile = outsideDir / "secret.txt";
+        writeFile(outsideFile, "do-not-delete");
+        fs::create_directory_symlink(outsideDir, f.folder() / "LinkedParent");
+
+        const std::string assetId = hex32();
+        sql(f.database,
+            "INSERT INTO nodetool_assets (id, user_id, project_id, parent_id, name, content_type, workspace_path, size, favorite, created_at, updated_at) "
+            "VALUES ('" + assetId + "', '1', '" + project + "', '1', 'secret.txt', 'text/plain', 'LinkedParent/secret.txt', 13, 0, "
+            "'2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')");
+
+        auto client = connect(f.database);
+        (void)okValue(client->call("assets.delete", {{"id", assetId}}).wait(), "FS-12 assets.delete");
+        require(fs::exists(outsideFile) && readFile(outsideFile) == "do-not-delete",
+                "FS-12: symlinked parent did not redirect asset deletion outside project folder");
+        require(rowCount(f, assetId) == "0", "FS-12: asset row removed");
+        close(client);
+        finish(f);
+    }
+#endif
+
+    // FS-14: failed assets.replaceBytes preserves previous bytes on DB failure and crash recovery.
+    {
+        const Fixture f = makeFixture("gaps-fs14-replace-rollback");
+        auto client = connect(f.database);
+        const Json staged = stage(*client, f, "KeepMe.txt", "original-bytes");
+        const std::string id = staged.at("handle");
+        (void)okValue(client->call("assets.import", {{"handle", id}}).wait(), "FS-14 import");
+        require(readFile(imported(f, "KeepMe.txt")) == "original-bytes", "FS-14 initial bytes");
+
+        // (a) SQLite UPDATE failure restores original bytes on disk and cleans staging.
+        sql(f.database,
+            "CREATE TRIGGER test_fs14_fail_update BEFORE UPDATE ON nodetool_assets "
+            "BEGIN SELECT RAISE(ABORT, 'fs14-boom'); END");
+        const Json next = stage(*client, f, "KeepMe.txt", "corrupted-new-bytes");
+        const auto failRes = client->call("assets.replaceBytes", {{"id", id}, {"handle", next.at("handle")}}).wait();
+        require(!failRes && failRes.error().code == Errc::Internal,
+                "FS-14: DB failure returns Internal: " + (failRes ? std::string("ok") : describe(failRes.error())));
+        require(readFile(imported(f, "KeepMe.txt")) == "original-bytes",
+                "FS-14: failed replaceBytes restored original asset bytes on disk");
+        require(stagingEmpty(f), "FS-14: staging cleaned after rollback");
+        sql(f.database, "DROP TRIGGER test_fs14_fail_update");
+        close(client);
+        stopDaemon(f.database);
+
+        // (b) Crash after disk replacement before DB commit restores original bytes on restart.
+        const std::string recHandle = hex32();
+        const fs::path stagingDir = f.folder() / ".nodetool" / "staging";
+        fs::create_directories(stagingDir);
+        writeFile(imported(f, "KeepMe.txt"), "crashed-new-bytes");
+        writeFile(stagingDir / (recHandle + ".bak"), "original-bytes");
+        const Json recEntry = {
+            {"handle", recHandle},
+            {"assetId", id},
+            {"target", "Imported/KeepMe.txt"},
+            {"state", "replaced"},
+            {"existedBefore", true},
+            {"backup", recHandle + ".bak"},
+            {"nextUpdatedAt", "2099-01-01T00:00:00.000Z"},
+            {"newSha256", wire::sha256Hex("crashed-new-bytes")},
+            {"origSha256", wire::sha256Hex("original-bytes")},
+        };
+        writeFile(stagingDir / (recHandle + ".json"), recEntry.dump());
+
+        auto reopened = connect(f.database);
+        require(readFile(imported(f, "KeepMe.txt")) == "original-bytes",
+                "FS-14: startup recovery restored original asset bytes from backup");
+        require(stagingEmpty(f), "FS-14: startup recovery cleaned staging backup and journal");
+        close(reopened);
+        stopDaemon(f.database);
+
+        // (c) Closure F4: an external in-place edit sharing the same inode must NOT be
+        //     overwritten by recovery, and the journal + backup must be retained.
+        const std::string recHandleInPlace = hex32();
+        fs::create_directories(stagingDir);
+        writeFile(imported(f, "KeepMe.txt"), "crashed-new-bytes");
+        const auto placedFacts = server::gapfiles::factsOf(imported(f, "KeepMe.txt"));
+        require(placedFacts.has_value() && placedFacts->regular, "F4: stat placed target");
+        writeFile(stagingDir / (recHandleInPlace + ".bak"), "original-bytes");
+        const Json inPlaceEntry = {
+            {"handle", recHandleInPlace},
+            {"assetId", id},
+            {"target", "Imported/KeepMe.txt"},
+            {"state", "replaced"},
+            {"existedBefore", true},
+            {"backup", recHandleInPlace + ".bak"},
+            {"nextUpdatedAt", "2099-01-01T00:00:00.000Z"},
+            {"newSha256", wire::sha256Hex("crashed-new-bytes")},
+            {"origSha256", wire::sha256Hex("original-bytes")},
+            {"device", placedFacts->device},
+            {"inode", placedFacts->inode},
+        };
+        writeFile(stagingDir / (recHandleInPlace + ".json"), inPlaceEntry.dump());
+        // Overwrite in-place (truncating the existing inode) with external user edits.
+        writeFile(imported(f, "KeepMe.txt"), "external-in-place-edit");
+        const auto editedFacts = server::gapfiles::factsOf(imported(f, "KeepMe.txt"));
+        require(editedFacts.has_value() && editedFacts->device == placedFacts->device &&
+                    editedFacts->inode == placedFacts->inode,
+                "F4: in-place edit kept the same inode");
+        {
+            auto store = okValue(server::GapStore::open({f.database, "test-f4"}), "F4 GapStore::open");
+            store.reset();
+        }
+        require(readFile(imported(f, "KeepMe.txt")) == "external-in-place-edit",
+                "F4: recovery preserved external in-place edit despite identical inode");
+        require(fs::exists(stagingDir / (recHandleInPlace + ".json")) &&
+                    fs::exists(stagingDir / (recHandleInPlace + ".bak")),
+                "F4: recovery retained journal and backup on target divergence");
+        fs::remove(stagingDir / (recHandleInPlace + ".json"));
+        fs::remove(stagingDir / (recHandleInPlace + ".bak"));
+
+        // (d) Closure F3: a SQLite error checking commit status during recover() must NOT
+        //     roll back committed bytes with a stale backup; it retains the journal until retry.
+        const std::string recHandleDbErr = hex32();
+        sql(f.database, "UPDATE nodetool_assets SET updated_at = '2099-01-01T00:00:00.000Z' WHERE id = '" + id + "'");
+        writeFile(imported(f, "KeepMe.txt"), "committed-new-bytes");
+        writeFile(stagingDir / (recHandleDbErr + ".bak"), "stale-backup-bytes");
+        const Json dbErrEntry = {
+            {"handle", recHandleDbErr},
+            {"assetId", id},
+            {"target", "Imported/KeepMe.txt"},
+            {"state", "replaced"},
+            {"existedBefore", true},
+            {"backup", recHandleDbErr + ".bak"},
+            {"nextUpdatedAt", "2099-01-01T00:00:00.000Z"},
+            {"newSha256", wire::sha256Hex("committed-new-bytes")},
+            {"origSha256", wire::sha256Hex("stale-backup-bytes")},
+        };
+        writeFile(stagingDir / (recHandleDbErr + ".json"), dbErrEntry.dump());
+        sql(f.database, "ALTER TABLE nodetool_assets RENAME TO nodetool_assets_hidden");
+        try {
+            auto store = okValue(server::GapStore::open({f.database, "test-f3-err"}), "F3 GapStore::open under DB error");
+            store.reset();
+        } catch (...) {
+            sql(f.database, "ALTER TABLE nodetool_assets_hidden RENAME TO nodetool_assets");
+            throw;
+        }
+        require(readFile(imported(f, "KeepMe.txt")) == "committed-new-bytes",
+                "F3: DB error during recover() did not overwrite committed bytes with stale backup");
+        require(fs::exists(stagingDir / (recHandleDbErr + ".json")) &&
+                    fs::exists(stagingDir / (recHandleDbErr + ".bak")),
+                "F3: DB error during recover() retained journal and backup");
+        sql(f.database, "ALTER TABLE nodetool_assets_hidden RENAME TO nodetool_assets");
+        {
+            auto store = okValue(server::GapStore::open({f.database, "test-f3-ok"}), "F3 GapStore::open after DB restored");
+            store.reset();
+        }
+        require(readFile(imported(f, "KeepMe.txt")) == "committed-new-bytes",
+                "F3: committed bytes preserved after successful retry recovery");
+        require(stagingEmpty(f), "F3: staging cleaned once DB commit status confirmed");
+        finish(f);
+    }
+
+    // FS-15: assets.rescan with pruneMissing=true must NOT delete rows on EACCES,
+    // while still pruning confirmed ENOENT rows.
+#if !defined(_WIN32)
+    if (::geteuid() != 0) {
+        const Fixture f = makeFixture("gaps-fs15-rescan-eacces");
+        const std::string project = f.users.at("1").at("projectId");
+        const fs::path lockedDir = f.folder() / "LockedDir";
+        const fs::path goneDir = f.folder() / "GoneDir";
+        fs::create_directories(lockedDir);
+        fs::create_directories(goneDir);
+        writeFile(lockedDir / "protected.txt", "keep-me");
+        const std::string lockedId = hex32();
+        const std::string goneId = hex32();
+        sql(f.database,
+            "INSERT INTO nodetool_assets (id, user_id, project_id, parent_id, name, content_type, workspace_path, size, favorite, created_at, updated_at) "
+            "VALUES ('" + lockedId + "', '1', '" + project + "', '1', 'protected.txt', 'text/plain', 'LockedDir/protected.txt', 7, 0, "
+            "'2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')");
+        sql(f.database,
+            "INSERT INTO nodetool_assets (id, user_id, project_id, parent_id, name, content_type, workspace_path, size, favorite, created_at, updated_at) "
+            "VALUES ('" + goneId + "', '1', '" + project + "', '1', 'removed.txt', 'text/plain', 'GoneDir/removed.txt', 4, 0, "
+            "'2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')");
+
+        auto client = connect(f.database);
+        fs::permissions(lockedDir, fs::perms::none, fs::perm_options::replace);
+        try {
+            const Json scan = okValue(
+                client->call("assets.rescan", {{"projectId", project}, {"pruneMissing", true}}).wait(),
+                "FS-15 rescan with pruneMissing").result;
+            require(rowCount(f, lockedId) == "1", "FS-15: EACCES asset row was NOT pruned: " + scan.dump());
+            require(rowCount(f, goneId) == "0", "FS-15: confirmed ENOENT asset row WAS pruned: " + scan.dump());
+            require(scan.at("pruned").get<int>() >= 1 && scan.at("pruned").get<int>() == scan.at("missing").get<int>(),
+                    "FS-15: only confirmed missing rows were pruned: " + scan.dump());
+            require(scan.at("errors").get<int>() == 1, "FS-15: exactly one indeterminate EACCES error counted: " + scan.dump());
+        } catch (...) {
+            fs::permissions(lockedDir, fs::perms::owner_all, fs::perm_options::replace);
+            throw;
+        }
+        fs::permissions(lockedDir, fs::perms::owner_all, fs::perm_options::replace);
+        close(client);
+        finish(f);
+    }
+#endif
+
+    // FS-16: Unicode folder renames must update descendant asset rows (multibyte UTF-8 length != char count).
+    {
+        const Fixture f = makeFixture("gaps-fs16-unicode-rename");
+        const std::string project = f.users.at("1").at("projectId");
+        auto client = connect(f.database);
+        const Json created = okValue(
+            client->call("assets.createFolder", {{"name", "Caf\xC3\xA9"}, {"projectId", project}, {"parentId", "1"}}).wait(),
+            "FS-16 createFolder Cafe").result;
+        const std::string cafeId = created.at("id").get<std::string>();
+        const fs::path cafeDir = f.folder() / wire::pathFromUtf8("Caf\xC3\xA9");
+        writeFile(cafeDir / "clip.txt", "cafe-bytes");
+        const std::string assetId = hex32();
+        sql(f.database,
+            "INSERT INTO nodetool_assets (id, user_id, project_id, parent_id, name, content_type, workspace_path, size, favorite, created_at, updated_at) "
+            "VALUES ('" + assetId + "', '1', '" + project + "', '" + cafeId + "', 'clip.txt', 'text/plain', 'Caf\xC3\xA9/clip.txt', 10, 0, "
+            "'2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')");
+
+        const Json renamed1 = okValue(
+            client->call("assets.updateMetadata", {{"id", cafeId}, {"name", "\xE9\x9F\xB3\xE6\xA5\xBD"}}).wait(),
+            "FS-16 rename Cafe -> Ongaku").result;
+        const std::string ongakuId = renamed1.at("id").get<std::string>();
+        require(fs::exists(f.folder() / wire::pathFromUtf8("\xE9\x9F\xB3\xE6\xA5\xBD") / "clip.txt"),
+                "FS-16: file moved on disk to Unicode folder");
+        require(sqlText(f.database, "SELECT workspace_path FROM nodetool_assets WHERE id = '" + assetId + "'") ==
+                    "\xE9\x9F\xB3\xE6\xA5\xBD/clip.txt",
+                "FS-16: descendant asset row rewritten after 2-byte UTF-8 folder rename");
+
+        (void)okValue(
+            client->call("assets.updateMetadata", {{"id", ongakuId}, {"name", "ASCII"}}).wait(),
+            "FS-16 rename Ongaku -> ASCII");
+        require(fs::exists(f.folder() / "ASCII" / "clip.txt"), "FS-16: file moved on disk to ASCII folder");
+        require(sqlText(f.database, "SELECT workspace_path FROM nodetool_assets WHERE id = '" + assetId + "'") == "ASCII/clip.txt",
+                "FS-16: descendant asset row rewritten after 3-byte UTF-8 folder rename");
+        close(client);
+        finish(f);
+    }
+}
+
 } // namespace
 
 int main(int argc, char** argv) try {
@@ -1146,12 +1525,12 @@ int main(int argc, char** argv) try {
                      {"recoveryRefusesEscapingTarget", recoveryRefusesEscapingTarget},
                      {"replaceBytesRefusesEscapingTarget", replaceBytesRefusesEscapingTarget},
                      {"rescanAndLikeEscape", rescanAndLikeEscape},
-                     {"lifecycle", lifecycle},
                      {"projects", projects},
                      {"nodeOracle", nodeOracle},
                      {"manageWrites", manageWrites},
                      {"manageRefusals", manageRefusals},
-                     {"manageOracle", manageOracle}});
+                     {"manageOracle", manageOracle},
+                     {"fsHardeningRegressions", fsHardeningRegressions}});
 } catch (...) {
     return EXIT_FAILURE;
 }

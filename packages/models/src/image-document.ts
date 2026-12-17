@@ -33,6 +33,13 @@ export interface ImageDocumentData {
   layerBindings: LayerWorkflowBinding[];
 }
 
+export interface ImageDocumentSummary {
+  id: string;
+  name: string;
+  updated_at: string;
+  thumbnail_asset_id: string | null;
+}
+
 export interface ImageDocumentResponse {
   id: string;
   projectId: string;
@@ -313,6 +320,43 @@ export class ImageDocument extends DBModel {
       .orderBy(desc(imageDocuments.updated_at))
       .limit(limit);
     return rows.map((r: Record<string, unknown>) => new ImageDocument(r));
+  }
+
+  /**
+   * Lightweight project listing that omits the serialized `document` payload
+   * (which can hold megabytes of inline raster layer data per sketch).
+   */
+  static async listSummariesByProject(
+    projectId: string,
+    userId: string,
+    limit = 50
+  ): Promise<ImageDocumentSummary[]> {
+    const db = getPortableDb();
+    const rows = await db
+      .select({
+        id: imageDocuments.id,
+        name: imageDocuments.name,
+        updated_at: imageDocuments.updated_at,
+        thumbnail_asset_id: imageDocuments.thumbnail_asset_id
+      })
+      .from(imageDocuments)
+      .where(
+        and(
+          projectScopeCondition(imageDocuments.project_id, userId, projectId),
+          eq(imageDocuments.user_id, userId)
+        )
+      )
+      .orderBy(desc(imageDocuments.updated_at))
+      .limit(limit);
+    return rows.map((row) => ({
+      id: String(row.id),
+      name: String(row.name),
+      updated_at: String(row.updated_at),
+      thumbnail_asset_id:
+        typeof row.thumbnail_asset_id === "string"
+          ? row.thumbnail_asset_id
+          : null
+    }));
   }
 
   static async updateDoc(

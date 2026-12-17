@@ -11,6 +11,7 @@ import { useNotificationStore } from "../../stores/NotificationStore";
 import { useWorkers, type WorkerInstance } from "../../hooks/useWorkers";
 import { reloadComfyNodeCatalog } from "../../serverState/useComfyNodeMetadata";
 import { trpcClient } from "../../trpc/client";
+import { isCloudProfile } from "../../lib/runtimeConfig";
 import {
   EditorButton,
   EditorMenu,
@@ -48,7 +49,9 @@ const ComfyTargetSelector: React.FC = memo(function ComfyTargetSelector() {
   const isComfy = useNodes(
     (state) => state.workflow?.run_mode === COMFY_RUN_MODE
   );
-  return isComfy ? <TargetMenu /> : null;
+  // The cloud runs Comfy workflows on Comfy Cloud only, so there is nothing
+  // to choose there.
+  return isComfy && !isCloudProfile() ? <TargetMenu /> : null;
 });
 
 const TargetMenu: React.FC = () => {

@@ -23,6 +23,7 @@
 import { compileShotPresets } from "@nodetool-ai/presets";
 import { presetCatalog } from "../../lib/presets/catalog";
 import { useCallback } from "react";
+import { useTranslation } from "react-i18next";
 import { assertProductionGenerationAllowed } from "@nodetool-ai/protocol";
 import { modelTakesReferenceVideo } from "@nodetool-ai/timeline";
 import type {
@@ -43,6 +44,7 @@ import type {
   MediaEditRequest
 } from "@nodetool-ai/timeline";
 import {
+  boardEntityIdsWithShots,
   clipPromptFor,
   entitiesForShot,
   injectEntities,
@@ -60,6 +62,7 @@ import {
   applyBlockoutToClipRequest,
   type ClipBlockoutSource
 } from "../../lib/storyboard/blockoutRequest";
+import { toShotModelRef } from "../../lib/storyboard/shotModelRef";
 import { useEntities } from "../../serverState/useEntities";
 import {
   useImageModelsByProvider,
@@ -78,6 +81,9 @@ import { fetchShotDurationSeconds } from "./useShotDuration";
 import { CLIP_RESOLUTION, STILL_RESOLUTION } from "./renderSpec";
 import { getErrorMessage } from "../../utils/errorHandling";
 import { useLastModelStore } from "../../stores/lastModelStore";
+import { useNotificationStore } from "../../stores/NotificationStore";
+import { openProviderOnboarding } from "../../stores/ProviderOnboardingStore";
+import { openSettingsTab } from "../../components/workspace/openPageTab";
 
 /**
  * Shots with a start in flight, before `registerJob` marks them active in the
@@ -208,6 +214,7 @@ interface UseGenerateShotResult {
 }
 
 export const useGenerateShot = (): UseGenerateShotResult => {
+  const { t } = useTranslation();
   const registerJob = useStoryboardGenerationStore(
     (state) => state.registerJob
   );
@@ -221,8 +228,59 @@ export const useGenerateShot = (): UseGenerateShotResult => {
   const { models: imageModels } = useImageModelsByProvider();
   const { models: videoModels } = useVideoModelsByProvider();
 
+  /**
+   * Upgrade the shot-failure toast with an actionable one-click fix when a
+   * video model is missing, unavailable, or incompatible. Uses the same
+   * `dedupeKey` as `recordStartFailure` so the user gets one crisp toast with
+   * a direct recovery button instead of two notifications.
+   */
+  const notifyClipModelFix = useCallback(
+    (
+      boardId: string,
+      shotId: string,
+      message: string,
+      clearStaleModel: boolean
+    ) => {
+      const hasVideoModels = videoModels.length > 0;
+      useNotificationStore.getState().addNotification({
+        type: "error",
+        alert: true,
+        dismissable: true,
+        dedupeKey: `storyboard-shot-failed:${shotId}`,
+        replaceExisting: true,
+        content: message,
+        action: hasVideoModels
+          ? {
+              label: t("screens4_20.storyboard.errors.chooseModelAction", {
+                defaultValue: "Choose model"
+              }),
+              onClick: () => {
+                if (clearStaleModel) {
+                  useStoryboardStore
+                    .getState()
+                    .updateShot(boardId, shotId, { clip_model: undefined });
+                }
+                openSettingsTab("providers", "default-models");
+              }
+            }
+          : {
+              label: t("screens4_20.storyboard.errors.connectProviderAction", {
+                defaultValue: "Connect a provider"
+              }),
+              onClick: () => {
+                openProviderOnboarding({
+                  capability: "text_to_video",
+                  reason: message
+                });
+              }
+            }
+      });
+    },
+    [t, videoModels.length]
+  );
+
   const boardEntities = useCallback(
-    (entityIds: string[] | undefined): Entity[] => {
+    (entityIds: readonly string[] | undefined): Entity[] => {
       if (!entityIds || entityIds.length === 0 || !allEntities) {
         return [];
       }
@@ -371,12 +429,16 @@ export const useGenerateShot = (): UseGenerateShotResult => {
       const model = modelOverride ?? shot.still_model ?? board?.imageModel;
       const style = board?.style ?? "";
       const aspectRatio = board?.aspectRatio ?? "16:9";
-      const entities = entitiesForShot(shot, boardEntities(board?.entityIds));
+      const entities = entitiesForShot(
+        shot,
+        boardEntities(boardEntityIdsWithShots(board?.entityIds ?? [], [shot]))
+      );
       const entityIds = entities.map((e) => e.id);
       // Entities with reference images ride as `entity://` tokens when the
-      // board's still model can edit — the server expands them into prompt
-      // text and routes the reference images into the provider call.
-      // Otherwise season descriptors client-side only.
+      // board's still model can edit — or while its catalog entry has not
+      // loaded yet, in which case the server checks image_to_image support
+      // before routing the bytes. A catalog model known to lack image_to_image
+      // gets descriptors seasoned client-side only.
       const stillModel = model?.id
         ? imageModels.find(
             (candidate) =>
@@ -385,7 +447,9 @@ export const useGenerateShot = (): UseGenerateShotResult => {
         : undefined;
       const useEditModel =
         hasReferenceImage(entities) &&
-        !!stillModel?.supported_tasks?.includes("image_to_image");
+        (stillModel === undefined
+          ? true
+          : !!stillModel.supported_tasks?.includes("image_to_image"));
       const compiled = compileShotPresets(shot, board?.look_preset_ids ?? [], {
         catalog: presetCatalog,
         modelId: model?.id ?? "",
@@ -411,18 +475,19 @@ export const useGenerateShot = (): UseGenerateShotResult => {
         resolution: STILL_RESOLUTION,
         variations: 1
       };
-      if (model) {
-        data.provider = model.provider;
-        data.model = model.id;
+      const shotModel = model ? toShotModelRef(model) : undefined;
+      if (shotModel) {
+        data.provider = shotModel.provider;
+        data.model = shotModel.id;
         useStoryboardStore
           .getState()
-          .updateShot(boardId, shot.id, { still_model: model });
+          .updateShot(boardId, shot.id, { still_model: shotModel });
         useLastModelStore.getState().remember("image", {
-          provider: model.provider,
-          model: model.id
+          provider: shotModel.provider,
+          model: shotModel.id
         });
       }
-      const renderShot = model ? { ...shot, still_model: model } : shot;
+      const renderShot = shotModel ? { ...shot, still_model: shotModel } : shot;
       await startDirectGeneration(
         boardId,
         renderShot,
@@ -457,21 +522,35 @@ export const useGenerateShot = (): UseGenerateShotResult => {
           candidate.id === model?.id && candidate.provider === model.provider
       );
       if (model && !selectedModel) {
-        const message = `The remembered clip model ${model.name ?? model.id} is no longer available. Choose another model.`;
+        const message = t(
+          "screens4_20.storyboard.errors.rememberedClipModelUnavailable",
+          {
+            model: model.name ?? model.id,
+            defaultValue:
+              "The remembered clip model {{model}} is no longer available. Choose another model."
+          }
+        );
         recordStartFailure(shot.id, boardId, "clip", message);
+        notifyClipModelFix(boardId, shot.id, message, true);
         throw new Error(message);
       }
       let sourceAssetId: string | undefined;
       if (renderMode === "keyframe") {
         if (!shot.keyframe) {
           throw new Error(
-            "Shot has no keyframe to animate. Generate a still first, or set its render mode to direct."
+            t("screens4_20.storyboard.errors.missingKeyframe", {
+              defaultValue:
+                "Shot has no keyframe to animate. Generate a still first, or set its render mode to direct."
+            })
           );
         }
         sourceAssetId = assetIdFromRef(shot.keyframe);
         if (!sourceAssetId) {
           throw new Error(
-            "The shot's still has no stored asset to animate. Generate a still first."
+            t("screens4_20.storyboard.errors.missingStillAsset", {
+              defaultValue:
+                "The shot's still has no stored asset to animate. Generate a still first."
+            })
           );
         }
       }
@@ -501,7 +580,10 @@ export const useGenerateShot = (): UseGenerateShotResult => {
         },
         renderMode
       );
-      const entities = entitiesForShot(shot, boardEntities(board?.entityIds));
+      const entities = entitiesForShot(
+        shot,
+        boardEntities(boardEntityIdsWithShots(board?.entityIds ?? [], [shot]))
+      );
       const entityIds = entities.map((entity) => entity.id);
       const referenceAssetIds = [
         ...new Set(
@@ -550,7 +632,10 @@ export const useGenerateShot = (): UseGenerateShotResult => {
         productionCandidates[0]?.referenceAssetIds.length === 0;
       if (nothingToReference && shot.render_mode !== undefined) {
         throw new Error(
-          "Reference mode requires at least one resolved reference image."
+          t("screens4_20.storyboard.errors.missingReferenceImage", {
+            defaultValue:
+              "Reference mode requires at least one resolved reference image."
+          })
         );
       }
       const blockout = options?.blockout;
@@ -572,8 +657,16 @@ export const useGenerateShot = (): UseGenerateShotResult => {
         selectedModel &&
         !modelMatchesTask(selectedModel.supported_tasks, requiredTask)
       ) {
-        const message = `Choose a clip model that supports ${requiredTask.replaceAll("_", " ")} for this shot.`;
+        const message = t(
+          "screens4_20.storyboard.errors.unsupportedClipTask",
+          {
+            task: requiredTask.replaceAll("_", " "),
+            defaultValue:
+              "Choose a clip model that supports {{task}} for this shot."
+          }
+        );
         recordStartFailure(shot.id, boardId, "clip", message);
+        notifyClipModelFix(boardId, shot.id, message, false);
         throw new Error(message);
       }
       let data: Record<string, unknown> = {
@@ -613,22 +706,23 @@ export const useGenerateShot = (): UseGenerateShotResult => {
       if (requestedDurationMs !== undefined) {
         data.duration = requestedDurationMs / 1000;
       }
-      if (model) {
-        data.provider = model.provider;
-        data.model = model.id;
+      const shotModel = model ? toShotModelRef(model) : undefined;
+      if (shotModel) {
+        data.provider = shotModel.provider;
+        data.model = shotModel.id;
         useStoryboardStore
           .getState()
-          .updateShot(boardId, shot.id, { clip_model: model });
+          .updateShot(boardId, shot.id, { clip_model: shotModel });
         useLastModelStore.getState().remember("video", {
-          provider: model.provider,
-          model: model.id
+          provider: shotModel.provider,
+          model: shotModel.id
         });
         useLastModelStore.getState().rememberForTask("video", requiredTask, {
-          provider: model.provider,
-          model: model.id
+          provider: shotModel.provider,
+          model: shotModel.id
         });
       }
-      const renderShot = model ? { ...shot, clip_model: model } : shot;
+      const renderShot = shotModel ? { ...shot, clip_model: shotModel } : shot;
       await Promise.all(
         productionCandidates.map((production) =>
           startDirectGeneration(
@@ -654,7 +748,9 @@ export const useGenerateShot = (): UseGenerateShotResult => {
       boardEntities,
       renderContext,
       videoModels,
-      recordStartFailure
+      recordStartFailure,
+      notifyClipModelFix,
+      t
     ]
   );
 
@@ -719,7 +815,10 @@ export const useGenerateShot = (): UseGenerateShotResult => {
         provider: model?.provider ?? "",
         model: model?.id ?? ""
       });
-      const failPreflight = (message: string): never => {
+      const failPreflight = (
+        message: string,
+        clipModelFix?: { clearStaleModel: boolean }
+      ): never => {
         recordStartFailure(
           shot.id,
           boardId,
@@ -728,43 +827,83 @@ export const useGenerateShot = (): UseGenerateShotResult => {
           capturedMediaEdit,
           acceptedShotStatus
         );
+        if (clipModelFix) {
+          notifyClipModelFix(
+            boardId,
+            shot.id,
+            message,
+            clipModelFix.clearStaleModel
+          );
+        }
         throw new Error(message);
       };
       if (!shot.clip) {
         return failPreflight(
-          "Shot has no clip to revise — generate one first."
+          t("screens4_20.storyboard.errors.missingClipToRevise", {
+            defaultValue: "Shot has no clip to revise — generate one first."
+          })
         );
       }
       if (prompt.length === 0) {
-        return failPreflight("A revision instruction is required.");
+        return failPreflight(
+          t("screens4_20.storyboard.errors.missingRevisionInstruction", {
+            defaultValue: "A revision instruction is required."
+          })
+        );
       }
       if (!sourceAssetId) {
         return failPreflight(
-          "The shot's clip has no stored asset to revise. Render it again."
+          t("screens4_20.storyboard.errors.missingClipAsset", {
+            defaultValue:
+              "The shot's clip has no stored asset to revise. Render it again."
+          })
         );
       }
       if (!model) {
-        return failPreflight("Choose a video model before revising this shot.");
+        const message = t(
+          "screens4_20.storyboard.errors.missingVideoModelToRevise",
+          {
+            defaultValue: "Choose a video model before revising this shot."
+          }
+        );
+        return failPreflight(message, { clearStaleModel: false });
       }
       const selectedModel = videoModels.find(
         (candidate) =>
           candidate.id === model.id && candidate.provider === model.provider
       );
       if (videoModels.length > 0 && !selectedModel) {
-        const message = `The remembered clip model ${model.name ?? model.id} is no longer available. Choose another model.`;
-        return failPreflight(message);
+        const message = t(
+          "screens4_20.storyboard.errors.rememberedClipModelUnavailable",
+          {
+            model: model.name ?? model.id,
+            defaultValue:
+              "The remembered clip model {{model}} is no longer available. Choose another model."
+          }
+        );
+        return failPreflight(message, { clearStaleModel: true });
       }
       if (
         selectedModel &&
         !modelMatchesTask(selectedModel.supported_tasks, "video_to_video")
       ) {
-        const message =
-          "Choose a clip model that supports video to video for this shot.";
-        return failPreflight(message);
+        const message = t(
+          "screens4_20.storyboard.errors.unsupportedVideoToVideo",
+          {
+            defaultValue:
+              "Choose a clip model that supports video to video for this shot."
+          }
+        );
+        return failPreflight(message, { clearStaleModel: false });
       }
       if (!durationSeconds || !Number.isFinite(durationSeconds)) {
-        const message =
-          "Edit video requires a positive playable shot duration.";
+        const message = t(
+          "screens4_20.storyboard.errors.invalidShotDuration",
+          {
+            defaultValue:
+              "Edit video requires a positive playable shot duration."
+          }
+        );
         return failPreflight(message);
       }
       const source = createMediaEditSourceContext({
@@ -800,7 +939,7 @@ export const useGenerateShot = (): UseGenerateShotResult => {
         request
       );
     },
-    [startDirectGeneration, recordStartFailure, videoModels]
+    [startDirectGeneration, recordStartFailure, videoModels, notifyClipModelFix, t]
   );
 
   /**
@@ -867,7 +1006,10 @@ export const useGenerateShot = (): UseGenerateShotResult => {
     ): Promise<void> => {
       if (isShotBusy(shot.id)) {
         throw new Error(
-          "The first shot is already rendering. Wait for it to finish."
+          t("screens4_20.storyboard.errors.firstShotAlreadyRendering", {
+            defaultValue:
+              "The first shot is already rendering. Wait for it to finish."
+          })
         );
       }
       // No render record: the clip is compiled from the whole board, not from
@@ -885,7 +1027,7 @@ export const useGenerateShot = (): UseGenerateShotResult => {
         oneTake
       );
     },
-    [startDirectGeneration]
+    [startDirectGeneration, t]
   );
 
   const retryFailedRequest = useCallback(
@@ -893,7 +1035,11 @@ export const useGenerateShot = (): UseGenerateShotResult => {
       const record =
         useStoryboardGenerationStore.getState().requestRecords[requestId];
       if (!record) {
-        throw new Error("The failed render record is no longer available.");
+        throw new Error(
+          t("screens4_20.storyboard.errors.failedRecordUnavailable", {
+            defaultValue: "The failed render record is no longer available."
+          })
+        );
       }
       const board = useStoryboardStore.getState().getBoard(record.boardId);
       const shot = board?.shots.find(
@@ -902,7 +1048,11 @@ export const useGenerateShot = (): UseGenerateShotResult => {
       if (!shot) {
         // Nothing left to retry: settle the record so it stops being offered.
         useStoryboardGenerationStore.getState().markRequestRetried(requestId);
-        throw new Error("The shot for this failed render no longer exists.");
+        throw new Error(
+          t("screens4_20.storyboard.errors.failedShotMissing", {
+            defaultValue: "The shot for this failed render no longer exists."
+          })
+        );
       }
       const operation = record.operation;
       if (!operation) {
@@ -960,7 +1110,7 @@ export const useGenerateShot = (): UseGenerateShotResult => {
       );
       useStoryboardGenerationStore.getState().markRequestRetried(requestId);
     },
-    [generateClip, generateKeyframe, startDirectGeneration]
+    [generateClip, generateKeyframe, startDirectGeneration, t]
   );
 
   return {

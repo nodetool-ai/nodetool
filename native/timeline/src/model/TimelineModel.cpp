@@ -1093,6 +1093,16 @@ const nt::Clip* TimelineModel::findClip(const QString& clipId) const {
 }
 
 void TimelineModel::pushCommand(std::unique_ptr<QUndoCommand> command) {
+    if (m_stager && (m_stagingDepth > 0 || (!m_applyingEdit.isEmpty() && m_stageNext.contains(m_applyingEdit)))) {
+        if (const auto* document = dynamic_cast<const DocumentCommand*>(command.get())) {
+            m_stageNext.remove(m_applyingEdit);
+            // A caller that showed the change before committing it put the document back first.
+            if (m_root != document->beforeRoot()) { replaceRoot(document->beforeRoot()); }
+            ++m_stagedCommits;
+            m_stager(StagedCommit{document->text(), m_applyingEdit, m_applyingPayload, document->beforeRoot(), document->afterRoot()});
+            return;
+        }
+    }
     const Measurement measurement(*this, "undo_stack");
     const QScopedValueRollback<bool> pushing(m_pushingCommand, true);
     // QUndoStack takes ownership and destroys discarded commands on the UI thread.
@@ -1367,6 +1377,8 @@ quint64 TimelineModel::applyEdit(const QString& name, const QJsonObject& payload
     }
 
     const auto token = nextCommandToken();
+    const QScopedValueRollback<QString> applying(m_applyingEdit, name);
+    const QScopedValueRollback<QJsonObject> applyingPayload(m_applyingPayload, payload);
     const QHash<QString, QString> musicLabels{
         {QStringLiteral("insert_time"), tr("Insert silence")},
         {QStringLiteral("delete_time"), tr("Delete section")},

@@ -21,6 +21,7 @@ import {
   EmptyState,
   FlexColumn,
   FlexRow,
+  ICON_SIZE,
   Text,
   TextInput,
   MOTION,
@@ -45,6 +46,10 @@ interface SaveInput {
 }
 
 const QUERY_KEY = ["custom-providers"];
+
+/** Search words that match the Custom providers section on Models & providers. */
+export const CUSTOM_PROVIDERS_KEYWORDS =
+  "custom providers endpoints base url openai compatible proxy gateway router";
 
 interface DraftState {
   slug: string;
@@ -100,47 +105,50 @@ const ProviderRow = memo(function ProviderRow({
   return (
     <Card
       variant="outlined"
-      padding="compact"
+      padding="spacious"
+      radius="lg"
       sx={{
         display: "flex",
         flexDirection: { xs: "column", sm: "row" },
         alignItems: { xs: "stretch", sm: "center" },
-        gap: theme.spacing(3),
-        borderRadius: BORDER_RADIUS.lg,
+        gap: theme.spacing(SPACING.lg),
         border: `1px solid ${theme.vars.palette.divider}`,
         transition: MOTION.border,
         "&:hover": { borderColor: theme.vars.palette.divider }
       }}
     >
-      <FlexRow align="center" gap={3} sx={{ flex: 1, minWidth: 0 }}>
+      <FlexRow align="flex-start" gap={SPACING.lg} sx={{ flex: 1, minWidth: 0 }}>
         <FlexRow
           align="center"
           justify="center"
           sx={{
-            width: 48,
-            height: 48,
-            minWidth: 48,
+            width: 40,
+            height: 40,
+            minWidth: 40,
             borderRadius: BORDER_RADIUS.lg,
             backgroundColor: theme.vars.palette.background.default
           }}
         >
-          <HubIcon sx={{ fontSize: 24, opacity: 0.7 }} />
+          <HubIcon
+            sx={{
+              fontSize: ICON_SIZE.lg,
+              color: theme.vars.palette.text.secondary
+            }}
+          />
         </FlexRow>
-        <FlexColumn sx={{ flex: 1, minWidth: 0, gap: theme.spacing(0.5) }}>
-          <FlexRow align="center" gap={0.5}>
-            <Text size="small" weight={600}>
-              {provider.name}
-            </Text>
+        <FlexColumn sx={{ flex: 1, minWidth: 0 }} gap={SPACING.xs}>
+          <FlexRow align="center" gap={SPACING.sm} wrap>
+            <Text>{provider.name}</Text>
             <Chip label={provider.provider_id} compact variant="outlined" />
             {provider.has_api_key && (
               <Chip label={t("i18n-cont-settings-01.customProviders.keySet")} compact variant="outlined" color="success" />
             )}
           </FlexRow>
-          <Caption sx={{ opacity: 0.55, wordBreak: "break-all" }}>
+          <Caption size="small" color="secondary" sx={{ wordBreak: "break-all" }}>
             {provider.base_url || t("i18n-cont-settings-01.customProviders.noEndpoint")}
           </Caption>
           {handListed > 0 && (
-            <Caption size="smaller" sx={{ opacity: 0.45 }}>
+            <Caption size="smaller" color="secondary">
               {t("i18n-cont-settings-01.customProviders.modelsListed", {
                 count: handListed,
                 formattedCount: new Intl.NumberFormat(i18n.language).format(handListed)
@@ -148,7 +156,7 @@ const ProviderRow = memo(function ProviderRow({
             </Caption>
           )}
           {testResult?.counts && testResult.ok && (
-            <FlexRow align="center" gap={0.5} sx={{ flexWrap: "wrap" }}>
+            <FlexRow align="center" gap={SPACING.xs} wrap>
               <Chip
                 label={t("i18n-cont-settings-01.customProviders.chatCount", { count: testResult.counts.language, formattedCount: new Intl.NumberFormat(i18n.language).format(testResult.counts.language) })}
                 compact
@@ -178,21 +186,30 @@ const ProviderRow = memo(function ProviderRow({
         </FlexColumn>
       </FlexRow>
 
-      <FlexRow align="center" gap={0.5} sx={{ flexWrap: "wrap" }}>
+      <FlexRow
+        align="center"
+        gap={SPACING.md}
+        wrap
+        sx={{ flexShrink: 0, justifyContent: { xs: "flex-start", sm: "flex-end" } }}
+      >
         <EditorButton
           density="compact"
           variant="text"
+          color="inherit"
           size="small"
           onClick={handleTest}
           loading={testing}
+          sx={{ whiteSpace: "nowrap" }}
         >
           {testing ? t("i18n-cont-settings-01.customProviders.testing") : t("i18n-cont-settings-01.customProviders.test")}
         </EditorButton>
         <EditorButton
           density="compact"
           variant="outlined"
+          color="inherit"
           size="small"
           onClick={handleEdit}
+          sx={{ whiteSpace: "nowrap" }}
         >
           {t("i18n-cont-settings-01.common.edit")}
         </EditorButton>
@@ -203,6 +220,7 @@ const ProviderRow = memo(function ProviderRow({
           color="error"
           startIcon={<DeleteIcon />}
           onClick={handleDelete}
+          sx={{ whiteSpace: "nowrap" }}
         >
           {t("i18n-cont-settings-01.common.remove")}
         </EditorButton>
@@ -211,14 +229,19 @@ const ProviderRow = memo(function ProviderRow({
   );
 });
 
+interface CustomProvidersSectionProps {
+  searchTerm?: string;
+}
+
 /**
  * Add any OpenAI-compatible endpoint as a provider — a proxy, a gateway, a
  * self-hosted router — without a code change. The card list mirrors the
  * built-in provider cards above it.
  */
-export const CustomProvidersSection = memo(function CustomProvidersSection() {
+export const CustomProvidersSection = memo(function CustomProvidersSection({
+  searchTerm = ""
+}: CustomProvidersSectionProps) {
   const { t } = useTranslation();
-  const theme = useTheme();
   const queryClient = useQueryClient();
   const addNotification = useNotificationStore((s) => s.addNotification);
 
@@ -417,43 +440,78 @@ export const CustomProvidersSection = memo(function CustomProvidersSection() {
   const handleCancelDelete = useCallback(() => setPendingDelete(null), []);
 
   const rows = providers ?? [];
+  const lowerSearch = searchTerm.trim().toLowerCase();
+  const matchesSectionKeywords =
+    !lowerSearch || CUSTOM_PROVIDERS_KEYWORDS.includes(lowerSearch);
+  const visibleRows = matchesSectionKeywords
+    ? rows
+    : rows.filter((provider) =>
+        [provider.name, provider.slug, provider.provider_id, provider.base_url]
+          .filter(Boolean)
+          .some((field) => field.toLowerCase().includes(lowerSearch))
+      );
+
+  if (lowerSearch && !matchesSectionKeywords && visibleRows.length === 0) {
+    return null;
+  }
+
   const envSlug = (draft.slug || "SLUG").toUpperCase();
 
   return (
-    <div>
-      <FlexRow
-        align="center"
-        justify="space-between"
-        sx={{ marginBottom: theme.spacing(3) }}
+    <div className="settings-section">
+      <Text
+        component="h2"
+        size="big"
+        id="custom-providers"
+        className="settings-heading"
       >
-        <FlexColumn gap={0.5}>
-          <Text size="normal" weight={600}>
-            {t("i18n-cont-settings-01.customProviders.heading")}
-          </Text>
-          <Caption sx={{ opacity: 0.55 }}>
+        {t("i18n-cont-settings-01.customProviders.heading")}
+      </Text>
+
+      <FlexRow
+        align="flex-start"
+        justify="space-between"
+        gap={SPACING.lg}
+        wrap
+        sx={{ mb: SPACING.xl }}
+      >
+        <FlexColumn gap={SPACING.xs} sx={{ flex: 1, minWidth: 0 }}>
+          <Text className="description">
             {t("i18n-cont-settings-01.customProviders.description")}
+          </Text>
+          <Caption
+            size="small"
+            color="secondary"
+            sx={{ lineHeight: 1.5, maxWidth: "60ch" }}
+          >
+            {t(
+              "i18n-cont-settings-01.customProviders.endpointHelper",
+              "Enter a full URL including the API version path (usually /v1). Endpoints and API keys are encrypted and saved to your account."
+            )}
           </Caption>
         </FlexColumn>
         <EditorButton
-          density="compact"
+          density="normal"
           variant="outlined"
-          size="small"
+          color="inherit"
+          size="medium"
           startIcon={<AddIcon />}
           onClick={handleAdd}
+          sx={{ flexShrink: 0, whiteSpace: "nowrap" }}
         >
           {t("i18n-cont-settings-01.customProviders.addEndpoint")}
         </EditorButton>
       </FlexRow>
 
-      {rows.length === 0 ? (
+      {visibleRows.length === 0 ? (
         <EmptyState
           variant="no-results"
           title={t("i18n-cont-settings-01.customProviders.emptyTitle")}
           description={t("i18n-cont-settings-01.customProviders.emptyDescription")}
         />
       ) : (
-        <FlexColumn sx={{ gap: theme.spacing(2) }}>
-          {rows.map((provider) => (
+        <FlexColumn gap={SPACING.lg}>
+          {visibleRows.map((provider) => (
             <ProviderRow
               key={provider.slug}
               provider={provider}

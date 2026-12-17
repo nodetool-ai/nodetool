@@ -181,6 +181,12 @@
     },
     {
       "path": "../pack-core"
+    },
+    {
+      "path": "../daemon-client"
+    },
+    {
+      "path": "../daemon-store"
     }
   ]
 }

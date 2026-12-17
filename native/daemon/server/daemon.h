@@ -31,10 +31,18 @@ struct ServeOptions {
     std::chrono::milliseconds stallTimeout{30000};
     // Step 4 of the exit (6.3).
     std::chrono::milliseconds writeWait{60000};
-    // Trigger scheduler & runner options (triggers.v1).
+    // Trigger scheduler & runner options (triggers.v1, T7).
     bool disableTriggers = false;
+    std::filesystem::path schedulerPath;
     std::filesystem::path graphRunner;
     std::chrono::milliseconds triggerSweepInterval{5000};
+    // Runtime table descriptors & expected migrations (T1). Empty: locate in modules/descriptors.json.
+    std::filesystem::path descriptorsPath;
+    // Interactive SQL transaction lease timeouts (sql.v1, T8).
+    std::chrono::milliseconds sqlTxIdleTimeout{5000};
+    std::chrono::milliseconds sqlTxMaxDuration{30000};
+    // Optional vector database path override (Q6). Empty: VECTORSTORE_DB_PATH then <dataDir>/vectorstore.db.
+    std::filesystem::path vectorDatabase;
 };
 
 // The arguments after `serve`. Invalid: an unknown flag, a missing value or no --database.

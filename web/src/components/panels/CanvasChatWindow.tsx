@@ -20,6 +20,8 @@ import CloseIcon from "@mui/icons-material/CloseOutlined";
 import ForumOutlinedIcon from "@mui/icons-material/ForumOutlined";
 
 import {
+  EditorButton,
+  FlexColumn,
   Text,
   Tooltip,
   FlexRow,
@@ -33,6 +35,7 @@ import {
   ResizeHandle
 } from "../ui_primitives";
 import useGlobalChatStore from "../../stores/GlobalChatStore";
+import { useChatDraftStore } from "../../stores/ChatDraftStore";
 import useCanvasChatDockStore, {
   type DockPosition
 } from "../../stores/CanvasChatDockStore";
@@ -55,6 +58,27 @@ import CanvasMediaComposer from "./CanvasMediaComposer";
 type ThreadStatus = React.ComponentProps<typeof ChatThreadView>["status"];
 
 const EMPTY_MESSAGES: Message[] = [];
+
+const TOOL_BUILDER_STARTERS = [
+  {
+    key: "exposeInputs",
+    label: "Expose inputs to reuse as a tool",
+    prompt:
+      "Review this workflow and expose clean input and output nodes so I can run it again with different inputs."
+  },
+  {
+    key: "addStep",
+    label: "Add a step after the output",
+    prompt:
+      "Add another processing step to this workflow and connect it cleanly to the output."
+  },
+  {
+    key: "makeApp",
+    label: "Turn this into a reusable app",
+    prompt:
+      "Help me turn this workflow into a clean app form with the right input fields and output display."
+  }
+] as const;
 
 /** Shift a drag offset so the window's rect stays inside the viewport. */
 const clampToViewport = (
@@ -525,6 +549,25 @@ const CanvasChatWindow: React.FC<CanvasChatWindowProps> = ({
     getThreadPreview
   ]);
 
+  const handleStarterPrompt = useCallback(
+    (prompt: string) => {
+      if (currentThreadId) {
+        useChatDraftStore.getState().setDraft(currentThreadId, prompt);
+        return;
+      }
+      void createNewThread()
+        .then((id) => {
+          if (id) {
+            useChatDraftStore.getState().setDraft(id, prompt);
+          }
+        })
+        .catch((err) => {
+          console.error("Failed to draft tool-builder prompt:", err);
+        });
+    },
+    [createNewThread, currentThreadId]
+  );
+
   return (
     <div
       ref={windowRef}
@@ -656,11 +699,34 @@ const CanvasChatWindow: React.FC<CanvasChatWindowProps> = ({
               size="small"
               sx={{ color: theme.vars.palette.grey[200], fontWeight: 500 }}
             >
-              {t("i18n-next5.conversation.startPrompt")}
+              {t("i18n-next5.conversation.toolBuilderTitle", "Tool builder")}
             </Text>
             <Text size="small" sx={{ color: "inherit" }}>
-              {t("i18n-next5.conversation.startDescription")}
+              {t(
+                "i18n-next5.conversation.toolBuilderDescription",
+                "Edit this workflow, expose inputs so anyone can reuse it, or turn it into an app."
+              )}
             </Text>
+            <FlexColumn
+              gap={SPACING.xs}
+              sx={{ width: "100%", maxWidth: 280, pt: SPACING.sm }}
+            >
+              {TOOL_BUILDER_STARTERS.map((starter) => (
+                <EditorButton
+                  key={starter.key}
+                  variant="outlined"
+                  color="inherit"
+                  density="compact"
+                  onClick={() => handleStarterPrompt(starter.prompt)}
+                  sx={{ justifyContent: "flex-start", textAlign: "left" }}
+                >
+                  {t(
+                    `i18n-next5.conversation.toolBuilderStarters.${starter.key}`,
+                    starter.label
+                  )}
+                </EditorButton>
+              ))}
+            </FlexColumn>
           </div>
         ) : (
           <ChatThreadView

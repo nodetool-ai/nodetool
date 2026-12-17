@@ -57,6 +57,7 @@ import {
   useRenderSceneClip
 } from "../../hooks/storyboard/useRenderSceneClip";
 import { priceRenderStep } from "../../hooks/storyboard/shotCostPricing";
+import { toShotModelRef } from "../../lib/storyboard/shotModelRef";
 import type { VideoModelValue } from "../../stores/ApiTypes";
 import { useResolvedMediaUri } from "../../hooks/useResolvedMediaUri";
 import { modelFieldSx } from "./shotRenderModels";
@@ -265,7 +266,7 @@ const SceneClipDialog: React.FC<SceneClipDialogProps> = ({
   const handleModelChange = useCallback((value: VideoModelValue) => {
     setDraft((current) => ({
       ...current,
-      model: { id: value.id, provider: value.provider, name: value.name }
+      model: toShotModelRef(value)
     }));
   }, []);
   const handleDurationChange = useCallback((value: string) => {
