@@ -229,10 +229,11 @@ Result<std::optional<fs::path>> extractProjectFolder(const Json& proj) {
     if (const auto fIt = proj.find("folder"); fIt != proj.end() && fIt->is_object()) {
         const Json& folder = *fIt;
         const std::string rawPath = jsonString(folder, "path");
-        if (rawPath.empty() || !wire::pathFromUtf8(rawPath).is_absolute()) return std::optional<fs::path>();
+        if (rawPath.empty()) return std::optional<fs::path>();
         if (!folder.value("is_accessible", false)) {
             return Error{Errc::NotFound, "the folder of the project is not available: " + rawPath, "folder"};
         }
+        if (!wire::pathFromUtf8(rawPath).is_absolute()) return std::optional<fs::path>();
         return std::optional<fs::path>(wire::pathFromUtf8(rawPath));
     }
     if (!jsonString(proj, "workspace_id").empty()) {
