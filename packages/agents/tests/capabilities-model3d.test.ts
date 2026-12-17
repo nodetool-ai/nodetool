@@ -749,4 +749,86 @@ describe("model3d capabilities against the database", () => {
       })
     ).toMatchObject({ error: expect.stringMatching(/not found when saving/) });
   });
+
+  it("list_model3ds continues paging past non-model binary files to find an older .glb (F21)", async () => {
+    const olderGlbId = `m0${"0".repeat(29)}1`;
+    const octetRows = [
+      ...Array.from({ length: 8 }, (_, i) => ({
+        id: `b0${i.toString(16).padStart(30, "0")}`,
+        user_id: USER,
+        project_id: "default",
+        name: `archive-${i}.bin`,
+        content_type: "application/octet-stream",
+        size: 100,
+        created_at: `2026-01-1${i}T00:00:00.000Z`,
+        updated_at: `2026-01-1${i}T00:00:00.000Z`
+      })),
+      {
+        id: olderGlbId,
+        user_id: USER,
+        project_id: "default",
+        name: "older-chair.glb",
+        content_type: "application/octet-stream",
+        size: 512,
+        created_at: "2026-01-01T00:00:00.000Z",
+        updated_at: "2026-01-01T00:00:00.000Z"
+      }
+    ];
+    const listAssetsSpy = vi.fn(
+      async ({
+        query,
+        cursor
+      }: {
+        userId: string;
+        query?: { content_type?: string; page_size?: number };
+        cursor?: string | null;
+      }) => {
+        if (query?.content_type === "model") {
+          return { rows: [], next: null };
+        }
+        const offset = cursor ? Number.parseInt(cursor, 10) : 0;
+        const slice = octetRows.slice(offset, offset + 4);
+        const next = offset + slice.length < octetRows.length ? String(offset + slice.length) : null;
+        return { rows: slice, next };
+      }
+    );
+
+    const { context } = makeContext();
+    const run = createCapabilityRun({
+      context,
+      gate: UNGATED,
+      store: { listAssets: listAssetsSpy }
+    });
+
+    const listed = (await run.invoke("list_model3ds", { limit: 1 })) as {
+      models: Array<{ model_id: string; name: string }>;
+      count: number;
+    };
+    expect(listed.count).toBe(1);
+    expect(listed.models[0]?.model_id).toBe(olderGlbId);
+    expect(listed.models[0]?.name).toBe("older-chair.glb");
+  });
+
+  it("list_model3ds with query finds a generic-binary .glb alongside non-glTF 3D files (F21)", async () => {
+    const glb = (await Asset.create({
+      user_id: USER,
+      name: "lantern-prop.glb",
+      content_type: "application/octet-stream"
+    })) as Asset;
+    for (let i = 0; i < 6; i += 1) {
+      await Asset.create({
+        user_id: USER,
+        name: `lantern-prop-${i}.obj`,
+        content_type: "model/obj"
+      });
+    }
+
+    const { context } = makeContext();
+    const listed = (await runWith(context).invoke("list_model3ds", {
+      query: "lantern",
+      limit: 1
+    })) as { models: Array<{ model_id: string }>; count: number };
+    expect(listed.count).toBe(1);
+    expect(listed.models.map((m) => m.model_id)).toEqual([glb.id]);
+  });
 });

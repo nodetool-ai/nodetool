@@ -145,6 +145,126 @@ export function assetToEntity(asset: Asset): Entity | null {
   };
 }
 
+/** Page size used when walking `assets.search` for entity listings. */
+const ENTITY_PAGE_SIZE = 200;
+
+const throwIfAborted = (signal?: AbortSignal): void => {
+  if (!signal?.aborted) {
+    return;
+  }
+  if (signal.reason !== undefined) {
+    throw signal.reason;
+  }
+  const error = new Error("The operation was aborted.");
+  error.name = "AbortError";
+  throw error;
+};
+
+const isAbortError = (error: unknown, signal?: AbortSignal): boolean =>
+  Boolean(signal?.aborted) ||
+  (error instanceof Error && error.name === "AbortError");
+
+export interface FetchEntitiesOptions {
+  signal?: AbortSignal;
+}
+
+/**
+ * Fetch every entity in a project by walking `assets.search` with
+ * `kind: "entity"` until `next_cursor` ends. Guards against repeated cursors,
+ * deduplicates entity ids across pages, and honors abort signals.
+ */
+export async function fetchProjectEntities(
+  projectId: string,
+  options: FetchEntitiesOptions = {}
+): Promise<Entity[]> {
+  const { signal } = options;
+  const entities: Entity[] = [];
+  const seenIds = new Set<string>();
+  const seenCursors = new Set<string>();
+  let cursor: string | undefined;
+
+  while (true) {
+    throwIfAborted(signal);
+    const input: Parameters<typeof trpcClient.assets.search.query>[0] = {
+      query: "",
+      kind: "entity",
+      page_size: ENTITY_PAGE_SIZE,
+      project_id: projectId
+    };
+    if (cursor) {
+      input.cursor = cursor;
+    }
+    const result = signal
+      ? await trpcClient.assets.search.query(input, { signal })
+      : await trpcClient.assets.search.query(input);
+    throwIfAborted(signal);
+
+    for (const asset of result.assets) {
+      const entity = assetToEntity(asset as Asset);
+      if (entity && !seenIds.has(entity.id)) {
+        seenIds.add(entity.id);
+        entities.push(entity);
+      }
+    }
+
+    const nextCursor = result.next_cursor;
+    if (!nextCursor || seenCursors.has(nextCursor)) {
+      break;
+    }
+    seenCursors.add(nextCursor);
+    cursor = nextCursor;
+  }
+
+  return entities;
+}
+
+/** Fetch one entity by its asset id (full or 12-char prefix), or null if unmarked. */
+export async function fetchEntityById(
+  entityId: string,
+  options: FetchEntitiesOptions = {}
+): Promise<Entity | null> {
+  const { signal } = options;
+  throwIfAborted(signal);
+  const asset = signal
+    ? await trpcClient.assets.get.query({ id: entityId }, { signal })
+    : await trpcClient.assets.get.query({ id: entityId });
+  throwIfAborted(signal);
+  return assetToEntity(asset as Asset);
+}
+
+/**
+ * Resolve explicit entity ids directly via `assets.get`, deduplicating both
+ * input ids and resolved entity ids. Missing or unmarked ids are skipped;
+ * abort errors propagate.
+ */
+export async function fetchEntitiesByIds(
+  entityIds: readonly string[],
+  options: FetchEntitiesOptions = {}
+): Promise<Entity[]> {
+  const { signal } = options;
+  const uniqueIds = Array.from(new Set(entityIds.filter((id) => id.trim() !== "")));
+  if (uniqueIds.length === 0) {
+    return [];
+  }
+  const entities: Entity[] = [];
+  const seenIds = new Set<string>();
+  for (const id of uniqueIds) {
+    throwIfAborted(signal);
+    try {
+      const entity = await fetchEntityById(id, { signal });
+      if (entity && !seenIds.has(entity.id)) {
+        seenIds.add(entity.id);
+        entities.push(entity);
+      }
+    } catch (error) {
+      if (isAbortError(error, signal)) {
+        throw error;
+      }
+    }
+  }
+  return entities;
+}
+
 /** Fetch all assets tagged as entities, mapped to {@link Entity} objects. */
 export function useEntities(
   projectId?: string
@@ -154,21 +274,8 @@ export function useEntities(
   const scopedProjectId = projectId ?? activeProjectId;
   return useQuery({
     queryKey: entityQueryKey(scopedProjectId),
-    queryFn: async (): Promise<Entity[]> => {
-      const result = await trpcClient.assets.search.query({
-        query: "",
-        page_size: 1000,
-        project_id: scopedProjectId
-      });
-      const entities: Entity[] = [];
-      for (const asset of result.assets) {
-        const entity = assetToEntity(asset as Asset);
-        if (entity) {
-          entities.push(entity);
-        }
-      }
-      return entities;
-    },
+    queryFn: ({ signal }): Promise<Entity[]> =>
+      fetchProjectEntities(scopedProjectId, { signal }),
     staleTime: 30_000
   });
 }
@@ -179,10 +286,8 @@ export function useEntity(
 ): UseQueryResult<Entity | null, Error> {
   return useQuery({
     queryKey: ["entities", "detail", entityId] as const,
-    queryFn: async (): Promise<Entity | null> => {
-      const asset = await trpcClient.assets.get.query({ id: entityId });
-      return assetToEntity(asset as Asset);
-    },
+    queryFn: ({ signal }): Promise<Entity | null> =>
+      fetchEntityById(entityId, { signal }),
     enabled: Boolean(entityId),
     staleTime: 30_000
   });

@@ -16086,11 +16086,6 @@
       "newFolderName": "Nouveau nom de dossier",
       "newFolder": "Nouveau dossier…",
       "createError": "Impossible de créer le dossier : {{error}}"
-    },
-    "workflowTree": {
-      "workflows": "Flux de travail",
-      "searchPlaceholder": "Flux de travail de recherche",
-      "noWorkflows": "Aucun flux de travail"
     }
   },
   "i18n-next42-assets-grid": {
@@ -16129,10 +16124,6 @@
         "favorites": {
           "title": "Pas encore de favoris",
           "description": "Ajoutez une étoile à un actif pour le trouver ici à partir de n'importe quel dossier."
-        },
-        "workflow": {
-          "title": "Aucune sortie de ce workflow pour l'instant",
-          "description": "Exécutez le workflow pour générer des actifs ou déposez des fichiers ici pour ajouter des entrées."
         },
         "folder": {
           "title": "Ce dossier est vide",
@@ -22991,7 +22982,6 @@
       "appSecondary": "Un écran simple que tout le monde peut exécuter.",
       "startFromExample": "Partir d'un exemple",
       "newGame": "Nouveau jeu",
-      "blankTypesSecondary": "Croquis, texte, modèle 3D, script",
       "gameLabel": "Jeu",
       "gameSecondary": "Créez et testez un jeu 2D ou 3D."
     },

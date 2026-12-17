@@ -689,10 +689,16 @@ describe("AssetStore", () => {
 
       const { load } = useAssetStore.getState();
       const result = await load({
-        workflow_id: "test-workflow"
+        parent_id: "folder-1",
+        project_id: "project-1",
+        content_type: "image/jpeg"
       });
 
-      expect(listQuery).toHaveBeenCalledWith({ workflow_id: "test-workflow" });
+      expect(listQuery).toHaveBeenCalledWith({
+        parent_id: "folder-1",
+        project_id: "project-1",
+        content_type: "image/jpeg"
+      });
       expect(result).toEqual(mockAssetList);
     });
 

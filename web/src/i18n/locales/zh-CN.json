@@ -15814,11 +15814,6 @@
       "newFolderName": "新文件夹名称",
       "newFolder": "新建文件夹…",
       "createError": "无法创建文件夹：{{error}}"
-    },
-    "workflowTree": {
-      "workflows": "工作流",
-      "searchPlaceholder": "搜索工作流",
-      "noWorkflows": "没有工作流"
     }
   },
   "i18n-next42-assets-grid": {
@@ -15856,10 +15851,6 @@
         "favorites": {
           "title": "还没有收藏",
           "description": "为素材加星标，即可从任意文件夹找到它。"
-        },
-        "workflow": {
-          "title": "此工作流还没有输出",
-          "description": "运行工作流以生成素材，或将文件拖到这里作为输入。"
         },
         "folder": {
           "title": "此文件夹为空",
@@ -22654,7 +22645,6 @@
       "appSecondary": "任何人都能运行的简洁界面。",
       "startFromExample": "从示例开始",
       "newGame": "新建游戏",
-      "blankTypesSecondary": "草图、文本、3D 模型、脚本",
       "gameLabel": "游戏",
       "gameSecondary": "构建并试玩 2D 或 3D 游戏。"
     },

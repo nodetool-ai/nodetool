@@ -1248,6 +1248,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     contract: "1c6d084c5b18",
     selfcheck: "capability-suites",
     suites: [
+      "packages/agents/tests/capabilities-browser.test.ts",
       "packages/agents/tests/capabilities-browser-page.test.ts",
     ],
   },

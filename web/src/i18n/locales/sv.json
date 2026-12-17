@@ -15814,11 +15814,6 @@
       "newFolderName": "Nytt mappnamn",
       "newFolder": "Ny mapp...",
       "createError": "Kunde inte skapa mappen: {{error}}"
-    },
-    "workflowTree": {
-      "workflows": "Arbetsflöden",
-      "searchPlaceholder": "Sök arbetsflöden",
-      "noWorkflows": "Inga arbetsflöden"
     }
   },
   "i18n-next42-assets-grid": {
@@ -15856,10 +15851,6 @@
         "favorites": {
           "title": "Inga favoriter än",
           "description": "Stjärnmärk en tillgång för att hitta den här från valfri mapp."
-        },
-        "workflow": {
-          "title": "Inga utdata från detta arbetsflöde ännu",
-          "description": "Kör arbetsflödet för att generera tillgångar, eller släpp filer här för att lägga till indata."
         },
         "folder": {
           "title": "Den här mappen är tom",
@@ -22654,7 +22645,6 @@
       "appSecondary": "En enkel vy som vem som helst kan köra.",
       "startFromExample": "Börja från ett exempel",
       "newGame": "Nytt spel",
-      "blankTypesSecondary": "Skiss, text, 3D-modell, skript",
       "gameLabel": "Spel",
       "gameSecondary": "Bygg och speltesta ett 2D- eller 3D-spel."
     },

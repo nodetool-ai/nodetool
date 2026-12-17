@@ -432,7 +432,10 @@ describe("TimelineEditor", () => {
       act(() => usePanelStore.getState().setActiveView("workflows"));
       expect(screen.queryByTestId("source-panel")).not.toBeInTheDocument();
 
+      // Legacy "assets" view resolves to the consolidated Library store.
       act(() => usePanelStore.getState().setActiveView("assets"));
+      expect(screen.getByTestId("source-panel")).toBeInTheDocument();
+      act(() => assetsStoreApi.getState().handleDeselectAssets());
       expect(screen.queryByTestId("source-panel")).not.toBeInTheDocument();
       act(() =>
         assetsStoreApi.getState().setSelectedAssets([

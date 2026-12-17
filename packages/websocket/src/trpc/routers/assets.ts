@@ -322,16 +322,38 @@ function pageTree<T extends AssetModel>(
   }
 }
 
-/** The most rows one recursive listing reads. */
-const RECURSIVE_SCAN_LIMIT = 100_000;
-/** The most children one folder contributes, as `Asset.getChildren` caps it. */
-const RECURSIVE_CHILDREN_PER_FOLDER = 10_000;
+/** Rows read per database page while walking a recursive listing. */
+const RECURSIVE_PAGE_LIMIT = 10_000;
+
+async function paginateAllAssets(
+  userId: string,
+  projectId?: string
+): Promise<AssetModel[]> {
+  const all: AssetModel[] = [];
+  const seenCursors = new Set<string>();
+  let startKey: string | undefined;
+  for (;;) {
+    const opts: Parameters<typeof Asset.paginate>[1] = {
+      projectId,
+      limit: RECURSIVE_PAGE_LIMIT
+    };
+    if (startKey !== undefined) {
+      opts.startKey = startKey;
+    }
+    const [page, nextCursor] = await Asset.paginate(userId, opts);
+    all.push(...page);
+    if (!nextCursor || seenCursors.has(nextCursor)) break;
+    seenCursors.add(nextCursor);
+    startKey = nextCursor;
+  }
+  return all;
+}
 
 /**
  * Every asset under a folder, at any depth, depth first and newest first in
  * each folder.
  *
- * The rows in scope are read in one query and the tree is walked in memory.
+ * The rows in scope are paged into memory and the tree is walked once.
  * Reading each folder's children with its own queries cost two round trips
  * per folder, one folder after the other.
  */
@@ -344,10 +366,7 @@ async function getAllAssetsRecursive(
     const folder = await Asset.find(userId, folderId);
     if (!folder || folder.project_id !== projectId) return [];
   }
-  const [rows] = await Asset.paginate(userId, {
-    projectId,
-    limit: RECURSIVE_SCAN_LIMIT
-  });
+  const rows = await paginateAllAssets(userId, projectId);
   // The folder each row lists under. A row with no parent, or filed in a
   // directory of a project folder, lists at Home, as `Asset.paginate` reads it.
   const childrenOf = new Map<string, AssetModel[]>();
@@ -366,10 +385,7 @@ async function getAllAssetsRecursive(
   const walk = (id: string): void => {
     if (visited.has(id)) return;
     visited.add(id);
-    const children = (childrenOf.get(id) ?? []).slice(
-      0,
-      RECURSIVE_CHILDREN_PER_FOLDER
-    );
+    const children = childrenOf.get(id) ?? [];
     for (const child of children) {
       collected.push(child);
       if (
@@ -1915,6 +1931,7 @@ export const assetsRouter = router({
         options.projectId = input.project_id;
       }
       if (input.workflow_id) options.workflowId = input.workflow_id;
+      if (input.kind) options.kinds = [input.kind];
       if (input.cursor) options.cursor = input.cursor;
       const filter: NonNullable<AssetSearchOptions["filter"]> = {};
       if (input.favorite !== undefined) filter.favorite = input.favorite;

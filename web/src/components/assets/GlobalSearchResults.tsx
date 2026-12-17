@@ -2,7 +2,19 @@
 import { css } from "@emotion/react";
 import React, { useCallback, memo, useMemo, useRef, useEffect } from "react";
 import { useTranslation } from "react-i18next";
-import { EditorButton, Text, Tooltip, Box, MOTION, BORDER_RADIUS, getSpacingPx, SPACING, EmptyState, LoadingSpinner } from "../ui_primitives";
+import {
+  EditorButton,
+  FlexRow,
+  Text,
+  Tooltip,
+  Box,
+  MOTION,
+  BORDER_RADIUS,
+  getSpacingPx,
+  SPACING,
+  EmptyState,
+  LoadingSpinner
+} from "../ui_primitives";
 import FolderIcon from "@mui/icons-material/FolderOutlined";
 import NavigateIcon from "@mui/icons-material/NavigateNext";
 import { AssetWithPath } from "../../stores/ApiTypes";
@@ -13,7 +25,10 @@ import { secondsToHMS } from "../../utils/formatDateAndTime";
 import { IconForType } from "../../config/IconForType";
 import { getAssetCategory } from "./assetGridUtils";
 import { useAssetGridStore } from "../../stores/AssetGridStore";
-import { useAssetSearch } from "../../serverState/useAssetSearch";
+import {
+  GLOBAL_SEARCH_PAGE_SIZE,
+  useAssetSearch
+} from "../../serverState/useAssetSearch";
 import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
 import {
@@ -246,7 +261,30 @@ const GlobalSearchResults: React.FC<GlobalSearchResultsProps> = ({
   const selectedAssets = useAssetGridStore(
     (state) => state.selectedAssets
   );
-  const { isSearching } = useAssetSearch();
+  const setGlobalSearchResults = useAssetGridStore(
+    (state) => state.setGlobalSearchResults
+  );
+  const {
+    searchAssets,
+    isSearching: isLocalSearching,
+    scopeKey,
+    pagination,
+    setGlobalSearchPagination,
+    setGlobalSearchLoadingMore
+  } = useAssetSearch();
+  const hasMatchingPagination =
+    pagination !== undefined &&
+    pagination.query === globalSearchQuery &&
+    pagination.scopeKey === scopeKey;
+  const isSearching = isLocalSearching || Boolean(pagination?.isSearching);
+  const nextCursor = hasMatchingPagination ? pagination.nextCursor : null;
+  const serverTotalCount =
+    hasMatchingPagination && pagination.totalCount !== null
+      ? Math.max(pagination.totalCount, results.length)
+      : null;
+  const isLoadingMore = hasMatchingPagination ? pagination.isLoadingMore : false;
+  const hasMore = Boolean(nextCursor);
+  const loadMoreAbortRef = useRef<AbortController | null>(null);
   // The result list is not virtualized, so the per-result selection test below
   // runs over every hit.
   const selectedAssetIdSet = useMemo(
@@ -263,8 +301,92 @@ const GlobalSearchResults: React.FC<GlobalSearchResultsProps> = ({
       if (dragImageTimeoutRef.current) {
         clearTimeout(dragImageTimeoutRef.current);
       }
+      if (loadMoreAbortRef.current) {
+        loadMoreAbortRef.current.abort();
+      }
     };
   }, []);
+
+  useEffect(() => {
+    if (loadMoreAbortRef.current) {
+      loadMoreAbortRef.current.abort();
+      loadMoreAbortRef.current = null;
+    }
+  }, [globalSearchQuery, scopeKey]);
+
+  const handleLoadMore = useCallback(async () => {
+    if (!nextCursor || isLoadingMore || !globalSearchQuery.trim()) {
+      return;
+    }
+    if (loadMoreAbortRef.current) {
+      loadMoreAbortRef.current.abort();
+    }
+    const controller = new AbortController();
+    loadMoreAbortRef.current = controller;
+    setGlobalSearchLoadingMore?.(true);
+    try {
+      const page = await searchAssets(
+        globalSearchQuery,
+        undefined,
+        GLOBAL_SEARCH_PAGE_SIZE,
+        nextCursor,
+        controller.signal
+      );
+      if (controller.signal.aborted || !page) {
+        return;
+      }
+      const seen = new Set(results.map((item) => item.id));
+      const appended = page.assets.filter((item) => {
+        if (seen.has(item.id)) {
+          return false;
+        }
+        seen.add(item.id);
+        return true;
+      });
+      const merged = appended.length > 0 ? [...results, ...appended] : results;
+      setGlobalSearchResults?.(merged);
+      const next =
+        page.next_cursor && page.next_cursor !== nextCursor
+          ? page.next_cursor
+          : null;
+      setGlobalSearchPagination?.({
+        query: globalSearchQuery,
+        nextCursor: next,
+        totalCount:
+          typeof page.total_count === "number"
+            ? page.total_count
+            : serverTotalCount
+      });
+    } finally {
+      if (loadMoreAbortRef.current === controller) {
+        loadMoreAbortRef.current = null;
+        setGlobalSearchLoadingMore?.(false);
+      }
+    }
+  }, [
+    globalSearchQuery,
+    isLoadingMore,
+    nextCursor,
+    results,
+    searchAssets,
+    serverTotalCount,
+    setGlobalSearchLoadingMore,
+    setGlobalSearchPagination,
+    setGlobalSearchResults
+  ]);
+
+  const handleResultsScroll = useCallback(
+    (event: React.UIEvent<HTMLDivElement>) => {
+      if (!hasMore || isLoadingMore) {
+        return;
+      }
+      const target = event.currentTarget;
+      if (target.scrollHeight - target.scrollTop - target.clientHeight < 200) {
+        void handleLoadMore();
+      }
+    },
+    [handleLoadMore, hasMore, isLoadingMore]
+  );
 
 
   const handleContextMenu = useCallback(
@@ -454,17 +576,30 @@ const GlobalSearchResults: React.FC<GlobalSearchResultsProps> = ({
           <Text className="global-search-results-title search-results-title">
             {t("i18n-next43-assets-navigation.globalSearch.searchResults")}
           </Text>
-          <Text className="global-search-results-count search-results-count">
-            {t("i18n-next43-assets-navigation.globalSearch.resultCount", {
-              count: results.length,
-              query: globalSearchQuery
-            })}
+          <Text
+            className="global-search-results-count search-results-count"
+            data-testid="global-search-results-count"
+          >
+            {serverTotalCount !== null &&
+            (serverTotalCount > results.length || hasMore)
+              ? `${t("i18n-next43-assets-navigation.globalSearch.resultCount", {
+                  count: serverTotalCount,
+                  query: globalSearchQuery
+                })} · ${t("pass3_17.templates.visibleCount", {
+                  visible: results.length,
+                  total: serverTotalCount
+                })}`
+              : t("i18n-next43-assets-navigation.globalSearch.resultCount", {
+                  count: serverTotalCount ?? results.length,
+                  query: globalSearchQuery
+                })}
           </Text>
         </div>
 
         <div
           className="global-search-results-content search-results-content"
           data-testid="global-search-results-list"
+          onScroll={handleResultsScroll}
         >
           {results.map((asset) => {
             const isSelected = selectedAssetIdSet.has(asset.id);
@@ -604,6 +739,27 @@ const GlobalSearchResults: React.FC<GlobalSearchResultsProps> = ({
               </div>
             );
           })}
+          {(hasMore || isLoadingMore) && (
+            <FlexRow
+              justify="center"
+              align="center"
+              sx={{ py: SPACING.lg }}
+              data-testid="global-search-load-more-container"
+            >
+              {isLoadingMore ? (
+                <LoadingSpinner size="small" />
+              ) : (
+                <EditorButton
+                  variant="outlined"
+                  density="compact"
+                  onClick={() => void handleLoadMore()}
+                  data-testid="global-search-load-more"
+                >
+                  {t("batch2_14.progress.loadMore")}
+                </EditorButton>
+              )}
+            </FlexRow>
+          )}
         </div>
       </div>
     </Box>

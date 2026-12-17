@@ -99,27 +99,41 @@ export interface SettingsSearchOptions {
   visibleDestinations?: readonly SettingsDestination[];
 }
 
+/** Finds developer/node-editor sections inside General > Advanced. */
+export const GENERAL_ADVANCED_KEYWORDS: readonly string[] = [
+  "editor workspace select nodes on drag selection",
+  "canvas navigation pan controls mouse select left click drag",
+  "canvas navigation node selection mode full partial",
+  "canvas navigation grid snap align nodes",
+  "canvas navigation grid snap precision",
+  "canvas navigation connection snap range",
+  "execution warn before large runs confirmation",
+  "execution large-run threshold",
+  "audio buffer latency realtime synth playback dropout",
+  "timeline preview video decoder webcodecs frame exact",
+  "execution max concurrent jobs runs queue concurrency parallel",
+  "execution max concurrent runs per workflow same queue concurrency parallel"
+];
+
+/** True when a non-empty search query matches a setting inside General > Advanced. */
+export const matchesGeneralAdvancedSearch = (search: string): boolean => {
+  const query = search.trim().toLowerCase();
+  return (
+    query.length > 0 &&
+    GENERAL_ADVANCED_KEYWORDS.some((keywords) => keywords.includes(query))
+  );
+};
+
 const GENERAL_KEYWORDS = [
   "language english chinese 简体中文 语言 appearance",
-  "select nodes on drag selection editor workspace",
   "sound notifications beep",
   "desktop system notifications alerts",
   "on close behavior quit background tray window behavior",
-  "warn before large runs confirmation execution",
-  "large-run threshold",
-  "audio buffer latency realtime synth playback dropout",
-  "timeline preview video decoder webcodecs frame exact",
-  "max concurrent jobs runs queue concurrency parallel",
-  "max concurrent runs per workflow same queue",
-  "pan controls mouse select left click drag canvas navigation",
-  "node selection mode full partial",
-  "grid snap align nodes",
-  "grid snap precision",
-  "connection snap range",
   "autosave version history interval minutes enable",
   "save before running checkpoint",
   "save on window close",
-  "storage database cleanup limits runs compact history"
+  "storage database cleanup limits runs compact history",
+  ...GENERAL_ADVANCED_KEYWORDS
 ];
 
 const APPEARANCE_KEYWORDS = [
@@ -141,17 +155,48 @@ const LOCALHOST_AGENTS_KEYWORDS = [
   "codex opencode antigravity mcp client"
 ];
 
+/** Finds the Rented GPUs section inside Connections & services > Advanced. */
+export const RENTED_GPUS_KEYWORDS =
+  "rented gpus workers runpod vast pods gpu comfyui";
+
+const INTEGRATIONS_REMOTE_ADVANCED_KEYWORDS: readonly string[] = [
+  "other hf endpoint hugging face huggingface mirror 镜像 hf-mirror 下载 download",
+  "region 地域 区域 china mainland 中国大陆 国内 dashscope 阿里云 百炼 通义 kimi 月之暗面 minimax 海螺 kling 可灵",
+  "observability traceloop",
+  "data storage supabase"
+];
+
+/** True when a non-empty search query matches a setting inside Connections & services > Advanced. */
+export const matchesIntegrationsAdvancedSearch = (
+  search: string,
+  options?: {
+    includeRentedGpus?: boolean;
+    includeRemoteAdvanced?: boolean;
+  }
+): boolean => {
+  const query = search.trim().toLowerCase();
+  if (!query) {
+    return false;
+  }
+  const includeRentedGpus = options?.includeRentedGpus ?? true;
+  const includeRemoteAdvanced = options?.includeRemoteAdvanced ?? true;
+  return (
+    (includeRentedGpus && RENTED_GPUS_KEYWORDS.includes(query)) ||
+    (includeRemoteAdvanced &&
+      INTEGRATIONS_REMOTE_ADVANCED_KEYWORDS.some((keywords) =>
+        keywords.includes(query)
+      ))
+  );
+};
+
 const INTEGRATION_KEYWORDS = [
   "folders assets project folder directory storage font blender model",
   "connected accounts telegram discord messaging",
   "browser extension chrome",
   "search provider web search serp brave serpapi",
   "library search semantic embedding",
-  "rented gpus workers runpod vast pods gpu comfyui",
-  "other hf endpoint hugging face huggingface mirror 镜像 hf-mirror 下载 download",
-  "region 地域 区域 china mainland 中国大陆 国内 dashscope 阿里云 百炼 通义 kimi 月之暗面 minimax 海螺 kling 可灵",
-  "observability traceloop",
-  "data storage supabase"
+  RENTED_GPUS_KEYWORDS,
+  ...INTEGRATIONS_REMOTE_ADVANCED_KEYWORDS
 ];
 
 const ACCOUNT_KEYWORDS = [

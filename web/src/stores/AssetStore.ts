@@ -249,7 +249,6 @@ const uploadAsset = async (
 // `next` cursor of the previous page. Without `page_size`, `assets.list`
 // returns up to 10000 assets and `assets.recursive` the whole tree.
 type AssetQuery = {
-  workflow_id?: string | null;
   parent_id?: string | null;
   content_type?: string | null;
   project_id?: string;
@@ -431,7 +430,6 @@ export const useAssetStore = create<AssetStore>((set, get) => ({
       listInput.parent_id = query.parent_id;
     }
     if (query.content_type) listInput.content_type = query.content_type;
-    if (query.workflow_id) listInput.workflow_id = query.workflow_id;
     if (query.project_id !== undefined) listInput.project_id = query.project_id;
     if (query.page_size !== undefined) listInput.page_size = query.page_size;
     if (query.cursor !== undefined) listInput.cursor = query.cursor;

@@ -192,6 +192,37 @@ describe("WorkspaceTabBar", () => {
     }
   });
 
+  it("shows the tab strip outside Edit too", () => {
+    const viewTab = {
+      id: "application:app-1",
+      type: "application" as const,
+      ref: "app-1",
+      mode: "view" as const,
+      title: "Vary Image"
+    };
+    const editTab = {
+      id: "workflow:wf-1",
+      type: "workflow" as const,
+      ref: "wf-1",
+      mode: "edit" as const,
+      title: "Batch Upscaler"
+    };
+    useWorkspaceTabsStore.setState({
+      tabs: [viewTab, editTab],
+      activeTabId: viewTab.id,
+      activeProjectId: null
+    });
+
+    render(
+      <ThemeProvider theme={mockTheme}>
+        <WorkspaceTabBar />
+      </ThemeProvider>
+    );
+
+    expect(screen.getByText("Vary Image")).toBeInTheDocument();
+    expect(screen.getByText("Batch Upscaler")).toBeInTheDocument();
+  });
+
   describe("mobile header", () => {
     beforeEach(() => {
       mockIsMobile = true;

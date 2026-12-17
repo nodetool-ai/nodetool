@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ThemeProvider } from "@mui/material/styles";
 import type { SamplerMidiInstrument } from "@nodetool-ai/timeline";
 import mockTheme from "../../../../__mocks__/themeMock";
+import { trpcClient } from "../../../../trpc/client";
 import SamplerInstrumentEditor from "../SamplerInstrumentEditor";
 
 jest.mock("../../../../trpc/client", () => ({
@@ -120,5 +121,75 @@ it("adds a recording as a drum, remaps its key, selects gated playback and remov
         expect.objectContaining({ rootNote: 36 })
       ]
     })
+  );
+});
+
+it("filters audio assets on the server and follows cursors across pages", async () => {
+  const searchMock = trpcClient.assets.search.query as jest.Mock;
+  searchMock.mockReset();
+  searchMock
+    .mockResolvedValueOnce({
+      assets: [
+        { id: "a".repeat(32), name: "Kick", content_type: "audio/wav" }
+      ],
+      next_cursor: "cursor-2"
+    })
+    .mockResolvedValueOnce({
+      assets: [
+        { id: "a".repeat(32), name: "Kick", content_type: "audio/wav" },
+        { id: "b".repeat(32), name: "Snare", content_type: "audio/flac" }
+      ],
+      next_cursor: null
+    });
+
+  const user = userEvent.setup();
+  render(
+    <QueryClientProvider
+      client={
+        new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      }
+    >
+      <ThemeProvider theme={mockTheme}>
+        <SamplerInstrumentEditor
+          instrument={{
+            type: "sampler",
+            zones: [],
+            oneShot: true,
+            attackMs: 0,
+            releaseMs: 100,
+            gainDb: 0
+          }}
+          onChange={jest.fn()}
+        />
+      </ThemeProvider>
+    </QueryClientProvider>
+  );
+
+  await waitFor(() =>
+    expect(screen.queryByText("Loading samples…")).not.toBeInTheDocument()
+  );
+  await user.click(screen.getByRole("combobox", { name: "Audio sample" }));
+  expect(screen.getAllByRole("option", { name: "Kick" })).toHaveLength(1);
+  expect(screen.getByRole("option", { name: "Snare" })).toBeInTheDocument();
+  expect(searchMock).toHaveBeenNthCalledWith(
+    1,
+    {
+      query: "",
+      content_type: "audio/",
+      page_size: 200,
+      project_id: "personal:1"
+    },
+    { signal: expect.any(AbortSignal) }
+  );
+  expect(searchMock).toHaveBeenNthCalledWith(
+    2,
+    {
+      query: "",
+      content_type: "audio/",
+      page_size: 200,
+      project_id: "personal:1",
+      cursor: "cursor-2"
+    },
+    { signal: expect.any(AbortSignal) }
   );
 });

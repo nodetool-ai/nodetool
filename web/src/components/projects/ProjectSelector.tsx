@@ -11,6 +11,7 @@ import { useTranslation } from "react-i18next";
 import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
 import AddOutlinedIcon from "@mui/icons-material/AddOutlined";
+import FolderOutlinedIcon from "@mui/icons-material/FolderOutlined";
 import HomeOutlinedIcon from "@mui/icons-material/HomeOutlined";
 import ArrowForwardIcon from "@mui/icons-material/ArrowForward";
 
@@ -43,6 +44,7 @@ import {
   PROJECT_LIST_REF,
   useWorkspaceTabsStore
 } from "../../stores/WorkspaceTabsStore";
+import { useProjectFolder } from "../../hooks/useProjectFolder";
 import {
   useOpenNewProjectTab,
   useOpenProject,
@@ -51,7 +53,9 @@ import {
 } from "../../hooks/useProjects";
 import { useAuth } from "../../stores/useAuth";
 import { trpc, trpcClient } from "../../trpc/client";
+import { fileManagerKind } from "../../utils/platform";
 import { menuMaxHeight } from "../workspace/OpenMenu";
+import { revealLabelKey } from "../workspaces/projectFolderPaths";
 import NewProjectDialog from "./NewProjectDialog";
 import { PROJECT_COLOR, PROJECT_GLYPH } from "./projectIdentity";
 
@@ -380,6 +384,22 @@ const ProjectSelector = ({
     openNewProjectTab();
   }, [close, openNewProjectTab]);
 
+  const effectiveProjectId =
+    activeProjectId && activeProjectId !== LOOSE_PROJECT_ID
+      ? activeProjectId
+      : (resolvedPersonalId ?? "");
+  const { folder: activeProjectFolder } = useProjectFolder(effectiveProjectId);
+  const revealPath = activeProjectFolder?.path ?? null;
+  const canRevealFolder = Boolean(
+    !inline && !mobile && revealPath && window.api?.showItemInFolder
+  );
+  const revealProjectFolder = useCallback(() => {
+    close();
+    if (revealPath) {
+      void window.api?.showItemInFolder?.(revealPath);
+    }
+  }, [close, revealPath]);
+
   const needle = search.trim().toLowerCase();
   const visibleProjects = (projects ?? []).filter(
     (project) =>
@@ -496,6 +516,14 @@ const ProjectSelector = ({
             ? t("pass3_34.projects.selector.noMatchingProjects")
             : t("pass3_34.projects.selector.noNamedProjects")}
         </Caption>
+      )}
+      {canRevealFolder && (
+        <MenuItemPrimitive
+          label={t(revealLabelKey(fileManagerKind()))}
+          icon={<FolderOutlinedIcon />}
+          onClick={revealProjectFolder}
+          dividerBefore
+        />
       )}
       {!inline && (
         <MenuItemPrimitive

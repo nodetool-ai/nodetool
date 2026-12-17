@@ -316,4 +316,72 @@ describe("assets list --query", () => {
       expect.objectContaining({ id: "a250" })
     ]);
   });
+
+  it("pages remote search results past the 200-item service cap (F19)", async () => {
+    const page1 = Array.from({ length: 200 }, (_, i) => ({
+      id: `s-${i}`,
+      name: `sunset-${i}.png`,
+      content_type: "image/png",
+      size: 10
+    }));
+    const page2 = Array.from({ length: 50 }, (_, i) => ({
+      id: `s-${200 + i}`,
+      name: `sunset-${200 + i}.png`,
+      content_type: "image/png",
+      size: 10
+    }));
+    remoteClient.assets.search.query
+      .mockResolvedValueOnce({ assets: page1, next_cursor: "200" })
+      .mockResolvedValueOnce({ assets: page2, next_cursor: "250" });
+
+    const { stdout } = await run([
+      "assets",
+      "list",
+      "--query",
+      "sunset",
+      "--limit",
+      "250",
+      "--api-url",
+      "http://x",
+      "--json"
+    ]);
+    const rows = JSON.parse(stdout) as Array<{ id: string }>;
+    expect(rows).toHaveLength(250);
+    expect(rows[0]?.id).toBe("s-0");
+    expect(rows[249]?.id).toBe("s-249");
+    expect(remoteClient.assets.search.query).toHaveBeenNthCalledWith(1, {
+      query: "sunset",
+      page_size: 200
+    });
+    expect(remoteClient.assets.search.query).toHaveBeenNthCalledWith(2, {
+      query: "sunset",
+      page_size: 50,
+      cursor: "200"
+    });
+  });
+
+  it("follows remote assets.list cursors and stops on a repeated cursor (F19)", async () => {
+    remoteClient.assets.list.query
+      .mockResolvedValueOnce({
+        assets: [{ id: "a1", name: "one.png", content_type: "image/png", size: 1 }],
+        next: "cur-1"
+      })
+      .mockResolvedValueOnce({
+        assets: [{ id: "a2", name: "two.png", content_type: "image/png", size: 2 }],
+        next: "cur-1"
+      });
+
+    const { stdout } = await run([
+      "assets",
+      "list",
+      "--limit",
+      "5",
+      "--api-url",
+      "http://x",
+      "--json"
+    ]);
+    const rows = JSON.parse(stdout) as Array<{ id: string }>;
+    expect(rows.map((r) => r.id)).toEqual(["a1", "a2"]);
+    expect(remoteClient.assets.list.query).toHaveBeenCalledTimes(2);
+  });
 });

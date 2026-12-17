@@ -180,6 +180,38 @@ private slots:
     picker.upload("k", "image", QUrl::fromLocalFile("/tmp/none.png"));
     QCOMPARE(failed.size(), 1);
   }
+
+  void searchContinuesPastFilteredEmptyPage() {
+    QStringList cursors;
+    AssetPickerController picker;
+    picker.setRows(rows_, [&cursors](const QString &, const QJsonValue &input) {
+      const auto cursor = input.toObject().value("cursor").toString();
+      cursors.append(cursor);
+      nodetool::Completion<QJsonValue> completion;
+      auto op = completion.operation();
+      if (cursor.isEmpty()) {
+        // Only a folder on page 1: local filtering for "document" removes every entry.
+        completion.complete(QJsonValue(QJsonObject{
+            {"assets", QJsonArray{QJsonObject{{"id", "dir-1"}, {"name", "Folder"}, {"content_type", "folder"}}}},
+            {"next_cursor", "c2"}
+        }));
+      } else {
+        completion.complete(QJsonValue(QJsonObject{
+            {"assets", QJsonArray{QJsonObject{{"id", "doc-1"}, {"name", "Guide.pdf"}, {"content_type", "application/pdf"}}}},
+            {"next_cursor", "c3"}
+        }));
+      }
+      return op;
+    }, QUrl("https://example.test"));
+    QSignalSpy listed(&picker, &AssetPickerController::listed);
+    picker.search("k", "document", {});
+    QTRY_COMPARE(listed.size(), 1);
+    QCOMPARE(cursors, (QStringList{"", "c2"}));
+    const auto items = listed.first().at(1).toList();
+    QCOMPARE(items.size(), 1);
+    QCOMPARE(items.first().toMap()["id"].toString(), QString("doc-1"));
+    QCOMPARE(listed.first().at(2).toString(), QString("c3"));
+  }
 };
 
 QTEST_GUILESS_MAIN(AssetPickerRowsTest)

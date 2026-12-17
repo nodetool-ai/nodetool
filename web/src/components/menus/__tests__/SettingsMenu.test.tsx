@@ -10,6 +10,14 @@ import { tabHasMatches } from "../settingsSearch";
 import type { AppUpdateIpcResult, AppUpdateState } from "../../../window";
 
 let mockIsElectron = false;
+let mockRemoteSettings: Array<{
+  package_name: string;
+  env_var: string;
+  group: string;
+  description: string;
+  is_secret: boolean;
+}> = [];
+let mockRemoteSettingGroups: Array<{ id: string; label: string }> = [];
 
 jest.mock("../../../lib/env", () => ({
   isLocalhost: true,
@@ -27,8 +35,43 @@ jest.mock("../../../lib/cloud/cloudWindow", () => ({
 
 jest.mock("../RemoteSettingsMenu", () => ({
   __esModule: true,
-  default: () => <div>remote settings</div>,
-  getDisplayedSettingGroups: () => []
+  default: ({
+    only,
+    exclude
+  }: {
+    only?: ReadonlyArray<string>;
+    exclude?: ReadonlyArray<string>;
+  }) => {
+    const groups = mockRemoteSettingGroups.filter((group) => {
+      if (only) {
+        return only.includes(group.id);
+      }
+      if (exclude) {
+        return !exclude.includes(group.id);
+      }
+      return true;
+    });
+    return (
+      <div>
+        {groups.map((group) => (
+          <div key={group.id} className="settings-section">
+            <h2 id={group.id} className="settings-heading">
+              {group.label}
+            </h2>
+          </div>
+        ))}
+        remote settings
+      </div>
+    );
+  },
+  getDisplayedSettingGroups: (
+    _settings: unknown[],
+    exclude: ReadonlyArray<string> = []
+  ) => mockRemoteSettingGroups.filter((group) => !exclude.includes(group.id))
+}));
+jest.mock("../../workers/WorkersPanel", () => ({
+  __esModule: true,
+  default: () => <div>workers panel</div>
 }));
 jest.mock("../FoldersSettingsMenu", () => ({
   __esModule: true,
@@ -132,7 +175,7 @@ jest.mock("../../../stores/useAuth", () => ({
 jest.mock("../../../stores/RemoteSettingStore", () => ({
   __esModule: true,
   default: (selector: (state: { settings: unknown[] }) => unknown) =>
-    selector({ settings: [] })
+    selector({ settings: mockRemoteSettings })
 }));
 jest.mock("../../../stores/SecretsStore", () => ({
   __esModule: true,
@@ -174,6 +217,8 @@ const renderSettings = () =>
 describe("SettingsPage", () => {
   beforeEach(() => {
     mockIsElectron = false;
+    mockRemoteSettings = [];
+    mockRemoteSettingGroups = [];
     useSettingsPageStore.setState({
       section: "general",
       anchor: null,
@@ -182,7 +227,7 @@ describe("SettingsPage", () => {
     useBugReportStore.getState().close();
   });
 
-  it("renders unified left navigation rail in priority order and hides Account & access when inapplicable", () => {
+  it("renders unified left navigation rail in priority order, separates Developer destinations, and hides Account & access when inapplicable", () => {
     useSettingsPageStore.setState({ section: "providers" });
     renderSettings();
     const sidebar = screen.getByRole("navigation", {
@@ -194,11 +239,17 @@ describe("SettingsPage", () => {
     expect(destinationButtons.map((btn) => btn.textContent)).toEqual([
       "Models & providers",
       "General",
-      "Agents & tools",
       "Connections & services",
       "Privacy",
-      "About & updates"
+      "About & updates",
+      "Agents & tools"
     ]);
+    const developerGroup = within(sidebar).getByRole("group", {
+      name: "Developer"
+    });
+    expect(
+      within(developerGroup).getByRole("button", { name: "Agents & tools" })
+    ).toBeInTheDocument();
     // Models & providers has nested anchors in the rail.
     expect(
       within(sidebar).getByRole("button", { name: "Connected providers" })
@@ -330,14 +381,18 @@ describe("SettingsPage", () => {
     expect(screen.getByRole("combobox", { name: "Text size" })).toBeVisible();
   });
 
-  it("lists only sections that match the search in the sidebar", async () => {
+  it("lists only sections that match the search in the sidebar and auto-expands General Advanced on match", async () => {
     // jsdom has no layout, so model CSS-hidden sections via checkVisibility.
     const original = HTMLElement.prototype.checkVisibility;
     HTMLElement.prototype.checkVisibility = function checkVisibility(
       this: HTMLElement
     ) {
       const section = this.closest(".settings-section");
-      return !section || section.querySelector(".settings-item") !== null;
+      return (
+        !section ||
+        section.classList.contains("settings-section--custom") ||
+        section.querySelector(".settings-item") !== null
+      );
     };
     try {
       const user = userEvent.setup();
@@ -346,8 +401,14 @@ describe("SettingsPage", () => {
         name: "Settings sections"
       });
       expect(
-        within(sidebar).getByRole("button", { name: "Execution" })
+        within(sidebar).getByRole("button", { name: "Storage & history" })
       ).toBeInTheDocument();
+      expect(
+        within(sidebar).getByRole("button", { name: "Advanced" })
+      ).toBeInTheDocument();
+      expect(
+        within(sidebar).queryByRole("button", { name: "Execution" })
+      ).not.toBeInTheDocument();
 
       await user.type(
         screen.getByRole("textbox", { name: "Search settings" }),
@@ -365,11 +426,174 @@ describe("SettingsPage", () => {
         screen.getByRole("textbox", { name: "Search settings" })
       );
       expect(
-        within(sidebar).getByRole("button", { name: "Execution" })
+        within(sidebar).getByRole("button", { name: "Advanced" })
       ).toBeInTheDocument();
+      expect(
+        within(sidebar).queryByRole("button", { name: "Execution" })
+      ).not.toBeInTheDocument();
     } finally {
       HTMLElement.prototype.checkVisibility = original;
     }
+  });
+
+  it("collapses General Advanced by default and auto-expands it on search match", async () => {
+    const user = userEvent.setup();
+    const { container } = renderSettings();
+
+    const generalPanel = container.querySelector(
+      "#settings-tabpanel-general"
+    ) as HTMLElement;
+    expect(generalPanel.querySelector("#storage-history")).not.toBeNull();
+    expect(
+      generalPanel.querySelector(".settings-advanced #storage-history")
+    ).toBeNull();
+    expect(
+      generalPanel.querySelector(".settings-advanced #editor")
+    ).not.toBeNull();
+    expect(
+      generalPanel.querySelector(".settings-advanced #canvas-navigation")
+    ).not.toBeNull();
+    expect(
+      generalPanel.querySelector(".settings-advanced #execution")
+    ).not.toBeNull();
+
+    const advancedToggle = within(generalPanel).getByRole("button", {
+      name: "Advanced"
+    });
+    expect(advancedToggle).toHaveAttribute("aria-expanded", "false");
+
+    const sidebar = screen.getByRole("navigation", {
+      name: "Settings sections"
+    });
+    expect(
+      within(sidebar).getByRole("button", { name: "Storage & history" })
+    ).toBeInTheDocument();
+    expect(
+      within(sidebar).queryByRole("button", { name: "Editor" })
+    ).not.toBeInTheDocument();
+
+    // Searching a primary setting keeps Advanced collapsed; searching an Advanced setting auto-expands it.
+    const search = screen.getByRole("textbox", { name: "Search settings" });
+    await user.type(search, "theme");
+    expect(advancedToggle).toHaveAttribute("aria-expanded", "false");
+
+    await user.clear(search);
+    await user.type(search, "webcodecs");
+    expect(advancedToggle).toHaveAttribute("aria-expanded", "true");
+    expect(
+      screen.getByText("Decode timeline preview with WebCodecs")
+    ).toBeVisible();
+
+    await user.clear(search);
+    expect(advancedToggle).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("collapses Integrations Advanced (including Rented GPUs) by default and auto-expands on search match", async () => {
+    const user = userEvent.setup();
+    mockRemoteSettingGroups = [
+      { id: "search-provider", label: "Search provider" },
+      { id: "observability", label: "Observability" },
+      { id: "data-and-storage", label: "Data & storage" },
+      { id: "other", label: "Other" }
+    ];
+    mockRemoteSettings = [
+      {
+        package_name: "nodetool",
+        env_var: "CUSTOM_METRICS_TOKEN",
+        group: "Observability",
+        description: "Custom telemetry sink",
+        is_secret: false
+      }
+    ];
+    useSettingsPageStore.setState({ section: "integrations" });
+    const { container } = renderSettings();
+
+    const panel = container.querySelector(
+      "#settings-tabpanel-integrations"
+    ) as HTMLElement;
+    // User-facing connections stay up front; infrastructure groups live inside Advanced.
+    expect(panel.querySelector("#connected-accounts")).not.toBeNull();
+    expect(panel.querySelector("#browser-extension")).not.toBeNull();
+    expect(panel.querySelector("#folders")).not.toBeNull();
+    expect(panel.querySelector(".settings-advanced #folders")).toBeNull();
+    expect(
+      panel.querySelector(".settings-advanced #rented-gpus")
+    ).not.toBeNull();
+    expect(
+      panel.querySelector(".settings-advanced #observability")
+    ).not.toBeNull();
+    expect(
+      panel.querySelector(".settings-advanced #data-and-storage")
+    ).not.toBeNull();
+    expect(panel.querySelector(".settings-advanced #other")).not.toBeNull();
+
+    const advancedToggle = within(panel).getByRole("button", {
+      name: "Advanced"
+    });
+    expect(advancedToggle).toHaveAttribute("aria-expanded", "false");
+
+    const sidebar = screen.getByRole("navigation", {
+      name: "Settings sections"
+    });
+    expect(
+      within(sidebar).getByRole("button", { name: "Folders" })
+    ).toBeInTheDocument();
+    expect(
+      within(sidebar).queryByRole("button", { name: "Rented GPUs" })
+    ).not.toBeInTheDocument();
+
+    // Searching a primary integration keeps Advanced collapsed.
+    const search = screen.getByRole("textbox", { name: "Search settings" });
+    await user.type(search, "folders");
+    expect(advancedToggle).toHaveAttribute("aria-expanded", "false");
+
+    // Searching Rented GPUs auto-expands Advanced.
+    await user.clear(search);
+    await user.type(search, "runpod");
+    expect(advancedToggle).toHaveAttribute("aria-expanded", "true");
+
+    // Searching a dynamic remote setting inside Observability auto-expands Advanced.
+    await user.clear(search);
+    await user.type(search, "custom_metrics_token");
+    expect(advancedToggle).toHaveAttribute("aria-expanded", "true");
+
+    await user.clear(search);
+    expect(advancedToggle).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("auto-expands General and Integrations Advanced on deep-link anchors", () => {
+    mockRemoteSettingGroups = [
+      { id: "observability", label: "Observability" }
+    ];
+    useSettingsPageStore.getState().navigateTo("general", "execution");
+    const { container } = renderSettings();
+
+    const generalPanel = container.querySelector(
+      "#settings-tabpanel-general"
+    ) as HTMLElement;
+    expect(
+      within(generalPanel).getByRole("button", { name: "Advanced" })
+    ).toHaveAttribute("aria-expanded", "true");
+    const sidebar = screen.getByRole("navigation", {
+      name: "Settings sections"
+    });
+    expect(
+      within(sidebar).getByRole("button", { name: "Execution" })
+    ).toBeInTheDocument();
+
+    // Deep-link into Integrations > Advanced (Rented GPUs).
+    act(() => {
+      useSettingsPageStore.getState().navigateTo("integrations", "rented-gpus");
+    });
+    const integrationsPanel = container.querySelector(
+      "#settings-tabpanel-integrations"
+    ) as HTMLElement;
+    expect(
+      within(integrationsPanel).getByRole("button", { name: "Advanced" })
+    ).toHaveAttribute("aria-expanded", "true");
+    expect(
+      within(sidebar).getByRole("button", { name: "Rented GPUs" })
+    ).toBeInTheDocument();
   });
 
   it("shows zero dead About links in browser mode", () => {

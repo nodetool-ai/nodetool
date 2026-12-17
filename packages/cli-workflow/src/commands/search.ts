@@ -129,6 +129,8 @@ export function registerSearchCommands(program: Command): void {
     .command("search")
     .description("Search the library index, and inspect or set it up");
 
+  const SEARCH_MAX_PAGE_SIZE = 200;
+
   search
     .command("query [text...]")
     .description("Search assets and documents by words and, when set up, by meaning")
@@ -137,20 +139,61 @@ export function registerSearchCommands(program: Command): void {
     .option("--project <id>", "Search one project")
     .option("--mode <mode>", "auto, keyword or semantic", "auto")
     .option("--limit <n>", "Most hits", "20")
+    .option("--cursor <cursor>", "Continue from a previous page's nextCursor")
     .option("--json", "Output as JSON")
-    .action(async (text: string[], opts: { kinds?: string; project?: string; mode: string; limit: string; similarTo?: string; json?: boolean }) => {
+    .action(async (text: string[], opts: { kinds?: string; project?: string; mode: string; limit: string; cursor?: string; similarTo?: string; json?: boolean }) => {
       try {
         await openIndex();
         if (!["auto", "keyword", "semantic"].includes(opts.mode)) throw new Error(`Unknown mode ${opts.mode}.`);
-        const result = await searchLibrary({
-          userId: LOCAL_USER_ID,
-          query: text.join(" "),
-          kinds: parseKinds(opts.kinds),
-          projectId: opts.project,
-          mode: opts.mode as LibrarySearchMode,
-          limit: parseNumericOption(opts.limit, "--limit", { integer: true, min: 1 }),
-          similarTo: opts.similarTo
-        });
+        const limit = parseNumericOption(opts.limit, "--limit", { integer: true, min: 1 });
+        const kinds = parseKinds(opts.kinds);
+        const mode = opts.mode as LibrarySearchMode;
+        const queryText = text.join(" ");
+        const seenCursors = new Set<string>();
+        const seenHits = new Set<string>();
+        let cursor: string | null = opts.cursor?.trim() || null;
+        if (cursor) {
+          seenCursors.add(cursor);
+        }
+
+        let lastResult: Awaited<ReturnType<typeof searchLibrary>> | null = null;
+        const hits: Awaited<ReturnType<typeof searchLibrary>>["hits"] = [];
+
+        while (hits.length < limit) {
+          const pageLimit = Math.min(limit - hits.length, SEARCH_MAX_PAGE_SIZE);
+          const searchRequest: Parameters<typeof searchLibrary>[0] = {
+            userId: LOCAL_USER_ID,
+            query: queryText,
+            kinds,
+            projectId: opts.project,
+            mode,
+            limit: pageLimit,
+            similarTo: opts.similarTo
+          };
+          if (cursor !== null) {
+            searchRequest.cursor = cursor;
+          }
+          const page = await searchLibrary(searchRequest);
+          lastResult = page;
+          for (const hit of page.hits) {
+            const key = `${hit.resourceType}:${hit.resourceId}`;
+            if (seenHits.has(key)) continue;
+            seenHits.add(key);
+            hits.push(hit);
+            if (hits.length >= limit) break;
+          }
+          if (!page.nextCursor || seenCursors.has(page.nextCursor)) {
+            break;
+          }
+          seenCursors.add(page.nextCursor);
+          cursor = page.nextCursor;
+        }
+
+        const result = {
+          ...lastResult!,
+          hits,
+          nextCursor: lastResult?.nextCursor ?? null
+        };
         if (opts.json) {
           asJson(result);
           return;
@@ -163,7 +206,9 @@ export function registerSearchCommands(program: Command): void {
             match: hit.matches[0]?.snippet ?? ""
           }))
         );
-        console.log(`${result.total} matching, mode ${result.index.mode}${result.index.note ? `. ${result.index.note}` : ""}`);
+        console.log(
+          `${result.total} matching, mode ${result.index.mode}${result.index.note ? `. ${result.index.note}` : ""}${result.nextCursor ? ` (next cursor: ${result.nextCursor})` : ""}`
+        );
       } catch (error) {
         fail(error);
       }

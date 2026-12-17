@@ -15814,11 +15814,6 @@
       "newFolderName": "New folder name",
       "newFolder": "New folder…",
       "createError": "Could not create folder: {{error}}"
-    },
-    "workflowTree": {
-      "workflows": "Workflows",
-      "searchPlaceholder": "Search workflows",
-      "noWorkflows": "No workflows"
     }
   },
   "i18n-next42-assets-grid": {
@@ -15856,10 +15851,6 @@
         "favorites": {
           "title": "No favorites yet",
           "description": "Star an asset to find it here."
-        },
-        "workflow": {
-          "title": "No outputs from this workflow yet",
-          "description": "Run the workflow to generate assets, or drop files here to add inputs."
         },
         "folder": {
           "title": "No assets yet",
@@ -22654,7 +22645,6 @@
       "appSecondary": "A simple screen anyone can run.",
       "startFromExample": "Start from an example",
       "newGame": "New game",
-      "blankTypesSecondary": "Sketch, text, 3D model, script",
       "gameLabel": "Game",
       "gameSecondary": "Build and playtest a 2D or 3D game."
     },

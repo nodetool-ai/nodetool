@@ -9,6 +9,7 @@
 #include <QPointer>
 #include <QSet>
 #include <algorithm>
+#include <mutex>
 #include <optional>
 #include <stop_token>
 #include <utility>
@@ -23,7 +24,136 @@ namespace {
 bool unavailable(const nodetool::Error& error) {
  return error.code == nodetool::Errc::NotFound || error.code == nodetool::Errc::NotGranted;
 }
+
+bool hasValidEntityMarker(const QJsonObject& asset) { // json-boundary: asset row
+ const auto marker = asset.value(QLatin1String("metadata")).toObject().value(QLatin1String("nodetool_entity")).toObject();
+ const auto kind = marker.value(QLatin1String("kind")).toString();
+ return kind == QLatin1String("character") || kind == QLatin1String("location") ||
+        kind == QLatin1String("style") || kind == QLatin1String("prop");
 }
+
+// Shared between the async Rows::listPage forward chain and the completion stop callback
+// so cancellation reaches whichever page operation is currently in flight.
+struct LocalResourceSearch {
+ std::shared_ptr<nodetool::rows::Rows> rows;
+ nodetool::Completion<QJsonValue> completion;
+ QJsonObject baseQuery; // json-boundary: list query
+ QString needle;
+ bool entityOnly = false;
+ QSet<QString> seenCursors;
+ QSet<QString> seenIds;
+ // Guards activeCancel across worker completion threads and caller stop-token threads.
+ std::mutex mutex;
+ std::function<void()> activeCancel;
+ std::optional<std::stop_callback<std::function<void()>>> stopCb;
+};
+
+void fetchLocalResourceSearchPage(const std::shared_ptr<LocalResourceSearch>& state, const QString& cursor) {
+ if (state->completion.stopToken().stop_requested()) {
+  state->completion.complete(nodetool::Error{nodetool::Errc::Cancelled, "cancelled", {}});
+  return;
+ }
+ QJsonObject listQuery = state->baseQuery; // json-boundary: list query
+ if (!cursor.isEmpty()) { listQuery.insert(QStringLiteral("cursor"), cursor); }
+ nodetool::rows::ListOptions options;
+ options.rawQueryJson = QJsonDocument(listQuery).toJson(QJsonDocument::Compact).toStdString(); // json-boundary: list query
+ auto call = state->rows->listPage(nodetool::rows::Kind::Asset, std::move(options))
+                 .forward([state](nodetool::Result<nodetool::rows::RowPage> page) mutable {
+                  {
+                   std::lock_guard lock(state->mutex);
+                   state->activeCancel = {};
+                  }
+                  if (!page) { state->completion.complete(page.error()); return; }
+                  auto assets = rowjson::assets(page.value());
+                  if (!assets) { state->completion.complete(assets.error()); return; }
+                  QJsonArray filtered; // json-boundary: asset rows
+                  for (const auto& entry : assets.value()) {
+                   const auto asset = entry.toObject();
+                   const auto id = asset.value(QLatin1String("id")).toString();
+                   if (!id.isEmpty() && state->seenIds.contains(id)) { continue; }
+                   if (state->entityOnly && !hasValidEntityMarker(asset)) { continue; }
+                   if (!state->needle.isEmpty()) {
+                    const auto assetName = asset.value(QLatin1String("name")).toString();
+                    const auto entityName = asset.value(QLatin1String("metadata")).toObject()
+                                                .value(QLatin1String("nodetool_entity")).toObject()
+                                                .value(QLatin1String("name")).toString();
+                    if (!assetName.contains(state->needle, Qt::CaseInsensitive) &&
+                        !entityName.contains(state->needle, Qt::CaseInsensitive)) {
+                     continue;
+                    }
+                   }
+                   if (!id.isEmpty()) { state->seenIds.insert(id); }
+                   filtered.append(asset);
+                  }
+                  QString nextCursor = page.value().hasMore
+                                           ? QString::fromStdString(page.value().nextCursor)
+                                           : QString();
+                  if (!nextCursor.isEmpty() && state->seenCursors.contains(nextCursor)) {
+                   nextCursor.clear();
+                  }
+                  if (filtered.isEmpty() && !nextCursor.isEmpty() && !state->completion.stopToken().stop_requested()) {
+                   state->seenCursors.insert(nextCursor);
+                   fetchLocalResourceSearchPage(state, nextCursor);
+                   return;
+                  }
+                  state->completion.complete(QJsonValue(QJsonObject{
+                      {QStringLiteral("assets"), filtered},
+                      {QStringLiteral("next_cursor"), nextCursor.isEmpty() ? QJsonValue::Null : QJsonValue(nextCursor)}
+                  })); // json-boundary: asset rows
+                 });
+ {
+  std::lock_guard lock(state->mutex);
+  state->activeCancel = [call] {
+   if (auto live = call.lock()) { live->cancel(false); }
+  };
+ }
+ if (state->completion.stopToken().stop_requested()) {
+  std::function<void()> cancelNow;
+  {
+   std::lock_guard lock(state->mutex);
+   cancelNow = std::exchange(state->activeCancel, {});
+  }
+  if (cancelNow) { cancelNow(); }
+ }
+}
+
+nodetool::Op<QJsonValue> localResourceSearch(std::shared_ptr<nodetool::rows::Rows> rows, const QJsonObject& input) { // json-boundary: tRPC query input
+ auto state = std::make_shared<LocalResourceSearch>();
+ state->rows = std::move(rows);
+ state->needle = input.value(QLatin1String("query")).toString().trimmed();
+ state->entityOnly = input.value(QLatin1String("kind")).toString() == QLatin1String("entity");
+ QJsonObject baseQuery{{"page_size", std::max(1, input.value(QLatin1String("page_size")).toInt(200))}}; // json-boundary: list query
+ if (!input.value(QLatin1String("project_id")).toString().isEmpty()) {
+  baseQuery.insert(QStringLiteral("project_id"), input.value(QLatin1String("project_id")));
+ }
+ const QString contentType = input.value(QLatin1String("content_type")).toString();
+ if (!contentType.isEmpty()) {
+  baseQuery.insert(QStringLiteral("content_type"), contentType);
+ } else if (state->entityOnly) {
+  baseQuery.insert(QStringLiteral("content_type"), QStringLiteral("image"));
+ }
+ if (input.value(QLatin1String("favorite")).toBool()) {
+  baseQuery.insert(QStringLiteral("favorite"), true);
+ }
+ state->baseQuery = std::move(baseQuery);
+ const QString initialCursor = input.value(QLatin1String("cursor")).toString();
+ if (!initialCursor.isEmpty()) { state->seenCursors.insert(initialCursor); }
+ auto op = state->completion.operation();
+ std::weak_ptr<LocalResourceSearch> weakState = state;
+ state->stopCb.emplace(state->completion.stopToken(), std::function<void()>([weakState] {
+  if (auto live = weakState.lock()) {
+   std::function<void()> cancelNow;
+   {
+    std::lock_guard lock(live->mutex);
+    cancelNow = std::exchange(live->activeCancel, {});
+   }
+   if (cancelNow) { cancelNow(); }
+  }
+ }));
+ fetchLocalResourceSearchPage(state, initialCursor);
+ return op;
+}
+} // namespace
 ResourcePickerController::ResourcePickerController(QObject* parent) : QObject(parent) {}
 void ResourcePickerController::cancel(const QString& key) {
  m_serials.remove(key);
@@ -95,24 +225,7 @@ void ResourcePickerController::setHost(const std::shared_ptr<EditorHost>& host) 
     return daemonCallJson(live, QStringLiteral("rows.list"), QJsonObject{{"kind", "application"}}); // json-boundary: daemon RPC params
    }
    if (method == "GET" && name == QLatin1String("assets.search") && live->rows()) {
-    QJsonObject listQuery{{"page_size", input.value("page_size").toInt(1000)}}; // json-boundary: list query
-    if (!input.value("project_id").toString().isEmpty()) { listQuery.insert("project_id", input.value("project_id")); }
-    nodetool::rows::ListOptions options;
-    options.rawQueryJson = QJsonDocument(listQuery).toJson(QJsonDocument::Compact).toStdString(); // json-boundary: list query
-    nodetool::Completion<QJsonValue> completion;
-    auto op = completion.operation();
-    auto stopCall = std::make_shared<std::optional<std::stop_callback<std::function<void()>>>>();
-    auto call = live->rows()->listPage(nodetool::rows::Kind::Asset, std::move(options))
-                    .forward([completion, stopCall](nodetool::Result<nodetool::rows::RowPage> page) mutable {
-                     if (!page) { completion.complete(page.error()); return; }
-                     auto assets = rowjson::assets(page.value());
-                     if (!assets) { completion.complete(assets.error()); return; }
-                     completion.complete(QJsonValue(QJsonObject{{"assets", assets.value()}})); // json-boundary: asset rows
-                    });
-    stopCall->emplace(completion.stopToken(), std::function<void()>([call] {
-     if (auto state = call.lock()) { state->cancel(false); }
-    }));
-    return op;
+    return localResourceSearch(live->rows(), input);
    }
    if (method == "GET" && (name == QLatin1String("models.imageByProvider") || name == QLatin1String("models.videoByProvider"))) {
     const auto providers = live->app().services() ? live->app().services()->providers() : nullptr;
@@ -264,22 +377,93 @@ void ResourcePickerController::verifyWorkflow(const QString& key, const QString&
   emit verified(key, id, true);
  });
 }
+struct ResourcePickerController::RemainingPages {
+    QString key;
+    QString kind;
+    QString projectId;
+    QJsonArray accumulated; // json-boundary: resource rows
+    QSet<QString> seenIds;
+    QSet<QString> seenCursors;
+    std::function<void(const QJsonArray&)> accept;
+};
+
+void ResourcePickerController::remainingFolderPage(std::shared_ptr<RemainingPages> state, const QString& cursor) {
+    QJsonObject input{{"content_type", "folder"}, {"project_id", state->projectId}}; // json-boundary: list query
+    if (!cursor.isEmpty()) { input.insert(QStringLiteral("cursor"), cursor); }
+    nodetool::rows::ListOptions options;
+    options.rawQueryJson = QJsonDocument(input).toJson(QJsonDocument::Compact).toStdString(); // json-boundary: list query
+    const QString key = state->key;
+    run<nodetool::rows::RowPage>(key, m_rows->listPage(nodetool::rows::Kind::Asset, std::move(options)),
+                                 [this, state = std::move(state)](nodetool::Result<nodetool::rows::RowPage> page) mutable {
+        const auto assets = page ? rowjson::assets(page.value()) : nodetool::Result<QJsonArray>(page.error());
+        if (!page) {
+            emit failed(state->key, tr("Could not load resources (%1). Retry after checking the server.")
+                                        .arg(QString::fromStdString(page.error().message)));
+            return;
+        }
+        if (!assets) {
+            emit failed(state->key, tr("Server returned an invalid resource list"));
+            return;
+        }
+        for (const auto& entry : assets.value()) {
+            const auto id = entry.toObject().value(QLatin1String("id")).toString();
+            if (!id.isEmpty() && state->seenIds.contains(id)) { continue; }
+            if (!id.isEmpty()) { state->seenIds.insert(id); }
+            state->accumulated.append(entry);
+        }
+        const QString next = page.value().hasMore ? QString::fromStdString(page.value().nextCursor) : QString();
+        if (!next.isEmpty()) {
+            if (state->seenCursors.contains(next)) {
+                emit failed(state->key, tr("Server repeated its resource page cursor"));
+                return;
+            }
+            state->seenCursors.insert(next);
+            remainingFolderPage(std::move(state), next);
+            return;
+        }
+        state->accept(state->accumulated);
+    });
+}
+
+void ResourcePickerController::remainingEntityPage(std::shared_ptr<RemainingPages> state, const QString& cursor) {
+    QJsonObject input{{"query", ""}, {"page_size", 200}, {"project_id", state->projectId}, {"kind", "entity"}}; // json-boundary: tRPC query input
+    if (!cursor.isEmpty()) { input.insert(QStringLiteral("cursor"), cursor); }
+    const QString key = state->key;
+    run<QJsonValue>(key, m_call("GET", QStringLiteral("assets.search"), input),
+                    [this, state = std::move(state)](nodetool::Result<QJsonValue> data) mutable { // json-boundary: tRPC wire value
+        if (!data || !data.value().isObject()) {
+            emit failed(state->key, tr("Could not load resources (%1). Retry after checking the server.")
+                                        .arg(data ? tr("invalid reply") : QString::fromStdString(data.error().message)));
+            return;
+        }
+        const auto obj = data.value().toObject();
+        if (!obj.value(QLatin1String("assets")).isArray()) {
+            emit failed(state->key, tr("Server returned an invalid resource list"));
+            return;
+        }
+        for (const auto& entry : obj.value(QLatin1String("assets")).toArray()) {
+            const auto id = entry.toObject().value(QLatin1String("id")).toString();
+            if (!id.isEmpty() && state->seenIds.contains(id)) { continue; }
+            if (!id.isEmpty()) { state->seenIds.insert(id); }
+            state->accumulated.append(entry);
+        }
+        QString next = obj.value(QLatin1String("next_cursor")).toString();
+        if (next.isEmpty()) { next = obj.value(QLatin1String("next")).toString(); }
+        if (!next.isEmpty()) {
+            if (state->seenCursors.contains(next)) {
+                emit failed(state->key, tr("Server repeated its resource page cursor"));
+                return;
+            }
+            state->seenCursors.insert(next);
+            remainingEntityPage(std::move(state), next);
+            return;
+        }
+        state->accept(state->accumulated);
+    });
+}
+
 void ResourcePickerController::remaining(const QString& key, const QString& kind, const QString& projectId) {
-    QString procedure;
-    QJsonObject input; // json-boundary: tRPC query input
-    QString field;
-    if (kind == "font") {
-        procedure = "fonts.list";
-        field = "fonts";
-    } else if (kind == "folder") {
-        procedure = "assets.list";
-        input = {{"content_type", "folder"}, {"project_id", projectId}};
-        field = "assets";
-    } else if (kind == "entity" || kind == "entity_list") {
-        procedure = "assets.search";
-        input = {{"query", ""}, {"page_size", 1000}, {"project_id", projectId}};
-        field = "assets";
-    } else {
+    if (kind != "font" && kind != "folder" && kind != "entity" && kind != "entity_list") {
         emit failed(key, tr("Unsupported resource picker"));
         return;
     }
@@ -315,26 +499,29 @@ void ResourcePickerController::remaining(const QString& key, const QString& kind
         }
         emit remainingListed(key, rows);
     };
-    if (kind == "folder") {
-        // Folders are a plain asset list, which Rows serves.
-        if (!ready(key, [this, key, kind, projectId] { remaining(key, kind, projectId); })) { return; }
-        nodetool::rows::ListOptions options;
-        options.rawQueryJson = QJsonDocument(input).toJson(QJsonDocument::Compact).toStdString(); // json-boundary: list query
-        run<nodetool::rows::RowPage>(key, m_rows->listPage(nodetool::rows::Kind::Asset, std::move(options)), [this, key, accept](nodetool::Result<nodetool::rows::RowPage> page) {
-            const auto assets = page ? rowjson::assets(page.value()) : nodetool::Result<QJsonArray>(page.error());
-            if (!page) { emit failed(key, tr("Could not load resources (%1). Retry after checking the server.").arg(QString::fromStdString(page.error().message))); return; }
-            if (!assets) { emit failed(key, tr("Server returned an invalid resource list")); return; }
-            accept(assets.value());
+    if (kind == "font") {
+        query(key, QStringLiteral("fonts.list"), {}, [this, key, accept](QJsonObject data, int status) { // json-boundary: tRPC wire value
+            if (status != 200 || !data.value("fonts").isArray()) {
+                emit failed(key, tr("Server returned an invalid resource list"));
+                return;
+            }
+            accept(data.value("fonts").toArray());
         });
         return;
     }
-    query(key, procedure, input, [this, key, field, accept](QJsonObject data, int status) { // json-boundary: tRPC wire value
-        if (status != 200 || !data.value(field).isArray()) {
-            emit failed(key, tr("Server returned an invalid resource list"));
-            return;
-        }
-        accept(data.value(field).toArray());
-    });
+    if (!ready(key, [this, key, kind, projectId] { remaining(key, kind, projectId); })) { return; }
+    // Shared across sequential UI-thread page callbacks until pagination finishes or is cancelled.
+    auto state = std::make_shared<RemainingPages>();
+    state->key = key;
+    state->kind = kind;
+    state->projectId = projectId;
+    state->accept = accept;
+    if (kind == "folder") {
+        // Folders are a plain asset list, which Rows serves.
+        remainingFolderPage(std::move(state), {});
+        return;
+    }
+    remainingEntityPage(std::move(state), {});
 }
 
 void ResourcePickerController::mediaConstraints(const QString& key, bool video, const QString& provider, const QString& id) {

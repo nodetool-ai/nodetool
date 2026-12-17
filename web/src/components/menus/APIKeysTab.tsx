@@ -1134,8 +1134,11 @@ export const APIKeysTabContent = memo(function APIKeysTabContent({
 
   // Force advanced section open while searching
   const forceAdvancedOpen = lowerSearch.length > 0;
+  // The cloud runs Comfy workflows on Comfy Cloud only: a ComfyUI address
+  // there would point the server at a host of the user's choosing.
   const showLocalComfy =
-    !lowerSearch || LOCAL_COMFY_KEYWORDS.includes(lowerSearch);
+    !isCloudProfile() &&
+    (!lowerSearch || LOCAL_COMFY_KEYWORDS.includes(lowerSearch));
   const showLocalModelsMatch =
     !isCloudProfile() && matchesAnyKeywords([LOCAL_MODELS_KEYWORDS], lowerSearch);
   const showBrowserExtensionMatch =

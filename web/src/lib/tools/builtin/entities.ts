@@ -1,9 +1,10 @@
 import { z } from "zod";
-import { injectEntities, type Entity } from "@nodetool-ai/protocol";
+import { injectEntities } from "@nodetool-ai/protocol";
 import { FrontendToolRegistry } from "../frontendTools";
-import { trpcClient } from "../../../trpc/client";
-import { assetToEntity } from "../../../serverState/useEntities";
-import type { Asset } from "../../../stores/ApiTypes";
+import {
+  fetchEntitiesByIds,
+  fetchProjectEntities
+} from "../../../serverState/useEntities";
 import { creationProjectId } from "../../../stores/WorkspaceTabsStore";
 
 /**
@@ -13,29 +14,15 @@ import { creationProjectId } from "../../../stores/WorkspaceTabsStore";
  * cross-shot consistency.
  */
 
-async function fetchEntities(projectId = creationProjectId()): Promise<Entity[]> {
-  const result = await trpcClient.assets.search.query({
-    query: "",
-    page_size: 1000,
-    project_id: projectId
-  });
-  const entities: Entity[] = [];
-  for (const asset of result.assets) {
-    const entity = assetToEntity(asset as Asset);
-    if (entity) {
-      entities.push(entity);
-    }
-  }
-  return entities;
-}
-
 FrontendToolRegistry.register({
   name: "ui_entity_list",
   description:
     "List the reusable production entities (characters, locations, styles, props) in the ingredients library. Returns each entity's id (asset id), name, kind, and descriptor so you can reference them when generating.",
   parameters: z.object({}),
-  async execute() {
-    const entities = await fetchEntities();
+  async execute(_args, ctx) {
+    const entities = await fetchProjectEntities(creationProjectId(), {
+      signal: ctx.abortSignal
+    });
     return {
       ok: true,
       entities: entities.map((entity) => ({
@@ -57,13 +44,22 @@ FrontendToolRegistry.register({
     text: z.string(),
     entityIds: z.array(z.string()).optional()
   }),
-  async execute({ text, entityIds }) {
-    const entities = await fetchEntities();
-    const { prompt, referenceAssetIds } = injectEntities(
-      text,
-      entities,
-      entityIds
-    );
+  async execute({ text, entityIds }, ctx) {
+    if (entityIds && entityIds.length > 0) {
+      const resolved = await fetchEntitiesByIds(entityIds, {
+        signal: ctx.abortSignal
+      });
+      const { prompt, referenceAssetIds } = injectEntities(
+        text,
+        resolved,
+        resolved.length > 0 ? resolved.map((entity) => entity.id) : entityIds
+      );
+      return { ok: true, prompt, referenceAssetIds };
+    }
+    const entities = await fetchProjectEntities(creationProjectId(), {
+      signal: ctx.abortSignal
+    });
+    const { prompt, referenceAssetIds } = injectEntities(text, entities);
     return { ok: true, prompt, referenceAssetIds };
   }
 });

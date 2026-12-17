@@ -100,12 +100,7 @@ jest.mock("../../workspace/openPageTab", () => ({
 
 jest.mock("../../assets/AssetGrid", () => ({
   __esModule: true,
-  default: ({ forceGlobalAssets }: { forceGlobalAssets?: boolean }) => (
-    <div
-      data-testid="asset-grid"
-      data-force-global={String(Boolean(forceGlobalAssets))}
-    />
-  )
+  default: () => <div data-testid="asset-grid" />
 }));
 jest.mock("../../node_menu/NodeLibrary", () => () => (
   <div data-testid="node-library" />
@@ -160,7 +155,7 @@ beforeEach(() => {
   usePanelStore.getState().setActiveView("files");
 });
 
-it("renders the unified Browse sheet with a collapsed project switcher, no redundant In Project heading or active dot, and Files under More", async () => {
+it("renders the unified Browse sheet with a collapsed project switcher and lists the More section", async () => {
   const user = userEvent.setup();
   renderPanel();
 
@@ -188,16 +183,9 @@ it("renders the unified Browse sheet with a collapsed project switcher, no redun
   expect(screen.getByRole("button", { name: /^Chats$/ })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: /^Library$/ })).toBeInTheDocument();
 
-  // Global More section includes Files, Skills, Examples, Tutorials, Costs, Settings.
+  // Global More section keeps Examples, Tutorials, Costs, Settings.
   const moreHeading = screen.getByText("More");
   expect(moreHeading).toBeInTheDocument();
-  const filesBtn = screen.getByRole("button", { name: /^Files$/ });
-  expect(filesBtn).toBeInTheDocument();
-  expect(
-    moreHeading.compareDocumentPosition(filesBtn) &
-      Node.DOCUMENT_POSITION_FOLLOWING
-  ).toBeTruthy();
-  expect(screen.getByRole("button", { name: /^Skills$/ })).toBeInTheDocument();
   expect(
     screen.getByRole("button", { name: /^Examples$/ })
   ).toBeInTheDocument();
@@ -214,6 +202,19 @@ it("renders the unified Browse sheet with a collapsed project switcher, no redun
   expect(screen.getByText("Active")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: /Project B/ })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: /New project/ })).toBeInTheDocument();
+});
+
+it("shows Files and Skills under More on mobile", () => {
+  renderPanel();
+
+  const moreHeading = screen.getByText("More");
+  const filesBtn = screen.getByRole("button", { name: /^Files$/ });
+  expect(filesBtn).toBeInTheDocument();
+  expect(
+    moreHeading.compareDocumentPosition(filesBtn) &
+      Node.DOCUMENT_POSITION_FOLLOWING
+  ).toBeTruthy();
+  expect(screen.getByRole("button", { name: /^Skills$/ })).toBeInTheDocument();
 });
 
 it("switches projects and closes the sheet cleanly", async () => {

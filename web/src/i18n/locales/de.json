@@ -15814,11 +15814,6 @@
       "newFolderName": "Name des neuen Ordners",
       "newFolder": "Neuer Ordner…",
       "createError": "Ordner konnte nicht erstellt werden: {{error}}"
-    },
-    "workflowTree": {
-      "workflows": "Workflows",
-      "searchPlaceholder": "Workflows durchsuchen",
-      "noWorkflows": "Keine Workflows"
     }
   },
   "i18n-next42-assets-grid": {
@@ -15856,10 +15851,6 @@
         "favorites": {
           "title": "Noch keine Favoriten",
           "description": "Markiere ein Asset als Favorit, um es hier in jedem Ordner zu finden."
-        },
-        "workflow": {
-          "title": "Noch keine Ausgaben aus diesem Workflow",
-          "description": "Führe den Workflow aus, um Assets zu generieren, oder lege Dateien hier ab, um Eingaben hinzuzufügen."
         },
         "folder": {
           "title": "Dieser Ordner ist leer",
@@ -22654,7 +22645,6 @@
       "appSecondary": "Eine einfache Oberfläche, die jeder ausführen kann.",
       "startFromExample": "Mit einem Beispiel starten",
       "newGame": "Neues Spiel",
-      "blankTypesSecondary": "Skizze, Text, 3D-Modell, Skript",
       "gameLabel": "Spiel",
       "gameSecondary": "Baue und teste ein 2D- oder 3D-Spiel."
     },

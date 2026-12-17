@@ -15814,11 +15814,6 @@
       "newFolderName": "Uuden kansion nimi",
       "newFolder": "Uusi kansio…",
       "createError": "Kansion luominen epäonnistui: {{error}}"
-    },
-    "workflowTree": {
-      "workflows": "Työnkulut",
-      "searchPlaceholder": "Hae työnkulkuja",
-      "noWorkflows": "Ei työnkulkuja"
     }
   },
   "i18n-next42-assets-grid": {
@@ -15856,10 +15851,6 @@
         "favorites": {
           "title": "Ei vielä suosikkeja",
           "description": "Merkitse aineisto tähdellä löytääksesi sen täältä mistä tahansa kansiosta."
-        },
-        "workflow": {
-          "title": "Tällä työnkululla ei ole vielä tulosteita",
-          "description": "Suorita työnkulku generoidaksesi aineistoja, tai pudota tiedostoja tähän lisätäksesi syötteitä."
         },
         "folder": {
           "title": "Tämä kansio on tyhjä",
@@ -22654,7 +22645,6 @@
       "appSecondary": "Yksinkertainen näkymä, jota kuka tahansa voi käyttää.",
       "startFromExample": "Aloita esimerkistä",
       "newGame": "Uusi peli",
-      "blankTypesSecondary": "Luonnos, teksti, 3D-malli, skripti",
       "gameLabel": "Peli",
       "gameSecondary": "Rakenna ja testaa 2D- tai 3D-peli."
     },

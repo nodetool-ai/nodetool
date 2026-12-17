@@ -15814,11 +15814,6 @@
       "newFolderName": "Nieuwe mapnaam",
       "newFolder": "Nieuwe map…",
       "createError": "Kon map niet aanmaken: {{error}}"
-    },
-    "workflowTree": {
-      "workflows": "Werkstromen",
-      "searchPlaceholder": "Zoekwerkstromen",
-      "noWorkflows": "Geen werkstromen"
     }
   },
   "i18n-next42-assets-grid": {
@@ -15856,10 +15851,6 @@
         "favorites": {
           "title": "Nog geen favorieten",
           "description": "Geef een item een ster om het hier vanuit elke map te vinden."
-        },
-        "workflow": {
-          "title": "Nog geen uitvoer van deze workflow",
-          "description": "Voer de workflow uit om assets te genereren, of zet hier bestanden neer om invoer toe te voegen."
         },
         "folder": {
           "title": "Deze map is leeg",
@@ -22654,7 +22645,6 @@
       "appSecondary": "Een eenvoudig scherm dat iedereen kan uitvoeren.",
       "startFromExample": "Begin met een voorbeeld",
       "newGame": "Nieuwe game",
-      "blankTypesSecondary": "Schets, tekst, 3D-model, script",
       "gameLabel": "Game",
       "gameSecondary": "Bouw en test een 2D- of 3D-game."
     },

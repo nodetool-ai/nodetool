@@ -295,7 +295,8 @@ export function isSelfServeProvider(providerId: string): boolean {
  *
  * Each one configures the machine the server runs on rather than the user's
  * account: a host path (`Folders`), a local engine's address or model folder,
- * the Python worker's device, or the server's own deployment token. On a
+ * the Python worker's device, a ComfyUI server or worker, a remote browser
+ * service, the server's trace export, or the server's own deployment token. On a
  * managed multi-tenant server the operator sets these in the environment, so a
  * tenant reading them learns the operator's host layout, and a tenant writing
  * them points server-side code at a path or address of their choosing.
@@ -315,6 +316,9 @@ export const CLOUD_HIDDEN_SETTING_GROUPS: readonly string[] = [
   "Wan2GP",
   "PythonNodes",
   "ClaudeAgent",
+  "ComfyUI",
+  "Browser",
+  "Observability",
   "Deployment"
 ];
 

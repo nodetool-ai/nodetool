@@ -6,7 +6,6 @@
  *   - web/package.json
  *   - electron/package.json
  *   - mobile/package.json
- *   - web/src/config/constants.ts  (VERSION constant)
  *   - packages/node-catalog/data/index.json  (cohort versions and release pins)
  *
  * Usage:
@@ -57,7 +56,6 @@ const PACKAGE_JSONS = [
   ...getPublicPackageJsons(),
 ];
 
-const CONSTANTS_TS = resolve(ROOT, "web/src/config/constants.ts");
 const CATALOG_INDEX = resolve(ROOT, "packages/node-catalog/data/index.json");
 
 function rel(p) {
@@ -77,25 +75,6 @@ function updatePackageJson(filePath, version) {
   data.version = version;
   writeFileSync(filePath, JSON.stringify(data, null, 2) + "\n");
   console.log(`  updated: ${rel(filePath)}`);
-  return true;
-}
-
-function updateConstantsTs(version) {
-  if (!existsSync(CONSTANTS_TS)) {
-    console.log(`  skip (not found): ${rel(CONSTANTS_TS)}`);
-    return false;
-  }
-  const text = readFileSync(CONSTANTS_TS, "utf8");
-  const updated = text.replace(
-    /export const VERSION = "[^"]+"/,
-    `export const VERSION = "${version}"`
-  );
-  if (updated === text) {
-    console.log(`  skip (already ${version}): ${rel(CONSTANTS_TS)}`);
-    return false;
-  }
-  writeFileSync(CONSTANTS_TS, updated);
-  console.log(`  updated: ${rel(CONSTANTS_TS)}`);
   return true;
 }
 
@@ -141,7 +120,7 @@ function git(...args) {
 }
 
 function gitCommitAndTag(version, tag, push) {
-  const files = [...PACKAGE_JSONS, CONSTANTS_TS, CATALOG_INDEX].filter(existsSync);
+  const files = [...PACKAGE_JSONS, CATALOG_INDEX].filter(existsSync);
   for (const f of files) git("add", rel(f));
 
   try {
@@ -180,13 +159,6 @@ function dryRun(version) {
       console.log(`  ${rel(p)}: ${data.version ?? "?"} -> ${version}`);
     }
   }
-  if (existsSync(CONSTANTS_TS)) {
-    const text = readFileSync(CONSTANTS_TS, "utf8");
-    const m = text.match(/export const VERSION = "([^"]+)"/);
-    console.log(
-      `  ${rel(CONSTANTS_TS)}: ${m ? m[1] : "?"} -> ${version}`
-    );
-  }
 }
 
 function main() {
@@ -224,7 +196,6 @@ function main() {
     for (const p of PACKAGE_JSONS) {
       if (updatePackageJson(p, version)) changed = true;
     }
-    if (updateConstantsTs(version)) changed = true;
     if (updateCatalogIndex(version)) changed = true;
 
     if (!changed) {
