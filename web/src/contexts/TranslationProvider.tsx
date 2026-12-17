@@ -13,12 +13,20 @@ export default function TranslationProvider({ children }: TranslationProviderPro
   const instance = useMemo(() => createAppI18n(locale), [locale]);
 
   useEffect(() => {
-    const previousLanguage = document.documentElement.lang;
-    document.documentElement.lang = locale;
+    const root = document.documentElement;
+    const previousLanguage = root.lang;
+    const previousDirection = root.getAttribute("dir");
+    root.lang = locale;
+    root.dir = instance.dir(locale);
     return () => {
-      document.documentElement.lang = previousLanguage;
+      root.lang = previousLanguage;
+      if (previousDirection === null) {
+        root.removeAttribute("dir");
+      } else {
+        root.dir = previousDirection;
+      }
     };
-  }, [locale]);
+  }, [instance, locale]);
 
   return <I18nextProvider i18n={instance}>{children}</I18nextProvider>;
 }

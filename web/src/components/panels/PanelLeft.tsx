@@ -192,6 +192,8 @@ const styles = (
     height: `calc(100vh - var(--workspace-rail-top, ${headerHeight}px))`,
     display: "flex",
     flexDirection: "row",
+    // The canvas reserves space on the left even in right-to-left locales.
+    "&:dir(rtl)": { flexDirection: "row-reverse" },
     zIndex: theme.zIndex.appBar,
     // The container is a full-height positioning shell. Its transparent box
     // overlaps the tab bar's empty strip above the drawer (the drawer's

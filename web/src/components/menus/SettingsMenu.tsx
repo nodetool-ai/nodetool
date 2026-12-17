@@ -69,13 +69,11 @@ import { NumberSetting } from "./NumberSetting";
 import {
   DEFAULT_TEXT_SIZE,
   TEXT_SIZES,
-  TEXT_SIZE_LABELS,
   isTextSize
 } from "../themes/textSizes";
 import {
   DEFAULT_THEME_CONTRAST,
   THEME_CONTRASTS,
-  THEME_CONTRAST_LABELS,
   isThemeContrast
 } from "../themes/themeContrasts";
 import LanguageSetting from "../settings/LanguageSetting";
@@ -176,16 +174,6 @@ const DESTINATION_META: Record<
   }
 };
 
-const TEXT_SIZE_OPTIONS = TEXT_SIZES.map((size) => ({
-  value: size,
-  label: TEXT_SIZE_LABELS[size]
-}));
-
-const THEME_CONTRAST_OPTIONS = THEME_CONTRASTS.map((contrast) => ({
-  value: contrast,
-  label: THEME_CONTRAST_LABELS[contrast]
-}));
-
 /** Remote setting meta-sections placed behind Advanced on Models & providers. */
 const PROVIDER_ADVANCED_SECTIONS: ReadonlyArray<string> = ["provider-options"];
 
@@ -236,7 +224,6 @@ const PROVIDER_ADVANCED_SECTION_IDS: ReadonlySet<string> = new Set([
 
 const isSettingsDestination = (value: string): value is SettingsDestination =>
   (SETTINGS_DESTINATIONS as readonly string[]).includes(value);
-
 interface TabPanelProps {
   children?: React.ReactNode;
   section: SettingsDestination;
@@ -366,6 +353,22 @@ function SettingsPage() {
       [1, 5, 10, 15, 30, 60].map((value) => ({
         value,
         label: t("screens4_6.settings.options.minutes", { count: value })
+      })),
+    [t]
+  );
+  const textSizeOptions = useMemo(
+    () =>
+      TEXT_SIZES.map((value) => ({
+        value,
+        label: t(`batch2_20.appearance.textSize.${value}` as const)
+      })),
+    [t]
+  );
+  const themeContrastOptions = useMemo(
+    () =>
+      THEME_CONTRASTS.map((value) => ({
+        value,
+        label: t(`batch2_20.appearance.contrast.${value}` as const)
       })),
     [t]
   );
@@ -1648,7 +1651,7 @@ function SettingsPage() {
                         )}
                         value={settings.themeContrast}
                         onChange={handleThemeContrastChange}
-                        options={THEME_CONTRAST_OPTIONS}
+                        options={themeContrastOptions}
                         description={t(
                           "screens4_6.settings.appearance.contrast.description"
                         )}
@@ -1664,7 +1667,7 @@ function SettingsPage() {
                         )}
                         value={settings.textSize}
                         onChange={handleTextSizeChange}
-                        options={TEXT_SIZE_OPTIONS}
+                        options={textSizeOptions}
                         description={t(
                           "screens4_6.settings.appearance.textSize.description"
                         )}

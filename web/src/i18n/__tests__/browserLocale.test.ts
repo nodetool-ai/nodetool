@@ -6,6 +6,7 @@ describe("browserLocale", () => {
   });
 
   it("falls back to the base language", () => {
+    expect(browserLocale(["ar-YE"])).toBe("ar");
     expect(browserLocale(["fr-CA"])).toBe("fr");
     expect(browserLocale(["de-AT", "en"])).toBe("de");
   });
