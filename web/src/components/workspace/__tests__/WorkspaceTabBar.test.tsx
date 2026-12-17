@@ -12,7 +12,6 @@ import {
   type WorkspaceTabType
 } from "../../../stores/WorkspaceTabsStore";
 import { useNewTabMenuStore } from "../../../stores/NewTabMenuStore";
-import { useSettingsStore } from "../../../stores/SettingsStore";
 import { SUPPORTS_BOTH_MODES } from "../WorkspaceDocumentBar";
 
 let mockIsMobile = false;
@@ -85,7 +84,6 @@ describe("WorkspaceTabBar", () => {
   beforeEach(() => {
     mockIsMobile = false;
     useNewTabMenuStore.setState({ open: false });
-    useSettingsStore.getState().setWorkbenchLayout(false);
   });
 
   it.each(TAB_TYPES)("renders no document controls for a %s tab", (type) => {
@@ -121,7 +119,6 @@ describe("WorkspaceTabBar", () => {
 
   it("puts a labeled + New button after the last tab with an open state", async () => {
     const user = userEvent.setup();
-    useSettingsStore.getState().setWorkbenchLayout(true);
     const tabs = ["a", "b"].map((ref) => ({
       id: `text:${ref}`,
       type: "text" as const,
@@ -156,7 +153,6 @@ describe("WorkspaceTabBar", () => {
   });
 
   it("scrolls a newly active tab into view", () => {
-    useSettingsStore.getState().setWorkbenchLayout(true);
     const scrollIntoView = jest.fn();
     const original = Element.prototype.scrollIntoView;
     Element.prototype.scrollIntoView = scrollIntoView;
@@ -196,7 +192,7 @@ describe("WorkspaceTabBar", () => {
     }
   });
 
-  it("hides the tab strip outside Edit when Workbench layout is off and shows it inside Edit", () => {
+  it("shows the tab strip outside Edit too", () => {
     const viewTab = {
       id: "application:app-1",
       type: "application" as const,
@@ -209,7 +205,7 @@ describe("WorkspaceTabBar", () => {
       type: "workflow" as const,
       ref: "wf-1",
       mode: "edit" as const,
-      title: "Vary Image"
+      title: "Batch Upscaler"
     };
     useWorkspaceTabsStore.setState({
       tabs: [viewTab, editTab],
@@ -223,14 +219,8 @@ describe("WorkspaceTabBar", () => {
       </ThemeProvider>
     );
 
-    expect(screen.queryByRole("tab")).toBeNull();
-    expect(screen.getByRole("button", { name: "Home" })).toBeInTheDocument();
-
-    act(() => {
-      useWorkspaceTabsStore.setState({ activeTabId: editTab.id });
-    });
-
-    expect(screen.getAllByRole("tab")).toHaveLength(2);
+    expect(screen.getByText("Vary Image")).toBeInTheDocument();
+    expect(screen.getByText("Batch Upscaler")).toBeInTheDocument();
   });
 
   describe("mobile header", () => {

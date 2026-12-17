@@ -12,8 +12,7 @@ import {
 import { useWorkflowManager } from "../../contexts/WorkflowManagerContext";
 import { usePanelStore } from "../../stores/PanelStore";
 import { useBottomPanelStore } from "../../stores/BottomPanelStore";
-import { useSettingsStore } from "../../stores/SettingsStore";
-import { showWorkbenchChrome } from "./workbenchLayout";
+import { isInEditMode } from "./editChrome";
 import {
   bottomPanelHeight,
   isBottomStripVisible,
@@ -176,13 +175,8 @@ const WorkspaceShell = () => {
       ) ?? null,
     [activeProjectId, tabs, activeTabId]
   );
-  const workbenchLayout = useSettingsStore(
-    (state) => state.settings.workbenchLayout
-  );
-  const workbenchChromeVisible = showWorkbenchChrome(
-    workbenchLayout,
-    activeTab
-  );
+  // The bottom panel (activity, logs, trace) belongs to Edit only.
+  const bottomPanelVisible = isInEditMode(activeTab);
   // The left rail (PanelLeft) is position:fixed, so its open drawer normally
   // floats over the content. The node canvas keeps the overlay so it stays
   // full-bleed; every other surface reserves the drawer's width and sits
@@ -227,14 +221,14 @@ const WorkspaceShell = () => {
 
   // The bottom panel's height, published the same way: a drag on its handle
   // moves the content with it without re-rendering the shell. Outside Edit
-  // (when Workbench layout is off), the bottom panel is unmounted and takes 0px.
+  // the bottom panel is unmounted and takes 0px.
   useEffect(() => {
     const write = (): void => {
       const shell = shellRef.current;
       if (!shell) {
         return;
       }
-      if (!workbenchChromeVisible) {
+      if (!bottomPanelVisible) {
         shell.style.setProperty("--workspace-bottom-gutter", "0px");
         shell.toggleAttribute("data-bottom-dragging", false);
         return;
@@ -248,7 +242,7 @@ const WorkspaceShell = () => {
       shell.toggleAttribute("data-bottom-dragging", !!isDragging);
     };
     write();
-    if (!workbenchChromeVisible) {
+    if (!bottomPanelVisible) {
       return undefined;
     }
     window.addEventListener("resize", write);
@@ -259,7 +253,7 @@ const WorkspaceShell = () => {
       unsubscribePanel();
       unsubscribeStrip();
     };
-  }, [workbenchChromeVisible]);
+  }, [bottomPanelVisible]);
 
   useGenerationActivityTracking();
   useExtensionVersionMismatchNotice();
@@ -334,7 +328,7 @@ const WorkspaceShell = () => {
           </div>
         </div>
 
-        {workbenchChromeVisible && (
+        {bottomPanelVisible && (
           <Suspense fallback={null}>
             <PanelBottom />
           </Suspense>

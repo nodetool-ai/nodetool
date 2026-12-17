@@ -51,22 +51,72 @@ jest.mock(
 jest.mock("../ComposerAttachDialog", () => ({
   ComposerAttachDialog: ({
     open,
+    onClose,
+    onSelectAsset,
     onSelectEntity,
     onSelectDocument
   }: {
     open: boolean;
+    onClose: () => void;
+    onSelectAsset: (asset: {
+      id: string;
+      name: string;
+      content_type: string;
+    }) => void;
     onSelectEntity: (entity: { id: string }) => void;
     onSelectDocument: (document: { name: string; uri: string }) => void;
   }) =>
     open ? (
       <div role="dialog" aria-label="Add to message">
-        <button onClick={() => onSelectEntity({ id: "ent1" })}>
+        <button
+          onClick={() => {
+            onSelectAsset({
+              id: "img-1",
+              name: "photo-1.png",
+              content_type: "image/png"
+            });
+            onClose();
+          }}
+        >
+          Pick image
+        </button>
+        <button
+          onClick={() => {
+            onSelectAsset({
+              id: "img-2",
+              name: "photo-2.png",
+              content_type: "image/png"
+            });
+            onClose();
+          }}
+        >
+          Pick second image
+        </button>
+        <button
+          onClick={() => {
+            onSelectAsset({
+              id: "vid-1",
+              name: "clip-1.mp4",
+              content_type: "video/mp4"
+            });
+            onClose();
+          }}
+        >
+          Pick video
+        </button>
+        <button
+          onClick={() => {
+            onSelectEntity({ id: "ent1" });
+            onClose();
+          }}
+        >
           Pick entity
         </button>
         <button
-          onClick={() =>
-            onSelectDocument({ name: "Hero [v2]", uri: "sketch://sk1" })
-          }
+          onClick={() => {
+            onSelectDocument({ name: "Hero [v2]", uri: "sketch://sk1" });
+            onClose();
+          }}
         >
           Pick document
         </button>
@@ -264,10 +314,20 @@ describe("MediaChatComposer", () => {
     });
   });
 
-  it("switches to Image Edit and requires a reference attachment before sending", async () => {
+  it("infers image_edit when an image is attached in Image mode and reverts to image when removed without losing prompt text", async () => {
     const user = userEvent.setup();
     const onSendMessage = jest.fn();
     useMediaGenerationStore.setState({
+      image: {
+        ...useMediaGenerationStore.getState().image,
+        model: {
+          type: "image_model",
+          id: "flux-pro",
+          name: "Flux Pro",
+          provider: "fal_ai" as never,
+          path: ""
+        }
+      },
       imageEdit: {
         ...useMediaGenerationStore.getState().imageEdit,
         model: {
@@ -284,15 +344,175 @@ describe("MediaChatComposer", () => {
 
     const kinds = screen.getByRole("group", { name: "What to create" });
     await user.click(within(kinds).getByRole("button", { name: "Image" }));
-    const modes = screen.getByRole("group", { name: "How to create it" });
-    await user.click(within(modes).getByRole("button", { name: "Edit" }));
+    expect(
+      screen.queryByRole("group", { name: "How to create it" })
+    ).not.toBeInTheDocument();
 
     const textbox = asTextArea(screen.getByRole("textbox"));
     await user.click(textbox);
-    await user.keyboard("make it sunset{Enter}");
+    await user.keyboard("make it sunset");
 
-    expect(onSendMessage).not.toHaveBeenCalled();
-    expect(screen.getByRole("button", { name: "Add picture" })).toBeVisible();
+    // Attaching an image switches from text-to-image to image_edit.
+    await user.click(screen.getByRole("button", { name: "Add to message" }));
+    await user.click(screen.getByRole("button", { name: "Pick image" }));
+    expect(screen.getByRole("button", { name: "Kontext" })).toBeVisible();
+    expect(screen.getByText("Source image")).toBeVisible();
+    expect(textbox).toHaveValue("make it sunset");
+
+    // Removing the image returns to text-to-image while keeping prompt text.
+    await user.click(screen.getByRole("button", { name: "Remove photo-1.png" }));
+    expect(screen.getByRole("button", { name: "Flux Pro" })).toBeVisible();
+    expect(textbox).toHaveValue("make it sunset");
+
+    // Re-attach and submit to verify image_edit payload.
+    await user.click(screen.getByRole("button", { name: "Add to message" }));
+    await user.click(screen.getByRole("button", { name: "Pick image" }));
+    await user.click(screen.getByRole("button", { name: "Generate" }));
+
+    expect(onSendMessage).toHaveBeenCalledTimes(1);
+    const [, prompt, mediaGeneration] = onSendMessage.mock.calls[0];
+    expect(prompt).toBe("make it sunset");
+    expect(mediaGeneration).toMatchObject({
+      mode: "image_edit",
+      provider: "fal_ai",
+      model: "kontext"
+    });
+  });
+
+  it("infers image_to_video and reference_to_video in Video mode without a sub-mode strip", async () => {
+    const user = userEvent.setup();
+    useMediaGenerationStore.setState({
+      video: {
+        ...useMediaGenerationStore.getState().video,
+        model: {
+          type: "video_model",
+          id: "wan-t2v",
+          name: "Wan T2V",
+          provider: "fal_ai" as never
+        }
+      },
+      imageToVideo: {
+        ...useMediaGenerationStore.getState().imageToVideo,
+        model: {
+          type: "video_model",
+          id: "wan-i2v",
+          name: "Wan I2V",
+          provider: "fal_ai" as never
+        }
+      },
+      referenceToVideo: {
+        ...useMediaGenerationStore.getState().referenceToVideo,
+        model: {
+          type: "video_model",
+          id: "veo-ref",
+          name: "Veo Ref",
+          provider: "fal_ai" as never
+        }
+      }
+    });
+
+    renderComposer(jest.fn());
+    const kinds = screen.getByRole("group", { name: "What to create" });
+
+    // Video with nothing attached: no sub-mode strip.
+    await user.click(within(kinds).getByRole("button", { name: "Video" }));
+    expect(
+      screen.queryByRole("group", { name: "How to create it" })
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Wan T2V" })).toBeVisible();
+
+    // 1 image -> image_to_video, still no sub-mode strip.
+    await user.click(screen.getByRole("button", { name: "Add to message" }));
+    await user.click(screen.getByRole("button", { name: "Pick image" }));
+    expect(screen.getByRole("button", { name: "Wan I2V" })).toBeVisible();
+    expect(
+      screen.queryByRole("group", { name: "How to create it" })
+    ).not.toBeInTheDocument();
+
+    // 2 images -> reference_to_video, still no sub-mode strip.
+    await user.click(screen.getByRole("button", { name: "Add to message" }));
+    await user.click(screen.getByRole("button", { name: "Pick second image" }));
+    expect(screen.getByRole("button", { name: "Veo Ref" })).toBeVisible();
+    expect(
+      screen.queryByRole("group", { name: "How to create it" })
+    ).not.toBeInTheDocument();
+  });
+
+  it("shows only Change/Extend when a video clip is attached, preserves prompt text across Audio Speech/Music, and submits extend", async () => {
+    const user = userEvent.setup();
+    const onSendMessage = jest.fn();
+    useMediaGenerationStore.setState({
+      video: {
+        ...useMediaGenerationStore.getState().video,
+        model: {
+          type: "video_model",
+          id: "wan-t2v",
+          name: "Wan T2V",
+          provider: "fal_ai" as never
+        }
+      },
+      retake: {
+        ...useMediaGenerationStore.getState().retake,
+        model: {
+          type: "video_model",
+          id: "ltx-retake",
+          name: "LTX Retake",
+          provider: "fal_ai" as never
+        }
+      },
+      extend: {
+        ...useMediaGenerationStore.getState().extend,
+        model: {
+          type: "video_model",
+          id: "ltx-extend",
+          name: "LTX Extend",
+          provider: "fal_ai" as never
+        }
+      }
+    });
+
+    renderComposer(onSendMessage);
+    const kinds = screen.getByRole("group", { name: "What to create" });
+    await user.click(within(kinds).getByRole("button", { name: "Video" }));
+
+    const textbox = asTextArea(screen.getByRole("textbox"));
+    await user.click(textbox);
+    await user.keyboard("orbit");
+
+    // Attaching a video clip switches to retake and shows Change / Extend toggle.
+    await user.click(screen.getByRole("button", { name: "Add to message" }));
+    await user.click(screen.getByRole("button", { name: "Pick video" }));
+    expect(screen.getByRole("button", { name: "LTX Retake" })).toBeVisible();
+    const clipModes = screen.getByRole("group", { name: "How to create it" });
+    expect(
+      within(clipModes).getAllByRole("button").map((btn) => btn.textContent)
+    ).toEqual(["Change", "Extend"]);
+
+    // Switching to Extend works and keeps prompt text across Audio switch and back.
+    await user.click(within(clipModes).getByRole("button", { name: "Extend" }));
+    expect(screen.getByRole("button", { name: "LTX Extend" })).toBeVisible();
+
+    await user.click(within(kinds).getByRole("button", { name: "Audio" }));
+    const audioModes = screen.getByRole("group", { name: "How to create it" });
+    expect(
+      within(audioModes).getAllByRole("button").map((btn) => btn.textContent)
+    ).toEqual(["Speech", "Music"]);
+    expect(textbox).toHaveValue("orbit");
+
+    await user.click(within(kinds).getByRole("button", { name: "Video" }));
+    expect(screen.getByRole("button", { name: "LTX Extend" })).toBeVisible();
+    expect(textbox).toHaveValue("orbit");
+
+    // Submit extend payload.
+    await user.click(screen.getByRole("button", { name: "Generate" }));
+    expect(onSendMessage).toHaveBeenCalledTimes(1);
+    const [, prompt, mediaGeneration] = onSendMessage.mock.calls[0];
+    expect(prompt).toBe("orbit");
+    expect(mediaGeneration).toMatchObject({
+      mode: "extend",
+      provider: "fal_ai",
+      model: "ltx-extend"
+    });
   });
 
   // UX study 4 D6: the composer's picker marked the current model only with

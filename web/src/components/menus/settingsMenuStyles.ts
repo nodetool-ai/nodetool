@@ -215,11 +215,20 @@ export const settingsStyles = (theme: Theme): CSSObject => ({
     padding: `${getSpacingPx(SPACING.lg)} ${getSpacingPx(SPACING.xl)}`,
     borderBottom: `1px solid ${theme.vars.palette.divider}`,
     backgroundColor: theme.vars.palette.background.default,
+    // The section picker fills the row and the help link sits level with
+    // the field, not with the field and its label together.
     ".settings-mobile-nav__row": {
       display: "flex",
       flexDirection: "row",
-      alignItems: "center",
-      gap: getSpacingPx(SPACING.sm)
+      alignItems: "flex-end",
+      gap: getSpacingPx(SPACING.sm),
+      "& > div": {
+        flex: "1 1 0",
+        minWidth: 0
+      },
+      "& > .docs-help-link": {
+        flexShrink: 0
+      }
     },
     ".MuiFormControl-root": {
       width: "100%"

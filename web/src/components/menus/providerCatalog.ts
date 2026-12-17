@@ -352,9 +352,9 @@ export const PROVIDER_META: ProviderMeta[] = [
     key: "META_API_KEY",
     providerId: PROVIDER_IDS.META,
     name: "Meta AI",
-    description: "Meta's Muse Spark models for agentic and coding work.",
+    description: "Meta's Muse models: Muse Spark chat, Muse Image 2 and Muse Video 2 with sound.",
     section: "language",
-    makes: ["chat"],
+    makes: ["chat", "pictures", "video"],
     docsUrl: "https://dev.meta.ai/docs/overview",
     icon: metaColorIcon
   },

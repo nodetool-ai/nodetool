@@ -110,7 +110,9 @@ describe("MetaProvider", () => {
       { client: {} as any }
     );
     expect(await provider.getAvailableTTSModels()).toEqual([]);
-    expect(await provider.getAvailableVideoModels()).toEqual([]);
+    expect((await provider.getAvailableVideoModels()).map((m) => m.id)).toEqual([
+      "muse-video-2.0"
+    ]);
     expect(await provider.getAvailableEmbeddingModels()).toEqual([]);
     expect(await provider.getAvailableASRModels()).toEqual([
       {
@@ -125,6 +127,7 @@ describe("MetaProvider", () => {
         m.supportedTasks
       ])
     ).toEqual([
+      ["muse-image-2.0", ["text_to_image", "image_to_image"]],
       ["muse-image-1.0", ["text_to_image", "image_to_image"]],
       ["sam-3.1", ["segment"]]
     ]);

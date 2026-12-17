@@ -2,6 +2,7 @@ import React, { memo } from "react";
 import { useTranslation } from "react-i18next";
 import VisibilityOutlinedIcon from "@mui/icons-material/VisibilityOutlined";
 import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
+import PlayArrowOutlinedIcon from "@mui/icons-material/PlayArrowOutlined";
 
 import {
   useWorkspaceTabsStore,
@@ -47,28 +48,32 @@ interface ViewEditSwitchProps {
   tab: WorkspaceTab;
 }
 
-/** The generic View/Edit mode control, a compact eye and pencil switch. */
+/** The generic mode control: Use/Edit for applications, View/Edit for other dual-mode documents. */
 export const ViewEditSwitch = memo(function ViewEditSwitch({
   tab
 }: ViewEditSwitchProps) {
   const { t } = useTranslation();
   const setMode = useWorkspaceTabsStore((state) => state.setMode);
+  const isApplication = tab.type === "application";
   const options = [
     {
       value: "view" as const,
-      label: t("i18n-next51.tabBar.view"),
-      icon: <VisibilityOutlinedIcon />
+      label: isApplication
+        ? t("simple_entry.modes.use")
+        : t("i18n-next51.tabBar.view"),
+      icon: isApplication ? <PlayArrowOutlinedIcon /> : <VisibilityOutlinedIcon />
     },
     {
       value: "edit" as const,
-      label: t("i18n-next51.tabBar.edit"),
+      label: isApplication
+        ? t("simple_entry.modes.edit")
+        : t("i18n-next51.tabBar.edit"),
       icon: <EditOutlinedIcon />
     }
   ];
   return (
     <ModeSwitch<WorkspaceTabMode>
       ariaLabel={t("i18n-next103.documentBar.mode")}
-      iconOnly
       options={options}
       value={tab.mode}
       onChange={(mode) => setMode(tab.id, mode)}

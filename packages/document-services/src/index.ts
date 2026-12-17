@@ -255,6 +255,16 @@ export function storyboardModelInterfaces(): Pick<
  * read here is an owner-scoped asset read and every write is a metadata write —
  * the same path the `entities` agent capability takes.
  */
+function normalizeEntityLimit(limit: number | undefined): number | undefined {
+  if (limit === undefined) {
+    return undefined;
+  }
+  if (!Number.isFinite(limit)) {
+    return limit > 0 ? undefined : 0;
+  }
+  return Math.max(Math.trunc(limit), 0);
+}
+
 export function entityModelInterfaces(): Pick<
   ProcessingContextModelInterfaces,
   "listEntities" | "getEntity" | "upsertEntity" | "updateEntity" | "deleteEntity"
@@ -268,7 +278,7 @@ export function entityModelInterfaces(): Pick<
       nameContains,
       limit
     }) => {
-      const maxResults = limit !== undefined ? Math.max(limit, 0) : undefined;
+      const maxResults = normalizeEntityLimit(limit);
       if (maxResults === 0) return [];
       const wanted = nameContains ? norm(nameContains) : "";
       const matched: Entity[] = [];

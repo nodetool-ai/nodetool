@@ -57,6 +57,8 @@ import SettingsSidebar, {
 import useSecretsStore from "../../stores/SecretsStore";
 import { settingsStyles } from "./settingsMenuStyles";
 import {
+  GENERAL_ADVANCED_ANCHORS,
+  INTEGRATIONS_ADVANCED_ANCHORS,
   SETTINGS_DESTINATIONS,
   useSettingsPageStore,
   type SettingsDestination,
@@ -91,6 +93,9 @@ import {
   DESKTOP_AUTO_UPDATES_KEYWORDS,
   DESKTOP_UPDATE_CHANNEL_KEYWORDS,
   DESKTOP_UPDATE_CHECK_KEYWORDS,
+  RENTED_GPUS_KEYWORDS,
+  matchesGeneralAdvancedSearch,
+  matchesIntegrationsAdvancedSearch,
   matchesSearch,
   otherMatchingTabs,
   tabHasMatches
@@ -200,22 +205,33 @@ const INTEGRATIONS_ADVANCED_SECTIONS: ReadonlyArray<string> = [
   "other"
 ];
 
-const GENERAL_ADVANCED_SECTION_IDS: ReadonlySet<string> = new Set([
-  "editor",
-  "canvas-navigation",
+/** Remote setting groups already displayed outside Connections & services > Advanced. */
+const INTEGRATIONS_NON_ADVANCED_GROUPS: ReadonlySet<string> = new Set([
+  "folders",
+  "search",
   "execution",
-  "storage-history"
+  "autosave",
+  "vllm",
+  "ollama",
+  "comfyui",
+  "llamacpp",
+  "nodellamacpp",
+  "lmstudio",
+  "whispercpp",
+  "whispercppserver",
+  "transformersjs",
+  "pythonnodes",
+  "wan2gp",
+  "library search",
+  "claudeagent",
+  "zai",
+  "kie"
 ]);
 
 const PROVIDER_ADVANCED_SECTION_IDS: ReadonlySet<string> = new Set([
   ...PROVIDER_ADVANCED_SECTIONS,
   "custom-providers",
   "providers-advanced"
-]);
-
-const INTEGRATIONS_ADVANCED_SECTION_IDS: ReadonlySet<string> = new Set([
-  ...INTEGRATIONS_ADVANCED_SECTIONS,
-  "integrations-advanced"
 ]);
 
 const isSettingsDestination = (value: string): value is SettingsDestination =>
@@ -431,16 +447,83 @@ function SettingsPage() {
     [search]
   );
 
+  // Subscribe to store data so the rail and search expansion mirror registry-driven groups.
+  const remoteSettings = useRemoteSettingsStore((state) => state.settings);
+  const secrets = useSecretsStore((state) => state.secrets);
+  void secrets;
+
+  const providerAdvancedGroups = useMemo(
+    () =>
+      getDisplayedSettingGroups(remoteSettings ?? []).filter((group) =>
+        PROVIDER_ADVANCED_SECTION_IDS.has(group.id)
+      ),
+    [remoteSettings]
+  );
+
+  const integrationsPrimaryGroups = useMemo(
+    () =>
+      getDisplayedSettingGroups(
+        remoteSettings ?? [],
+        INTEGRATIONS_PRIMARY_EXCLUDED
+      ),
+    [remoteSettings]
+  );
+
+  const integrationsAdvancedGroups = useMemo(
+    () =>
+      getDisplayedSettingGroups(remoteSettings ?? []).filter((group) =>
+        INTEGRATIONS_ADVANCED_ANCHORS.has(group.id)
+      ),
+    [remoteSettings]
+  );
+
+  const hasRentedGpus = !isCloudProfile();
+  const hasIntegrationsAdvanced =
+    hasRentedGpus || integrationsAdvancedGroups.length > 0;
+
   const [activeSection, setActiveSection] = useState("connected-providers");
   const [requestedAnchor, setRequestedAnchor] = useState<string | null>(null);
   const [generalAdvancedOpen, setGeneralAdvancedOpen] = useState(false);
   const [providersAdvancedOpen, setProvidersAdvancedOpen] = useState(false);
   const [integrationsAdvancedOpen, setIntegrationsAdvancedOpen] =
     useState(false);
-  const showGeneralAdvanced = generalAdvancedOpen || search.length > 0;
+
+  const generalAdvancedSearchMatch = matchesGeneralAdvancedSearch(search);
+  const integrationsAdvancedSearchMatch = useMemo(() => {
+    if (!search) {
+      return false;
+    }
+    if (
+      matchesIntegrationsAdvancedSearch(search, {
+        includeRentedGpus: hasRentedGpus,
+        includeRemoteAdvanced: integrationsAdvancedGroups.length > 0
+      })
+    ) {
+      return true;
+    }
+    if (integrationsAdvancedGroups.length === 0) {
+      return false;
+    }
+    return (remoteSettings ?? []).some(
+      (setting) =>
+        !setting.is_secret &&
+        !INTEGRATIONS_NON_ADVANCED_GROUPS.has(setting.group.toLowerCase()) &&
+        (setting.env_var.toLowerCase().includes(search) ||
+          setting.group.toLowerCase().includes(search) ||
+          setting.description.toLowerCase().includes(search))
+    );
+  }, [
+    hasRentedGpus,
+    integrationsAdvancedGroups.length,
+    remoteSettings,
+    search
+  ]);
+
+  const showGeneralAdvanced =
+    generalAdvancedOpen || generalAdvancedSearchMatch;
   const showProvidersAdvanced = providersAdvancedOpen || search.length > 0;
   const showIntegrationsAdvanced =
-    integrationsAdvancedOpen || search.length > 0;
+    integrationsAdvancedOpen || integrationsAdvancedSearchMatch;
 
   // Section heading ids actually rendered and visible in the active panel.
   const [renderedHeadingIds, setRenderedHeadingIds] =
@@ -865,7 +948,7 @@ function SettingsPage() {
 
       // Open any owning collapsed fold before scrolling so the heading mounts.
       let opensFold = false;
-      if (GENERAL_ADVANCED_SECTION_IDS.has(sectionId) && !showGeneralAdvanced) {
+      if (GENERAL_ADVANCED_ANCHORS.has(sectionId) && !showGeneralAdvanced) {
         setGeneralAdvancedOpen(true);
         opensFold = true;
       }
@@ -877,7 +960,7 @@ function SettingsPage() {
         opensFold = true;
       }
       if (
-        INTEGRATIONS_ADVANCED_SECTION_IDS.has(sectionId) &&
+        INTEGRATIONS_ADVANCED_ANCHORS.has(sectionId) &&
         !showIntegrationsAdvanced
       ) {
         setIntegrationsAdvancedOpen(true);
@@ -992,36 +1075,6 @@ function SettingsPage() {
     scrollToSection(targetAnchor);
   }, [anchor, anchorRequestId, searchTerm, clearAnchor, scrollToSection]);
 
-  // Subscribe to store data so the rail mirrors registry-driven groups.
-  const remoteSettings = useRemoteSettingsStore((state) => state.settings);
-  const secrets = useSecretsStore((state) => state.secrets);
-  void secrets;
-
-  const providerAdvancedGroups = useMemo(
-    () =>
-      getDisplayedSettingGroups(remoteSettings ?? []).filter((group) =>
-        PROVIDER_ADVANCED_SECTION_IDS.has(group.id)
-      ),
-    [remoteSettings]
-  );
-
-  const integrationsPrimaryGroups = useMemo(
-    () =>
-      getDisplayedSettingGroups(
-        remoteSettings ?? [],
-        INTEGRATIONS_PRIMARY_EXCLUDED
-      ),
-    [remoteSettings]
-  );
-
-  const integrationsAdvancedGroups = useMemo(
-    () =>
-      getDisplayedSettingGroups(remoteSettings ?? []).filter((group) =>
-        INTEGRATIONS_ADVANCED_SECTION_IDS.has(group.id)
-      ),
-    [remoteSettings]
-  );
-
   const rawItemsByDestination = useMemo<
     Record<SettingsDestination, SidebarItem[]>
   >(() => {
@@ -1032,6 +1085,35 @@ function SettingsPage() {
       hasSystemInfo,
       includeUpdates: showDesktopUpdates
     }).flatMap((group) => group.items);
+
+    const generalAdvancedItems: SidebarItem[] = showGeneralAdvanced
+      ? [
+          { id: "editor", label: "Editor" },
+          { id: "canvas-navigation", label: "Canvas & navigation" },
+          { id: "execution", label: "Execution" }
+        ]
+      : [
+          {
+            id: "general-advanced",
+            label: t("screens4_6.settings.sections.advanced")
+          }
+        ];
+
+    const integrationsAdvancedItems: SidebarItem[] = hasIntegrationsAdvanced
+      ? showIntegrationsAdvanced
+        ? [
+            ...(hasRentedGpus
+              ? [{ id: "rented-gpus", label: "Rented GPUs" }]
+              : []),
+            ...integrationsAdvancedGroups
+          ]
+        : [
+            {
+              id: "integrations-advanced",
+              label: t("screens4_6.settings.sections.advanced")
+            }
+          ]
+      : [];
 
     return {
       providers: [
@@ -1059,10 +1141,8 @@ function SettingsPage() {
         ...(isElectron
           ? [{ id: "close-behavior", label: "Window behavior" }]
           : []),
-        { id: "editor", label: "Editor" },
-        { id: "canvas-navigation", label: "Canvas & navigation" },
-        { id: "execution", label: "Execution" },
-        { id: "storage-history", label: "Storage & history" }
+        { id: "storage-history", label: "Storage & history" },
+        ...generalAdvancedItems
       ],
       agents: [
         { id: "tool-permissions", label: "Tool permissions" },
@@ -1083,20 +1163,8 @@ function SettingsPage() {
         ...(isLocalhost
           ? [{ id: "browser-extension", label: "Browser extension" }]
           : []),
-        ...(!isCloudProfile()
-          ? [{ id: "rented-gpus", label: "Rented GPUs" }]
-          : []),
         ...(!isCloudProfile() ? [{ id: "folders", label: "Folders" }] : []),
-        ...(integrationsAdvancedGroups.length > 0
-          ? showIntegrationsAdvanced
-            ? integrationsAdvancedGroups
-            : [
-                {
-                  id: "integrations-advanced",
-                  label: t("screens4_6.settings.sections.advanced")
-                }
-              ]
-          : [])
+        ...integrationsAdvancedItems
       ],
       account: [
         ...(hasCloudAccount
@@ -1120,6 +1188,8 @@ function SettingsPage() {
     };
   }, [
     hasCloudAccount,
+    hasIntegrationsAdvanced,
+    hasRentedGpus,
     hasSignedInDevices,
     hasVaults,
     integrationsAdvancedGroups,
@@ -1127,6 +1197,7 @@ function SettingsPage() {
     providerAdvancedGroups,
     session,
     showDesktopUpdates,
+    showGeneralAdvanced,
     showIntegrationsAdvanced,
     showProvidersAdvanced,
     t
@@ -1139,13 +1210,13 @@ function SettingsPage() {
   const isCollapsedFoldAnchor = useCallback(
     (id: string): boolean =>
       (effectiveSection === "general" &&
-        GENERAL_ADVANCED_SECTION_IDS.has(id) &&
+        GENERAL_ADVANCED_ANCHORS.has(id) &&
         !showGeneralAdvanced) ||
       (effectiveSection === "providers" &&
         PROVIDER_ADVANCED_SECTION_IDS.has(id) &&
         !showProvidersAdvanced) ||
       (effectiveSection === "integrations" &&
-        INTEGRATIONS_ADVANCED_SECTION_IDS.has(id) &&
+        INTEGRATIONS_ADVANCED_ANCHORS.has(id) &&
         !showIntegrationsAdvanced),
     [
       effectiveSection,
@@ -1310,14 +1381,26 @@ function SettingsPage() {
     [showDesktopUpdates, t]
   );
 
+  const developerGroupLabel = t(
+    "screens4_6.settings.sidebar.groups.developer",
+    { defaultValue: "Developer" }
+  );
+
   const sidebarDestinations = useMemo<SidebarDestination[]>(
     () =>
-      visibleDestinations.map((dest) => ({
-        id: dest,
-        label: getDestinationLabel(dest),
-        items: dest === effectiveSection ? visibleActiveItems : []
-      })),
+      visibleDestinations.map((dest) => {
+        const destination: SidebarDestination = {
+          id: dest,
+          label: getDestinationLabel(dest),
+          items: dest === effectiveSection ? visibleActiveItems : []
+        };
+        if (dest === "agents") {
+          destination.group = developerGroupLabel;
+        }
+        return destination;
+      }),
     [
+      developerGroupLabel,
       effectiveSection,
       getDestinationLabel,
       visibleActiveItems,
@@ -1326,11 +1409,20 @@ function SettingsPage() {
   );
 
   const mobileDestinationOptions = useMemo(
-    () =>
-      visibleDestinations.map((dest) => ({
-        value: dest,
-        label: getDestinationLabel(dest)
-      })),
+    () => [
+      ...visibleDestinations
+        .filter((dest) => dest !== "agents")
+        .map((dest) => ({
+          value: dest,
+          label: getDestinationLabel(dest)
+        })),
+      ...visibleDestinations
+        .filter((dest) => dest === "agents")
+        .map((dest) => ({
+          value: dest,
+          label: getDestinationLabel(dest)
+        }))
+    ],
     [getDestinationLabel, visibleDestinations]
   );
 
@@ -1594,25 +1686,6 @@ function SettingsPage() {
                         )}
                       />
                     </SearchItem>
-                    <SearchItem
-                      search={search}
-                      keywords="workbench layout tabs bottom panel logs nodes simple edit mode"
-                    >
-                      <LabeledSwitch
-                        label={t(
-                          "screens4_6.settings.appearance.workbenchLayout.label",
-                          "Workbench layout"
-                        )}
-                        checked={settings.workbenchLayout}
-                        onChange={(checked) =>
-                          updateSettings({ workbenchLayout: checked })
-                        }
-                        description={t(
-                          "screens4_6.settings.appearance.workbenchLayout.description",
-                          "Keep tabs, the bottom panel, logs, and node tools visible everywhere instead of only inside Edit."
-                        )}
-                      />
-                    </SearchItem>
                   </div>
 
                   <div className="settings-section">
@@ -1774,10 +1847,27 @@ function SettingsPage() {
                     </div>
                   )}
 
+                  {generalMatches(
+                    "autosave version history storage database cleanup limits runs compact"
+                  ) && (
+                    <div className="settings-section settings-section--custom">
+                      <Text
+                        size="big"
+                        id="storage-history"
+                        className="settings-heading"
+                      >
+                        {t("screens4_6.settings.sections.storageHistory", {
+                          defaultValue: "Storage & history"
+                        })}
+                      </Text>
+                      <StorageHistorySettings />
+                    </div>
+                  )}
+
                   <CollapsibleSection
                     className="settings-advanced"
                     title={
-                      <Text size="big" component="h2">
+                      <Text size="big" component="h2" id="general-advanced">
                         {t("screens4_6.settings.sections.advanced")}
                       </Text>
                     }
@@ -2033,23 +2123,6 @@ function SettingsPage() {
                         />
                       </SearchItem>
                     </div>
-
-                    {generalMatches(
-                      "autosave version history storage database cleanup limits runs compact"
-                    ) && (
-                      <div className="settings-section settings-section--custom">
-                        <Text
-                          size="big"
-                          id="storage-history"
-                          className="settings-heading"
-                        >
-                          {t("screens4_6.settings.sections.storageHistory", {
-                            defaultValue: "Storage & history"
-                          })}
-                        </Text>
-                        <StorageHistorySettings />
-                      </div>
-                    )}
                   </CollapsibleSection>
                 </div>
               </TabPanel>
@@ -2186,23 +2259,6 @@ function SettingsPage() {
 
                   {!isCloudProfile() &&
                     matchesSearch(
-                      "rented gpus workers runpod vast pods gpu comfyui",
-                      search
-                    ) && (
-                      <div className="settings-section rented-gpus">
-                        <Text
-                          size="big"
-                          id="rented-gpus"
-                          className="settings-heading"
-                        >
-                          {t("screens4_6.settings.sidebar.items.rentedGpus")}
-                        </Text>
-                        <WorkersPanel embedded />
-                      </div>
-                    )}
-
-                  {!isCloudProfile() &&
-                    matchesSearch(
                       "folders assets project folder directory storage font blender model",
                       search
                     ) && (
@@ -2218,21 +2274,41 @@ function SettingsPage() {
                       </div>
                     )}
 
-                  {integrationsAdvancedGroups.length > 0 && (
+                  {hasIntegrationsAdvanced && (
                     <CollapsibleSection
                       className="settings-advanced"
                       title={
-                        <Text size="big" component="h2" id="integrations-advanced">
+                        <Text
+                          size="big"
+                          component="h2"
+                          id="integrations-advanced"
+                        >
                           {t("screens4_6.settings.sections.advanced")}
                         </Text>
                       }
                       open={showIntegrationsAdvanced}
                       onToggle={setIntegrationsAdvancedOpen}
                     >
-                      <RemoteSettingsMenuComponent
-                        search={searchTerm}
-                        only={INTEGRATIONS_ADVANCED_SECTIONS}
-                      />
+                      {hasRentedGpus &&
+                        matchesSearch(RENTED_GPUS_KEYWORDS, search) && (
+                          <div className="settings-section rented-gpus">
+                            <Text
+                              size="big"
+                              id="rented-gpus"
+                              className="settings-heading"
+                            >
+                              {t("screens4_6.settings.sidebar.items.rentedGpus")}
+                            </Text>
+                            <WorkersPanel embedded />
+                          </div>
+                        )}
+
+                      {integrationsAdvancedGroups.length > 0 && (
+                        <RemoteSettingsMenuComponent
+                          search={searchTerm}
+                          only={INTEGRATIONS_ADVANCED_SECTIONS}
+                        />
+                      )}
                     </CollapsibleSection>
                   )}
                 </div>

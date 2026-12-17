@@ -52,6 +52,8 @@ import type { LeftPanelView, NodeCategoryId } from "../stores/PanelStore";
 export interface LeftPanelTopLevelCategory {
   readonly id: LeftPanelView;
   readonly label: string;
+  /** Concise 1-word label displayed beneath the icon on the desktop left rail. */
+  readonly shortLabel?: string;
   readonly description: string;
   readonly docsTopic: DocsTopic;
   readonly icon: ReactNode;
@@ -101,6 +103,7 @@ const LEFT_PANEL_CATEGORY_BY_ID: Readonly<
   documents: {
     id: "documents",
     label: "Documents",
+    shortLabel: "Docs",
     description: "Browse every document in the current project.",
     docsTopic: "workflows",
     icon: <GridViewOutlinedIcon />
@@ -178,6 +181,7 @@ const LEFT_PANEL_CATEGORY_BY_ID: Readonly<
   entities: {
     id: "entities",
     label: "References",
+    shortLabel: "Refs",
     description:
       "Reusable characters, locations, styles, and props for prompts and shots.",
     docsTopic: "storyboards",
@@ -245,6 +249,38 @@ const LEFT_PANEL_CATEGORY_BY_ID: Readonly<
 /** Rail and panel names that use `simple_entry.rail.*` translation keys. */
 export const RAIL_VIEW_LABEL_KEYS: Partial<Record<LeftPanelView, string>> = {
   storyboards: "scenes",
+  files: "files"
+};
+
+/** Concise 1-word rail labels that use `simple_entry.railShort.*` translation keys. */
+export const RAIL_SHORT_LABEL_KEYS: Partial<Record<LeftPanelView, string>> = {
+  documents: "docs",
+  entities: "refs"
+};
+
+/** Translation key suffixes under `i18n-cont-panels-12.left.categories` / `categoryDescriptions`. */
+export const LEFT_PANEL_CATEGORY_TRANSLATION_KEYS: Partial<
+  Record<LeftPanelView, string>
+> = {
+  documents: "documents",
+  nodes: "nodes",
+  favorites: "favoriteNodes",
+  history: "recentNodes",
+  settings: "workflowSettings",
+  workflows: "workflows",
+  apps: "apps",
+  chats: "chats",
+  sketches: "sketches",
+  scripts: "scripts",
+  storyboards: "storyboards",
+  entities: "entities",
+  examples: "examples",
+  timelines: "timelines",
+  jsscripts: "jsScripts",
+  skills: "skills",
+  assets: "assets",
+  library: "library",
+  more: "more",
   files: "files"
 };
 

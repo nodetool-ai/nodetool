@@ -911,7 +911,13 @@ export const MediaThumbnail: React.FC<MediaThumbnailProps> = memo(
               ...reducedMotion({ transition: MOTION.none })
             },
             "&:hover .media-thumbnail-actions, &:focus-within .media-thumbnail-actions":
-              { opacity: 1 }
+              { opacity: 1 },
+            // A touch screen has no hover, so the actions stay in view. A
+            // caller's own touch rule loses to the rule above, because this
+            // style is inserted after the caller's.
+            "@media (hover: none)": {
+              "& .media-thumbnail-actions": { opacity: 1 }
+            }
           },
           ...(Array.isArray(sx) ? sx : [sx])
         ]}

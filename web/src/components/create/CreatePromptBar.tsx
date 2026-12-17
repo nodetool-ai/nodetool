@@ -16,7 +16,8 @@ import {
   useCreateViewStore,
   type CreateKind,
   type CreateMode,
-  type CreateReference
+  type CreateReference,
+  type InferCreateModeOptions
 } from "../../stores/CreateViewStore";
 import PromptBar, {
   type PromptAttachment,
@@ -83,9 +84,9 @@ const CreatePromptBar = ({
   );
 
   const handleKindChange = useCallback(
-    (next: PromptKind) => {
+    (next: PromptKind, options?: InferCreateModeOptions) => {
       if (next !== "chat") {
-        setKindAction(sessionId, next as CreateKind);
+        setKindAction(sessionId, next as CreateKind, options);
       }
     },
     [setKindAction, sessionId]
