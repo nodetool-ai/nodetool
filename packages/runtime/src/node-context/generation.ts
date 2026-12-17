@@ -58,7 +58,11 @@ import type {
   GenerationHost,
   GenerationStreamAssetArgs
 } from "./context-host.js";
-import { dispatchCapability, textToMusicParams } from "./provider-dispatch.js";
+import {
+  dispatchCapability,
+  textToMusicParams,
+  textToSoundParams
+} from "./provider-dispatch.js";
 
 export type PredictionStatus =
   | "pending"
@@ -1024,6 +1028,19 @@ export async function textToMusic(
 }
 
 /**
+ * Generate a sound effect, one-shot, or loop as an encoded audio file
+ * (`text_to_sound`).
+ */
+export async function textToSound(
+  host: GenerationHost,
+  req: GenerationRequest
+): Promise<EncodedAudioResult> {
+  return runEncodedGeneration(host, req, (provider, signal) =>
+    provider.textToSound(textToSoundParams(req, signal))
+  );
+}
+
+/**
  * Rewrite a recording into another one. Mirrors {@link textToMusic} for the
  * `audio_to_audio` capability: the provider hands back an encoded file, and
  * the source bytes ride in `params.audio`.
@@ -1198,6 +1215,7 @@ const VIDEO_CAPABILITIES: ReadonlySet<ProviderCapability> = new Set([
 const AUDIO_CAPABILITIES: ReadonlySet<ProviderCapability> = new Set([
   "text_to_speech",
   "text_to_music",
+  "text_to_sound",
   "music_cover",
   "music_extend",
   "music_inpaint",

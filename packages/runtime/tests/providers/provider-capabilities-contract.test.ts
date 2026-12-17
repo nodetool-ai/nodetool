@@ -43,6 +43,11 @@ const CAPABILITY_OPERATIONS: Record<
   lip_sync: ["lipSync"],
   text_to_speech: ["textToSpeech", "textToSpeechEncoded"],
   text_to_music: ["textToMusic"],
+  text_to_sound: ["textToSound"],
+  music_cover: ["musicCover"],
+  music_extend: ["musicExtend"],
+  music_inpaint: ["musicInpaint"],
+  stem_separation: ["separateStems"],
   audio_to_audio: ["audioToAudio"],
   video_to_audio: ["videoToAudio"],
   automatic_speech_recognition: ["automaticSpeechRecognition"],
@@ -109,6 +114,7 @@ async function catalogCapabilities(provider: BaseProvider): Promise<string[]> {
     [() => provider.getAvailableTTSModels(), "text_to_speech"],
     [() => provider.getAvailableASRModels(), "automatic_speech_recognition"],
     [() => provider.getAvailableMusicModels(), "text_to_music"],
+    [() => provider.getAvailableSoundModels(), "text_to_sound"],
     [() => provider.getAvailableAudioToAudioModels(), "audio_to_audio"],
     [() => provider.getAvailableEmbeddingModels(), "generate_embedding"]
   ];

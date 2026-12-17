@@ -48,6 +48,7 @@ const MEDIA_METHODS = [
   "textToSpeech",
   "textToSpeechEncoded",
   "textToMusic",
+  "textToSound",
   "musicCover",
   "musicExtend",
   "musicInpaint",

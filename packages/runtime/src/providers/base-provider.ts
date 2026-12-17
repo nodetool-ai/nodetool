@@ -33,8 +33,10 @@ import type {
   MusicCoverParams,
   MusicExtendParams,
   MusicInpaintParams,
+  SoundModel,
   StemSeparationParams,
   StemSeparationResult,
+  TextToSoundParams,
   TextToSpeechParams,
   RelightImageParams,
   RemoveBackgroundParams,
@@ -268,6 +270,7 @@ export type ProviderCapability =
   | "lip_sync"
   | "text_to_speech"
   | "text_to_music"
+  | "text_to_sound"
   | "music_cover"
   | "music_extend"
   | "music_inpaint"
@@ -908,6 +911,15 @@ export abstract class BaseProvider {
    * `text_to_music` capability is advertised only when overridden.
    */
   async getAvailableMusicModels(): Promise<MusicModel[]> {
+    return [];
+  }
+
+  /**
+   * Sound-effect / foley / loop generation models exposed by this provider
+   * (`text_to_sound`). Override on providers that synthesize standalone sound
+   * effects from a text prompt.
+   */
+  async getAvailableSoundModels(): Promise<SoundModel[]> {
     return [];
   }
 
@@ -2012,6 +2024,14 @@ export abstract class BaseProvider {
   }
 
   /**
+   * Generate a sound effect, foley clip, one-shot, or loop from a text prompt
+   * (`text_to_sound`). Returns a fully-encoded audio file (mp3/wav/m4a).
+   */
+  async textToSound(_params: TextToSoundParams): Promise<EncodedAudioResult> {
+    throw new Error(`${this.provider} does not support textToSound`);
+  }
+
+  /**
    * Re-render a song in a new style while it keeps its melody and structure
    * (`music_cover`). The source bytes are passed positionally. Providers list
    * the models that take it with `supportedTasks: ["music_cover"]`.
@@ -2479,6 +2499,7 @@ const MODALITY_PROMISE_METHODS = [
   "segmentImage",
   "textToSpeechEncoded",
   "textToMusic",
+  "textToSound",
   "musicCover",
   "musicExtend",
   "musicInpaint",

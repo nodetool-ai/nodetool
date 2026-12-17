@@ -298,7 +298,8 @@ const PROVIDER_URLS: Record<string, string> = {
   "hunyuan3d-3.0": "https://github.com/Tencent/Hunyuan3D",
   "hunyuan3d-30": "https://github.com/Tencent/Hunyuan3D",
   hunyuan3d_3_0: "https://github.com/Tencent/Hunyuan3D",
-  google_flow: "https://flow.google.com"
+  google_flow: "https://flow.google.com",
+  suno: "https://suno.com"
 };
 
 /** Returns an external URL for a given provider name when known; otherwise null. */
@@ -494,6 +495,10 @@ export const getModelUrl = (
 
   if (p === "google_flow") {
     return "https://flow.google.com";
+  }
+
+  if (p === "suno") {
+    return "https://suno.com";
   }
 
   if (p.includes("gemini") || p.includes("google")) {
