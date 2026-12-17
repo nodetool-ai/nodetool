@@ -14,7 +14,7 @@ import {
   type LocalProviderInstallInfo
 } from "../../../hooks/useLocalProviderInstalls";
 import type { LanguageModel } from "../../../stores/ApiTypes";
-import { useElementSize } from "../../../test-utils/elementSize";
+import { stubElementSize } from "../../../test-utils/elementSize";
 
 jest.mock("../../../hooks/useProviders");
 jest.mock("../../../hooks/useLocalProviderInstalls");
@@ -64,7 +64,7 @@ const ui = (
   </QueryClientProvider>
 );
 
-useElementSize();
+stubElementSize();
 
 beforeEach(() => {
   install.mockClear();

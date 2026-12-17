@@ -10,7 +10,7 @@ import {
   type ModelSelectorModel
 } from "../../../utils/modelNormalization";
 import { useModelDownloadStore } from "../../../stores/ModelDownloadStore";
-import { useElementSize } from "../../../test-utils/elementSize";
+import { stubElementSize } from "../../../test-utils/elementSize";
 
 jest.mock("../../../hooks/useModelAvailability", () => ({
   useModelAvailability: () => () => ({
@@ -63,7 +63,7 @@ const renderList = (
     </ThemeProvider>
   );
 
-useElementSize();
+stubElementSize();
 
 const progress = (id: string, status: string) => ({
   id,

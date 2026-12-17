@@ -8,7 +8,7 @@ import { useProviders } from "../../../hooks/useProviders";
 import { useASRModelsByProvider } from "../../../hooks/useModelsByProvider";
 import { trpc } from "../../../lib/trpc";
 import type { UnifiedModel } from "../../../stores/ApiTypes";
-import { useElementSize } from "../../../test-utils/elementSize";
+import { stubElementSize } from "../../../test-utils/elementSize";
 
 jest.mock("../../../hooks/useProviders");
 jest.mock("../../../hooks/useModelsByProvider", () => ({
@@ -28,7 +28,7 @@ const whisperBase: UnifiedModel = {
   provider: "whisper_cpp"
 };
 
-useElementSize();
+stubElementSize();
 
 beforeEach(() => {
   jest.mocked(useProviders).mockReturnValue({

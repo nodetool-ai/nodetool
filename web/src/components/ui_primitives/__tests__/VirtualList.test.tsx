@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { ThemeProvider } from "@mui/material/styles";
 import mockTheme from "../../../__mocks__/themeMock";
 import { VirtualList, VirtualListHandle } from "../VirtualList";
-import { useElementSize } from "../../../test-utils/elementSize";
+import { stubElementSize } from "../../../test-utils/elementSize";
 
 type Row = { id: string; label: string };
 
@@ -18,7 +18,7 @@ const renderWithTheme = (component: React.ReactElement) =>
   render(<ThemeProvider theme={mockTheme}>{component}</ThemeProvider>);
 
 describe("VirtualList", () => {
-  useElementSize(300, 300);
+  stubElementSize(300, 300);
 
   it("renders one row per item", () => {
     renderWithTheme(

@@ -9,7 +9,7 @@ import useModelPreferencesStore from "../../../stores/ModelPreferencesStore";
 import { useProviders } from "../../../hooks/useProviders";
 import { openProviderOnboarding } from "../../../stores/ProviderOnboardingStore";
 import type { LanguageModel } from "../../../stores/ApiTypes";
-import { useElementSize } from "../../../test-utils/elementSize";
+import { stubElementSize } from "../../../test-utils/elementSize";
 
 jest.mock("../../../hooks/useProviders");
 jest.mock("../../../stores/ProviderOnboardingStore", () => ({
@@ -89,7 +89,7 @@ const ui = ({
   </QueryClientProvider>
 );
 
-useElementSize();
+stubElementSize();
 
 beforeEach(() => {
   jest.mocked(openProviderOnboarding).mockClear();

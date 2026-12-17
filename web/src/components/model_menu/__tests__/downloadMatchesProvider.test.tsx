@@ -9,7 +9,7 @@ import { useProviders } from "../../../hooks/useProviders";
 import { useASRModelsByProvider } from "../../../hooks/useModelsByProvider";
 import { downloadMatchesProvider } from "../shared/downloadMatchesProvider";
 import type { UnifiedModel } from "../../../stores/ApiTypes";
-import { useElementSize } from "../../../test-utils/elementSize";
+import { stubElementSize } from "../../../test-utils/elementSize";
 
 jest.mock("../../../hooks/useProviders");
 jest.mock("../../../hooks/useModelsByProvider", () => ({
@@ -45,7 +45,7 @@ describe("downloadMatchesProvider", () => {
   });
 });
 
-useElementSize();
+stubElementSize();
 
 // UX research study 4: with the OpenAI filter picked, the list still offered
 // local downloads, so people read the filter as broken.

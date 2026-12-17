@@ -6,7 +6,7 @@ import mockTheme from "../../../__mocks__/themeMock";
 import ModelList from "../ModelList";
 import type { ModelSelectorModel } from "../../../utils/modelNormalization";
 import { useModelDownloadStore } from "../../../stores/ModelDownloadStore";
-import { useElementSize } from "../../../test-utils/elementSize";
+import { stubElementSize } from "../../../test-utils/elementSize";
 
 jest.mock("../../../hooks/useModelAvailability", () => ({
   useModelAvailability: () => () => ({
@@ -40,7 +40,7 @@ const renderList = (searchTerm: string) =>
     </ThemeProvider>
   );
 
-useElementSize();
+stubElementSize();
 
 beforeEach(() => {
   useModelDownloadStore.setState({ downloads: {} });

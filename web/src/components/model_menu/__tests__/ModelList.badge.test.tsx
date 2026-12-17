@@ -6,7 +6,7 @@ import mockTheme from "../../../__mocks__/themeMock";
 import ModelList from "../ModelList";
 import type { ModelRowBadge } from "../ModelList";
 import type { ModelSelectorModel } from "../../../utils/modelNormalization";
-import { useElementSize } from "../../../test-utils/elementSize";
+import { stubElementSize } from "../../../test-utils/elementSize";
 
 jest.mock("../../../hooks/useModelAvailability", () => ({
   useModelAvailability: () => () => ({
@@ -30,7 +30,7 @@ const paidModel = {
   provider: "openrouter"
 } as ModelSelectorModel;
 
-useElementSize();
+stubElementSize();
 
 describe("ModelList — row badge", () => {
   it("shows the badge only on the rows it returns one for", () => {
