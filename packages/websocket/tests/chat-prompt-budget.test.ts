@@ -66,6 +66,7 @@ function timelineManifest(): Array<Record<string, unknown>> {
 
 async function captureTurn(extra: Record<string, unknown>): Promise<Captured> {
   const captured: Captured = { messages: [], tools: [] };
+  let providerCompleted = false;
   const provider = async () =>
     ({
       provider: "mock",
@@ -74,6 +75,7 @@ async function captureTurn(extra: Record<string, unknown>): Promise<Captured> {
         captured.messages = opts.messages;
         captured.tools = opts.tools ?? [];
         yield { type: "chunk" as const, content: "ok" };
+        providerCompleted = true;
       },
       async generateMessageTraced() {
         return { role: "assistant", content: "" };
@@ -97,12 +99,24 @@ async function captureTurn(extra: Record<string, unknown>): Promise<Captured> {
   await session.connect(new MockWS());
   (session as unknown as { clientToolsManifest: Record<string, unknown> }).clientToolsManifest =
     Object.fromEntries(timelineManifest().map((tool) => [String(tool.name), tool]));
-  await session.handleCommand({
-    command: "chat_message",
-    data: { thread_id: `budget-${Math.random()}`, content: "Cut a teaser.", provider: "mock", model: "m", ...extra }
-  });
-  await new Promise((resolve) => setTimeout(resolve, 200));
-  await session.disconnect();
+  try {
+    await session.handleCommand({
+      command: "chat_message",
+      data: { thread_id: `budget-${Math.random()}`, content: "Cut a teaser.", provider: "mock", model: "m", ...extra }
+    });
+    // The turn reaches the provider after handleCommand returns; a fixed 200ms
+    // sleep raced cold imports under CI load and disconnected before capture.
+    await vi.waitFor(
+      () => {
+        if (!providerCompleted) {
+          throw new Error("generateMessagesTraced has not completed yet");
+        }
+      },
+      { timeout: 15_000, interval: 20 }
+    );
+  } finally {
+    await session.disconnect();
+  }
   return captured;
 }
 
