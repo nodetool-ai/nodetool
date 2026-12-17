@@ -194,8 +194,15 @@ CreateResult createExclusiveWithContents(const fs::path& path, std::string_view 
                                     FILE_ATTRIBUTE_NORMAL, nullptr));
     if (!file.valid()) {
         const DWORD err = GetLastError();
-        result.status =
-            (err == ERROR_FILE_EXISTS || err == ERROR_ALREADY_EXISTS) ? gapfiles::Created::Exists : gapfiles::Created::Failed;
+        if (err == ERROR_FILE_EXISTS || err == ERROR_ALREADY_EXISTS) {
+            result.status = gapfiles::Created::Exists;
+        } else if (err == ERROR_ACCESS_DENIED && statEntryNoFollow(path).isDirectory) {
+            // CreateFileW returns ERROR_ACCESS_DENIED (not ERROR_FILE_EXISTS) when a
+            // directory (such as a stale legacy .guard directory) occupies `path`.
+            result.status = gapfiles::Created::Exists;
+        } else {
+            result.status = gapfiles::Created::Failed;
+        }
         return result;
     }
     if (!writeAllHandle(file.native(), contents) || (syncData && FlushFileBuffers(file.native()) == 0)) {

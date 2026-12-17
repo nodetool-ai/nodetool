@@ -94,7 +94,7 @@ std::int64_t msOfIso(const std::string& text) {
     if (std::sscanf(text.c_str(), "%4d-%2u-%2uT%2d:%2d:%2d.%3dZ", &y, &mo, &d, &h, &mi, &sec, &millis) != 7) return -1;
     const year_month_day date{year(y), month(mo), day(d)};
     if (!date.ok()) return -1;
-    const sys_time<milliseconds> at = sys_days(date) + hours(h) + minutes(mi) + seconds(sec) + milliseconds(millis);
+    const sys_time<milliseconds> at = sys_time<milliseconds>{sys_days(date)} + hours(h) + minutes(mi) + seconds(sec) + milliseconds(millis);
     return at.time_since_epoch().count();
 }
 
@@ -229,10 +229,11 @@ Result<std::optional<fs::path>> extractProjectFolder(const Json& proj) {
     if (const auto fIt = proj.find("folder"); fIt != proj.end() && fIt->is_object()) {
         const Json& folder = *fIt;
         const std::string rawPath = jsonString(folder, "path");
-        if (rawPath.empty() || !wire::pathFromUtf8(rawPath).is_absolute()) return std::optional<fs::path>();
+        if (rawPath.empty()) return std::optional<fs::path>();
         if (!folder.value("is_accessible", false)) {
             return Error{Errc::NotFound, "the folder of the project is not available: " + rawPath, "folder"};
         }
+        if (!wire::pathFromUtf8(rawPath).is_absolute()) return std::optional<fs::path>();
         return std::optional<fs::path>(wire::pathFromUtf8(rawPath));
     }
     if (!jsonString(proj, "workspace_id").empty()) {

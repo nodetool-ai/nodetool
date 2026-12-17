@@ -24,6 +24,45 @@ using transport::win::Win;
 
 constexpr DWORD kShareAll = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
 
+// Prepend \\?\ (or \\?\UNC\) to absolute Windows paths so deep journal/sidecar paths
+// never fail at legacy MAX_PATH (260). Paths with '.' or '..' components shorter than
+// 248 chars are left unprefixed so Win32 preserves normal dotdot resolution; longer
+// paths normalize lexically before adding \\?\.
+std::wstring winApiPath(const fs::path& path) {
+    std::wstring raw = path.native();
+    for (wchar_t& ch : raw) {
+        if (ch == L'/') ch = L'\\';
+    }
+    if (raw.empty() || raw.compare(0, 4, L"\\\\?\\") == 0 || raw.compare(0, 4, L"\\\\.\\") == 0 ||
+        !path.is_absolute()) {
+        return raw;
+    }
+    for (const auto& part : path) {
+        if (part == L"." || part == L"..") {
+            if (raw.size() < 248) return raw;
+            break;
+        }
+    }
+    std::wstring norm = path.lexically_normal().native();
+    for (wchar_t& ch : norm) {
+        if (ch == L'/') ch = L'\\';
+    }
+    while (norm.size() >= 2 && norm[norm.size() - 2] == L'\\' && norm.back() == L'.') {
+        norm.resize(norm.size() - 2);
+    }
+    while (norm.size() > 3 && norm.back() == L'\\') {
+        norm.pop_back();
+    }
+    if (norm.size() >= 2 && norm[0] == L'\\' && norm[1] == L'\\') {
+        return L"\\\\?\\UNC\\" + norm.substr(2);
+    }
+    if (norm.size() >= 3 && ((norm[0] >= L'A' && norm[0] <= L'Z') || (norm[0] >= L'a' && norm[0] <= L'z')) &&
+        norm[1] == L':' && norm[2] == L'\\') {
+        return L"\\\\?\\" + norm;
+    }
+    return norm;
+}
+
 // FILE_RENAME_INFORMATION with its Flags member, as in start_win.cpp: the
 // SDK's FILE_RENAME_INFO has it only for some _WIN32_WINNT values.
 struct RenameInformation {
@@ -38,7 +77,8 @@ constexpr DWORD kRenamePosixSemantics = 0x2;
 constexpr int kFileRenameInfoEx = 22;
 
 Win openFile(const fs::path& path, DWORD access, DWORD disposition, DWORD flags = FILE_ATTRIBUTE_NORMAL) {
-    return Win(CreateFileW(path.c_str(), access, kShareAll, nullptr, disposition, flags, nullptr));
+    const std::wstring wpath = winApiPath(path);
+    return Win(CreateFileW(wpath.c_str(), access, kShareAll, nullptr, disposition, flags, nullptr));
 }
 
 bool writeAll(HANDLE file, const char* data, std::size_t size) {
@@ -115,16 +155,22 @@ Created createExclusive(const fs::path& path) {
 }
 
 Created makeDirectory(const fs::path& path) {
-    if (CreateDirectoryW(path.c_str(), nullptr) != 0) return Created::Done;
+    const std::wstring wpath = winApiPath(path);
+    if (CreateDirectoryW(wpath.c_str(), nullptr) != 0) return Created::Done;
     return GetLastError() == ERROR_ALREADY_EXISTS ? Created::Exists : Created::Failed;
 }
 
 Created makePrivateDirectory(const fs::path& path) { return makeDirectory(path); }
 
 bool removeEmptyDirectory(const fs::path& path) noexcept {
-    if (RemoveDirectoryW(path.c_str()) != 0) return true;
-    const DWORD err = GetLastError();
-    return err == ERROR_FILE_NOT_FOUND || err == ERROR_PATH_NOT_FOUND;
+    try {
+        const std::wstring wpath = winApiPath(path);
+        if (RemoveDirectoryW(wpath.c_str()) != 0) return true;
+        const DWORD err = GetLastError();
+        return err == ERROR_FILE_NOT_FOUND || err == ERROR_PATH_NOT_FOUND;
+    } catch (...) {
+        return false;
+    }
 }
 
 bool copyBytes(const fs::path& from, const fs::path& to) {
@@ -134,9 +180,11 @@ bool copyBytes(const fs::path& from, const fs::path& to) {
 
 bool fillFrom(const fs::path& source, const fs::path& staging) {
     // CopyFileW clones blocks on ReFS and copies on NTFS. It replaces the empty staging file.
-    if (CopyFileW(source.c_str(), staging.c_str(), FALSE) == 0) return false;
+    const std::wstring sourceWin = winApiPath(source);
+    const std::wstring stagingWin = winApiPath(staging);
+    if (CopyFileW(sourceWin.c_str(), stagingWin.c_str(), FALSE) == 0) return false;
     // The copy takes the attributes of the source. The staging file must be writable for the rename.
-    (void)SetFileAttributesW(staging.c_str(), FILE_ATTRIBUTE_NORMAL);
+    (void)SetFileAttributesW(stagingWin.c_str(), FILE_ATTRIBUTE_NORMAL);
     const Win out = openFile(staging, GENERIC_WRITE, OPEN_EXISTING);
     return out.valid() && FlushFileBuffers(out.get()) != 0;
 }
@@ -213,7 +261,9 @@ bool copyFileDurable(const fs::path& from, const fs::path& to) {
 PlaceResult moveFileNoOverwrite(const fs::path& from, const fs::path& to) {
     // MoveFileExW without MOVEFILE_REPLACE_EXISTING fails atomically when `to` exists
     // and without MOVEFILE_COPY_ALLOWED stays atomic on the same volume.
-    if (MoveFileExW(from.c_str(), to.c_str(), 0) != 0) {
+    const std::wstring fromWin = winApiPath(from);
+    const std::wstring toWin = winApiPath(to);
+    if (MoveFileExW(fromWin.c_str(), toWin.c_str(), 0) != 0) {
         const fs::path toParent = to.parent_path();
         const fs::path fromParent = from.parent_path();
         if (!syncDirectory(toParent)) return PlaceResult::SyncFailed;
@@ -224,7 +274,7 @@ PlaceResult moveFileNoOverwrite(const fs::path& from, const fs::path& to) {
     if (err == ERROR_ALREADY_EXISTS || err == ERROR_FILE_EXISTS) return PlaceResult::Exists;
     if (err == ERROR_FILE_NOT_FOUND) return PlaceResult::Missing;
     if (err == ERROR_PATH_NOT_FOUND) {
-        const DWORD attr = GetFileAttributesW(from.c_str());
+        const DWORD attr = GetFileAttributesW(fromWin.c_str());
         if (attr == INVALID_FILE_ATTRIBUTES) {
             const DWORD attrErr = GetLastError();
             if (attrErr == ERROR_FILE_NOT_FOUND || attrErr == ERROR_PATH_NOT_FOUND) return PlaceResult::Missing;
@@ -444,7 +494,8 @@ std::optional<ConfinedRoot> ConfinedRoot::openAuthorized(const fs::path& directo
     if (!directory.is_absolute() || authorizedRoots.empty()) return std::nullopt;
     // N3: open without FILE_SHARE_DELETE and with FILE_FLAG_OPEN_REPARSE_POINT so the root
     // cannot be a reparse point and cannot be renamed/swapped while this handle is held.
-    HANDLE rawDir = CreateFileW(directory.c_str(), FILE_READ_ATTRIBUTES,
+    const std::wstring dirWin = winApiPath(directory);
+    HANDLE rawDir = CreateFileW(dirWin.c_str(), FILE_READ_ATTRIBUTES,
                                 FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
                                 FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
     Win dirHandle(rawDir);
@@ -573,7 +624,8 @@ bool isLinuxCasefoldDir(const fs::path& /*dir*/) noexcept { return false; }
 
 FileHashResult sha256FileChecked(const fs::path& path) {
     WIN32_FILE_ATTRIBUTE_DATA attr{};
-    if (GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &attr) == 0) {
+    const std::wstring wpath = winApiPath(path);
+    if (GetFileAttributesExW(wpath.c_str(), GetFileExInfoStandard, &attr) == 0) {
         const DWORD err = GetLastError();
         if (err == ERROR_FILE_NOT_FOUND || err == ERROR_PATH_NOT_FOUND) return {HashStatus::Absent, {}};
         return {HashStatus::IoError, {}};
@@ -612,7 +664,9 @@ std::optional<std::string> sha256File(const fs::path& path) {
 Renamed renameExclusive(const fs::path& from, const fs::path& to) {
     // MoveFileExW without MOVEFILE_REPLACE_EXISTING never replaces `to`, and
     // without MOVEFILE_COPY_ALLOWED it never copies to another volume.
-    if (MoveFileExW(from.c_str(), to.c_str(), MOVEFILE_WRITE_THROUGH) != 0) return Renamed::Done;
+    const std::wstring fromWin = winApiPath(from);
+    const std::wstring toWin = winApiPath(to);
+    if (MoveFileExW(fromWin.c_str(), toWin.c_str(), MOVEFILE_WRITE_THROUGH) != 0) return Renamed::Done;
     const DWORD err = GetLastError();
     if (err == ERROR_ALREADY_EXISTS || err == ERROR_FILE_EXISTS) return Renamed::Exists;
     if (err == ERROR_NOT_SAME_DEVICE || err == ERROR_NOT_SUPPORTED || err == ERROR_INVALID_FUNCTION) return Renamed::Refused;
@@ -620,6 +674,8 @@ Renamed renameExclusive(const fs::path& from, const fs::path& to) {
 }
 
 PlaceResult replaceFileDurable(const fs::path& from, const fs::path& to) {
+    const std::wstring fromWin = winApiPath(from);
+    const std::wstring toWin = winApiPath(to);
     bool moved = false;
     {
         const Win file = openFile(from, DELETE | SYNCHRONIZE, OPEN_EXISTING);
@@ -629,15 +685,14 @@ PlaceResult replaceFileDurable(const fs::path& from, const fs::path& to) {
                 ? PlaceResult::Missing
                 : PlaceResult::Failed;
         }
-        const std::wstring& name = to.native();
-        const std::size_t nameBytes = name.size() * sizeof(wchar_t);
+        const std::size_t nameBytes = toWin.size() * sizeof(wchar_t);
         std::vector<std::byte> buffer(offsetof(RenameInformation, fileName) + nameBytes + sizeof(wchar_t));
         // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): the layout of the buffer
         auto* info = reinterpret_cast<RenameInformation*>(buffer.data());
         info->flags = kRenameReplaceIfExists | kRenamePosixSemantics;
         info->rootDirectory = nullptr;
         info->fileNameLength = static_cast<DWORD>(nameBytes);
-        std::memcpy(info->fileName, name.data(), nameBytes);
+        std::memcpy(info->fileName, toWin.data(), nameBytes);
         if (SetFileInformationByHandle(file.get(), static_cast<FILE_INFO_BY_HANDLE_CLASS>(kFileRenameInfoEx), info,
                                        static_cast<DWORD>(buffer.size())) != 0) {
             moved = true;
@@ -650,7 +705,7 @@ PlaceResult replaceFileDurable(const fs::path& from, const fs::path& to) {
         }
     }
     if (!moved) {
-        if (MoveFileExW(from.c_str(), to.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) == 0) {
+        if (MoveFileExW(fromWin.c_str(), toWin.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) == 0) {
             return PlaceResult::Failed;
         }
     }
@@ -665,19 +720,31 @@ bool replaceFile(const fs::path& from, const fs::path& to) {
     return replaceFileDurable(from, to) == PlaceResult::Done;
 }
 
-void removeFile(const fs::path& path) noexcept { (void)DeleteFileW(path.c_str()); }
+void removeFile(const fs::path& path) noexcept {
+    try {
+        const std::wstring wpath = winApiPath(path);
+        (void)DeleteFileW(wpath.c_str());
+    } catch (...) {
+    }
+}
 
 bool unlinkFile(const fs::path& path) noexcept {
-    if (DeleteFileW(path.c_str()) != 0) return true;
-    const DWORD err = GetLastError();
-    return err == ERROR_FILE_NOT_FOUND || err == ERROR_PATH_NOT_FOUND;
+    try {
+        const std::wstring wpath = winApiPath(path);
+        if (DeleteFileW(wpath.c_str()) != 0) return true;
+        const DWORD err = GetLastError();
+        return err == ERROR_FILE_NOT_FOUND || err == ERROR_PATH_NOT_FOUND;
+    } catch (...) {
+        return false;
+    }
 }
 
 DisposeResult disposeRegularFileIfHashMatches(const fs::path& path, std::string_view expectedHash) {
     // W3P6-2: open without FILE_SHARE_WRITE/FILE_SHARE_DELETE so any active writer fails cleanly
     // with ERROR_SHARING_VIOLATION (Busy), hash from the locked handle, and delete on that handle.
     {
-        const Win file(CreateFileW(path.c_str(), GENERIC_READ | DELETE, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
+        const std::wstring wpath = winApiPath(path);
+        const Win file(CreateFileW(wpath.c_str(), GENERIC_READ | DELETE, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
                                    FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_SEQUENTIAL_SCAN, nullptr));
         if (!file.valid()) {
             const DWORD err = GetLastError();
@@ -711,7 +778,7 @@ DisposeResult disposeRegularFileIfHashMatches(const fs::path& path, std::string_
     }
     const fs::path parent = path.parent_path();
     std::error_code ec;
-    if (!parent.empty() && fs::exists(parent, ec) && !syncDirectory(parent)) {
+    if (!parent.empty() && fs::exists(fs::path(winApiPath(parent)), ec) && !syncDirectory(parent)) {
         return DisposeResult::Failed;
     }
     return DisposeResult::Clean;
@@ -719,15 +786,18 @@ DisposeResult disposeRegularFileIfHashMatches(const fs::path& path, std::string_
 
 bool hasNoSymlinkAncestor(const fs::path& folder) {
     if (!folder.is_absolute()) return false;
+    const fs::path clean(stripWinExtendedPrefix(folder.native()));
+    if (!clean.is_absolute()) return false;
     fs::path cur;
     bool sawNonRoot = false;
-    for (const auto& part : folder) {
+    for (const auto& part : clean) {
         if (part.empty()) continue;
         if (part == L"." || part == L"..") return false;
         cur /= part;
-        if (cur == folder.root_path() || cur == folder.root_name()) continue;
+        if (cur == clean.root_path() || cur == clean.root_name()) continue;
         sawNonRoot = true;
-        const DWORD attrs = GetFileAttributesW(cur.c_str());
+        const std::wstring curWin = winApiPath(cur);
+        const DWORD attrs = GetFileAttributesW(curWin.c_str());
         if (attrs == INVALID_FILE_ATTRIBUTES) return false;
         if ((attrs & FILE_ATTRIBUTE_REPARSE_POINT) != 0 || (attrs & FILE_ATTRIBUTE_DIRECTORY) == 0) return false;
     }
@@ -741,14 +811,15 @@ bool removeChildDirNoFollow(const fs::path& folder, std::string_view childName) 
     }
     if (!hasNoSymlinkAncestor(folder)) return false;
     const fs::path target = folder / wire::pathFromUtf8(childName);
-    const DWORD attrs = GetFileAttributesW(target.c_str());
+    const std::wstring targetWin = winApiPath(target);
+    const DWORD attrs = GetFileAttributesW(targetWin.c_str());
     if (attrs == INVALID_FILE_ATTRIBUTES) {
         const DWORD err = GetLastError();
         return err == ERROR_FILE_NOT_FOUND || err == ERROR_PATH_NOT_FOUND;
     }
     if ((attrs & FILE_ATTRIBUTE_REPARSE_POINT) != 0 || (attrs & FILE_ATTRIBUTE_DIRECTORY) == 0) return false;
     std::error_code ec;
-    fs::remove_all(target, ec);
+    fs::remove_all(fs::path(targetWin), ec);
     return !ec;
 }
 
@@ -819,7 +890,8 @@ void PinnedDir::reset() noexcept {
 
 std::optional<PinnedDir> PinnedDir::openNoFollow(const fs::path& dir) {
     if (!hasNoSymlinkAncestor(dir)) return std::nullopt;
-    HANDLE raw = CreateFileW(dir.c_str(), FILE_READ_ATTRIBUTES,
+    const std::wstring dirWin = winApiPath(dir);
+    HANDLE raw = CreateFileW(dirWin.c_str(), FILE_READ_ATTRIBUTES,
                              FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
                              FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
     Win h(raw);
@@ -839,7 +911,8 @@ std::optional<PinnedDir> PinnedDir::openChildDir(std::string_view name) const {
     const auto parentFinal = finalPathOfHandle(reinterpret_cast<HANDLE>(m_handle));
     if (!parentFinal) return std::nullopt;
     const fs::path childPath = fs::path(*parentFinal) / wire::pathFromUtf8(name);
-    HANDLE raw = CreateFileW(childPath.c_str(), FILE_READ_ATTRIBUTES,
+    const std::wstring childWin = winApiPath(childPath);
+    HANDLE raw = CreateFileW(childWin.c_str(), FILE_READ_ATTRIBUTES,
                              FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
                              FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
     Win h(raw);
@@ -861,8 +934,9 @@ std::optional<std::vector<std::string>> PinnedDir::listEntryNames() const {
     const auto dirFinal = finalPathOfHandle(reinterpret_cast<HANDLE>(m_handle));
     if (!dirFinal) return std::nullopt;
     const fs::path pattern = fs::path(*dirFinal) / L"*";
+    const std::wstring patternWin = winApiPath(pattern);
     WIN32_FIND_DATAW data{};
-    const FindHandle fh(FindFirstFileW(pattern.c_str(), &data));
+    const FindHandle fh(FindFirstFileW(patternWin.c_str(), &data));
     if (!fh.valid()) {
         const DWORD err = GetLastError();
         if (err == ERROR_FILE_NOT_FOUND) return std::vector<std::string>{};
@@ -911,7 +985,8 @@ bool PinnedDir::unlinkEntry(std::string_view name) const noexcept {
         const auto dirFinal = finalPathOfHandle(reinterpret_cast<HANDLE>(m_handle));
         if (!dirFinal) return false;
         const fs::path target = fs::path(*dirFinal) / wire::pathFromUtf8(name);
-        const DWORD attrs = GetFileAttributesW(target.c_str());
+        const std::wstring targetWin = winApiPath(target);
+        const DWORD attrs = GetFileAttributesW(targetWin.c_str());
         if (attrs == INVALID_FILE_ATTRIBUTES) {
             const DWORD err = GetLastError();
             return err == ERROR_FILE_NOT_FOUND || err == ERROR_PATH_NOT_FOUND;

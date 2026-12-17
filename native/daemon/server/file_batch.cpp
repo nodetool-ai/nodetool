@@ -568,12 +568,62 @@ std::optional<WireError> checkHashExpectation(const fs::path& target,
     return std::nullopt;
 }
 
+// On Windows, prepend \\?\ (or \\?\UNC\) to absolute paths passed to std::filesystem
+// and std::ifstream so deep journal/sidecar paths never fail at legacy MAX_PATH (260).
+fs::path fsPath(const fs::path& path) {
+#if defined(_WIN32)
+    std::wstring raw = path.native();
+    for (wchar_t& ch : raw) {
+        if (ch == L'/') ch = L'\\';
+    }
+    if (raw.empty() || raw.compare(0, 4, L"\\\\?\\") == 0 || raw.compare(0, 4, L"\\\\.\\") == 0 ||
+        !path.is_absolute()) {
+        return path;
+    }
+    for (const auto& part : path) {
+        if (part == L"." || part == L"..") {
+            if (raw.size() < 248) return path;
+            break;
+        }
+    }
+    std::wstring norm = path.lexically_normal().native();
+    for (wchar_t& ch : norm) {
+        if (ch == L'/') ch = L'\\';
+    }
+    while (norm.size() >= 2 && norm[norm.size() - 2] == L'\\' && norm.back() == L'.') {
+        norm.resize(norm.size() - 2);
+    }
+    while (norm.size() > 3 && norm.back() == L'\\') norm.pop_back();
+    if (norm.size() >= 2 && norm[0] == L'\\' && norm[1] == L'\\') {
+        return fs::path(L"\\\\?\\UNC\\" + norm.substr(2));
+    }
+    if (norm.size() >= 3 && ((norm[0] >= L'A' && norm[0] <= L'Z') || (norm[0] >= L'a' && norm[0] <= L'z')) &&
+        norm[1] == L':' && norm[2] == L'\\') {
+        return fs::path(L"\\\\?\\" + norm);
+    }
+#endif
+    return path;
+}
+
+// Reads a file completely and closes the handle before returning so callers on Windows
+// can immediately unlink or remove_all the file's directory without ERROR_SHARING_VIOLATION.
+bool readTextFile(const fs::path& path, std::string& out) {
+    std::ifstream in(fsPath(path), std::ios::binary);
+    if (!in) return false;
+    std::stringstream text;
+    text << in.rdbuf();
+    if (in.bad()) return false;
+    out = text.str();
+    return true;
+}
+
 // Creates each missing directory component along `dir` and syncs every parent
 // directory that gained a new entry, requiring every sync to succeed (N13).
 bool createDirDurable(const fs::path& dir) {
     if (dir.empty()) return false;
+    const fs::path dirFs = fsPath(dir);
     std::error_code ec;
-    if (fs::is_directory(dir, ec)) return true;
+    if (fs::is_directory(dirFs, ec)) return true;
     const fs::path parent = dir.parent_path();
     if (parent.empty() || parent == dir) return false;
     if (!createDirDurable(parent)) return false;
@@ -582,7 +632,7 @@ bool createDirDurable(const fs::path& dir) {
     if (created == gapfiles::Created::Done) {
         return gapfiles::syncDirectory(parent);
     }
-    return fs::is_directory(dir, ec);
+    return fs::is_directory(dirFs, ec);
 }
 
 bool ensureParentDir(const fs::path& path) {
@@ -610,12 +660,14 @@ bool pathIsInside(const fs::path& folder, const fs::path& path) {
     std::error_code ec;
     const std::string name = wire::pathUtf8(dir.filename());
     if (!isHex64(name) || dir.parent_path() != journalRoot) return false;
-    if (!fs::exists(journalRoot, ec)) return !ec;
-    const fs::path canonRoot = fs::canonical(journalRoot, ec);
+    const fs::path rootFs = fsPath(journalRoot);
+    const fs::path dirFs = fsPath(dir);
+    if (!fs::exists(rootFs, ec)) return !ec;
+    const fs::path canonRoot = fs::canonical(rootFs, ec);
     if (ec || !fs::is_directory(canonRoot, ec)) return false;
-    const fs::path canonParent = fs::canonical(dir.parent_path(), ec);
+    const fs::path canonParent = fs::canonical(fsPath(dir.parent_path()), ec);
     if (ec || canonParent != canonRoot) return false;
-    const auto status = fs::symlink_status(dir, ec);
+    const auto status = fs::symlink_status(dirFs, ec);
     if (!ec && status.type() == fs::file_type::symlink) return false;
 
     const fs::path pendingMarker = journalRoot / (name + std::string(kCleanupPendingSuffix));
@@ -632,11 +684,11 @@ bool pathIsInside(const fs::path& folder, const fs::path& path) {
         }
     }
 
-    if (fs::exists(dir, ec)) {
+    if (fs::exists(dirFs, ec)) {
         if (ec) return false;
-        fs::remove_all(dir, ec);
+        fs::remove_all(dirFs, ec);
         std::error_code postEc;
-        const bool stillThere = fs::exists(dir, postEc);
+        const bool stillThere = fs::exists(dirFs, postEc);
         if (ec || postEc || stillThere) return false;
     } else if (ec) {
         return false;
@@ -800,12 +852,9 @@ std::optional<std::set<PendingMutationKey>> pendingJournalMutations(const fs::pa
     };
 
     const auto readMutationFile = [&](const fs::path& path, bool isOwnNamespace, bool allowLegacyEmpty) -> bool {
-        std::ifstream in(path, std::ios::binary);
-        if (!in) return false;
-        std::stringstream text;
-        text << in.rdbuf();
-        if (in.bad()) return false;
-        const Json doc = Json::parse(text.str(), nullptr, false);
+        std::string text;
+        if (!readTextFile(path, text)) return false;
+        const Json doc = Json::parse(text, nullptr, false);
         if (!doc.is_object()) return false;
         std::string recDb;
         std::string recHash;
@@ -858,7 +907,7 @@ std::optional<std::set<PendingMutationKey>> pendingJournalMutations(const fs::pa
         // Check if this is a legacy top-level journal dir containing journal.json directly.
         const fs::path directJournal = topDir / "journal.json";
         std::error_code djEc;
-        const auto djSt = fs::symlink_status(directJournal, djEc);
+        const auto djSt = fs::symlink_status(fsPath(directJournal), djEc);
         if (djEc && djEc != std::errc::no_such_file_or_directory) return std::nullopt;
         if (!djEc) {
             if (djSt.type() != fs::file_type::regular) return std::nullopt;
@@ -869,7 +918,7 @@ std::optional<std::set<PendingMutationKey>> pendingJournalMutations(const fs::pa
         // Otherwise treat as a per-database 64-hex namespace dir (own or alternate-case historical).
         if (!isHex64(topName)) continue;
         std::error_code nsEc;
-        for (auto subIt = fs::directory_iterator(topDir, nsEc); !nsEc && subIt != dirEnd; subIt.increment(nsEc)) {
+        for (auto subIt = fs::directory_iterator(fsPath(topDir), nsEc); !nsEc && subIt != dirEnd; subIt.increment(nsEc)) {
             const auto& sub = *subIt;
             std::error_code subEc;
             const auto subSt = sub.symlink_status(subEc);
@@ -877,7 +926,7 @@ std::optional<std::set<PendingMutationKey>> pendingJournalMutations(const fs::pa
             if (subSt.type() == fs::file_type::directory) {
                 const fs::path journalPath = sub.path() / "journal.json";
                 std::error_code fileEc;
-                const auto jSt = fs::symlink_status(journalPath, fileEc);
+                const auto jSt = fs::symlink_status(fsPath(journalPath), fileEc);
                 if (fileEc && fileEc != std::errc::no_such_file_or_directory) return std::nullopt;
                 if (!fileEc) {
                     if (jSt.type() != fs::file_type::regular) return std::nullopt;
@@ -1387,7 +1436,7 @@ bool ensureDurableRestoredFile(const fs::path& path, const std::shared_ptr<Hooks
 bool ensureDurableAbsentFile(const fs::path& path, const std::shared_ptr<Hooks>& hooks) {
     const fs::path parent = path.parent_path();
     std::error_code ec;
-    if (parent.empty() || !fs::exists(parent, ec)) return true;
+    if (parent.empty() || !fs::exists(fsPath(parent), ec)) return true;
 #if defined(NODETOOL_DAEMON_TEST_HOOKS)
     if (hooks && hooks->consumeFailOp("recovery_sync_dir")) return false;
 #endif
@@ -1427,17 +1476,14 @@ enum class PlacedReadStatus : std::uint8_t { Present, Absent, Error };
 PlacedReadStatus readPlacedRecord(const fs::path& journalDir, std::size_t opIndex, PlacedRecord& out) {
     const fs::path p = placedRecordPath(journalDir, opIndex);
     std::error_code ec;
-    const auto st = fs::symlink_status(p, ec);
+    const auto st = fs::symlink_status(fsPath(p), ec);
     if (ec) {
         return ec == std::errc::no_such_file_or_directory ? PlacedReadStatus::Absent : PlacedReadStatus::Error;
     }
     if (st.type() != fs::file_type::regular) return PlacedReadStatus::Error;
-    std::ifstream in(p, std::ios::binary);
-    if (!in) return PlacedReadStatus::Error;
-    std::stringstream text;
-    text << in.rdbuf();
-    if (in.bad()) return PlacedReadStatus::Error;
-    const Json doc = Json::parse(text.str(), nullptr, false);
+    std::string text;
+    if (!readTextFile(p, text)) return PlacedReadStatus::Error;
+    const Json doc = Json::parse(text, nullptr, false);
     if (!doc.is_object() || !doc.contains("device") || !doc["device"].is_number_unsigned() ||
         !doc.contains("inode") || !doc["inode"].is_number_unsigned() ||
         !doc.contains("hash") || !doc["hash"].is_string()) {
@@ -1475,17 +1521,14 @@ bool writeStageRecord(const fs::path& journalDir, std::size_t opIndex, const Sta
 PlacedReadStatus readStageRecord(const fs::path& journalDir, std::size_t opIndex, StageOwnershipRecord& out) {
     const fs::path p = stageRecordPath(journalDir, opIndex);
     std::error_code ec;
-    const auto st = fs::symlink_status(p, ec);
+    const auto st = fs::symlink_status(fsPath(p), ec);
     if (ec) {
         return ec == std::errc::no_such_file_or_directory ? PlacedReadStatus::Absent : PlacedReadStatus::Error;
     }
     if (st.type() != fs::file_type::regular) return PlacedReadStatus::Error;
-    std::ifstream in(p, std::ios::binary);
-    if (!in) return PlacedReadStatus::Error;
-    std::stringstream text;
-    text << in.rdbuf();
-    if (in.bad()) return PlacedReadStatus::Error;
-    const Json doc = Json::parse(text.str(), nullptr, false);
+    std::string text;
+    if (!readTextFile(p, text)) return PlacedReadStatus::Error;
+    const Json doc = Json::parse(text, nullptr, false);
     if (!doc.is_object() || !doc.contains("device") || !doc["device"].is_number_unsigned() ||
         !doc.contains("inode") || !doc["inode"].is_number_unsigned()) {
         return PlacedReadStatus::Error;
@@ -1514,17 +1557,14 @@ struct UndoCaptureRecord {
 PlacedReadStatus readUndoCaptureRecord(const fs::path& journalDir, std::size_t opIndex, UndoCaptureRecord& out) {
     const fs::path p = undoCaptureRecordPath(journalDir, opIndex);
     std::error_code ec;
-    const auto st = fs::symlink_status(p, ec);
+    const auto st = fs::symlink_status(fsPath(p), ec);
     if (ec) {
         return ec == std::errc::no_such_file_or_directory ? PlacedReadStatus::Absent : PlacedReadStatus::Error;
     }
     if (st.type() != fs::file_type::regular) return PlacedReadStatus::Error;
-    std::ifstream in(p, std::ios::binary);
-    if (!in) return PlacedReadStatus::Error;
-    std::stringstream text;
-    text << in.rdbuf();
-    if (in.bad()) return PlacedReadStatus::Error;
-    const Json doc = Json::parse(text.str(), nullptr, false);
+    std::string text;
+    if (!readTextFile(p, text)) return PlacedReadStatus::Error;
+    const Json doc = Json::parse(text, nullptr, false);
     if (!doc.is_object() || !doc.contains("destUndoCapturePath") || !doc["destUndoCapturePath"].is_string()) {
         return PlacedReadStatus::Error;
     }
@@ -1578,7 +1618,7 @@ bool unlinkAndSyncIfPresent(const fs::path& path) {
     if (!gapfiles::unlinkFile(path)) return false;
     const fs::path parent = path.parent_path();
     std::error_code ec;
-    if (parent.empty() || !fs::exists(parent, ec)) return !ec;
+    if (parent.empty() || !fs::exists(fsPath(parent), ec)) return !ec;
     return gapfiles::syncDirectory(parent);
 }
 
@@ -1587,7 +1627,7 @@ bool removeEmptyDirAndSync(const fs::path& dir) {
     if (!gapfiles::removeEmptyDirectory(dir)) return false;
     const fs::path parent = dir.parent_path();
     std::error_code ec;
-    if (parent.empty() || !fs::exists(parent, ec)) return !ec;
+    if (parent.empty() || !fs::exists(fsPath(parent), ec)) return !ec;
     return gapfiles::syncDirectory(parent);
 }
 
@@ -1615,7 +1655,7 @@ bool cleanupOwnedStagePath(const fs::path& stagePath,
             }
         } else {
             std::error_code ec;
-            const auto st = fs::symlink_status(stagePath, ec);
+            const auto st = fs::symlink_status(fsPath(stagePath), ec);
             if (ec && ec != std::errc::no_such_file_or_directory && ec != std::errc::not_a_directory) {
                 onIssue("incomplete recovery (cannot stat stage path) at " + wire::pathUtf8(stagePath), true);
                 return false;
@@ -1628,7 +1668,7 @@ bool cleanupOwnedStagePath(const fs::path& stagePath,
     }
     if (!stageDir.empty()) {
         std::error_code ec;
-        const auto st = fs::symlink_status(stageDir, ec);
+        const auto st = fs::symlink_status(fsPath(stageDir), ec);
         if (ec == std::errc::no_such_file_or_directory || (!ec && st.type() == fs::file_type::not_found)) {
             return true;
         }
@@ -1678,7 +1718,7 @@ CaptureDisposeResult cleanupCommittedUndoCapture(const fs::path& undoCapPath,
     const auto facts = gapfiles::factsOf(undoCapPath);
     if (!facts.has_value()) {
         std::error_code ec;
-        const auto st = fs::symlink_status(undoCapPath, ec);
+        const auto st = fs::symlink_status(fsPath(undoCapPath), ec);
         if (ec == std::errc::no_such_file_or_directory || st.type() == fs::file_type::not_found) {
             return CaptureDisposeResult::Clean;
         }
@@ -2806,7 +2846,7 @@ std::optional<bool> hasSiblingSqliteDatabaseInDir(const fs::path& database, cons
             if (!candFacts) return std::nullopt;
             if (candFacts->device == selfFacts->device && candFacts->inode == selfFacts->inode) continue;
         }
-        std::ifstream in(candidate, std::ios::binary);
+        std::ifstream in(fsPath(candidate), std::ios::binary);
         if (!in) return std::nullopt;
         char header[16]{};
         in.read(header, sizeof(header));
@@ -2896,7 +2936,7 @@ RecoveryReport recoverAll(const fs::path& database, const fs::path& dbDir, std::
         // Check if this is a legacy top-level journal dir containing journal.json directly.
         const fs::path directJournal = topDir / "journal.json";
         std::error_code djEc;
-        const auto djSt = fs::symlink_status(directJournal, djEc);
+        const auto djSt = fs::symlink_status(fsPath(directJournal), djEc);
         if (djEc && djEc != std::errc::no_such_file_or_directory) {
             recordIssue("cannot inspect " + wire::pathUtf8(directJournal) + ": " + djEc.message(), true);
             continue;
@@ -2988,18 +3028,12 @@ RecoveryReport recoverAll(const fs::path& database, const fs::path& dbDir, std::
     for (const auto& entry : pendingCleanups) {
         const fs::path& nsRoot = entry.cleanupRoot;
         const fs::path& markerPath = entry.markerPath;
-        std::ifstream in(markerPath, std::ios::binary);
-        if (!in) {
+        std::string markerText;
+        if (!readTextFile(markerPath, markerText)) {
             recordIssue("cannot read cleanup-pending marker at " + wire::pathUtf8(markerPath), true);
             continue;
         }
-        std::stringstream text;
-        text << in.rdbuf();
-        if (in.bad()) {
-            recordIssue("cannot read cleanup-pending marker at " + wire::pathUtf8(markerPath), true);
-            continue;
-        }
-        const Json doc = Json::parse(text.str(), nullptr, false);
+        const Json doc = Json::parse(markerText, nullptr, false);
         if (!doc.is_object()) {
             recordIssue("corrupt cleanup-pending marker at " + wire::pathUtf8(markerPath), true);
             continue;
@@ -3036,8 +3070,9 @@ RecoveryReport recoverAll(const fs::path& database, const fs::path& dbDir, std::
             recordIssue("invalid residual journal path for marker " + wire::pathUtf8(markerPath), true);
             continue;
         }
+        const fs::path residualDirFs = fsPath(residualDir);
         std::error_code rStEc;
-        const auto rSt = fs::symlink_status(residualDir, rStEc);
+        const auto rSt = fs::symlink_status(residualDirFs, rStEc);
         if (rStEc && rStEc != std::errc::no_such_file_or_directory) {
             recordIssue("cannot stat residual journal dir " + wire::pathUtf8(residualDir) + ": " + rStEc.message(), true);
             continue;
@@ -3048,7 +3083,7 @@ RecoveryReport recoverAll(const fs::path& database, const fs::path& dbDir, std::
                 continue;
             }
             std::error_code jEc;
-            const auto jSt = fs::symlink_status(residualDir / "journal.json", jEc);
+            const auto jSt = fs::symlink_status(fsPath(residualDir / "journal.json"), jEc);
             if (jEc && jEc != std::errc::no_such_file_or_directory) {
                 recordIssue("cannot stat journal.json inside residual dir " + wire::pathUtf8(residualDir) + ": " + jEc.message(), true);
                 continue;
@@ -3064,16 +3099,16 @@ RecoveryReport recoverAll(const fs::path& database, const fs::path& dbDir, std::
             // F5 & F8: crash interrupted remove_all after journal.json was removed; reuse the
             // direct-child canonical guard and verify post-removal exists(ec) cleanly!
             std::error_code canonEc;
-            const fs::path canonNs = fs::canonical(nsRoot, canonEc);
-            const fs::path canonParent = fs::canonical(residualDir.parent_path(), canonEc);
+            const fs::path canonNs = fs::canonical(fsPath(nsRoot), canonEc);
+            const fs::path canonParent = fs::canonical(fsPath(residualDir.parent_path()), canonEc);
             if (canonEc || canonParent != canonNs) {
                 recordIssue("residual journal parent check failed at " + wire::pathUtf8(residualDir), true);
                 continue;
             }
             std::error_code rmEc;
-            fs::remove_all(residualDir, rmEc);
+            fs::remove_all(residualDirFs, rmEc);
             std::error_code postEc;
-            const bool stillThere = fs::exists(residualDir, postEc);
+            const bool stillThere = fs::exists(residualDirFs, postEc);
             if (rmEc || postEc || stillThere) {
                 recordIssue("cannot remove residual journal dir " + wire::pathUtf8(residualDir), true);
                 continue;
@@ -3105,7 +3140,7 @@ RecoveryReport recoverAll(const fs::path& database, const fs::path& dbDir, std::
 
         // Skip residual dirs already removed by the `.cleanup-pending` finalizer pass above.
         std::error_code dirEc;
-        const bool dirExists = fs::exists(dir, dirEc);
+        const bool dirExists = fs::exists(fsPath(dir), dirEc);
         if (dirEc) {
             recordIssue("cannot stat journal directory " + wire::pathUtf8(dir) + ": " + dirEc.message(), true);
             return;
@@ -3114,7 +3149,7 @@ RecoveryReport recoverAll(const fs::path& database, const fs::path& dbDir, std::
 
         const fs::path journalPath = dir / "journal.json";
         std::error_code fileEc;
-        const auto jSt = fs::symlink_status(journalPath, fileEc);
+        const auto jSt = fs::symlink_status(fsPath(journalPath), fileEc);
         if (fileEc) {
             if (fileEc == std::errc::no_such_file_or_directory) {
                 // Confirmed absent journal.json: incomplete prepare (only clean up inside own namespace).
@@ -3134,18 +3169,12 @@ RecoveryReport recoverAll(const fs::path& database, const fs::path& dbDir, std::
             return;
         }
 
-        std::ifstream in(journalPath, std::ios::binary);
-        if (!in) {
+        std::string journalText;
+        if (!readTextFile(journalPath, journalText)) {
             recordIssue("cannot read journal at " + wire::pathUtf8(journalPath), true);
             return;
         }
-        std::stringstream text;
-        text << in.rdbuf();
-        if (in.bad()) {
-            recordIssue("cannot read journal at " + wire::pathUtf8(journalPath), true);
-            return;
-        }
-        const Json journal = Json::parse(text.str(), nullptr, false);
+        const Json journal = Json::parse(journalText, nullptr, false);
         if (!journal.is_object() || !journal.contains("ops") || !journal["ops"].is_array()) {
             if (entry.isOwnNamespace || isLegacyTopLevel) {
                 recordIssue("corrupt journal at " + wire::pathUtf8(journalPath), true);

@@ -647,7 +647,7 @@ void manyThreads() {
     grants.writeDocuments = {documents::DocumentKind::Timeline};
     auto docs = openDocuments(client, grants, client->workLane());
     std::atomic<int> failures{0};
-    std::vector<std::thread> threads;
+    std::vector<std::jthread> threads;
     for (int t = 0; t < 4; ++t) {
         threads.emplace_back([&, t] {
             Watch watch;
@@ -669,7 +669,7 @@ void manyThreads() {
             "save");
         base = saved.revision;
     }
-    for (auto& thread : threads) thread.join();
+    threads.clear();
     (void)docs->shutdown(Clock::now() + std::chrono::seconds(2));
     require(failures.load() == 0, "every concurrent call succeeded");
     require(client->shutdown(Clock::now() + std::chrono::seconds(5)) == ShutdownStatus::Complete, "shutdown joins the IO thread");

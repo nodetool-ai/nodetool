@@ -89,6 +89,7 @@ jest.mock("../../../trpc/client", () => ({
 
 const mockActions = {
   assetOfFile: jest.fn(),
+  ensureAssetOfFile: jest.fn(),
   createDocumentInFolder: jest.fn(),
   createFolder: jest.fn(),
   copyEntry: jest.fn(),
@@ -103,6 +104,8 @@ jest.mock("../workspaceTreeActions", () => {
   return {
     ...actual,
     assetOfFile: (...args: unknown[]) => mockActions.assetOfFile(...args),
+    ensureAssetOfFile: (...args: unknown[]) =>
+      mockActions.ensureAssetOfFile(...args),
     createDocumentInFolder: (...args: unknown[]) =>
       mockActions.createDocumentInFolder(...args),
     createFolder: (...args: unknown[]) => mockActions.createFolder(...args),
@@ -162,6 +165,8 @@ describe("WorkspaceTree", () => {
     documentByFile.mockResolvedValue(null);
     mockActions.assetOfFile.mockReset();
     mockActions.assetOfFile.mockResolvedValue(null);
+    mockActions.ensureAssetOfFile.mockReset();
+    mockActions.ensureAssetOfFile.mockRejectedValue(new Error("No file"));
     listFiles.mockResolvedValue([
       { name: "notes.md", path: "notes.md", is_dir: false, size: 12 }
     ]);
@@ -254,18 +259,25 @@ describe("WorkspaceTree", () => {
   });
 
   it("opens a double-clicked file as a workspace-file tab", async () => {
+    listFiles.mockResolvedValue([
+      { name: "notes.txt", path: "notes.txt", is_dir: false, size: 12 }
+    ]);
     usePanelStore.getState().setVisibility(true);
     renderTree();
-    await userEvent.dblClick(await screen.findByText("notes.md"));
+    await userEvent.dblClick(await screen.findByText("notes.txt"));
 
-    const tab = useWorkspaceTabsStore
-      .getState()
-      .tabs.find((t) => t.type === "workspace-file");
+    const tab = await waitFor(() => {
+      const found = useWorkspaceTabsStore
+        .getState()
+        .tabs.find((t) => t.type === "workspace-file");
+      expect(found).toBeDefined();
+      return found;
+    });
     expect(tab).toMatchObject({
       type: "workspace-file",
-      ref: "ws-a::notes.md",
+      ref: "ws-a::notes.txt",
       mode: "view",
-      title: "notes.md",
+      title: "notes.txt",
       projectId: "project-a"
     });
     // The left panel steps aside for the file it just opened.
@@ -391,7 +403,7 @@ describe("WorkspaceTree", () => {
       listFiles.mockResolvedValue([
         { name: "notes.md", path: "notes.md", is_dir: false, size: 128 }
       ]);
-      mockActions.assetOfFile.mockResolvedValue({
+      mockActions.ensureAssetOfFile.mockResolvedValue({
         id: "asset-md-1",
         name: "notes.md",
         content_type: "text/markdown"
@@ -407,6 +419,54 @@ describe("WorkspaceTree", () => {
         ref: "asset-md-1",
         mode: "edit",
         projectId: "project-a"
+      });
+    });
+
+    // A file copied into the folder in Finder has no asset row: the folder
+    // scan gives rows to media files only. Opening it asks the server for one
+    // instead of looking it up in the folder's assets.
+    it("opens a Markdown file placed in the folder outside NodeTool in the document editor", async () => {
+      listFiles.mockResolvedValue([
+        { name: "brief.md", path: "Docs/brief.md", is_dir: false, size: 64 }
+      ]);
+      mockActions.ensureAssetOfFile.mockResolvedValue({
+        id: "asset-md-2",
+        name: "brief.md",
+        content_type: "text/markdown"
+      });
+      renderTree();
+      await userEvent.dblClick(await screen.findByText("brief.md"));
+
+      await waitFor(() =>
+        expect(useWorkspaceTabsStore.getState().tabs).toHaveLength(1)
+      );
+      expect(mockActions.ensureAssetOfFile).toHaveBeenCalledWith(
+        "project-a",
+        "Docs/brief.md"
+      );
+      expect(mockActions.assetOfFile).not.toHaveBeenCalled();
+      expect(useWorkspaceTabsStore.getState().tabs[0]).toMatchObject({
+        type: "text",
+        ref: "asset-md-2",
+        mode: "edit",
+        projectId: "project-a"
+      });
+    });
+
+    it("opens a Markdown file as a workspace-file tab when its asset cannot be made", async () => {
+      listFiles.mockResolvedValue([
+        { name: "notes.md", path: "notes.md", is_dir: false, size: 128 }
+      ]);
+      renderTree();
+      await userEvent.dblClick(await screen.findByText("notes.md"));
+
+      await waitFor(() =>
+        expect(useWorkspaceTabsStore.getState().tabs).toHaveLength(1)
+      );
+      expect(useWorkspaceTabsStore.getState().tabs[0]).toMatchObject({
+        type: "workspace-file",
+        ref: "ws-a::notes.md",
+        mode: "view"
       });
     });
 

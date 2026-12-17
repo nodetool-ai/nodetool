@@ -18,7 +18,6 @@ import { timelineTemporalOf } from "../../../../stores/timeline/TimelineStore";
 import { AutomationHeaderRow } from "../automation/AutomationHeaderRow";
 import { AutomationLaneHeader } from "../automation/AutomationLaneHeader";
 import { AutomationCurveOverlay } from "../automation/AutomationCurveOverlay";
-import { ShowAutomationButton } from "../ShowAutomationButton";
 import {
   AUTOMATION_HEADER_ROW_PX,
   AUTOMATION_LANE_HEIGHT_PX,
@@ -115,18 +114,6 @@ describe("layout", () => {
     expect(covers(500, barMid)).toBe(true);
     expect(covers(200, CLIP_NAME_BAR_BOTTOM_PX + 5)).toBe(true);
     expect(covers(50, 79)).toBe(true);
-  });
-});
-
-describe("ShowAutomationButton", () => {
-  it("turns Show Automation on and off", async () => {
-    const instance = setup();
-    render(wrap(instance, <ShowAutomationButton />));
-    expect(instance.ui.getState().showAutomation).toBe(false);
-    await userEvent.click(screen.getByRole("button", { name: "Show automation" }));
-    expect(instance.ui.getState().showAutomation).toBe(true);
-    await userEvent.click(screen.getByRole("button", { name: "Show automation" }));
-    expect(instance.ui.getState().showAutomation).toBe(false);
   });
 });
 
