@@ -705,7 +705,7 @@ std::pair<Clip, Clip> splitClip(const Clip& source, double atMs, double bpm, con
     assertNotTimeRemapped(clip, "splitClip");
     const double startMs = clip.startMsOr();
     const double endMs = clipEndMs(clip);
-    if (atMs <= startMs || atMs >= endMs) { throw OpError("splitClip requires startMs < atMs < startMs + durationMs"); }
+    if (!std::isfinite(atMs) || atMs <= startMs || atMs >= endMs) { throw OpError("splitClip requires startMs < atMs < startMs + durationMs"); }
     const double duration = clip.durationMsOr();
     const double leftDurationMs = atMs - startMs;
     const double rightDurationMs = endMs - atMs;

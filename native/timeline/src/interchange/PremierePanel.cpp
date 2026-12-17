@@ -1,4 +1,4 @@
-// Registers qml/interchange/PremierePanel.qml in the overlay slot and puts its two commands in the File menu.
+// Registers qml/interchange/PremierePanel.qml in the overlay slot and puts its three commands in the File menu.
 // A C++ registrar instead of an nt-panel marker, as src/export/ExportPanel.cpp does.
 #include "app/MenuRegistry.h"
 #include "app/PanelRegistry.h"
@@ -24,6 +24,8 @@ const bool registered = [] {
         QStringLiteral("interchange"), 10, editorOpen, {}, [](const QVariantMap& context) { return callPanel(context, "openImport"); }, openTimeline});
     nt::app::registerShellMenuItem({QStringLiteral("File"), QStringLiteral("exportPremiere"), QStringLiteral("Export to Premiere Pro…"), {}, {},
         QStringLiteral("interchange"), 11, editorOpen, {}, [](const QVariantMap& context) { return callPanel(context, "openExport"); }, openTimeline});
+    nt::app::registerShellMenuItem({QStringLiteral("File"), QStringLiteral("exportFcpxml"), QStringLiteral("Export for Final Cut Pro / Resolve…"), {}, {},
+        QStringLiteral("interchange"), 12, editorOpen, {}, [](const QVariantMap& context) { return callPanel(context, "openExportFcpxml"); }, openTimeline});
     return true;
 }();
 }  // namespace

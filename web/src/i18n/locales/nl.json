@@ -15713,8 +15713,8 @@
       "mp4Note": "Speelt overal. Geen transparantie.",
       "webmNote": "VP9-video met Opus-audio.",
       "pngSequenceNote": "Eén PNG per frame in een zip, met een manifest.json die de snelheid en grootte noemt. Geen geluid.",
-      "wav": "WAV-audio (16-bit)",
-      "wavNote": "De audiomixdown van de hele tijdlijn in stereo, ongecomprimeerd op 48 kHz. Geen video.",
+      "wav": "WAV-audio",
+      "wavNote": "De audiomixdown van de hele tijdlijn in stereo, ongecomprimeerd. Geen video.",
       "mp3": "MP3-audio (320 kbps)",
       "mp3Note": "De audiomixdown van de hele tijdlijn in stereo. Geen video.",
       "mp4Unsupported": "Deze browser kan geen MP4 schrijven en is daarom uitgeschakeld.",
@@ -15728,7 +15728,12 @@
         "png_sequence": "Elke PNG behoudt zijn alfakanaal.",
         "mp3": "Een mp3 heeft geen beeld, dus er valt niets transparant te maken.",
         "wav": "Een WAV heeft geen beeld, dus er valt niets transparant te maken."
-      }
+      },
+      "bitDepth": "Bitdiepte",
+      "sampleRate": "Samplefrequentie",
+      "bitDepth16": "16-bit PCM",
+      "bitDepth24": "24-bit PCM",
+      "bitDepth32": "32-bit drijvende komma"
     },
     "source": {
       "selectAsset": "Selecteer een asset in de verkenner om er een voorbeeld van te bekijken en markeer het onderdeel dat u wilt gebruiken.",
@@ -17526,7 +17531,8 @@
       "auditionDescription": "Elke clip op dit nummer speelt deze stem. Wijzigingen worden auditie gedaan op {{target}}.",
       "selectedPad": "het geselecteerde kussentje",
       "mappedSampleKey": "de toegewezen voorbeeldsleutel",
-      "middleC": "middelste C"
+      "middleC": "middelste C",
+      "desktopOnly": "Speelt alleen in de desktoptijdlijn. Hier blijft het bewaard en blijft het stil."
     },
     "shortcuts": {
       "title": "Sneltoetsen",

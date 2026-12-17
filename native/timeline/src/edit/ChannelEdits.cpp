@@ -315,6 +315,11 @@ QJsonObject makeTrackEffect(const QString& type) {
 void editMaster(TimelineMasterChannel& master, const QString& action, const QJsonObject& p) {
     if (action == u"setMasterVolume") {
         master = master.withVolumeDb(mixerDb(p[QStringLiteral("db")]));
+    } else if (action == u"setMasterPan") {
+        const double pan = p[QStringLiteral("pan")].toDouble();
+        if (!hasVolume(master)) { master = master.withVolumeDb(0.0); }
+        master.pan = std::isfinite(pan) ? std::clamp(pan, -1., 1.) : 0;
+        schema::dropExtrasKey(master.extras, QStringLiteral("pan"));
     } else if (action == u"setMasterLimiter") {
         if (!p.value(QStringLiteral("enabled")).isBool()) { return; }
         if (!hasVolume(master)) { master = master.withVolumeDb(0.0); }
@@ -882,7 +887,7 @@ const QStringList& mixerEditNames() {
     static const QStringList names{"automation.addPoints", "automation.movePoints", "automation.deletePoints",
                                    "automation.clearLane", "automation.setLaneEnabled", "setTrackVolume", "setTrackPan",
                                    "setTrackAutomationMode", "writeTrackAutomationPass", "setMasterVolume",
-                                   "setMasterLimiter", "addMasterEffect", "updateMasterEffect", "removeMasterEffect",
+                                   "setMasterPan", "setMasterLimiter", "addMasterEffect", "updateMasterEffect", "removeMasterEffect",
                                    "setTrackAutomation"};
     return names;
 }

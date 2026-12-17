@@ -2,6 +2,7 @@
 
 #include "Tempo/TempoGrid.h"
 #include "Tempo/TempoJson.h"
+#include "midi/ClipHarmony.h"
 #include "midi/RegionParams.h"
 #include "midi/PatternExpand.h"
 #include "model/DocumentFields.h"
@@ -330,7 +331,8 @@ std::vector<NoteLine> MidiNoteLinesItem::build() const {
     const nt::Clip* clip = m_timeline->findClip(m_clipId);
     if (!clip || clip->mediaType != nt::MediaType::Midi) { return {}; }
     const auto& doc = m_timeline->timeline().document();
-    const auto& node = clip->node.get();
+    const auto harmonized = nt::midi::harmonizedClip(clip->node.get(), m_timeline->root().get());
+    const auto& node = harmonized ? *harmonized : clip->node.get();
     const bool pattern = node.pattern().has_value();
     auto view = currentView(*clip);
     if (pattern) {
@@ -350,7 +352,7 @@ std::vector<NoteLine> MidiNoteLinesItem::build() const {
     const double rawBpm = nt::doc::tempoBpm(doc);
     const double bpm = (std::isfinite(rawBpm) && rawBpm > 0.0) ? rawBpm : 120.0;
     const double offsetMs = nt::doc::tempoOffsetMs(doc);
-    const QJsonArray notes = nt::midi::applyRegionParams(m_timeline->clipObject(*clip),  // json-boundary: the midi projection takes JSON
+    const QJsonArray notes = nt::midi::applyRegionParams(harmonized ? harmonized->toJson() : m_timeline->clipObject(*clip),  // json-boundary: the midi projection takes JSON
         bpm, offsetMs).value("notes").toArray();
     return computeNoteLines(notes, view);
 }

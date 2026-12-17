@@ -80,7 +80,10 @@ export const TrackInstrumentPanel: React.FC<TrackInstrumentPanelProps> = memo(
     if (instrument.type === "juce" || !["subtractive", "sampler", "bass", "wavetable", "drum", "modal", "vst"].includes(instrument.type)) {
       const name = "device" in instrument && typeof instrument.device === "string" ? instrument.device : instrument.type;
       return <div css={containerStyles(theme)} data-testid={`track-instrument-panel-${trackId}`}>
-        <Caption>{name}</Caption>
+        <FlexColumn gap={SPACING.xs}>
+          <Caption>{name}</Caption>
+          <Caption color="muted">{t("i18n-next59.instrument.desktopOnly")}</Caption>
+        </FlexColumn>
       </div>;
     }
 
@@ -129,7 +132,7 @@ export const TrackInstrumentPanel: React.FC<TrackInstrumentPanelProps> = memo(
             </PanelErrorBoundary>
           ) : instrument.type === "sampler" ? <SamplerInstrumentEditor key={trackId} instrument={instrument} onChange={commit} /> : instrument.type === "subtractive" ? <Caption color="muted">{t("i18n-next59.instrument.choosePreset")}</Caption> : instrument.type === "bass" || instrument.type === "wavetable" || instrument.type === "drum" ? (
             <FableSynthInstrumentEditor key={trackId} instrument={instrument} onChange={commit} />
-          ) : null}
+          ) : instrument.type === "modal" ? <Caption color="muted">{t("i18n-next59.instrument.desktopOnly")}</Caption> : null}
           {auditionError && <Caption role="alert">{auditionError}</Caption>}
           <Caption color="muted">
             {t("i18n-next59.instrument.auditionDescription", { target: instrument.type === "drum" ? t("i18n-next59.instrument.selectedPad") : instrument.type === "sampler" ? t("i18n-next59.instrument.mappedSampleKey") : t("i18n-next59.instrument.middleC") })}

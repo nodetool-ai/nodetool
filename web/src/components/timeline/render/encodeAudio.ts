@@ -16,25 +16,33 @@ import type {
 } from "@nodetool-ai/timeline";
 import { renderTimelineAudio } from "./renderAudio";
 import type { RenderProgress } from "./TimelineRenderer";
+import {
+  AUDIO_SAMPLE_RATES,
+  type AudioFileFormat,
+  type WavBitDepth
+} from "./audioExportSettings";
 
-export type AudioFileFormat = "wav" | "mp3";
+export { AUDIO_SAMPLE_RATES, type AudioFileFormat, type WavBitDepth };
 
 export const AUDIO_FILE_MIME: Record<AudioFileFormat, string> = {
   wav: "audio/wav",
   mp3: "audio/mpeg"
 };
 
+const WAV_CODEC = { 16: "pcm-s16", 24: "pcm-s24", 32: "pcm-f32" } as const;
+
 /** Bitrate of a timeline MP3 export, in bits per second. */
 export const TIMELINE_MP3_BITRATE = 320_000;
 
 /**
- * Encode a rendered buffer as a 16-bit PCM WAV or an MP3 at `mp3Bitrate`.
- * The channel count and sample rate are the buffer's own.
+ * Encode a rendered buffer as a PCM WAV of `bitDepth` or an MP3 at
+ * `mp3Bitrate`. The channel count and sample rate are the buffer's own.
  */
 export async function encodeAudioBuffer(
   buffer: AudioBuffer,
   format: AudioFileFormat,
-  mp3Bitrate: number
+  mp3Bitrate: number,
+  bitDepth: WavBitDepth = 16
 ): Promise<Uint8Array> {
   const {
     Output,
@@ -58,7 +66,7 @@ export async function encodeAudioBuffer(
   });
   const source = new AudioBufferSource(
     format === "wav"
-      ? { codec: "pcm-s16" }
+      ? { codec: WAV_CODEC[bitDepth] }
       : { codec: "mp3", bitrate: mp3Bitrate }
   );
   output.addAudioTrack(source);
@@ -74,6 +82,10 @@ export async function encodeAudioBuffer(
 
 interface RenderTimelineAudioFileOptions {
   format: AudioFileFormat;
+  /** WAV sample format. Default 16-bit. Ignored for MP3. */
+  bitDepth?: WavBitDepth;
+  /** Sample rate in Hz, one of {@link AUDIO_SAMPLE_RATES} for the format. Default 48 kHz. */
+  sampleRate?: number;
   clips: TimelineClip[];
   tracks: TimelineTrack[];
   /** Total timeline length to render, in milliseconds. */
@@ -88,20 +100,25 @@ interface RenderTimelineAudioFileOptions {
 }
 
 /**
- * Mix the whole timeline down to stereo and encode it as a 16-bit PCM WAV or
- * a 320 kbps MP3.
+ * Mix the whole timeline down to stereo at the chosen sample rate and encode
+ * it as a 16, 24 or 32-bit float WAV, or a 320 kbps MP3.
  */
 export async function renderTimelineAudioFile(
   opts: RenderTimelineAudioFileOptions
 ): Promise<{ bytes: Uint8Array; mimeType: string; extension: string }> {
   const { format, onProgress, signal } = opts;
   if (opts.durationMs <= 0) throw new Error("durationMs must be positive");
+  const sampleRate = opts.sampleRate ?? 48_000;
+  if (!AUDIO_SAMPLE_RATES[format].includes(sampleRate)) {
+    throw new Error(`${format.toUpperCase()} export does not offer ${sampleRate} Hz.`);
+  }
 
   onProgress?.({ phase: "audio", frame: 0, totalFrames: 0, ratio: 0 });
   const buffer = await renderTimelineAudio({
     clips: opts.clips,
     tracks: opts.tracks,
     durationMs: opts.durationMs,
+    sampleRate,
     resolveUrl: opts.resolveUrl,
     tempo: opts.tempo,
     master: opts.master,
@@ -117,7 +134,7 @@ export async function renderTimelineAudioFile(
   }
 
   onProgress?.({ phase: "finalizing", frame: 0, totalFrames: 0, ratio: 0.5 });
-  const bytes = await encodeAudioBuffer(buffer, format, TIMELINE_MP3_BITRATE);
+  const bytes = await encodeAudioBuffer(buffer, format, TIMELINE_MP3_BITRATE, opts.bitDepth ?? 16);
   onProgress?.({ phase: "finalizing", frame: 0, totalFrames: 0, ratio: 1 });
   return { bytes, mimeType: AUDIO_FILE_MIME[format], extension: format };
 }

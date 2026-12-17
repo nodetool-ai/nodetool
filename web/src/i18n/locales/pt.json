@@ -15982,8 +15982,8 @@
       "mp4Note": "Joga em todos os lugares. Sem transparência.",
       "webmNote": "Vídeo VP9 com áudio Opus.",
       "pngSequenceNote": "Um PNG por quadro em um zip, com um manifest.json nomeando a taxa e o tamanho. Sem áudio.",
-      "wav": "Áudio WAV (16 bits)",
-      "wavNote": "Toda a mixagem de áudio da linha do tempo em estéreo, não compactado a 48 kHz. Nenhum vídeo.",
+      "wav": "Áudio WAV",
+      "wavNote": "Toda a mixagem de áudio da linha do tempo em estéreo, não compactado. Nenhum vídeo.",
       "mp3": "Áudio MP3 (320 kbps)",
       "mp3Note": "Toda a mixagem de áudio da linha do tempo em estéreo. Nenhum vídeo.",
       "mp4Unsupported": "Este navegador não pode gravar MP4, por isso está desligado.",
@@ -15997,7 +15997,12 @@
         "png_sequence": "Todo PNG mantém seu canal alfa.",
         "mp3": "Um MP3 não tem imagem, então não há nada que possa ser transparente.",
         "wav": "Um WAV não tem imagem, então não há nada para tornar transparente."
-      }
+      },
+      "bitDepth": "Profundidade de bits",
+      "sampleRate": "Taxa de amostragem",
+      "bitDepth16": "PCM de 16 bits",
+      "bitDepth24": "PCM de 24 bits",
+      "bitDepth32": "Ponto flutuante de 32 bits"
     },
     "source": {
       "selectAsset": "Selecione um ativo no explorador para visualizá-lo aqui e marque a peça a ser usada.",
@@ -17821,7 +17826,8 @@
       "auditionDescription": "Cada clipe nesta faixa reproduz essa voz. As alterações são testadas em {{target}}.",
       "selectedPad": "o bloco selecionado",
       "mappedSampleKey": "a chave de amostra mapeada",
-      "middleC": "dó central"
+      "middleC": "dó central",
+      "desktopOnly": "Toca apenas na linha do tempo do desktop. Aqui é mantido como está e fica em silêncio."
     },
     "shortcuts": {
       "title": "Atalhos de teclado",

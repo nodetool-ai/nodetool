@@ -30,7 +30,11 @@ function options(o: any): any {
 
 function call(fn: string, args: unknown[]): any {
   if (process.env.NT_OPS_COUNT_FILE) appendFileSync(process.env.NT_OPS_COUNT_FILE, "1\n");
-  const out = execFileSync(bin!, [], { input: JSON.stringify({ fn, args }), encoding: "utf8" });
+  // JSON has no NaN or Infinity: send them as strings so the native side can refuse them as the web does.
+  const input = JSON.stringify({ fn, args }, (_key, value) =>
+    typeof value === "number" && !Number.isFinite(value) ? String(value) : value
+  );
+  const out = execFileSync(bin!, [], { input, encoding: "utf8" });
   const response = JSON.parse(out);
   if ("error" in response) throw new Error(response.error);
   return response.result;

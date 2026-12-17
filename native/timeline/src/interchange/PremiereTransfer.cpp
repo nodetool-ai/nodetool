@@ -50,7 +50,9 @@ QString networkMessage(const nt::server::RpcHttpResponse& response) {
     return response.networkError.isEmpty() ? QStringLiteral("The server could not be reached.") : response.networkError;
 }
 // Web's export reads only the keyframe animation, so it cannot report `paramCurves`.
-QString paramCurveNote(const nt::Timeline& timeline) {
+bool isFcpxml(const QString& format) { return format == u"fcpxml"; }
+
+QString paramCurveNote(const nt::Timeline& timeline, const QString& format) {
     QStringList names;
     int clips = 0;
     for (const auto& clip : timeline.clips) {
@@ -71,8 +73,8 @@ QString paramCurveNote(const nt::Timeline& timeline) {
     }
     if (clips == 0) return {};
     names.sort();
-    return QStringLiteral("Premiere XML has no keyframes for %1 on %2 %3, so the XML carries the static values.")
-        .arg(names.join(QStringLiteral(", ")), QString::number(clips), clips == 1 ? QStringLiteral("clip") : QStringLiteral("clips"));
+    return QStringLiteral("%1 has no keyframes for %2 on %3 %4, so the XML carries the static values.")
+        .arg(isFcpxml(format) ? QStringLiteral("The FCPXML export") : QStringLiteral("Premiere XML"), names.join(QStringLiteral(", ")), QString::number(clips), clips == 1 ? QStringLiteral("clip") : QStringLiteral("clips"));
 }
 }  // namespace
 
@@ -107,7 +109,7 @@ void PremiereTransfer::setTarget(std::optional<nt::server::SaveTarget> target) {
 QString PremiereTransfer::unavailableReason() const {
     if (m_target) return {};
     return QStringLiteral(
-        "Premiere Pro export and import work on a timeline from a NodeTool server, because the server stores the media. "
+        "Premiere Pro and Final Cut Pro export and Premiere import work on a timeline from a NodeTool server, because the server stores the media. "
         "This timeline was opened from a file. Open it from a server to use them.");
 }
 
@@ -120,12 +122,12 @@ QString PremiereTransfer::localPath(const QString& location) {
     return url.isLocalFile() ? url.toLocalFile() : location;
 }
 
-QString PremiereTransfer::suggestedExportPath() const {
+QString PremiereTransfer::suggestedExportPath(const QString& format) const {
     QString name = m_timeline ? m_timeline->name().trimmed() : QString();
     name.replace(QRegularExpression(QStringLiteral("[^\\w.-]+")), QStringLiteral("_"));
     name.remove(QRegularExpression(QStringLiteral("^_+|_+$")));
     if (name.isEmpty()) name = QStringLiteral("timeline");
-    return QDir(QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation)).filePath(name + QStringLiteral("-premiere.zip"));
+    return QDir(QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation)).filePath(name + (isFcpxml(format) ? QStringLiteral("-fcpxml.zip") : QStringLiteral("-premiere.zip")));
 }
 
 void PremiereTransfer::begin(const QString& mode, const QString& phase) {
@@ -198,9 +200,10 @@ void PremiereTransfer::run(std::function<Outcome(const std::function<void(Progre
     worker->start();
 }
 
-void PremiereTransfer::exportTo(const QString& location) {
+void PremiereTransfer::exportTo(const QString& location, const QString& format) {
     if (m_running) return;
     begin(QStringLiteral("export"), QStringLiteral("transferring"));
+    m_exportFormat = isFcpxml(format) ? QStringLiteral("fcpxml") : QStringLiteral("premiere");
     QString path = localPath(location);
     if (!m_target) {
         m_error = unavailableReason();
@@ -215,8 +218,10 @@ void PremiereTransfer::exportTo(const QString& location) {
     }
     if (QFileInfo(path).suffix().isEmpty()) path += QStringLiteral(".zip");
     const auto target = *m_target;
-    const QString keysNote = m_timeline ? paramCurveNote(m_timeline->timeline()) : QString();
-    run([target, path, keysNote](const std::function<void(Progress)>& progress) {
+    const QString keysNote = m_timeline ? paramCurveNote(m_timeline->timeline(), m_exportFormat) : QString();
+    const QString route = isFcpxml(m_exportFormat) ? QStringLiteral("/api/timelines/%1/export-fcpxml")
+                                                   : QStringLiteral("/api/timelines/%1/export-premiere");
+    run([target, path, keysNote, route](const std::function<void(Progress)>& progress) {
         Outcome outcome;
         QSaveFile file(path);
         if (!file.open(QIODevice::WriteOnly)) {
@@ -226,7 +231,7 @@ void PremiereTransfer::exportTo(const QString& location) {
         SessionRpcClient client(target.server, target.token, 600000);
         client.setExpectedInstance(target.expectedInstance);
         // Probing the media happens before the first byte, so the first answer can take a while.
-        const auto response = client.download(QStringLiteral("/api/timelines/%1/export-premiere").arg(target.timelineId), file,
+        const auto response = client.download(route.arg(target.timelineId), file,
             [&progress](qint64 received, qint64 total) {
                 progress({QStringLiteral("transferring"), total > 0 ? double(received) / double(total) : -1.0, received});
             });

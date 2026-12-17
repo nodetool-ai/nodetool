@@ -72,7 +72,7 @@ Ui.Surface {
             previewController.commitMixer(param, value)
             return
         }
-        controller.edit(param === "pan" ? "setTrackPan" : master ? "setMasterVolume" : "setTrackVolume",
+        controller.edit(param === "pan" ? (master ? "setMasterPan" : "setTrackPan") : master ? "setMasterVolume" : "setTrackVolume",
             param === "pan" ? {pan:value} : {db:value})
     }
     Component.onDestruction: {
@@ -96,7 +96,7 @@ Ui.Surface {
         meterClock: root.recorder ? root.recorder.clock : null
         metering: root.metering
         liveDb: root.master ? (root.channel.volumeDb || 0) : volumeReading.value
-        livePan: panReading.value
+        livePan: root.master ? (root.channel.pan || 0) : panReading.value
         volumeRecording: root.volumeConsumed
         trackColor: root.accent
         channel: root.channel; channelId: root.channelId; channelName: root.channelName; master: root.master; compact: root.compact

@@ -118,7 +118,6 @@ Item {
             width: root.compact ? parent.width : Ui.Metrics.comfortable
             height: root.compact ? TimelineMetrics.mixerPanRowHeight : parent.height
             x: root.compact ? 0 : parent.width-width
-            visible: !root.master
             Item {
                 id: pan; objectName: "pan-" + root.channelId
                 width: TimelineMetrics.mixerPanKnobSize; height: TimelineMetrics.mixerPanKnobSize; x: root.compact ? 0 : Ui.Metrics.xs
@@ -197,6 +196,8 @@ Item {
             }
             Ui.Text { role: Ui.Typography.MonoCaption; x: root.compact ? TimelineMetrics.mixerPanKnobSize + Ui.Metrics.xs : 0; anchors.verticalCenter: root.compact ? pan.verticalCenter : undefined; y: root.compact ? 0 : TimelineMetrics.mixerPanKnobSize + Ui.Metrics.sm; width: root.compact ? parent.width - x : side.width; elide: Text.ElideRight; text: Taper.formatPan(root.displayPan); tone: Ui.Text.Secondary; horizontalAlignment: Text.AlignHCenter }
             Item {
+                // The master has no mute or solo.
+                visible: !root.master
                 x: 0; y: root.compact ? TimelineMetrics.mixerPanKnobSize + Ui.Metrics.sm : 2 * (TimelineMetrics.mixerPanKnobSize + Ui.Metrics.sm); height: root.compact ? TimelineMetrics.mixerToggleHeight : Ui.Metrics.compact * 2 + Ui.Metrics.xs
                 width: parent.width
                 // The roomy strip stacks the two toggles beside the fader.
@@ -225,7 +226,7 @@ Item {
         Item {
             id: level
             y: root.compact ? TimelineMetrics.mixerPanRowHeight + Ui.Metrics.xs : 0; height: parent.height-y
-            width: root.compact || root.master ? parent.width : parent.width - side.width - Ui.Metrics.xs
+            width: root.compact ? parent.width : parent.width - side.width - Ui.Metrics.xs
             MixerFader {
                 id: fader; objectName: "fader-" + root.channelId
                 // The fader and the meter fill the strip's column, edge to edge with the slots and the readout.

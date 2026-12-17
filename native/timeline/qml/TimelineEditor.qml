@@ -275,6 +275,9 @@ Controls.Control {
         running: root.clock.playing
         onTriggered: root.clock.tick()
     }
+    // Makes blockout sets for the lane menu's Add blockout set.
+    BlockoutSets { id: blockoutSets; timeline: root.timeline }
+
     ColumnLayout {
         anchors.fill: parent
         spacing: 0
@@ -358,6 +361,18 @@ Controls.Control {
             message: qsTr("An agent is editing")
             actionText: qsTr("Stop")
             onActionTriggered: root.mcpHost.stop()
+        }
+        Ui.Banner {
+            objectName: "blockoutSetBanner"
+            Layout.fillWidth: true
+            Layout.leftMargin: Ui.Metrics.md
+            Layout.rightMargin: Ui.Metrics.md
+            Layout.bottomMargin: visible ? Ui.Metrics.xs : 0
+            visible: blockoutSets.error !== ""
+            status: Ui.Status.Error
+            message: blockoutSets.error
+            actionText: qsTr("Dismiss")
+            onActionTriggered: blockoutSets.clearError()
         }
         DockCanvas {
             id: dockCanvas

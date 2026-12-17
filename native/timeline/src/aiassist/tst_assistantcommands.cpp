@@ -5,6 +5,7 @@
 #include <QDir>
 #include <QFileInfo>
 #include "aiassist/AssistantCommands.h"
+#include "aiassist/SharedTools.h"
 #include "aiassist/AssistantSession.h"
 #include "app/EditRegistry.h"
 #include "midi/JuceInstrumentEdits.h"
@@ -13,6 +14,8 @@
 #include "export/FrameCapture.h"
 #include "assets/ClipMediaResolver.h"
 #include "server/ServerSource.h"
+#include "server/TimelineHost.h"
+#include "server/TimelineMediaHost.h"
 #include "takes/TakeSwitcher.h"
 #include "../../tests/TestHttpServer.h"
 #include "wiring/KeyActions.h"
@@ -412,7 +415,7 @@ for line in sys.stdin:
     void securityDenials_data() {
         QTest::addColumn<QString>("id");
         for (const auto* id : {"accountSignIn", "accountOtherServer", "accountSwitchServer", "shareTimeline",
-                               "exportVideo", "quickExport", "exportFrame", "exportPremiere", "importPremiere", "exportMarkersCsv",
+                               "exportVideo", "quickExport", "exportFrame", "exportPremiere", "exportFcpxml", "importPremiere", "exportMarkersCsv",
                                "remixClip", "sceneEditDetection", "projectSettings", "toggleSnap", "playPause", "resetWorkspace", "updateTrackEffect",
                                "ai.insertGeneration", "music.insertPlaceholder", "music.applyResult", "music.removeTakes", "musicCleanUpTakes", "assets.dropAsset", "restoreDocument", "acceptExternalUnit", "toggleScrubAudio"}) {
             QTest::newRow(id) << QString(id);
@@ -995,6 +998,7 @@ for line in sys.stdin:
         add("setTrackVolume", {{"track_id", TRACK_A}, {"db", -3.0}});
         add("setTrackPan", {{"track_id", TRACK_A}, {"pan", 0.5}});
         add("setMasterVolume", {{"db", -3.0}});
+        add("setMasterPan", {{"pan", 0.25}});
         add("setMasterLimiter", {{"enabled", false}});
         add("addTrackEffect", {{"track_id", TRACK_A}, {"effect", "eq3"}});
         add("addMasterEffect", {{"effect", "eq3"}});
@@ -1071,7 +1075,7 @@ for line in sys.stdin:
     }
     void toolsAdvertiseSchemas() {
         const auto tools = AssistantCommands::tools();
-        QCOMPARE(tools.size(), 47);
+        QCOMPARE(tools.size(), 47 + nt::aiassist::sharedtools::remoteNames().size());
         for (const auto& name : {"ui_timeline_list_commands", "ui_timeline_run_command", "ui_timeline_read_scopes", "ui_timeline_capture_frame",
                                  "ui_timeline_music_generate", "ui_timeline_music_regenerate", "ui_timeline_music_add_instrument",
                                  "ui_timeline_get_pattern",
@@ -1118,6 +1122,85 @@ for line in sys.stdin:
             QVERIFY(found->toMap().value("parameters").toMap().value("required").toStringList().contains("timeline_id"));
         }
         QVERIFY(!AssistantCommands::handles("ui_timeline_get_state"));
+    }
+    // G18: the shared tools native has no handler for carry the web contract's name and schema,
+    // and run on a server. Each name is advertised once.
+    void sharedToolsAdvertiseTheWebContracts() {
+        const auto tools = AssistantCommands::tools();
+        QSet<QString> names;
+        for (const auto& tool : tools) { QVERIFY2(!names.contains(tool.toMap().value("name").toString()), qPrintable(tool.toMap().value("name").toString())); names.insert(tool.toMap().value("name").toString()); }
+        QCOMPARE(nt::aiassist::sharedtools::remoteNames().size(), 60);
+        for (const auto& name : nt::aiassist::sharedtools::remoteNames()) {
+            QVERIFY2(names.contains(name), qPrintable(name));
+            QVERIFY(AssistantCommands::handles(name));
+        }
+        const auto closeGap = *std::find_if(tools.begin(), tools.end(), [](const QVariant& tool) { return tool.toMap().value("name") == "ui_timeline_close_gap"; });
+        const auto parameters = closeGap.toMap().value("parameters").toMap();
+        QCOMPARE(parameters.value("required").toStringList(), QStringList({"timeline_id", "track", "atMs"}));
+        QVERIFY(parameters.value("properties").toMap().contains("atMs"));
+        QVERIFY(closeGap.toMap().value("description").toString().contains("gap"));
+        const auto op = nt::aiassist::sharedtools::opOf("ui_timeline_close_gap", {{"timeline_id", TIMELINE}, {"track", "v"}, {"atMs", 10}});
+        QCOMPARE(op, (QJsonObject{{"op", "close_gap"}, {"track", "v"}, {"atMs", 10}}));
+        // No server in the test: the tool says where it runs and changes nothing.
+        const auto before = doc();
+        const auto result = commands->execute("ui_timeline_close_gap", {{"timeline_id", TIMELINE}, {"track", TRACK_A}, {"atMs", 10}}, "call-1");
+        QVERIFY(!result.value("ok").toBool());
+        QVERIFY2(result.value("error").toString().contains("NodeTool server"), qPrintable(result.value("error").toString()));
+        QCOMPARE(doc(), before);
+    }
+    // G18: the editor sends its live document, and the server's document comes back as one undo step.
+    void sharedToolAppliesTheServerDocument() {
+        TestHttpServer http;
+        QByteArray sent;
+        const auto held = QJsonDocument::fromJson(model.documentJson()).object();
+        auto edited = held;
+        auto tracks = edited.value("tracks").toArray();
+        tracks.append(QJsonObject{{"id", "server-audio"}, {"name", "Music"}, {"type", "audio"}, {"index", tracks.size()},
+                                  {"visible", true}, {"locked", false}});
+        edited.insert("tracks", tracks);
+        edited.remove("name");  // the server's schema has no name: the editor keeps its own
+        http.setPost([&sent, edited](const QByteArray& path, const QByteArray& body) {
+            if (!path.startsWith("/trpc/timeline.applyTools")) { return QByteArray{}; }
+            sent = body;
+            const QJsonObject data{{"records", QJsonArray{QJsonObject{{"op", "ui_timeline_add_track"}, {"ok", true},
+                                                                      {"result", QJsonObject{{"trackId", "server-audio"}}}}}},
+                                   {"document", edited}};
+            return QJsonDocument(QJsonObject{{"result", QJsonObject{{"data", data}}}}).toJson(QJsonDocument::Compact);
+        });
+        QTemporaryDir cache;
+        QVERIFY(cache.isValid());
+        nt::server::RemoteHostOptions options;
+        options.baseUrl = http.base();
+        options.token = QStringLiteral("token");
+        options.cacheRoot = cache.path();
+        auto opened = nt::server::TimelineHost::openRemote(std::move(options));
+        QVERIFY2(opened.has_value(), opened ? "" : opened.error().message.c_str());
+        auto host = std::move(opened).value();
+        nt::server::setActiveTimelineHost(host);
+        const auto clearHost = qScopeGuard([&host] {
+            nt::server::setActiveTimelineHost(nullptr);
+            (void)host->shutdown();
+        });
+        const int index = model.undoStack()->index();
+        QSignalSpy completed(commands.get(), &AssistantCommands::toolCompleted);
+        const auto started = commands->execute("ui_timeline_add_track", {{"timeline_id", TIMELINE}, {"type", "audio"}, {"name", "Music"}}, "call-7");
+        QVERIFY2(started.value("deferred").toBool(), qPrintable(started.value("error").toString()));
+        QTRY_COMPARE_WITH_TIMEOUT(completed.count(), 1, 10000);
+        QCOMPARE(completed.at(0).at(0).toString(), QString("call-7"));
+        const auto reply = completed.at(0).at(1).toMap();
+        QVERIFY2(reply.value("ok").toBool(), qPrintable(reply.value("error").toString()));
+        QCOMPARE(reply.value("result").toMap().value("trackId").toString(), QString("server-audio"));
+        const auto request = QJsonDocument::fromJson(sent).object();
+        const auto input = request.contains("json") ? request.value("json").toObject() : request;
+        QCOMPARE(input.value("id").toString(), QString(TIMELINE));
+        QCOMPARE(input.value("ops").toArray().at(0).toObject(), (QJsonObject{{"op", "add_track"}, {"type", "audio"}, {"name", "Music"}}));
+        QCOMPARE(input.value("document").toObject().value("clips"), held.value("clips"));
+        const auto after = QJsonDocument::fromJson(model.documentJson()).object();
+        QCOMPARE(after.value("tracks").toArray().size(), tracks.size());
+        QCOMPARE(after.value("name"), held.value("name"));
+        QCOMPARE(model.undoStack()->index(), index + 1);
+        model.undoStack()->undo();
+        QCOMPARE(QJsonDocument::fromJson(model.documentJson()).object().value("tracks"), held.value("tracks"));
     }
     // GN-8: the music tools reach the timeline's job module, which refuses a sequence that is not a music project.
     void musicToolsDispatch() {

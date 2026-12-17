@@ -84,6 +84,9 @@
       "path": "../model-pricing"
     },
     {
+      "path": "../model3d"
+    },
+    {
       "path": "../node-catalog"
     },
     {

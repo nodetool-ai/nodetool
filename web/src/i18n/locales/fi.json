@@ -15713,8 +15713,8 @@
       "mp4Note": "Toistuu kaikkialla. Ei läpinäkyvyyttä.",
       "webmNote": "VP9-video Opus-äänellä.",
       "pngSequenceNote": "Yksi PNG ruutua kohden zip-tiedostossa, mukana manifest.json, joka kertoo nopeuden ja koon. Ei ääntä.",
-      "wav": "WAV-ääni (16-bit)",
-      "wavNote": "Koko aikajanan äänimiksaus stereona, pakkaamattomana 48 kHz:llä. Ei videota.",
+      "wav": "WAV-ääni",
+      "wavNote": "Koko aikajanan äänimiksaus stereona, pakkaamattomana. Ei videota.",
       "mp3": "MP3-ääni (320 kbps)",
       "mp3Note": "Koko aikajanan äänimiksaus stereona. Ei videota.",
       "mp4Unsupported": "Tämä selain ei voi kirjoittaa MP4-tiedostoja, joten vaihtoehto on poistettu käytöstä.",
@@ -15728,7 +15728,12 @@
         "png_sequence": "Jokainen PNG säilyttää alfakanavansa.",
         "mp3": "MP3:ssa ei ole kuvaa, joten läpinäkyväksi ei ole mitään tehtävää.",
         "wav": "WAV:ssa ei ole kuvaa, joten läpinäkyväksi ei ole mitään tehtävää."
-      }
+      },
+      "bitDepth": "Bittisyvyys",
+      "sampleRate": "Näytteenottotaajuus",
+      "bitDepth16": "16-bittinen PCM",
+      "bitDepth24": "24-bittinen PCM",
+      "bitDepth32": "32-bittinen liukuluku"
     },
     "source": {
       "selectAsset": "Valitse aineisto selaimesta esikatsellaksesi sitä tässä ja merkitäksesi käytettävän osan.",
@@ -17526,7 +17531,8 @@
       "auditionDescription": "Kaikki tämän raidan leikkeet soittavat tällä äänellä. Muutoksia kuunnellaan kohteessa {{target}}.",
       "selectedPad": "valittu pad",
       "mappedSampleKey": "määritetty näytesävel",
-      "middleC": "keski-C"
+      "middleC": "keski-C",
+      "desktopOnly": "Soi vain työpöydän aikajanalla. Täällä se säilyy sellaisenaan ja on hiljaa."
     },
     "shortcuts": {
       "title": "Pikanäppäimet",

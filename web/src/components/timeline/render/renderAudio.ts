@@ -36,6 +36,7 @@ import { AudioGraph, type ScheduledAudioClip } from "../preview/AudioGraph";
 import { liveDeviceFactory } from "../daw/devices/liveDevice";
 import "../daw/devices/registerFablesynthDevices";
 import { preloadFableFx, usesFableFx } from "../daw/fx/fableFxUnit";
+import { limitAudioBuffer, masterLimiterOn } from "./masterLimiter";
 
 interface RenderAudioOptions {
   clips: TimelineClip[];
@@ -260,5 +261,7 @@ export async function renderTimelineAudio(
   );
   throwIfAborted(signal);
 
-  return abortable(offline.startRendering(), signal);
+  const rendered = await abortable(offline.startRendering(), signal);
+  // Native limits its master bus unless the document turns the limiter off.
+  return masterLimiterOn(opts.master) ? limitAudioBuffer(rendered) : rendered;
 }

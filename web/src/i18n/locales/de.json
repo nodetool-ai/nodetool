@@ -15713,8 +15713,8 @@
       "mp4Note": "Wird überall abgespielt. Keine Transparenz.",
       "webmNote": "VP9-Video mit Opus-Audio.",
       "pngSequenceNote": "Eine PNG-Datei pro Frame in einem ZIP-Archiv, mit einer manifest.json für Bildrate und Größe. Kein Audio.",
-      "wav": "WAV-Audio (16 Bit)",
-      "wavNote": "Der Audio-Mixdown der ganzen Timeline in Stereo, unkomprimiert mit 48 kHz. Kein Video.",
+      "wav": "WAV-Audio",
+      "wavNote": "Der Audio-Mixdown der ganzen Timeline in Stereo, unkomprimiert. Kein Video.",
       "mp3": "MP3-Audio (320 kbit/s)",
       "mp3Note": "Der Audio-Mixdown der ganzen Timeline in Stereo. Kein Video.",
       "mp4Unsupported": "Dieser Browser kann keine MP4-Dateien schreiben. Daher ist diese Option deaktiviert.",
@@ -15728,7 +15728,12 @@
         "png_sequence": "Jede PNG-Datei behält ihren Alphakanal.",
         "mp3": "Eine MP3-Datei hat kein Bild, daher gibt es nichts transparent zu machen.",
         "wav": "Eine WAV-Datei hat kein Bild, daher gibt es nichts transparent zu machen."
-      }
+      },
+      "bitDepth": "Bittiefe",
+      "sampleRate": "Abtastrate",
+      "bitDepth16": "16-Bit-PCM",
+      "bitDepth24": "24-Bit-PCM",
+      "bitDepth32": "32-Bit-Gleitkomma"
     },
     "source": {
       "selectAsset": "Wähle im Explorer ein Asset aus, um es hier in der Vorschau anzuzeigen und den gewünschten Abschnitt zu markieren.",
@@ -17526,7 +17531,8 @@
       "auditionDescription": "Jeder Clip auf dieser Spur spielt diese Stimme. Änderungen werden auf {{target}} probegehört.",
       "selectedPad": "das ausgewählte Pad",
       "mappedSampleKey": "die zugeordnete Sample-Taste",
-      "middleC": "mittleres C"
+      "middleC": "mittleres C",
+      "desktopOnly": "Spielt nur in der Desktop-Timeline. Hier bleibt es erhalten und ist stumm."
     },
     "shortcuts": {
       "title": "Tastenkürzel",

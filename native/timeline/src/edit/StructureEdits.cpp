@@ -424,7 +424,7 @@ Work removeReleasingGroups(const Work& work, const IdSet& ids) {
 bool splitRefused(const Clip& clip, double atMs) {
     if (isGroupClip(clip)) { return true; }
     if (hasTimeRemap(clip) && !isHoldRemap(clip)) { return true; }
-    return atMs <= clip.startMsOr() || atMs >= clipEndMs(clip);
+    return !std::isfinite(atMs) || atMs <= clip.startMsOr() || atMs >= clipEndMs(clip);
 }
 
 std::pair<Clip, Clip> splitClip(const Clip& clip, double atMs, double bpm, const QString& crossing, double gridOffsetMs) {

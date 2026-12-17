@@ -35,6 +35,7 @@ import { temporal } from "../temporal";
 import type { TemporalState } from "../temporal";
 import {
   activeLoopMs,
+  clipFitsTrack,
   unrollLoopedClip,
   unrollLoopedClips,
   isGroupClip,
@@ -1306,6 +1307,26 @@ export interface TimelineStoreState {
 /** Fader range the document schema accepts. */
 const MIXER_MIN_DB = -120;
 const MIXER_MAX_DB = 24;
+
+/**
+ * A clip may change track only to an unlocked track of a kind that holds its
+ * media (`clipFitsTrack`), as the native editor and `ops/apply` require.
+ */
+function canMoveClipToTrack(
+  tracks: readonly TimelineTrack[],
+  clip: TimelineClip,
+  toTrackId: string | undefined
+): boolean {
+  if (toTrackId === undefined || toTrackId === clip.trackId) {
+    return true;
+  }
+  const track = tracks.find((t) => t.id === toTrackId);
+  return (
+    track !== undefined &&
+    !track.locked &&
+    clipFitsTrack(clip.mediaType, track.type)
+  );
+}
 
 function clampMixerDb(db: number): number {
   if (Number.isNaN(db)) return 0;
@@ -3020,12 +3041,11 @@ export const createTimelineStore = (
           set((state) => {
             const byId = new Map(state.tracks.map((t) => [t.id, t]));
             const orderedIdSet = new Set(orderedIds);
+            // Unknown ids are skipped before numbering, so indexes stay dense.
             const reordered = orderedIds
-              .map((id, index) => {
-                const t = byId.get(id);
-                return t ? { ...t, index } : null;
-              })
-              .filter((t): t is TimelineTrack => t !== null);
+              .map((id) => byId.get(id))
+              .filter((t): t is TimelineTrack => t !== undefined)
+              .map((t, index) => ({ ...t, index }));
             // Tracks missing from `orderedIds` (e.g. a caller passed a stale
             // subset) are appended in their original relative order rather
             // than dropped, so their clips are never orphaned.
@@ -3262,10 +3282,7 @@ export const createTimelineStore = (
             const clip = state.clips.find((c) => c.id === clipId);
             if (
               !clip ||
-              (toTrackId !== undefined &&
-                state.tracks.some(
-                  (track) => track.id === toTrackId && track.locked
-                )) ||
+              !canMoveClipToTrack(state.tracks, clip, toTrackId) ||
               !editableUserTargets(
                 state.clips,
                 state.tracks,
@@ -3397,10 +3414,7 @@ export const createTimelineStore = (
             );
             if (
               !primary ||
-              (toTrackId !== undefined &&
-                state.tracks.some(
-                  (track) => track.id === toTrackId && track.locked
-                ))
+              !canMoveClipToTrack(state.tracks, primary, toTrackId)
             ) {
               return state;
             }

@@ -1,5 +1,6 @@
-// Export to Premiere Pro and Import Premiere XML (issue 7085). The File menu
-// items call openExport and openImport. src/interchange/PremiereTransfer.h
+// Export to Premiere Pro, Export for Final Cut Pro / Resolve and Import
+// Premiere XML (issue 7085). The File menu items call openExport,
+// openExportFcpxml and openImport. src/interchange/PremiereTransfer.h
 // does the work on a thread, so the editor stays live while a progress row and
 // a Cancel button show at the top. src/interchange/PremierePanel.cpp registers
 // this file in the overlay slot.
@@ -17,6 +18,9 @@ Item {
     property var timelineModel: typeof timeline !== "undefined" ? timeline : null
     property alias controller: transferController
     readonly property bool exporting: transferController.mode === "export"
+    readonly property bool fcpxml: transferController.exportFormat === "fcpxml"
+    // The format the save dialog is open for.
+    property string pendingFormat: "premiere"
     readonly property string progressText: {
         if (transferController.phase === "packing")
             return "Packing the media for the import…";
@@ -24,18 +28,27 @@ Item {
             return "Saving the file…";
         if (transferController.mode === "import")
             return "Uploading the sequence and its media…";
-        return "Exporting to Premiere Pro…";
+        return fcpxml ? "Exporting for Final Cut Pro…" : "Exporting to Premiere Pro…";
     }
-    readonly property string resultTitle: exporting ? "Export to Premiere Pro" : "Import Premiere XML"
+    readonly property string resultTitle: !exporting ? "Import Premiere XML"
+        : fcpxml ? "Export for Final Cut Pro / Resolve" : "Export to Premiere Pro"
 
+    // Called without arguments from the File menu (src/interchange/PremierePanel.cpp).
     function openExport() {
+        return startExport("premiere");
+    }
+    function openExportFcpxml() {
+        return startExport("fcpxml");
+    }
+    function startExport(format) {
+        pendingFormat = format;
         if (!transferController.available) {
             reasonDialog.open();
             return true;
         }
         if (transferController.running)
             return true;
-        saveFile.currentFile = transferController.suggestedExportUrl();
+        saveFile.currentFile = transferController.suggestedExportUrl(pendingFormat);
         saveFile.open();
         return true;
     }
@@ -62,10 +75,10 @@ Item {
     FileDialog {
         id: saveFile
         objectName: "premiereSaveDialog"
-        title: "Export to Premiere Pro"
+        title: root.pendingFormat === "fcpxml" ? "Export for Final Cut Pro / Resolve" : "Export to Premiere Pro"
         fileMode: FileDialog.SaveFile
         nameFilters: ["Zip archive (*.zip)"]
-        onAccepted: transferController.exportTo(selectedFile.toString())
+        onAccepted: transferController.exportTo(selectedFile.toString(), root.pendingFormat)
     }
     FileDialog {
         id: openFile
@@ -144,7 +157,9 @@ Item {
                     visible: root.exporting && transferController.done
                     width: parent.width
                     wrapMode: Text.Wrap
-                    text: "Unzip it, keep the media folder next to the XML, then choose File > Import in Premiere Pro and pick the XML. If Premiere asks to link media, locate one file in the media folder and it links the rest."
+                    text: root.fcpxml
+                        ? "Unzip it and keep the media folder next to the FCPXML. In Final Cut Pro choose File > Import > XML, in DaVinci Resolve File > Import > Timeline, and pick the FCPXML."
+                        : "Unzip it, keep the media folder next to the XML, then choose File > Import in Premiere Pro and pick the XML. If Premiere asks to link media, locate one file in the media folder and it links the rest."
                     role: Ui.Typography.SansBody
                 }
                 Ui.Separator {
@@ -163,7 +178,8 @@ Item {
                     visible: root.exporting && transferController.notes.length > 0
                     width: parent.width
                     wrapMode: Text.Wrap
-                    text: "Render these clips to video in NodeTool, or rebuild them in Premiere Pro."
+                    text: root.fcpxml ? "Render these clips to video in NodeTool, or rebuild them in Final Cut Pro or Resolve."
+                        : "Render these clips to video in NodeTool, or rebuild them in Premiere Pro."
                     role: Ui.Typography.SansCaption
                     tone: Ui.Text.Secondary
                 }

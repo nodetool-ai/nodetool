@@ -316,6 +316,32 @@ private slots:
         QVERIFY(std::abs(out[1] - (0.5 + 0.25 * std::sin(x))) < 1e-7);
     }
 
+    // master.pan pans the summed mix with the same StereoPanner math as a track.
+    void masterPan() {
+        Timeline tl;
+        tl.tracks = {track("a", TrackType::Audio)};
+        tl.clips = {clip("c", "a", MediaType::Audio, 0.0, 1000.0)};
+        std::vector<float> lr(48000 * 2);
+        for (int f = 0; f < 48000; ++f) {
+            lr[2 * f] = 0.25f;
+            lr[2 * f + 1] = 0.5f;
+        }
+        nt::testjson::put(tl, QStringLiteral("master"), QJsonObject{{QStringLiteral("volumeDb"), 0.0}, {QStringLiteral("pan"), -1.0}});
+        QCOMPARE(buildMixPlan(tl).masterPan, -1.0);
+        auto out = mix(buildMixPlan(tl), lr, 0.0, 10);
+        QVERIFY(std::abs(out[0] - 0.75f) < 1e-7f);
+        QVERIFY(std::abs(out[1]) < 1e-7f);
+        nt::testjson::put(tl, QStringLiteral("master"), QJsonObject{{QStringLiteral("volumeDb"), 0.0}, {QStringLiteral("pan"), 0.5}});
+        out = mix(buildMixPlan(tl), lr, 0.0, 10);
+        const double x = 0.5 * std::numbers::pi / 2.0;
+        QVERIFY(std::abs(out[0] - 0.25 * std::cos(x)) < 1e-6);
+        QVERIFY(std::abs(out[1] - (0.5 + 0.25 * std::sin(x))) < 1e-6);
+        nt::testjson::put(tl, QStringLiteral("master"), QJsonObject{{QStringLiteral("volumeDb"), 0.0}});
+        out = mix(buildMixPlan(tl), lr, 0.0, 10);
+        QCOMPARE(out[0], 0.25f);
+        QCOMPARE(out[1], 0.5f);
+    }
+
     // Which clips sound: mute, solo, status, the extracted-audio link, and a
     // video clip's own audio.
     void muteSoloAndOwnAudio() {

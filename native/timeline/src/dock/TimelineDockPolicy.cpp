@@ -23,12 +23,12 @@ const QStringList& nativeLeftPanels() {
 // (docs/MUSIC-MODE.md section 15), and Music leaves out the picture tools.
 QStringList nativeHidden(const QString& name) {
     static const std::map<QString, QStringList> hidden{
-        {"Editing", {"music", "trackEffects"}},
-        {"Script", {"music", "trackEffects"}},
-        {"Assistant", {"music", "trackEffects"}},
-        {"Review", {"effectControls", "effects", "motion", "ai", "assistantReview", "color", "audio", "music", "trackEffects"}},
-        {"Color", {"music", "trackEffects"}},
-        {"Audio", {"music", "trackEffects"}},
+        {"Editing", {"music", "trackEffects", "harmony"}},
+        {"Script", {"music", "trackEffects", "harmony"}},
+        {"Assistant", {"music", "trackEffects", "harmony"}},
+        {"Review", {"effectControls", "effects", "motion", "ai", "assistantReview", "color", "audio", "music", "trackEffects", "harmony"}},
+        {"Color", {"music", "trackEffects", "harmony"}},
+        {"Audio", {"music", "trackEffects", "harmony"}},
         {"Music", {"effectControls", "motion", "ai", "color", "scopes", "trackEffects"}}};
     const auto it = hidden.find(name);
     return it != hidden.end() ? it->second : QStringList();
@@ -129,7 +129,7 @@ DockHostPolicy makeTimelineDockPolicy() {
     // The tab a native panel takes its place beside when a layout first meets it.
     policy.panelNeighbours = {{"effectControls", "inspector"}, {"motion", "effectControls"}, {"effects", "assets"},
                               {"ai", "assistant"}, {"assistantReview", "ai"},
-                              {"stepEditor", "pianoRoll"}};
+                              {"stepEditor", "pianoRoll"}, {"harmony", "stepEditor"}};
     policy.presetHiddenPanels = nativeHidden;
     // A fresh Script workspace opens on the scripts panel.
     policy.presetFocusPanels = {{"Script", "script"}};

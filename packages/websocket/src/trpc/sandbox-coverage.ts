@@ -1591,6 +1591,26 @@ export const SANDBOX_API_COVERAGE: Readonly<
       "could erase the evidence of its own behaviour, so the threads " +
       "module is read-only by design — see capabilities/threads.ts."
   },
+  "timeline.applyTools": {
+    elsewhere:
+      "edit_timeline runs the same shared tool calls on the stored timeline."
+  },
+  "timeline.blockout.addModel": {
+    elsewhere:
+      "edit_model3d runs add_model on the set's 3D model."
+  },
+  "timeline.blockout.createSet": {
+    elsewhere:
+      "create_model3d builds the set and edit_timeline places its clip."
+  },
+  "timeline.blockout.forShot": {
+    elsewhere:
+      "get_timeline returns the shot's clips, and render_model3d renders the set they reference."
+  },
+  "timeline.blockout.renderReference": {
+    elsewhere:
+      "render_model3d renders the set and edit_timeline links the reference to the shot."
+  },
   "timeline.clips.create": {
     elsewhere:
       "edit_timeline applies clip operations to the document."

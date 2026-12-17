@@ -12,6 +12,7 @@ describe("AudioGraph Performance", () => {
     const mockAudioContext = {
       currentTime: 0,
       createGain: jest.fn().mockReturnValue({ connect: jest.fn(), gain: { value: 1, setValueAtTime: jest.fn(), linearRampToValueAtTime: jest.fn(), setTargetAtTime: jest.fn() } }),
+      createDynamicsCompressor: jest.fn(() => ({ connect: jest.fn(), disconnect: jest.fn(), threshold: { value: 0 }, knee: { value: 0 }, ratio: { value: 0 }, attack: { value: 0 }, release: { value: 0 } })),
       createStereoPanner: jest.fn().mockReturnValue({ connect: jest.fn(), pan: { value: 0, setTargetAtTime: jest.fn() } }),
       createAnalyser: jest.fn().mockReturnValue({ connect: jest.fn(), fftSize: 2048 }),
       createBufferSource: jest.fn().mockReturnValue({ connect: jest.fn(), start: jest.fn(), stop: jest.fn(), playbackRate: { value: 1 } }),

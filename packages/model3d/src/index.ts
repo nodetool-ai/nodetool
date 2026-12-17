@@ -7,3 +7,4 @@ export * from "./primitives.js";
 export * from "./scene.js";
 export * from "./validate.js";
 export * from "./merge.js";
+export * from "./blockout.js";

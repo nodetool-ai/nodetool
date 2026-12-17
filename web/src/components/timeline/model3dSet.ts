@@ -9,6 +9,7 @@
 
 import {
   applyOperation,
+  blockoutSetOperations,
   createModel3DFile,
   serializeModel3D
 } from "@nodetool-ai/model3d";
@@ -25,8 +26,7 @@ import { assetToClip } from "./dnd/assetToClipAdapter";
 
 export const BLOCKOUT_SET_CONTENT_TYPE = "model/gltf-binary";
 
-/** Edge length of the square ground plane, metres. */
-export const BLOCKOUT_SET_GROUND_SIZE = 12;
+export { BLOCKOUT_SET_GROUND_SIZE } from "@nodetool-ai/model3d";
 
 /** The lens a new blockout clip starts on, millimetres. */
 export const BLOCKOUT_SET_LENS_MM = 35;
@@ -46,19 +46,8 @@ export const BLOCKOUT_SET_BACKGROUND_COLOR = "#7d828a";
 export function blockoutSetBytes(name: string): Uint8Array {
   const file = createModel3DFile(name);
   file.format = "glb";
-  const ground = applyOperation(file, {
-    op: "add_object",
-    kind: "plane",
-    name: "Ground"
-  }).object;
-  if (ground) {
-    // The plane is 2 units wide and lies in its own XY, turned flat.
-    const half = BLOCKOUT_SET_GROUND_SIZE / 2;
-    applyOperation(file, {
-      op: "set_transform",
-      target: ground.uuid,
-      scale: [half, half, 1]
-    });
+  for (const operation of blockoutSetOperations()) {
+    applyOperation(file, operation);
   }
   return serializeModel3D(file);
 }

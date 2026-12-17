@@ -3,6 +3,24 @@
 class ShotPlanTest : public QObject {
     Q_OBJECT
 private slots:
+    // web blockoutRequest.test.ts: the two routes a linked Blockout takes.
+    void blockoutSendsReferenceVideoToAModelThatTakesOne() {
+        const QJsonObject request{{"prompt", "A man walks"}, {"source_asset_id", "still"}, {"mode", "video"}};
+        const auto out = nt::aiassist::applyBlockoutToClipRequest(request, "ref1", "Slow push in.", QJsonArray{"reference_to_video"}, {"still", "e1", "e1"});
+        QCOMPARE(out.value("capability").toString(), QStringLiteral("reference_to_video"));
+        QVERIFY(!out.contains("source_asset_id"));
+        QCOMPARE(out.value("reference_videos").toArray(), (QJsonArray{QJsonObject{{"type", "video"}, {"asset_id", "ref1"}}}));
+        QCOMPARE(out.value("reference_images").toArray().size(), 2);
+        QCOMPARE(out.value("prompt").toString(),
+                 QStringLiteral("A man walks\n\n") + QString::fromLatin1(nt::aiassist::kBlockoutReferenceInstruction) + QStringLiteral(" Slow push in."));
+    }
+    void blockoutPutsTheCameraMoveInThePromptOtherwise() {
+        const QJsonObject request{{"prompt", "A man walks "}, {"source_asset_id", "still"}};
+        const auto out = nt::aiassist::applyBlockoutToClipRequest(request, "", "Slow push in.", QJsonArray{"image_to_video"}, {});
+        QCOMPARE(out.value("prompt").toString(), QStringLiteral("A man walks\n\nSlow push in."));
+        QCOMPARE(out.value("source_asset_id").toString(), QStringLiteral("still"));
+        QVERIFY(!out.contains("reference_videos"));
+    }
     void renderUsesShotPromptAndStoredStill() {
         const QJsonObject shot{{"id", "shot"}, {"render_mode", "keyframe"}, {"action", "A person runs"}, {"motion", "Quickly"}, {"camera", QJsonObject{{"framing", "wide"}, {"movement", "pan"}}}, {"keyframe", QJsonObject{{"type", "image"}, {"asset_id", "still"}}}, {"duration_seconds", 4}};
         const QJsonObject board{{"id", "board"}, {"document", QJsonObject{{"style", "Watercolor"}, {"aspectRatio", "9:16"}, {"shots", QJsonArray{shot}}}}};

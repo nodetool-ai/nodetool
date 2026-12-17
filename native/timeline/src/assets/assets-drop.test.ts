@@ -44,7 +44,7 @@ const cases: Case[] = modes.flatMap(mode => [
 cases.push(
   { name: 'overwrite snaps from second half', media: 'image', mode: 'overwrite', startMs: 7500 },
   { name: 'insert snaps near previous end', media: 'image', mode: 'insert', startMs: 10020 },
-  { name: 'video on overlay uses adapter fallback without probing or linking', media: 'video',
+  { name: 'video on overlay links its audio like a video track', media: 'video',
     mode: 'overlap', overlay: true, unknownDuration: true }
 );
 
@@ -91,7 +91,7 @@ function webDrop(document: ReturnType<typeof documentFor>, test: Case, asset: As
     store.getState().addTrack(mediaType === 'audio' ? 'audio' : 'video');
     return store.getState().tracks.at(-1)!.id;
   };
-  if (mediaType === 'video' && (test.empty || target?.type === 'video')) {
+  if (mediaType === 'video' && (test.empty || target?.type === 'video' || target?.type === 'overlay')) {
     // Duration is known, so this places both clips synchronously before the
     // mocked, never-settling extract-audio request. No probe runs.
     void importVideoWithAudio(store, asset, test.empty ? createTrack : trackId, startMs, test.mode);

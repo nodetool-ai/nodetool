@@ -128,6 +128,28 @@ describe("renderTimelineAudioFile", () => {
     expect(bytes.length).toBe(44 + 48_000 * 2 * 2);
   });
 
+  it("writes a 24-bit WAV and a 32-bit float WAV at the chosen rate", async () => {
+    mockRender.mockImplementation(async (opts: { sampleRate: number }) =>
+      new FakeAudioBuffer(2, opts.sampleRate, opts.sampleRate)
+    );
+    for (const [bitDepth, formatTag] of [[24, 1], [32, 3]] as const) {
+      const result = await renderTimelineAudioFile({ ...options("wav"), bitDepth, sampleRate: 96_000 });
+      expect(mockRender.mock.calls.at(-1)![0]).toMatchObject({ sampleRate: 96_000 });
+      const view = new DataView(result.bytes.buffer, result.bytes.byteOffset);
+      // WAVE_FORMAT_PCM or WAVE_FORMAT_IEEE_FLOAT, possibly inside an extensible header.
+      const tag = view.getUint16(20, true);
+      expect(tag === formatTag || tag === 0xfffe).toBe(true);
+      expect(view.getUint32(24, true)).toBe(96_000);
+      expect(view.getUint16(34, true)).toBe(bitDepth);
+    }
+  });
+
+  it("refuses a sample rate the format does not offer", async () => {
+    mockRender.mockResolvedValue(new FakeAudioBuffer(2, 48_000, 48_000));
+    await expect(renderTimelineAudioFile({ ...options("mp3"), sampleRate: 96_000 })).rejects.toThrow(/96000 Hz/);
+    expect(mockRender).not.toHaveBeenCalled();
+  });
+
   it("says there is nothing to export when no clip is audible", async () => {
     mockRender.mockResolvedValue(null);
     await expect(renderTimelineAudioFile(options("mp3"))).rejects.toThrow(

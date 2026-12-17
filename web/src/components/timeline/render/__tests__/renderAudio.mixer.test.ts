@@ -96,7 +96,13 @@ class MockOfflineAudioContext {
     });
   }
   startRendering() {
-    return Promise.resolve({ length: this.length } as AudioBuffer);
+    const channels = [new Float32Array(this.length), new Float32Array(this.length)];
+    return Promise.resolve({
+      length: this.length,
+      sampleRate: 48000,
+      numberOfChannels: 2,
+      getChannelData: (channel: number) => channels[channel]
+    } as unknown as AudioBuffer);
   }
 }
 

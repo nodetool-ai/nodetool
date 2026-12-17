@@ -4,6 +4,7 @@
 #include "audio/FadeCurves.h"
 #include "audio/NodeJson.h"
 #include "model/DocumentFields.h"
+#include "midi/ClipHarmony.h"
 #include "midi/PatternExpand.h"
 #include "midi/RegionParams.h"
 
@@ -271,7 +272,8 @@ MidiTrackStream buildStream(const Timeline& timeline, const std::string& trackId
             isPatternClip ? nt::midi::expandPatternClipForPlayback(clip.node.get(), &timeline.document())
                           : std::optional<nt::midi::ExpandPatternResult>{};
         const double windowStart = isPatternClip ? 0.0 : std::max(0.0, clip.inPointMs);
-        const auto projected = isPatternClip ? QJsonObject{} : nt::midi::applyRegionParams(nt::doc::clipJson(clip), bpm,  // json-boundary: applyRegionParams takes JSON
+        const auto harmonized = isPatternClip ? std::nullopt : nt::midi::harmonizedClip(clip.node.get(), &timeline.document(), bpm);
+        const auto projected = isPatternClip ? QJsonObject{} : nt::midi::applyRegionParams(harmonized ? harmonized->toJson() : nt::doc::clipJson(clip), bpm,  // json-boundary: applyRegionParams takes JSON
             nt::doc::tempoOffsetMs(timeline.document()));
         QJsonArray notes;
         QJsonArray controllers;
@@ -1382,6 +1384,12 @@ std::vector<VstNoteEvent> extractMidiNoteEvents(const QJsonObject& clipRaw, doub
         windowStart = 0.0;
     } else {
         auto effectiveClip = clipRaw;
+        if (clipRaw.value(u"harmony").isObject()) {
+            const auto doc = schema::Document::fromJson(document);
+            if (const auto harmonized = nt::midi::harmonizedClip(schema::TimelineClip::fromJson(clipRaw), &doc, bpm)) {
+                effectiveClip = harmonized->toJson();
+            }
+        }
         effectiveClip.insert("inPointMs", windowStart);
         effectiveClip.insert("durationMs", durationMs);
         notes = nt::midi::applyRegionParams(effectiveClip, bpm,
@@ -1429,6 +1437,11 @@ std::vector<VstNoteEvent> extractMidiNoteEvents(const schema::TimelineClip& clip
     }
     const double msPerQuarter = 60000.0 / bpm;
     const bool isPatternClip = clip.pattern().has_value() || clip.extras.value(u"pattern").isObject();
+    if (!isPatternClip) {
+        if (const auto harmonized = nt::midi::harmonizedClip(clip, document, bpm)) {
+            return extractMidiNoteEvents(*harmonized, bpm, sampleRate, inPointMs, durationMs, document);
+        }
+    }
     double windowStart = std::max(0.0, inPointMs);
     const auto collectTyped = [&](const auto& typedNotes, double loopMs) {
         const double period = std::isfinite(loopMs) && loopMs > 0 && loopMs < durationMs ? loopMs : durationMs;

@@ -1051,6 +1051,7 @@ export {
 } from "./timeline-code-bake.js";
 export type { BakeTimelineCodeResult } from "./timeline-code-bake.js";
 export { createServerStepPatternLibrary } from "./capabilities/timeline-operations.js";
+export { applyTimelineToolsToDocument } from "./capabilities/timelines.js";
 
 // Jobs to be done — the agent-intent layer. Each job is one objective taken end
 // to end across whatever surfaces it needs, recorded in full (transcript, tool

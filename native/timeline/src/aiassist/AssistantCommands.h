@@ -8,6 +8,8 @@
 // (MIT OR Apache-2.0, see licenses/FilmCraft-MIT.txt).
 #include "model/TimelineModel.h"
 #include "playback/PlaybackClock.h"
+#include <nodetool/core/result.h>
+#include <nodetool/qt/receiver.h>
 #include <QHash>
 #include <QJsonObject>
 #include <QObject>
@@ -69,6 +71,10 @@ private:
     QJsonObject runCommand(const QJsonObject& args);
     QJsonObject readScopes(const QJsonObject& args, const QString& callId);
     QJsonObject captureFrame(const QJsonObject& args, const QString& callId);
+    // A shared ui_timeline_* tool run on the server's ops engine (SharedTools.h). Replies later.
+    QJsonObject runSharedTool(const QString& name, const QJsonObject& args, const QString& callId);
+    // Applies the server's answer as one undo step when the document is still `before`.
+    QVariantMap finishSharedTool(const QString& name, const nt::schema::Root& before, const QJsonObject& answer);
     TimelineModel& m_model;
     PlaybackClock& m_clock;
     QPointer<QObject> m_editor;
@@ -91,5 +97,9 @@ private:
     // runCommand's reply state. execute adds it to the reply map, so the clip list is
     // not converted from JSON on each reply.
     std::optional<QVariantMap> m_replyState;
+    // The shared tool call in flight, one at a time. Its reply lands on this object's thread.
+    std::shared_ptr<nodetool::qt::Receiver> m_receiver;
+    nodetool::Task m_sharedTask;
+    bool m_sharedBusy = false;
 };
 }

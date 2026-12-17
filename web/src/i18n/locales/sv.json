@@ -15713,8 +15713,8 @@
       "mp4Note": "Spelar överallt. Ingen transparens.",
       "webmNote": "VP9-video med Opus-ljud.",
       "pngSequenceNote": "En PNG per bildruta i en zip, med en manifest.json som namnger hastigheten och storleken. Inget ljud.",
-      "wav": "WAV-ljud (16-bitars)",
-      "wavNote": "Hela tidslinjens ljudmixning i stereo, okomprimerad vid 48 kHz. Ingen video.",
+      "wav": "WAV-ljud",
+      "wavNote": "Hela tidslinjens ljudmixning i stereo, okomprimerad. Ingen video.",
       "mp3": "MP3-ljud (320 kbps)",
       "mp3Note": "Hela tidslinjens ljudmixning i stereo. Ingen video.",
       "mp4Unsupported": "Den här webbläsaren kan inte skriva MP4, så den är avstängd.",
@@ -15728,7 +15728,12 @@
         "png_sequence": "Varje PNG behåller sin alfakanal.",
         "mp3": "En MP3 har ingen bild, så det finns inget att göra transparent.",
         "wav": "En WAV har ingen bild, så det finns inget att göra transparent."
-      }
+      },
+      "bitDepth": "Bitdjup",
+      "sampleRate": "Samplingsfrekvens",
+      "bitDepth16": "16-bitars PCM",
+      "bitDepth24": "24-bitars PCM",
+      "bitDepth32": "32-bitars flyttal"
     },
     "source": {
       "selectAsset": "Välj en tillgång i utforskaren för att förhandsgranska den här och markera delen som ska användas.",
@@ -17526,7 +17531,8 @@
       "auditionDescription": "Varje klipp på det här spåret spelar denna röst. Ändringar provas på {{target}}.",
       "selectedPad": "den valda plattan",
       "mappedSampleKey": "den mappade provnyckeln",
-      "middleC": "mitten C"
+      "middleC": "mitten C",
+      "desktopOnly": "Spelas bara i skrivbordets tidslinje. Här behålls det som det är och är tyst."
     },
     "shortcuts": {
       "title": "Kortkommandon",

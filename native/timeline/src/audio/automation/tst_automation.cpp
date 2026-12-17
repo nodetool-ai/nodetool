@@ -369,6 +369,14 @@ private slots:
         QCOMPARE(edit(base, "setMasterLimiter", {}), base);
         QCOMPARE(edit(base, "setMasterLimiter", {{"enabled", "false"}}), base);
     }
+    void setMasterPanKeepsMasterSchemaValidAndClamps() {
+        const auto base = document();
+        auto doc = edit(base, "setMasterPan", {{"pan", -0.4}});
+        QCOMPARE(doc["master"].toObject()["volumeDb"].toDouble(), 0.0);
+        QCOMPARE(doc["master"].toObject()["pan"].toDouble(), -0.4);
+        doc = edit(doc, "setMasterPan", {{"pan", 3}});
+        QCOMPARE(doc["master"].toObject()["pan"].toDouble(), 1.0);
+    }
     void insertEdits() {
         // Track effects are edited by TrackEffectEdits (tst_channeledits, tst_wiringw).
         auto doc = document();

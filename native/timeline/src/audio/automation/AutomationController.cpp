@@ -84,6 +84,7 @@ MixerChannelRow MixerChannelRow::fromMaster(const nt::schema::Document& doc) {
     if (doc.master) {
         const auto& m = doc.master->get();
         row.m_volumeDb = m.volumeDbOr(0.0);
+        row.m_pan = m.panOr(0.0);
         row.m_muted = m.extras.value(u"muted").toBool(false);
         row.m_solo = m.extras.value(u"solo").toBool(false);
         row.m_automationMode = m.extras.value(u"automationMode").toString(QStringLiteral("read"));
@@ -94,6 +95,7 @@ MixerChannelRow MixerChannelRow::fromMaster(const nt::schema::Document& doc) {
     } else {
         const auto m = doc.extras.value(u"master").toObject();
         row.m_volumeDb = m.value(u"volumeDb").toDouble(0.0);
+        row.m_pan = m.value(u"pan").toDouble(0.0);
         row.m_muted = m.value(u"muted").toBool(false);
         row.m_solo = m.value(u"solo").toBool(false);
         row.m_automationMode = m.value(u"automationMode").toString(QStringLiteral("read"));
@@ -461,7 +463,7 @@ void AutomationController::previewMixer(const QString& param, double value) {
     timeline_->setMixerOverride(trackId,param,std::clamp(value,param=="pan" ? -1. : -120.,param=="pan" ? 1. : 24.),master);
 }
 void AutomationController::commitMixer(const QString& param,double value) {
-    if (!timeline_ || (master && param!="volumeDb") || timeline_->readOnly() || !std::isfinite(value) || (param!="volumeDb" && param!="pan")) {
+    if (!timeline_ || timeline_->readOnly() || !std::isfinite(value) || (param!="volumeDb" && param!="pan")) {
         previewMixer(param,std::numeric_limits<double>::quiet_NaN());
         return;
     }
@@ -471,7 +473,7 @@ void AutomationController::commitMixer(const QString& param,double value) {
     timeline_->holdMixerOverride(trackId,param,value,master);
     QJsonObject payload{{param=="pan" ? "pan" : "db",value}};
     if (!master) { payload.insert("trackId",trackId); }
-    const bool written=timeline_->applyEdit(master ? "setMasterVolume" : param=="pan" ? "setTrackPan" : "setTrackVolume",payload);
+    const bool written=timeline_->applyEdit(master ? (param=="pan" ? "setMasterPan" : "setMasterVolume") : param=="pan" ? "setTrackPan" : "setTrackVolume",payload);
     if (!written) { previewMixer(param,std::numeric_limits<double>::quiet_NaN()); }
 }
 void AutomationController::setPoints(const QString& laneId, const QJsonArray& points, quint64 generation) {

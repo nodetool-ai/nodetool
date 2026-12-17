@@ -15713,8 +15713,8 @@
       "mp4Note": "Plays everywhere. No transparency.",
       "webmNote": "VP9 video with Opus audio.",
       "pngSequenceNote": "One PNG per frame in a zip, with a manifest.json naming the rate and size. No audio.",
-      "wav": "WAV audio (16-bit)",
-      "wavNote": "The whole timeline's audio mixdown in stereo, uncompressed at 48 kHz. No video.",
+      "wav": "WAV audio",
+      "wavNote": "The whole timeline's audio mixdown in stereo, uncompressed. No video.",
       "mp3": "MP3 audio (320 kbps)",
       "mp3Note": "The whole timeline's audio mixdown in stereo. No video.",
       "mp4Unsupported": "This browser cannot write MP4, so it is turned off.",
@@ -15728,7 +15728,12 @@
         "png_sequence": "Every PNG keeps its alpha channel.",
         "mp3": "An MP3 has no picture, so there is nothing to make transparent.",
         "wav": "A WAV has no picture, so there is nothing to make transparent."
-      }
+      },
+      "bitDepth": "Bit depth",
+      "sampleRate": "Sample rate",
+      "bitDepth16": "16-bit PCM",
+      "bitDepth24": "24-bit PCM",
+      "bitDepth32": "32-bit float"
     },
     "source": {
       "selectAsset": "Select an asset in the explorer to preview it here and mark the part to use.",
@@ -17526,7 +17531,8 @@
       "auditionDescription": "Every clip on this track plays this voice. Changes are auditioned on {{target}}.",
       "selectedPad": "the selected pad",
       "mappedSampleKey": "the mapped sample key",
-      "middleC": "middle C"
+      "middleC": "middle C",
+      "desktopOnly": "Plays only in the desktop timeline. Here it is kept as it is and stays silent."
     },
     "shortcuts": {
       "title": "Keyboard shortcuts",

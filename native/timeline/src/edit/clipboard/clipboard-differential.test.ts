@@ -106,7 +106,9 @@ describe('F clipboard store differential', () => {
           s.getState().resolveDrop(new Set(pasted.map(c => c.id)), action === 'pasteInsert' ? 'insert' : p.mode);
         } else if (action === 'duplicateSelected' || action === 'duplicateWithGap') {
           p.offsetMs = i * 7;
-          s.getState().duplicateSelected(new Set(ids), action === 'duplicateWithGap' ? 1000 : p.offsetMs);
+          // TracksRegion drops the copies like a paste, in the drop mode.
+          const copies = s.getState().duplicateSelected(new Set(ids), action === 'duplicateWithGap' ? 1000 : p.offsetMs);
+          if (copies.length > 0) s.getState().resolveDrop(new Set(copies), p.mode);
         } else if (action === 'altDragCopy' && !cs[1].locked) {
           let roots = new Set(ids.includes(p.clipId) && ids.length > 1 ? ids : [p.clipId]);
           for (const c of cs) if (roots.has(c.id) && isGroupClip(c)) for (const id of groupDescendantIds(cs, c.id)) roots.add(id);

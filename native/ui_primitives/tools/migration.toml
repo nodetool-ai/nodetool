@@ -1185,7 +1185,7 @@ replacement = "NodeTool.UiPrimitives: Ui.EditorButton"
 [[file]]
 path = "native/timeline/qml/Tracks/TrackLane.qml"
 category = "domain"
-controls = ["Rectangle", "MouseArea", "TrackLaneContextMenu"]
+controls = ["Rectangle", "MouseArea", "TrackLaneContextMenu", "Loader", "ChordLaneBody"]
 signals = []
 test_host = "tst_tracksui"
 test_scope = "build/import"
@@ -1751,6 +1751,36 @@ test_host = "tst_textpanel"
 test_scope = "interaction"
 qml_callers = ["native/timeline/qml/transcript/TextPanel.qml"]
 replacement = "NodeTool.UiPrimitives: Ui.TextField, Ui.Text, Ui.ToolbarIconButton, Ui.ScrollBar, Ui.EmptyState"
+
+[[file]]
+path = "native/timeline/qml/code/CodePanel.qml"
+category = "chrome"
+controls = ["Ui.Surface", "TimelineCode", "Connections", "ColumnLayout", "Ui.PanelHeader", "Ui.ToolbarIconButton", "Ui.Banner", "Ui.EmptyState", "Ui.Text", "CodeEditor", "Ui.EditorButton", "Repeater", "RowLayout", "ListView", "Ui.ListRow", "Ui.Chip"]
+signals = []
+test_host = "tst_dockui"
+test_scope = "interaction"
+qml_callers = []
+replacement = "NodeTool.UiPrimitives: Ui.PanelHeader, Ui.Banner, Ui.EmptyState, Ui.EditorButton, Ui.ListRow, Ui.Chip; NodeTool.CodeEditor: CodeEditor"
+
+[[file]]
+path = "native/timeline/qml/history/HistoryPanel.qml"
+category = "chrome"
+controls = ["Ui.Surface", "TimelineVersions", "Connections", "ColumnLayout", "Ui.PanelHeader", "Ui.ToolbarIconButton", "Ui.EditorButton", "Ui.Banner", "Ui.EmptyState", "ListView", "Ui.ListRow", "RowLayout", "Ui.Text", "Ui.Dialog", "Ui.TextField"]
+signals = []
+test_host = "tst_dockui"
+test_scope = "interaction"
+qml_callers = []
+replacement = "NodeTool.UiPrimitives: Ui.PanelHeader, Ui.Banner, Ui.EmptyState, Ui.EditorButton, Ui.ListRow, Ui.Dialog, Ui.TextField"
+
+[[file]]
+path = "native/timeline/qml/shot/ShotPanel.qml"
+category = "chrome"
+controls = ["Ui.Surface", "ClipInspectorController", "AssistController", "StoryWorkspace", "ShotWorkflow", "ColumnLayout", "Ui.EmptyState", "Ui.Banner", "RowLayout", "Ui.EditorButton", "Ui.Text", "Loader", "ShotEditor", "Ui.Dialog", "Ui.Select", "Ui.TextField"]
+signals = []
+test_host = "tst_dockui"
+test_scope = "interaction"
+qml_callers = []
+replacement = "NodeTool.UiPrimitives: Ui.EmptyState, Ui.Banner, Ui.EditorButton, Ui.Dialog, Ui.Select, Ui.TextField; NodeTool.Storyboard: ShotEditor"
 
 [[file]]
 path = "native/timeline/qml/markers/MarkersPanel.qml"
@@ -5914,3 +5944,23 @@ test_host = "tst_document_editor_qml"
 test_scope = "interaction"
 qml_callers = ["native/document-editor/qml/DocumentEditor.qml"]
 replacement = "NodeTool.UiPrimitives: Google Doc URL or ID import dialog"
+
+[[file]]
+path = "native/timeline/qml/Tracks/ChordLaneBody.qml"
+category = "domain"
+controls = ["Item", "ChordLaneModel", "MouseArea", "Rectangle", "Repeater", "Ui.Text"]
+signals = []
+test_host = "tst_chordlaneui"
+test_scope = "interaction"
+qml_callers = ["native/timeline/qml/Tracks/TrackLane.qml"]
+replacement = "TimelineVisuals/TimelineMetrics for editor geometry; Ui.Text for the chord labels"
+
+[[file]]
+path = "native/timeline/qml/harmony/HarmonyPanel.qml"
+category = "chrome"
+controls = ["Ui.Surface", "HarmonyEditor", "ColumnLayout", "RowLayout", "GridLayout", "Flow", "Repeater", "ListView", "Ui.ScrollArea", "Ui.PanelHeader", "Ui.Text", "Ui.EditorButton", "Ui.EmptyState", "Ui.SegmentedControl", "Ui.Select", "Ui.Slider", "Ui.StatusDot", "Ui.Dialog", "Ui.ListRow"]
+signals = []
+test_host = "tst_chordlaneui"
+test_scope = "interaction"
+qml_callers = []
+replacement = "NodeTool.UiPrimitives: Ui.PanelHeader, Ui.EditorButton, Ui.SegmentedControl, Ui.Select, Ui.Slider, Ui.Dialog, Ui.ListRow, Ui.EmptyState"

@@ -500,6 +500,7 @@ TimelineClip trimClip(const TimelineClip& clip, const QString& edge, double delt
                       "window, so changing the window would retime every frame. Bake the remap into the media first "
                       "(`bake_time_remap`), or clear `timeRemap` to edit at the clip's rate.");
     }
+    if (!std::isfinite(deltaMs)) { throw OpError("trimClip requires a finite deltaMs"); }
     const double rate = sourceRate(clip);
     const double durationMs = clip.durationMsOr();
     const double startMs = clip.startMsOr();

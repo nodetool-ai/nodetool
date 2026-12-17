@@ -16251,8 +16251,8 @@
       "mp4Note": "Gra wszędzie. Brak przejrzystości.",
       "webmNote": "Wideo VP9 z dźwiękiem Opus.",
       "pngSequenceNote": "Jeden plik PNG na klatkę w pliku zip z plikiem manifest.json określającym szybkość i rozmiar. Brak dźwięku.",
-      "wav": "Dźwięk WAV (16-bitowy)",
-      "wavNote": "Miks dźwięku całej osi czasu w stereo, nieskompresowany przy częstotliwości 48 kHz. Brak wideo.",
+      "wav": "Dźwięk WAV",
+      "wavNote": "Miks dźwięku całej osi czasu w stereo, nieskompresowany. Brak wideo.",
       "mp3": "Dźwięk MP3 (320 kb/s)",
       "mp3Note": "Miksowanie dźwięku całej osi czasu w stereo. Brak wideo.",
       "mp4Unsupported": "Ta przeglądarka nie może zapisywać plików MP4, więc jest wyłączona.",
@@ -16266,7 +16266,12 @@
         "png_sequence": "Każdy plik PNG zachowuje swój kanał alfa.",
         "mp3": "Plik MP3 nie zawiera obrazu, więc nie ma co robić przezroczyście.",
         "wav": "Plik WAV nie zawiera obrazu, więc nie ma czego zmieniać na przezroczysty."
-      }
+      },
+      "bitDepth": "Głębia bitowa",
+      "sampleRate": "Częstotliwość próbkowania",
+      "bitDepth16": "16-bitowy PCM",
+      "bitDepth24": "24-bitowy PCM",
+      "bitDepth32": "32-bitowy zmiennoprzecinkowy"
     },
     "source": {
       "selectAsset": "Wybierz zasób w eksploratorze, aby wyświetlić jego podgląd tutaj i zaznaczyć część do użycia.",
@@ -18116,7 +18121,8 @@
       "auditionDescription": "Każdy klip w tym utworze odtwarza ten głos. Zmiany są odsłuchiwane w {{target}}.",
       "selectedPad": "wybraną podkładkę",
       "mappedSampleKey": "zmapowany klucz próbki",
-      "middleC": "środkowy C"
+      "middleC": "środkowy C",
+      "desktopOnly": "Gra tylko na osi czasu w aplikacji desktopowej. Tutaj zostaje zachowany bez zmian i milczy."
     },
     "shortcuts": {
       "title": "Skróty klawiaturowe",

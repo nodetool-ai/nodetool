@@ -903,9 +903,9 @@ private slots:
     void laneList_data() {
         QTest::addColumn<QString>("type"); QTest::addColumn<double>("at"); QTest::addColumn<QStringList>("expected");
         const QString gapItem = "registryMenu-gap-rippleDeleteSelected:Ripple delete";
-        QTest::newRow("video-gap") << QString("video") << 4000.0 << QStringList{"laneMenu-addText:Add text", ":", gapItem};
-        QTest::newRow("video-after-end") << QString("video") << 7000.0 << QStringList{"laneMenu-addText:Add text"};
-        QTest::newRow("overlay") << QString("overlay") << 4000.0 << QStringList{"laneMenu-addText:Add text", ":", gapItem};
+        QTest::newRow("video-gap") << QString("video") << 4000.0 << QStringList{"laneMenu-addText:Add text", "laneMenu-addBlockoutSet:Add blockout set", ":", gapItem};
+        QTest::newRow("video-after-end") << QString("video") << 7000.0 << QStringList{"laneMenu-addText:Add text", "laneMenu-addBlockoutSet:Add blockout set"};
+        QTest::newRow("overlay") << QString("overlay") << 4000.0 << QStringList{"laneMenu-addText:Add text", "laneMenu-addBlockoutSet:Add blockout set", ":", gapItem};
         for (const auto& type : {"audio", "subtitle", "midi", "chord"}) {
             QTest::newRow(type) << QString(type) << 4000.0 << QStringList{gapItem};
         }
@@ -963,7 +963,7 @@ private slots:
     void laneExtension() {
         QVERIFY(nt::app::registerMenuItem({"lane", "selectAll", "Select all clips", "Ctrl+A", {}}));
         auto* menu = popup("lane", "trackLane-v", 400); QVERIFY(menu);
-        QCOMPARE(entries(menu), QStringList({"laneMenu-addText:Add text", ":", "registryMenu-gap-rippleDeleteSelected:Ripple delete",
+        QCOMPARE(entries(menu), QStringList({"laneMenu-addText:Add text", "laneMenu-addBlockoutSet:Add blockout set", ":", "registryMenu-gap-rippleDeleteSelected:Ripple delete",
                                              "registryMenu-lane-selectAll:Select all clips"}));
         trigger("registryMenu-lane-selectAll"); QCOMPARE(gestures()->selection().size(), 5);
     }
@@ -1408,7 +1408,8 @@ private slots:
         // This fixture has no save target.
         QCOMPARE(unavailableSave, 1);
         const int editingOff = off - int(unavailableAccountActions.size()) - unavailableSave;
-        if (rich) { QVERIFY2(editingOff < 17, qPrintable(QString::number(editingOff))); } else { QVERIFY(editingOff > 10); }
+        // Key 3D Camera stays off here: the rich fixture has no 3D clip on a free camera.
+        if (rich) { QVERIFY2(editingOff < 18, qPrintable(QString::number(editingOff))); } else { QVERIFY(editingOff > 10); }
         source->setProperty("asset", QVariantMap{});
     }
     void toggleItemsShowACheckmark() {
@@ -1486,7 +1487,9 @@ private slots:
         auto* menu = popup("lane", "trackLane-v", 400); QVERIFY(menu);
         QTRY_VERIFY(menu->property("visible").toBool());
         QVERIFY(entries(menu).contains("laneMenu-addText:Add text"));
+        QVERIFY(entries(menu).contains("laneMenu-addBlockoutSet:Add blockout set"));
         inMenus.insert("addText");
+        inMenus.insert("addBlockoutSet");
         const auto commands = ClipGestureController::availableActions();
         const auto problems = commandsOffTheMenus(commands, inMenus, keyOnlyCommands());
         QVERIFY2(problems.isEmpty(), qPrintable(problems.join("\n")));
@@ -1575,7 +1578,7 @@ private slots:
         QTest::addColumn<QString>("path");
         QTest::addColumn<QStringList>("labels");
         QTest::newRow("file") << "File" << QStringList{"Open Recent", "Open Timeline…", "New Timeline", "---",
-            "Save", "---", "New Music Project…", "---", "Export…", "Quick Export…", "Export Frame…", "---", "Import Premiere XML…", "Export to Premiere Pro…", "---",
+            "Save", "---", "New Music Project…", "---", "Export…", "Quick Export…", "Export Frame…", "---", "Import Premiere XML…", "Export to Premiere Pro…", "Export for Final Cut Pro / Resolve…", "---",
             "Project Settings…", "---", "Publish to Cloud…", "Synchronize…", "---",
             "Sign In to NodeTool Cloud…", "Sign In to Another Server…", "Switch Cloud Server…", "Share…", "---", "Settings…", "Quit"};
         QTest::newRow("edit") << "Edit" << QStringList{"Undo", "Redo", "---", "Cut", "Copy", "Paste", "Paste Insert", "Paste Attributes…", "---",
@@ -1587,7 +1590,7 @@ private slots:
         QTest::newRow("video-options") << "Clip > Video Options" << QStringList{"Frame Hold Options…", "Add Frame Hold", "Insert Frame Hold Segment…", "---", "Fit to Frame", "Fill Frame"};
         QTest::newRow("audio-options") << "Clip > Audio Options" << QStringList{"Audio Gain…", "Extract Audio", "Match Loudness", "Duck Music Under Dialogue"};
         QTest::newRow("audio-role") << "Clip > Audio Role" << QStringList{"Dialogue", "Music", "SFX", "Ambience", "No Role"};
-        QTest::newRow("keyframes") << "Clip > Keyframes" << QStringList{"Add or Remove Keyframe", "Next Keyframe", "Previous Keyframe"};
+        QTest::newRow("keyframes") << "Clip > Keyframes" << QStringList{"Add or Remove Keyframe", "Next Keyframe", "Previous Keyframe", "Key 3D Camera"};
         QTest::newRow("takes") << "Clip > Takes" << QStringList{"Show Takes in the Program Monitor", "Record Take Switches"};
         QTest::newRow("sequence") << "Sequence" << QStringList{"Match Frame", "---", "Add Edit", "Add Edit to All Tracks", "---",
             "Add Text at Playhead", "---", "Trim Edit", "Toggle Trim Type", "Exit Trim Mode", "Extend Selected Edit to Playhead", "Extend Previous Edit to Playhead", "Extend Next Edit to Playhead",
@@ -1605,9 +1608,9 @@ private slots:
             "Go to Sequence Start", "Go to Sequence End", "Go to Selection Start", "Go to Selection End", "---",
             "Play Audio While Scrubbing", "Keep Pitch While Shuttling"};
         QTest::newRow("window") << "Window" << QStringList{"Workspaces", "---", "Maximize Frame", "Next Panel", "Previous Panel", "Left Panels", "Right Panels", "---",
-            "Library", "Effects", "Source", "Timeline", "Program", "Reference", "Inspector", "Mixer", "Audio", "Scripts", "Storyboards", "Text", "Effect Controls", "Motion", "Color", "Scopes",
-            "Entities", "Markers", "Files", "Assistant", "AI", "Assistant Review", "Activity", "Music",
-            "Piano Roll", "Step Editor", "Step Sequencer", "Effect Chain"};
+            "Library", "Effects", "Source", "Timeline", "Program", "Reference", "Inspector", "Mixer", "Audio", "Scripts", "Storyboards", "Text", "Effect Controls", "Motion", "Color", "Scopes", "Shot",
+            "Entities", "Markers", "Files", "Assistant", "AI", "Assistant Review", "History", "Code", "Activity", "Music",
+            "Piano Roll", "Harmony", "Step Editor", "Step Sequencer", "Effect Chain"};
     }
     void menuBarGroups() {
         QFETCH(QString, path);

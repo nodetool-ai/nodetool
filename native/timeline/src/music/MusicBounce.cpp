@@ -121,7 +121,9 @@ Timeline bounceTimeline(const Timeline& source, BounceKind kind, const std::stri
             // Absent, as the old `master.remove("volumeDb")`.
             master.volumeDb = 0.0;
             master.setOmitted(schema::TimelineMasterChannel::Field::VolumeDb);
-            dropFields(master, {"effects", "volumeDb"});
+            // A dry bounce is not panned either.
+            master.pan.reset();
+            dropFields(master, {"effects", "volumeDb", "pan"});
             // Dry context must preserve asset PCM, including peaks above the master ceiling.
             master.limiter = false;
             doc.master = schema::Box<schema::TimelineMasterChannel>(std::move(master));

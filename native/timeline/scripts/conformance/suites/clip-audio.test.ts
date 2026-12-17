@@ -60,18 +60,21 @@ describe('clip audio against the web editor', () => {
       store.setState({ tracks, clips: structuredClone(clips) });
       const edits: { name: string; payload: Record<string, unknown> }[] = [];
       const target = clips[n % 3];
+      // The Inspector disables level and fade controls on a locked clip or track.
+      const levelsLocked = !!target.locked || tracks.some(t => t.id === target.trackId && t.locked);
+      const patch = (fields: Partial<typeof target>) => { if (!levelsLocked) store.getState().patchClip(target.id, fields); };
       const volumeDb = Math.round((r() * 72 - 60) * 2) / 2;
-      store.getState().patchClip(target.id, { volumeDb });
+      patch({ volumeDb });
       edits.push({ name: 'setClipAudio', payload: { clipId: target.id, field: 'volumeDb', value: volumeDb } });
       for (const edge of edges) {
         const seconds = String(r() * 12);
         const parsed = parseSeconds(seconds);
         if (parsed === null) throw new Error('generated seconds must parse');
         const ms = Math.max(0, Math.min(Math.floor(target.durationMs / 2), parsed));
-        store.getState().patchClip(target.id, edge === 'in' ? { fadeInMs: ms } : { fadeOutMs: ms });
+        patch(edge === 'in' ? { fadeInMs: ms } : { fadeOutMs: ms });
         edits.push({ name: 'setClipAudio', payload: { clipId: target.id, field: edge === 'in' ? 'fadeInMs' : 'fadeOutMs', value: parsed } });
         const shape = shapes[n % shapes.length];
-        store.getState().patchClip(target.id, edge === 'in' ? { fadeInShape: shape } : { fadeOutShape: shape });
+        patch(edge === 'in' ? { fadeInShape: shape } : { fadeOutShape: shape });
         edits.push({ name: 'setClipAudio', payload: { clipId: target.id, field: edge === 'in' ? 'fadeInShape' : 'fadeOutShape', value: shape } });
       }
       const selectedIds = clips.filter(() => r() < 0.8).map(c => c.id);

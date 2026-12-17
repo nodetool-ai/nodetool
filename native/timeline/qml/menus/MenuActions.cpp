@@ -5,6 +5,7 @@
 #include "edit/clipboard/RawDocument.h"
 #include "edit/targeting/TargetingEdits.h"
 #include "edit/transitions/TransitionEdits.h"
+#include "server/blockout/BlockoutSets.h"
 #include "wiring/KeyActions.h"
 #include "wiring/SourceDurations.h"
 #include <QHash>
@@ -214,6 +215,11 @@ const bool registered = [] {
         gestures.timeline()->commitEdit("Add text", before, clips);
         gestures.setSelection({id});
         return true;
+    }});
+    // A new blockout set on a picture track, filmed by a free camera (web useAddBlockoutSet).
+    nt::wiring::registerKeyAction({"addBlockoutSet", "Add blockout set", {}, [](ClipGestureController& gestures, const QVariantMap& context) {
+        auto* sets = nt::server::BlockoutSets::forTimeline(gestures.timeline());
+        return sets && sets->addSet(context.value("trackId").toString(), context.value("timeMs").toDouble(), &gestures);
     }});
     // The toolbar's Add text: a title at the playhead, over every picture.
     nt::wiring::registerKeyAction({"addTextAtPlayhead", "Add text", {}, [](ClipGestureController& gestures, const QVariantMap&) {

@@ -156,7 +156,8 @@ function parseArgs(argv) {
   if (fixtures.length === 0 && !server) {
     const dir = path.join(root, "fixtures");
     for (const name of fs.readdirSync(dir).sort()) {
-      if (name.endsWith(".json")) fixtures.push(path.join(dir, name));
+      // *-expected.json are op-conformance results, not timelines.
+      if (name.endsWith(".json") && !name.endsWith("-expected.json")) fixtures.push(path.join(dir, name));
     }
   }
   return { bin, fixtures, json, server, timelines, cacheDir, updateExclusions };

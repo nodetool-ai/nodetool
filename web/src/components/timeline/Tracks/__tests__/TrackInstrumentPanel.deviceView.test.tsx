@@ -64,5 +64,7 @@ it.each(["modal", "juce", "future-instrument"])("keeps %s safe when no web edito
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
   }
   expect(screen.queryByTestId("fablesynth-editor")).not.toBeInTheDocument();
+  // Web plays these as silence, so the panel says where they play (G13).
+  expect(screen.getByText(/Plays only in the desktop timeline/)).toBeInTheDocument();
   expect(useTimelineStore.getState().tracks.find(t => t.id === track.id)?.instrument).toEqual(instrument);
 });

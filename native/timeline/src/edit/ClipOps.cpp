@@ -574,6 +574,7 @@ QJsonArray sourceAnimationsForWindow(const QJsonArray& animations, double fromMs
 
 QJsonObject trimClip(const QJsonObject& clip, const QString& edge, double deltaMs, std::optional<double> maxDurationMs) {
     assertNotTimeRemapped(clip, "trimClip");
+    if (!std::isfinite(deltaMs)) throw OpError("trimClip requires a finite deltaMs");
 
     const double rate = sourceRate(clip);
     const double inPointMs = numberOr(clip, "inPointMs", 0.0);
@@ -762,7 +763,7 @@ std::pair<QJsonObject, QJsonObject> splitClip(const QJsonObject& source, double 
 
     const double startMs = clipStartMs(clip);
     const double endMs = clipEndMs(clip);
-    if (atMs <= startMs || atMs >= endMs) {
+    if (!std::isfinite(atMs) || atMs <= startMs || atMs >= endMs) {
         throw OpError("splitClip requires startMs < atMs < startMs + durationMs");
     }
     const double leftDurationMs = atMs - startMs;
@@ -965,7 +966,10 @@ ClipList rippleTrim(const ClipList& clips, const QString& id, const QString& edg
     std::map<QString, QJsonObject> trimmed;
     for (const auto& c : clips) {
         if (!group.count(clipId(c))) continue;
-        QJsonObject next = trimClip(c, edge, deltaMs, clipId(c) == id ? maxSourceDurationMs : std::nullopt);
+        // A head extension past zero still reveals source: the clip stays parked (web rippleTrim).
+        QJsonObject subject = c;
+        if (edge == u"start" && deltaMs > clipStartMs(c)) subject.insert(QStringLiteral("startMs"), deltaMs);
+        QJsonObject next = trimClip(subject, edge, deltaMs, clipId(c) == id ? maxSourceDurationMs : std::nullopt);
         if (edge == u"start") next.insert(QStringLiteral("startMs"), clipStartMs(c));
         trimmed[clipId(c)] = next;
     }

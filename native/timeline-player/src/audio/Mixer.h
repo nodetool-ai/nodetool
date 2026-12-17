@@ -169,6 +169,9 @@ struct MixPlan {
     double masterGain = 1.0;
     // Project setting `master.limiter` (defaults to true when absent).
     bool masterLimiterEnabled = true;
+    // Project setting `master.pan`, applied after the master fader as web's
+    // master StereoPannerNode is (AudioGraph.getContext).
+    double masterPan = 0.0;
     double tempoBpm = 120.0;
     std::vector<TrackPlan> tracks;
     Processors processors;

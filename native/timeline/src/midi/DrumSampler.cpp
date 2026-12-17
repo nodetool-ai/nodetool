@@ -5,6 +5,7 @@
 // licence (AGPL-3.0).
 
 #include "midi/DrumSampler.h"
+#include "midi/ClipHarmony.h"
 #include "audio/NodeJson.h"
 #include "model/DocumentFields.h"
 
@@ -1116,7 +1117,8 @@ DrumSamplerProcessor::DrumSamplerProcessor(const Timeline& timeline, const Track
             expandedPattern = expandPatternClipForPlayback(effectiveClip, &timeline.document(), bpm);
             windowStart = 0.0;
         } else {
-            auto effectiveClip = nt::doc::clipJson(clip);  // json-boundary: applyRegionParams takes JSON
+            const auto harmonized = harmonizedClip(clip.node.get(), &timeline.document(), bpm);
+            auto effectiveClip = harmonized ? harmonized->toJson() : nt::doc::clipJson(clip);  // json-boundary: applyRegionParams takes JSON
             effectiveClip.insert(QStringLiteral("inPointMs"), windowStart);
             effectiveClip.insert(QStringLiteral("durationMs"), clip.durationMs);
             clipNotes = applyRegionParams(effectiveClip, bpm, tempoOffsetMs).value(u"notes").toArray();

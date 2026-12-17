@@ -7,6 +7,7 @@
 import {
   applyOperation,
   MIME_FOR_FORMAT,
+  modelObjectName,
   parseModel3D,
   serializeModel3D,
   type Model3DSceneObject,
@@ -19,9 +20,7 @@ export interface MergedSet {
   object: Model3DSceneObject | null;
 }
 
-/** "Chair.final.glb" → "Chair.final". */
-export const modelObjectName = (fileName: string): string =>
-  fileName.replace(/\.(glb|gltf)$/i, "").trim() || "Model";
+export { modelObjectName };
 
 /**
  * The set with the model added as one object whose bottom center stands at

@@ -36,6 +36,7 @@ function mockContext(started: StartedSource[]) {
     gainNodes,
     currentTime: 0,
     createGain: jest.fn(gain),
+    createDynamicsCompressor: jest.fn(() => ({ connect: jest.fn(), disconnect: jest.fn(), threshold: { value: 0 }, knee: { value: 0 }, ratio: { value: 0 }, attack: { value: 0 }, release: { value: 0 } })),
     createStereoPanner: jest.fn(() => ({
       pan: { value: 0, setTargetAtTime: jest.fn() },
       connect: jest.fn(),

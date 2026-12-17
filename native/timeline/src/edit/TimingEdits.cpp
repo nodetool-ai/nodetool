@@ -261,6 +261,15 @@ EditResult trimEdge(const QString& name, const DocIndex& index, const QJsonObjec
 
 // ── ripple trim ──
 
+// A ripple head trim keeps the clip parked, so extending a head past zero still
+// reveals source: trim it as if it started at deltaMs (web rippleTrim).
+TimelineClip parkedForHeadTrim(const TimelineClip& clip, const QString& edge, double deltaMs) {
+    if (edge != u"start" || deltaMs <= clip.startMsOr()) { return clip; }
+    TimelineClip subject = clip;
+    setClipStartMs(subject, deltaMs);
+    return subject;
+}
+
 // rippleEdit.ts rippleTrim. Throws `OpError` when a trim fails or the ripple would split a link.
 void rippleTrim(ClipChanges& changes, std::size_t at, const QString& edge, double deltaMs,
                 const RippleOptions& options, std::optional<double> maxSourceMs) {
@@ -270,7 +279,7 @@ void rippleTrim(ClipChanges& changes, std::size_t at, const QString& edge, doubl
     const double oldEndMs = clipEndMs(clip);
     double trimmedDuration = clip.durationMsOr();
     if (group.size() <= 1) {
-        auto next = trimClip(clip, edge, deltaMs, maxSourceMs);
+        auto next = trimClip(parkedForHeadTrim(clip, edge, deltaMs), edge, deltaMs, maxSourceMs);
         if (edge == u"start") { setClipStartMs(next, clip.startMsOr()); }
         trimmedDuration = next.durationMsOr();
         changes.set(at, std::move(next));
@@ -278,7 +287,8 @@ void rippleTrim(ClipChanges& changes, std::size_t at, const QString& edge, doubl
         for (std::size_t i = 0; i < index.clipCount(); ++i) {
             const auto& c = index.clipAt(i);
             if (!group.count(c.id)) { continue; }
-            auto next = trimClip(c, edge, deltaMs, c.id == clip.id ? maxSourceMs : std::nullopt);
+            auto next = trimClip(parkedForHeadTrim(c, edge, deltaMs), edge, deltaMs,
+                                 c.id == clip.id ? maxSourceMs : std::nullopt);
             if (edge == u"start") { setClipStartMs(next, c.startMsOr()); }
             if (c.id == clip.id) { trimmedDuration = next.durationMsOr(); }
             changes.set(i, std::move(next));
