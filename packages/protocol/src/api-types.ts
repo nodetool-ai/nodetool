@@ -1256,6 +1256,9 @@ export const PROVIDER_IDS = {
   // Google Flow driven through the NodeTool Chrome extension in the user's own
   // logged-in flow.google.com tab (no API key, local installs only).
   GOOGLE_FLOW: "google_flow",
+  // Suno driven through the NodeTool Chrome extension in the user's own
+  // logged-in suno.com tab (no API key, local installs only).
+  SUNO: "suno",
   GEMINI: "gemini",
   // Gemini through Vertex AI, billed to the user's Google Cloud project.
   GEMINI_VERTEX: "gemini_vertex",
@@ -1279,6 +1282,7 @@ export const PROVIDER_IDS = {
   STANDARD_COMPUTE: "standardcompute",
   UBERLLM: "uberllm",
   MORSE: "morse",
+  ATLARA: "atlara",
   TOGETHER: "together",
   ALIBABA: "alibaba",
   // ByteDance BytePlus ModelArk: Seed chat, Seedream images, Seedance video.
@@ -1583,6 +1587,19 @@ export interface RerankModel {
 }
 
 export interface MusicModel {
+  type: string;
+  id: string;
+  name: string;
+  provider: Provider;
+  path?: string | null;
+  supported_tasks?: string[];
+}
+
+/**
+ * A model that synthesizes sound effects, foley, one-shots, or rhythmic loops
+ * from a text prompt (`text_to_sound`).
+ */
+export interface SoundModel {
   type: string;
   id: string;
   name: string;

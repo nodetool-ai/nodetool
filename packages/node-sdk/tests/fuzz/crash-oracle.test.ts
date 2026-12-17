@@ -197,6 +197,36 @@ it(`${GRAPH} reports the same issues, messages included, for every seed graph`, 
   await expectPinned(lines.join("\n"), "graph-seed-issues.txt");
 });
 
+it(`${GRAPH} checks Code node imports against the catalog it is given`, async () => {
+  const lines: string[] = [];
+  const cases = [
+    {
+      seed: SEED_GRAPHS.find((candidate) => candidate.id === "code-node")!,
+      registry
+    },
+    {
+      seed: FEATURE_GRAPHS.find(
+        (candidate) => candidate.id === "code-node-imports"
+      )!,
+      registry: featureRegistry()
+    }
+  ];
+  for (const { seed, registry } of cases) {
+    for (const [name, options] of [
+      ["catalog", { sandboxModuleCatalog: seedCatalog() }],
+      ["null", { sandboxModuleCatalog: null }],
+      ["default", {}]
+    ] as const) {
+      const report = validateGraph(seed.graph, registry, options);
+      lines.push(`# ${seed.id} ${name} ${report.counts.errors}`);
+      for (const issue of report.issues) {
+        lines.push(`${issue.code} ${issue.nodeId ?? "-"} ${issue.message}`);
+      }
+    }
+  }
+  await expectPinned(lines.join("\n"), "graph-catalog-options.txt");
+});
+
 it(`${GRAPH} survives a graph whose halves are not arrays`, () => {
   const report = validateGraph({ nodes: "nope", edges: 7 } as never, registry, {
     sandboxModuleCatalog: null

@@ -166,6 +166,12 @@ const PROBES: Record<string, CredentialProbe> = {
     url: () => "https://inference.trymorse.ai/v1/key",
     headers: (v) => ({ Authorization: `Bearer ${v}` })
   },
+  // /v1/models needs a key on Atlara and answers 401 without a valid one.
+  ATLARA_API_KEY: {
+    label: "Atlara",
+    url: () => "https://api.atlara.ai/v1/models",
+    headers: (v) => ({ Authorization: `Bearer ${v}` })
+  },
   DEEPSEEK_API_KEY: {
     label: "DeepSeek",
     url: () => "https://api.deepseek.com/v1/models",

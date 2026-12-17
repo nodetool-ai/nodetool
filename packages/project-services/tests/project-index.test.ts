@@ -688,6 +688,23 @@ describe.each(["local", "storage"] as const)(
       ).rejects.toThrow("No file at absent.txt");
     });
 
+    it("gives a Markdown file placed in the folder no row on scan, and a text/markdown row on first use", async () => {
+      const workspace = folder(kind);
+      await workspace.write("Docs/brief.md", text("# Brief"));
+
+      await reconcileProjectIndex(PROJECT, USER);
+      expect(await rowsOf()).toEqual([]);
+
+      const brief = await ensureAssetForPath(PROJECT, USER, "Docs/brief.md");
+
+      expect(brief).toMatchObject({
+        name: "brief.md",
+        content_type: "text/markdown",
+        workspace_path: "Docs/brief.md"
+      });
+      expect(await bytesOf(brief)).toEqual(text("# Brief"));
+    });
+
     it("skips dot-directories and node_modules, and keeps a row that names a file inside one", async () => {
       const workspace = folder(kind);
       await workspace.write(".git/objects/logo.png", PNG);

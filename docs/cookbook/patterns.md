@@ -375,7 +375,7 @@ ______________________________________________________________________
 
 <span id="pattern-9-brand-review"></span>
 
-### Pattern 9 · Review against brand guidelines
+### Pattern 9 · Review against brand guidelines {#pattern-9-brand-review}
 
 A **Decision** node checks each result against your brand guidelines before it
 reaches an output. It shows the result and the guidelines to a language model,

@@ -9837,6 +9837,10 @@
           "button": "Получить API-ключ Morse",
           "tooltip": "Перейти на страницу API-ключей Morse"
         },
+        "ATLARA_API_KEY": {
+          "button": "Получить API-ключ Atlara",
+          "tooltip": "Перейти на страницу API-ключей Atlara"
+        },
         "HF_TOKEN": {
           "button": "Получить токен Hugging Face",
           "tooltip": "Перейти на страницу токенов Hugging Face"

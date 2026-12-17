@@ -41,6 +41,63 @@ void writeFile(const fs::path& path, const std::string& content) {
     require(out.good(), "write " + path.string());
 }
 
+// Holds an open writable handle to an existing file that permits concurrent rename/delete
+// (matching POSIX open-fd semantics on Windows via FILE_SHARE_DELETE, which MSVC std::ofstream omits).
+class OpenFileWriter {
+public:
+    explicit OpenFileWriter(const fs::path& path) {
+#if defined(_WIN32)
+        constexpr DWORD shareAll = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
+        m_handle = transport::win::Win(CreateFileW(path.c_str(), GENERIC_READ | GENERIC_WRITE, shareAll,
+                                                   nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
+#else
+        m_stream.open(path, std::ios::binary | std::ios::in | std::ios::out);
+#endif
+    }
+
+    [[nodiscard]] bool isOpen() const {
+#if defined(_WIN32)
+        return m_handle.valid();
+#else
+        return m_stream.is_open();
+#endif
+    }
+
+    void overwriteFromStart(std::string_view text) {
+#if defined(_WIN32)
+        require(m_handle.valid(), "OpenFileWriter handle closed");
+        LARGE_INTEGER zero{};
+        require(SetFilePointerEx(m_handle.get(), zero, nullptr, FILE_BEGIN) != 0, "OpenFileWriter seek failed");
+        DWORD written = 0;
+        require(WriteFile(m_handle.get(), text.data(), static_cast<DWORD>(text.size()), &written, nullptr) != 0 &&
+                    written == static_cast<DWORD>(text.size()),
+                "OpenFileWriter write failed");
+        require(SetEndOfFile(m_handle.get()) != 0, "OpenFileWriter truncate failed");
+        require(FlushFileBuffers(m_handle.get()) != 0, "OpenFileWriter flush failed");
+#else
+        m_stream.seekp(0);
+        m_stream.write(text.data(), static_cast<std::streamsize>(text.size()));
+        m_stream.flush();
+        require(m_stream.good(), "OpenFileWriter write failed");
+#endif
+    }
+
+    void close() {
+#if defined(_WIN32)
+        m_handle.reset();
+#else
+        m_stream.close();
+#endif
+    }
+
+private:
+#if defined(_WIN32)
+    transport::win::Win m_handle;
+#else
+    std::ofstream m_stream;
+#endif
+};
+
 std::string sha256Text(std::string_view content) {
     return wire::sha256Hex(content);
 }
@@ -3559,16 +3616,14 @@ void wave3Pass6OwnershipAndVerification() {
             op.expectHash = sha256Text("orig-src");
 
             // Keep an open write stream to the source inode across capture!
-            std::ofstream openEditor(src, std::ios::binary | std::ios::in | std::ios::out);
-            require(openEditor.is_open(), "W3P5-2a: open fd to source inode");
+            OpenFileWriter openEditor(src);
+            require(openEditor.isOpen(), "W3P5-2a: open fd to source inode");
 
             auto hooks = std::make_shared<server::filebatch::Hooks>();
             hooks->setOnApplyStep([&](std::string_view event, const fs::path& p) {
                 if (event == "before_move_place" && p == dst) {
                     // Mutate captured source inode via the already-open fd AFTER capture hash verification!
-                    openEditor.seekp(0);
-                    openEditor << "fd-edited-after-cap";
-                    openEditor.flush();
+                    openEditor.overwriteFromStart("fd-edited-after-cap");
                 }
             });
 
@@ -3604,8 +3659,8 @@ void wave3Pass6OwnershipAndVerification() {
             op.path = src;
             op.destination = dst;
 
-            std::ofstream openEditor(src, std::ios::binary | std::ios::in | std::ios::out);
-            require(openEditor.is_open(), "W3P5-2b: open fd to source inode");
+            OpenFileWriter openEditor(src);
+            require(openEditor.isOpen(), "W3P5-2b: open fd to source inode");
 
             auto hooks = std::make_shared<server::filebatch::Hooks>();
             auto prepared = server::filebatch::PreparedBatch::prepare(
@@ -3622,9 +3677,7 @@ void wave3Pass6OwnershipAndVerification() {
             require(!batch.apply().has_value(), "W3P5-2b: apply succeeds");
 
             // Mutate captured source inode via open fd right before commit cleanup!
-            openEditor.seekp(0);
-            openEditor << "post-apply-fd-write";
-            openEditor.flush();
+            openEditor.overwriteFromStart("post-apply-fd-write");
             openEditor.close();
 
             const bool cleanOk = batch.afterDurableCommit(nullptr, false);
@@ -3913,17 +3966,15 @@ void wave3Pass7FinalHardening() {
         op.checkExpectHash = true;
         op.expectHash = sha256Text("orig-src-p6-5");
 
-        std::ofstream openEditor(src, std::ios::binary | std::ios::in | std::ios::out);
-        require(openEditor.is_open(), "W3P6-5: open fd to src");
+        OpenFileWriter openEditor(src);
+        require(openEditor.isOpen(), "W3P6-5: open fd to src");
 
         std::vector<std::string> warnings;
         auto hooks = std::make_shared<server::filebatch::Hooks>();
         hooks->setOnWarn([&](std::string msg) { warnings.push_back(std::move(msg)); });
         hooks->setOnApplyStep([&](std::string_view event, const fs::path& p) {
             if (event == "before_move_place" && p == dst) {
-                openEditor.seekp(0);
-                openEditor << "divergent-fd-p6-5";
-                openEditor.flush();
+                openEditor.overwriteFromStart("divergent-fd-p6-5");
             }
         });
 

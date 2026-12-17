@@ -1059,6 +1059,12 @@ export const SANDBOX_API_COVERAGE: Readonly<
       "through its own `list_*` capability today; what it cannot do is " +
       "ask which of them belong together."
   },
+  "projects.fileAsset": {
+    elsewhere:
+      "Gives a file placed in the project folder its asset row so the app " +
+      "can open it in an editor. A run reads and writes the file through " +
+      "its workspace with `read_file` and `write_file`, which need no row."
+  },
   "projects.fileThumbnail": {
     elsewhere:
       "A sketch file's thumbnail is a PNG inside its `.sketch.ora` zip. A run " +

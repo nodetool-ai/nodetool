@@ -206,7 +206,9 @@ describe("NodeActor – node status emission", () => {
       (m) => (m as NodeUpdate).type === "node_update"
     ) as NodeUpdate[];
     expect(statusMsgs.length).toBeGreaterThanOrEqual(2);
-    expect(statusMsgs[0].properties).toBeNull();
+    // Progress updates leave properties out. The terminal update carries them.
+    expect("properties" in statusMsgs[0]).toBe(false);
+    expect(statusMsgs.at(-1)?.properties).toBeNull();
   });
 
   it("emits node_update with name falling back to type", async () => {
@@ -622,6 +624,6 @@ describe("NodeActor._emitNodeStatus – non-object properties", () => {
       (m) => (m as NodeUpdate).type === "node_update"
     ) as NodeUpdate[];
     expect(statusMsgs.length).toBeGreaterThan(0);
-    for (const m of statusMsgs) expect(m.properties).toBeNull();
+    expect(statusMsgs.at(-1)?.properties).toBeNull();
   });
 });

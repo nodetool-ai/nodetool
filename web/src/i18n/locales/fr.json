@@ -9690,6 +9690,10 @@
           "button": "Obtenir la clé API Morse",
           "tooltip": "Accédez à la plateforme Morse pour obtenir votre clé API"
         },
+        "ATLARA_API_KEY": {
+          "button": "Obtenir la clé API Atlara",
+          "tooltip": "Accédez à la plateforme Atlara pour obtenir votre clé API"
+        },
         "API_ROUTE_API_KEY": {
           "button": "Obtenir la clé de route API",
           "tooltip": "Accédez à la page Clés API API Route"

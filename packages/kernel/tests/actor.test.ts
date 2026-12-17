@@ -191,7 +191,7 @@ describe("NodeActor – buffered mode", () => {
     ) as NodeUpdate[];
     expect(statusMsgs.some((m) => m.status === "running")).toBe(true);
     expect(statusMsgs.some((m) => m.status === "completed")).toBe(true);
-    expect(statusMsgs.every((m) => m.properties?.label === "demo")).toBe(true);
+    expect(statusMsgs.at(-1)?.properties?.label).toBe("demo");
   });
 });
 

@@ -358,20 +358,72 @@ inline void sql(const fs::path& database, const std::string& statement) {
 
 // The first column of the first row, or "" for NULL and for no row.
 inline std::string sqlText(const fs::path& database, const std::string& query) {
-    sqlite3* db = nullptr;
-    require(sqlite3_open_v2(database.string().c_str(), &db, SQLITE_OPEN_READONLY, nullptr) == SQLITE_OK, "sqlite open");
-    (void)sqlite3_busy_timeout(db, 5000);
-    sqlite3_stmt* statement = nullptr;
-    std::string out;
-    const bool prepared = sqlite3_prepare_v2(db, query.c_str(), -1, &statement, nullptr) == SQLITE_OK;
-    if (prepared && sqlite3_step(statement) == SQLITE_ROW) {
-        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): SQLite text is UTF-8 bytes
-        if (const auto* value = reinterpret_cast<const char*>(sqlite3_column_text(statement, 0))) out = value;
+    // Open read-write (without CREATE) so SQLite can run WAL recovery after a daemon crash on Windows;
+    // retry transient SQLITE_IOERR / SQLITE_BUSY while a crashing process finishes unmapping -wal/-shm.
+    const auto deadline = Clock::now() + milliseconds(5000);
+    int lastRc = SQLITE_OK;
+    int lastExt = SQLITE_OK;
+    std::string lastErr;
+    while (true) {
+        sqlite3* db = nullptr;
+        const int openRc = sqlite3_open_v2(database.string().c_str(), &db, SQLITE_OPEN_READWRITE, nullptr);
+        if (openRc != SQLITE_OK) {
+            lastRc = openRc;
+            lastExt = db != nullptr ? sqlite3_extended_errcode(db) : openRc;
+            lastErr = db != nullptr ? sqlite3_errmsg(db) : "sqlite open failed";
+            if (db != nullptr) (void)sqlite3_close(db);
+            const int primary = lastRc & 0xFF;
+            if ((primary == SQLITE_IOERR || primary == SQLITE_BUSY || primary == SQLITE_LOCKED) &&
+                Clock::now() < deadline) {
+                std::this_thread::sleep_for(milliseconds(25));
+                continue;
+            }
+            require(false, "sqlite open (" + std::to_string(lastExt) + "): " + lastErr);
+        }
+        (void)sqlite3_busy_timeout(db, 5000);
+        sqlite3_stmt* statement = nullptr;
+        std::string out;
+        const int rc = sqlite3_prepare_v2(db, query.c_str(), -1, &statement, nullptr);
+        if (rc == SQLITE_OK) {
+            const int stepRc = sqlite3_step(statement);
+            if (stepRc == SQLITE_ROW) {
+                // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): SQLite text is UTF-8 bytes
+                if (const auto* value = reinterpret_cast<const char*>(sqlite3_column_text(statement, 0))) out = value;
+            }
+            const bool retryStep =
+                stepRc != SQLITE_ROW && stepRc != SQLITE_DONE &&
+                ((stepRc & 0xFF) == SQLITE_IOERR || (stepRc & 0xFF) == SQLITE_BUSY || (stepRc & 0xFF) == SQLITE_LOCKED);
+            if (retryStep) {
+                lastRc = stepRc;
+                lastExt = sqlite3_extended_errcode(db);
+                lastErr = sqlite3_errmsg(db);
+            }
+            (void)sqlite3_finalize(statement);
+            (void)sqlite3_close(db);
+            if (!retryStep) {
+                require(stepRc == SQLITE_ROW || stepRc == SQLITE_DONE,
+                        "sql step failed (" + std::to_string(stepRc) + "): " + query);
+                return out;
+            }
+            if (Clock::now() < deadline) {
+                std::this_thread::sleep_for(milliseconds(25));
+                continue;
+            }
+            require(false, "sql failed (" + std::to_string(lastExt) + "): " + query + ": " + lastErr);
+        }
+        lastRc = rc;
+        lastExt = sqlite3_extended_errcode(db);
+        lastErr = sqlite3_errmsg(db);
+        (void)sqlite3_finalize(statement);
+        (void)sqlite3_close(db);
+        const int primary = lastRc & 0xFF;
+        if ((primary == SQLITE_IOERR || primary == SQLITE_BUSY || primary == SQLITE_LOCKED) &&
+            Clock::now() < deadline) {
+            std::this_thread::sleep_for(milliseconds(25));
+            continue;
+        }
+        require(false, "sql failed (" + std::to_string(lastExt) + "): " + query + ": " + lastErr);
     }
-    (void)sqlite3_finalize(statement);
-    (void)sqlite3_close(db);
-    require(prepared, "sql failed: " + query);
-    return out;
 }
 
 // Runs posted functions on the thread that calls drain(). Thread-safe:

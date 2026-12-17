@@ -1,3 +1,4 @@
+import { drainMergedStreamFrames } from "../lib/stream-frame-coalesce.js";
 import { ROOT_CONTEXT, propagation, trace, isSpanContextValid } from "@opentelemetry/api";
 import { collapseComfyGraph, exposeComfyInterface, missingPackDetailsOf, type JobUpdate } from "@nodetool-ai/protocol";
 import { getRegisteredRunTrace } from "@nodetool-ai/models";
@@ -2309,7 +2310,10 @@ export class JobExecutionManager {
       while (active.context.hasMessages()) {
         const msg = active.context.popMessage();
         if (!msg) break;
-        const outbound: Record<string, unknown> = { ...msg };
+        const outbound: Record<string, unknown> = drainMergedStreamFrames(
+          { ...msg },
+          active.context
+        );
         outbound.job_id ??= active.jobId;
         outbound.workflow_id ??= active.workflowId;
         // Leave a nullish error untouched (the kernel stamps `error: null` on

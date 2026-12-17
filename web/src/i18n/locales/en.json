@@ -9551,6 +9551,10 @@
           "button": "Get Morse API key",
           "tooltip": "Go to Morse API keys page"
         },
+        "ATLARA_API_KEY": {
+          "button": "Get Atlara API key",
+          "tooltip": "Go to Atlara API keys page"
+        },
         "HF_TOKEN": {
           "button": "Get Hugging Face token",
           "tooltip": "Go to Hugging Face tokens page"

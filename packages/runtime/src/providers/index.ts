@@ -218,6 +218,28 @@ export {
   setGoogleFlowTabFactory
 } from "./google-flow-provider.js";
 export { GOOGLE_FLOW_IMAGE_MODELS, GOOGLE_FLOW_VIDEO_MODELS } from "./google-flow-models.js";
+export {
+  SunoProvider,
+  SUNO_DEFAULT_MODEL,
+  setSunoMaxConcurrency,
+  setSunoTab,
+  setSunoTabFactory
+} from "./suno-provider.js";
+export {
+  SUNO_DEFAULT_IMAGE_MODEL,
+  SUNO_DEFAULT_VIDEO_MODEL,
+  SUNO_IMAGE_MODELS,
+  SUNO_MODEL_SPECS,
+  SUNO_MUSIC_MODELS,
+  SUNO_SOUND_MODELS,
+  SUNO_SOUNDS_MODEL,
+  SUNO_SPEECH_MODEL,
+  SUNO_STEM_MODELS,
+  SUNO_STEMS_ALL_MODEL,
+  SUNO_STEMS_VOCALS_MODEL,
+  SUNO_TTS_MODELS,
+  SUNO_VIDEO_MODELS
+} from "./suno-models.js";
 export { GeminiVertexProvider } from "./gemini-vertex-provider.js";
 export {
   ToolCallTextFilter,
@@ -307,6 +329,7 @@ export { RuncrateProvider } from "./runcrate-provider.js";
 export { StandardComputeProvider } from "./standardcompute-provider.js";
 export { UberLLMProvider } from "./uberllm-provider.js";
 export { MorseProvider } from "./morse-provider.js";
+export { AtlaraProvider } from "./atlara-provider.js";
 export { TogetherProvider } from "./together-provider.js";
 export { AlibabaProvider } from "./alibaba-provider.js";
 export { BytePlusProvider } from "./byteplus-provider.js";
@@ -560,6 +583,7 @@ export type {
   RemoveBackgroundParams,
   MusicConditioning,
   MusicModel,
+  SoundModel,
   AudioToAudioModel,
   AudioToAudioParams,
   EmbeddingModel,
@@ -590,6 +614,15 @@ export type {
   ImageTo3DParams,
   TextToImageParams,
   TextToMusicParams,
+  TextToSoundParams,
+  MusicSourceParams,
+  MusicCoverParams,
+  MusicExtendParams,
+  MusicInpaintMode,
+  MusicInpaintParams,
+  StemSeparationParams,
+  AudioStem,
+  StemSeparationResult,
   ImageToImageParams,
   InpaintingParams,
   SegmentImageParams,

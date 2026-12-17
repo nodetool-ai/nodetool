@@ -35,6 +35,7 @@ import type {
   MusicInpaintMode,
   MusicSourceParams,
   TextToMusicParams,
+  TextToSoundParams,
   OutpaintPadding,
   ReferenceToVideoInputs,
   SegmentPoint
@@ -233,6 +234,26 @@ export function textToMusicParams(
     ...musicSourceParams(params, req, signal),
     prompt: String(params.prompt ?? ""),
     durationSeconds: optionalNumber(params.duration_seconds)
+  };
+}
+
+export function textToSoundParams(
+  req: ProviderPredictionRequest,
+  signal: AbortSignal | undefined
+): TextToSoundParams {
+  const params = req.params ?? {};
+  return {
+    signal,
+    model: { id: req.model, name: req.model, provider: req.provider },
+    prompt: String(params.prompt ?? ""),
+    durationSeconds: optionalNumber(params.duration_seconds),
+    loop: isBoolean(params.loop) ? params.loop : undefined,
+    bpm: optionalNumber(params.bpm),
+    audioFormat: optionalString(params.audioFormat),
+    timeoutSeconds: optionalNumber(params.timeout_seconds),
+    providerOptions: isRecord(params.provider_options)
+      ? params.provider_options
+      : undefined
   };
 }
 
@@ -730,6 +751,8 @@ export async function dispatchCapability(
       });
     case "text_to_music":
       return provider.textToMusic(textToMusicParams(req, signal));
+    case "text_to_sound":
+      return provider.textToSound(textToSoundParams(req, signal));
     case "music_cover":
       return provider.musicCover(params.audio as Uint8Array, {
         ...musicSourceParams(params, req, signal),

@@ -10,6 +10,7 @@
 #include <QEventLoop>
 #include <QHash>
 #include <QMessageAuthenticationCode>
+#include <QMetaObject>
 #include <QMutex>
 #include <QMutexLocker>
 #include <QPointer>
@@ -19,6 +20,7 @@
 #include <QTimer>
 #include <QUrl>
 
+#include <deque>
 #include <functional>
 #include <future>
 #include <memory>
@@ -107,28 +109,78 @@ public:
     }
 
 private:
+    struct PendingRequest {
+        QByteArray head;
+        QByteArray body;
+    };
+
+    struct ConnectionState {
+        QByteArray buffer;
+        std::deque<PendingRequest> queue;
+        bool draining = false;
+    };
+
     void accept(QTcpSocket* socket) {
-        // native-rules #1: std::shared_ptr without a comment saying why unique ownership is impossible
-        auto buffer = std::make_shared<QByteArray>();
-        QObject::connect(socket, &QTcpSocket::readyRead, socket, [this, socket, buffer]() {
-            buffer->append(socket->readAll());
-            int end;
-            while ((end = buffer->indexOf("\r\n\r\n")) >= 0) {
-                const QByteArray head = buffer->left(end);
+        QPointer<TestHttpServer> self(this);
+        QPointer<QTcpSocket> guard(socket);
+        QObject::connect(socket, &QObject::destroyed, this, [this, socket]() {
+            m_connections.remove(socket);
+        });
+        QObject::connect(socket, &QTcpSocket::readyRead, this, [self, guard]() {
+            if (!self || !guard) return;
+            auto& state = self->m_connections[guard.data()];
+            state.buffer.append(guard->readAll());
+            bool enqueued = false;
+            for (;;) {
+                const int end = state.buffer.indexOf("\r\n\r\n");
+                if (end < 0) break;
+                const QByteArray head = state.buffer.left(end);
                 qint64 length = 0;
                 for (const QByteArray& line : head.split('\n')) {
                     if (line.toLower().startsWith("content-length:")) length = line.mid(15).trimmed().toLongLong();
                 }
-                if (buffer->size() < end + 4 + length) return;  // wait for the whole body
-                const QByteArray body = buffer->mid(end + 4, length);
-                buffer->remove(0, end + 4 + length);
-                handle(socket, head, body);
+                if (state.buffer.size() < end + 4 + length) break;  // wait for the whole body
+                const QByteArray body = state.buffer.mid(end + 4, length);
+                state.buffer.remove(0, end + 4 + length);
+                state.queue.push_back(PendingRequest{head, body});
+                enqueued = true;
+            }
+            // Never invoke test handlers synchronously inside readyRead: handlers
+            // that spin a nested event loop (e.g. QTest::qWait) can let
+            // disconnected -> deleteLater() destroy the QTcpSocket while Qt's
+            // QAbstractSocketPrivate::canReadNotification() is still on the stack
+            // and about to emit QIODevice::channelReadyRead().
+            if (enqueued && !state.draining) {
+                state.draining = true;
+                QMetaObject::invokeMethod(
+                    self,
+                    [self, guard]() {
+                        if (self) self->drain(guard);
+                    },
+                    Qt::QueuedConnection);
             }
         });
         QObject::connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
     }
 
+    void drain(const QPointer<QTcpSocket>& guard) {
+        QPointer<TestHttpServer> self(this);
+        while (self && guard) {
+            auto it = m_connections.find(guard.data());
+            if (it == m_connections.end() || it->queue.empty()) {
+                if (it != m_connections.end()) it->draining = false;
+                return;
+            }
+            PendingRequest next = std::move(it->queue.front());
+            it->queue.pop_front();
+            // Re-lookup on the next iteration: handle() may spin a nested event
+            // loop, which can destroy the socket or rehash m_connections.
+            handle(guard, next.head, next.body);
+        }
+    }
+
     void writeHead(QTcpSocket* s, int status, const char* reason, const QHash<QByteArray, QByteArray>& headers) {
+        if (!s || !s->isOpen()) return;
         QByteArray out = "HTTP/1.1 " + QByteArray::number(status) + ' ' + reason + "\r\n";
         auto combined = m_headers;
         if (!m_instanceProof.isEmpty()) {
@@ -141,6 +193,9 @@ private:
     }
 
     void handle(QTcpSocket* socket, const QByteArray& head, const QByteArray& requestBody = {}) {
+        QPointer<TestHttpServer> self(this);
+        QPointer<QTcpSocket> guard(socket);
+        if (!guard) return;
         const QList<QByteArray> lines = head.split('\n');
         const QList<QByteArray> requestLine = lines.value(0).trimmed().split(' ');
         RecordedRequest req;
@@ -163,18 +218,21 @@ private:
 
         if ((path.startsWith("/trpc/") || path == "/api/assets") && req.method == "POST" && m_post) {
             const QByteArray body = m_post(path, requestBody);
-            writeHead(socket, 200, "OK",
+            if (!self || !guard || !guard->isOpen()) return;
+            writeHead(guard, 200, "OK",
                       {{"Content-Type", "application/json"}, {"Content-Length", QByteArray::number(body.size())}});
-            socket->write(body);
+            guard->write(body);
             return;
         }
         if (path.startsWith("/trpc/") && m_json) {
             const QByteArray body = m_json(path, url);
-            writeHead(socket, 200, "OK",
+            if (!self || !guard || !guard->isOpen()) return;
+            writeHead(guard, 200, "OK",
                       {{"Content-Type", "application/json"}, {"Content-Length", QByteArray::number(body.size())}});
-            socket->write(body);
+            guard->write(body);
             return;
         }
+        if (!guard || !guard->isOpen()) return;
         ServedFile* f = nullptr;
         {
             QMutexLocker l(&m_mutex);
@@ -232,7 +290,6 @@ private:
         // native-rules #1: std::shared_ptr without a comment saying why unique ownership is impossible
         auto offset = std::make_shared<qint64>(0);
         auto* timer = new QTimer(socket);
-        QPointer<QTcpSocket> guard(socket);
         QObject::connect(timer, &QTimer::timeout, socket, [guard, timer, offset, body, limit, drop]() {
             if (!guard) return;
             const qint64 n = std::min<qint64>(16 * 1024, limit - *offset);
@@ -248,12 +305,14 @@ private:
         timer->start(f->chunkDelayMs);
     }
 
-    QTcpServer m_server;
     mutable QMutex m_mutex;
+    QHash<QTcpSocket*, ConnectionState> m_connections;
     QHash<QByteArray, ServedFile> m_files;
     std::vector<RecordedRequest> m_requests;
     JsonHandler m_json;
     PostHandler m_post;
     QHash<QByteArray, QByteArray> m_headers;
     QByteArray m_instanceSecret, m_instanceProof;
+    // Declared last so child QTcpSockets are destroyed before m_connections and handlers.
+    QTcpServer m_server;
 };

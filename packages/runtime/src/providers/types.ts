@@ -129,6 +129,19 @@ export interface MusicModel {
 }
 
 /**
+ * A sound-effect / foley / loop generator model (`text_to_sound`).
+ */
+export interface SoundModel {
+  id: string;
+  name: string;
+  provider: ProviderId;
+  /** Capability hints, e.g. `["text_to_sound"]`. */
+  supportedTasks?: string[];
+  /** Execution adapter facts reported by the local worker without loading weights. */
+  adapter?: ModelAdapterInfo;
+}
+
+/**
  * A model that takes audio and hands back audio: voice conversion, isolation
  * and denoise, stem separation, audio super-resolution, audio inpaint/extend.
  * None of these generate from a prompt alone, so they belong in no TTS or
@@ -963,6 +976,29 @@ export interface AudioStem {
 
 export interface StemSeparationResult {
   stems: AudioStem[];
+}
+
+/**
+ * Generate a sound effect, foley clip, one-shot, or loop from a text prompt
+ * (`text_to_sound`). Resolves to an encoded audio file (mp3/wav/m4a).
+ */
+export interface TextToSoundParams {
+  signal?: AbortSignal;
+  model: SoundModel;
+  /** Free-text description of the desired sound effect or loop. */
+  prompt: string;
+  /** Requested duration in seconds when the provider supports it. */
+  durationSeconds?: number | null;
+  /** Generate a seamless loop (`true`) or a one-shot (`false`, default). */
+  loop?: boolean | null;
+  /** Optional tempo in beats per minute for rhythmic loops or stingers. */
+  bpm?: number | null;
+  /** Requested output container hint (e.g. "mp3", "wav", "m4a"). */
+  audioFormat?: string | null;
+  /** Per-call timeout. Providers translate this into a max polling window. */
+  timeoutSeconds?: number | null;
+  /** Provider-specific extra options. */
+  providerOptions?: Record<string, unknown> | null;
 }
 
 export interface TextToVideoParams {

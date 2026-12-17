@@ -28,6 +28,8 @@ import {
   collectWorkflowAssets,
   mediaExtension,
   transformMediaRefs,
+  type GraphJsonObject,
+  type MediaRef,
   type WorkflowGraphLike
 } from "./package-asset-export.js";
 import { isString } from "@nodetool-ai/protocol";
@@ -53,7 +55,7 @@ export interface BundledWorkflow {
   description?: string;
   tags?: string[];
   run_mode?: string | null;
-  settings?: Record<string, unknown> | null;
+  settings?: GraphJsonObject | null;
   graph: WorkflowGraphLike;
 }
 
@@ -248,6 +250,8 @@ export function unpackWorkflowBundle(zipBytes: Uint8Array): UnpackedBundle {
   if (!manifestEntry) {
     throw new Error("Invalid bundle: missing manifest.json");
   }
+  // SAFETY: manifest.json is written by packWorkflowBundle. format and
+  // version are validated on the next lines before any other field is read.
   const manifest = JSON.parse(
     strFromU8(manifestEntry)
   ) as WorkflowBundleManifest;
@@ -261,6 +265,8 @@ export function unpackWorkflowBundle(zipBytes: Uint8Array): UnpackedBundle {
   }
 
   const parseWorkflow = (path: string): BundledWorkflow => {
+    // SAFETY: the workflow file is written by packWorkflowBundle. The graph
+    // is checked right below and each field is read defensively afterwards.
     const wf = JSON.parse(strFromU8(entries[path])) as BundledWorkflow;
     if (!wf.graph?.nodes) {
       throw new Error(`Invalid bundle: ${path} has no graph`);
@@ -374,7 +380,7 @@ export async function importWorkflowBundle(
   const missing = new Set<string>();
   const resolvedByFile = new Map<string, { uri: string; assetId?: string }>();
 
-  const rewriteRef = async (ref: Record<string, unknown>): Promise<void> => {
+  const rewriteRef = async (ref: MediaRef): Promise<void> => {
     const uri = isString(ref.uri) ? ref.uri : "";
     if (!uri.startsWith(WORKFLOW_BUNDLE_SCHEME)) {
       return;

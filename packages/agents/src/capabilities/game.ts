@@ -160,31 +160,39 @@ function outline(document: GameDocument): Record<string, unknown> {
 }
 
 function inputFrames(value: unknown, requiredTicks = 0): GameInputFrame[] | { error: string } {
-  if (value === undefined) value = [];
-  if (!Array.isArray(value)) return { error: "inputs must be an array" };
+  const items = value === undefined ? [] : value;
+  if (!Array.isArray(items)) return { error: "inputs must be an array" };
+  const tooManyTicks = { error: `inputs must total at most ${MAX_PLAYTEST_TICKS} ticks` };
   const frames: GameInputFrame[] = [];
-  for (const item of value) {
+  for (const item of items) {
     const parsed = gameInputFrame.safeParse(item);
     if (!parsed.success) return { error: "Invalid input frame" };
     const repeats = typeof item === "object" && item !== null && "ticks" in item ? item.ticks : 1;
-    if (!Number.isSafeInteger(repeats) || typeof repeats !== "number" || repeats < 1 || frames.length + repeats > MAX_PLAYTEST_TICKS) {
-      return { error: `inputs must total at most ${MAX_PLAYTEST_TICKS} ticks` };
+    if (typeof repeats !== "number" || !Number.isSafeInteger(repeats) || repeats < 1 || frames.length + repeats > MAX_PLAYTEST_TICKS) {
+      return tooManyTicks;
     }
-    for (let index = 0; index < repeats; index += 1) {
-      frames.push({ pressed: parsed.data.pressed, justPressed: index === 0 ? parsed.data.justPressed : [] });
+    const { pressed, justPressed } = parsed.data;
+    frames.push({ pressed, justPressed });
+    for (let index = 1; index < repeats; index += 1) {
+      frames.push({ pressed, justPressed: [] });
     }
   }
-  if (requiredTicks > MAX_PLAYTEST_TICKS) return { error: `inputs must total at most ${MAX_PLAYTEST_TICKS} ticks` };
+  if (requiredTicks > MAX_PLAYTEST_TICKS) return tooManyTicks;
   while (frames.length < requiredTicks) frames.push({ pressed: [], justPressed: [] });
   return frames;
 }
 
 function captureTicks(value: unknown, fallback: number[]): number[] | { error: string } {
   const ticks = value === undefined ? fallback : value;
-  if (!Array.isArray(ticks) || ticks.length > MAX_CAPTURE_FRAMES || ticks.some((tick) => !Number.isSafeInteger(tick) || tick < 0 || tick > MAX_PLAYTEST_TICKS)) {
+  const isValidTick = (tick: unknown): boolean => Number.isSafeInteger(tick) && (tick as number) >= 0 && (tick as number) <= MAX_PLAYTEST_TICKS;
+  if (!Array.isArray(ticks) || ticks.length > MAX_CAPTURE_FRAMES || !ticks.every(isValidTick)) {
     return { error: `ticks must contain at most ${MAX_CAPTURE_FRAMES} values between 0 and ${MAX_PLAYTEST_TICKS}` };
   }
   return [...new Set(ticks)].sort((a, b) => a - b);
+}
+
+function imageReference(saved: Awaited<ReturnType<typeof persistOutput>>): Record<string, unknown> {
+  return { type: "image", asset_id: saved.asset_id, uri: saved.asset_uri ?? saved.path, path: saved.path, mime_type: saved.mime_type };
 }
 
 async function captureFrames(run: CapabilityRun, user: string, document: LegacyGameDocument, ticks: readonly number[], inputs: readonly GameInputFrame[], seed: number, options: { camera?: unknown; scale?: unknown; sheet?: unknown; overlays?: unknown; deadlineAt?: number }): Promise<unknown> {
@@ -221,6 +229,12 @@ async function captureFrames(run: CapabilityRun, user: string, document: LegacyG
     assetCache.set(assetId, bytes);
     return bytes;
   };
+  const cameraOption = options.camera !== null && typeof options.camera === "object" ? (options.camera as Record<string, unknown>) : undefined;
+  const cameraOverride = cameraOption && [cameraOption.x, cameraOption.y, cameraOption.zoom].every((value) => typeof value === "number" && Number.isFinite(value)) && (cameraOption.zoom as number) > 0
+    ? { x: cameraOption.x as number, y: cameraOption.y as number, zoom: cameraOption.zoom as number }
+    : undefined;
+  const scale = typeof options.scale === "number" && Number.isFinite(options.scale) && options.scale > 0 && options.scale <= 4 ? options.scale : 1;
+  const overlays = Array.isArray(options.overlays) ? options.overlays.filter((value): value is string => typeof value === "string") : [];
   const session = await createScriptedGameSession(document, seed);
   const entries: Array<{ tick: number; png: Uint8Array; visible_entities: unknown[]; hud_texts: string[]; diagnostics: string[] }> = [];
   try {
@@ -242,15 +256,8 @@ async function captureFrames(run: CapabilityRun, user: string, document: LegacyG
       if (budgetReached()) {
         break;
       }
-      let frame: GameRenderFrame = session.frame();
-      const camera = options.camera;
-      if (camera && typeof camera === "object") {
-        const c = camera as Record<string, unknown>;
-        if ([c.x, c.y, c.zoom].every((value) => typeof value === "number" && Number.isFinite(value)) && (c.zoom as number) > 0) {
-          frame = { ...frame, camera: { x: c.x as number, y: c.y as number, zoom: c.zoom as number } };
-        }
-      }
-      const scale = typeof options.scale === "number" && Number.isFinite(options.scale) && options.scale > 0 && options.scale <= 4 ? options.scale : 1;
+      const sessionFrame: GameRenderFrame = session.frame();
+      const frame: GameRenderFrame = cameraOverride ? { ...sessionFrame, camera: cameraOverride } : sessionFrame;
       const start = diagnostics.length;
       let png: Uint8Array;
       try {
@@ -263,7 +270,6 @@ async function captureFrames(run: CapabilityRun, user: string, document: LegacyG
         break;
       }
       const pixelScale = frame.pixelsPerUnit * frame.camera.zoom * scale;
-      const overlays = Array.isArray(options.overlays) ? options.overlays.filter((value): value is string => typeof value === "string") : [];
       if (overlays.length > 0) {
         const { createCanvas, loadImage } = await loadCanvas();
         const source = await loadImage(Buffer.from(png));
@@ -317,12 +323,12 @@ async function captureFrames(run: CapabilityRun, user: string, document: LegacyG
     const { composeContactSheet } = await import("../timeline-preview/sheet.js");
     const sheet = await composeContactSheet(entries.map((entry) => ({ label: `Tick ${entry.tick}`, png: entry.png })));
     const saved = await persistOutput(run.context, sheet.png, { namePrefix: `game-${document.id}-sheet`, mime: "image/png" });
-    return { ...outcome, image: { type: "image", asset_id: saved.asset_id, uri: saved.asset_uri ?? saved.path, path: saved.path, mime_type: saved.mime_type }, frames: entries.map(({ tick, visible_entities, hud_texts, diagnostics }) => ({ tick, visible_entities, hud_texts, diagnostics })) };
+    return { ...outcome, image: imageReference(saved), frames: entries.map(({ tick, visible_entities, hud_texts, diagnostics }) => ({ tick, visible_entities, hud_texts, diagnostics })) };
   }
   const frames = [];
   for (const entry of entries) {
     const saved = await persistOutput(run.context, entry.png, { namePrefix: `game-${document.id}-tick-${entry.tick}`, mime: "image/png" });
-    frames.push({ tick: entry.tick, image: { type: "image", asset_id: saved.asset_id, uri: saved.asset_uri ?? saved.path, path: saved.path, mime_type: saved.mime_type }, visible_entities: entry.visible_entities, hud_texts: entry.hud_texts, diagnostics: entry.diagnostics });
+    frames.push({ tick: entry.tick, image: imageReference(saved), visible_entities: entry.visible_entities, hud_texts: entry.hud_texts, diagnostics: entry.diagnostics });
   }
   return { ...outcome, frames };
 }

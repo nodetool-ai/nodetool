@@ -9547,6 +9547,10 @@
           "button": "Få Morse API-nøkkel",
           "tooltip": "Gå til Morse-plattformen for å få API-nøkkelen din"
         },
+        "ATLARA_API_KEY": {
+          "button": "Få Atlara API-nøkkel",
+          "tooltip": "Gå til Atlara-plattformen for å få API-nøkkelen din"
+        },
         "API_ROUTE_API_KEY": {
           "button": "Få API-rutenøkkel",
           "tooltip": "Gå til API Route API-nøkler-siden"

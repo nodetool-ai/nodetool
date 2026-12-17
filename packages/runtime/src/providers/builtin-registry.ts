@@ -129,6 +129,11 @@ registerBuiltinProvider(
   {}
 );
 registerBuiltinProvider(
+  PROVIDER_IDS.SUNO,
+  () => import("./suno-provider.js").then((m) => m.SunoProvider),
+  {}
+);
+registerBuiltinProvider(
   PROVIDER_IDS.GEMINI,
   () => import("./gemini-provider.js").then((m) => m.GeminiProvider),
   { GEMINI_API_KEY: "" }
@@ -344,6 +349,11 @@ registerBuiltinProvider(
   PROVIDER_IDS.MORSE,
   () => import("./morse-provider.js").then((m) => m.MorseProvider),
   { MORSE_API_KEY: "" }
+);
+registerBuiltinProvider(
+  PROVIDER_IDS.ATLARA,
+  () => import("./atlara-provider.js").then((m) => m.AtlaraProvider),
+  { ATLARA_API_KEY: "" }
 );
 registerBuiltinProvider(
   PROVIDER_IDS.TOGETHER,

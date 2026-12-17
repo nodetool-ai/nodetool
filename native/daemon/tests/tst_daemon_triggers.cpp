@@ -37,6 +37,52 @@ namespace {
 
 std::string gSelfExe;
 
+#if !defined(_WIN32)
+std::int64_t readLockPid(const fs::path& lockPath) {
+    std::ifstream in(lockPath);
+    std::int64_t pid = 0;
+    if (in >> pid && pid > 0) return pid;
+    return 0;
+}
+
+// Ensures a directly forked child daemon is stopped and reaped if an assertion throws,
+// preventing orphaned daemons from holding CTest stdout/stderr pipes open until timeout.
+class ChildProcessReaper {
+public:
+    explicit ChildProcessReaper(pid_t pid) noexcept : m_pid(pid) {}
+    ChildProcessReaper(const ChildProcessReaper&) = delete;
+    ChildProcessReaper& operator=(const ChildProcessReaper&) = delete;
+    ~ChildProcessReaper() {
+        if (m_pid > 0) {
+            (void)::kill(m_pid, SIGTERM);
+            for (int i = 0; i < 40; ++i) {
+                int status = 0;
+                if (::waitpid(m_pid, &status, WNOHANG) == m_pid) {
+                    m_pid = -1;
+                    return;
+                }
+                std::this_thread::sleep_for(milliseconds(25));
+            }
+            (void)::kill(m_pid, SIGKILL);
+            int status = 0;
+            (void)::waitpid(m_pid, &status, 0);
+            m_pid = -1;
+        }
+    }
+
+    void waitCleanly() noexcept {
+        if (m_pid > 0) {
+            int status = 0;
+            (void)::waitpid(m_pid, &status, 0);
+            m_pid = -1;
+        }
+    }
+
+private:
+    pid_t m_pid = -1;
+};
+#endif
+
 std::int64_t mustIso(std::string_view iso) {
     const auto parsed = triggers::parseIsoMs(iso);
     require(parsed.has_value(), "failed to parse ISO timestamp: " + std::string(iso));
@@ -743,6 +789,7 @@ void testRestartAndCrashRecoveryNoEditor() {
             ::execv(NODETOOL_DAEMON_BIN, argv.data());
             ::_exit(127);
         }
+        ChildProcessReaper daemonGuard(daemonPid);
 
         // Wait for restarted daemon to resume the schedule with ZERO editors connected!
         require(waitFor([&] { return countLines(runLog) > runsBeforeRestart; }, milliseconds(10000)),
@@ -789,10 +836,28 @@ void testRestartAndCrashRecoveryNoEditor() {
 
         // SIGKILL the active scheduler while daemon is serving with NO editor connected!
         require(::kill(static_cast<pid_t>(schedPid1), SIGKILL) == 0, "SIGKILL scheduler");
-        const std::size_t runsAfterKill = countLines(runLog);
 
-        // Wait for daemon supervisor to respawn ONE new scheduler and resume firing without an editor!
-        require(waitFor([&] { return countLines(runLog) > runsAfterKill; }, milliseconds(10000)),
+        // Wait (with zero clients connected) until the killed scheduler is gone and the daemon
+        // supervisor has respawned a replacement scheduler holding scheduler.lock. Waiting for
+        // respawn BEFORE sampling runLog prevents an in-flight fake-runner from schedPid1 from
+        // satisfying the runLog check while schedulerPid is still 0 in backoff (e.g. under TSan).
+        const fs::path schedLock = f.dir / "scheduler.lock";
+        std::int64_t respawnedLockPid = 0;
+        require(waitFor([&] {
+                    if (::kill(static_cast<pid_t>(schedPid1), 0) == 0) return false;
+                    const std::int64_t pid = readLockPid(schedLock);
+                    if (pid > 0 && pid != schedPid1) {
+                        respawnedLockPid = pid;
+                        return true;
+                    }
+                    return false;
+                }, milliseconds(15000)),
+                "daemon supervisor respawned a replacement scheduler after SIGKILL with no editor connected");
+
+        const std::size_t runsAfterRespawn = countLines(runLog);
+
+        // Wait for the replacement scheduler to resume firing without an editor connected!
+        require(waitFor([&] { return countLines(runLog) > runsAfterRespawn; }, milliseconds(15000)),
                 "schedule resumed after SIGKILL of nodetool-scheduler with no editor connected");
 
         // Verify a single new scheduler PID replaced the killed one and schedPid1 is dead.
@@ -802,8 +867,9 @@ void testRestartAndCrashRecoveryNoEditor() {
             auto probe2 = okValue(Client::connect(opt), "probe after scheduler kill");
             const Json st = status(*probe2);
             const std::int64_t schedPid2 = st.at("schedulerPid").get<std::int64_t>();
-            require(schedPid2 > 0 && schedPid2 != schedPid1,
-                    "new scheduler pid (" + std::to_string(schedPid2) + ") replaced killed pid (" + std::to_string(schedPid1) + ")");
+            require(schedPid2 > 0 && schedPid2 != schedPid1 && schedPid2 == respawnedLockPid,
+                    "new scheduler pid (" + std::to_string(schedPid2) + ", lock " + std::to_string(respawnedLockPid) +
+                        ") replaced killed pid (" + std::to_string(schedPid1) + ")");
             require(::kill(static_cast<pid_t>(schedPid1), 0) != 0, "killed scheduler pid1 is gone (not two active schedulers)");
 
             // Disarm trigger and stop daemon cleanly.
@@ -812,8 +878,7 @@ void testRestartAndCrashRecoveryNoEditor() {
             close(probe2);
         }
 
-        int dStatus = 0;
-        (void)::waitpid(daemonPid, &dStatus, 0);
+        daemonGuard.waitCleanly();
         require(waitFor([&] { return !lockHeld(f.dir); }, milliseconds(6000)), "daemon exited cleanly");
         finish(f);
     }
@@ -1103,6 +1168,7 @@ void testMultiOwnerTriggers() {
         ::execv(NODETOOL_DAEMON_BIN, argv.data());
         ::_exit(127);
     }
+    ChildProcessReaper daemonGuard(daemonPid);
 
     require(waitFor([&] { return countLines(runLog) > runsBeforeRestart; }, milliseconds(10000)),
             "alice interval trigger resumed after daemon restart with no editor connected");
@@ -1128,8 +1194,7 @@ void testMultiOwnerTriggers() {
         close(probe);
     }
 
-    int dStatus = 0;
-    (void)::waitpid(daemonPid, &dStatus, 0);
+    daemonGuard.waitCleanly();
     require(waitFor([&] { return !lockHeld(f.dir); }, milliseconds(6000)), "multi-owner daemon exited cleanly");
     finish(f);
 }

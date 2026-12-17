@@ -49,6 +49,17 @@ function isResyncMarker(value: unknown): boolean {
   );
 }
 
+/**
+ * Models with no owner column whose changes no client reads. Publishing them
+ * would send each row id to every connected user and every replica.
+ */
+const UNPUBLISHED_RESOURCE_TYPES: ReadonlySet<string> = new Set([
+  "runevent",
+  "runinboxmessage",
+  "triggerinput",
+  "workflowshare"
+]);
+
 export function serializeModelChange(
   instance: DBModel,
   event: ModelChangeEvent,
@@ -187,6 +198,9 @@ const onModelChange = (
   event: ModelChangeEvent,
   meta?: ModelChangeMeta
 ): void => {
+  if (UNPUBLISHED_RESOURCE_TYPES.has(instance.constructor.name.toLowerCase())) {
+    return;
+  }
   resourceChangeBus.publish(serializeModelChange(instance, event, meta));
 };
 const onResourceEvent = (payload: ResourceChangePayload): void => {
