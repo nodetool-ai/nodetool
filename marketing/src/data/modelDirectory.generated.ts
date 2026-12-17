@@ -3961,7 +3961,7 @@ export const modelDirectory: ModelDirectoryGroup[] = [
   },
   {
     "kind": "image",
-    "total": 1131,
+    "total": 1135,
     "providers": [
       {
         "provider": "fal_ai",
@@ -5708,6 +5708,12 @@ export const modelDirectory: ModelDirectoryGroup[] = [
           },
           {
             "id": "luma/agent/uni-1/v1/text-to-image"
+          },
+          {
+            "id": "meta/muse-image-2"
+          },
+          {
+            "id": "meta/muse-image-2/edit"
           },
           {
             "id": "microsoft/mai-image-2.7/edit"
@@ -7552,6 +7558,27 @@ export const modelDirectory: ModelDirectoryGroup[] = [
         ]
       },
       {
+        "provider": "openrouter",
+        "models": [
+          {
+            "id": "google/gemini-2.5-flash-image",
+            "name": "Gemini 2.5 Flash Image"
+          },
+          {
+            "id": "google/gemini-nano-banana-3",
+            "name": "Nano Banana 3"
+          },
+          {
+            "id": "meta/muse-image-2",
+            "name": "Muse Image 2"
+          },
+          {
+            "id": "stabilityai/stable-diffusion-xl",
+            "name": "Stable Diffusion XL"
+          }
+        ]
+      },
+      {
         "provider": "toapis",
         "models": [
           {
@@ -7590,6 +7617,23 @@ export const modelDirectory: ModelDirectoryGroup[] = [
         ]
       },
       {
+        "provider": "meta",
+        "models": [
+          {
+            "id": "muse-image-1.0",
+            "name": "Muse Image 1.0"
+          },
+          {
+            "id": "muse-image-2.0",
+            "name": "Muse Image 2.0"
+          },
+          {
+            "id": "sam-3.1",
+            "name": "SAM 3.1"
+          }
+        ]
+      },
+      {
         "provider": "minimax",
         "models": [
           {
@@ -7601,36 +7645,6 @@ export const modelDirectory: ModelDirectoryGroup[] = [
           {
             "id": "image-01",
             "name": "MiniMax Image-01"
-          }
-        ]
-      },
-      {
-        "provider": "openrouter",
-        "models": [
-          {
-            "id": "google/gemini-2.5-flash-image",
-            "name": "Gemini 2.5 Flash Image"
-          },
-          {
-            "id": "google/gemini-nano-banana-3",
-            "name": "Nano Banana 3"
-          },
-          {
-            "id": "stabilityai/stable-diffusion-xl",
-            "name": "Stable Diffusion XL"
-          }
-        ]
-      },
-      {
-        "provider": "meta",
-        "models": [
-          {
-            "id": "muse-image-1.0",
-            "name": "Muse Image 1.0"
-          },
-          {
-            "id": "sam-3.1",
-            "name": "SAM 3.1"
           }
         ]
       },
@@ -7683,7 +7697,7 @@ export const modelDirectory: ModelDirectoryGroup[] = [
   },
   {
     "kind": "video",
-    "total": 1127,
+    "total": 1133,
     "providers": [
       {
         "provider": "fal_ai",
@@ -9529,6 +9543,21 @@ export const modelDirectory: ModelDirectoryGroup[] = [
           },
           {
             "id": "luma/agent/ray/v3.2/video-to-video"
+          },
+          {
+            "id": "meta/muse-video-2/continue-video"
+          },
+          {
+            "id": "meta/muse-video-2/image-to-video"
+          },
+          {
+            "id": "meta/muse-video-2/reference-to-video"
+          },
+          {
+            "id": "meta/muse-video-2/text-to-video"
+          },
+          {
+            "id": "meta/muse-video-2/video-to-video"
           },
           {
             "id": "minimax/h3-max-turbo/extend-video"
@@ -11441,6 +11470,15 @@ export const modelDirectory: ModelDirectoryGroup[] = [
         ]
       },
       {
+        "provider": "meta",
+        "models": [
+          {
+            "id": "muse-video-2.0",
+            "name": "Muse Video 2.0"
+          }
+        ]
+      },
+      {
         "provider": "zai",
         "models": [
           {
@@ -11457,7 +11495,7 @@ export const modelDirectory: ModelDirectoryGroup[] = [
   },
   {
     "kind": "audio",
-    "total": 276,
+    "total": 277,
     "providers": [
       {
         "provider": "fal_ai",
@@ -12355,6 +12393,10 @@ export const modelDirectory: ModelDirectoryGroup[] = [
           {
             "id": "lyria-3.5",
             "name": "Lyria 3.5"
+          },
+          {
+            "id": "lyria-4",
+            "name": "Lyria 4"
           }
         ]
       },

@@ -50,6 +50,72 @@ export const isCreateMode = (mode: string | null | undefined): mode is CreateMod
 export const createKindOf = (mode: CreateMode): CreateKind =>
   CREATE_KINDS.find((kind) => CREATE_KIND_MODES[kind].includes(mode)) ?? "image";
 
+export interface InferCreateModeOptions {
+  /**
+   * True when the selected `image` model supports `image_to_image` references
+   * natively in `image` mode instead of switching to `image_edit`.
+   */
+  supportsImageReferences?: boolean;
+}
+
+/**
+ * Infers the effective `CreateMode` for a kind from its attached references:
+ * - Image: `image` without image attachments; `image_edit` with images
+ *   (keeping `image` when the selected image model natively accepts
+ *   `image_to_image` references and `image_edit` was not explicitly requested).
+ * - Video: `retake` / `extend` (defaulting to `retake`) when a video is
+ *   attached; `reference_to_video` with 2+ images; `image_to_video` with 1
+ *   image; `video` with nothing attached.
+ * - Audio: `audio` (Speech) or `music`, preserved from `preferredMode`.
+ */
+export const inferCreateMode = (
+  kind: CreateKind,
+  references: readonly CreateReference[],
+  preferredMode?: CreateMode,
+  options?: InferCreateModeOptions
+): CreateMode => {
+  if (kind === "audio") {
+    return preferredMode === "music" ? "music" : "audio";
+  }
+
+  let imageCount = 0;
+  let videoCount = 0;
+  const seen = new Set<string>();
+  for (const item of references) {
+    if (seen.has(item.assetId)) {
+      continue;
+    }
+    seen.add(item.assetId);
+    const mediaKind = referenceKind(item);
+    if (mediaKind === "image") {
+      imageCount += 1;
+    } else if (mediaKind === "video") {
+      videoCount += 1;
+    }
+  }
+
+  if (kind === "image") {
+    if (imageCount === 0) {
+      return "image";
+    }
+    if (preferredMode === "image_edit") {
+      return "image_edit";
+    }
+    return options?.supportsImageReferences ? "image" : "image_edit";
+  }
+
+  if (videoCount > 0) {
+    return preferredMode === "extend" ? "extend" : "retake";
+  }
+  if (imageCount >= 2) {
+    return "reference_to_video";
+  }
+  if (imageCount === 1) {
+    return "image_to_video";
+  }
+  return "video";
+};
+
 /** A library asset attached to the prompt: a source, a start frame or a reference. */
 export interface CreateReference {
   assetId: string;
@@ -132,10 +198,16 @@ export interface CreateSessionSeed {
 
 interface CreateViewState {
   drafts: Record<string, CreateDraft>;
+  /** Ephemeral counter incremented when an entry point focuses the project feed prompt. */
+  focusRequest: number;
   startSession: (sessionId: string, seed?: CreateSessionSeed) => void;
   dropSession: (sessionId: string) => void;
   setMode: (sessionId: string, mode: CreateMode) => void;
-  setKind: (sessionId: string, kind: CreateKind) => void;
+  setKind: (
+    sessionId: string,
+    kind: CreateKind,
+    options?: InferCreateModeOptions
+  ) => void;
   setPrompt: (sessionId: string, prompt: string) => void;
   setBatch: (sessionId: string, batch: number) => void;
   setScope: (sessionId: string, scope: CreateScope) => void;
@@ -143,6 +215,7 @@ interface CreateViewState {
   addReferences: (sessionId: string, references: readonly CreateReference[]) => void;
   removeReference: (sessionId: string, assetId: string) => void;
   clearReferences: (sessionId: string) => void;
+  requestFocus: () => void;
 }
 
 /** A session's draft, or the empty one. */
@@ -221,15 +294,21 @@ export const useCreateViewStore = create<CreateViewState>()(
         });
       return {
         drafts: {},
+        focusRequest: 0,
         startSession: (sessionId, seed = {}) =>
           update(sessionId, (draft) => {
             const mode = seed.mode ?? draft.mode;
-            return {
+            const next: Partial<CreateDraft> = {
               mode,
-              kindModes: { ...draft.kindModes, [createKindOf(mode)]: mode },
-              ...(seed.prompt !== undefined && { prompt: seed.prompt }),
-              ...(seed.references && { references: dedupe([], seed.references) })
+              kindModes: { ...draft.kindModes, [createKindOf(mode)]: mode }
             };
+            if (seed.prompt !== undefined) {
+              next.prompt = seed.prompt;
+            }
+            if (seed.references) {
+              next.references = dedupe([], seed.references);
+            }
+            return next;
           }),
         dropSession: (sessionId) =>
           set((state) => {
@@ -241,7 +320,14 @@ export const useCreateViewStore = create<CreateViewState>()(
             mode,
             kindModes: { ...draft.kindModes, [createKindOf(mode)]: mode }
           })),
-        setKind: (sessionId, kind) => update(sessionId, (draft) => ({ mode: draft.kindModes[kind] })),
+        setKind: (sessionId, kind, options) =>
+          update(sessionId, (draft) => {
+            const preferred =
+              kind === "image" ? undefined : draft.kindModes[kind];
+            return {
+              mode: inferCreateMode(kind, draft.references, preferred, options)
+            };
+          }),
         setPrompt: (sessionId, prompt) => update(sessionId, () => ({ prompt })),
         setBatch: (sessionId, batch) => update(sessionId, () => ({ batch: clampCreateBatch(batch) })),
         setScope: (sessionId, scope) => update(sessionId, () => ({ scope })),
@@ -249,10 +335,25 @@ export const useCreateViewStore = create<CreateViewState>()(
         addReferences: (sessionId, references) =>
           update(sessionId, (draft) => ({ references: dedupe(draft.references, references) })),
         removeReference: (sessionId, assetId) =>
-          update(sessionId, (draft) => ({
-            references: draft.references.filter((item) => item.assetId !== assetId)
-          })),
-        clearReferences: (sessionId) => update(sessionId, () => ({ references: [] }))
+          update(sessionId, (draft) => {
+            const remaining = draft.references.filter(
+              (item) => item.assetId !== assetId
+            );
+            const kind = createKindOf(draft.mode);
+            const nextMode = inferCreateMode(kind, remaining, draft.mode, {
+              supportsImageReferences: draft.mode === "image"
+            });
+            if (nextMode !== draft.mode) {
+              return {
+                references: remaining,
+                mode: nextMode,
+                kindModes: { ...draft.kindModes, [kind]: nextMode }
+              };
+            }
+            return { references: remaining };
+          }),
+        clearReferences: (sessionId) => update(sessionId, () => ({ references: [] })),
+        requestFocus: () => set((state) => ({ focusRequest: state.focusRequest + 1 }))
       };
     },
     {

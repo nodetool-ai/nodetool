@@ -1,6 +1,7 @@
-import { useCallback, memo } from "react";
+import { useCallback, useMemo, memo } from "react";
 import { useTranslation } from "react-i18next";
 import type { SettingsDestination } from "../../stores/SettingsPageStore";
+import { Box, SPACING } from "../ui_primitives";
 
 const CATEGORY_KEYS: Record<string, string> = {
   Workspace: "screens4_6.settings.sidebar.categories.workspace",
@@ -22,6 +23,7 @@ const ITEM_KEYS: Record<string, string> = {
   "provider-catalog": "screens4_6.settings.sidebar.items.providerCatalog",
   "custom-providers": "screens4_6.settings.sidebar.items.customProviders",
   "provider-options": "screens4_6.settings.sidebar.items.providerOptions",
+  "providers-advanced": "screens4_6.settings.sections.advanced",
   // General
   appearance: "screens4_6.settings.sidebar.items.appearance",
   notifications: "screens4_6.settings.sections.notifications",
@@ -31,6 +33,7 @@ const ITEM_KEYS: Record<string, string> = {
   "canvas-navigation": "screens4_6.settings.sidebar.items.canvasNavigation",
   execution: "screens4_6.settings.sidebar.items.execution",
   "storage-history": "screens4_6.settings.sidebar.items.storageHistory",
+  "general-advanced": "screens4_6.settings.sections.advanced",
   // Agents & tools
   "tool-permissions": "screens4_6.settings.sidebar.items.toolPermissions",
   "mcp-integration": "screens4_6.settings.sidebar.items.mcpIntegration",
@@ -47,6 +50,7 @@ const ITEM_KEYS: Record<string, string> = {
   observability: "screens4_6.settings.sidebar.items.observability",
   "data-and-storage": "screens4_6.settings.sidebar.items.dataAndStorage",
   other: "screens4_6.settings.sidebar.items.other",
+  "integrations-advanced": "screens4_6.settings.sections.advanced",
   // Account & access
   "cloud-account": "screens4_6.settings.sidebar.items.cloudAccount",
   vaults: "screens4_6.settings.sidebar.items.vaults",
@@ -80,6 +84,8 @@ export interface SidebarDestination {
   id: SettingsDestination;
   label: string;
   items: SidebarItem[];
+  /** Optional group label (e.g. "Developer") to visually separate destinations in the rail. */
+  group?: string;
 }
 
 interface SettingsSidebarProps {
@@ -125,43 +131,131 @@ const SettingsSidebar = ({
     [onDestinationClick]
   );
 
+  const { primaryDestinations, groupedDestinations, orderedDestinations } =
+    useMemo(() => {
+      if (!destinations) {
+        return {
+          primaryDestinations: [] as SidebarDestination[],
+          groupedDestinations: [] as Array<{
+            label: string;
+            destinations: SidebarDestination[];
+          }>,
+          orderedDestinations: [] as SidebarDestination[]
+        };
+      }
+      const primary: SidebarDestination[] = [];
+      const groups = new Map<string, SidebarDestination[]>();
+      for (const destination of destinations) {
+        if (destination.group) {
+          const existing = groups.get(destination.group);
+          if (existing) {
+            existing.push(destination);
+          } else {
+            groups.set(destination.group, [destination]);
+          }
+        } else {
+          primary.push(destination);
+        }
+      }
+      const grouped = Array.from(groups.entries()).map(
+        ([label, groupItems]) => ({
+          label,
+          destinations: groupItems
+        })
+      );
+      const ordered = [
+        ...primary,
+        ...grouped.flatMap((entry) => entry.destinations)
+      ];
+      return {
+        primaryDestinations: primary,
+        groupedDestinations: grouped,
+        orderedDestinations: ordered
+      };
+    }, [destinations]);
+
   const handleTabKeyDown = useCallback(
     (event: React.KeyboardEvent<HTMLButtonElement>) => {
-      if (!destinations || !onDestinationClick || destinations.length === 0) {
+      if (!onDestinationClick || orderedDestinations.length === 0) {
         return;
       }
       const currentId = event.currentTarget.dataset
         .destinationId as SettingsDestination | undefined;
-      const currentIndex = destinations.findIndex((d) => d.id === currentId);
+      const currentIndex = orderedDestinations.findIndex(
+        (d) => d.id === currentId
+      );
       if (currentIndex === -1) {
         return;
       }
       let nextIndex: number | null = null;
       if (event.key === "ArrowDown") {
-        nextIndex = (currentIndex + 1) % destinations.length;
+        nextIndex = (currentIndex + 1) % orderedDestinations.length;
       } else if (event.key === "ArrowUp") {
         nextIndex =
-          (currentIndex - 1 + destinations.length) % destinations.length;
+          (currentIndex - 1 + orderedDestinations.length) %
+          orderedDestinations.length;
       } else if (event.key === "Home") {
         nextIndex = 0;
       } else if (event.key === "End") {
-        nextIndex = destinations.length - 1;
+        nextIndex = orderedDestinations.length - 1;
       }
       if (nextIndex !== null) {
         event.preventDefault();
-        const nextDest = destinations[nextIndex];
+        const nextDest = orderedDestinations[nextIndex];
         onDestinationClick(nextDest.id);
         const navEl = document.getElementById(`settings-nav-${nextDest.id}`);
         navEl?.focus();
       }
     },
-    [destinations, onDestinationClick]
+    [onDestinationClick, orderedDestinations]
   );
 
   const renderItemLabel = (item: SidebarItem): string =>
     ITEM_KEYS[item.id]
       ? t(ITEM_KEYS[item.id], { defaultValue: item.label })
       : item.label;
+
+  const renderDestination = (destination: SidebarDestination) => {
+    const isSelected = activeDestination === destination.id;
+    return (
+      <div key={destination.id} className="settings-nav-group">
+        <button
+          type="button"
+          id={`settings-nav-${destination.id}`}
+          aria-current={isSelected ? "page" : undefined}
+          data-destination-id={destination.id}
+          className={`settings-nav-destination${isSelected ? " active" : ""}`}
+          onClick={handleDestinationClick}
+          onKeyDown={handleTabKeyDown}
+        >
+          {destination.label}
+        </button>
+        {isSelected && destination.items.length > 0 && (
+          <div
+            className="settings-nav-subitems"
+            role="group"
+            aria-label={destination.label}
+          >
+            {destination.items.map((item) => {
+              const isActive = activeSection === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  data-section-id={item.id}
+                  className={`settings-sidebar-item settings-sidebar-subitem${isActive ? " active" : ""}`}
+                  aria-current={isActive ? "true" : undefined}
+                  onClick={handleItemClick}
+                >
+                  {renderItemLabel(item)}
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    );
+  };
 
   return (
     <nav
@@ -170,47 +264,33 @@ const SettingsSidebar = ({
     >
       {destinations ? (
         <div className="settings-nav-list">
-          {destinations.map((destination) => {
-            const isSelected = activeDestination === destination.id;
-            return (
-              <div key={destination.id} className="settings-nav-group">
-                <button
-                  type="button"
-                  id={`settings-nav-${destination.id}`}
-                  aria-current={isSelected ? "page" : undefined}
-                  data-destination-id={destination.id}
-                  className={`settings-nav-destination${isSelected ? " active" : ""}`}
-                  onClick={handleDestinationClick}
-                  onKeyDown={handleTabKeyDown}
-                >
-                  {destination.label}
-                </button>
-                {isSelected && destination.items.length > 0 && (
-                  <div
-                    className="settings-nav-subitems"
-                    role="group"
-                    aria-label={destination.label}
-                  >
-                    {destination.items.map((item) => {
-                      const isActive = activeSection === item.id;
-                      return (
-                        <button
-                          key={item.id}
-                          type="button"
-                          data-section-id={item.id}
-                          className={`settings-sidebar-item settings-sidebar-subitem${isActive ? " active" : ""}`}
-                          aria-current={isActive ? "true" : undefined}
-                          onClick={handleItemClick}
-                        >
-                          {renderItemLabel(item)}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
+          {primaryDestinations.map(renderDestination)}
+          {groupedDestinations.map((group) => (
+            <Box
+              key={group.label}
+              role="group"
+              aria-label={group.label}
+              sx={{
+                mt: SPACING.md,
+                pt: SPACING.xs,
+                borderTop: 1,
+                borderColor: "divider"
+              }}
+            >
+              <p className="settings-sidebar-category">
+                <span className="settings-sidebar-category-label">
+                  {CATEGORY_KEYS[group.label]
+                    ? t(CATEGORY_KEYS[group.label], {
+                        defaultValue: group.label
+                      })
+                    : group.label}
+                </span>
+              </p>
+              <div className="settings-nav-list">
+                {group.destinations.map(renderDestination)}
               </div>
-            );
-          })}
+            </Box>
+          ))}
         </div>
       ) : (
         sections.map((section) => (

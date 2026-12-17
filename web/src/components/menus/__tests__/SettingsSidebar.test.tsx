@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import SettingsSidebar, { type SidebarDestination } from "../SettingsSidebar";
 
@@ -125,5 +125,48 @@ describe("SettingsSidebar", () => {
     expect(
       screen.getByRole("button", { name: "Web search" })
     ).toBeInTheDocument();
+  });
+
+  it("visually groups developer destinations under a labeled group and preserves keyboard navigation", async () => {
+    const user = userEvent.setup();
+    const onDestinationClick = jest.fn();
+    render(
+      <SettingsSidebar
+        activeSection="connected-providers"
+        destinations={[
+          {
+            id: "providers",
+            label: "Models & providers",
+            items: []
+          },
+          {
+            id: "agents",
+            label: "Agents & tools",
+            items: [],
+            group: "Developer"
+          },
+          {
+            id: "general",
+            label: "General",
+            items: []
+          }
+        ]}
+        activeDestination="providers"
+        onDestinationClick={onDestinationClick}
+        onSectionClick={jest.fn()}
+      />
+    );
+
+    const developerGroup = screen.getByRole("group", { name: "Developer" });
+    expect(within(developerGroup).getByText("Developer")).toBeInTheDocument();
+    const agentsButton = within(developerGroup).getByRole("button", {
+      name: "Agents & tools"
+    });
+    expect(agentsButton).toHaveAttribute("id", "settings-nav-agents");
+
+    const generalButton = screen.getByRole("button", { name: "General" });
+    generalButton.focus();
+    await user.keyboard("{ArrowDown}");
+    expect(onDestinationClick).toHaveBeenCalledWith("agents");
   });
 });

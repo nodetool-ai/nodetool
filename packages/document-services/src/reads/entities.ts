@@ -38,9 +38,19 @@ export async function getEntities(userId: string, ids: readonly string[]): Promi
   return out;
 }
 
+function normalizeEntityLimit(limit: number | undefined): number | undefined {
+  if (limit === undefined) {
+    return undefined;
+  }
+  if (!Number.isFinite(limit)) {
+    return limit > 0 ? undefined : 0;
+  }
+  return Math.max(Math.trunc(limit), 0);
+}
+
 /** The caller's entities, newest first, of one project or all. */
 export async function listEntities(userId: string, query: EntityListQuery): Promise<Entity[]> {
-  const maxResults = query.limit !== undefined ? Math.max(query.limit, 0) : undefined;
+  const maxResults = normalizeEntityLimit(query.limit);
   if (maxResults === 0) return [];
   const matched: Entity[] = [];
   const seenCursors = new Set<string>();

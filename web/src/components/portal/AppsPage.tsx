@@ -6,6 +6,8 @@ import type { RouterOutputs } from "../../trpc/client";
 import { useApplications, useCreateApplication } from "../../hooks/useApplications";
 import { UNTITLED_APP, useOpenApplication } from "../../hooks/useOpenApplication";
 import { useOpenExampleApp } from "../../hooks/useOpenExampleApp";
+import { useInstallExampleApp } from "../../hooks/useInstallExampleApp";
+import { useEditOwnAppWorkflow } from "../../hooks/useEditToolWorkflow";
 import { useGlobalCombo } from "../../stores/KeyPressedStore";
 import { useNotificationStore } from "../../stores/NotificationStore";
 import {
@@ -22,8 +24,10 @@ import { matchesSearch } from "../../utils/matchesSearch";
 import {
   AutoGrid,
   Chip,
+  EditorButton,
   EmptyState,
   FlexColumn,
+  FlexRow,
   ICON_SIZE,
   LoadingSpinner,
   SPACING,
@@ -44,10 +48,17 @@ type ApplicationListItem = RouterOutputs["applications"]["list"][number];
 
 interface OwnAppCardProps {
   app: ApplicationListItem;
-  onOpen: (app: ApplicationListItem) => void;
+  onUse: (app: ApplicationListItem) => void;
+  onEdit: (app: ApplicationListItem) => void;
+  editing?: boolean;
 }
 
-const OwnAppCard = memo(function OwnAppCard({ app, onOpen }: OwnAppCardProps) {
+const OwnAppCard = memo(function OwnAppCard({
+  app,
+  onUse,
+  onEdit,
+  editing = false
+}: OwnAppCardProps) {
   const { t, i18n } = useTranslation();
   const title = app.name || UNTITLED_APP;
   const updated = formatRelativeUpdated(app.updatedAt, i18n.language);
@@ -58,69 +69,167 @@ const OwnAppCard = memo(function OwnAppCard({ app, onOpen }: OwnAppCardProps) {
   });
 
   return (
-    <Tooltip title={app.description || title} describeChild>
-      <button type="button" className="portal-card" onClick={() => onOpen(app)}>
-        <PortalCardThumbnail
-          locator={null}
-          fallback={<AppsOutlinedIcon sx={{ fontSize: ICON_SIZE.lg }} />}
-        />
-        <span className="portal-card-body">
-          <PortalCardTitle>{title}</PortalCardTitle>
-          {app.description && (
-            <span className="portal-card-desc">{app.description}</span>
-          )}
-          <span className="portal-card-meta">
-            <span>{actionsLabel}</span>
-            {updated && <span>{updated}</span>}
+    <div className="portal-card" role="group" aria-label={title}>
+      <Tooltip title={app.description || title} describeChild>
+        <button
+          type="button"
+          onClick={() => onUse(app)}
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            flex: 1,
+            width: "100%",
+            padding: 0,
+            border: "none",
+            background: "transparent",
+            color: "inherit",
+            textAlign: "left",
+            cursor: "pointer"
+          }}
+        >
+          <PortalCardThumbnail
+            locator={null}
+            fallback={<AppsOutlinedIcon sx={{ fontSize: ICON_SIZE.lg }} />}
+          />
+          <span className="portal-card-body">
+            <PortalCardTitle>{title}</PortalCardTitle>
+            {app.description && (
+              <span className="portal-card-desc">{app.description}</span>
+            )}
+            <span className="portal-card-meta">
+              <span>{actionsLabel}</span>
+              {updated && <span>{updated}</span>}
+            </span>
           </span>
-        </span>
-      </button>
-    </Tooltip>
+        </button>
+      </Tooltip>
+      <FlexRow
+        gap={SPACING.xs}
+        sx={{
+          px: SPACING.md,
+          pb: SPACING.md,
+          pt: SPACING.xs,
+          borderTop: "1px solid",
+          borderColor: "divider"
+        }}
+      >
+        <EditorButton
+          variant="contained"
+          color="primary"
+          density="compact"
+          onClick={() => onUse(app)}
+          sx={{ flex: 1 }}
+        >
+          {t("simple_entry.modes.use")}
+        </EditorButton>
+        <EditorButton
+          variant="outlined"
+          color="inherit"
+          density="compact"
+          loading={editing}
+          onClick={() => onEdit(app)}
+          sx={{ flex: 1 }}
+        >
+          {t("simple_entry.modes.edit")}
+        </EditorButton>
+      </FlexRow>
+    </div>
   );
 });
 
 interface ExampleAppGridCardProps {
   app: ExampleAppSummary;
-  onOpen: (app: ExampleAppSummary) => void;
+  onUse: (app: ExampleAppSummary) => void;
+  onEdit: (app: ExampleAppSummary) => void;
+  editing?: boolean;
 }
 
 const ExampleAppGridCard = memo(function ExampleAppGridCard({
   app,
-  onOpen
+  onUse,
+  onEdit,
+  editing = false
 }: ExampleAppGridCardProps) {
   const { t } = useTranslation();
 
   return (
-    <Tooltip
-      title={t("pass3_16.portal.apps.useApp", { name: app.name })}
-      describeChild
-    >
-      <button type="button" className="portal-card" onClick={() => onOpen(app)}>
-        <PortalCardThumbnail
-          locator={app.thumbnailUrl}
-          fallback={<AppsOutlinedIcon sx={{ fontSize: ICON_SIZE.lg }} />}
-        />
-        <span className="portal-card-body">
-          <PortalCardTitle>{app.name}</PortalCardTitle>
-          {app.description && (
-            <span className="portal-card-desc">{app.description}</span>
-          )}
-          <ExampleNeedsPill needs={app.needs} />
-          <span className="portal-card-meta">
-            <span>
-              {t("pass3_16.portal.apps.workflowCount", {
-                count: app.workflows.length
-              })}
+    <div className="portal-card" role="group" aria-label={app.name}>
+      <Tooltip
+        title={t("pass3_16.portal.apps.useApp", { name: app.name })}
+        describeChild
+      >
+        <button
+          type="button"
+          onClick={() => onUse(app)}
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            flex: 1,
+            width: "100%",
+            padding: 0,
+            border: "none",
+            background: "transparent",
+            color: "inherit",
+            textAlign: "left",
+            cursor: "pointer"
+          }}
+        >
+          <PortalCardThumbnail
+            locator={app.thumbnailUrl}
+            fallback={<AppsOutlinedIcon sx={{ fontSize: ICON_SIZE.lg }} />}
+          />
+          <span className="portal-card-body">
+            <PortalCardTitle>{app.name}</PortalCardTitle>
+            {app.description && (
+              <span className="portal-card-desc">{app.description}</span>
+            )}
+            <ExampleNeedsPill needs={app.needs} />
+            <span className="portal-card-meta">
+              <span>
+                {t("pass3_16.portal.apps.workflowCount", {
+                  count: app.workflows.length
+                })}
+              </span>
+              <Chip
+                compact
+                variant="outlined"
+                label={t("portal.appsPage.exampleBadge", "Example")}
+              />
             </span>
-            <Chip
-              compact
-              variant="outlined"
-              label={t("portal.appsPage.exampleBadge", "Example")}
-            />
           </span>
-        </span>
-      </button>
-    </Tooltip>
+        </button>
+      </Tooltip>
+      <FlexRow
+        gap={SPACING.xs}
+        sx={{
+          px: SPACING.md,
+          pb: SPACING.md,
+          pt: SPACING.xs,
+          borderTop: "1px solid",
+          borderColor: "divider"
+        }}
+      >
+        <EditorButton
+          variant="contained"
+          color="primary"
+          density="compact"
+          onClick={() => onUse(app)}
+          sx={{ flex: 1 }}
+        >
+          {t("simple_entry.modes.use")}
+        </EditorButton>
+        <EditorButton
+          variant="outlined"
+          color="inherit"
+          density="compact"
+          loading={editing}
+          onClick={() => onEdit(app)}
+          sx={{ flex: 1 }}
+        >
+          {t("simple_entry.modes.edit")}
+        </EditorButton>
+      </FlexRow>
+    </div>
   );
 });
 
@@ -136,6 +245,8 @@ const AppsPage = () => {
   );
   const openApplication = useOpenApplication();
   const openExampleApp = useOpenExampleApp();
+  const installExampleApp = useInstallExampleApp();
+  const { editAppWorkflow, editingAppId } = useEditOwnAppWorkflow();
   const createApplication = useCreateApplication();
   const addNotification = useNotificationStore(
     (state) => state.addNotification
@@ -188,6 +299,24 @@ const AppsPage = () => {
       openApplication(app.id, app.name, app.projectId || projectId);
     },
     [openApplication, projectId]
+  );
+
+  const handleEditOwnApp = useCallback(
+    (app: ApplicationListItem) => {
+      void editAppWorkflow({
+        id: app.id,
+        name: app.name || UNTITLED_APP,
+        projectId: app.projectId || projectId
+      });
+    },
+    [editAppWorkflow, projectId]
+  );
+
+  const handleEditExampleApp = useCallback(
+    (app: ExampleAppSummary) => {
+      installExampleApp.mutate({ slug: app.slug, name: app.name });
+    },
+    [installExampleApp]
   );
 
   const handleCreateApp = useCallback(async () => {
@@ -319,7 +448,9 @@ const AppsPage = () => {
                     <OwnAppCard
                       key={app.id}
                       app={app}
-                      onOpen={handleOpenOwnApp}
+                      onUse={handleOpenOwnApp}
+                      onEdit={handleEditOwnApp}
+                      editing={editingAppId === app.id}
                     />
                   ))}
                 </AutoGrid>
@@ -381,7 +512,12 @@ const AppsPage = () => {
                     <ExampleAppGridCard
                       key={app.slug}
                       app={app}
-                      onOpen={openExampleApp}
+                      onUse={openExampleApp}
+                      onEdit={handleEditExampleApp}
+                      editing={
+                        installExampleApp.isPending &&
+                        installExampleApp.variables?.slug === app.slug
+                      }
                     />
                   ))}
                 </AutoGrid>

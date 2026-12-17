@@ -84,7 +84,12 @@ const ReferenceTile = ({ entity, onEdit, onRemove }: ReferenceTileProps) => {
       sx={{
         minWidth: 0,
         cursor: "pointer",
-        "@media (hover: none)": { "& .media-thumbnail-actions": { opacity: 1 } }
+        // Touch screens have no hover: Remove stays in view. A tap on the tile
+        // already edits, so the Edit button would only crowd a phone tile.
+        "@media (hover: none)": {
+          "& .media-thumbnail-actions": { opacity: 1 },
+          "& .reference-tile-edit": { display: "none" }
+        }
       }}
     >
       <MediaThumbnail
@@ -111,10 +116,23 @@ const ReferenceTile = ({ entity, onEdit, onRemove }: ReferenceTileProps) => {
               color: theme.vars.palette.text.primary,
               borderRadius: BORDER_RADIUS.pill,
               px: SPACING.xs,
-              "& .MuiIconButton-root": { color: theme.vars.palette.text.primary }
+              "& .MuiIconButton-root": { color: theme.vars.palette.text.primary },
+              // A touch screen shows the button on every tile at the 44px
+              // touch size: it draws its own 32px disc, not a wide pill.
+              "@media (hover: none)": {
+                bgcolor: "transparent",
+                px: 0,
+                "& .MuiIconButton-root": {
+                  p: SPACING.sm,
+                  backgroundClip: "content-box",
+                  bgcolor: `rgb(${theme.vars.palette.background.defaultChannel} / 0.8)`,
+                  borderRadius: BORDER_RADIUS.circle
+                }
+              }
             })}
           >
             <ToolbarIconButton
+              className="reference-tile-edit"
               icon={<EditIcon fontSize="inherit" />}
               tooltip={t("screens4_22.entities.editEntity")}
               ariaLabel={t("screens4_22.entities.editEntityFor", { name })}

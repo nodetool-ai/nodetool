@@ -81,8 +81,17 @@ jest.mock("../../workspace/newDocumentCatalog", () => ({
 
 jest.mock("../../projects/ProjectDocumentCard", () => ({
   __esModule: true,
-  default: ({ document }: { document: { name: string } }) => (
-    <div data-testid="project-doc-card">{document.name}</div>
+  default: ({
+    document,
+    actions
+  }: {
+    document: { name: string };
+    actions?: React.ReactNode;
+  }) => (
+    <div data-testid="project-doc-card" aria-label={document.name}>
+      <span>{document.name}</span>
+      {actions}
+    </div>
   )
 }));
 
@@ -151,5 +160,39 @@ describe("ScenesPage", () => {
     expect(screen.queryByText("Ignored workflow")).toBeNull();
     expect(screen.getAllByRole("button", { name: "New timeline" })).toHaveLength(1);
     expect(screen.getAllByRole("button", { name: "New storyboard" })).toHaveLength(1);
+  });
+
+  it("offers Use (view mode) and Edit (edit mode) on every scene", async () => {
+    const user = userEvent.setup();
+    mockDocuments.data = {
+      documents: [
+        { type: "storyboard", ref: "sb-1", name: "Opening board" },
+        { type: "timeline", ref: "tl-1", name: "Rough cut" }
+      ]
+    };
+    renderScenesPage();
+
+    const useButtons = screen.getAllByRole("button", { name: "Use" });
+    const editButtons = screen.getAllByRole("button", { name: "Edit" });
+    expect(useButtons).toHaveLength(2);
+    expect(editButtons).toHaveLength(2);
+
+    await user.click(useButtons[0]);
+    expect(mockOpenTab).toHaveBeenCalledWith({
+      type: "storyboard",
+      ref: "sb-1",
+      mode: "view",
+      title: "Opening board",
+      projectId: "project-1"
+    });
+
+    await user.click(editButtons[1]);
+    expect(mockOpenTab).toHaveBeenCalledWith({
+      type: "timeline",
+      ref: "tl-1",
+      mode: "edit",
+      title: "Rough cut",
+      projectId: "project-1"
+    });
   });
 });

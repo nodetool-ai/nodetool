@@ -313,32 +313,96 @@ describe("CreateSurface", () => {
       await user.click(screen.getByRole("button", { name: "Generate" }));
       expect(await screen.findByText(/Started 0 of 2 takes/)).toBeInTheDocument();
     });
+
+    it("submits on Enter and inserts a newline on Shift+Enter", async () => {
+      const user = userEvent.setup();
+      renderSurface();
+      const textbox = screen.getByRole("textbox");
+      await user.click(textbox);
+      await user.keyboard("first line{Shift>}{Enter}{/Shift}second line");
+      expect(send).not.toHaveBeenCalled();
+      expect(textbox).toHaveValue("first line\nsecond line");
+
+      await user.keyboard("{Enter}");
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(send.mock.calls[0][0].data).toMatchObject({
+        mode: "image",
+        prompt: "first line\nsecond line"
+      });
+    });
   });
 
   describe("modes", () => {
-    it("switches kind and keeps each kind's last mode", async () => {
+    it("hides attachment-inferred sub-modes, keeps Audio Speech/Music, and shows Change/Extend only when a video is attached", async () => {
       const user = userEvent.setup();
       renderSurface();
       const kinds = screen.getByRole("group", { name: "What to create" });
+
+      // Image with no attachments has no sub-mode strip.
+      expect(
+        screen.queryByRole("group", { name: "How to create it" })
+      ).not.toBeInTheDocument();
+
+      // Video with no attachments has no 5-button sub-mode strip.
       await user.click(within(kinds).getByRole("button", { name: "Video" }));
-      const modes = screen.getByRole("group", { name: "How to create it" });
-      await user.click(within(modes).getByRole("button", { name: "Extend" }));
+      expect(draft().mode).toBe("video");
+      expect(
+        screen.queryByRole("group", { name: "How to create it" })
+      ).not.toBeInTheDocument();
+
+      // Audio keeps its Speech / Music switch and remembers Music across kind switches.
       await user.click(within(kinds).getByRole("button", { name: "Audio" }));
-      expect(draft().mode).toBe("audio");
+      const audioModes = screen.getByRole("group", { name: "How to create it" });
+      await user.click(within(audioModes).getByRole("button", { name: "Music" }));
+      expect(draft().mode).toBe("music");
+      await user.click(within(kinds).getByRole("button", { name: "Image" }));
+      expect(draft().mode).toBe("image");
+      await user.click(within(kinds).getByRole("button", { name: "Audio" }));
+      expect(draft().mode).toBe("music");
+
+      // Attaching a video in Video kind defaults to retake and shows only Change / Extend.
+      await user.click(within(kinds).getByRole("button", { name: "Video" }));
+      act(() => {
+        useCreateViewStore.getState().addReferences(GLOBAL_CREATE_SESSION, [
+          { assetId: "clip-1", contentType: "video/mp4", name: "clip.mp4" }
+        ]);
+      });
+      await waitFor(() => expect(draft().mode).toBe("retake"));
+      const videoModes = screen.getByRole("group", { name: "How to create it" });
+      expect(
+        within(videoModes).getAllByRole("button").map((btn) => btn.textContent)
+      ).toEqual(["Change", "Extend"]);
+
+      await user.click(within(videoModes).getByRole("button", { name: "Extend" }));
+      expect(draft().mode).toBe("extend");
+      await user.click(within(kinds).getByRole("button", { name: "Audio" }));
+      expect(draft().mode).toBe("music");
       await user.click(within(kinds).getByRole("button", { name: "Video" }));
       expect(draft().mode).toBe("extend");
+
+      // Removing the clip returns to text-to-video and hides the clip toggle.
+      await user.click(screen.getByRole("button", { name: "Remove clip.mp4" }));
+      expect(draft().mode).toBe("video");
+      expect(
+        screen.queryByRole("group", { name: "How to create it" })
+      ).not.toBeInTheDocument();
     });
 
-    it("asks for the picture to edit instead of sending an edit without one", async () => {
+    it("infers image mode instead of blocking on a missing picture when no image is attached", async () => {
       const user = userEvent.setup();
       setDraft({ mode: "image_edit", prompt: "make it night" });
       renderSurface();
+      await waitFor(() => expect(draft().mode).toBe("image"));
+      expect(screen.queryByText("Add the picture to edit.")).not.toBeInTheDocument();
       await user.click(screen.getByRole("button", { name: "Generate" }));
-      expect(send).not.toHaveBeenCalled();
-      expect(screen.getByText("Add the picture to edit.")).toBeInTheDocument();
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(send.mock.calls[0][0].data).toMatchObject({
+        mode: "image",
+        prompt: "make it night"
+      });
     });
 
-    it("sends an edit of the attached picture", async () => {
+    it("infers image_edit when an image is attached, reverts on removal, and keeps prompt text", async () => {
       const user = userEvent.setup();
       useMediaGenerationStore.setState({
         imageEdit: {
@@ -347,11 +411,12 @@ describe("CreateSurface", () => {
         }
       });
       setDraft({
-        mode: "image_edit",
+        mode: "image",
         prompt: "make it night",
         references: [{ assetId: "pic", contentType: "image/png", name: "pic" }]
       });
       renderSurface();
+      await waitFor(() => expect(draft().mode).toBe("image_edit"));
       expect(screen.getByText("Source image")).toBeInTheDocument();
       await user.click(screen.getByRole("button", { name: "Generate" }));
       expect(send).toHaveBeenCalledTimes(1);
@@ -361,11 +426,74 @@ describe("CreateSurface", () => {
         source_asset_id: "pic",
         prompt: "make it night"
       });
+
+      // Removing the attached image switches back to image mode without dropping prompt text.
+      await user.click(screen.getByRole("button", { name: "Remove pic" }));
+      expect(draft().mode).toBe("image");
+      expect(screen.getByRole("textbox")).toHaveValue("make it night");
+    });
+
+    it("keeps explicit Edit this picture follow-up working with the attached image", async () => {
+      const user = userEvent.setup();
+      seedGenerations(generation("a"));
+      renderSurface();
+      await user.click(screen.getByRole("button", { name: "More actions for prompt a" }));
+      await user.click(screen.getByRole("menuitem", { name: "Edit this picture" }));
+      const state = draft();
+      expect(state.mode).toBe("image_edit");
+      expect(state.references).toEqual([
+        { assetId: "asset-a", contentType: "image/png", name: "prompt a" }
+      ]);
+      expect(screen.getByText("Source image")).toBeInTheDocument();
+      expect(
+        screen.queryByRole("group", { name: "How to create it" })
+      ).not.toBeInTheDocument();
+    });
+
+    it("infers video sub-modes across 0, 1, and 2 images and reverts cleanly on removal without losing prompt text", async () => {
+      const user = userEvent.setup();
+      setDraft({ mode: "video", prompt: "camera pans left" });
+      renderSurface();
+
+      expect(draft().mode).toBe("video");
+      expect(
+        screen.queryByRole("group", { name: "How to create it" })
+      ).not.toBeInTheDocument();
+
+      act(() => {
+        useCreateViewStore.getState().addReferences(GLOBAL_CREATE_SESSION, [
+          { assetId: "img-1", contentType: "image/png", name: "frame-1.png" }
+        ]);
+      });
+      await waitFor(() => expect(draft().mode).toBe("image_to_video"));
+      expect(screen.getByText("Start frame")).toBeInTheDocument();
+      expect(
+        screen.queryByRole("group", { name: "How to create it" })
+      ).not.toBeInTheDocument();
+
+      act(() => {
+        useCreateViewStore.getState().addReferences(GLOBAL_CREATE_SESSION, [
+          { assetId: "img-2", contentType: "image/png", name: "frame-2.png" }
+        ]);
+      });
+      await waitFor(() => expect(draft().mode).toBe("reference_to_video"));
+      expect(screen.getAllByText("Reference")).toHaveLength(2);
+      expect(
+        screen.queryByRole("group", { name: "How to create it" })
+      ).not.toBeInTheDocument();
+
+      await user.click(screen.getByRole("button", { name: "Remove frame-2.png" }));
+      expect(draft().mode).toBe("image_to_video");
+      expect(screen.getByRole("textbox")).toHaveValue("camera pans left");
+
+      await user.click(screen.getByRole("button", { name: "Remove frame-1.png" }));
+      expect(draft().mode).toBe("video");
+      expect(screen.getByRole("textbox")).toHaveValue("camera pans left");
     });
   });
 
   describe("grid feed", () => {
-    it("lists tracked generations, newest first, with older renders after them", () => {
+    it("lists tracked generations merged with Library assets, newest first", () => {
       seedGenerations(
         generation("old", { startedAt: 100 }),
         generation("new", { startedAt: 300 })
@@ -389,6 +517,7 @@ describe("CreateSurface", () => {
       const items = within(screen.getByRole("list", { name: "Generations" })).getAllByRole("listitem");
       expect(items.map((item) => item.textContent)).toEqual([
         expect.stringContaining("prompt new"),
+        expect.stringContaining("photo"),
         expect.stringContaining("prompt render"),
         expect.stringContaining("prompt old")
       ]);
@@ -410,28 +539,88 @@ describe("CreateSurface", () => {
   });
 
   describe("item actions", () => {
-    it("retakes with the same settings and a new seed", async () => {
+    it("retakes from More with the same settings and a new seed", async () => {
       const user = userEvent.setup();
       seedGenerations(
         generation("a", { request: { mode: "image", provider: "fake", model: "flux", seed: 5, width: 512 } })
       );
       renderSurface();
-      await user.click(screen.getByRole("button", { name: /^Retake prompt a/ }));
+      expect(screen.queryByRole("button", { name: /^Retake prompt a/ })).not.toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "More actions for prompt a" }));
+      await user.click(screen.getByRole("menuitem", { name: "Retake with the same settings" }));
       expect(send).toHaveBeenCalledTimes(1);
       const data = send.mock.calls[0][0].data as Record<string, unknown>;
       expect(data).toMatchObject({ mode: "image", model: "flux", width: 512, prompt: "prompt a" });
       expect(data.seed).not.toBe(5);
     });
 
-    it("hides Send to timeline on an image and Open as workflow without presets", () => {
+    it("keeps Retake up front on a failed take", async () => {
+      const user = userEvent.setup();
+      seedGenerations(
+        generation("failed-a", {
+          status: "failed",
+          assetIds: [],
+          error: "provider error",
+          request: { mode: "image", provider: "fake", model: "flux", seed: 5 }
+        })
+      );
+      renderSurface();
+      await user.click(screen.getByRole("button", { name: /^Retake prompt failed-a/ }));
+      expect(send).toHaveBeenCalledTimes(1);
+    });
+
+    it("keeps Use, Edit, Download, and More up front without duplicating Download in More", async () => {
+      const user = userEvent.setup();
       seedGenerations(generation("a"));
       renderSurface();
       expect(screen.queryByRole("button", { name: /Send .* to a timeline/ })).not.toBeInTheDocument();
-      expect(screen.queryByRole("button", { name: /as a workflow/ })).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /^Use prompt a/ })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /Open prompt a as a workflow/ })).toBeInTheDocument();
       expect(screen.getByRole("button", { name: /^Download prompt a/ })).toBeInTheDocument();
+
+      await user.click(screen.getByRole("button", { name: "More actions for prompt a" }));
+      expect(screen.queryByRole("menuitem", { name: "Download" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("menuitem", { name: "Send to timeline" })).not.toBeInTheDocument();
+      expect(screen.getByRole("menuitem", { name: "Retake with the same settings" })).toBeInTheDocument();
+      await user.keyboard("{Escape}");
+
+      await user.click(screen.getByRole("button", { name: /^Use prompt a/ }));
+      expect(draft().prompt).toBe("prompt a");
+      expect(draft().mode).toBe("image");
     });
 
-    it("offers Send to timeline on a video and Open as workflow on a preset generation", () => {
+    it("merges Library assets into All takes and shows Use, Edit, and Download on hover/tap in Home", async () => {
+      const user = userEvent.setup();
+      useWorkspaceTabsStore.setState({
+        activeProjectId: "proj-a",
+        personalProjectId: "personal:u1"
+      });
+      assetListData = {
+        assets: [
+          {
+            id: "upload-1",
+            name: "studio-shot.png",
+            content_type: "image/png",
+            project_id: "proj-a",
+            created_at: "2026-06-02T00:00:00Z",
+            metadata: {}
+          }
+        ]
+      };
+      renderSurface({ home: true });
+
+      expect(screen.getByRole("button", { name: /^Use studio-shot\.png/ })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /^Edit studio-shot\.png/ })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /^Download studio-shot\.png/ })).toBeInTheDocument();
+
+      await user.click(screen.getByRole("button", { name: /^Use studio-shot\.png/ }));
+      expect(draft().references).toContainEqual(
+        expect.objectContaining({ assetId: "upload-1" })
+      );
+    });
+
+    it("puts Send to timeline under More on a video and keeps Open as workflow up front", async () => {
+      const user = userEvent.setup();
       seedGenerations(
         generation("v", {
           kind: "video",
@@ -440,8 +629,11 @@ describe("CreateSurface", () => {
         })
       );
       renderSurface();
-      expect(screen.getByRole("button", { name: /Send prompt v to a timeline/ })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /Send prompt v to a timeline/ })).not.toBeInTheDocument();
       expect(screen.getByRole("button", { name: /Open prompt v as a workflow/ })).toBeInTheDocument();
+
+      await user.click(screen.getByRole("button", { name: "More actions for prompt v" }));
+      expect(screen.getByRole("menuitem", { name: "Send to timeline" })).toBeInTheDocument();
     });
 
     it("animates a picture from its More menu", async () => {
@@ -464,7 +656,8 @@ describe("CreateSurface", () => {
       );
       renderSurface();
       expect(screen.queryByRole("button", { name: "Open prompt s" })).not.toBeInTheDocument();
-      expect(screen.getByRole("button", { name: /^Retake prompt s/ })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /^Download prompt s/ })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "More actions for prompt s" })).toBeInTheDocument();
     });
   });
   describe("session tab", () => {
@@ -708,9 +901,13 @@ describe("CreateSurface", () => {
       expect(textbox).toHaveFocus();
       expect(container.querySelector(".create-prompt-bar")).not.toHaveAttribute("data-compact");
 
-      // Switch to Image Edit, which mounts the references tray above mode controls.
-      const modes = screen.getByRole("group", { name: "How to create it" });
-      await user.click(within(modes).getByRole("button", { name: "Edit" }));
+      // Attaching a picture infers Image Edit and mounts the references tray above mode controls.
+      act(() => {
+        useCreateViewStore.getState().addReferences(GLOBAL_CREATE_SESSION, [
+          { assetId: "pic-home", contentType: "image/png", name: "pic-home.png" }
+        ]);
+      });
+      await waitFor(() => expect(draft().mode).toBe("image_edit"));
 
       const tray = container.querySelector(".create-variable-tray");
       const modeRow = container.querySelector(".create-mode-row");
@@ -735,10 +932,13 @@ describe("CreateSurface", () => {
     });
 
     it("keeps mode controls at the top in a non-floating Create tab", async () => {
-      const user = userEvent.setup();
       const { container } = renderSurface();
-      const modes = screen.getByRole("group", { name: "How to create it" });
-      await user.click(within(modes).getByRole("button", { name: "Edit" }));
+      act(() => {
+        useCreateViewStore.getState().addReferences(GLOBAL_CREATE_SESSION, [
+          { assetId: "pic-tab", contentType: "image/png", name: "pic-tab.png" }
+        ]);
+      });
+      await waitFor(() => expect(draft().mode).toBe("image_edit"));
 
       const tray = container.querySelector(".create-variable-tray");
       const modeRow = container.querySelector(".create-mode-row");

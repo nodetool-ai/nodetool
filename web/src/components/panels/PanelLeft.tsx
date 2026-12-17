@@ -92,6 +92,7 @@ import { useAuth } from "../../stores/useAuth";
 import { PAGE_TAB_TITLES } from "../workspace/pageTabs";
 import { openPageTab } from "../workspace/openPageTab";
 import {
+  LEFT_PANEL_CATEGORY_TRANSLATION_KEYS,
   RAIL_VIEW_LABEL_KEYS,
   getTopLevelCategory
 } from "../../config/quickAccessCategories";
@@ -140,29 +141,6 @@ const TAB_ONLY_OR_LEGACY_VIEWS: ReadonlySet<LeftPanelView> = new Set([
 const isWorkflowEditOnlyView = (view: string): view is LeftPanelView =>
   (WORKFLOW_EDIT_ONLY_VIEWS as readonly string[]).includes(view);
 
-const CATEGORY_TRANSLATION_KEYS: Partial<Record<LeftPanelView, string>> = {
-  documents: "documents",
-  nodes: "nodes",
-  favorites: "favoriteNodes",
-  history: "recentNodes",
-  settings: "workflowSettings",
-  workflows: "workflows",
-  apps: "apps",
-  chats: "chats",
-  sketches: "sketches",
-  scripts: "scripts",
-  storyboards: "storyboards",
-  entities: "entities",
-  examples: "examples",
-  timelines: "timelines",
-  jsscripts: "jsScripts",
-  skills: "skills",
-  assets: "assets",
-  library: "library",
-  more: "more",
-  files: "files"
-};
-
 const categoryLabel = (
   id: LeftPanelView,
   fallback: string,
@@ -172,7 +150,7 @@ const categoryLabel = (
   if (railKey) {
     return t(`simple_entry.rail.${railKey}`, { defaultValue: fallback });
   }
-  const key = CATEGORY_TRANSLATION_KEYS[id];
+  const key = LEFT_PANEL_CATEGORY_TRANSLATION_KEYS[id];
   return key
     ? t(`i18n-cont-panels-12.left.categories.${key}`, {
         defaultValue: fallback
@@ -185,7 +163,7 @@ const categoryDescription = (
   fallback: string,
   t: ReturnType<typeof useTranslation>["t"]
 ): string => {
-  const key = CATEGORY_TRANSLATION_KEYS[id];
+  const key = LEFT_PANEL_CATEGORY_TRANSLATION_KEYS[id];
   return key
     ? t(`i18n-cont-panels-12.left.categoryDescriptions.${key}`, {
         defaultValue: fallback
@@ -277,7 +255,7 @@ const styles = (
           boxShadow: `inset -2px 0 0 ${theme.vars.palette.primary.main}`
         }
       },
-      "&[data-active-page='documents'] .quick-access-top > .rail-button:nth-of-type(1), &[data-active-page='entities'] .quick-access-top > .rail-button:nth-of-type(2)":
+      "&[data-active-page='documents'] .quick-access-top [data-rail-view='documents'] .rail-button, &[data-active-page='entities'] .quick-access-top [data-rail-view='entities'] .rail-button":
         {
           color: theme.vars.palette.text.primary,
           "& .rail-button-icon": {
@@ -864,6 +842,8 @@ const MobileBrowseSheetBody = memo(function MobileBrowseSheetBody({
   const skillsCategory = getTopLevelCategory("skills");
   const nodesCategory = getTopLevelCategory("nodes");
   const showNodes = !hiddenViews.includes("nodes");
+  const showFiles = !hiddenViews.includes("files");
+  const showSkills = !hiddenViews.includes("skills");
 
   return (
     <ScrollArea fullHeight thin sx={{ flex: 1, minHeight: 0 }}>
@@ -1034,30 +1014,34 @@ const MobileBrowseSheetBody = memo(function MobileBrowseSheetBody({
             size="small"
           />
           <ListGroup compact flush>
-            <ListItemRow
-              icon={filesCategory.icon}
-              primary={categoryLabel("files", filesCategory.label, t)}
-              buttonSx={MOBILE_ROW_SX}
-              textSx={MOBILE_ROW_TEXT_SX}
-              onClick={() => onSelectSubView("files")}
-            >
-              <ChevronRightOutlinedIcon
-                sx={{ ml: "auto", fontSize: ICON_SIZE.sm, color: "text.secondary" }}
-                aria-hidden
-              />
-            </ListItemRow>
-            <ListItemRow
-              icon={skillsCategory.icon}
-              primary={categoryLabel("skills", skillsCategory.label, t)}
-              buttonSx={MOBILE_ROW_SX}
-              textSx={MOBILE_ROW_TEXT_SX}
-              onClick={() => onSelectSubView("skills")}
-            >
-              <ChevronRightOutlinedIcon
-                sx={{ ml: "auto", fontSize: ICON_SIZE.sm, color: "text.secondary" }}
-                aria-hidden
-              />
-            </ListItemRow>
+            {showFiles && (
+              <ListItemRow
+                icon={filesCategory.icon}
+                primary={categoryLabel("files", filesCategory.label, t)}
+                buttonSx={MOBILE_ROW_SX}
+                textSx={MOBILE_ROW_TEXT_SX}
+                onClick={() => onSelectSubView("files")}
+              >
+                <ChevronRightOutlinedIcon
+                  sx={{ ml: "auto", fontSize: ICON_SIZE.sm, color: "text.secondary" }}
+                  aria-hidden
+                />
+              </ListItemRow>
+            )}
+            {showSkills && (
+              <ListItemRow
+                icon={skillsCategory.icon}
+                primary={categoryLabel("skills", skillsCategory.label, t)}
+                buttonSx={MOBILE_ROW_SX}
+                textSx={MOBILE_ROW_TEXT_SX}
+                onClick={() => onSelectSubView("skills")}
+              >
+                <ChevronRightOutlinedIcon
+                  sx={{ ml: "auto", fontSize: ICON_SIZE.sm, color: "text.secondary" }}
+                  aria-hidden
+                />
+              </ListItemRow>
+            )}
             {mobileMoreActions.map((action) => {
               const isActionActive =
                 activeTabType === "page" && activeTabRef === action.key;
@@ -1127,12 +1111,13 @@ const MobilePanelLeft: React.FC<{
   const [subView, setSubView] = useState<LeftPanelView | null>(null);
   const [newProjectOpen, setNewProjectOpen] = useState(false);
 
-  // Return to the unified Browse root whenever the sheet closes.
+  // Return to the unified Browse root whenever the sheet closes or the
+  // active sub-view becomes hidden.
   useEffect(() => {
-    if (!isVisible) {
+    if (!isVisible || (subView && hiddenViews.includes(subView))) {
       setSubView(null);
     }
-  }, [isVisible]);
+  }, [hiddenViews, isVisible, subView]);
 
   const handleSelectSubView = useCallback(
     (view: LeftPanelView) => {
@@ -1335,20 +1320,25 @@ const PanelLeft: React.FC = () => {
       setActiveView: state.setActiveView
     }))
   );
-  const activeView = rawActiveView || "files";
+  const fallbackDrawerView: LeftPanelView = "files";
+  const activeView = rawActiveView || fallbackDrawerView;
 
   const displayActiveView: LeftPanelView =
     activeView === "assets"
       ? "library"
       : TAB_ONLY_OR_LEGACY_VIEWS.has(activeView)
-        ? "files"
+        ? fallbackDrawerView
         : isWorkflowEditOnlyView(activeView) && !isNodesEditorActive
-          ? "files"
+          ? fallbackDrawerView
           : activeView;
 
-  const hiddenViews = isNodesEditorActive
-    ? EMPTY_LEFT_PANEL_VIEWS
-    : WORKFLOW_EDIT_ONLY_VIEWS;
+  const hiddenViews = useMemo<readonly LeftPanelView[]>(() => {
+    const hidden: LeftPanelView[] = [];
+    if (!isNodesEditorActive) {
+      hidden.push(...WORKFLOW_EDIT_ONLY_VIEWS);
+    }
+    return hidden.length > 0 ? hidden : EMPTY_LEFT_PANEL_VIEWS;
+  }, [isNodesEditorActive]);
 
   const onViewChange = useCallback(
     (view: LeftPanelView) => {
@@ -1389,14 +1379,20 @@ const PanelLeft: React.FC = () => {
     if (activeView === "assets") {
       setActiveView("library");
     } else if (TAB_ONLY_OR_LEGACY_VIEWS.has(activeView)) {
-      setActiveView("files");
+      setActiveView(fallbackDrawerView);
     } else if (!isNodesEditorActive && isWorkflowEditOnlyView(activeView)) {
-      setActiveView("files");
+      setActiveView(fallbackDrawerView);
       if (activeView === "nodes") {
         setVisibility(false);
       }
     }
-  }, [activeView, isNodesEditorActive, setActiveView, setVisibility]);
+  }, [
+    activeView,
+    fallbackDrawerView,
+    isNodesEditorActive,
+    setActiveView,
+    setVisibility
+  ]);
 
   if (isMobile) {
     return (

@@ -108,6 +108,7 @@ For detailed schemas, see [Chat API](chat-api.md) and [Workflow API](workflow-ap
 | SDK       | `/api/sdk/v1/model-downloads`     | `POST`            | Session auth                     | no                          | Start a model download; `202` with the operation's first state |
 | SDK       | `/api/sdk/v1/model-downloads/cancel` | `POST`         | Session auth                     | no                          | Cancel one download by `operation_id` |
 | Extension | `/api/extension/download`         | `GET`             | Session auth                     | no                          | The built Chrome extension as a zip; `404` when the server has no build |
+| Extension | `/api/extension/pair`             | `GET`             | None. Loopback peers only        | no                          | Static HTML page that pairs the Chrome extension with this server; `403` from a non-loopback peer, `404` on the cloud profile |
 | Workflow WS | `/ws`                           | WebSocket         | Session auth. Bearer header or `api_key` query | yes                         | Workflow execution, chat, job control, live editor tools, and live updates (MessagePack or JSON) |
 | Download WS | `/ws/download`                  | WebSocket         | Session auth. Off in production                | yes                         | Model/file downloads |
 | Storage   | `/api/storage/*`                  | `HEAD/GET`        | Session auth                     | streaming for `GET`         | Asset bytes at `<userId>/<assetId>.<ext>`, scoped to the caller. Read-only: writes and deletes go through the asset API (tRPC `assets.delete` removes an asset's stored objects). On a local server with file storage, tRPC `storage.localPaths` returns the file behind a storage URL or asset id, so a native client on the same machine reads it in place. A request with the header `x-nodetool-local-paths: 1` gets the same path as `local_path` on each asset from `assets.get`, `assets.list` and `assets.recursive`. tRPC `assets.resolve` answers, for up to 200 asset ids, the original, the preview proxy and the thumbnail of each with URL, content type, size and `updated_at`. It adds local paths only where `storage.localPaths` answers them, and an unknown or unreadable id is an error for that id alone. Every response with file bytes has a strong `ETag`. `If-Match` answers `412` when the file changed, `If-None-Match` answers `304` when it did not, and `Range` with an `If-Range` of another version answers the full file |
@@ -2623,6 +2624,36 @@ directory looking for `chrome-extension/dist/manifest.json`. When none of those
 holds a build, the answer is `404` with
 `{"detail": "Extension build not found"}` — build it first, per
 [Chrome Extension](chrome-extension.md#installing).
+
+### Pairing the Chrome Extension
+
+`GET /api/extension/pair` serves the page that hands the extension its
+WebSocket URL and pairing token. You normally reach it through the pair link
+the app builds for you (the `extension.pairInfo` tRPC procedure), not by typing
+it. The link carries the details in the URL fragment, so they never reach the
+server or a `Referer` header:
+
+```
+http://127.0.0.1:7777/api/extension/pair#ws=ws%3A%2F%2F127.0.0.1%3A7777%2Fws%2Fextension&token=<token>&ext=<extension_id>
+```
+
+The page strips the fragment from the address bar, checks that `ws` is a
+`ws://localhost` or `ws://127.0.0.1` URL ending in `/ws/extension` and that
+`ext` is a 32-letter extension ID, then sends `{type: "pair", wsUrl, token}` to
+the extension with `chrome.runtime.sendMessage`. Opened outside Chrome, or when
+the extension does not answer, it shows the URL and token with Copy buttons so
+you can paste them into the extension popup's Connection settings.
+
+The route needs no session. It answers only loopback peers (`403` otherwise),
+answers `404` on the cloud profile, and sends `Cache-Control: no-store`,
+`Referrer-Policy: no-referrer` and a CSP that blocks all network access from
+the page. The extension then connects to `/ws/extension`, which closes the
+socket with code `4001` for a wrong token and `4003` for a non-loopback peer.
+
+The token is 32 random bytes in hex. The server creates it on first use in
+`~/.nodetool/extension-bridge-token` (mode `0600`). Set
+`NODETOOL_EXTENSION_TOKEN` to use your own value instead. See
+[Chrome Extension](chrome-extension.md).
 
 ### How This Server Is Configured
 

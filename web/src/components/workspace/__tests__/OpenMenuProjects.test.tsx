@@ -63,7 +63,9 @@ const renderMenu = () =>
     </ThemeProvider>
   );
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => {
+  jest.clearAllMocks();
+});
 
 describe("OpenMenu projects", () => {
   it("does not start a project from the New menu", () => {
@@ -73,9 +75,13 @@ describe("OpenMenu projects", () => {
 
   it("creates a workflow from the root menu and a blank document from the submenu", async () => {
     renderMenu();
+    await userEvent.click(screen.getByText("More formats"));
     await userEvent.click(screen.getByText("Workflow"));
     expect(createWorkflow).toHaveBeenCalled();
 
+    if (!screen.queryByText("Blank document")) {
+      await userEvent.click(screen.getByText("More formats"));
+    }
     await userEvent.click(screen.getByText("Blank document"));
     await userEvent.click(screen.getByText("New document"));
     expect(createDocument).toHaveBeenCalled();
