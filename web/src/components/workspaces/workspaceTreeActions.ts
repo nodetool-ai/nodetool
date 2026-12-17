@@ -130,6 +130,17 @@ export const assetOfFile = async (
   return assets.find((entry) => entry.workspace_path === path) ?? null;
 };
 
+/**
+ * The asset of the file at `path`, made on the server when the file has none
+ * yet. A Markdown file put in the folder outside NodeTool has no asset until
+ * it is first opened.
+ */
+export const ensureAssetOfFile = (
+  projectId: string,
+  path: string
+): Promise<ListedAsset> =>
+  trpcClient.projects.fileAsset.mutate({ id: projectId, path });
+
 /** The id of the asset whose file is `path`. */
 export const assetIdOfFile = async (
   projectId: string,
