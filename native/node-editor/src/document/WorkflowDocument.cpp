@@ -1785,9 +1785,12 @@ private:
 };
 
 void WorkflowDocument::appendEdge(const schema::Box<schema::GraphEdge>& value) {
+    const auto idx = static_cast<qsizetype>(edgeValues_.size());
     const auto id = edgeIdOf(value.get());
-    edgeIndices_.insert(id, static_cast<qsizetype>(edgeValues_.size()));
-    outgoing_[value.get().source].append(id);
+    if (!id.isEmpty()) {
+        edgeIndices_.insert(id, idx);
+    }
+    outgoing_[value.get().source].append(idx);
     edgeValues_.push_back(value);
     if (!graphDirty_ && workflow_.graph.has_value() && workflow_.graph->value.has_value()) {
         auto g = workflow_.graph->value->get();
@@ -1801,7 +1804,10 @@ void WorkflowDocument::appendEdge(const schema::Box<schema::GraphEdge>& value) {
 void WorkflowDocument::popEdge() {
     const auto edge = edgeValues_.back();
     outgoing_[edge.get().source].removeLast();
-    edgeIndices_.remove(edgeIdOf(edge.get()));
+    const auto id = edgeIdOf(edge.get());
+    if (!id.isEmpty()) {
+        edgeIndices_.remove(id);
+    }
     edgeValues_.pop_back();
     if (!graphDirty_ && workflow_.graph.has_value() && workflow_.graph->value.has_value()
         && !workflow_.graph->value->get().edges.empty()) {
@@ -2100,8 +2106,8 @@ EditResult WorkflowDocument::addEdgeTyped(schema::GraphEdge edge, const QString&
             }
         }
     }
-    for (const auto& existingId : outgoing_.value(edge.source)) {
-        const auto& existing = edgeValues_[static_cast<size_t>(edgeIndices_.value(existingId))].get();
+    for (const qsizetype existingIdx : outgoing_.value(edge.source)) {
+        const auto& existing = edgeValues_[static_cast<size_t>(existingIdx)].get();
         if (existing.target == edge.target && existing.sourceHandle == edge.sourceHandle
             && existing.targetHandle == edge.targetHandle) {
             return failure(QStringLiteral("Connection already exists"));
@@ -2123,8 +2129,8 @@ EditResult WorkflowDocument::addEdgeTyped(schema::GraphEdge edge, const QString&
             if (idxIt != nodeIndices_.cend()) {
                 nt.push_back(nodeValues_[static_cast<size_t>(*idxIt)]);
             }
-            for (const auto& edgeId : outgoing_.value(current)) {
-                const auto& nextBox = edgeValues_[static_cast<size_t>(edgeIndices_.value(edgeId))];
+            for (const qsizetype edgeIdx : outgoing_.value(current)) {
+                const auto& nextBox = edgeValues_[static_cast<size_t>(edgeIdx)];
                 const auto& next = nextBox.get();
                 const auto* destNode = typedNode(next.target);
                 if (destNode && loopFeedback(*destNode, next.targetHandle)) { continue; }

@@ -16,7 +16,7 @@ import {
   isNumber,
   isObjectLike,
   isString
-} from "@nodetool-ai/protocol";
+} from "@nodetool-ai/protocol/guest";
 
 /** Marks an error already annotated, so nested wrappers don't stack hints. */
 const ANNOTATED = Symbol.for("nodetool.provider.errorAnnotated");

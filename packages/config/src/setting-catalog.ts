@@ -515,6 +515,11 @@ sec(
   "OpenRouter",
   "OpenRouter API key for accessing multiple AI models through a unified API. Get yours at https://openrouter.ai/settings/keys"
 );
+s(
+  "OPENROUTER_VIDEO_MAX_RESOLUTION",
+  "OpenRouter",
+  "Highest resolution the OpenRouter provider requests for a video clip: 360p, 480p, 540p, 720p, 768p, 1080p, 2K or 4K (1440p and 2160p are read as 2K and 4K). Leave empty to send the requested resolution unchanged"
+);
 sec(
   "REQUESTY_API_KEY",
   "Requesty",

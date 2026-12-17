@@ -168,4 +168,127 @@ describe("TextToImageNode entity mentions", () => {
     expect(req.params.prompt).toContain("Fox on a rooftop");
     expect(req.params.prompt).toContain("- Fox: a red fox in a blue coat");
   });
+
+  it("routes TextToImage to image_to_image when entities carry images and model supports image_to_image", async () => {
+    const { context, runProviderPrediction } = contextWithProvider(true);
+    const node = new TextToImageNode();
+    node.assign({
+      prompt: "Fox on a rooftop",
+      model: {
+        type: "image_model",
+        provider: "google_flow",
+        id: "nano-banana-3",
+        supported_tasks: ["text_to_image", "image_to_image"]
+      },
+      entities: [
+        { type: "entity", id: "e-fox", kind: "character", name: "Fox", descriptor: "" }
+      ]
+    });
+
+    await node.process(context);
+
+    const req = runProviderPrediction.mock.calls[0][0] as unknown as {
+      capability: string;
+      params: { entities: Entity[]; images: Uint8Array[] };
+    };
+    expect(req.capability).toBe("image_to_image");
+    expect(req.params.entities[0].reference_images?.[0].uri).toBe("asset://e-fox.png");
+  });
+
+  it("queries provider catalog for image_to_image and extracts inline asset mentions in TextToImage", async () => {
+    const { context, runProviderPrediction } = contextWithProvider(false);
+    const refBytes = new Uint8Array([10, 20, 30]);
+    context.getProvider = vi.fn(async () => ({
+      getAvailableImageModels: async () => [
+        {
+          id: "nano-banana-3",
+          name: "Nano Banana 3",
+          provider: "google_flow",
+          supportedTasks: ["text_to_image", "image_to_image"]
+        }
+      ]
+    })) as unknown as ProcessingContext["getProvider"];
+    context.resolveAssetBytes = vi.fn(async () => ({
+      bytes: refBytes
+    })) as unknown as ProcessingContext["resolveAssetBytes"];
+
+    const node = new TextToImageNode();
+    node.assign({
+      prompt: "Reimagine asset://hero.png in oil paint",
+      model: {
+        type: "image_model",
+        provider: "google_flow",
+        id: "nano-banana-3",
+        supported_tasks: []
+      }
+    });
+
+    await node.process(context);
+
+    const req = runProviderPrediction.mock.calls[0][0] as unknown as {
+      capability: string;
+      params: { prompt: string; images: Uint8Array[] };
+    };
+    expect(req.capability).toBe("image_to_image");
+    expect(req.params.images).toHaveLength(1);
+    expect(Array.from(req.params.images[0])).toEqual([10, 20, 30]);
+    expect(req.params.prompt).toBe("Reimagine image 1 in oil paint");
+  });
+
+  it("stays on text_to_image when model declares only text_to_image", async () => {
+    const { context, runProviderPrediction } = contextWithProvider(true);
+    const node = new TextToImageNode();
+    node.assign({
+      prompt: "Fox on a rooftop",
+      model: {
+        type: "image_model",
+        provider: "fake",
+        id: "text-only",
+        supported_tasks: ["text_to_image"]
+      },
+      entities: [
+        { type: "entity", id: "e-fox", kind: "character", name: "Fox", descriptor: "" }
+      ]
+    });
+
+    await node.process(context);
+
+    const req = runProviderPrediction.mock.calls[0][0] as unknown as {
+      capability: string;
+    };
+    expect(req.capability).toBe("text_to_image");
+  });
+});
+
+describe("ImageToImageNode — multi-image inline mentions", () => {
+  it("appends inline asset mentions after wired images with sequential numbering", async () => {
+    const { context, runProviderPrediction } = contextWithProvider(false);
+    const wired = new Uint8Array([1, 2, 3]);
+    const refA = new Uint8Array([4, 5, 6]);
+    const refB = new Uint8Array([7, 8, 9]);
+    context.resolveAssetBytes = vi.fn(async (uri: string) => ({
+      bytes: uri.includes("bg") ? refA : refB
+    })) as unknown as ProcessingContext["resolveAssetBytes"];
+
+    const node = new ImageToImageNode();
+    node.assign({
+      image: [{ type: "image", data: Buffer.from(wired).toString("base64") }],
+      prompt: "Put image 1 into asset://bg.png wearing asset://hat.png",
+      model: { type: "image_model", provider: "google_flow", id: "nano-banana-3" }
+    });
+
+    await node.process(context);
+
+    const req = runProviderPrediction.mock.calls[0][0] as unknown as {
+      capability: string;
+      params: { prompt: string; images: Uint8Array[] };
+    };
+    expect(req.capability).toBe("image_to_image");
+    expect(req.params.images.map((b) => Array.from(b))).toEqual([
+      [1, 2, 3],
+      [4, 5, 6],
+      [7, 8, 9]
+    ]);
+    expect(req.params.prompt).toBe("Put image 1 into image 2 wearing image 3");
+  });
 });

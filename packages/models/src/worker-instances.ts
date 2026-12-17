@@ -18,7 +18,7 @@ import { eq } from "drizzle-orm";
 import { encrypt, decrypt, initMasterKey } from "@nodetool-ai/security";
 import { createLogger } from "@nodetool-ai/config";
 import { createTimeOrderedUuid } from "./base-model.js";
-import { getPortableDb } from "./db.js";
+import { getPortableDb } from "./db-runtime.js";
 import { workerInstances } from "./schema/workers.js";
 
 export type WorkerTarget = "runpod" | "vast" | "verda";

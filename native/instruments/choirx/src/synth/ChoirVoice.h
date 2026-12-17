@@ -30,6 +30,9 @@ struct VirtualSinger
 
     double vibPhase = 0.0;
     double driftPhase = 0.0;
+    float cachedPan = -2.0f;
+    float cachedPanL = 0.70710678f;
+    float cachedPanR = 0.70710678f;
 
     void prepare(double sampleRate, int voiceIdx, int singerIdx) noexcept
     {
@@ -90,7 +93,8 @@ public:
         Attack,
         Decay,
         Sustain,
-        Release
+        Release,
+        FastRelease
     };
 
     void prepare(double sampleRate, int vIndex) noexcept
@@ -98,6 +102,10 @@ public:
         sr = std::max(8000.0, sampleRate);
         invSr = 1.0 / sr;
         voiceIndex = vIndex;
+        sustainCoeff = static_cast<float>(std::exp(-12.0 * invSr));
+        // ~5 ms anti-click fast release (-60 dB in 5 ms)
+        fastRelCoeff = static_cast<float>(std::exp(-6.907755 * invSr / 0.005));
+        stealDecayCoeff = fastRelCoeff;
         for (int s = 0; s < kMaxSingers; ++s)
             singers[static_cast<size_t>(s)].prepare(sr, vIndex, s);
         reset();
@@ -116,10 +124,16 @@ public:
         noteAgeSec = 0.0f;
         ageSamples = 0;
         ctrlCounter = 0;
+        lastOutL = 0.0f;
+        lastOutR = 0.0f;
+        stealTailL = 0.0f;
+        stealTailR = 0.0f;
         for (int s = 0; s < kMaxSingers; ++s)
         {
             singers[static_cast<size_t>(s)].glottal.reset();
             singers[static_cast<size_t>(s)].formants.reset();
+            singers[static_cast<size_t>(s)].resetPhases(voiceIndex, s);
+            singers[static_cast<size_t>(s)].cachedPan = -2.0f;
         }
     }
 
@@ -135,28 +149,36 @@ public:
         if (legatoGlide && wasActive)
         {
             // Expressive legato: glide pitch without retriggering attack/vibrato harshly!
-            if (envStage == EnvStage::Release)
+            if (envStage == EnvStage::Release || envStage == EnvStage::FastRelease)
                 envStage = EnvStage::Attack;
             return;
         }
 
+        // Anti-click voice steal fade: smoothly decay previous voice output over ~5 ms
+        // while the new note attacks cleanly from envVal = 0.
+        if (wasActive)
+        {
+            stealTailL += lastOutL;
+            stealTailR += lastOutR;
+        }
+
         active = true;
         currentMidiNote = targetMidiNote;
+        envVal = 0.0f;
         envStage = EnvStage::Attack;
         noteAgeSec = 0.0f;
         ctrlCounter = 0;
+        lastOutL = 0.0f;
+        lastOutR = 0.0f;
 
         // Trigger gentle consonant "H" breath puff & fresh formant state
         const int count = p.getSingerCount();
         for (int s = 0; s < count; ++s)
         {
             auto& sg = singers[static_cast<size_t>(s)];
-            if (!wasActive)
-            {
-                sg.glottal.reset();
-                sg.formants.reset();
-                sg.resetPhases(voiceIndex, s);
-            }
+            sg.glottal.reset();
+            sg.formants.reset();
+            sg.resetPhases(voiceIndex, s);
             sg.glottal.triggerOnsetBreath(0.65f + 0.55f * velocity);
         }
     }
@@ -166,14 +188,18 @@ public:
         if (active && envStage != EnvStage::Idle)
         {
             releasing = true;
-            envStage = EnvStage::Release;
+            if (envStage != EnvStage::FastRelease)
+                envStage = EnvStage::Release;
         }
     }
 
     void forceReleaseQuick() noexcept
     {
-        releasing = true;
-        envStage = EnvStage::Release;
+        if (active && envStage != EnvStage::Idle)
+        {
+            releasing = true;
+            envStage = EnvStage::FastRelease;
+        }
     }
 
     bool isActive() const noexcept { return active; }
@@ -183,8 +209,11 @@ public:
     float getEnvValue() const noexcept { return envVal; }
     uint64_t getAge() const noexcept { return ageSamples; }
 
-    // Render one control-subblock or sample pair directly into stereo accumulators
+    // Render one sample pair directly into stereo accumulators
     inline void processSample(const SynthParams& p,
+                              float smoothedVowelX,
+                              float smoothedVowelY,
+                              float smoothedTractShift,
                               float effDynamics,
                               float pitchBendSemitones,
                               float globalLfoSin,
@@ -193,6 +222,20 @@ public:
                               float& outEffVowelX,
                               float& outEffVowelY) noexcept
     {
+        // Decay any anti-click voice-steal micro-fade tail
+        if (std::abs(stealTailL) > 1.0e-6f || std::abs(stealTailR) > 1.0e-6f)
+        {
+            stealTailL *= stealDecayCoeff;
+            stealTailR *= stealDecayCoeff;
+            outL += stealTailL;
+            outR += stealTailR;
+        }
+        else
+        {
+            stealTailL = 0.0f;
+            stealTailR = 0.0f;
+        }
+
         if (!active)
             return;
 
@@ -225,8 +268,7 @@ public:
             }
             case EnvStage::Sustain:
             {
-                const float coeff = std::exp(-12.0f * static_cast<float>(invSr));
-                envVal = p.sustain + (envVal - p.sustain) * coeff;
+                envVal = p.sustain + (envVal - p.sustain) * sustainCoeff;
                 break;
             }
             case EnvStage::Release:
@@ -237,6 +279,23 @@ public:
                 if (envVal < 1.0e-4f)
                 {
                     envVal = 0.0f;
+                    lastOutL = 0.0f;
+                    lastOutR = 0.0f;
+                    envStage = EnvStage::Idle;
+                    active = false;
+                    releasing = false;
+                    return;
+                }
+                break;
+            }
+            case EnvStage::FastRelease:
+            {
+                envVal *= fastRelCoeff;
+                if (envVal < 1.0e-4f)
+                {
+                    envVal = 0.0f;
+                    lastOutL = 0.0f;
+                    lastOutR = 0.0f;
                     envStage = EnvStage::Idle;
                     active = false;
                     releasing = false;
@@ -262,12 +321,10 @@ public:
 
         // Expressive dynamics combining Velocity + CC1/Dynamics knob
         const float dyn = std::clamp(effDynamics * (0.42f + 0.58f * velocity), 0.05f, 1.0f);
-        // Effort scales with both Effort knob and live Dynamics (pp = soft/warm, ff = resonant!)
         const float effEffort = std::clamp(p.effort * (0.35f + 0.78f * dyn), 0.04f, 1.0f);
-        // Softness relaxes slightly at pianissimo
         const float effSoftness = std::clamp(p.softness + (1.0f - dyn) * 0.22f, 0.04f, 0.96f);
 
-        // Compute live Vowel XY modulation
+        // Compute live Vowel XY modulation using smoothed base vowel coordinates
         float modVal = 0.0f;
         switch (p.vowelModSource)
         {
@@ -277,8 +334,8 @@ public:
             case VowelModSource::ModAndEnv: modVal = 0.55f * dyn + 0.45f * envVal; break;
         }
 
-        const float effVX = std::clamp(p.vowelX + p.vowelModDepth * 0.44f * modVal, 0.0f, 1.0f);
-        const float effVY = std::clamp(p.vowelY + p.vowelModDepth * 0.86f * modVal, 0.0f, 1.0f);
+        const float effVX = std::clamp(smoothedVowelX + p.vowelModDepth * 0.44f * modVal, 0.0f, 1.0f);
+        const float effVY = std::clamp(smoothedVowelY + p.vowelModDepth * 0.86f * modVal, 0.0f, 1.0f);
         outEffVowelX = effVX;
         outEffVowelY = effVY;
 
@@ -291,21 +348,16 @@ public:
         const double baseMidi = static_cast<double>(currentMidiNote) + static_cast<double>(pitchBendSemitones);
         const double baseFreq = 440.0 * std::pow(2.0, (baseMidi - 69.0) / 12.0);
 
-        // Subtle orchestral SATB seating bias (Basses slightly left, Sopranos slightly right)
         const float satbSeatBias = (p.voiceType == VoiceSection::AutoSATB)
                                        ? std::clamp((currentMidiNote - 60.0f) / 28.0f, -0.35f, 0.35f) * p.stageWidth
                                        : 0.0f;
 
-        // Normalization across singer count (energy-preserving sqrt scaling)
         const float countNorm = 1.0f / std::sqrt(static_cast<float>(singerCount));
-        // Expressive dynamic amplitude curve (~16 dB range from pp to ff)
         const float dynGain = (0.18f + 0.82f * dyn * dyn) * envVal * countNorm * 0.42f;
 
         const float twoPiInvSr = 6.2831853f * static_cast<float>(invSr);
         const float spread = p.ensembleSpread;
-        // Max static micro-detune per singer in cents (up to ±17 cents at full spread)
         const float maxDetuneCents = (singerCount > 1) ? (3.5f + 14.5f * spread) : 0.0f;
-        // Max vibrato depth in semitones (~0.42 semitones at max, gently blooms with dynamics)
         const float baseVibSemi = p.vibDepth * 0.38f * (0.60f + 0.40f * dyn);
 
         float sumL = 0.0f;
@@ -315,17 +367,15 @@ public:
         {
             auto& sg = singers[static_cast<size_t>(s)];
 
-            // Update 5-formant SVF coefficients every 16 samples (~3 kHz control rate -> silky smooth & fast)
             if (updateFormantsNow)
             {
                 const float scatterAmt = (singerCount > 1) ? (0.028f + 0.045f * spread) : 0.0f;
                 const float scatterMult = 1.0f + sg.tractScatterNorm * scatterAmt;
                 const auto fp = VowelDatabase::computeEffectiveFormants(
-                    effVX, effVY, p.voiceType, currentMidiNote, p.tractShift, effEffort, scatterMult);
+                    effVX, effVY, p.voiceType, currentMidiNote, smoothedTractShift, effEffort, scatterMult);
                 sg.formants.update(fp);
             }
 
-            // Uncorrelated human vibrato with natural onset delay & soft bloom
             const float delaySec = std::max(0.02f, p.vibDelay * sg.vibDelayScale);
             float vibBloom = 0.0f;
             if (noteAgeSec > delaySec * 0.35f)
@@ -346,28 +396,38 @@ public:
             const float driftCents = static_cast<float>(std::sin(sg.driftPhase)) * (1.8f + 4.5f * spread);
             const float totalSemi = vibSemi + (sg.detuneNorm * maxDetuneCents + driftCents) * 0.01f;
 
-            // Fast approximate pitch ratio (exact enough within ±1 semitone: exp2(x/12))
             const double singerFreq = baseFreq * std::pow(2.0, static_cast<double>(totalSemi) / 12.0);
 
-            // Generate glottal + breath excitation & pass through 5-formant vocal tract
             const float exc = sg.glottal.process(singerFreq, effSoftness, effEffort, p.breath, p.whisper);
             const float vocal = sg.formants.process(exc);
 
-            // Equal-power stereo placement across choir loft
+            // Cached equal-power stereo placement across choir loft
             const float pan = std::clamp(sg.panPos * p.stageWidth * 0.88f + satbSeatBias, -0.95f, 0.95f);
-            const float angle = (pan * 0.5f + 0.5f) * 1.57079633f;
-            sumL += vocal * std::cos(angle);
-            sumR += vocal * std::sin(angle);
+            if (std::abs(pan - sg.cachedPan) > 1.0e-4f)
+            {
+                sg.cachedPan = pan;
+                const float angle = (pan * 0.5f + 0.5f) * 1.57079633f;
+                sg.cachedPanL = std::cos(angle);
+                sg.cachedPanR = std::sin(angle);
+            }
+            sumL += vocal * sg.cachedPanL;
+            sumR += vocal * sg.cachedPanR;
         }
 
-        outL += sumL * dynGain;
-        outR += sumR * dynGain;
+        lastOutL = sumL * dynGain;
+        lastOutR = sumR * dynGain;
+        outL += lastOutL;
+        outR += lastOutR;
     }
 
 private:
     double sr = 48000.0;
     double invSr = 1.0 / 48000.0;
     int voiceIndex = 0;
+
+    float sustainCoeff = 0.99975f;
+    float fastRelCoeff = 0.9716f;
+    float stealDecayCoeff = 0.9716f;
 
     bool active = false;
     bool releasing = false;
@@ -380,6 +440,10 @@ private:
     float noteAgeSec = 0.0f;
     uint64_t ageSamples = 0;
     int ctrlCounter = 0;
+    float lastOutL = 0.0f;
+    float lastOutR = 0.0f;
+    float stealTailL = 0.0f;
+    float stealTailR = 0.0f;
 
     std::array<VirtualSinger, kMaxSingers> singers;
 };

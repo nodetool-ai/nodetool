@@ -1,4 +1,4 @@
-import { Tray, Menu, app, shell } from "electron";
+import { Tray, Menu, app, shell, dialog } from "electron";
 import path from "path";
 import { logMessage, LOG_FILE } from "./logger";
 import { getMainWindow } from "./state";
@@ -8,11 +8,11 @@ import {
   initializeBackendServer,
   isServerRunning,
   getServerState,
+  getDaemonTarget,
+  restartDaemon,
 } from "./server";
-import { fetchWorkflows } from "./api";
+import { daemonLogPath, readDaemonStatus, type DaemonTarget } from "./daemonControl";
 import { readSettingsAsync, updateSetting } from "./settings";
-import { createMiniAppWindow, createChatWindow } from "./workflowWindow";
-import type { Workflow } from "./types";
 import { EventEmitter } from "events";
 
 let trayInstance: Electron.Tray | null = null;
@@ -32,7 +32,6 @@ export const trayEvents = new EventEmitter();
 // Event types for type safety
 export const TrayEventTypes = {
   SERVER_STATE_CHANGED: "server-state-changed",
-  WORKFLOWS_CHANGED: "workflows-changed",
 } as const;
 
 /**
@@ -45,11 +44,6 @@ function subscribeToServerEvents(): void {
     void updateTrayMenu();
   });
   
-  trayEvents.on(TrayEventTypes.WORKFLOWS_CHANGED, () => {
-    logMessage("Tray: received workflows change event", "info");
-    void updateTrayMenu();
-  });
-  
   logMessage("Tray: subscribed to server events", "info");
 }
 
@@ -59,14 +53,6 @@ function subscribeToServerEvents(): void {
  */
 export function emitServerStateChanged(): void {
   trayEvents.emit(TrayEventTypes.SERVER_STATE_CHANGED);
-}
-
-/**
- * Emit a workflows change event to trigger tray updates.
- * Call this when workflows are created, updated, or deleted.
- */
-export function emitWorkflowsChanged(): void {
-  trayEvents.emit(TrayEventTypes.WORKFLOWS_CHANGED);
 }
 
 /**
@@ -110,7 +96,9 @@ async function createTray(): Promise<Electron.Tray> {
 
   if (isWindows) {
     logMessage("Setting Windows-specific app ID", "info");
-    app.setAppUserModelId("com.nodetool.desktop");
+    // Must match appId in electron-builder.json so NSIS shortcuts and Windows
+    // Toast notifications share the same AppUserModelID.
+    app.setAppUserModelId("ai.nodetool.NodeTool");
   }
 
   try {
@@ -136,12 +124,10 @@ async function createTray(): Promise<Electron.Tray> {
   } else {
     // On macOS/Linux, show the context menu on click and right-click
     trayInstance.on("click", () => {
-      void updateTrayMenu();
-      trayInstance?.popUpContextMenu();
+      void updateTrayMenu().then(() => trayInstance?.popUpContextMenu());
     });
     trayInstance.on("right-click", () => {
-      void updateTrayMenu();
-      trayInstance?.popUpContextMenu();
+      void updateTrayMenu().then(() => trayInstance?.popUpContextMenu());
     });
   }
   // Initialize the tray menu immediately so it responds on first click
@@ -171,13 +157,11 @@ function setupWindowsTrayEvents(tray: Electron.Tray): void {
   });
 
   tray.on("click", () => {
-    void updateTrayMenu();
-    tray.popUpContextMenu();
+    void updateTrayMenu().then(() => tray.popUpContextMenu());
   });
 
   tray.on("right-click", () => {
-    void updateTrayMenu();
-    tray.popUpContextMenu();
+    void updateTrayMenu().then(() => tray.popUpContextMenu());
   });
 }
 
@@ -232,55 +216,54 @@ function getCloseBehaviorMenuItems(settings: Record<string, unknown>): Electron.
   ];
 }
 
-/**
- * Builds the workflows submenu items from available workflows.
- * @param {Workflow[]} workflows - Array of workflows to create menu items from
- * @returns {Electron.MenuItemConstructorOptions[]} Menu items for workflows
- */
-function buildWorkflowsSubmenu(workflows: Workflow[]): Electron.MenuItemConstructorOptions[] {
-  if (workflows.length === 0) {
-    return [
-      {
-        label: "No workflows available",
-        enabled: false,
-      },
-    ];
-  }
+let restartingDaemon = false;
+let menuRevision = 0;
 
-  return workflows.map((workflow) => ({
-    label: workflow.name,
-    click: () => {
-      logMessage(`Opening mini app for workflow: ${workflow.name} (${workflow.id})`);
-      createMiniAppWindow(workflow.id, workflow.name);
-    },
-  }));
+async function requestDaemonRestart(target: DaemonTarget): Promise<void> {
+  if (restartingDaemon) { return; }
+  const { response } = await dialog.showMessageBox({
+    type: "warning",
+    message: "Restart the local daemon?",
+    detail: "The desktop service will restart too. Active workflows may be interrupted.",
+    buttons: ["Restart", "Cancel"],
+    defaultId: 1,
+    cancelId: 1
+  });
+  if (response !== 0 || restartingDaemon) { return; }
+  restartingDaemon = true;
+  try {
+    await updateTrayMenu();
+    await restartDaemon(target);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    logMessage(`Daemon restart failed: ${message}`, "error");
+    dialog.showErrorBox("Daemon restart failed", message);
+  } finally {
+    restartingDaemon = false;
+    await updateTrayMenu();
+  }
 }
 
 /**
- * Updates the tray menu with current application state and available workflows.
- * Includes service status, workflow list, and application controls.
+ * Updates the tray menu with current application state.
+ * Includes service status and application controls.
  * @returns {Promise<void>}
  */
 async function updateTrayMenu(): Promise<void> {
   if (!trayInstance) return;
 
-  const settings = await readSettingsAsync();
-  const connected = await isServerRunning();
+  const revision = ++menuRevision;
+  const target = getDaemonTarget();
+  const [settings, connected, daemon] = await Promise.all([
+    readSettingsAsync(), isServerRunning(),
+    target && !restartingDaemon ? readDaemonStatus(target).catch(() => undefined) : null
+  ]);
+  if (revision !== menuRevision || !trayInstance) { return; }
   const state = getServerState();
   const nodeToolLabel = formatNodeToolStatus(connected, state.serverPort);
 
-  // Fetch workflows if connected
-  let workflows: Workflow[] = [];
-  if (connected) {
-    try {
-      workflows = await fetchWorkflows();
-    } catch (error) {
-      if (error instanceof Error) {
-        logMessage(`Failed to fetch workflows for tray menu: ${error.message}`, "error");
-      }
-    }
-  }
-
+  const daemonLabel = restartingDaemon ? "Restarting" : !target ? "Not configured"
+    : daemon === undefined ? "Unavailable" : !daemon ? "Stopped" : `${daemon.draining ? "Stopping" : "Running"} v${daemon.version} (PID ${daemon.pid})`;
   const contextMenu = Menu.buildFromTemplate([
     {
       label: nodeToolLabel,
@@ -309,23 +292,28 @@ async function updateTrayMenu(): Promise<void> {
       },
     },
     { type: "separator" },
+    { label: `Daemon: ${daemonLabel}`, enabled: false },
+    {
+      label: "Restart Daemon…",
+      enabled: !!target && daemon !== undefined && !restartingDaemon && !daemon?.draining && state.status !== "starting",
+      click: async () => {
+        if (target) { await requestDaemonRestart(target); }
+      }
+    },
+    {
+      label: "Open Daemon Log",
+      enabled: !!target,
+      click: async () => {
+        if (!target) { return; }
+        const error = await shell.openPath(daemonLogPath(target));
+        if (error) { dialog.showErrorBox("Could not open daemon log", error); }
+      }
+    },
+    { type: "separator" },
     {
       label: "Show NodeTool",
       enabled: true,
       click: async () => focusNodeTool(),
-    },
-    {
-      label: "Chat",
-      enabled: connected,
-      click: () => {
-        logMessage("Opening standalone chat window");
-        createChatWindow();
-      },
-    },
-    {
-      label: "Mini Apps",
-      enabled: connected && workflows.length > 0,
-      submenu: buildWorkflowsSubmenu(workflows),
     },
     { type: "separator" },
     {

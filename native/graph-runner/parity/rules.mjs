@@ -118,7 +118,7 @@ const KNOWN_GAPS = [
  */
 export function capabilityOf(message) {
   for (const [pattern, name] of KNOWN_GAPS) if (pattern.test(message)) return name;
-  let m = /guest: (.+?) is unavailable in the native runner(?: \((.+?)\))?/.exec(message);
+  let m = /(?:guest: |-\s+)([^\s;]+?) is unavailable in the native runner(?: \((.+?)\))?/.exec(message);
   if (m) return m[2] ? `${shortPath(m[1])} (${m[2]})` : shortPath(m[1]);
   m = /(?:ReferenceError: )?'?([A-Za-z_$][\w$]*)'? is not defined/.exec(message);
   if (m) return `global ${m[1]}`;

@@ -14,10 +14,8 @@ import {
   type Point,
   type CloneStampSettings
 } from "../types";
-import {
-  drawCloneStampStroke as drawCloneStampStrokeUtil,
-  blendModeToComposite
-} from "../drawingUtils";
+import { blendModeToCanvasOp } from "@nodetool-ai/gpu";
+import { drawCloneStampStroke as drawCloneStampStrokeUtil } from "../drawingUtils";
 import { HelperToolSession } from "../painting/HelperToolSession";
 import type { HelperSetupInfo, HelperDrawInfo } from "../painting/HelperToolSession";
 import { getLayerGeometry } from "../transform/geometry/layerGeometry";
@@ -153,7 +151,7 @@ export class CloneStampTool implements ToolHandler {
             tmpCtx.globalAlpha =
               layer.opacity *
               getAncestorGroupOpacityProduct(doc.layers, layer, null);
-            tmpCtx.globalCompositeOperation = blendModeToComposite(
+            tmpCtx.globalCompositeOperation = blendModeToCanvasOp(
               layer.blendMode || "normal"
             );
             tmpCtx.drawImage(lc, compositeOffset.x, compositeOffset.y);

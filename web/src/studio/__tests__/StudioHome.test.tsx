@@ -1,5 +1,5 @@
 import React from "react";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ThemeProvider } from "@mui/material/styles";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -7,10 +7,27 @@ import mockTheme from "../../__mocks__/themeMock";
 
 const navigate = jest.fn();
 const createStoryboard = jest.fn(async () => ({ id: "b9" }));
+const createScript = jest.fn(async () => ({ id: "s9" }));
+const directScreenplay = jest.fn(async () => undefined);
+const assembleTimeline = jest.fn(async () => ({
+  sequenceId: "t9",
+  warnings: []
+}));
+const submitCreateBatch = jest.fn(async (_requests?: unknown) => ({
+  sent: ["req-1", "req-2", "req-3", "req-4"],
+  error: null
+}));
+const uploadAsset = jest.fn(
+  ({ onCompleted }: { onCompleted?: (asset: { id: string }) => void }) => {
+    onCompleted?.({ id: "asset-up-1" });
+  }
+);
+let mockSyncState: "loading" | "ready" = "ready";
 
 jest.mock("react-router-dom", () => ({
   __esModule: true,
-  useNavigate: () => navigate
+  useNavigate: () => navigate,
+  useLocation: () => ({ pathname: "/studio", state: null })
 }));
 
 jest.mock("../StudioShell", () => ({
@@ -22,87 +39,71 @@ jest.mock("../StudioShell", () => ({
 
 jest.mock("../../hooks/storyboard/useStoryboards", () => ({
   __esModule: true,
-  useStoryboards: () => ({
-    data: [
-      {
-        id: "b1",
-        name: "Tides",
-        updatedAt: "2026-01-03T00:00:00.000Z",
-        projectId: "default",
-        shotCount: 6
-      }
-    ],
-    isLoading: false
-  }),
   useCreateStoryboard: () => ({ mutateAsync: createStoryboard })
+}));
+
+jest.mock("../../hooks/storyboard/useStoryboardServerSync", () => ({
+  __esModule: true,
+  useStoryboardServerSync: () => mockSyncState
+}));
+
+jest.mock("../../stores/storyboard/StoryboardGenerationStore", () => ({
+  __esModule: true,
+  useStoryboardGenerationSubscriptions: () => undefined
+}));
+
+jest.mock("../../hooks/storyboard/useGenerateShot", () => ({
+  __esModule: true,
+  useGenerateShot: () => ({
+    generateKeyframe: jest.fn(async () => undefined)
+  })
+}));
+
+jest.mock("../../serverState/useEntities", () => ({
+  __esModule: true,
+  useEntities: () => ({ data: [] })
+}));
+
+jest.mock("../../hooks/storyboard/useDirectScreenplay", () => ({
+  __esModule: true,
+  useDirectScreenplay: () => ({
+    direct: directScreenplay,
+    directing: false,
+    error: null
+  })
+}));
+
+jest.mock("../../hooks/storyboard/useAssembleTimeline", () => ({
+  __esModule: true,
+  useAssembleTimeline: () => ({
+    assemble: assembleTimeline,
+    assembling: false,
+    error: null
+  })
 }));
 
 jest.mock("../../hooks/script/useScripts", () => ({
   __esModule: true,
-  useScripts: () => ({
-    data: [
-      {
-        id: "s1",
-        name: "Tides script",
-        updatedAt: "2026-01-04T00:00:00.000Z",
-        projectId: "default",
-        lineCount: 4
-      }
-    ],
-    isLoading: false
-  }),
-  useCreateScript: () => ({ mutateAsync: jest.fn() })
+  useCreateScript: () => ({ mutateAsync: createScript })
 }));
 
-const createTimeline = jest.fn(async () => ({ id: "t-new" }));
-const deleteTimeline = jest.fn().mockResolvedValue(undefined);
-jest.mock("../../hooks/useTimelineSequence", () => ({
+jest.mock("../../components/create/submitCreateBatch", () => ({
   __esModule: true,
-  useCreateTimeline: () => ({ mutateAsync: createTimeline }),
-  useDeleteTimeline: () => ({ mutateAsync: deleteTimeline }),
-  useSeedTimelineDetail: () => jest.fn(),
-  useTimelines: () => ({
-    data: [
-      {
-        id: "t1",
-        name: "Tides cut",
-        updatedAt: "2026-01-05T00:00:00.000Z",
-        projectId: "default"
-      }
-    ],
-    isLoading: false
-  })
+  submitCreateBatch: (requests: unknown) => submitCreateBatch(requests)
 }));
 
-const timelineUpdate = jest.fn().mockResolvedValue({ id: "t-new" });
-jest.mock("../../trpc/client", () => ({
+jest.mock("../../serverState/useAssetUpload", () => ({
   __esModule: true,
-  trpcClient: {
-    // The video card writes its setup as one PATCH after the create.
-    timeline: { update: { mutate: timelineUpdate } },
-    scripts: {
-      get: {
-        query: jest.fn().mockResolvedValue({
-          id: "s1",
-          storyboardId: "b1",
-          timelineId: "t1"
-        })
-      }
-    },
-    storyboards: {
-      get: {
-        query: jest.fn().mockResolvedValue({
-          id: "b1",
-          document: { screenplay: { script_id: "s1" } },
-          timelineId: "t1"
-        })
-      }
-    }
+  useAssetUpload: {
+    getState: () => ({
+      uploadAsset
+    })
   }
 }));
 
 import StudioHome from "../StudioHome";
-import { useBugReportStore } from "../../stores/BugReportStore";
+import { useStudioMakeStore } from "../StudioMakeStore";
+import { useStoryboardStore } from "../../stores/storyboard/StoryboardStore";
 
 const renderHome = () => {
   const queryClient = new QueryClient({
@@ -119,180 +120,217 @@ const renderHome = () => {
 
 describe("StudioHome", () => {
   beforeEach(() => {
+    mockSyncState = "ready";
     navigate.mockReset();
     createStoryboard.mockClear();
+    createScript.mockClear();
+    directScreenplay.mockClear();
+    assembleTimeline.mockClear();
+    submitCreateBatch.mockClear();
+    uploadAsset.mockClear();
+    useStoryboardStore.setState({ boards: {} });
+    useStudioMakeStore.getState().reset();
   });
 
-  it("shows one card for the linked script, board and timeline", async () => {
+  it("renders the Make prompt composer and four starter examples", () => {
     renderHome();
-
-    // Before the link queries settle every document stands alone.
-    await waitFor(() =>
-      expect(screen.getAllByTestId("studio-project-card")).toHaveLength(1)
-    );
-    const card = screen.getByTestId("studio-project-card");
-    expect(card).toHaveTextContent("Tides");
+    expect(screen.getByText("What do you want to make?")).toBeInTheDocument();
     expect(
-      within(card)
-        .getAllByRole("button")
-        .map((b) => b.textContent)
-    ).toEqual(["Storyboard", "Script", "Video"]);
+      screen.getByLabelText("Describe what you want to make")
+    ).toBeInTheDocument();
+    expect(screen.getByText("A product photo set")).toBeInTheDocument();
+    expect(screen.getByText("A short film plan")).toBeInTheDocument();
+    expect(screen.getByText("A video for my business")).toBeInTheDocument();
+    expect(screen.getByText("Animate my pictures")).toBeInTheDocument();
   });
 
-  it("opens the document whose chip was clicked", async () => {
+  it("creates the storyboard with curated models and waits for server sync before directing (F1)", async () => {
+    mockSyncState = "loading";
     const user = userEvent.setup();
-    renderHome();
+    const view = renderHome();
 
-    await waitFor(() =>
-      expect(screen.getAllByTestId("studio-project-card")).toHaveLength(1)
-    );
-    await user.click(
-      within(screen.getByTestId("studio-project-card")).getByText("Video")
-    );
-    expect(navigate).toHaveBeenCalledWith("/studio/timeline/t1");
-  });
+    await user.click(screen.getByText("A short film plan"));
+    await user.click(screen.getByRole("button", { name: "Send" }));
 
-  // PRD § 6.1 and D24: Studio offers Storyboard, Video and Script — Image and
-  // Workflow are workspace flows and are not here at all.
-  // D24: Studio offers three of the five flows — Image and Workflow are
-  // workspace flows. All three are built now, so none is disabled.
-  it("offers its three entry cards, all live", async () => {
-    renderHome();
-
-    const cards = await screen.findByRole("group", {
-      name: "What are you making?"
-    });
-    expect(
-      within(cards)
-        .getAllByRole("button")
-        .map((card) => card.textContent)
-    ).toEqual([
-      "StoryboardFrom a sentence to a rendered board in four steps.",
-      "VideoFrom a sentence to a cut on the timeline, no board.",
-      "ScriptFrom a topic to voiced lines, ready to place."
-    ]);
-
-    for (const name of [/^Storyboard /, /^Video /, /^Script /]) {
-      expect(within(cards).getByRole("button", { name })).not.toHaveAttribute(
-        "aria-disabled"
-      );
-    }
-  });
-
-  it("starts the video flow from its card", async () => {
-    const user = userEvent.setup();
-    renderHome();
-
-    const cards = await screen.findByRole("group", {
-      name: "What are you making?"
-    });
-    await user.click(within(cards).getByRole("button", { name: /^Video / }));
-
-    await waitFor(() => expect(createTimeline).toHaveBeenCalledTimes(1));
-    // The setup has to reach the sequence, or the flow opens at no stage.
-    await waitFor(() =>
-      expect(timelineUpdate).toHaveBeenCalledWith(
-        expect.objectContaining({
-          document: expect.objectContaining({
-            setup: expect.objectContaining({ stage: "idea" })
-          })
-        })
-      )
-    );
-  });
-
-  it("creates a board at stage idea and opens it", async () => {
-    const user = userEvent.setup();
-    renderHome();
-
-    await user.click(
-      await screen.findByRole("button", { name: /^Storyboard From a sentence/ })
-    );
-
-    await waitFor(() =>
+    await waitFor(() => {
       expect(createStoryboard).toHaveBeenCalledWith(
         expect.objectContaining({
-          document: expect.objectContaining({ setupStage: "idea", brief: "" })
+          document: expect.objectContaining({
+            aspectRatio: "9:16",
+            directorModel: expect.objectContaining({ id: "nodetool/director" }),
+            imageModel: expect.objectContaining({ id: "nodetool/nano-banana" }),
+            videoModel: expect.objectContaining({ id: "nodetool/seedance" })
+          })
         })
-      )
-    );
-    await waitFor(() =>
-      expect(navigate).toHaveBeenCalledWith("/studio/storyboard/b9")
-    );
-  });
+      );
+    });
+    // Still loading from server: directing must not race initial sync.
+    expect(directScreenplay).not.toHaveBeenCalled();
 
-  // Studio mounts no toast host, so a failed create used to be a dead click.
-  it("says why a card could not start, with a Report control", async () => {
-    const user = userEvent.setup();
-    createStoryboard.mockRejectedValueOnce(new Error("quota reached"));
-    renderHome();
-
-    await user.click(
-      await screen.findByRole("button", { name: /^Storyboard From a sentence/ })
+    mockSyncState = "ready";
+    view.rerender(
+      <QueryClientProvider
+        client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+      >
+        <ThemeProvider theme={mockTheme}>
+          <StudioHome />
+        </ThemeProvider>
+      </QueryClientProvider>
     );
 
-    const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent("quota reached");
-    expect(navigate).not.toHaveBeenCalled();
-    await user.click(
-      screen.getByRole("button", { name: "Report this failure" })
-    );
-    expect(useBugReportStore.getState().context).toMatchObject({
-      source: "manual",
-      errorText: "quota reached"
+    await waitFor(() => {
+      expect(directScreenplay).toHaveBeenCalledWith("b9", 6);
     });
   });
 
-  // The setup PATCH failing used to leave an empty "Untitled video" in the
-  // project list that no page opened (F15, fixed for the workspace only).
-  it("deletes the new video when its setup cannot be written", async () => {
-    const user = userEvent.setup();
-    timelineUpdate.mockRejectedValueOnce(new Error("conflict"));
-    renderHome();
+  it("uploads attached pictures and seeds them as shot keyframes even without text (F2)", async () => {
+    const originalCreateObjectURL = URL.createObjectURL;
+    URL.createObjectURL = jest.fn(() => "blob:preview-1");
+    try {
+      const user = userEvent.setup();
+      const { container } = renderHome();
 
-    const cards = await screen.findByRole("group", {
-      name: "What are you making?"
-    });
-    await user.click(within(cards).getByRole("button", { name: /^Video / }));
+      const fileInput = container.querySelector(
+        'input[type="file"]'
+      ) as HTMLInputElement;
+      const file = new File(["img"], "cat.png", { type: "image/png" });
+      await user.upload(fileInput, file);
 
-    await waitFor(() =>
-      expect(deleteTimeline).toHaveBeenCalledWith({ id: "t-new" })
-    );
-    expect(await screen.findByRole("alert")).toHaveTextContent("conflict");
-    expect(navigate).not.toHaveBeenCalled();
+      await user.click(screen.getByRole("button", { name: "Send" }));
+
+      await waitFor(() => {
+        expect(uploadAsset).toHaveBeenCalled();
+        expect(createStoryboard).toHaveBeenCalledWith(
+          expect.objectContaining({
+            document: expect.objectContaining({
+              brief: expect.any(String),
+              shots: [
+                expect.objectContaining({
+                  status: "keyframe_ready",
+                  keyframe: { type: "image", asset_id: "asset-up-1" }
+                })
+              ]
+            })
+          })
+        );
+      });
+      // Seeded picture shots must not be overwritten by auto-directing.
+      expect(directScreenplay).not.toHaveBeenCalled();
+    } finally {
+      URL.createObjectURL = originalCreateObjectURL;
+    }
   });
 
-  it("marks the card being created and holds the others", async () => {
+  it("accumulates sequential follow-up revisions on the board brief (F3)", async () => {
     const user = userEvent.setup();
-    let finish: (value: { id: string }) => void = () => undefined;
-    createStoryboard.mockImplementationOnce(
-      () =>
-        new Promise<{ id: string }>((resolve) => {
-          finish = resolve;
+    renderHome();
+
+    await user.click(screen.getByText("A short film plan"));
+    await user.click(screen.getByRole("button", { name: "Send" }));
+
+    await waitFor(() => {
+      expect(directScreenplay).toHaveBeenCalledWith("b9", 6);
+    });
+
+    // Simulate the board synced into StoryboardStore with its initial brief.
+    act(() => {
+      useStoryboardStore.getState().ensureBoard("b9");
+      useStoryboardStore
+        .getState()
+        .setBrief("b9", "A 30-second video of a fox in the first snow");
+    });
+
+    const replyBox = screen.getByLabelText("Ask for a change");
+    await user.type(replyBox, "make it winter");
+    await user.click(screen.getByRole("button", { name: "Send" }));
+
+    await user.type(replyBox, "add a dog");
+    await user.click(screen.getByRole("button", { name: "Send" }));
+
+    const finalBrief = useStoryboardStore.getState().boards["b9"]?.brief ?? "";
+    expect(finalBrief).toContain("make it winter");
+    expect(finalBrief).toContain("add a dog");
+  });
+
+  it("starts a video plan directly without asking about clip length when no format is named", async () => {
+    const user = userEvent.setup();
+    renderHome();
+
+    await user.click(screen.getByText("A video for my business"));
+    await user.click(screen.getByRole("button", { name: "Send" }));
+
+    expect(screen.queryByText("What kind of video?")).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(createStoryboard).toHaveBeenCalledWith(
+        expect.objectContaining({
+          document: expect.objectContaining({
+            genre: "30s spot",
+            aspectRatio: "16:9"
+          })
         })
-    );
+      );
+    });
+  });
+
+  it("lets the user pick presets in the composer and forwards them to generation", async () => {
+    const user = userEvent.setup();
     renderHome();
 
-    const cards = await screen.findByRole("group", {
-      name: "What are you making?"
-    });
-    await user.click(
-      within(cards).getByRole("button", { name: /^Storyboard / })
-    );
+    await user.click(screen.getByRole("button", { name: /^Presets$/i }));
+    const dialog = await screen.findByRole("dialog");
+    const firstOption = within(dialog).getAllByRole("option")[0];
+    await user.click(firstOption);
+    await user.click(screen.getByRole("button", { name: "Done" }));
 
     expect(
-      within(cards).getByRole("button", { name: /^Storyboard / })
-    ).toHaveTextContent("Creating…");
-    for (const name of [/^Storyboard /, /^Video /, /^Script /]) {
-      expect(within(cards).getByRole("button", { name })).toHaveAttribute(
-        "aria-disabled",
-        "true"
-      );
-    }
+      await screen.findByRole("button", { name: /Presets \(1\)/i })
+    ).toBeInTheDocument();
 
-    finish({ id: "b9" });
-    await waitFor(() =>
-      expect(navigate).toHaveBeenCalledWith("/studio/storyboard/b9")
-    );
+    await user.click(screen.getByText("A product photo set"));
+    await user.click(screen.getByRole("button", { name: "Send" }));
+
+    await waitFor(() => {
+      expect(submitCreateBatch).toHaveBeenCalledWith(
+        expect.arrayContaining([
+          expect.objectContaining({
+            provider: "nodetool",
+            model: "nodetool/nano-banana",
+            preset_ids: expect.arrayContaining([expect.any(String)])
+          })
+        ])
+      );
+    });
+  });
+
+  it("launches a 4-image batch for picture prompts", async () => {
+    const user = userEvent.setup();
+    renderHome();
+
+    await user.click(screen.getByText("A product photo set"));
+    await user.click(screen.getByRole("button", { name: "Send" }));
+
+    await waitFor(() => {
+      expect(submitCreateBatch).toHaveBeenCalledWith(
+        expect.arrayContaining([
+          expect.objectContaining({
+            provider: "nodetool",
+            model: "nodetool/nano-banana"
+          })
+        ])
+      );
+    });
+    expect(await screen.findByText(/4 pictures/i)).toBeInTheDocument();
+  });
+
+  it("supports blank storyboard start and opens the storyboard route", async () => {
+    const user = userEvent.setup();
+    renderHome();
+
+    await user.click(screen.getByRole("button", { name: /New storyboard/i }));
+
+    await waitFor(() => {
+      expect(createStoryboard).toHaveBeenCalled();
+      expect(navigate).toHaveBeenCalledWith("/studio/storyboard/b9");
+    });
   });
 });

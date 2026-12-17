@@ -2,6 +2,164 @@ import type { ModuleConfig } from "../types.js";
 
 export const config: ModuleConfig = {
   configs: {
+    "hunyuan-3d/v3.6/image-to-3d": {
+      className: "Hunyuan3dV36ImageTo3d",
+      docstring:
+        "Hunyuan 3D v3.6 generates 3D models from reference images, supporting geometry-only output or textured meshes with optional PBR materials.",
+      tags: [
+        "image-to-3d",
+        "hunyuan-3d",
+        "3d-generation",
+        "geometry",
+        "textures"
+      ]
+    },
+
+    "hyper3d/lowpoly/image-to-3d": {
+      className: "Hyper3dLowpolyImageTo3d",
+      docstring:
+        "Hyper3D Low Poly generates low-poly 3D models from reference images, with optional texture generation and support for triangle or quad topology.",
+      tags: ["image-to-3d", "hyper3d", "3d", "low-poly", "topology", "textures"]
+    },
+
+    "meshy/relief": {
+      className: "MeshyRelief",
+      docstring:
+        "Meshy Relief converts an image into a 3D relief model with a raised surface and a flat back.",
+      tags: ["image-to-3d", "meshy", "3d", "relief"]
+    },
+
+    "meshy/t2.5/image-to-3d": {
+      className: "MeshyT25ImageTo3d",
+      docstring: "Meshy T2.5 is Meshy's latest Smart Topology model.",
+      tags: [
+        "image-to-3d",
+        "meshy",
+        "3d",
+        "smart-topology",
+        "low-poly",
+        "textures"
+      ]
+    },
+
+    "meshy/t2/image-to-3d": {
+      className: "MeshyT2ImageTo3d",
+      docstring: "Meshy T2 is Meshy's faster Smart Topology model.",
+      tags: [
+        "image-to-3d",
+        "meshy",
+        "3d",
+        "smart-topology",
+        "low-poly",
+        "textures"
+      ]
+    },
+
+    "meshy/v7.5/image-to-3d": {
+      className: "MeshyV75ImageTo3d",
+      docstring:
+        "Meshy 7.5 generates detailed 3D models from a single reference image, reconstructing object shapes, surface details, and raised or engraved lettering as geometry.",
+      tags: ["image-to-3d", "meshy", "3d", "textures", "pbr"]
+    },
+
+    "meshy/v7.5/multi-image-to-3d": {
+      className: "MeshyV75MultiImageTo3d",
+      docstring:
+        "Meshy 7.5 generates detailed 3D models from multiple reference images, combining different viewpoints to reconstruct object geometry and surface details.",
+      tags: [
+        "image-to-3d",
+        "meshy",
+        "3d",
+        "multi-image-to-3d",
+        "textures",
+        "pbr"
+      ]
+    },
+
+    "microsoft/moge-2": {
+      className: "Moge2",
+      docstring:
+        "Estimates metric 3D geometry from a single image, returning a point map, depth, a validity mask and the camera field of view, with surface normals on the normal-capable checkpoints.",
+      tags: [
+        "image-to-3d",
+        "microsoft",
+        "depth-estimation",
+        "monocular-geometry",
+        "point-cloud",
+        "surface-normals"
+      ]
+    },
+
+    "microsoft/moge-3": {
+      className: "Moge3",
+      docstring:
+        "Estimates metric 3D geometry from a single image, returning a point map, depth, surface normals, a validity mask and the camera field of view.",
+      tags: [
+        "image-to-3d",
+        "microsoft",
+        "depth-estimation",
+        "monocular-geometry",
+        "point-cloud",
+        "surface-normals"
+      ]
+    },
+
+    "speridlabs/idol": {
+      className: "SperidlabsIdol",
+      docstring:
+        "Idol by Sperid Labs turns a single image of an object into a 3D Gaussian splat, with a GLB point-cloud preview.",
+      tags: ["image-to-3d", "speridlabs", "3d", "gaussian-splat"]
+    },
+
+    "speridlabs/idol/max": {
+      className: "SperidlabsIdolMax",
+      docstring:
+        "Turn one image into a game-ready 3D mesh with clean geometry and a sharp repainted texture, with an optional rig and animations.",
+      tags: [
+        "image-to-3d",
+        "speridlabs",
+        "3d",
+        "game-assets",
+        "rigging",
+        "animation"
+      ]
+    },
+
+    "speridlabs/idol/max/turbo": {
+      className: "SperidlabsIdolMaxTurbo",
+      docstring:
+        "Turn one image into a game-ready 3D mesh in about 20 seconds, with an optional rig and animations.",
+      tags: [
+        "image-to-3d",
+        "speridlabs",
+        "3d",
+        "game-assets",
+        "rigging",
+        "animation"
+      ]
+    },
+
+    "tripo3d/h3.5/image-to-3d": {
+      className: "Tripo3dH35ImageTo3d",
+      docstring:
+        "Tripo H3.5 generates detailed 3D models from a single reference image, preserving proportions, complex poses, fine structures, and clear separation between parts.",
+      tags: ["image-to-3d", "tripo3d", "3d", "geometry", "high-fidelity"]
+    },
+
+    "tripo3d/h3.5/multiview-to-3d": {
+      className: "Tripo3dH35MultiviewTo3d",
+      docstring:
+        "Tripo H3.5 generates detailed 3D models from multiple reference views, capturing proportions, fine structures, and spatial relationships across different angles.",
+      tags: [
+        "image-to-3d",
+        "tripo3d",
+        "3d",
+        "multiview-to-3d",
+        "geometry",
+        "high-fidelity"
+      ]
+    },
+
     "fal-ai/trellis-2": {
       className: "Trellis2",
       docstring: "Trellis 2",

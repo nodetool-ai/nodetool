@@ -1,5 +1,9 @@
 name: Release
 
+# The Electron desktop app, its updater manifests, the web archive, the MCP
+# bundle and the SDK contract bundle. The native apps, such as the native
+# timeline, ship from release-native.yml on `native-v*` tags.
+
 on:
   push:
     tags:
@@ -92,7 +96,6 @@ jobs:
           INPUT_CHANNEL: ${{ github.event.inputs.channel }}
           INPUT_VERSION: ${{ github.event.inputs.version }}
           INPUT_SOURCE_TAG: ${{ github.event.inputs.source_tag }}
-          RUN_STARTED_AT: ${{ github.run_started_at }}
         run: |
           set -euo pipefail
           # A dispatched run signs and publishes, so it must build main or a tag.
@@ -106,7 +109,11 @@ jobs:
             exit 1
           fi
           if [[ "${GITHUB_EVENT_NAME}" == "schedule" || ( "${GITHUB_EVENT_NAME}" == "workflow_dispatch" && "${INPUT_CHANNEL}" == "nightly" ) ]]; then
-            nightly_date="$(date -u -d "$RUN_STARTED_AT" +%Y%m%d)"
+            if [[ -n "${RUN_STARTED_AT:-}" ]]; then
+              nightly_date="$(node -e 'const d = new Date(process.env.RUN_STARTED_AT); if (Number.isNaN(d.getTime())) process.exit(1); process.stdout.write(d.toISOString().slice(0, 10).replace(/-/g, ""));')"
+            else
+              nightly_date="$(date -u +%Y%m%d)"
+            fi
             node scripts/resolve-nightly-release.mjs \
               --date "$nightly_date" \
               --run-number "${{ github.run_number }}" \
@@ -173,9 +180,83 @@ jobs:
           git show "$SOURCE_REF:CHANGELOG.md" > "$RUNNER_TEMP/CHANGELOG.md"
           node scripts/release-notes.mjs "$VERSION" "$RUNNER_TEMP/CHANGELOG.md" --require > /dev/null
 
-  release-build:
+  # Native x86_64 nodetool-daemon bundle for the macOS Intel (x64) Electron app.
+  # Built on macos-15-intel so the clean-env smoke boot runs natively on x86_64
+  # before release-build packages the x64 macOS app. The daemon links no
+  # libvips, and Homebrew builds no x86_64 bottles since September 2026, so
+  # this job installs no Homebrew formula: `brew install vips` there compiles
+  # about 70 formulae from source for hours.
+  build-daemon-macos-x64:
     needs: [preflight]
     if: ${{ !failure() && !cancelled() && needs.preflight.result == 'success' }}
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.preflight.outputs.ref }}
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: ".nvmrc"
+          package-manager-cache: false
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+
+      - name: Configure node-gyp Python path
+        shell: bash
+        run: |
+          echo "npm_config_python=$(which python)" >> "$GITHUB_ENV"
+          echo "NODE_GYP_FORCE_PYTHON=$(which python)" >> "$GITHUB_ENV"
+
+      # native/datastore/migrate/build.mjs imports esbuild and resolves
+      # @nodetool-ai/models/dist/migrations/{runner,db-adapter,state}.js during
+      # CMake's migrate.bin target, so install deps and build @nodetool-ai/models
+      # before running build-daemon.mjs.
+      - name: Install dependencies (macOS x64)
+        shell: bash
+        run: npm ci
+
+      - name: Build @nodetool-ai/models migration inputs (macOS x64)
+        shell: bash
+        env:
+          NODE_OPTIONS: "--max_old_space_size=4096"
+        run: |
+          set -euo pipefail
+          npx turbo run build --filter=@nodetool-ai/models...
+          test -f packages/models/dist/migrations/runner.js
+          test -f packages/models/dist/migrations/db-adapter.js
+          test -f packages/models/dist/migrations/state.js
+
+      - name: Select newest Xcode for nodetool-daemon (macOS x64)
+        shell: bash
+        run: |
+          xcode=$(ls -d /Applications/Xcode_*.app | sort -V | tail -n 1)
+          sudo xcode-select -s "$xcode/Contents/Developer"
+          clang++ --version
+
+      - name: Check nodetool-daemon build tools (macOS x64)
+        shell: bash
+        run: ninja --version
+
+      - name: Build, bundle, and verify nodetool-daemon (macOS x64)
+        shell: bash
+        run: node electron/scripts/build-daemon.mjs --arch x86_64 --verify
+
+      - name: Upload staged nodetool-daemon bundle (macOS x64)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nodetool-daemon-macos-x64
+          path: electron/daemon
+          if-no-files-found: error
+          retention-days: 1
+
+  release-build:
+    needs: [preflight, build-daemon-macos-x64]
+    if: ${{ !failure() && !cancelled() && needs.preflight.result == 'success' && needs.build-daemon-macos-x64.result == 'success' }}
     strategy:
       fail-fast: false
       # macOS builds one architecture per job. Each app waits several minutes
@@ -217,7 +298,7 @@ jobs:
         with:
           ref: ${{ needs.preflight.outputs.ref }}
 
-      # Keep smoke fixes available when recovering an immutable source tag.
+      # Keep smoke and signing tooling fixes available when recovering an immutable source tag.
       - name: Checkout release smoke tooling
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -226,6 +307,7 @@ jobs:
           sparse-checkout: |
             scripts/smoke-backend-bundle.mjs
             scripts/check-linux-isa-baseline.mjs
+            scripts/update-windows-app-update-publisher.mjs
             .github/scripts/with-window-manager.sh
           sparse-checkout-cone-mode: false
 
@@ -233,7 +315,7 @@ jobs:
         run: echo "Using VERSION=$VERSION channel=$RELEASE_CHANNEL tag=$RELEASE_TAG"
 
       - name: Set up Node.js
-        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: ".nvmrc"
           # Signed release artifacts build from a clean install, never from a
@@ -388,14 +470,114 @@ jobs:
 
       # The cloud account helper (native/account-helper). electron-builder packs
       # electron/account-helper/ as resources/account-helper/. On Linux it links
-      # libsecret for the keychain, as keytar does.
+      # libsecret for the keychain, as keytar does. It also links libcurl
+      # through native/net: the system library on Linux and macOS, and on
+      # Windows a static vcpkg build with the dynamic C runtime, so the helper
+      # stays one executable with no DLL beside it (as in account-helper.yml).
       - name: Install account helper build libraries (Linux)
         if: matrix.os == 'ubuntu-24.04'
-        run: sudo apt-get install -y libsecret-1-dev
+        run: sudo apt-get install -y libsecret-1-dev libcurl4-openssl-dev
+
+      - name: Install account helper libcurl (Windows)
+        if: matrix.os == 'windows-2022'
+        shell: bash
+        run: '"$VCPKG_INSTALLATION_ROOT/vcpkg" install curl:x64-windows-static-md'
 
       - name: Build account helper
         shell: bash
-        run: node electron/scripts/build-account-helper.mjs --test
+        run: |
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            export CMAKE_TOOLCHAIN_FILE="$(cygpath -m "$VCPKG_INSTALLATION_ROOT")/scripts/buildsystems/vcpkg.cmake"
+            export VCPKG_DEFAULT_TRIPLET=x64-windows-static-md
+          fi
+          node electron/scripts/build-account-helper.mjs --test
+
+      # The local database daemon (native/daemon). electron-builder packs
+      # electron/daemon/ as resources/daemon/ (nodetool-daemon, nodetool-scheduler,
+      # nodetool-migrate, modules/descriptors.json, modules/migrate.bin, plus
+      # relocated non-system runtime libs). macOS x64 downloads the verified
+      # x86_64 bundle built in `build-daemon-macos-x64`. graph-runner-deps builds
+      # Tesseract, which needs Leptonica (the ci-native image ships it).
+      - name: Install nodetool-daemon build tools (Linux)
+        if: matrix.os == 'ubuntu-24.04'
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build pkg-config patchelf meson libglib2.0-dev libexpat1-dev libjpeg-turbo8-dev libpng-dev libleptonica-dev
+
+      - name: Pinned nodetool-daemon dependencies (Linux)
+        if: matrix.os == 'ubuntu-24.04'
+        uses: ./.github/actions/graph-runner-deps
+        env:
+          VIPS_VERSION: "8.18.7"
+          VIPS_SHA256: 5baaead3b0bb20ffdb9e9ff09aa9fda08620923df77b63b436654cb5e0b3bf94
+          WEBP_VERSION: "1.6.0"
+          WEBP_SHA256: e4ab7009bf0629fd11982d4c2aa83964cf244cffba7347ecd39019a9e38c4564
+          TESSERACT_VERSION: "5.5.3"
+          TESSERACT_SHA256: 9218e62793116d42a9f6d14cd9348518b27f382096eea3d0f2d1a24616bb5884
+          DEPS_PREFIX: /opt/nt-graph-runner-deps
+
+      - name: Select newest Xcode for nodetool-daemon (macOS arm64)
+        if: matrix.os == 'macos-latest' && matrix.arch == 'arm64'
+        shell: bash
+        run: |
+          xcode=$(ls -d /Applications/Xcode_*.app | sort -V | tail -n 1)
+          sudo xcode-select -s "$xcode/Contents/Developer"
+          clang++ --version
+
+      - name: Install nodetool-daemon dependencies (macOS arm64)
+        if: matrix.os == 'macos-latest' && matrix.arch == 'arm64'
+        shell: bash
+        run: |
+          brew install ninja pkgconf vips webp
+          echo "PKG_CONFIG_PATH=$(brew --prefix libarchive)/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}" >> "$GITHUB_ENV"
+
+      - name: Install nodetool-daemon dependencies (Windows)
+        if: matrix.os == 'windows-2022'
+        shell: bash
+        run: |
+          for attempt in 1 2 3 4 5; do
+            choco install -y ninja pkgconfiglite || true
+            if command -v pkg-config.exe >/dev/null; then break; fi
+            sleep 60
+          done
+          if ! command -v pkg-config.exe >/dev/null; then
+            echo "::error::Chocolatey could not install pkg-config"
+            exit 1
+          fi
+          vcpkg install "libvips[cplusplus,jpeg,png,webp]" libwebp curl --triplet x64-windows
+          vcpkg_root="$VCPKG_INSTALLATION_ROOT/installed/x64-windows"
+          echo "CMAKE_PREFIX_PATH=$vcpkg_root" >> "$GITHUB_ENV"
+          echo "PKG_CONFIG_PATH=$(cygpath -w "$vcpkg_root/lib/pkgconfig")" >> "$GITHUB_ENV"
+          echo "$vcpkg_root/bin" >> "$GITHUB_PATH"
+
+      - name: Set up MSVC for nodetool-daemon (Windows)
+        if: matrix.os == 'windows-2022'
+        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
+
+      - name: Download prebuilt nodetool-daemon bundle (macOS x64)
+        if: matrix.os == 'macos-latest' && matrix.arch == 'x64'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: nodetool-daemon-macos-x64
+          path: electron/daemon-prebuilt-x64
+
+      - name: Stage and verify prebuilt nodetool-daemon (macOS x64)
+        if: matrix.os == 'macos-latest' && matrix.arch == 'x64'
+        shell: bash
+        run: |
+          echo "NODETOOL_DAEMON_BUILD_DIR=$PWD/electron/daemon-prebuilt-x64" >> "$GITHUB_ENV"
+          node electron/scripts/stage-daemon.mjs --source "$PWD/electron/daemon-prebuilt-x64" --arch x86_64 --verify --skip-smoke
+
+      - name: Build, bundle, and verify nodetool-daemon (macOS arm64)
+        if: matrix.os == 'macos-latest' && matrix.arch == 'arm64'
+        shell: bash
+        run: node electron/scripts/build-daemon.mjs --arch arm64 --verify
+
+      - name: Build, bundle, and verify nodetool-daemon (Linux/Windows)
+        if: matrix.os != 'macos-latest'
+        shell: bash
+        run: node electron/scripts/build-daemon.mjs --verify
 
       - name: Create Web Build Archive
         if: matrix.os == 'ubuntu-24.04'
@@ -449,6 +631,7 @@ jobs:
           npm run prepare-backend
           npm run prepare-mcpb
           npm run prepare-chrome-extension
+          npm run stage-daemon -- --verify
           npx electron-builder --config electron-builder.json --win --x64 --dir --publish never
 
       # Boot the backend out of the packed app before anything is signed or
@@ -469,7 +652,7 @@ jobs:
       - name: Smoke-boot packaged backend (Windows)
         if: matrix.os == 'windows-2022'
         shell: bash -l {0}
-        run: node .release-tools/scripts/smoke-backend-bundle.mjs electron/dist/win-unpacked/resources/backend
+        run: node .release-tools/scripts/smoke-backend-bundle.mjs electron/dist/win-unpacked/resources/backend --daemon electron/dist/win-unpacked/resources/daemon/nodetool-daemon.exe
 
       # Ring 2 (docs/RELIABILITY_ARCHITECTURE.md §11; docs/RELIABILITY_TASKS.md
       # F2): the health-check smoke above only proves server.mjs boots — this
@@ -480,7 +663,7 @@ jobs:
       - name: Reliability Ring 2 packed-backend journey (Windows)
         if: matrix.os == 'windows-2022'
         shell: bash -l {0}
-        run: node scripts/reliability-packed-journey.mjs electron/dist/win-unpacked/resources/backend
+        run: node scripts/reliability-packed-journey.mjs electron/dist/win-unpacked/resources/backend --daemon electron/dist/win-unpacked/resources/daemon/nodetool-daemon.exe
 
       - name: Resolve Windows artifacts (paths)
         if: matrix.os == 'windows-2022'
@@ -597,6 +780,15 @@ jobs:
           fi
           mv -f "${SIGNED_EXE}" "${APP_EXE}"
           echo "Moved signed exe to ${APP_EXE}"
+
+      # Windows signing happens via SSL.com eSigner outside electron-builder,
+      # so electron-builder never populates publisherName in app-update.yml.
+      # Record the verified Authenticode subject from the signed app exe before
+      # packing the NSIS installer so electron-updater enforces signature checks.
+      - name: Record Windows signer publisherName in app-update.yml
+        if: matrix.os == 'windows-2022' && env.SHOULD_SIGN == 'true' && (startsWith(github.ref, 'refs/tags/') || env.RELEASE_CHANNEL == 'nightly' || github.event.inputs.version != '')
+        shell: bash -l {0}
+        run: node .release-tools/scripts/update-windows-app-update-publisher.mjs "${WIN_UNPACKED_DIR}/resources/app-update.yml" --exe "${APP_EXE}"
 
       - name: Build NSIS installer from prepackaged app (Windows)
         if: matrix.os == 'windows-2022'
@@ -749,6 +941,13 @@ jobs:
           npm run prepare-backend
           npm run prepare-mcpb
           npm run prepare-chrome-extension
+          if [ "${{ matrix.os }}" = "macos-latest" ] && [ "${{ matrix.arch }}" = "x64" ]; then
+            npm run stage-daemon -- --arch x86_64 --verify --skip-smoke
+          elif [ "${{ matrix.os }}" = "macos-latest" ] && [ "${{ matrix.arch }}" = "arm64" ]; then
+            npm run stage-daemon -- --arch arm64 --verify
+          else
+            npm run stage-daemon -- --verify
+          fi
           # Explicit CLI targets replace the config's two-arch mac targets.
           npx electron-builder --config electron-builder.json ${{ matrix.arch && format('--mac zip dmg --{0}', matrix.arch) || '' }} --publish never
 
@@ -786,7 +985,8 @@ jobs:
             "electron/dist/mac/Nodetool.app/Contents/Resources/backend" \
             "electron/dist/linux-unpacked/resources/backend"; do
             if [ -f "$candidate/server.mjs" ]; then
-              node .release-tools/scripts/smoke-backend-bundle.mjs "$candidate"
+              daemon="$(dirname "$candidate")/daemon/nodetool-daemon"
+              node .release-tools/scripts/smoke-backend-bundle.mjs "$candidate" --daemon "$daemon"
               exit $?
             fi
           done
@@ -807,7 +1007,8 @@ jobs:
             "electron/dist/mac/Nodetool.app/Contents/Resources/backend" \
             "electron/dist/linux-unpacked/resources/backend"; do
             if [ -f "$candidate/server.mjs" ]; then
-              node scripts/reliability-packed-journey.mjs "$candidate"
+              daemon="$(dirname "$candidate")/daemon/nodetool-daemon"
+              node scripts/reliability-packed-journey.mjs "$candidate" --daemon "$daemon"
               exit $?
             fi
           done
@@ -817,6 +1018,7 @@ jobs:
 
       - name: Smoke-launch macOS .app
         if: matrix.os == 'macos-latest'
+        timeout-minutes: 10
         shell: bash
         run: |
           set -euo pipefail
@@ -837,9 +1039,12 @@ jobs:
             log=$(mktemp)
             # Force a quick exit path: --version / --help would short-circuit, but
             # we want to actually run the main bundle. Launch in background, give
-            # it 15s to either die (= bad) or stay alive (= good), then SIGTERM.
+            # it 15s to either die (= bad) or stay alive (= good), then kill it.
+            # Its own process group, so one kill also stops its children.
+            set -m
             "$bin" >"$log" 2>&1 &
             pid=$!
+            set +m
             alive=0
             for _ in $(seq 1 15); do
               sleep 1
@@ -857,8 +1062,11 @@ jobs:
               tail -200 "$log" || true
               fail=1
             else
-              echo "  OK: process survived 15s, terminating"
-              kill -TERM $pid 2>/dev/null || true
+              # The check is that the bundle loads, not how the app quits: a
+              # graceful quit waits for windows and services and can take
+              # minutes or never end. Kill the app and everything it started.
+              echo "  OK: process survived 15s, killing it"
+              kill -KILL -- "-$pid" 2>/dev/null || kill -KILL "$pid" 2>/dev/null || true
               wait $pid 2>/dev/null || true
             fi
             rm -f "$log"
@@ -1008,18 +1216,6 @@ jobs:
             electron/dist/*.blockmap
             electron/dist/*.yml
 
-  # The native timeline app with the NodeTool server inside, for macOS,
-  # Windows and Linux. Its assets join the published release separately. It builds the
-  # run's own commit, so a desktop recovery from source_tag skips it.
-  native-timeline:
-    name: Native timeline
-    needs: [preflight]
-    if: ${{ !failure() && !cancelled() && needs.preflight.result == 'success' && needs.preflight.outputs.ref == github.sha }}
-    uses: ./.github/workflows/native-timeline-release.yml
-    with:
-      version: ${{ needs.preflight.outputs.version }}
-    secrets: inherit
-
   nightly-docker-tag:
     name: Retag GHCR image for nightly
     # Waits for the desktop build so :nightly only moves when it succeeded.
@@ -1135,7 +1331,7 @@ jobs:
         run: node scripts/release-notes.mjs "$VERSION" CHANGELOG.md > "$RUNNER_TEMP/release-notes.md"
 
       - name: Publish release
-        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
+        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
         with:
           tag_name: ${{ needs.preflight.outputs.tag }}
           target_commitish: ${{ needs.preflight.outputs.ref }}
@@ -1154,44 +1350,3 @@ jobs:
             release-assets/*.mcpb
             release-assets/nodetool-sdk-v1-contract-*.tar
           fail_on_unmatched_files: true
-
-  publish-native-timeline:
-    name: Attach native Timeline packages
-    needs: [preflight, publish-release, native-timeline]
-    if: ${{ !cancelled() && needs.publish-release.result == 'success' && needs.native-timeline.result == 'success' }}
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - name: Download verified Timeline artifacts
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: timeline-*
-          merge-multiple: true
-          path: timeline-assets
-      - name: Attach Timeline packages
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          TAG: ${{ needs.preflight.outputs.tag }}
-          VERSION: ${{ needs.preflight.outputs.version }}
-        run: |
-          set -euo pipefail
-          assets=(
-            "nodetool-timeline-$VERSION-macos-arm64.zip"
-            "nodetool-timeline-$VERSION-windows-x64.zip"
-            "nodetool-timeline-$VERSION-linux-x64.AppImage"
-          )
-          for asset in "${assets[@]}"; do
-            test -s "timeline-assets/$asset" || { echo "::error::Missing Timeline package $asset"; exit 1; }
-          done
-          uploaded=$(gh release view "$TAG" --json assets --jq '.assets[] | select(.state == "uploaded") | .name')
-          pending=()
-          for asset in "${assets[@]}"; do
-            if ! grep -Fxq -- "$asset" <<< "$uploaded"; then
-              pending+=("timeline-assets/$asset")
-            fi
-          done
-          if (( ${#pending[@]} > 0 )); then
-            gh release upload "$TAG" "${pending[@]}"
-          fi

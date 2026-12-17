@@ -1,6 +1,7 @@
 #include "remix/clip/RemixBackend.h"
 
 #include "server/ServerSource.h"
+#include "server/SessionRpc.h"
 
 #include <QDir>
 #include <QThread>
@@ -12,7 +13,7 @@ public:
     explicit ServerBackend(nt::server::SaveTarget target) : m_target(std::move(target)) {}
 
     ResolvedAudio resolve(const QString& assetId, nt::assets::MediaProtection& protection, quint64 generation) override {
-        nt::server::ServerClient client(m_target.server, m_target.token);
+        nt::server::SessionRpcClient client(m_target.server, m_target.token);
         client.setExpectedInstance(m_target.expectedInstance);
         ResolvedAudio out;
         const auto asset = client.getAsset(assetId);
@@ -26,7 +27,7 @@ public:
     }
 
     UploadedAudio upload(const QString& wavPath, const QString& name, const QString& siblingAssetId) override {
-        nt::server::ServerClient client(m_target.server, m_target.token);
+        nt::server::SessionRpcClient client(m_target.server, m_target.token);
         client.setExpectedInstance(m_target.expectedInstance);
         UploadedAudio out;
         QJsonObject fields{{"name", name}, {"content_type", "audio/wav"}};

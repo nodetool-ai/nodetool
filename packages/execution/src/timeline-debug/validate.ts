@@ -9,6 +9,7 @@
  * `@nodetool-ai/protocol/api-schemas/timeline.ts` is a data-loss bug that
  * shipped, which is what `field_stripped` exists to catch mechanically.
  */
+import { collectStrippedPaths } from "@nodetool-ai/protocol";
 import {
   timelineDocument,
   type TimelineClip,
@@ -74,9 +75,6 @@ const PRESET_IDS = new Set<string>([
   ...ANIMATION_PRESETS.map((preset) => preset.id),
   CUSTOM_ANIMATION_PRESET_ID
 ]);
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
 
 const clipLabel = (clip: TimelineClip): string => `${clip.name || clip.id}`;
 
@@ -215,41 +213,6 @@ function unknownDirectionIssue(clip: TimelineClip): TimelineDebugIssue | null {
     clipId: clip.id,
     trackId: clip.trackId
   };
-}
-
-/**
- * Collect every leaf/branch path the parse output dropped from the input.
- *
- * Exported because the save path needs the same answer the debug report gives:
- * `timeline.update` in `packages/websocket` parses the incoming document with
- * the same stripping schema and reports what it dropped, so a field lost on
- * autosave is named at the moment it is lost rather than at the next debug run.
- */
-export function collectStrippedPaths(
-  input: unknown,
-  output: unknown,
-  path: string,
-  found: Set<string>
-): void {
-  if (Array.isArray(input)) {
-    if (!Array.isArray(output)) return;
-    input.forEach((item, index) => {
-      collectStrippedPaths(item, output[index], `${path}[*]`, found);
-    });
-    return;
-  }
-  if (!isRecord(input)) return;
-  if (!isRecord(output)) return;
-  for (const [key, value] of Object.entries(input)) {
-    // An explicit `undefined` carries nothing, so its absence loses nothing.
-    if (value === undefined) continue;
-    const childPath = path ? `${path}.${key}` : key;
-    if (!(key in output) || output[key] === undefined) {
-      found.add(childPath);
-      continue;
-    }
-    collectStrippedPaths(value, output[key], childPath, found);
-  }
 }
 
 /**

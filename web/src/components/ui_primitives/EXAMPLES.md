@@ -829,34 +829,6 @@ export const EditorToolbar: React.FC = () => (
 );
 ```
 
-### PlaybackButton
-
-Audio/video playback controls:
-
-```tsx
-import React, { useState } from "react";
-import { PlaybackButton } from "../ui_primitives";
-
-export const AudioPlayer: React.FC = () => {
-  const [playState, setPlayState] = useState<"stopped" | "playing" | "paused">("stopped");
-
-  return (
-    <div className="audio-controls">
-      <PlaybackButton
-        state={playState}
-        onPlay={() => setPlayState("playing")}
-        onPause={() => setPlayState("paused")}
-      />
-      <PlaybackButton
-        state={playState}
-        playbackAction="stop"
-        onStop={() => setPlayState("stopped")}
-      />
-    </div>
-  );
-};
-```
-
 ### RunWorkflowButton
 
 Run/stop workflow controls:
@@ -877,31 +849,6 @@ export const WorkflowControls: React.FC = () => {
       variant="fab"
       showLabel
     />
-  );
-};
-```
-
-### SelectionControls
-
-Bulk selection controls:
-
-```tsx
-import React from "react";
-import { SelectionControls } from "../ui_primitives";
-
-export const AssetList: React.FC = () => {
-  const { selectedIds, selectAll, clearSelection, assets } = useAssetSelection();
-
-  return (
-    <div>
-      <SelectionControls
-        selectedCount={selectedIds.length}
-        totalCount={assets.length}
-        onSelectAll={selectAll}
-        onClear={clearSelection}
-      />
-      {/* Asset list */}
-    </div>
   );
 };
 ```

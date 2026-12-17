@@ -2,6 +2,48 @@ import type { ModuleConfig } from "../types.js";
 
 export const config: ModuleConfig = {
   configs: {
+    "hyper3d/lowpoly/mesh-to-3d": {
+      className: "Hyper3dLowpolyMeshTo3d",
+      docstring:
+        "Hyper3D Low Poly converts existing high-poly models into low-poly meshes with triangle or quad topology, optionally projecting and baking the original textures onto the resulting mesh.",
+      tags: [
+        "3d-to-3d",
+        "hyper3d",
+        "3d",
+        "low-poly",
+        "retopology",
+        "mesh-simplification"
+      ]
+    },
+
+    "hyper3d/rigging": {
+      className: "Hyper3dRigging",
+      docstring:
+        "Hyper3D Rigging automatically rigs existing 3D models with a skeleton for animation.",
+      tags: ["3d-to-3d", "hyper3d", "3d", "rigging", "skeleton", "character"]
+    },
+
+    "meshy/n1/retexture": {
+      className: "MeshyN1Retexture",
+      docstring:
+        "Meshy N1 retexture applies new textures to an existing 3D model using native 3D texturing, producing 2K base color textures from reference images.",
+      tags: ["3d-to-3d", "meshy", "3d", "textures", "pbr"]
+    },
+
+    "meshy/rigging": {
+      className: "MeshyRiggingNode",
+      docstring:
+        "Rig humanoid 3D models from GLB URLs with Meshy, returning rigged GLB/FBX files plus basic animations.",
+      tags: ["3d-to-3d", "meshy", "rigging"]
+    },
+
+    "meshy/rigging/multi-animation": {
+      className: "MeshyRiggingMultiAnimationNode",
+      docstring:
+        "Meshy auto-rigs a humanoid 3D model fitting a skeleton and binding the mesh, then applies several motion presets from its animation library.",
+      tags: ["3d-to-3d", "meshy", "stylized", "transform", "3d"]
+    },
+
     "meshy/v7/retexture": {
       className: "MeshyV7Retexture",
       docstring:

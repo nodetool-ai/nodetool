@@ -20,6 +20,8 @@ export interface StudioDocument {
   name: string;
   /** ISO timestamp, as every list item reports it. */
   updatedAt: string;
+  /** Optional shot count when known from the storyboard list endpoint. */
+  shotCount?: number;
 }
 
 /** What one document points at. Unknown or absent fields mean "no link". */

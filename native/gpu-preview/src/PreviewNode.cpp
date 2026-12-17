@@ -79,10 +79,15 @@ PreviewNode::PreviewNode(QQuickWindow* window, std::shared_ptr<gpu::FrameRing> r
 }
 
 PreviewNode::~PreviewNode() {
-    // The window's frames are done with the textures: the importer gives
-    // them back, and the ring frees every slot this consumer held.
+    // The window's frames are done with the textures: release the current
+    // frame before shutting down the importer so no GPU sampling outlives
+    // texture teardown, then let the ring reclaim every consumer slot.
     m_material.texture = nullptr;
-    if (m_importer) m_importer->shutdown();
+    if (m_importer) {
+        if (m_current) m_importer->release(m_current->slot);
+        m_importer->shutdown();
+    }
+    m_current.reset();
     m_importer.reset();
     m_ring->consumerReset();
 }

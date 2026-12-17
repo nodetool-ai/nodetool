@@ -5,7 +5,7 @@
 
 import type { ImageRef } from "@nodetool-ai/node-sdk";
 import type { MediaRefValue, ProcessingContext } from "@nodetool-ai/runtime";
-import { loadMediaModule, loadMediaRefBytes } from "@nodetool-ai/runtime";
+import { loadMediaRefBytes } from "@nodetool-ai/runtime";
 
 /** Frames sampled from each video a model reviews. */
 export const VIDEO_REVIEW_FRAMES = 4;
@@ -44,7 +44,9 @@ export async function sampleVideoFrames(
   try {
     await scratch.write(scratchName, bytes);
     const filePath = await scratch.materialize(scratchName);
-    const { pngFrames, probeMedia } = await loadMediaModule();
+    const { pngFrames, probeMedia } = await import(
+      /* webpackIgnore: true */ /* turbopackIgnore: true */ "@nodetool-ai/runtime/media"
+    );
     const probe = await probeMedia(filePath);
     if (!probe.video) {
       throw new Error("The video has no picture to review.");

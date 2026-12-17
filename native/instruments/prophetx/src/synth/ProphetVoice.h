@@ -41,6 +41,7 @@ public:
         ampEnv.prepare(sr);
         filter.prepare(sr, 0x19780001u + static_cast<uint32_t>(voiceIdx) * 0x9E3779B9u);
         dcBlocker.prepare(sr);
+        stealFadeCoeff = static_cast<float>(std::exp(-4.60517 / (0.003 * sr))); // ~3 ms anti-click steal fadeout
         driftPhase = cal.driftPhase;
 
         reset();
@@ -59,6 +60,9 @@ public:
         unisonDetuneSemis = 0.0f;
         unisonPan = 0.0f;
         prevOscBMod = 0.0f;
+        driftPhase = cal.driftPhase;
+        lastVcaOut = 0.0f;
+        stealFadeResidual = 0.0f;
 
         vco.reset(0.0, 0.0);
         filtEnv.reset();
@@ -76,6 +80,16 @@ public:
                 float uniPan,
                 bool resetPhases) noexcept
     {
+        const bool isSteal = (active && midiNote != note);
+        if (isSteal)
+        {
+            stealFadeResidual = dsp::clampf(stealFadeResidual + lastVcaOut, -1.5f, 1.5f);
+            filtEnv.reset();
+            ampEnv.reset();
+            filter.reset();
+            dcBlocker.reset();
+        }
+
         midiNote = note;
         targetNote = static_cast<float>(note);
         if (!hasPriorNote)
@@ -189,9 +203,11 @@ public:
         const float filtEnvVal = filtEnv.process(p.filterAttack, p.filterDecay, p.filterSustain, p.filterRelease, fScale);
         const float ampEnvVal  = ampEnv.process(p.ampAttack, p.ampDecay, p.ampSustain, p.ampRelease, aScale);
 
-        if (!ampEnv.isActive())
+        if (!ampEnv.isActive() && std::abs(stealFadeResidual) < 1.0e-6f)
         {
             active = false;
+            lastVcaOut = 0.0f;
+            stealFadeResidual = 0.0f;
             return { 0.0f, 0.0f };
         }
 
@@ -287,8 +303,15 @@ public:
 
         const float filtOut = filter.process(mixerOut, cutoffHz, res, rev);
 
-        // 11. VCA & DC Blocker
-        const float vcaOut = dcBlocker.process(filtOut * ampEnvVal * ampVel);
+        // 11. DC Blocker immediately after asymmetric Rev2/Rev3 filter (before VCA so DC never modulates envelope!)
+        const float filtClean = dcBlocker.process(filtOut);
+        float vcaOut = filtClean * ampEnvVal * ampVel;
+        if (stealFadeResidual != 0.0f)
+        {
+            vcaOut += stealFadeResidual;
+            stealFadeResidual = dsp::flushDenormal(stealFadeResidual * stealFadeCoeff);
+        }
+        lastVcaOut = vcaOut;
 
         // 12. Stereo Placement (subtle Unison pan spread + gentle Vintage card stereo aura)
         const float pan = dsp::clampf(unisonPan + cal.vintagePan * vint * 0.22f, -0.85f, 0.85f);
@@ -317,6 +340,9 @@ private:
     float unisonPan = 0.0f;
     float prevOscBMod = 0.0f;
     double driftPhase = 0.0;
+    float lastVcaOut = 0.0f;
+    float stealFadeResidual = 0.0f;
+    float stealFadeCoeff = 0.96f;
 
     dsp::ProphetVcoPair vco;
     dsp::ProphetEnv filtEnv;

@@ -81,7 +81,8 @@ void MoogKeyboard::paint(juce::Graphics& g)
     // Draw ivory white keys
     for (const auto& k : whiteKeys_)
     {
-        const bool down = (mouseHeldNote_ == k.midiNote) || externalDown_[static_cast<size_t>(k.midiNote)];
+        const bool down = (mouseHeldNote_ == k.midiNote) || externalDown_[static_cast<size_t>(k.midiNote)]
+                          || (isNoteHeldProvider && isNoteHeldProvider(k.midiNote));
         auto r = k.bounds.reduced(0.75f, 0.0f);
         r.setTop(r.getY() + 2.0f);
 
@@ -101,9 +102,11 @@ void MoogKeyboard::paint(juce::Graphics& g)
         }
         else
         {
-            // Subtle warm amber active glow at bottom of pressed key
-            g.setColour(palette::scopeTrace.withAlpha(0.65f));
-            g.fillRoundedRectangle(r.getX() + 4.0f, r.getBottom() - 8.0f, r.getWidth() - 8.0f, 4.0f, 1.5f);
+            // Vivid pressed-key highlight: full saturated amber fill + bright outline
+            g.setColour(juce::Colour(0xffFF8C00));
+            g.fillRoundedRectangle(r, 2.5f);
+            g.setColour(juce::Colour(0xffFFE08A));
+            g.drawRoundedRectangle(r.reduced(1.0f), 2.5f, 2.0f);
         }
 
         // Subtle octave C labels (C2, C3, C4, C5)
@@ -121,7 +124,8 @@ void MoogKeyboard::paint(juce::Graphics& g)
     // Draw ebony black keys on top
     for (const auto& k : blackKeys_)
     {
-        const bool down = (mouseHeldNote_ == k.midiNote) || externalDown_[static_cast<size_t>(k.midiNote)];
+        const bool down = (mouseHeldNote_ == k.midiNote) || externalDown_[static_cast<size_t>(k.midiNote)]
+                          || (isNoteHeldProvider && isNoteHeldProvider(k.midiNote));
         auto r = k.bounds;
         r.setTop(r.getY() + 2.0f);
 
@@ -144,8 +148,11 @@ void MoogKeyboard::paint(juce::Graphics& g)
 
         if (down)
         {
-            g.setColour(palette::scopeTrace.withAlpha(0.85f));
-            g.fillRoundedRectangle(r.getX() + 3.0f, r.getBottom() - 7.0f, r.getWidth() - 6.0f, 3.0f, 1.0f);
+            // Vivid pressed-key highlight: full saturated amber fill + bright outline
+            g.setColour(juce::Colour(0xffFF8C00));
+            g.fillRoundedRectangle(r, 2.0f);
+            g.setColour(juce::Colour(0xffFFE08A));
+            g.drawRoundedRectangle(r.reduced(1.0f), 2.0f, 2.0f);
         }
     }
 }

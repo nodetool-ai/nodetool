@@ -122,7 +122,12 @@ jest.mock("../../../../components/chat/containers/ChatInputSection", () => ({
     aboveComposer?: React.ReactNode;
     onSendMessage: (
       content: MessageContent[],
-      prompt: string
+      prompt: string,
+      mediaGeneration?: {
+        mode: string;
+        provider?: string | null;
+        model?: string | null;
+      }
     ) => Promise<void> | void;
   }) {
     latestCommands = commands ?? [];
@@ -141,6 +146,18 @@ jest.mock("../../../../components/chat/containers/ChatInputSection", () => ({
           }
         >
           Send Message
+        </button>
+        <button
+          data-testid="send-media-btn"
+          onClick={() =>
+            onSendMessage(
+              [{ type: "text", text: "a red fox" }],
+              "a red fox",
+              { mode: "image", provider: "fal_ai", model: "flux-pro" }
+            )
+          }
+        >
+          Send Media
         </button>
       </div>
     );
@@ -473,6 +490,35 @@ describe("ChatView", () => {
               focused: { type: "sketch", id: "sk-1", title: "Fox" },
               selection: { layer_ids: ["layer-2"] }
             })
+          })
+        );
+      });
+    });
+
+    it("routes media generation payloads with the media model and no workflow target", async () => {
+      renderWithProviders(
+        <ChatView
+          {...baseProps}
+          graph={{ nodes: [], edges: [] }}
+          workflowId="wf-1"
+        />
+      );
+
+      fireEvent.click(screen.getByTestId("send-media-btn"));
+
+      await waitFor(() => {
+        expect(mockSendMessage).toHaveBeenCalledWith(
+          expect.objectContaining({
+            provider: "fal_ai",
+            model: "flux-pro",
+            content: [{ type: "text", text: "a red fox" }],
+            graph: undefined,
+            workflow_target: undefined,
+            media_generation: {
+              mode: "image",
+              provider: "fal_ai",
+              model: "flux-pro"
+            }
           })
         );
       });

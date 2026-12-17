@@ -1,6 +1,8 @@
 #include "media/MediaResolver.h"
-#include "media/AudioWaveform.h"
-#include "media/VideoFrameView.h"
+#include "../host/TestEditorHost.h"
+#include "../support/FakeMediaStore.h"
+#include "AudioWaveform.h"
+#include "VideoFrameView.h"
 #include "ui/EditorWindow.h"
 #include <QQuickWidget>
 #include <QApplication>
@@ -65,7 +67,7 @@ private:
   void exercise(const QString &kind, const QByteArray &bytes, const QString &mime) {
     MediaResolver resolver;
     QQmlEngine engine;
-    QQmlComponent component(&engine, QUrl("qrc:/qt/qml/NodeTool/NodeEditor/MediaPreview.qml"));
+    QQmlComponent component(&engine, QUrl("qrc:/qt/qml/NodeTool/OutputViews/MediaPreview.qml"));
     QTRY_VERIFY_WITH_TIMEOUT(component.status() != QQmlComponent::Loading, 5000);
     QVERIFY2(component.isReady(), qPrintable(component.errorString()));
     QQmlComponent themeComponent(&engine);
@@ -216,12 +218,43 @@ private:
     }
   }
 private slots:
+  // The resolver's lease on a store item lives as long as the QML item that asked for it:
+  // destroying a MediaPreview releases its key.
+  void previewDestructionReleasesItsLease() {
+    MediaResolver resolver;
+    QQmlEngine engine;
+    QQmlComponent component(&engine, QUrl("qrc:/qt/qml/NodeTool/OutputViews/MediaPreview.qml"));
+    QTRY_VERIFY_WITH_TIMEOUT(component.status() != QQmlComponent::Loading, 5000);
+    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+    QImage image(4, 4, QImage::Format_RGB32);
+    image.fill(Qt::red);
+    QByteArray bytes;
+    QBuffer buffer(&bytes);
+    QVERIFY(buffer.open(QIODevice::WriteOnly));
+    QVERIFY(image.save(&buffer, "PNG"));
+    nodetool::node_editor::testmedia::FakeMedia media;
+    const QString assetId = "0123456789abcdef0123456789abcdef";
+    media.put({nodetool::MediaRef::Kind::Asset, assetId.toStdString()}, bytes, "image/png");
+    resolver.setServices({media.store, {}, {}, {}, {}});
+    const QVariant source(QVariantMap{{"type", "image"}, {"asset_id", assetId}});
+    QSignalSpy resolved(&resolver, &MediaResolver::resolved);
+    std::unique_ptr<QObject> preview(component.createWithInitialProperties(
+      {{"resolver", QVariant::fromValue<QObject *>(&resolver)}, {"mediaKind", "image"}, {"locator", source}}));
+    QVERIFY2(preview, qPrintable(component.errorString()));
+    QTRY_COMPARE(resolved.count(), 1);
+    const auto key = preview->property("resolverKey").toString();
+    QVERIFY(!key.isEmpty());
+    QCOMPARE(resolver.resolvedBytes(key), bytes);
+    preview.reset();
+    // Component.onDestruction released the key: the resolver no longer holds its bytes.
+    QVERIFY(resolver.resolvedBytes(key).isEmpty());
+  }
   void audioZoomMinimapAndDownload() {
     const auto bytes = wav(60);
     const auto source = "data:audio/wav;base64," + QString::fromLatin1(bytes.toBase64());
     MediaResolver resolver;
     QQmlEngine engine;
-    QQmlComponent component(&engine, QUrl("qrc:/qt/qml/NodeTool/NodeEditor/MediaPreview.qml"));
+    QQmlComponent component(&engine, QUrl("qrc:/qt/qml/NodeTool/OutputViews/MediaPreview.qml"));
     QTRY_VERIFY2(component.isReady(), qPrintable(component.errorString()));
     QQuickWindow surface;
     surface.resize(400, 400);
@@ -232,8 +265,8 @@ private slots:
     item->setParentItem(surface.contentItem());
     item->setWidth(surface.width());
     surface.show();
-    auto waveform = preview->findChild<nodetool::node_editor::AudioWaveform *>("preview-waveform");
-    auto minimap = preview->findChild<nodetool::node_editor::AudioWaveform *>("preview-minimap");
+    auto waveform = preview->findChild<nodetool::outputviews::AudioWaveform *>("preview-waveform");
+    auto minimap = preview->findChild<nodetool::outputviews::AudioWaveform *>("preview-minimap");
     auto player = preview->findChild<QMediaPlayer *>("preview-player");
     QVERIFY(waveform); QVERIFY(minimap); QVERIFY(player);
     QTRY_VERIFY_WITH_TIMEOUT(player->duration() > 59000 && waveform->peaks().size() > 500, 15000);
@@ -245,8 +278,8 @@ private slots:
     QVariant formattedTime;
     QVERIFY(QMetaObject::invokeMethod(preview.get(), "time", Q_RETURN_ARG(QVariant, formattedTime), Q_ARG(QVariant, 3661000)));
     QCOMPARE(formattedTime.toString(), QString("1:01:01"));
-    QSignalSpy decoded(waveform, &nodetool::node_editor::AudioWaveform::peaksChanged);
-    QSignalSpy sourceChanged(waveform, &nodetool::node_editor::AudioWaveform::sourceChanged);
+    QSignalSpy decoded(waveform, &nodetool::outputviews::AudioWaveform::peaksChanged);
+    QSignalSpy sourceChanged(waveform, &nodetool::outputviews::AudioWaveform::sourceChanged);
     const auto click = [&](const QString &name, qreal fraction = 0.5) {
       auto control = preview->findChild<QQuickItem *>(name);
       QVERIFY(control);
@@ -354,11 +387,11 @@ private slots:
     QVERIFY(file.open());
     QCOMPARE(file.write(bytes), bytes.size());
     QVERIFY(file.flush());
-    nodetool::node_editor::AudioWaveform waveform;
+    nodetool::outputviews::AudioWaveform waveform;
     // The decoder hands over one buffer per event loop round trip. QTRY polling
     // sleeps between rounds and stretches this decode from milliseconds to seconds,
     // so wait on the signal in a running event loop instead.
-    QSignalSpy loading(&waveform, &nodetool::node_editor::AudioWaveform::loadingChanged);
+    QSignalSpy loading(&waveform, &nodetool::outputviews::AudioWaveform::loadingChanged);
     waveform.setSource(QUrl::fromLocalFile(file.fileName()));
     QVERIFY(waveform.peaks().isEmpty());
     QVERIFY(waveform.loading());
@@ -450,8 +483,11 @@ private slots:
     QTcpServer server;
     QVERIFY(server.listen(QHostAddress::LocalHost));
     MediaResolver resolver;
+    const auto host = nodetool::node_editor::testhost::openHost(QUrl(QString("http://127.0.0.1:%1").arg(server.serverPort())));
+    QVERIFY(host);
+    resolver.setHost(host);
     QQmlEngine engine;
-    QQmlComponent component(&engine, QUrl("qrc:/qt/qml/NodeTool/NodeEditor/MediaPreview.qml"));
+    QQmlComponent component(&engine, QUrl("qrc:/qt/qml/NodeTool/OutputViews/MediaPreview.qml"));
     QTRY_VERIFY(component.isReady());
     std::unique_ptr<QObject> preview(component.createWithInitialProperties({{"resolver", QVariant::fromValue<QObject *>(&resolver)}, {"mediaKind", "image"}, {"locator", QString("http://127.0.0.1:%1/image.png").arg(server.serverPort())}}));
     QVERIFY(preview);
@@ -477,7 +513,7 @@ private slots:
     QBuffer buffer(&bytes); QVERIFY(buffer.open(QIODevice::WriteOnly)); QVERIFY(image.save(&buffer, "PNG"));
     MediaResolver resolver;
     QQmlEngine engine;
-    QQmlComponent component(&engine, QUrl("qrc:/qt/qml/NodeTool/NodeEditor/MediaPreview.qml"));
+    QQmlComponent component(&engine, QUrl("qrc:/qt/qml/NodeTool/OutputViews/MediaPreview.qml"));
     QTRY_VERIFY(component.isReady());
     QList<QByteArray> requests;
     QTcpServer server;
@@ -494,7 +530,10 @@ private slots:
       });
       connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
     });
-    resolver.configure(QUrl(QString("http://127.0.0.1:%1").arg(server.serverPort())), "image-download-token");
+    // An asset resolves through the host's MediaStore, here the fake.
+    nodetool::node_editor::testmedia::FakeMedia media;
+    media.put({nodetool::MediaRef::Kind::Asset, "0123456789abcdef0123456789abcdef"}, bytes, "image/png");
+    resolver.setServices({media.store, {}, {}, {}, {}});
     const QVariant source = asset
       ? QVariant(QVariantMap{{"type", "image"}, {"asset_id", "0123456789abcdef0123456789abcdef"}})
       : QVariant("data:image/png;base64," + QString::fromLatin1(bytes.toBase64()));
@@ -540,12 +579,8 @@ private slots:
     QVERIFY(downloaded.open(QIODevice::ReadOnly));
     QCOMPARE(downloaded.readAll(), bytes);
     QCOMPARE(requests.size(), previewRequests);
-    if (asset) {
-      // One asset lookup and one download. A second resolve would cancel and repeat both.
-      QCOMPARE(requests.size(), 2);
-      QVERIFY(requests[0].contains("0123456789abcdef0123456789abcdef"));
-      for (const auto &request : requests) { QVERIFY(request.contains("Authorization: Bearer image-download-token")); }
-    }
+    // One asset lookup. A second resolve would repeat it.
+    QCOMPARE(media.link->lookups(), std::size_t(asset ? 1 : 0));
     QVERIFY(QMetaObject::invokeMethod(dialog, "close"));
     resolver.clear();
     QVERIFY(!download->isEnabled());
@@ -565,7 +600,7 @@ private slots:
     };
     MediaResolver resolver;
     QQmlEngine engine;
-    QQmlComponent component(&engine, QUrl("qrc:/qt/qml/NodeTool/NodeEditor/MediaPreview.qml"));
+    QQmlComponent component(&engine, QUrl("qrc:/qt/qml/NodeTool/OutputViews/MediaPreview.qml"));
     QTRY_VERIFY(component.isReady());
     std::unique_ptr<QObject> preview(component.createWithInitialProperties({{"resolver", QVariant::fromValue<QObject *>(&resolver)}, {"mediaKind", "image"}, {"locator", png(Qt::blue)}}));
     QVERIFY(preview);
@@ -598,7 +633,7 @@ private slots:
     const QVariantMap text{{"kind", "text"}, {"text", "Not an image"}, {"itemKey", "caption"}};
     MediaResolver resolver;
     QQmlEngine engine;
-    QQmlComponent component(&engine, QUrl("qrc:/qt/qml/NodeTool/NodeEditor/MediaGallery.qml"));
+    QQmlComponent component(&engine, QUrl("qrc:/qt/qml/NodeTool/OutputViews/MediaGallery.qml"));
     QVERIFY2(component.isReady(), qPrintable(component.errorString()));
     std::unique_ptr<QObject> gallery(component.createWithInitialProperties({{"resolver", QVariant::fromValue<QObject *>(&resolver)}, {"items", QVariantList{first, text, repeat, last}}, {"scopeKey", "workflow:run:output"}}));
     QVERIFY2(gallery, qPrintable(component.errorString()));
@@ -696,7 +731,7 @@ private slots:
     inlineImage->forceActiveFocus(); QTRY_COMPARE(surface.activeFocusItem(), inlineImage);
     QTest::keyClick(&surface, Qt::Key_Return);
     QTRY_VERIFY(viewer->isVisible());
-    resolver.configure(QUrl("http://127.0.0.1:9"), "another-account");
+    resolver.setHost(nullptr);
     QTRY_VERIFY(!viewer->isVisible());
     surface.requestActivate(); QTRY_VERIFY(surface.isActive());
     inlineImage->forceActiveFocus(); QTRY_COMPARE(surface.activeFocusItem(), inlineImage);
@@ -733,9 +768,12 @@ private slots:
       while (server.hasPendingConnections()) { sockets.append(server.nextPendingConnection()); }
     });
     MediaResolver resolver;
+    const auto host = nodetool::node_editor::testhost::openHost(QUrl(QString("http://127.0.0.1:%1").arg(server.serverPort())));
+    QVERIFY(host);
+    resolver.setHost(host);
     QSignalSpy resolved(&resolver, &MediaResolver::resolved);
     QQmlEngine engine;
-    QQmlComponent component(&engine, QUrl("qrc:/qt/qml/NodeTool/NodeEditor/ImageViewer.qml"));
+    QQmlComponent component(&engine, QUrl("qrc:/qt/qml/NodeTool/OutputViews/ImageViewer.qml"));
     QVERIFY2(component.isReady(), qPrintable(component.errorString()));
     const QVariantMap image{{"kind", "image"}, {"itemKey", "pending"},
       {"locator", QString("http://127.0.0.1:%1/delayed.png").arg(server.serverPort())}};
@@ -768,7 +806,7 @@ private slots:
     const QVariantMap second{{"kind", "image"}, {"locator", locator}, {"itemKey", "second"}};
     MediaResolver resolver;
     QQmlEngine engine;
-    QQmlComponent component(&engine, QUrl("qrc:/qt/qml/NodeTool/NodeEditor/MediaGallery.qml"));
+    QQmlComponent component(&engine, QUrl("qrc:/qt/qml/NodeTool/OutputViews/MediaGallery.qml"));
     QTRY_VERIFY2(component.isReady(), qPrintable(component.errorString()));
     std::unique_ptr<QObject> gallery(component.createWithInitialProperties({{"resolver", QVariant::fromValue<QObject *>(&resolver)}, {"items", QVariantList{first}}}));
     QVERIFY2(gallery, qPrintable(component.errorString()));
@@ -814,9 +852,11 @@ private slots:
       });
       connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
     });
-    MediaResolver resolver; resolver.configure(QUrl(QString("http://127.0.0.1:%1").arg(server.serverPort())), "save-account");
+    const auto host = nodetool::node_editor::testhost::openHost(QUrl(QString("http://127.0.0.1:%1").arg(server.serverPort())), "save-account");
+    QVERIFY(host);
+    MediaResolver resolver; resolver.setHost(host);
     QQmlEngine engine;
-    QQmlComponent component(&engine, QUrl("qrc:/qt/qml/NodeTool/NodeEditor/MediaPreview.qml"));
+    QQmlComponent component(&engine, QUrl("qrc:/qt/qml/NodeTool/OutputViews/MediaPreview.qml"));
     QTRY_VERIFY2(component.isReady(), qPrintable(component.errorString()));
     QQuickWindow surface; surface.resize(900, 400);
     std::unique_ptr<QObject> preview(component.createWithInitialProperties({{"resolver", QVariant::fromValue<QObject *>(&resolver)}, {"mediaKind", "video"}, {"locator", QVariantMap{{"uri", source}, {"name", "Take one"}}}}));
@@ -832,10 +872,10 @@ private slots:
     QTRY_VERIFY_WITH_TIMEOUT(findItem(item, "1 file added to assets", true), 10000);
     QCOMPARE(posts, 1);
     QVERIFY(request.startsWith("POST /api/assets"));
-    QVERIFY(request.contains("Authorization: Bearer save-account"));
+    QVERIFY(request.toLower().contains("authorization: bearer save-account"));
     QVERIFY(request.contains("\"name\":\"Take one.mp4\""));
     QVERIFY(request.contains("\"content_type\":\"video/mp4\""));
-    request.clear(); status = 500; reply = "{}";
+    request.clear(); status = 400; reply = "{}";
     press();
     QTRY_VERIFY_WITH_TIMEOUT(findItem(item, "Failed to add video to assets", true), 10000);
     QVERIFY(!findItem(item, "1 file added to assets", true));
@@ -850,7 +890,7 @@ private slots:
     QImage image(80, 40, QImage::Format_RGB32); image.fill(Qt::blue);
     QByteArray bytes; QBuffer buffer(&bytes); QVERIFY(buffer.open(QIODevice::WriteOnly)); QVERIFY(image.save(&buffer, "PNG"));
     MediaResolver resolver; QQmlEngine engine;
-    QQmlComponent component(&engine, QUrl("qrc:/qt/qml/NodeTool/NodeEditor/MediaPreview.qml"));
+    QQmlComponent component(&engine, QUrl("qrc:/qt/qml/NodeTool/OutputViews/MediaPreview.qml"));
     QTRY_VERIFY2(component.isReady(), qPrintable(component.errorString()));
     QQuickWindow surface; surface.resize(400, 300);
     std::unique_ptr<QObject> preview(component.createWithInitialProperties({{"resolver", QVariant::fromValue<QObject *>(&resolver)}, {"mediaKind", "image"}, {"locator", "data:image/png;base64," + QString::fromLatin1(bytes.toBase64())}, {"showDownload", true}}));
@@ -879,7 +919,7 @@ private slots:
     QImage image(80, 40, QImage::Format_RGB32); image.fill(Qt::blue);
     QByteArray bytes; QBuffer buffer(&bytes); QVERIFY(buffer.open(QIODevice::WriteOnly)); QVERIFY(image.save(&buffer, "PNG"));
     MediaResolver resolver; QQmlEngine engine;
-    QQmlComponent component(&engine, QUrl("qrc:/qt/qml/NodeTool/NodeEditor/MediaPreview.qml"));
+    QQmlComponent component(&engine, QUrl("qrc:/qt/qml/NodeTool/OutputViews/MediaPreview.qml"));
     QTRY_VERIFY2(component.isReady(), qPrintable(component.errorString()));
     std::unique_ptr<QObject> preview(component.createWithInitialProperties({{"resolver", QVariant::fromValue<QObject *>(&resolver)}, {"mediaKind", "image"}, {"locator", "data:image/png;base64," + QString::fromLatin1(bytes.toBase64())}, {"showDownload", true}}));
     QVERIFY2(preview, qPrintable(component.errorString()));
@@ -905,7 +945,7 @@ private slots:
                              QVariantMap{{"kind", "image"}, {"locator", uri(Qt::green)}, {"itemKey", "green"}, {"filename", "green.png"}},
                              QVariantMap{{"kind", "image"}, {"locator", uri(Qt::blue)}, {"itemKey", "blue"}, {"filename", "blue.png"}}};
     MediaResolver resolver; QQmlEngine engine;
-    QQmlComponent component(&engine, QUrl("qrc:/qt/qml/NodeTool/NodeEditor/ImageViewer.qml"));
+    QQmlComponent component(&engine, QUrl("qrc:/qt/qml/NodeTool/OutputViews/ImageViewer.qml"));
     QVERIFY2(component.isReady(), qPrintable(component.errorString()));
     std::unique_ptr<QObject> object(component.createWithInitialProperties({{"resolver", QVariant::fromValue<QObject *>(&resolver)}, {"scopeKey", "compare"}}));
     auto viewer = qobject_cast<QQuickWindow *>(object.get()); QVERIFY2(viewer, qPrintable(component.errorString()));
@@ -955,8 +995,9 @@ private slots:
 };
 int main(int argc, char **argv) {
   QApplication app(argc, argv);
-  nodetool::node_editor::registerMediaTypes();
   MediaUiTest test;
   return QTest::qExec(&test, argc, argv);
 }
 #include "MediaUiTest.moc"
+#include <QtQml/QQmlExtensionPlugin>
+Q_IMPORT_QML_PLUGIN(NodeTool_OutputViewsPlugin)

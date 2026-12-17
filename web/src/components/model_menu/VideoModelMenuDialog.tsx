@@ -1,7 +1,6 @@
 import React from "react";
 import { useTranslation } from "react-i18next";
 import ModelMenuDialogBase from "./shared/ModelMenuDialogBase";
-import { useAllowedProviderModels } from "../../hooks/useAllowedProviderModels";
 import type { ModelPack, UnifiedModel, VideoModel } from "../../stores/ApiTypes";
 import {
   useVideoModelMenuStore
@@ -34,10 +33,12 @@ function VideoModelMenuDialog({
   modelPacks
 }: VideoModelMenuDialogProps) {
   const { t } = useTranslation();
-  const modelData = useAllowedProviderModels(
-    useVideoModelsByProvider({ task }),
-    allowedProviders
-  );
+  // A closed menu fetches nothing. The server filters the catalog to the task.
+  const modelData = useVideoModelsByProvider({
+    task,
+    allowedProviders,
+    enabled: open
+  });
   return (
     <ModelMenuDialogBase<VideoModel>
       open={open}

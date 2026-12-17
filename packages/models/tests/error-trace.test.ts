@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import Database from "better-sqlite3";
+import { DatabaseSync } from "node:sqlite";
 import { initTestDb } from "../src/db.js";
 import { MigrationRunner, SQLiteMigrationAdapter } from "../src/migrations/index.js";
 import {
@@ -155,7 +155,7 @@ describe("pruneErrorTraces", () => {
 
 describe("create_error_traces migration", () => {
   it("creates the table and indexes on SQLite without the Postgres RLS step", async () => {
-    const sqlite = new Database(":memory:");
+    const sqlite = new DatabaseSync(":memory:");
     const runner = new MigrationRunner(new SQLiteMigrationAdapter(sqlite));
     const applied = await runner.migrate();
     expect(applied).toContain("20261003_000002");

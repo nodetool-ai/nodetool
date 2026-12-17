@@ -25,6 +25,16 @@ public:
 
     void prepare(double sampleRate) {
         sampleRate_ = sampleRate;
+        reset();
+    }
+
+    void reset() {
+        phase_ = 0.0f;
+        delayCounter_ = 0.0f;
+        delayGain_ = (delaySamples_ <= 0.0f && delayRampInc_ >= 1.0f) ? 1.0f : 0.0f;
+        rngState_ = 0x12345678u;
+        shValue_ = 0.0f;
+        lastVal_ = 0.0f;
     }
 
     void setParameters(int wave, int speed, int delay, int pmd, int amd, bool sync) {

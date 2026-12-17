@@ -46,8 +46,7 @@ constexpr std::chrono::milliseconds kMaxRequestTimeout{120000};
 // host, a fragment, a dot segment, and the token endpoints, which a
 // credential must never reach on behalf of the renderer.
 bool cloudPath(std::string_view path) {
-  if (path.empty() || path.size() > 4096 || path.front() != '/' || path.starts_with("//") ||
-      path.starts_with("/oauth/") || path == "/oauth") {
+  if (path.empty() || path.size() > 4096 || path.front() != '/' || path.starts_with("//")) {
     return false;
   }
   for (const char c : path) {
@@ -55,9 +54,56 @@ bool cloudPath(std::string_view path) {
       return false;
     }
   }
+  const auto hexDigit = [](char c) -> int {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return 10 + (c - 'a');
+    if (c >= 'A' && c <= 'F') return 10 + (c - 'A');
+    return -1;
+  };
   const std::string_view route = path.substr(0, path.find('?'));
-  return route.find("/./") == std::string_view::npos && route.find("/../") == std::string_view::npos &&
-         !route.ends_with("/.") && !route.ends_with("/..");
+  std::string decoded;
+  decoded.reserve(route.size());
+  for (std::size_t i = 0; i < route.size(); ++i) {
+    char c = route[i];
+    if (c == '%') {
+      if (i + 2 >= route.size()) return false;
+      const int hi = hexDigit(route[i + 1]);
+      const int lo = hexDigit(route[i + 2]);
+      if (hi < 0 || lo < 0) return false;
+      const auto byte = static_cast<unsigned char>((hi << 4) | lo);
+      // Reject control characters, path/query/fragment delimiters that alter routing,
+      // and double-encoded '%' in the route component.
+      if (byte < 0x20 || byte >= 0x7f || byte == '\\' || byte == '#' || byte == '?' || byte == '%') {
+        return false;
+      }
+      c = static_cast<char>(byte);
+      i += 2;
+    }
+    if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    decoded.push_back(c);
+  }
+  if (decoded.empty() || decoded.front() != '/' || decoded.starts_with("//")) {
+    return false;
+  }
+  bool checkedFirstSegment = false;
+  std::size_t start = 1;
+  while (start <= decoded.size()) {
+    const std::size_t slash = decoded.find('/', start);
+    const std::string_view segment =
+        slash == std::string_view::npos ? std::string_view(decoded).substr(start) : std::string_view(decoded).substr(start, slash - start);
+    if (segment == "." || segment == "..") {
+      return false;
+    }
+    if (!checkedFirstSegment && !segment.empty()) {
+      checkedFirstSegment = true;
+      if (segment == "oauth") {
+        return false;
+      }
+    }
+    if (slash == std::string_view::npos) break;
+    start = slash + 1;
+  }
+  return true;
 }
 
 bool cloudMethod(std::string_view method) {

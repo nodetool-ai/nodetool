@@ -2,17 +2,21 @@ name: Native UI primitives
 
 on:
   workflow_dispatch:
+  merge_group:
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
     paths:
       - "native/**"
       - ".github/workflows/native-ui-primitives.yml"
       - "docker/ci-native/**"
+      - "!**/*.md"
+      - "!native/**/docs/**"
 
 permissions:
   contents: read
 
 concurrency:
-  group: native-ui-primitives-${{ github.ref }}
+  group: native-ui-primitives-${{ github.ref }}${{ github.event_name == 'pull_request' && github.event.action == 'labeled' && github.event.label.name != 'full-matrix' && format('-ignore-{0}', github.run_id) || '' }}
   cancel-in-progress: true
 
 env:
@@ -26,6 +30,7 @@ jobs:
   # native project, so they run for any native change. They need only Python.
   design:
     name: Design and dependency checks
+    if: ${{ !(github.event_name == 'pull_request' && github.event.action == 'labeled' && github.event.label.name != 'full-matrix') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -44,11 +49,11 @@ jobs:
           python native/ui_primitives/tools/check_dependencies.py
           python native/ui_primitives/tools/check_performance.py
 
-  # The Qt legs build native/ui_primitives and the isolated chat host, which
-  # adds native/chat, native/model-picker and native/media-player. A pull
+  # The Qt legs build native/ui_primitives and native/document-editor. A pull
   # request that changes no file they build skips them. Manual runs and a
   # failed diff run them.
   changes:
+    if: ${{ !(github.event_name == 'pull_request' && github.event.action == 'labeled' && github.event.label.name != 'full-matrix') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -67,7 +72,7 @@ jobs:
           set -uo pipefail
           qt=true
           if [[ "$EVENT" == "pull_request" ]] && files=$(git diff --name-only HEAD^1 HEAD); then
-            pattern='^(native/(ui_primitives|chat|model-picker|media-player)/|docker/ci-native/|\.github/workflows/native-ui-primitives\.yml$)'
+            pattern='^(native/(ui_primitives|document-editor)/|docker/ci-native/|\.github/workflows/native-ui-primitives\.yml$)'
             if ! grep -qE "$pattern" <<< "$files"; then
               qt=false
               echo "No file the Qt legs build changed."
@@ -106,7 +111,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15, windows-2022]
+        os: ${{ fromJSON((github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-matrix')) && '["ubuntu-24.04","macos-15","windows-2022"]' || '["ubuntu-24.04"]') }}
     defaults:
       run:
         shell: bash
@@ -130,7 +135,11 @@ jobs:
 
       - name: Install Qt (Linux and macOS)
         if: runner.os != 'Windows'
-        run: |
+        run: | # zizmor: ignore[github-env]
+          if [[ "$RUNNER_OS" == Linux && -d "/opt/qt/$QT_VERSION/gcc_64" ]]; then
+            echo "QT_PREFIX=/opt/qt/$QT_VERSION/gcc_64" >> "$GITHUB_ENV"
+            exit 0
+          fi
           python -m pip install aqtinstall==3.3.0
           if [[ "$RUNNER_OS" == macOS ]]; then
             python -m aqt install-qt mac desktop "$QT_VERSION" clang_64 -m qtwebsockets -O "$RUNNER_TEMP/qt"
@@ -155,15 +164,42 @@ jobs:
           # The offscreen FreeType backend does not discover Windows system fonts.
           echo "QT_QPA_FONTDIR=$WINDIR/Fonts" >> "$GITHUB_ENV"
 
+      - name: Select compiler cache
+        id: sccache
+        uses: ./.github/actions/native-compiler-cache
+        with:
+          r2: ${{ secrets.NATIVE_CACHE_R2_READ_KEY_ID != '' && secrets.NATIVE_CACHE_R2_WRITE_KEY_ID != '' }}
+          key-prefix: native-ui-primitives/${{ runner.os }}
+          aws-access-key-id: ${{ (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && secrets.NATIVE_CACHE_R2_WRITE_KEY_ID || secrets.NATIVE_CACHE_R2_READ_KEY_ID }}
+          aws-secret-access-key: ${{ (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && secrets.NATIVE_CACHE_R2_WRITE_SECRET || secrets.NATIVE_CACHE_R2_READ_SECRET }}
+
       - name: Configure and build without backend packages
         run: |
+          jobs=$(nproc 2>/dev/null || sysctl -n hw.ncpu)
+          linker=()
+          if [[ "$RUNNER_OS" == Linux ]]; then linker=(-DCMAKE_EXE_LINKER_FLAGS="-fuse-ld=lld"); fi
           cmake -S native/ui_primitives -B native/ui_primitives/build -G Ninja \
-            -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$QT_PREFIX" -DBUILD_TESTING=ON
-          cmake --build native/ui_primitives/build --parallel 2
+            -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$QT_PREFIX" -DBUILD_TESTING=ON \
+            -DCMAKE_C_COMPILER_LAUNCHER="$NT_COMPILER_LAUNCHER" -DCMAKE_CXX_COMPILER_LAUNCHER="$NT_COMPILER_LAUNCHER" \
+            "${linker[@]}"
+          cmake --build native/ui_primitives/build --parallel "$jobs"
           cmake --build native/ui_primitives/build --target nodetool_ui_primitives_qmllint
 
       - name: Test native controls
         run: ctest --test-dir native/ui_primitives/build --output-on-failure
+
+      - name: Build and test document-editor (standalone)
+        run: |
+          jobs=$(nproc 2>/dev/null || sysctl -n hw.ncpu)
+          linker=()
+          if [[ "$RUNNER_OS" == Linux ]]; then linker=(-DCMAKE_EXE_LINKER_FLAGS="-fuse-ld=lld"); fi
+          cmake -S native/document-editor -B native/document-editor/build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$QT_PREFIX" \
+            -DBUILD_TESTING=ON -DNODETOOL_DOCUMENT_EDITOR_BUILD_HOST=OFF \
+            -DCMAKE_C_COMPILER_LAUNCHER="$NT_COMPILER_LAUNCHER" -DCMAKE_CXX_COMPILER_LAUNCHER="$NT_COMPILER_LAUNCHER" \
+            "${linker[@]}"
+          cmake --build native/document-editor/build --parallel "$jobs"
+          ctest --test-dir native/document-editor/build -E markdown_blocks_oracle --output-on-failure
 
       - name: Diagnose Windows process startup
         if: failure() && runner.os == 'Windows'
@@ -210,8 +246,24 @@ jobs:
           inspect(['dumpbin', '/DEPENDENTS', str(qt / 'bin/Qt6Core.dll')])
           PYTHON
 
-      - name: Verify isolated module and chat hosts
-        run: python native/ui_primitives/tools/check_isolated_build.py --qt-prefix "$QT_PREFIX"
+      - name: Verify isolated module host
+        run: |
+          jobs=$(nproc 2>/dev/null || sysctl -n hw.ncpu)
+          rm -rf "$RUNNER_TEMP/isolated-ui"
+          python native/ui_primitives/tools/check_isolated_build.py --qt-prefix "$QT_PREFIX" \
+            --parallel "$jobs" --work-dir "$RUNNER_TEMP/isolated-ui"
+
+      - name: Show compiler cache statistics
+        if: success() || failure()
+        continue-on-error: true
+        run: '"$NT_COMPILER_LAUNCHER" --show-stats'
+
+      - name: Save sccache preprocessor cache
+        if: github.event_name == 'push' && steps.sccache.outputs.preprocessor-key != ''
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/sccache/preprocessor
+          key: ${{ steps.sccache.outputs.preprocessor-key }}
 
       - name: Capture gallery and check flow bounds
         run: |

@@ -85,7 +85,7 @@ describe("ChatTurnHandler security regressions", () => {
 
     expect(admitSpend).toHaveBeenCalledWith("user-1", 0, [
       "nodetool/flux-schnell"
-    ]);
+    ], expect.anything());
     expect(session.messagesOfType("error")).toHaveLength(1);
     expect(resolveProvider).not.toHaveBeenCalled();
   });
@@ -112,7 +112,7 @@ describe("ChatTurnHandler security regressions", () => {
 
     expect(admitSpend).toHaveBeenCalledWith("user-1", 0, [
       "nodetool/disallowed-video"
-    ]);
+    ], expect.anything());
     expect(session.messagesOfType("error")).toHaveLength(1);
     expect(resolveProvider).not.toHaveBeenCalled();
   });

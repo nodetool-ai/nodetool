@@ -358,14 +358,16 @@ describe("packed runtime probes", () => {
     expect(validateGraph(missingFalGraph({ audio: { type: "audio", data: "AA==" } }), registry).issues.map(issue => issue.code)).toEqual(["pack_not_installed"]);
   }, 30_000);
 
-  it("generates valid module source for the codec identity decode", () => {
+  it("generates valid module source for the Mediabunny identity demux probe", () => {
     const source = codecProbeSource("/tmp/fixture.mp4");
     const checked = spawnSync(process.execPath, ["--check", "--input-type=module"], { input: source, encoding: "utf8" });
     expect(checked.status, checked.stderr).toBe(0);
-    expect(source).toContain("await ensureCodecs()");
-    expect(source).toContain("audio.numberOfFrames, 1024");
-    expect(source).toContain("video.displayWidth, 64");
-    expect(source).toContain("video.displayHeight, 48");
+    expect(source).not.toContain("@mediabunny/server");
+    expect(source).not.toContain("ensureCodecs");
+    expect(source).toContain("inputFrom(");
+    expect(source).toContain("audioTrack.numberOfChannels, 1");
+    expect(source).toContain("videoTrack.displayWidth, 64");
+    expect(source).toContain("videoTrack.displayHeight, 48");
   });
 
   it("executes MCP workflow code against the workflow tools", async () => {

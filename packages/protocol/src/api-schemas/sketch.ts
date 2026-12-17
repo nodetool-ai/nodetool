@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { strictSchema } from "./strict-schema.js";
+import { documentMutationId, editingInstanceId } from "./sync.js";
 import { rule } from "../schema-rules/registry.js";
 import { hasAnyField, someFieldSet } from "../schema-rules/common.js";
 
@@ -357,6 +359,13 @@ const pointLike = z.object({
   y: z.number()
 });
 
+/** A ruler guide, in document pixels. */
+const sketchGuide = z.object({
+  id: z.string(),
+  orientation: z.enum(["horizontal", "vertical"]),
+  position: z.number()
+});
+
 const persistedHistoryEntry = z.object({
   changedLayerIds: z.array(z.string()).optional(),
   layerSnapshots: z.record(z.string(), z.string().nullable()),
@@ -369,6 +378,8 @@ const persistedHistoryEntry = z.object({
   activeLayerId: z.string(),
   maskLayerId: z.string().nullable(),
   selection: z.unknown().optional(),
+  /** The guides at the time of the entry. Undo and redo restore them. */
+  guides: z.array(sketchGuide).optional(),
   restoreMode: z.enum(["full", "structure-only"]),
   action: z.string(),
   /** Set when the checkpoint was pushed before its edit ran. */
@@ -450,15 +461,7 @@ export const sketchDocumentLike = z.object({
    */
   setup: sketchSetup.optional(),
   /** Ruler guides placed in the editor, in document pixels. */
-  guides: z
-    .array(
-      z.object({
-        id: z.string(),
-        orientation: z.enum(["horizontal", "vertical"]),
-        position: z.number()
-      })
-    )
-    .optional()
+  guides: z.array(sketchGuide).optional()
 });
 
 // ── Image document data (persisted JSON) ───────────────────────────────────
@@ -468,6 +471,8 @@ export const imageDocumentData = z.object({
   layerBindings: z.array(layerWorkflowBinding)
 });
 export type ImageDocumentData = z.infer<typeof imageDocumentData>;
+/** The document of a save. A key the schema does not declare is refused. */
+const strictImageDocumentData = strictSchema(imageDocumentData);
 
 // ── Image document response ────────────────────────────────────────────────
 
@@ -521,7 +526,7 @@ export const patchImageDocumentInput = z
     width: z.number().int().min(1).optional(),
     height: z.number().int().min(1).optional(),
     backgroundColor: z.string().optional(),
-    document: imageDocumentData.optional(),
+    document: strictImageDocumentData.optional(),
     thumbnailAssetId: z.string().optional()
   })
   .refine(rule(hasAnyField), {
@@ -537,15 +542,25 @@ export const imageDocumentUpdateInput = z
     width: z.number().int().min(1).optional(),
     height: z.number().int().min(1).optional(),
     backgroundColor: z.string().optional(),
-    document: imageDocumentData.optional(),
+    document: strictImageDocumentData.optional(),
     thumbnailAssetId: z.string().nullable().optional(),
-    baseUpdatedAt: z.string().optional()
+    baseUpdatedAt: z.string().optional(),
+    /** See `editingInstanceId` in sync.ts. */
+    editingInstance: editingInstanceId.optional(),
+    /** See `documentMutationId` in sync.ts. */
+    mutationId: documentMutationId.optional()
   })
   .refine(
     rule(someFieldSet, ["name", "width", "height", "backgroundColor", "document", "thumbnailAssetId"]),
     { message: "at least one field is required" }
   );
 export type ImageDocumentUpdateInput = z.infer<typeof imageDocumentUpdateInput>;
+
+/** The answer of `sketch.update`: the stored row, and whether the save was committed before. */
+export const imageDocumentUpdateOutput = imageDocumentResponse.extend({
+  replayed: z.literal(true).optional()
+});
+export type ImageDocumentUpdateOutput = z.infer<typeof imageDocumentUpdateOutput>;
 
 /** The answer of `sketch.list`. */
 export const imageDocumentListOutput = z.array(imageDocumentListItem);

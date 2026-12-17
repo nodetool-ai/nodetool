@@ -932,7 +932,15 @@ export const resourceChangeMessageOutSchema = z
      * (`meta.ops` on the model write). A change without ops — another tab's
      * autosave, a CLI restore — is a whole-document replacement to editors.
      */
-    ops: z.array(documentOpOutSchema).optional()
+    ops: z.array(documentOpOutSchema).optional(),
+    /**
+     * The editing instance that made this write, without its user. Absent
+     * for a write no editor made, also when the row names a writer of its
+     * last content write.
+     */
+    writer_instance: z.string().optional(),
+    /** The schema version the stored document has, when its kind has one. */
+    schema_version: z.number().int().optional()
   })
   .passthrough();
 

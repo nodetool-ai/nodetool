@@ -6,7 +6,7 @@
  */
 
 import { describe, it, expect, beforeEach } from "vitest";
-import Database from "better-sqlite3";
+import { DatabaseSync } from "node:sqlite";
 
 import {
   MigrationRunner,
@@ -34,7 +34,7 @@ describe("unwrap_double_encoded_pg_json_text", () => {
 
   beforeEach(async () => {
     // Earlier migrations branch on the dialect, so build the schema as SQLite.
-    const database = new Database(":memory:");
+    const database = new DatabaseSync(":memory:");
     await migrateToBefore(new SQLiteMigrationAdapter(database));
     adapter = new PostgresReportingAdapter(database);
   });
@@ -81,7 +81,7 @@ describe("unwrap_double_encoded_pg_json_text", () => {
   });
 
   it("does nothing on SQLite", async () => {
-    const sqlite = new SQLiteMigrationAdapter(new Database(":memory:"));
+    const sqlite = new SQLiteMigrationAdapter(new DatabaseSync(":memory:"));
     await migrateToBefore(sqlite);
     await sqlite.execute(
       `INSERT INTO storyboards (id, user_id, project_id, name, document, created_at, updated_at)
@@ -100,7 +100,7 @@ describe("reencode_raw_pg_message_content", () => {
   let adapter: SQLiteMigrationAdapter;
 
   beforeEach(async () => {
-    const database = new Database(":memory:");
+    const database = new DatabaseSync(":memory:");
     await new MigrationRunner(new SQLiteMigrationAdapter(database)).migrate({
       target: UNWRAP
     });

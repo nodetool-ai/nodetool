@@ -4,6 +4,7 @@
 #include "aiassist/StoryEdits.h"
 #include "app/EditRegistry.h"
 #include "edit/EditActions.h"
+#include "server/GenerationTarget.h"
 #include "server/ServerSource.h"
 #include <QJsonDocument>
 #include <QJsonArray>
@@ -34,10 +35,11 @@ void TranscriptRequest::setTimeline(TimelineModel* model) {
     emit changed();
 }
 bool TranscriptRequest::open() {
-    const auto target = nt::server::serverSaveTarget();
-    if (!target || !m_timeline) { m_error = "Open a server timeline to transcribe media."; emit changed(); return false; }
+    const auto target = nt::server::generationTarget(m_timeline ? m_timeline->timeline().document().idOr() : QString());
+    if (!target || !m_timeline) { m_error = "Open a project timeline to transcribe media."; emit changed(); return false; }
     if (!target->expectedInstance.isEmpty()) { m_error = "Transcription requires a connection that supports server identity verification."; emit changed(); return false; }
-    m_transport.configure(target->server, target->token);
+    if (const auto refusal = nt::server::localGenerationRefusal(*target); !refusal.isEmpty()) { m_error = refusal; emit changed(); return false; }
+    m_transport.configure(*target);
     m_transport.open();
     m_recoveryFile = QDir(target->backupDir).filePath("transcript-" + QString::fromLatin1(QCryptographicHash::hash(m_timeline->timeline().document().idOr().toUtf8(), QCryptographicHash::Sha256).toHex()) + ".json");
     QFile recovery(m_recoveryFile);

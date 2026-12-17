@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Window
 import NodeTool.UiPrimitives as Ui
@@ -24,24 +25,39 @@ Rectangle {
     readonly property string mediaType: browser.mediaType(asset)
     readonly property bool isFolder: asset.content_type === "folder"
     readonly property string poster: asset.thumb_url || (mediaType === "image" ? asset.get_url || "" : "")
+    // Hover or keyboard focus reveals the name, the quick action and the hover border.
     readonly property bool showCaption: hover.hovered || activeFocus
+    // A tile without a picture names itself at rest, so folders and audio stay identifiable.
+    readonly property bool hasPicture: poster !== "" && posterImage.status !== Image.Error
+    readonly property bool captionVisible: showCaption || !hasPicture
+    readonly property bool timed: !isFolder && (mediaType === "video" || mediaType === "audio")
+    readonly property string typeIcon: isFolder ? "folderOutlined" : mediaType === "audio" ? "audiotrack" : mediaType === "video" ? "videocam" : mediaType === "image" ? "image" : "layers"
+    readonly property string durationText: {
+        const seconds = Number(tile.asset.duration) || 0
+        if (!(seconds > 0)) return ""
+        const total = Math.floor(seconds)
+        const minutes = Math.floor(total / 60)
+        const pad = n => String(n).padStart(2, "0")
+        return minutes >= 60 ? Math.floor(minutes / 60) + ":" + pad(minutes % 60) + ":" + pad(total % 60)
+            : minutes + ":" + pad(total % 60)
+    }
+    readonly property bool canFavorite: !isFolder && typeof browser.setFavorite === "function"
+    readonly property bool favorite: !!tile.asset.metadata && !!tile.asset.metadata.favorite
     // The pointer scrubs this video tile (the Library hover scrub).
     readonly property bool scrubbing: mediaType === "video" && !!tile.scrub && tile.scrub.enabled && tile.scrub.hoveredId === (asset.id || "-")
     function scrubTo(x) {
         if (mediaType === "video" && !isFolder && width > 0 && !dragging && tile.scrub) tile.scrub.hover(asset, x / width)
     }
     readonly property bool dragging: dragPoint.Drag.active
-    readonly property bool dropAllowed: !!dragPoint.Drag.target && dragPoint.Drag.target.dropAllowed !== false
-    readonly property int dragAction: dragPoint.Drag.target && dragPoint.Drag.target.dropAction === Qt.MoveAction ? Qt.MoveAction : Qt.CopyAction
+    // A drop target is any item, so its optional flags are read through an untyped argument.
+    function targetAllowsDrop(target) { return !!target && target.dropAllowed !== false }
+    function targetAction(target) { return !!target && target.dropAction === Qt.MoveAction ? Qt.MoveAction : Qt.CopyAction }
+    readonly property bool dropAllowed: targetAllowsDrop(dragPoint.Drag.target)
+    readonly property int dragAction: targetAction(dragPoint.Drag.target)
     readonly property bool folderDropActive: folderDrop.containsDrag && folderDrop.dropAllowed
-    color: folderDropActive ? Ui.Theme.actionSelected : Ui.Theme.surfacePanel
-    border.width: selected || activeFocus || folderDropActive ? Ui.Metrics.focus : Ui.Metrics.border
-    border.color: selected || activeFocus || folderDropActive ? Ui.Theme.accentPrimary : Ui.Theme.borderSubtle
+    // The well shows behind a loading poster and around a type icon.
+    color: folderDropActive ? Ui.Theme.actionSelected : Ui.Theme.surfaceCanvas
     radius: Ui.Metrics.radiusControl
-    Behavior on border.color {
-        enabled: !Ui.Theme.reducedMotion
-        ColorAnimation { duration: Ui.Metrics.motionQuick }
-    }
     // A pooled tile shows its next asset without the last fade.
     function resetForReuse() { posterImage.fadeIn = false }
     activeFocusOnTab: true
@@ -63,13 +79,6 @@ Rectangle {
         else { selectedByUser(); previewRequested() }
     }
 
-    Rectangle {
-        anchors.fill: parent
-        anchors.margins: Ui.Metrics.border
-        radius: Math.max(0, Ui.Metrics.radiusControl - Ui.Metrics.border)
-        color: Ui.Theme.surfaceOverlay
-        visible: tile.poster !== "" && posterImage.opacity < 1
-    }
     Image {
         id: posterImage
         objectName: "assetPosterImage"
@@ -99,11 +108,13 @@ Rectangle {
     }
     Ui.Icon {
         objectName: "assetTypeIcon"
-        anchors.centerIn: parent
+        anchors.horizontalCenter: parent.horizontalCenter
+        // The icon centres in the space above the caption bar.
+        y: Math.max(Ui.Metrics.xs, Math.round((tile.height - (tile.captionVisible ? captionBar.height : 0) - height) / 2))
         visible: tile.poster === "" || posterImage.status === Image.Error
         size: Ui.Metrics.iconLg
-        name: tile.mediaType === "audio" ? "audiotrack" : tile.mediaType === "video" ? "videocam" : "layers"
-        tone: tile.mediaType === "audio" ? Ui.Text.Success : Ui.Text.Info
+        name: tile.typeIcon
+        tone: tile.isFolder ? Ui.Text.Secondary : tile.mediaType === "audio" ? Ui.Text.Success : Ui.Text.Info
     }
     // Built only for the tile under the pointer, so a long Library carries no scrub items.
     Loader {
@@ -111,46 +122,94 @@ Rectangle {
         active: tile.scrubbing && !!tile.scrubOverlay
         sourceComponent: tile.scrubOverlay
     }
+    // One line of name on a scrim over a picture. A tile without a picture adds its duration on a
+    // second line, because its type icon already names the media type.
     Rectangle {
-        anchors.left: parent.left
+        id: captionBar
+        x: Ui.Metrics.border
+        y: tile.height - height - Ui.Metrics.border
+        width: tile.width - 2 * Ui.Metrics.border
+        height: assetName.implicitHeight + (captionDuration.visible ? Ui.Metrics.micro + captionDuration.implicitHeight : 0) + 2 * Ui.Metrics.xs
+        color: tile.hasPicture ? Ui.Theme.scrimMedia : "transparent"
+        visible: tile.captionVisible
+        Ui.Text {
+            id: assetName
+            objectName: "assetName"
+            x: Ui.Metrics.sm
+            y: Ui.Metrics.xs
+            width: Math.max(0, captionBar.width - 2 * Ui.Metrics.sm)
+            text: tile.asset.name || ""
+            elide: Text.ElideRight
+            role: Ui.Typography.SansLabel
+            tone: tile.hasPicture ? Ui.Text.OnAccent : Ui.Text.Primary
+        }
+        Ui.Text {
+            id: captionDuration
+            x: Ui.Metrics.sm
+            y: assetName.y + assetName.implicitHeight + Ui.Metrics.micro
+            width: assetName.width
+            visible: !tile.hasPicture && tile.durationText !== ""
+            text: tile.durationText
+            elide: Text.ElideRight
+            role: Ui.Typography.MonoCaption
+            tight: true
+            tone: Ui.Text.Secondary
+        }
+    }
+    // Media type and duration in one pill on a picture. It rests in the corner and moves above
+    // the caption bar while the bar shows, so the name keeps the full width.
+    Rectangle {
+        id: badge
+        objectName: "assetMediaBadge"
         anchors.right: parent.right
         anchors.bottom: parent.bottom
-        height: caption.height + 2 * Ui.Metrics.sm
+        anchors.rightMargin: Ui.Metrics.border + Ui.Metrics.xs
+        anchors.bottomMargin: Ui.Metrics.border + Ui.Metrics.xs + (tile.captionVisible ? captionBar.height : 0)
+        // A short tile has no room above the caption bar beside the quick action, so the pill waits.
+        readonly property bool fitsAboveCaption: tile.height - captionBar.height - height - 2 * Ui.Metrics.xs - 2 * Ui.Metrics.border
+            - (favoriteBadge.visible ? favoriteBadge.height + Ui.Metrics.xs : 0) >= Ui.Metrics.micro
+        visible: tile.timed && tile.hasPicture && (!tile.captionVisible || fitsAboveCaption)
+        width: badgeRow.width + 2 * Ui.Metrics.xs
+        height: badgeRow.height + 2 * Ui.Metrics.micro
+        radius: Ui.Metrics.radiusPill
         color: Ui.Theme.scrimMedia
-        opacity: tile.showCaption ? 1 : 0
-        visible: opacity > 0
-        Behavior on opacity {
-            enabled: !Ui.Theme.reducedMotion
-            NumberAnimation { duration: Ui.Metrics.motionQuick }
-        }
-        Column {
-            id: caption
-            x: Ui.Metrics.sm
-            y: Ui.Metrics.sm
-            width: parent.width - 2 * Ui.Metrics.sm
+        Row {
+            id: badgeRow
+            x: Ui.Metrics.xs
+            anchors.verticalCenter: parent.verticalCenter
             spacing: Ui.Metrics.micro
-            Ui.Text {
-                id: assetName
-                objectName: "assetName"
-                width: parent.width
-                text: tile.asset.name || ""
-                maximumLineCount: 2
-                wrapMode: Text.WrapAnywhere
-                elide: Text.ElideRight
-                role: Ui.Typography.SansLabel
+            Ui.Icon {
+                anchors.verticalCenter: parent.verticalCenter
+                size: Ui.Metrics.iconXs
+                name: tile.mediaType === "audio" ? "audiotrack" : "videocam"
                 tone: Ui.Text.OnAccent
             }
             Ui.Text {
-                visible: !!tile.asset.duration
-                text: {
-                    const seconds = Math.floor(tile.asset.duration || 0)
-                    const pad = n => String(n).padStart(2, "0")
-                    return pad(Math.floor(seconds / 3600)) + ":" + pad(Math.floor(seconds / 60) % 60) + ":" + pad(seconds % 60)
-                }
+                id: durationLabel
+                objectName: "assetDuration"
+                anchors.verticalCenter: parent.verticalCenter
+                // A narrow tile keeps the type icon and drops the duration.
+                visible: tile.durationText !== ""
+                    && tile.width >= Ui.Metrics.iconXs + Ui.Metrics.micro + implicitWidth + 4 * Ui.Metrics.xs + 2 * Ui.Metrics.border
+                text: tile.durationText
                 role: Ui.Typography.MonoCaption
+                tight: true
                 tone: Ui.Text.OnAccent
             }
         }
+    }
+    // The border lifts on hover. Selection, keyboard focus and a folder drop draw a two-pixel ring.
+    // It draws above the poster, so the ring stays crisp over the picture edge.
+    Rectangle {
+        objectName: "assetFrame"
+        readonly property bool ring: tile.selected || tile.activeFocus || tile.folderDropActive
+        anchors.fill: parent
+        radius: Ui.Metrics.radiusControl
+        color: "transparent"
+        border.width: ring ? Ui.Metrics.focus : Ui.Metrics.border
+        border.color: tile.selected || tile.folderDropActive ? Ui.Theme.accentPrimary
+            : tile.activeFocus ? Ui.Theme.borderFocus
+            : hover.hovered ? Ui.Theme.borderStrong : Ui.Theme.borderSubtle
     }
     HoverHandler {
         id: hover
@@ -213,7 +272,7 @@ Rectangle {
                     anchors.centerIn: parent
                     visible: dragImage.status !== Image.Ready
                     size: Ui.Metrics.iconLg
-                    name: tile.mediaType === "audio" ? "audiotrack" : tile.mediaType === "video" ? "videocam" : "layers"
+                    name: tile.typeIcon
                     tone: tile.mediaType === "audio" ? Ui.Text.Success : Ui.Text.Info
                 }
                 Rectangle {
@@ -302,12 +361,51 @@ Rectangle {
             return !!source && source !== tile && !!source.asset && !!source.asset.id
                 && source.asset.content_type !== "folder" && source.asset.parent_id !== tile.asset.id
         }
+        function sourceId(source) { return acceptsSource(source) ? source.asset.id : "" }
         readonly property bool dropAllowed: acceptsSource(drag.source)
         onDropped: drop => {
-            if (!acceptsSource(drop.source)) return
-            const id = drop.source.asset.id
+            const id = sourceId(drop.source)
+            if (id === "") return
             drop.accept(Qt.MoveAction)
             tile.browser.moveAsset(id, tile.asset.id)
+        }
+    }
+    // Hover quick action. It sits above the tile pointer area, so a click does not select or drag.
+    // The button is built only for the hovered or focused tile. A favorite keeps a small star at
+    // rest. Hosts without favorites show nothing.
+    Rectangle {
+        id: favoriteBadge
+        objectName: "assetFavorite"
+        anchors.top: parent.top
+        anchors.right: parent.right
+        anchors.margins: Ui.Metrics.border + Ui.Metrics.xs
+        width: favoriteButton.status === Loader.Ready ? favoriteButton.implicitWidth : Ui.Metrics.small
+        height: favoriteButton.status === Loader.Ready ? favoriteButton.implicitHeight : Ui.Metrics.small
+        radius: Ui.Metrics.radiusPill
+        color: Ui.Theme.scrimMedia
+        visible: tile.canFavorite && (tile.showCaption || tile.favorite) && !tile.dragging
+        Ui.Icon {
+            anchors.centerIn: parent
+            visible: favoriteButton.status !== Loader.Ready
+            size: Ui.Metrics.iconXs
+            name: "star"
+            tone: Ui.Text.Warning
+        }
+        Loader {
+            id: favoriteButton
+            anchors.centerIn: parent
+            active: favoriteBadge.visible && tile.showCaption
+            sourceComponent: Ui.ToolbarIconButton {
+                objectName: "assetFavoriteButton"
+                circular: true
+                // The tile keeps keyboard focus, so this button never takes it from the tile.
+                focusPolicy: Qt.NoFocus
+                iconName: tile.favorite ? "star" : "starBorder"
+                iconColor: tile.favorite ? Ui.Theme.statusWarning : Ui.Theme.textOnAccent
+                text: tile.favorite ? "Remove favorite" : "Add favorite"
+                enabled: !tile.browser.busy
+                onClicked: tile.browser.setFavorite(tile.asset.id, !tile.favorite)
+            }
         }
     }
 }

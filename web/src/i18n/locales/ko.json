@@ -1754,7 +1754,7 @@
       "title": "AI 프로바이더 연결",
       "allProviders": "설정에서 모든 제공업체 보기",
       "done": "완료",
-      "chooseProvider": "워크플로에서 모델을 사용하려면 계정 또는 API 키를 선택하세요.",
+      "chooseProvider": "이미지, 비디오, 오디오 또는 채팅 생성에 사용할 계정이나 API 키를 선택하세요.",
       "capabilityPrompt": "계속하려면 {{capability}} 프로바이더를 연결하세요.",
       "billing": "API 사용량은 프로바이더 계정으로 직접 청구됩니다.",
       "localTitle": "현지 모델을 선호하시나요?",
@@ -1797,7 +1797,8 @@
       "setUpInSettings": "설정에서 설정하세요",
       "credentialsRejected": "{{provider}}에서 자격 증명을 거부하여 실행이 중지되었습니다. 계속하려면 다시 연결하세요.",
       "credentialsRejectedUnknown": "프로바이더에서 자격 증명을 거부하여 실행이 중지되었습니다. 계속하려면 다시 연결하세요.",
-      "stepPromptNone": "이 단계를 실행하려면 다음 프로바이더 중 하나를 연결하세요."
+      "stepPromptNone": "이 단계를 실행하려면 다음 프로바이더 중 하나를 연결하세요.",
+      "billingAndSecurity": "API 사용량은 프로바이더에서 직접 청구됩니다. 키는 암호화되어 설정에서 관리됩니다."
     }
   },
   "batch2_8": {},
@@ -2225,7 +2226,8 @@
       "singular": "스킬",
       "plural": "스킬",
       "panelError": "스킬 패널을 로드하지 못했습니다.",
-      "emptyDescription": "작업 영역 새로 만들기 메뉴에서 스킬을 만듭니다."
+      "emptyDescription": "작업 영역 새로 만들기 메뉴에서 스킬을 만듭니다.",
+      "yourSkills": "내 스킬"
     },
     "login": {
       "cloudAlpha": "클라우드 알파",
@@ -2600,7 +2602,15 @@
         "title": "로컬 모델",
         "description": "이 컴퓨터에서 실행되는 모델을 다운로드하고 관리합니다.",
         "open": "로컬 모델 열기"
-      }
+      },
+      "connectedProvidersHelp": "API 키와 로그인으로 채팅, 워크플로, Create에서 프로바이더 모델을 사용할 수 있습니다. 새 노드에 기본으로 채울 모델은 기본 모델에서 선택하세요.",
+      "onThisComputerHelp": "API 키 비용 없이 내 하드웨어에서 모델을 실행하거나 로그인된 Chrome 탭을 사용할 수 있습니다.",
+      "providerCatalogHelp": "API 키 또는 계정 로그인으로 클라우드 프로바이더를 연결하세요. 키는 암호화되며 워크플로 파일에는 저장되지 않습니다.",
+      "apiKeyConnected": "API 키 연결됨",
+      "signInForCodex": "Codex용 로그인",
+      "testConnection": "연결 테스트",
+      "removeKey": "키 제거",
+      "signInWithChatGpt": "ChatGPT로 로그인"
     },
     "customProviders": {
       "addEndpoint": "엔드포인트 추가",
@@ -2647,7 +2657,8 @@
       "videoCount_other": "{{formattedCount}} 비디오 모델",
       "videoModels": "비디오 모델",
       "videoModelsHelp": "모델 목록에서 감지되었습니다. 테스트에서 누락된 ID를 추가하세요. 전화는 /videos로 이동하세요.",
-      "videoModelsPlaceholder": "선택사항(예: 클링-v2, veo-3"
+      "videoModelsPlaceholder": "선택사항(예: 클링-v2, veo-3",
+      "endpointHelper": "API 버전 경로(보통 /v1)를 포함한 전체 URL을 입력하세요. 엔드포인트와 API 키는 암호화되어 계정에 저장됩니다."
     },
     "numberSetting": {
       "rangeHint": "범위는 {{min}}~{{max}}, 기본값은 {{defaultValue}}입니다."
@@ -3244,7 +3255,11 @@
         "viewClipFullscreen": "클립 {{number}} 전체 화면 보기",
         "viewFullscreen": "전체 화면으로 보기",
         "viewStillFullscreen": "{{number}} 전체 화면으로 계속 보기",
-        "viewTakes": "테이크 보기"
+        "viewTakes": "테이크 보기",
+        "takeActions": "테이크 작업",
+        "takeActionsNumbered": "테이크 {{number}} 작업",
+        "setAsCurrent": "현재 항목으로 설정",
+        "openAsWorkflow": "워크플로로 열기"
       },
       "shotInspector": {
         "appearsIn": "다음에 나타납니다",
@@ -3584,8 +3599,8 @@
       },
       "entities": {
         "editOnlyModel": "{{model}}은 이미지만 편집하므로 설명에서 참조를 그릴 수 없습니다. 텍스트에서 이미지를 생성하는 모델을 선택하세요.",
-        "substituteModelHelper": "{{originalModel}}은 이미지만 편집하므로 참조는 {{referenceModel}}을 사용합니다. Look 단계의 스틸은 {{originalModel}}을 유지합니다.",
-        "referenceModelHelper": "만들기로 한 빠진 레퍼런스에만 쓰입니다. 같은 모델이 Look 단계로 이어집니다.",
+        "substituteModelHelper": "{{originalModel}}은 이미지만 편집하므로 레퍼런스는 {{referenceModel}}을 사용합니다. 보드의 스틸은 {{originalModel}}을 유지합니다.",
+        "referenceModelHelper": "만들기로 한 빠진 레퍼런스에만 쓰입니다. 같은 모델이 보드로 이어집니다.",
         "priceUnknown": "가격을 알 수 없음",
         "aboutPrice": "{{price}} 정보",
         "missingScreenplayOrModel": "스토리보드에는 먼저 각본과 감독 모델이 필요합니다.",
@@ -6643,7 +6658,9 @@
           "lead": "NodeTool은 오픈소스입니다.",
           "star": "GitHub에서 스타 주기",
           "discord": "Discord 참여하기"
-        }
+        },
+        "projectScopeEyebrow": "{{project}} · 홈",
+        "viewAllDocuments": "모든 문서 보기"
       }
     }
   },
@@ -7851,12 +7868,12 @@
       "copyAllSystemInfo": "모든 시스템 정보 복사",
       "links": "링크",
       "githubRepository": "GitHub 저장소",
-      "forum": "NodeTool 포럼",
       "website": "웹사이트",
       "privacyPolicy": "개인 정보 보호 정책",
       "termsOfUse": "이용약관",
       "copyValue": "{{label}} 복사",
-      "discord": "Discord 커뮤니티"
+      "discord": "Discord 커뮤니티",
+      "copySystemDetails": "시스템 정보 복사"
     },
     "agentAccess": {
       "noExpiry": "만료 없음",
@@ -7896,10 +7913,12 @@
       "createTokenError": "토큰을 생성할 수 없습니다: {{error}}",
       "tokenRevoked": "토큰이 취소되었습니다.",
       "clientDisconnected": "클라이언트 연결이 끊어졌습니다.",
-      "disconnectClientError": "클라이언트 연결을 끊을 수 없습니다: {{error}}"
+      "disconnectClientError": "클라이언트 연결을 끊을 수 없습니다: {{error}}",
+      "tokenHint": "클라이언트나 컴퓨터마다 고유한 이름을 지정해 두면 다른 연결을 끊지 않고 토큰 하나만 폐기할 수 있습니다.",
+      "revokeWarning": "토큰을 폐기하면 해당 토큰을 사용 중인 클라이언트의 연결이 즉시 끊깁니다."
     },
     "browserExtension": {
-      "description": "Nodetool 브라우저 확장을 사용하면 라이브 브라우저 에이전트가 로그인한 Chrome을 직접 구동하고, 미디어 생성 사이트를 자동화하고, 결과를 에셋으로 저장하고, 에셋을 페이지에 업로드할 수 있습니다. Chrome에서는 설치할 수 없으므로 아래 단계에 따라 압축을 푼 후 한 번 로드하세요.",
+      "description": "NodeTool 브라우저 확장 프로그램을 사용하면 Live Browser Agent가 로그인된 Chrome을 제어해 미디어 생성 사이트를 자동화하고, 결과를 에셋으로 저장하며, 페이지에 에셋을 업로드할 수 있습니다. Chrome이 자동으로 설치해 줄 수 없으므로 아래 단계에 따라 압축 해제된 확장 프로그램으로 한 번 불러오세요.",
       "checking": "확인 중…",
       "connected": "내선 연결됨",
       "notConnected": "연결되지 않음",
@@ -7910,7 +7929,10 @@
         "3": "대상 사이트에 사용하는 Chrome에서 chrome://extensions를 엽니다.",
         "4": "\"개발자 모드\"(오른쪽 상단)를 활성화합니다.",
         "5": "\"압축해제된 파일 로드\"를 클릭하고 확장 폴더를 선택하세요.",
-        "6": "자동화할 사이트를 열고 Nodetool 확장을 클릭한 다음 \"이 탭에 연결\"을 누르세요."
+        "6": "자동화할 사이트를 열고 NodeTool 확장 프로그램을 클릭한 뒤 “이 탭에 연결”을 누르세요.",
+        "downloadOrReveal": "확장 프로그램을 다운로드해 압축을 풀거나, 아래 개발자 세부 정보에서 빌드 폴더 열기를 사용하세요.",
+        "downloadOrCopyPath": "확장 프로그램을 다운로드해 압축을 풀거나, 아래 개발자 세부 정보에서 로컬 빌드 경로를 복사하세요.",
+        "downloadOnly": "확장 프로그램을 다운로드해 압축을 푸세요."
       },
       "registrationFailed": "브라우저 브리지 등록 실패",
       "connecting": "연결 중…",
@@ -7921,7 +7943,60 @@
       "buildPath": "빌드 경로",
       "copyExtensionsUrl": "chrome://extensions 복사",
       "copied": "{{item}} 복사됨",
-      "copyError": "{{item}}을(를) 복사할 수 없습니다."
+      "copyError": "{{item}}을(를) 복사할 수 없습니다.",
+      "connectedDescription": "NodeTool 브라우저 확장 프로그램을 사용하면 Live Browser Agent가 로그인된 Chrome 탭을 제어하고 결과를 에셋으로 저장하거나 페이지에 업로드할 수 있습니다.",
+      "connectedHint": "Chrome에 연결되었습니다. 연결할 탭에서 NodeTool 확장 프로그램을 클릭하세요.",
+      "setupStepsHeading": "설치 및 재설치 단계",
+      "developerDetails": "개발자 세부 정보",
+      "connectedHintWithVersion": "Chrome에 연결되었습니다 (v{{version}}). 연결할 탭에서 NodeTool 확장 프로그램을 클릭하세요.",
+      "updateAvailable": "업데이트 가능",
+      "updateAvailableHint": "확장 프로그램 v{{current}} 연결됨 · v{{latest}} 사용 가능",
+      "updateAvailableLegacyHint": "이전 확장 프로그램 연결됨 · v{{latest}} 사용 가능",
+      "updateAvailableGenericHint": "NodeTool 확장 프로그램의 새 버전을 사용할 수 있습니다.",
+      "updateSteps": {
+        "downloadOrReveal": "업데이트된 확장 프로그램을 다운로드해 압축을 풀거나, 아래 개발자 세부 정보에서 빌드 폴더 열기를 사용하세요.",
+        "downloadOrCopyPath": "업데이트된 확장 프로그램을 다운로드해 압축을 풀거나, 아래 개발자 세부 정보에서 로컬 빌드 경로를 복사하세요.",
+        "downloadOnly": "업데이트된 확장 프로그램을 다운로드해 압축을 푸세요.",
+        "openExtensions": "Chrome에서 chrome://extensions를 여세요.",
+        "reloadOrReplace": "기존 폴더를 덮어썼다면 NodeTool 확장 프로그램의 새로고침 아이콘을 클릭하거나, 이전 항목을 제거한 뒤 “압축해제된 파일 로드”를 클릭해 새 폴더를 선택하세요."
+      },
+      "versionMismatch": "버전 불일치",
+      "reconnectRequired": "다시 연결 필요",
+      "aheadHint": "확장 프로그램 v{{current}} 버전이 현재 NodeTool 빌드(v{{latest}})보다 최신입니다",
+      "aheadGenericHint": "연결된 확장 프로그램이 현재 NodeTool 빌드보다 최신입니다.",
+      "hostOutdatedHint": "브라우저 브리지가 이전 호스트 프로세스로 실행 중입니다",
+      "hostOutdatedSteps": {
+        "reconnect": "아래의 “크롬에 연결”을 클릭하여 NodeTool 브라우저 브리지 등록을 새로 고치세요.",
+        "reload": "Chrome이 업데이트된 브리지를 다시 시작하도록 NodeTool 확장 프로그램의 새로고침 아이콘을 클릭하세요.",
+        "upgradeOrRepair": "번들된 확장 프로그램으로 업데이트하세요(또는 아래 개발자 세부 정보의 “네이티브 브리지 복구” 사용).",
+        "reloadAndConnect": "NodeTool 확장 프로그램의 새로고침 아이콘을 클릭한 뒤 아래의 “확장 프로그램 연결”을 클릭하세요."
+      },
+      "aheadSteps": {
+        "choose": "Chrome 확장 프로그램에 맞게 NodeTool을 업데이트하거나 아래에서 현재 NodeTool 버전에 포함된 확장 프로그램을 불러오세요.",
+        "replace": "최신 확장 프로그램 항목을 제거한 뒤 “압축해제된 파일 로드”를 클릭해 일치하는 폴더를 선택하세요."
+      },
+      "wsDescription": "NodeTool 브라우저 확장 프로그램을 사용하면 라이브 브라우저 에이전트가 로그인된 Chrome 탭을 제어해 미디어 생성, 결과를 에셋으로 저장, 페이지에 에셋 업로드 작업을 수행할 수 있습니다. 확장 프로그램을 한 번 설치한 뒤 “확장 프로그램 연결”을 클릭하세요.",
+      "wsInstallHint": "Chrome에 확장 프로그램을 설치한 다음 아래의 “확장 프로그램 연결”을 클릭하세요.",
+      "connectExtension": "확장 프로그램 연결",
+      "pairedSuccess": "Chrome 확장 프로그램이 연결되었습니다.",
+      "pairPageOpened": "확장 프로그램 연결을 완료하기 위해 Chrome을 열었습니다.",
+      "pairFailed": "브라우저 확장 프로그램을 페어링할 수 없습니다",
+      "wsSteps": {
+        "installOrReveal": "확장 프로그램을 다운로드해 압축을 풀고(또는 개발자 세부 정보에서 번들 폴더 열기) 개발자 모드를 켠 chrome://extensions에서 압축해제된 파일로 불러오세요.",
+        "installOrCopyPath": "확장 프로그램을 다운로드해 압축을 풀고(또는 개발자 세부 정보에서 로컬 빌드 경로 복사) 개발자 모드를 켠 chrome://extensions에서 압축해제된 파일로 불러오세요.",
+        "installOnly": "확장 프로그램을 다운로드해 압축을 푼 뒤 개발자 모드를 켠 chrome://extensions에서 압축해제된 파일로 불러오세요.",
+        "connect": "아래의 “확장 프로그램 연결”을 클릭해 한 번의 클릭으로 Chrome을 이 NodeTool 서버와 페어링하세요.",
+        "attach": "자동화할 사이트를 열고 NodeTool 확장 프로그램을 클릭해 필요할 때 탭을 연결하세요.",
+        "pairAfterUpgrade": "새로고침 후 아래의 “확장 프로그램 연결”을 클릭해 직접 로컬 브리지로 페어링하세요."
+      },
+      "manualPairingHeading": "수동 페어링",
+      "manualPairingHint": "원클릭 페어링이 Chrome에 연결되지 않으면 확장 프로그램 팝업의 연결 설정에 아래 값을 붙여 넣으세요.",
+      "serverUrlLabel": "서버 URL",
+      "copyServerUrl": "서버 URL 복사",
+      "pairingTokenLabel": "페어링 토큰",
+      "copyPairingToken": "페어링 토큰 복사",
+      "legacyBridgeHint": "레거시 네이티브 메시징 브리지(3.0 이전 확장 프로그램에만 필요).",
+      "repairNativeBridge": "네이티브 브리지 복구"
     },
     "apiKeys": {
       "unavailable": "이용 불가",
@@ -8279,7 +8354,9 @@
         },
         "playTitle": "렌더링된 클립",
         "playLabel": "장면 클립",
-        "downloadClip": "클립 다운로드"
+        "downloadClip": "클립 다운로드",
+        "countSummary_one": "장면 클립 {{count}}개",
+        "countSummary_other": "장면 클립 {{count}}개"
       }
     }
   },
@@ -8344,7 +8421,10 @@
         "lastFrameFailed": "{{number}} 샷의 마지막 프레임을 사용할 수 없습니다. {{error}}",
         "deleteTitle": "샷을 삭제하시겠습니까?",
         "delete": "삭제",
-        "deleteDescription": "보드에서 \"{{shot}}\"을 제거합니다. 생성된 스틸과 클립은 에셋 라이브러리에 유지됩니다."
+        "deleteDescription": "보드에서 \"{{shot}}\"을 제거합니다. 생성된 스틸과 클립은 에셋 라이브러리에 유지됩니다.",
+        "generateStill": "스틸 생성",
+        "generateStillTooltip": "스틸을 생성하고 모델 선택",
+        "generateStillPricedTooltip": "스틸을 생성하고 모델 선택 · 약 {{cost}}"
       }
     }
   },
@@ -8393,7 +8473,11 @@
         "duplicateShot": "중복 촬영",
         "moveEarlier": "더 일찍 이동하세요",
         "moveLater": "나중에 이동",
-        "deleteShot": "샷 삭제"
+        "deleteShot": "샷 삭제",
+        "editShot": "샷 편집",
+        "play": "재생",
+        "uploadStill": "스틸 업로드",
+        "openAsWorkflow": "워크플로로 열기"
       },
       "shotInsertPoint": {
         "insert": "샷 삽입",
@@ -8770,7 +8854,69 @@
       "backToEntities": "레퍼런스로 돌아가기",
       "entitiesLabel": "레퍼런스",
       "librarySubtitle": "재사용 가능한 캐릭터, 위치, 스타일 및 소품",
-      "retakeImage": "새로 생성"
+      "retakeImage": "새로 생성",
+      "projectScopeEyebrow": "{{project}} · 프로젝트 레퍼런스",
+      "description": "설명 (선택 사항)",
+      "descriptionHelp": "팀을 위한 제작 메모나 배경 설정입니다. 생성 프롬프트에는 포함되지 않습니다.",
+      "palette": "색상 팔레트",
+      "paletteHelp": "이 레퍼런스의 시각적 스타일을 정의하는 핵심 색상입니다.",
+      "paletteEmpty": "아직 추가된 색상이 없습니다.",
+      "paletteHexPlaceholder": "#3b82f6",
+      "paletteNamePlaceholder": "색상 이름 (선택 사항)",
+      "paletteAdd": "색상 추가",
+      "paletteRemove": "{{color}} 색상 제거",
+      "loraAttached": "LoRA 연결됨",
+      "menuHeading": "레퍼런스",
+      "showAssistant": "어시스턴트 표시",
+      "hideAssistant": "어시스턴트 숨기기",
+      "resizeAssistant": "레퍼런스 어시스턴트 크기 조절",
+      "tabReference": "레퍼런스",
+      "tabAssistant": "어시스턴트",
+      "assistant": {
+        "welcomeTitle": "레퍼런스 어시스턴트",
+        "welcomeBody": "이 레퍼런스 이미지를 분석하고, 프롬프트 설명자를 다듬고, 색상 팔레트와 태그를 추출하거나 새 변형을 생성하세요.",
+        "composerPlaceholder": "이 레퍼런스를 다듬거나 새 스타일을 생성해 달라고 요청하세요…",
+        "starters": {
+          "describeLabel": "이 이미지 설명",
+          "describePrompt": "이 레퍼런스 이미지를 자세히 살펴보고 일관된 생성에 활용할 수 있도록 핵심 시각적 특징을 설명해 주세요.",
+          "refineLabel": "프롬프트 설명자 다듬기",
+          "refinePrompt": "이 레퍼런스 이미지와 현재 설명자를 검토한 뒤, 여러 샷에서 생생하고 간결하며 일관되게 쓰이도록 프롬프트 설명자를 업데이트해 주세요.",
+          "variationLabel": "새 변형 생성",
+          "variationPrompt": "핵심 정체성을 유지하면서 이 레퍼런스 이미지의 새로운 변형을 생성한 뒤 이 레퍼런스에 적용해 주세요.",
+          "paletteLabel": "색상 팔레트 및 태그 추출",
+          "palettePrompt": "이 레퍼런스 이미지를 분석해 색상 팔레트 견본과 설명 태그를 업데이트해 주세요.",
+          "refineDescriptionLabel": "프롬프트 설명 다듬기",
+          "refineDescriptionPrompt": "이 레퍼런스 이미지와 현재 프롬프트 설명을 검토한 뒤, 여러 샷에서 생생하고 간결하며 일관되게 쓰일 개선된 프롬프트 설명을 제안해 주세요.",
+          "replaceImageLabel": "이미지 생성 및 교체",
+          "applyPaletteLabel": "팔레트 및 태그 추출 후 적용"
+        },
+        "welcomeSummary": "이 레퍼런스 이미지를 분석하고, 프롬프트 설명을 다듬고, 팔레트와 태그를 적용하거나 대체 이미지를 생성하세요.",
+        "composerPlaceholderMobile": "이 레퍼런스에 대해 질문하세요…",
+        "welcomePromptFor": "{{name}}에 대해 무엇이든 물어보거나 다음으로 시작하세요:",
+        "welcomePromptDefault": "이 레퍼런스에 대해 무엇이든 물어보거나 다음으로 시작하세요:"
+      },
+      "imageActionLibrary": "라이브러리",
+      "imageActionLibraryTooltip": "라이브러리에서 이미지 선택",
+      "imageActionUpload": "업로드",
+      "imageActionUploadTooltip": "컴퓨터에서 이미지 업로드",
+      "imageActionGenerate": "생성",
+      "imageActionGenerateTooltip": "새 레퍼런스 이미지 생성",
+      "promptDescription": "프롬프트 설명",
+      "productionNotes": "제작 메모",
+      "productionNotesHelp": "팀을 위한 내부 메모나 배경 설정입니다. 생성 프롬프트에는 전송되지 않습니다.",
+      "addProductionNotes": "제작 메모 추가",
+      "voice": "음성 (선택 사항)",
+      "voicePlaceholder": "음성을 선택하거나 사용자 지정 ID 입력",
+      "tagsLabel": "태그",
+      "tagsPlaceholder": "태그를 입력하고 Enter 키를 누르세요…",
+      "tagsAddMore": "태그 추가…",
+      "palettePickColor": "색상 선택",
+      "namePlaceholder": "레퍼런스 이름",
+      "renameReference": "{{name}} 이름 바꾸기",
+      "changeKind": "레퍼런스 종류",
+      "nameRequired": "이름은 필수입니다",
+      "voiceCustomTag": "사용자 지정",
+      "addTag": "태그 추가"
     }
   },
   "screens4_23": {
@@ -9029,7 +9175,9 @@
       },
       "placeholders": {
         "useChatModel": "채팅 모델 사용"
-      }
+      },
+      "sectionDescription": "각 작업의 새 노드에 미리 채워질 모델을 선택합니다. 기본값을 지우면 언제든 앱 기본 대체 모델로 돌아갑니다.",
+      "configureLabel": "기본 모델 선택"
     },
     "externalMcp": {
       "disabled": "비활성",
@@ -9096,7 +9244,20 @@
       "ollamaModels": "올라마 모델",
       "customGroup": "사용자 정의 {{groupName}}",
       "saveButton": "폴더 설정 저장",
-      "empty": "'폴더' 그룹에서 사용할 수 있거나 정의된 폴더 설정이 없습니다."
+      "empty": "'폴더' 그룹에서 사용할 수 있거나 정의된 폴더 설정이 없습니다.",
+      "intro": "NodeTool이 이 컴퓨터에서 프로젝트, 로컬 모델, 글꼴 및 보조 도구를 저장할 위치를 선택합니다.",
+      "customPaths": "사용자 지정 경로 및 제한",
+      "saveLabel": "폴더 설정 저장",
+      "fields": {
+        "fontPath": "글꼴 폴더",
+        "blenderPath": "Blender 실행 파일 경로",
+        "modelFolders": "추가 로컬 모델 폴더",
+        "projectsDir": "프로젝트 폴더",
+        "vectorstoreDbPath": "벡터 데이터베이스 경로",
+        "usersFile": "사용자 레지스트리 파일",
+        "externalAssetThreshold": "대용량 가져오기 링크 기준 (바이트)",
+        "videoProxyMinSize": "비디오 미리보기 프록시 최소 크기 (px)"
+      }
     }
   },
   "screens4_4": {
@@ -9442,7 +9603,29 @@
       "discard": "폐기",
       "saving": "저장 중…",
       "saveChanges": "변경사항 저장",
-      "empty": "사용 가능한 설정이 없습니다."
+      "empty": "사용 가능한 설정이 없습니다.",
+      "enumOn": "켜짐",
+      "enumOff": "꺼짐",
+      "defaultOption": "기본값 (자동)",
+      "sectionIntros": {
+        "local-model-servers": "이 컴퓨터나 로컬 네트워크에서 실행 중인 모델 서버의 주소와 런타임 옵션을 구성합니다.",
+        "library-search": "저장된 에셋, 프롬프트 및 프로젝트 문서를 파일 이름뿐 아니라 의미로도 검색합니다.",
+        "provider-options": "특정 클라우드 모델 프로바이더의 선택적 리전 엔드포인트 및 라우팅 옵션입니다.",
+        "observability": "디버깅과 감사를 위해 워크플로 실행 추적을 외부 모니터링 도구로 전송합니다.",
+        "data-and-storage": "선택적 외부 데이터베이스 및 백엔드 스토리지 연결을 구성합니다.",
+        "other": "설치된 패키지가 등록한 추가 서버 구성 옵션입니다."
+      },
+      "fields": {
+        "searchSemantic": "시맨틱 검색",
+        "searchEmbeddingProvider": "임베딩 프로바이더",
+        "searchEmbeddingModel": "임베딩 모델",
+        "searchExcludedProjects": "제외된 프로젝트",
+        "searchDailySpendLimit": "일일 지출 한도 (USD)",
+        "searchCaptionModel": "이미지 캡션 모델",
+        "searchTranscriptModel": "오디오 및 비디오 전사 모델",
+        "searchImageEmbeddingModel": "이미지 임베딩 모델"
+      },
+      "advancedModelSettings": "고급 모델 설정"
     }
   },
   "screens4_6": {
@@ -9500,7 +9683,13 @@
           "description": "이 컴퓨터의 Claude Code CLI로 Claude 구독을 사용해 웹을 검색합니다. 키가 필요 없습니다. claude를 한 번 실행해 로그인하세요.",
           "keyLink": "Claude Code 설정"
         }
-      }
+      },
+      "webSearchTitle": "웹 검색",
+      "intro": "에이전트와 웹 검색 노드가 온라인 최신 정보를 조회할 때 사용할 웹 검색 서비스를 선택합니다. 아래의 라이브러리 검색과는 별개입니다.",
+      "noKeyNeeded": "준비됨, API 키 불필요",
+      "ready": "자격 증명 구성됨",
+      "notConfigured": "구성되지 않음",
+      "optionalHint": "선택 사항입니다. 이 프로바이더로 실시간 웹 검색을 사용하려면 아래에 자격 증명을 추가하세요."
     },
     "serverNumberSetting": {
       "saveError": "{{label}}을(를) 저장할 수 없습니다: {{error}}",
@@ -9516,7 +9705,11 @@
         "providers": "모델 및 제공업체",
         "integrations": "통합",
         "privacy": "개인정보 보호",
-        "about": "소개"
+        "about": "소개",
+        "agents": "에이전트 및 도구",
+        "connections": "연결 및 서비스",
+        "account": "계정 및 액세스",
+        "aboutUpdates": "정보 및 업데이트"
       },
       "docs": {
         "modelsAndProviders": "모델 및 제공업체",
@@ -9534,7 +9727,9 @@
         "canvasNavigation": "캔버스 및 탐색",
         "autosave": "자동 저장 및 버전 기록",
         "notifications": "알림",
-        "advanced": "고급"
+        "advanced": "고급",
+        "windowBehavior": "창 동작",
+        "storageHistory": "저장소 및 기록"
       },
       "options": {
         "stable": "안정적",
@@ -9588,7 +9783,25 @@
           "whatIsCollected": "수집되는 내용",
           "diagnostics": "진단",
           "recentEvents": "최근 이벤트",
-          "rentedGpus": "대여한 GPU"
+          "rentedGpus": "대여한 GPU",
+          "connectedProviders": "연결된 프로바이더",
+          "onThisComputer": "이 컴퓨터에서",
+          "providerCatalog": "프로바이더 카탈로그",
+          "customProviders": "사용자 지정 엔드포인트",
+          "toolPermissions": "도구 권한",
+          "agentAccess": "에이전트 액세스",
+          "externalMcpServers": "외부 MCP 서버",
+          "librarySearch": "라이브러리 검색",
+          "cloudAccount": "클라우드 계정",
+          "signedInDevices": "로그인된 기기",
+          "windowBehavior": "창 동작",
+          "storageHistory": "저장소 및 기록",
+          "application": "애플리케이션",
+          "operatingSystem": "운영체제",
+          "installationPaths": "설치 경로",
+          "features": "기능 및 버전",
+          "links": "링크",
+          "marketingEmails": "제품 이메일"
         }
       },
       "editor": {
@@ -9612,7 +9825,56 @@
         },
         "channel": {
           "label": "채널 업데이트",
-          "description": "안정은 전체 릴리스를 따릅니다. Nightly는 시험판 Nightly 빌드를 따릅니다. Nightly 빌드는 기본적으로 Nightly 채널로 설정됩니다."
+          "description": "Stable은 검증된 정식 릴리스를 설치합니다. Nightly는 새 변경 사항을 먼저 받아볼 수 있는 일일 사전 릴리스 빌드를 설치하며 안정성이 낮을 수 있습니다."
+        },
+        "check": {
+          "label": "소프트웨어 업데이트",
+          "description": "GitHub Releases에서 새 데스크톱 버전을 확인합니다.",
+          "currentVersion": "현재 버전 {{version}}.",
+          "checking": "업데이트 확인 중",
+          "available": "버전 {{version}}을(를) 사용할 수 있습니다. 다운로드를 시작합니다.",
+          "availableNoDownload": "버전 {{version}}을(를) 사용할 수 있습니다. GitHub에서 다운로드하거나 자동 업데이트를 켜세요.",
+          "downloading": "버전 {{version}} 다운로드 중",
+          "downloaded": "버전 {{version}} 설치 준비가 완료되었습니다.",
+          "installing": "버전 {{version}} 설치 중…",
+          "installingGeneric": "업데이트 설치 중…",
+          "upToDate": "NodeTool {{version}}은(는) 최신 버전입니다.",
+          "unsupported": "이 빌드에서는 앱 내 업데이트를 사용할 수 없습니다. 패키지 관리자 또는 GitHub Releases에서 업데이트하세요.",
+          "errorFallback": "업데이트를 완료하지 못했습니다. 다시 확인하거나 GitHub에서 최신 릴리스를 다운로드하세요."
+        },
+        "errors": {
+          "missingConfig": "이 빌드는 자동 업데이트가 구성되어 있지 않습니다. 대신 GitHub에서 최신 릴리스를 다운로드하세요.",
+          "network": "업데이트를 확인하기 위해 GitHub에 연결할 수 없습니다. 인터넷 연결을 확인한 뒤 다시 시도하거나 GitHub에서 릴리스를 다운로드하세요.",
+          "signature": "업데이트 패키지를 검증할 수 없습니다. 나중에 다시 확인하거나 GitHub에서 최신 릴리스를 직접 다운로드하세요.",
+          "download": "업데이트 다운로드를 완료할 수 없습니다. 연결을 확인한 뒤 다시 시도하거나 GitHub에서 다운로드하세요.",
+          "install": "업데이트 설치 프로그램을 시작할 수 없습니다. 다른 NodeTool 창을 모두 닫고 다시 시도하거나 GitHub에서 최신 릴리스를 다운로드하세요.",
+          "ipc": "데스크톱 업데이터와 통신할 수 없습니다. NodeTool을 재시작하고 다시 시도하거나 GitHub에서 최신 릴리스를 다운로드하세요.",
+          "unknown": "업데이트를 완료하지 못했습니다. 다시 확인하거나 GitHub에서 최신 릴리스를 다운로드하세요."
+        },
+        "actions": {
+          "checkNow": "업데이트 확인",
+          "checkAgain": "다시 확인",
+          "restartToUpdate": "재시작하여 업데이트",
+          "installing": "설치 중…",
+          "later": "나중에",
+          "dismiss": "닫기",
+          "releaseNotes": "릴리스 노트",
+          "downloadFromGitHub": "GitHub에서 다운로드"
+        },
+        "banner": {
+          "regionLabel": "애플리케이션 업데이트",
+          "availableTitle": "NodeTool {{version}} 사용 가능",
+          "availableTitleGeneric": "업데이트 사용 가능",
+          "availableBody": "백그라운드에서 다운로드하고 있습니다.",
+          "availableNoDownloadBody": "자동 다운로드가 꺼져 있습니다. GitHub에서 이 릴리스를 다운로드할 수 있습니다.",
+          "downloadingTitle": "NodeTool {{version}} 다운로드 중",
+          "downloadingTitleGeneric": "업데이트 다운로드 중",
+          "downloadedTitle": "업데이트 설치 준비 완료",
+          "downloadedBody": "NodeTool {{version}} 준비가 완료되었습니다. 재시작하여 설치를 마치세요.",
+          "installingTitle": "업데이트 설치 중",
+          "installingBody": "버전 {{version}}을(를) 설치하기 위해 NodeTool을 종료하는 중입니다.",
+          "installingBodyGeneric": "업데이트를 설치하기 위해 NodeTool을 종료하는 중입니다.",
+          "errorTitle": "업데이트를 완료할 수 없습니다"
         },
         "closeBehavior": {
           "label": "가까운 행동에 대해",
@@ -9622,7 +9884,7 @@
       "appearance": {
         "theme": {
           "label": "테마",
-          "description": "전체 앱의 어둡거나 밝은 색상. 사이드바에 있는 해와 달 버튼으로도 전환됩니다. 이 설정을 열려면 해당 버튼을 마우스 오른쪽 버튼으로 클릭하세요."
+          "description": "앱 전체의 다크 또는 라이트 색상을 선택합니다."
         },
         "contrast": {
           "label": "대비",
@@ -9644,11 +9906,11 @@
         },
         "largeRunThreshold": {
           "label": "대규모 임계값",
-          "description": "실행 시 이 모델/프로바이더 노드(LLM, 이미지, 오디오, API 등)보다 더 많이 실행될 때 경고합니다."
+          "description": "이 개수를 초과하는 AI 또는 API 노드를 실행하기 전에 확인 대화상자를 표시합니다."
         },
         "audioBuffer": {
           "label": "오디오 버퍼(ms)",
-          "description": "실시간 오디오용 재생 버퍼(모듈식 신디사이저 패치) 값이 낮을수록 손잡이에서 귀까지의 지연 시간이 줄어듭니다. 값이 높을수록 편집기가 바쁠 때 드롭아웃이 방지됩니다."
+          "description": "실시간 오디오(신스 패치 등)용 재생 버퍼(밀리초)입니다. 값이 낮을수록 지연 시간이 줄어듭니다. 값이 높을수록 편집기가 바쁠 때 오디오 끊김을 방지합니다."
         },
         "webCodecs": {
           "label": "WebCodecs로 타임라인 미리보기 디코딩",
@@ -9677,12 +9939,12 @@
           "description": "드래그하는 동안 노드를 캔버스 그리드에 정렬합니다. 데스크톱 앱의 보기 메뉴에도 있습니다."
         },
         "gridSnapPrecision": {
-          "label": "그리드 스냅 정밀도",
-          "description": "그리드에 맞추기가 켜져 있을 때 사용되는 그리드 크기입니다. 캔버스 그리드는 25단위마다 그려집니다."
+          "label": "그리드 스냅 정밀도 (px)",
+          "description": "그리드에 맞추기가 켜져 있을 때 스냅 지점 간 픽셀 간격입니다. 캔버스 그리드 선은 25 px마다 표시됩니다."
         },
         "connectionSnapRange": {
-          "label": "연결 스냅 범위",
-          "description": "노드 연결을 위한 스냅 거리."
+          "label": "연결 스냅 범위 (px)",
+          "description": "드래그 중인 연결선이 가까운 노드 소켓에 달라붙는 픽셀 거리입니다. 값이 클수록 포트를 연결하기 쉽습니다."
         }
       },
       "autosave": {
@@ -9717,6 +9979,16 @@
         "saveAutoUpdates": "자동 업데이트 기본 설정을 저장하지 못했습니다.",
         "saveUpdateChannel": "업데이트 채널 환경설정을 저장하지 못했습니다.",
         "copyToken": "토큰을 클립보드에 복사하지 못했습니다."
+      },
+      "intros": {
+        "providers": "프로바이더를 연결하거나 이 컴퓨터의 모델을 사용하세요. NodeTool이 기본으로 사용할 모델을 선택합니다.",
+        "general": "NodeTool의 모양, 알림, 작업 저장 방식을 선택합니다.",
+        "agents": "에이전트가 수행할 수 있는 작업을 정하고 NodeTool과 함께 작동할 도구를 연결합니다.",
+        "integrations": "계정을 연결하고 검색을 설정하며 작업이 실행될 위치를 선택합니다.",
+        "account": "NodeTool 계정, 볼트, 로그인된 기기를 관리합니다.",
+        "privacy": "NodeTool과 공유할 항목을 선택하고 최근 활동을 확인합니다.",
+        "about": "버전을 확인하고 데스크톱 앱을 업데이트하거나 지원용 시스템 정보를 찾습니다.",
+        "aboutBrowser": "버전을 확인하거나, 지원용 시스템 정보를 복사하거나, NodeTool 링크를 여세요."
       }
     }
   },
@@ -9741,7 +10013,8 @@
       "removeDialogTitle": "Vault를 삭제하시겠습니까?",
       "removeDialogContent": "\"{{name}}\"이 목록에서 제거됩니다. 해당 데이터베이스 파일은 디스크에 유지되며 수동으로 다시 추가하거나 삭제할 수 있습니다.",
       "remove": "제거",
-      "cancel": "취소"
+      "cancel": "취소",
+      "switchImpact": "각 볼트는 자체 워크플로, 라이브러리 에셋, 설정을 디스크에 저장합니다. 볼트를 전환해도 다른 볼트의 파일은 그대로 유지되며 로컬 서버가 재시작되고 창이 새로 고침됩니다."
     }
   },
   "screens4_8": {
@@ -9872,7 +10145,8 @@
         "manageProfiles": "프로필 관리",
         "startWorker": "작업자 시작",
         "reconcile": "화해하다",
-        "stopAll": "모두 중지"
+        "stopAll": "모두 중지",
+        "moreWorkerActions": "추가 워커 작업"
       },
       "orphanWarning": {
         "title_one": "{{count}} 고아 작업자가 여전히 요금을 청구할 수 있습니다. 프로바이더 콘솔에서 중지하세요.",
@@ -10311,7 +10585,13 @@
         "takes": "소요"
       },
       "title": "장면 {{scene}}, 샷 {{shot}}",
-      "untitledEntity": "제목 없는 레퍼런스"
+      "untitledEntity": "제목 없는 레퍼런스",
+      "closeEditor": "샷 편집기 닫기",
+      "generateStill": "스틸 생성",
+      "editStill": "스틸 편집",
+      "closeEditStill": "스틸 편집기 닫기",
+      "iterate": "클립 반복 개선…",
+      "deleteShot": "샷 삭제"
     },
     "shotEditTable": {
       "camera": {
@@ -10417,7 +10697,9 @@
       "sound": {
         "label": "소리",
         "placeholder": "소리나 분위기 설명하기"
-      }
+      },
+      "moreDirection": "+ 추가 연출",
+      "cameraDetails": "카메라 세부 설정"
     },
     "shotEditViewer": {
       "clip": "클립",
@@ -10451,7 +10733,10 @@
       "still": "아직도",
       "stillAlt": "아직 촬영용 {{shot}}",
       "stillName": "샷 {{shot}}",
-      "versionPosition": "{{total}}의 버전 {{current}}"
+      "versionPosition": "{{total}}의 버전 {{current}}",
+      "noClip": "아직 렌더링된 클립이 없습니다.",
+      "zoomMenu": "확대/축소",
+      "stageActions": "스테이지 작업"
     }
   },
   "i18n-cont-game-06": {
@@ -10772,7 +11057,8 @@
         "sendStartCommand": "연결을 시작합니다.",
         "copyLinkCode": "링크 코드 복사",
         "waitingForConfirmation": "{{provider}}이 링크를 확인하기를 기다리는 중…",
-        "cancel": "취소"
+        "cancel": "취소",
+        "intro": "메시징 계정을 연결하면 앱 외부에서도 NodeTool 에이전트와 대화하고 실행을 시작할 수 있습니다."
       },
       "integrationLink": {
         "checkingLink": "링크 확인 중…",
@@ -10843,7 +11129,8 @@
         "confirmCleanupDescription": "{{cleanupCount}} 만료된 레코드를 삭제하고 {{redactionCount}} 예측에서 저장된 페이로드를 삭제하시겠습니까?",
         "compact": "콤팩트",
         "clean": "정리하다",
-        "cancel": "취소"
+        "cancel": "취소",
+        "intro": "자동 저장은 스냅샷이 생성되는 주기를 제어합니다. 아래 제한은 정리가 삭제하기 전까지 오래된 스냅샷, 실행 기록, 생성 페이로드를 보관할 기간을 제어합니다."
       }
     }
   },
@@ -10938,7 +11225,34 @@
       "shotCountOption_6": "6발",
       "shotCountOption_8": "8발",
       "shotCountOption_10": "10발",
-      "shotCountOption_12": "12발"
+      "shotCountOption_12": "12발",
+      "briefAndStyle": "브리프 및 스타일",
+      "closeBriefAndStyle": "브리프 및 스타일 닫기",
+      "closeSearch": "검색 닫기",
+      "renderStillsCount_one": "스틸 {{count}}개 렌더링",
+      "renderStillsCount_other": "스틸 {{count}}개 렌더링",
+      "renderClipsCount_one": "클립 {{count}}개 렌더링",
+      "renderClipsCount_other": "클립 {{count}}개 렌더링"
+    },
+    "storyboard": {
+      "errors": {
+        "chooseModelAction": "모델 선택",
+        "connectProviderAction": "프로바이더 연결",
+        "rememberedClipModelUnavailable": "기억된 클립 모델 {{model}}을(를) 더 이상 사용할 수 없습니다. 다른 모델을 선택하세요.",
+        "missingKeyframe": "샷에 애니메이션을 적용할 키프레임이 없습니다. 먼저 스틸을 생성하거나 렌더 모드를 직접 생성으로 설정하세요.",
+        "missingStillAsset": "샷의 스틸에 애니메이션을 적용할 저장된 에셋이 없습니다. 먼저 스틸을 생성하세요.",
+        "missingReferenceImage": "레퍼런스 모드에는 확인된 레퍼런스 이미지가 하나 이상 필요합니다.",
+        "unsupportedClipTask": "이 샷에 {{task}} 작업을 지원하는 클립 모델을 선택하세요.",
+        "missingClipToRevise": "샷에 수정할 클립이 없습니다. 먼저 클립을 생성하세요.",
+        "missingRevisionInstruction": "수정 지시 사항이 필요합니다.",
+        "missingClipAsset": "샷의 클립에 수정할 저장된 에셋이 없습니다. 다시 렌더링하세요.",
+        "missingVideoModelToRevise": "이 샷을 수정하기 전에 비디오 모델을 선택하세요.",
+        "unsupportedVideoToVideo": "이 샷에 비디오-투-비디오를 지원하는 클립 모델을 선택하세요.",
+        "invalidShotDuration": "비디오 편집에는 0보다 큰 재생 가능한 샷 길이가 필요합니다.",
+        "firstShotAlreadyRendering": "첫 번째 샷이 이미 렌더링 중입니다. 완료될 때까지 기다려 주세요.",
+        "failedRecordUnavailable": "실패한 렌더 기록을 더 이상 사용할 수 없습니다.",
+        "failedShotMissing": "이 실패한 렌더의 샷이 더 이상 존재하지 않습니다."
+      }
     }
   },
   "i18n-cont-panels-12": {
@@ -11006,11 +11320,24 @@
         "examples": "제공된 예제를 열거나 3D 모델, 스케치 및 타임라인을 작업에 끌어다 놓습니다.",
         "timelines": "시간에 따라 미디어와 이벤트를 정리하세요.",
         "jsScripts": "재사용 가능한 JavaScript 코드를 생성하고 관리합니다.",
-        "skills": "에이전트 스킬 - 목표와 일치하는 마크다운 지침입니다.",
+        "skills": "어시스턴트를 안내하는 재사용 가능한 지침입니다.",
         "assets": "현재 컨텍스트에서 사용 가능한 에셋을 찾아보세요.",
         "library": "현재 프로젝트에서 에셋을 찾아보세요.",
         "more": "워크플로, 편집기, 개발자용 패널을 더 엽니다.",
         "files": "프로젝트 폴더의 파일을 둘러봅니다."
+      },
+      "workspaceNavigation": "워크스페이스 탐색",
+      "thisProject": "이 프로젝트",
+      "libraryScope": "라이브러리 범위",
+      "backToMore": "더보기로 돌아가기",
+      "backToBrowse": "탐색으로 돌아가기",
+      "mobile": {
+        "projectSection": "프로젝트",
+        "activeProject": "활성",
+        "inProject": "{{name}} 내",
+        "currentProject": "현재 프로젝트",
+        "home": "홈",
+        "switchProject": "전환"
       }
     },
     "queue": {
@@ -12127,7 +12454,11 @@
         "revert": "되돌리기",
         "applySvg": "SVG 적용",
         "rasterizeLayer": "레이어 래스터화",
-        "downloadSvg": "SVG 다운로드"
+        "downloadSvg": "SVG 다운로드",
+        "methodChat": "채팅 모델",
+        "methodLayered": "레이어 SVG",
+        "generationMethod": "생성 방식",
+        "layeredDescription": "부분별로 나뉜 SVG를 생성하고 각 부분을 별도의 레이어로 추가합니다."
       },
       "imageEditor": "이미지 편집기",
       "tool": {
@@ -13185,7 +13516,24 @@
       "step3": "chrome://extensions를 열고 개발자 모드를 켠 다음 압축이 풀린 항목 로드를 클릭하고 해당 폴더를 선택합니다.",
       "copyAddress": "주소 복사",
       "extensionAddressHelp": "Chrome은 링크에서 이 주소를 열지 않으므로 주소 표시줄에 붙여넣습니다. NodeTool이 이미 목록에 있으면 대신 다시 로드 버튼을 클릭하세요.",
-      "step4": "Chrome에서 ChatGPT 및 Gemini에 로그인하고 해당 탭을 열어두세요."
+      "step4": "Chrome에서 ChatGPT 및 Gemini에 로그인하고 해당 탭을 열어두세요.",
+      "updateExtension": "확장 프로그램 업데이트",
+      "updateAvailable": "확장 프로그램 업데이트 가능",
+      "updateAvailableWithVersions": "확장 프로그램 업데이트 가능 (v{{current}} → v{{latest}})",
+      "updateAvailableToVersion": "확장 프로그램 업데이트 가능 (v{{latest}})",
+      "reconnectExtension": "확장 프로그램 다시 연결",
+      "aheadWithVersions": "확장 프로그램 v{{current}} 버전이 현재 NodeTool 빌드(v{{latest}})보다 최신입니다",
+      "aheadGeneric": "연결된 확장 프로그램이 현재 NodeTool 빌드보다 최신입니다",
+      "hostOutdated": "NodeTool 업데이트 후 브라우저 브리지를 다시 연결해야 합니다",
+      "notice": {
+        "outdatedWithVersions": "Chrome 확장 프로그램 업데이트 가능 (v{{current}} → v{{latest}}). 브라우저 공급자가 동기화되도록 Chrome에서 확장 프로그램을 새로고침하세요.",
+        "outdatedGeneric": "NodeTool Chrome 확장 프로그램의 새 버전을 사용할 수 있습니다.",
+        "legacyWithVersion": "연결된 Chrome 확장 프로그램이 이전 빌드입니다 (v{{latest}} 사용 가능). 설정 → 브라우저 확장에서 업데이트하세요.",
+        "legacyGeneric": "연결된 Chrome 확장 프로그램이 이전 빌드입니다. 설정 → 브라우저 확장에서 업데이트하세요.",
+        "aheadWithVersions": "Chrome 확장 프로그램 v{{current}} 버전이 현재 NodeTool 빌드(v{{latest}})보다 최신입니다. NodeTool을 업데이트하거나 일치하는 번들 확장 프로그램을 불러오세요.",
+        "aheadGeneric": "연결된 Chrome 확장 프로그램이 현재 NodeTool 빌드보다 최신입니다.",
+        "hostOutdated": "NodeTool의 브라우저 브리지가 이전 호스트 프로세스로 실행 중입니다. 브라우저 확장 설정에서 “크롬에 연결”을 클릭하고 확장 프로그램을 새로고침하세요."
+      }
     },
     "groupNode": {
       "defaultTitle": "그룹",
@@ -13431,7 +13779,8 @@
       "video": "비디오",
       "data": "데이터",
       "utility": "유틸리티"
-    }
+    },
+    "viewModeLabel": "노드 보기"
   },
   "missingKeyNodes": {
     "hidden_one": "{{count}} 노드에는 추가하지 않은 API 키가 필요합니다.",
@@ -14376,7 +14725,8 @@
       "description": "추가 패널을 검색하고 엽니다.",
       "group": {
         "workflow-tools": "워크플로 도구",
-        "agent-tools": "에이전트 도구"
+        "agent-tools": "에이전트 도구",
+        "project": "프로젝트"
       },
       "category": {
         "favorites": {
@@ -14394,6 +14744,14 @@
         "skills": {
           "label": "스킬",
           "description": "에이전트 스킬 - 목표와 일치하는 마크다운 지침입니다."
+        },
+        "chats": {
+          "label": "채팅",
+          "description": "어시스턴트와 대화하고 이전 채팅을 엽니다."
+        },
+        "library": {
+          "label": "라이브러리",
+          "description": "프로젝트 에셋을 찾아보고 정렬하고 끌어옵니다."
         }
       }
     },
@@ -15456,11 +15814,6 @@
       "newFolderName": "새 폴더 이름",
       "newFolder": "새 폴더…",
       "createError": "폴더를 생성할 수 없습니다: {{error}}"
-    },
-    "workflowTree": {
-      "workflows": "워크플로",
-      "searchPlaceholder": "워크플로 검색",
-      "noWorkflows": "워크플로 없음"
     }
   },
   "i18n-next42-assets-grid": {
@@ -15472,7 +15825,8 @@
       "retry": "재시도",
       "clearSelection": "선택 취소",
       "resizeFolderPane": "폴더 창 크기 조정",
-      "showAllTypes": "모든 유형 표시"
+      "showAllTypes": "모든 유형 표시",
+      "moreOptions": "더 많은 라이브러리 옵션"
     },
     "selection": {
       "selected_one": "{{count}} 항목이 선택됨",
@@ -15481,6 +15835,7 @@
     },
     "states": {
       "loading": "에셋 로드 중",
+      "loadingMore": "에셋 더 불러오는 중",
       "loadError": {
         "title": "에셋을 로드할 수 없습니다.",
         "description": "오류가 발생했습니다. 다시 시도해 주세요."
@@ -15496,10 +15851,6 @@
         "favorites": {
           "title": "아직 즐겨찾기가 없습니다.",
           "description": "어떤 폴더에서든 여기에서 찾으려면 에셋에 별표를 표시하세요."
-        },
-        "workflow": {
-          "title": "아직 이 워크플로의 출력이 없습니다.",
-          "description": "워크플로를 실행하여 에셋을 생성하거나 여기에 파일을 놓아 입력을 추가하세요."
         },
         "folder": {
           "title": "이 폴더는 비어 있습니다.",
@@ -15547,13 +15898,18 @@
       "allAssets": "모든 에셋 검색",
       "currentFolder": "현재 폴더 검색",
       "switchToLocal": "지역 검색으로 전환",
-      "switchToGlobal": "글로벌 검색으로 전환"
+      "switchToGlobal": "글로벌 검색으로 전환",
+      "compactPlaceholder": "검색"
     },
     "filters": {
       "ariaLabel": "파일 형식으로 필터링",
       "allTypes": "모든 유형",
       "collapseAll": "모두 접기",
-      "expandAll": "모두 펼치기"
+      "expandAll": "모두 펼치기",
+      "typeAll": "유형: 전체 ({{count}})",
+      "typeSelected": "{{type}} ({{count}})",
+      "clearType": "지우기",
+      "typeTrigger": "유형"
     }
   },
   "i18n-next44-fablesynth-controls": {
@@ -16451,7 +16807,11 @@
         "settings": "설정",
         "effects": "효과",
         "lipsync": "립싱크",
-        "admin": "관리"
+        "admin": "관리",
+        "scenes": "장면",
+        "apps": "앱",
+        "workflows": "워크플로",
+        "documents": "문서"
       }
     },
     "script": {
@@ -16935,7 +17295,8 @@
       "openLeftPanel": "왼쪽 패널 열기",
       "inspector": "인스펙터",
       "inspectorPanel": "인스펙터 패널",
-      "resizeInspectorPanel": "크기 조정 인스펙터 패널"
+      "resizeInspectorPanel": "크기 조정 인스펙터 패널",
+      "browse": "탐색"
     },
     "jobs": {
       "duration": {
@@ -18826,7 +19187,8 @@
       "extendStartDescription": "첫 번째 프레임 이전에 리드 인",
       "extendDuration": "추가하는 데 몇 초",
       "extendSeconds_one": "+{{count}}초",
-      "extendSeconds_other": "+{{count}}초"
+      "extendSeconds_other": "+{{count}}초",
+      "attachFilesAndReferences": "파일 또는 레퍼런스 첨부…"
     },
     "message": {
       "addToCanvas": "캔버스에 추가",
@@ -20657,7 +21019,8 @@
     "signInChatGpt": "ChatGPT로 로그인",
     "signingIn": "로그인 기다리는 중…",
     "signInFirst": "여기서 대화하려면 이 컴퓨터에서 {{agent}}에 로그인하세요.",
-    "connectHint": "에이전트가 자체 터미널에서 워크플로를 만들고, 미디어를 생성하고, NodeTool 프로젝트를 편집할 수 있게 합니다."
+    "connectHint": "에이전트가 자체 터미널에서 워크플로를 만들고, 미디어를 생성하고, NodeTool 프로젝트를 편집할 수 있게 합니다.",
+    "menuLabel": "Claude Code 또는 Codex에서 NodeTool 사용"
   },
   "timelineClipPanels": {
     "noClip": "선택한 클립이 없습니다",
@@ -20695,7 +21058,14 @@
     "ask": "묻기",
     "saveFailed": "이 권한을 저장하지 못했습니다.",
     "loadFailed": "도구 목록을 불러오지 못했습니다.",
-    "noMatches": "검색과 일치하는 도구가 없습니다."
+    "noMatches": "검색과 일치하는 도구가 없습니다.",
+    "expandAll": "모두 펼치기",
+    "collapseAll": "모두 접기",
+    "toolCount_one": "도구 {{count}}개",
+    "toolCount_other": "도구 {{count}}개",
+    "allAsk": "매번 확인",
+    "allAllowed": "모두 허용",
+    "allowedCount": "{{count}}개 허용"
   },
   "projectFolder": {
     "name": "프로젝트 폴더",
@@ -20830,7 +21200,8 @@
       "nodeEditor": "노드 편집기",
       "timeline": "타임라인",
       "desktop": "데스크톱 앱"
-    }
+    },
+    "currentDeviceNote": "이 목록에는 브라우저 로그인이 아니라 데스크톱 앱 세션만 표시됩니다. 이 컴퓨터의 세션을 종료하면 여기서 실행 중인 모든 NodeTool 데스크톱 앱에서 로그아웃됩니다."
   },
   "storyboardText": {
     "mode": "텍스트",
@@ -21691,7 +22062,16 @@
       "turnOff": "의미 검색 끄기",
       "embedAgain": "다시 임베딩",
       "rebuild": "색인 다시 만들기",
-      "providerHint": "프로바이더 모델을 쓰려면 위에서 프로바이더와 모델을 설정하세요. 해당 프로바이더로 보낼 구절: {{count}}"
+      "providerHint": "프로바이더 모델을 쓰려면 위에서 프로바이더와 모델을 설정하세요. 해당 프로바이더로 보낼 구절: {{count}}",
+      "builtInLocalModel": "내장 로컬 모델",
+      "builtInLocalImageModel": "내장 로컬 이미지 모델",
+      "indexedPassages": "인덱스에 {{count}}개 구절이 있습니다.",
+      "passagesSentToProvider": "해당 프로바이더로 전송된 구절: {{count}}",
+      "providerSetupHint": "대신 프로바이더 모델을 사용하려면 위에서 프로바이더와 모델을 설정하세요.",
+      "summaryKeyword": "키워드 검색 활성 · {{total}}개 항목 색인됨",
+      "summaryKeywordPartial": "키워드 검색 활성 · {{total}}개 중 {{ready}}개 항목 색인됨",
+      "summarySemantic": "의미 검색 활성 ({{model}}) · {{total}}개 항목 색인됨",
+      "summarySemanticPartial": "의미 검색 활성 ({{model}}) · {{total}}개 중 {{ready}}개 항목 색인됨"
     }
   },
   "blockout3d": {
@@ -21992,7 +22372,7 @@
       "directing": "{{shots}} 연출 중",
       "writingShots": "{{shots}} 쓰는 중",
       "rewritingShots": "{{shots}} 다시 쓰는 중",
-      "next": "다음에 장면과 샷을 검토하고 수정합니다. 룩 단계 전에는 스틸을 렌더링하지 않습니다.",
+      "next": "다음에 장면과 샷을 검토하고 수정합니다. 스틸은 보드에서 렌더링할 수 있습니다.",
       "chooseGenre": "먼저 장르 고르기",
       "directorNoScreenplay": "감독이 시나리오를 반환하지 않았습니다.",
       "story": "스토리",
@@ -22015,7 +22395,8 @@
       "cameraResult_one": "{{count}}샷 스크립트에 카메라 연출을 더합니다",
       "cameraResult_other": "{{count}}샷 스크립트에 카메라 연출을 더합니다",
       "creatingReferences_one": "레퍼런스 만드는 중",
-      "creatingReferences_other": "레퍼런스 {{count}}개 만드는 중"
+      "creatingReferences_other": "레퍼런스 {{count}}개 만드는 중",
+      "openStoryboard": "스토리보드 열기"
     },
     "video": {
       "draft": "비트 초안 작성",
@@ -22230,6 +22611,238 @@
     "elevenlabs": {
       "tagline": "고품질의 자연스러운 텍스트 음성 변환 목소리.",
       "costHint": "생성한 음성의 글자 수만큼 과금됩니다."
+    }
+  },
+  "simple_entry": {
+    "rail": {
+      "media": "미디어",
+      "scenes": "장면",
+      "tools": "도구",
+      "files": "파일"
+    },
+    "newMenu": {
+      "imageLabel": "이미지 또는 동영상",
+      "imageSecondary": "설명하면 미디어에 추가됩니다.",
+      "referenceLabel": "레퍼런스",
+      "referenceSecondary": "다시 쓸 캐릭터, 장소, 스타일 또는 소품.",
+      "toolLabel": "도구",
+      "toolSecondary": "누구나 쓸 수 있는 양식. 편집하면 워크플로가 보입니다.",
+      "blankLabel": "빈 문서",
+      "blankSecondary": "문서, 텍스트, 스케치, SVG, 스크립트, 3D 등",
+      "timelineLabel": "새 타임라인",
+      "timelineSecondary": "클립과 오디오를 순서대로 배치하고 편집합니다.",
+      "storyboardLabel": "새 스토리보드",
+      "storyboardSecondary": "편집 전에 보드에서 샷을 계획합니다.",
+      "workflowLabel": "워크플로",
+      "workflowSecondary": "캔버스에서 AI와 미디어 노드를 연결합니다.",
+      "chatLabel": "채팅",
+      "chatSecondary": "질문하거나 어시스턴트와 함께 만듭니다.",
+      "mediaLabel": "이미지, 동영상 또는 오디오",
+      "mediaSecondary": "미디어를 직접 생성하거나 변환합니다",
+      "timelineTitle": "타임라인",
+      "storyboardTitle": "스토리보드",
+      "appLabel": "앱",
+      "appSecondary": "누구나 실행할 수 있는 간단한 화면입니다.",
+      "startFromExample": "예시로 시작하기",
+      "newGame": "새 게임",
+      "gameLabel": "게임",
+      "gameSecondary": "2D 또는 3D 게임을 만들고 플레이테스트하세요."
+    },
+    "modes": {
+      "use": "사용",
+      "edit": "편집",
+      "toolMode": "도구 모드"
+    },
+    "storyboard": {
+      "cut": "컷"
+    },
+    "scenes": {
+      "title": "장면",
+      "subtitle": "이 프로젝트의 스토리보드와 타임라인입니다.",
+      "newTimeline": "새 타임라인",
+      "newStoryboard": "새 스토리보드",
+      "emptyTitle": "스토리보드나 타임라인이 아직 없습니다",
+      "emptyDescription": "샷을 계획하려면 스토리보드를, 클립을 배치하고 편집하려면 타임라인을 시작하세요."
+    },
+    "filter": {
+      "label": "표시",
+      "all": "전체",
+      "image": "이미지",
+      "video": "동영상",
+      "audio": "오디오"
+    },
+    "starters": {
+      "title": "무엇을 만들까요?",
+      "subtitle": "시작점을 고르거나 아래에 직접 쓰세요.",
+      "label": "시작점",
+      "lighthouse": "해 질 녘 절벽 위의 등대, 아래로 파도, 영화 스틸",
+      "portrait": "나이 든 어부의 클로즈업 초상, 부드러운 창가 빛",
+      "product": "젖은 검은 돌 위의 유리 향수병, 스튜디오 제품 사진",
+      "drone": "해 뜰 무렵 안개 낀 소나무 숲 위로 상승하는 드론 샷",
+      "rain": "밤의 네온 거리에 내리는 비, 느린 카메라 전진",
+      "theme": "부드러운 현악이 함께하는 잔잔한 피아노 테마, 30초",
+      "openExample": "또는 미리 만들어진 예시 열기"
+    },
+    "take": {
+      "edit": "편집"
+    },
+    "referenceKinds": {
+      "character": "캐릭터",
+      "location": "장소",
+      "style": "스타일",
+      "prop": "소품"
+    }
+  },
+  "portal": {
+    "appsPage": {
+      "title": "앱",
+      "subtitle": "내 앱을 열거나 미리 만들어진 예시 앱으로 시작하세요.",
+      "scopeLabel": "앱 필터",
+      "scopeAll": "전체",
+      "scopeMine": "내 앱",
+      "scopeExamples": "예시",
+      "myAppsTitle": "내 앱",
+      "examplesTitle": "예시 앱",
+      "emptyMineTitle": "아직 앱이 없습니다",
+      "emptyMineDescription": "워크플로를 팀을 위한 전용 도구로 바꾸려면 앱을 만들어 보세요.",
+      "operationCount_one": "작업 {{count}}개",
+      "operationCount_other": "작업 {{count}}개",
+      "createFailed": "앱을 만들지 못했습니다.",
+      "exampleBadge": "예시"
+    },
+    "workflowsPage": {
+      "title": "워크플로",
+      "subtitle": "내 워크플로를 열거나 미리 만들어진 예시로 시작하세요.",
+      "searchPlaceholder": "이름 또는 태그로 워크플로 검색",
+      "searchLabel": "워크플로 검색",
+      "scopeLabel": "워크플로 필터",
+      "scopeAll": "전체",
+      "scopeMine": "내 워크플로",
+      "scopeExamples": "예시",
+      "myWorkflowsTitle": "내 워크플로",
+      "examplesTitle": "예시 워크플로",
+      "count_one": "워크플로 {{count}}개",
+      "count_other": "워크플로 {{count}}개",
+      "nodeCount_one": "노드 {{count}}개",
+      "nodeCount_other": "노드 {{count}}개",
+      "loading": "워크플로 불러오는 중",
+      "loadErrorTitle": "워크플로를 불러오지 못했습니다",
+      "emptyMineTitle": "아직 워크플로가 없습니다",
+      "emptyMineDescription": "캔버스에서 모델, 프롬프트, 도구를 연결하려면 워크플로를 만들어 보세요.",
+      "noSearchResultsTitle": "검색과 일치하는 워크플로가 없습니다",
+      "createFailed": "워크플로를 만들지 못했습니다.",
+      "untitled": "제목 없는 워크플로",
+      "exampleBadge": "예시"
+    },
+    "documentsPage": {
+      "eyebrow": "{{project}} · 프로젝트 문서",
+      "title": "문서",
+      "subtitle": "{{project}}의 스토리보드, 타임라인, 워크플로, 앱, 스크립트, 스케치, 3D 모델 및 게임.",
+      "startFromExample": "예시로 시작하기",
+      "newDocument": "새로 만들기",
+      "searchPlaceholder": "문서 검색",
+      "filterLabel": "문서 유형 필터",
+      "filters": {
+        "all": "전체",
+        "storyboards": "스토리보드",
+        "timelines": "타임라인",
+        "workflows": "워크플로",
+        "apps": "앱",
+        "sketches": "스케치",
+        "text": "텍스트",
+        "model3d": "3D",
+        "games": "게임",
+        "scripts": "스크립트"
+      },
+      "types": {
+        "storyboard": "스토리보드",
+        "timeline": "타임라인",
+        "workflow": "워크플로",
+        "application": "앱",
+        "sketch": "스케치",
+        "svg": "SVG",
+        "text": "텍스트",
+        "script": "스크립트",
+        "jsscript": "JS 스크립트",
+        "model3d": "3D 모델",
+        "game": "게임"
+      },
+      "summaries": {
+        "storyboard": "장면 스토리보드",
+        "timeline": "동영상 타임라인",
+        "workflow": "노드 워크플로",
+        "application": "미니 앱",
+        "sketch": "레이어 스케치",
+        "svg": "벡터 그래픽",
+        "text": "텍스트 문서",
+        "script": "내레이션 스크립트",
+        "jsscript": "JavaScript 스크립트",
+        "model3d": "3D 모델",
+        "game": "플레이 가능한 게임"
+      },
+      "loadFailed": "프로젝트 문서를 불러올 수 없습니다",
+      "loading": "문서 불러오는 중…",
+      "emptyTitle": "{{project}}에 아직 문서가 없습니다",
+      "emptyDescription": "새 문서를 만들거나 준비된 예시로 시작해 보세요.",
+      "noMatchesTitle": "{{project}}에 일치하는 문서가 없습니다",
+      "noMatchesDescription": "다른 검색어를 시도하거나 적용된 필터를 지워 보세요.",
+      "clearFilters": "필터 지우기",
+      "listLabel": "프로젝트 문서",
+      "updated": "{{time}} 업데이트됨",
+      "open": "열기",
+      "sortedByUpdated": "최근 수정순",
+      "sort": {
+        "updated": "최근 수정",
+        "name": "이름 가–하",
+        "type": "유형",
+        "ariaLabel": "문서 정렬: {{sort}}"
+      },
+      "view": {
+        "ariaLabel": "보기 모드",
+        "grid": "그리드 보기",
+        "list": "목록 보기"
+      }
+    }
+  },
+  "timelineRedesign": {
+    "layout": {
+      "simple": "간편",
+      "edit": "편집",
+      "script": "스크립트",
+      "audio": "오디오",
+      "custom": "사용자 지정",
+      "customDockable": "사용자 지정(도킹 가능)",
+      "saveLayoutAs": "레이아웃 다른 이름으로 저장…",
+      "resetLayout": "레이아웃 재설정",
+      "resizeLeftPane": "왼쪽 패널 크기 조절",
+      "resizeRightPane": "오른쪽 패널 크기 조절",
+      "closePanel": "패널 닫기",
+      "versionHistory": "버전 기록"
+    },
+    "preview": {
+      "moreOptions": "미리보기 옵션",
+      "stepFrameHint": "←/→ 프레임 이동",
+      "volume": "볼륨"
+    },
+    "toolbar": {
+      "moreTools": "추가 도구",
+      "view": "보기",
+      "barsRuler": "마디 눈금자",
+      "trackHeight": "트랙 높이"
+    },
+    "trackHeader": {
+      "moreActions": "트랙 작업",
+      "targetTrack": "대상 트랙",
+      "syncLock": "동기화 잠금",
+      "effectsChain": "이펙트 체인",
+      "automation": "오토메이션"
+    },
+    "inspector": {
+      "effectControls": "이펙트 컨트롤",
+      "motion": "모션",
+      "color": "색상",
+      "ai": "AI",
+      "shot": "샷"
     }
   }
 }

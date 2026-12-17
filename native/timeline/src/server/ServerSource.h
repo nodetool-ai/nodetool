@@ -25,6 +25,7 @@
 
 #include "model/TimelineJson.h"
 #include "server/AutosaveController.h"
+#include "server/SessionRpc.h"
 
 #include <QString>
 #include <QUrl>
@@ -66,7 +67,7 @@ std::optional<CloudSource> cloudTimelineSource();
 // The account's access token, which names the media cache folder, and the
 // authorizer each request of the cloud timeline and its media goes through,
 // so a sign-out in any app stops them.
-void setCloudToken(const QString& token, RequestAuthorizer authorizer);
+void setCloudToken(const QString& token, RpcAuthorizer authorizer);
 
 // Where the open timeline's media is read: the server of a server timeline,
 // or the cloud server of a cloud timeline, whose requests go through the
@@ -76,10 +77,10 @@ void setCloudToken(const QString& token, RequestAuthorizer authorizer);
 struct MediaSource {
     QUrl server;
     QString token;
-    RequestAuthorizer authorizer;
+    RpcAuthorizer authorizer;
     QString expectedInstance;
-    // A client for one worker; ServerClient is not shared between threads.
-    std::unique_ptr<ServerClient> client(int timeoutMs) const;
+    // A session-backed client for one worker call.
+    std::unique_ptr<SessionRpcClient> client(int timeoutMs) const;
 };
 // Returns nullopt for a fixture file.
 std::optional<MediaSource> mediaSource();

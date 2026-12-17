@@ -1761,6 +1761,24 @@ void warnsOfValuesThatLookLikeSecrets(TestContext& t) {
   CHECK(shapeOf(std::string(200000, 's') + "k-").empty());
 }
 
+// F16: malformed or type-mismatched JSON fields in local draft store replies never throw.
+void malformedDraftRepliesDoNotThrow(TestContext& t) {
+  int step = 0;
+  FakeTransport transport([&step](const HttpRequest&) {
+    ++step;
+    if (step == 1) return HttpResponse{200, R"({"result":null})"};
+    if (step == 2) return HttpResponse{200, R"({"result":{"data":{"draft_id":123}}})"};
+    if (step == 3) return HttpResponse{200, R"({"result":{"data":{"outcome":null}}})"};
+    return HttpResponse{200, R"({"result":{"data":{"draft":{"kind":null,"document_id":42,"draft_id":"d1","base":{"updated_at":1,"content_hash":null},"draft":false,"state":9}}}})"};
+  });
+  LocalServerDraftStore store(transport, "http://127.0.0.1:7777", {});
+  CHECK(!store.put(kWorkflowKey, kBase, "{}").has_value());
+  CHECK(!store.put(kWorkflowKey, kBase, "{}").has_value());
+  CHECK(!store.accept(kWorkflowKey, "d1", kBase, kBase, "owner", {}).has_value());
+  const DraftLoad loaded = store.load(kWorkflowKey);
+  CHECK(!loaded.ok && !loaded.draft.has_value());
+}
+
 } // namespace
 
 int main() {
@@ -1821,5 +1839,6 @@ int main() {
       {"saverReportsTheServersCode", saverReportsTheServersCode},
       {"saverRefusesAnUnreadableDraft", saverRefusesAnUnreadableDraft},
       {"saverSignedOutAndOffline", saverSignedOutAndOffline},
+      {"malformedDraftRepliesDoNotThrow", malformedDraftRepliesDoNotThrow},
   });
 }

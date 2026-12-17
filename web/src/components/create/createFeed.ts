@@ -10,8 +10,12 @@
  * thread, then the generation rows the server recorded for that thread, then,
  * for a media thread from before Create sessions, the takes in its messages.
  */
-import { readAssetGenerationMetadata } from "@nodetool-ai/protocol";
+import {
+  isSystemEntityMetadata,
+  readAssetGenerationMetadata
+} from "@nodetool-ai/protocol";
 import type { Asset } from "../../stores/ApiTypes";
+import { LOOSE_PROJECT_ID } from "../../stores/WorkspaceTabsStore";
 import {
   mediaKindOf,
   type GenerationActivity,
@@ -119,11 +123,39 @@ const fromGeneration = (generation: GenerationActivity): CreateFeedItem[] => {
   }));
 };
 
-const fromAsset = (asset: Asset): CreateFeedItem | null => {
+/**
+ * An image, clip or sound that no generation made, such as an upload. Named
+ * after its file; it has no request, so it cannot be retaken.
+ */
+const uploadItem = (asset: Asset, kind: CreateFeedItem["kind"]): CreateFeedItem => {
+  const createdAt = Date.parse(asset.created_at);
+  return {
+    key: asset.id,
+    kind,
+    status: "generated",
+    prompt: asset.name,
+    model: null,
+    presetIds: [],
+    assetId: asset.id,
+    asset,
+    createdAt: Number.isNaN(createdAt) ? 0 : createdAt,
+    error: null,
+    generation: null,
+    request: null
+  };
+};
+
+const fromAsset = (asset: Asset, includeUploads = false): CreateFeedItem | null => {
+  if (isSystemEntityMetadata(asset.metadata)) {
+    return null;
+  }
   const kind = assetKind(asset.content_type);
   const { prompt, generation } = readAssetGenerationMetadata(asset.metadata);
-  if (!kind || !generation) {
+  if (!kind) {
     return null;
+  }
+  if (!generation) {
+    return includeUploads ? uploadItem(asset, kind) : null;
   }
   const createdAt = Date.parse(asset.created_at);
   return {
@@ -142,16 +174,52 @@ const fromAsset = (asset: Asset): CreateFeedItem | null => {
   };
 };
 
+export interface CreateFeedOptions {
+  /**
+   * List images, clips and sounds that no generation made too, such as
+   * uploads. Home shows all media this way.
+   */
+  includeUploads?: boolean;
+  /**
+   * Restrict tracked generations to one project. Server-fetched assets are
+   * already scoped by `project_id` on `assets.list`.
+   */
+  projectId?: string;
+}
+
+/**
+ * Whether a tracked generation belongs to `projectId`. Personal also owns
+ * loose (`"default"`) generations, matching the server's `projectScopeCondition`.
+ */
+const matchesProject = (
+  generation: GenerationActivity,
+  projectId: string
+): boolean => {
+  const tag = generation.request?.project_id;
+  if (typeof tag !== "string" || tag.length === 0) {
+    return false;
+  }
+  if (tag === projectId) {
+    return true;
+  }
+  return projectId.startsWith("personal:") && tag === LOOSE_PROJECT_ID;
+};
+
 /**
  * Tracked generations plus older renders, newest first. An asset a tracked
  * generation already produced is listed once, as that generation.
  */
 export const buildCreateFeed = (
   generations: readonly GenerationActivity[],
-  assets: readonly Asset[]
+  assets: readonly Asset[],
+  { includeUploads = false, projectId }: CreateFeedOptions = {}
 ): CreateFeedItem[] => {
   const tracked = generations
-    .filter((generation) => GRID_KINDS.has(generation.kind))
+    .filter(
+      (generation) =>
+        GRID_KINDS.has(generation.kind) &&
+        (!projectId || matchesProject(generation, projectId))
+    )
     .flatMap(fromGeneration);
   const seen = new Set(tracked.flatMap((item) => (item.assetId ? [item.assetId] : [])));
   const older = assets
@@ -160,7 +228,7 @@ export const buildCreateFeed = (
       seen.add(asset.id);
       return fresh;
     })
-    .map(fromAsset)
+    .map((asset) => fromAsset(asset, includeUploads))
     .filter((item): item is CreateFeedItem => item !== null);
   return [...tracked, ...older].sort((a, b) => b.createdAt - a.createdAt);
 };

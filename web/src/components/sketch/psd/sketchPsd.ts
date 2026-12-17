@@ -15,7 +15,7 @@
 
 import type { Layer, SketchDocument } from "../types";
 import { createDefaultGroupLayer, createDefaultLayer } from "../types";
-import { serializeLayerData } from "../serialization";
+import { encodeSketchLayerData } from "@nodetool-ai/protocol/api-schemas/sketch.js";
 import type { DecodedPsd } from "./psdDecoder";
 import type { PsdNode } from "./psdEncoder";
 
@@ -70,7 +70,7 @@ export function psdNodesToLayers(
       blendMode: node.blendMode,
       alphaLock: node.transparencyLocked ?? false,
       contentBounds: bounds,
-      data: serializeLayerData(toDataUrl(node.pixels, node.width, node.height), bounds),
+      data: encodeSketchLayerData(toDataUrl(node.pixels, node.width, node.height), bounds),
       exposedAsInput: false,
       exposedAsOutput: false,
       parentId

@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { FileUserManager } from "@nodetool-ai/auth";
-import { initTestDb } from "@nodetool-ai/models";
+import { closeDb, initDaemonDb, initTestDb, type DaemonCloseableSqlClient } from "@nodetool-ai/models";
 import { appRouter } from "../src/trpc/router.js";
 import { createCallerFactory } from "../src/trpc/index.js";
 import type { Context } from "../src/trpc/context.js";
@@ -190,8 +190,12 @@ describe("users router", () => {
     it("refuses to issue a token in Supabase mode", async () => {
       vi.stubEnv("SUPABASE_URL", "https://example.supabase.co");
       vi.stubEnv("SUPABASE_KEY", "service-role");
-      const addUser = vi.spyOn(FileUserManager.prototype, "addUser");
-      const resetToken = vi.spyOn(FileUserManager.prototype, "resetToken");
+      const addUser = vi
+        .spyOn(FileUserManager.prototype, "addUser")
+        .mockRejectedValue(new Error("addUser must not be called in daemon mode"));
+      const resetToken = vi
+        .spyOn(FileUserManager.prototype, "resetToken")
+        .mockRejectedValue(new Error("resetToken must not be called in daemon mode"));
       try {
         const caller = createCaller(makeCtx());
         await expect(
@@ -204,6 +208,44 @@ describe("users router", () => {
         expect(resetToken).not.toHaveBeenCalled();
       } finally {
         vi.unstubAllEnvs();
+      }
+    });
+
+    it("TSB1: refuses to create or reset API user tokens in single-user daemon mode", async () => {
+      await closeDb();
+      const stubClient = {
+        sqlQuery: vi.fn(async () => ({ columns: [], rows: [] })),
+        sqlExec: vi.fn(async () => ({ changes: 0, lastInsertRowid: 0 })),
+        sqlTxBegin: vi.fn(async () => ({ txId: "tx-1", idleTimeoutMs: 5000, maxDurationMs: 30000 })),
+        sqlTxSavepoint: vi.fn(async () => undefined),
+        sqlTxCommit: vi.fn(async () => undefined),
+        sqlTxRollback: vi.fn(async () => undefined)
+      } as unknown as DaemonCloseableSqlClient;
+      initDaemonDb(stubClient);
+      const addUser = vi
+        .spyOn(FileUserManager.prototype, "addUser")
+        .mockRejectedValue(new Error("addUser must not be called in daemon mode"));
+      const resetToken = vi
+        .spyOn(FileUserManager.prototype, "resetToken")
+        .mockRejectedValue(new Error("resetToken must not be called in daemon mode"));
+      try {
+        const caller = createCaller(makeCtx());
+        await expect(
+          caller.users.create({ username: "bob" })
+        ).rejects.toMatchObject({
+          code: "BAD_REQUEST",
+          message: expect.stringMatching(/single-user daemon mode/i)
+        });
+        await expect(
+          caller.users.resetToken({ username: "bob" })
+        ).rejects.toMatchObject({
+          code: "BAD_REQUEST",
+          message: expect.stringMatching(/single-user daemon mode/i)
+        });
+        expect(addUser).not.toHaveBeenCalled();
+        expect(resetToken).not.toHaveBeenCalled();
+      } finally {
+        await closeDb();
       }
     });
 

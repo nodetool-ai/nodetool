@@ -52,6 +52,8 @@ export function useResizable(
       e.preventDefault();
       e.stopPropagation();
 
+      // SAFETY: resize handles are HTML elements. `instanceof` would fail for
+      // an element owned by another window, so the type is asserted instead.
       const handle = e.currentTarget as HTMLElement;
       const rect = node.getBoundingClientRect();
       const startW = rect.width;

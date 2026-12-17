@@ -5,8 +5,8 @@
 # This build enables no GPL or nonfree part; its configure prints
 # "License: LGPL version 2.1 or later", and the script fails otherwise.
 #
-# Output: build-ffmpeg-lgpl/install (lib/, include/, lib/pkgconfig/), with
-# @rpath install names so the app bundle can relocate the libraries.
+# Output: build-ffmpeg-lgpl/install (bin/ffmpeg, lib/, include/, lib/pkgconfig/),
+# with @rpath install names so the app bundle can relocate the libraries.
 #
 #   scripts/build-ffmpeg-lgpl.sh            # build once, keep an existing install
 #   scripts/build-ffmpeg-lgpl.sh --force    # rebuild
@@ -24,7 +24,7 @@ export_codecs_configured() {
         grep -qw "$codec" "$root/configure.log" || return 1
     done
 }
-if [[ -f "$prefix/lib/pkgconfig/libavcodec.pc" ]] && export_codecs_configured; then
+if [[ -f "$prefix/lib/pkgconfig/libavcodec.pc" && -x "$prefix/bin/ffmpeg" ]] && export_codecs_configured; then
     echo "kept $prefix"
     exit 0
 fi
@@ -63,7 +63,7 @@ case "$(uname -s)" in
 esac
 (
     cd "$root/obj"
-    "../src/ffmpeg-$version/configure" --prefix="$prefix" --enable-shared --disable-static --disable-programs \
+    "../src/ffmpeg-$version/configure" --prefix="$prefix" --enable-shared --disable-static --disable-ffplay --disable-ffprobe \
         --enable-libmp3lame --enable-libopenh264 --enable-libopus --enable-libvpx \
         --disable-doc --disable-avdevice --disable-network --extra-cflags="$codec_cflags" --extra-ldflags="$codec_ldflags" "${platform[@]}" | tee ../configure.log
 )
@@ -74,4 +74,15 @@ grep -q "^License: LGPL version 2.1 or later" "$root/configure.log" || {
 # Few jobs at low priority: other builds share the machine (NT_JOBS overrides).
 nice -n 10 make -C "$root/obj" -j"${NT_JOBS:-3}" > "$root/make.log"
 make -C "$root/obj" install > "$root/install.log"
+[[ -x "$prefix/bin/ffmpeg" ]] || {
+    echo "error: the FFmpeg install has no bin/ffmpeg helper" >&2
+    exit 1
+}
+if [[ "$(uname -s)" == "Darwin" ]]; then
+    # Allow running bin/ffmpeg directly from build-ffmpeg-lgpl/install in dev builds;
+    # package-macos.sh replaces this rpath with @executable_path/../Frameworks.
+    otool -l "$prefix/bin/ffmpeg" | grep -q "path @executable_path/../lib " ||
+        install_name_tool -add_rpath "@executable_path/../lib" "$prefix/bin/ffmpeg"
+    codesign --force --sign - "$prefix/bin/ffmpeg" > /dev/null 2>&1
+fi
 echo "wrote $prefix"

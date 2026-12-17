@@ -14,14 +14,15 @@ public:
     {
         sr = std::max(8000.0, sampleRate);
         invSr = 1.0 / sr;
-        phase = 0.0;
-        noiseRng.seed(0x19780505u);
-        noiseLp = 0.0f;
+        const double noiseFc = std::min(12000.0, 0.42 * sr);
+        noiseLpCoeff = static_cast<float>(1.0 - std::exp(-kTwoPi * noiseFc * invSr));
+        reset();
     }
 
     void reset() noexcept
     {
         phase = 0.0;
+        noiseRng.seed(0x19780505u);
         noiseLp = 0.0f;
     }
 
@@ -54,11 +55,11 @@ public:
         else if (count == 3) lfoSum *= 0.58f;
         else if (count == 0) lfoSum = tri; // Default triangle if none selected
 
-        // Crisp Prophet-5 white noise (with slight ultrasonic smoothing so it's musical)
+        // Crisp Prophet-5 white noise with SR-invariant analog HF smoothing (~12 kHz)
         const float rawNoise = noiseRng.nextBipolar();
-        noiseLp += 0.78f * (rawNoise - noiseLp);
+        noiseLp = flushDenormal(noiseLp + noiseLpCoeff * (rawNoise - noiseLp));
 
-        return { lfoSum, rawNoise };
+        return { lfoSum, noiseLp };
     }
 
 private:
@@ -66,6 +67,7 @@ private:
     double invSr = 1.0 / 48000.0;
     double phase = 0.0;
     FastRng noiseRng;
+    float noiseLpCoeff = 0.78f;
     float noiseLp = 0.0f;
 };
 

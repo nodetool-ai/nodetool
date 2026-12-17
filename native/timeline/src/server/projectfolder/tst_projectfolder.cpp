@@ -5,6 +5,8 @@
 #include "nodetool/account/project_lock.h"
 #include "nodetool/account/storage.h"
 
+#include <nodetool/host_files/files_fake.h>
+
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QSignalSpy>
@@ -171,6 +173,45 @@ private slots:
         QTRY_VERIFY(folder.loaded());
         QCOMPARE(folder.projectId(), QString("personal:1"));
         QCOMPARE(server.documentsAsked, QStringList{"personal:1"});
+    }
+    // A Local host answers from the daemon's rows: a loose database timeline
+    // is in Personal, with its folder, and no call blocks or makes a thread.
+    void localHostGivesThePersonalFolder() {
+        QTemporaryDir personal;
+        QVERIFY(personal.isValid());
+        auto files = std::make_shared<nodetool::files::FakeFiles>();
+        files->setUnsupported({"documentFile", "documentByFile", "relocate", "restoreDocumentFile", "move", "upload"});
+        files->setFolder("", {"personal:1", "Personal", "w1", personal.path().toStdString(), true});
+        const auto model = timelineIn(QString());
+        ProjectFolderState folder;
+        folder.setFiles(files);
+        folder.setTimeline(model.get());
+        folder.refresh();
+        QVERIFY(folder.busy());  // the answer arrives through the event loop
+        QTRY_VERIFY(folder.loaded());
+        QVERIFY(!folder.busy());
+        QVERIFY(folder.error().isEmpty());
+        QCOMPARE(folder.projectId(), QString("personal:1"));
+        QCOMPARE(folder.projectName(), QString("Personal"));
+        QVERIFY(folder.hasFolder());
+        QVERIFY(!folder.isLocalFolder());
+        QCOMPARE(folder.workspaceId(), QString("w1"));
+        QCOMPARE(folder.folderPath(), personal.path());
+        QVERIFY(folder.folderAccessible());
+        QVERIFY(folder.canReveal());
+        QVERIFY(folder.fileState().isEmpty());  // the Local group has no document files
+        QVERIFY(!folder.configured());          // no server: no project switch, no transfer
+        QCOMPARE(files->calls(), std::vector<std::string>{"folder"});
+        // Locate and Restore need the server.
+        folder.locate(QUrl::fromLocalFile(personal.path()));
+        folder.restoreFile();
+        QVERIFY(!folder.busy());
+        QCOMPARE(files->calls().size(), std::size_t{1});
+        // A failed folder call names the error and keeps the last state.
+        files->failNext("folder", {nodetool::Errc::Offline, "the NodeTool daemon is not connected", {}});
+        model->setProjectId("p9");
+        QTRY_COMPARE(folder.error(), QString("the NodeTool daemon is not connected"));
+        QCOMPARE(folder.projectId(), QString("personal:1"));
     }
     // File > Publish to Cloud and Synchronize need a project folder on this
     // launch's bundled server: not Personal, not another server.

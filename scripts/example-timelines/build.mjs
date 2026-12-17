@@ -60,7 +60,6 @@ export async function buildTimelines({ sourceDir, outDir, slugs }) {
       code,
       inputs: [],
       outputs: slugs.map((name) => ({ name, type: "any" })),
-      packages: [],
       secrets: [],
       timeoutSeconds: 120,
       tests: []

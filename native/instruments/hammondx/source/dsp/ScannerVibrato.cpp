@@ -38,8 +38,12 @@ void ScannerVibrato::prepare(double sampleRate) {
 void ScannerVibrato::reset() {
     buffer_.fill(0.0f);
     writePos_ = 0;
+    scannerPhase_ = 0.0;
     lcZ1_ = 0.0f;
     lcZ2_ = 0.0f;
+    currentDepthSamples_ = targetDepthSamples_;
+    currentDryMix_ = targetDryMix_;
+    currentWetMix_ = targetWetMix_;
 }
 
 void ScannerVibrato::setMode(VibratoMode mode) {
@@ -103,6 +107,8 @@ float ScannerVibrato::processSample(float input) noexcept {
     const float lcOut = lcB0_ * input + lcZ1_;
     lcZ1_ = lcB1_ * input - lcA1_ * lcOut + lcZ2_;
     lcZ2_ = lcB2_ * input - lcA2_ * lcOut;
+    if (std::abs(lcZ1_) < 1.0e-20f) lcZ1_ = 0.0f;
+    if (std::abs(lcZ2_) < 1.0e-20f) lcZ2_ = 0.0f;
 
     buffer_[writePos_] = lcOut;
 

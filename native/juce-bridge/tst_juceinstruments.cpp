@@ -115,6 +115,24 @@ std::vector<float> render(nt::jucebridge::JuceInstrument& instrument, double& fr
     allocations = nt::testing::allocations;
     return output;
 }
+void checkSeekBeforeFirstEvent(const QJsonObject& state, int pitch) {
+    // A seek to a position before the first event must still deliver All Sound Off to the processor,
+    // because it can hold voices from before the seek.
+    const std::vector<nt::jucebridge::Note> notes{{500, 5000, pitch, 100}, {500, 5000, pitch + 4, 100}};
+    constexpr int block = nt::audio::kMixBlockFrames;
+    constexpr double msPerFrame = 1000.0 / 48000;
+    nt::jucebridge::JuceInstrument instrument(state, notes);
+    instrument.prepare(48000);
+    std::vector<float> chunk(static_cast<std::size_t>(block) * 2);
+    const auto run = [&](int fromBlock, int toBlock) {
+        for (int i = fromBlock; i < toBlock; ++i) { instrument.process(chunk, {48000, i * block * msPerFrame, msPerFrame}); }
+    };
+    run(400, 430);
+    instrument.reset();
+    const auto before = instrument.soundOffBlocks();
+    run(0, 200);  // idle blocks, then the block with the first event at 500 ms (block 187)
+    require(instrument.soundOffBlocks() == before + 1, "an idle block dropped All Sound Off after a seek");
+}
 }
 int main(int argc, char** argv) {
     try {
@@ -178,6 +196,7 @@ int main(int argc, char** argv) {
         require(cpu1 < 0.25 && cpu2 < 0.25, "CPU exceeds 25% real time");
 #endif
         checkConcurrentQueue(state);
+        checkSeekBeforeFirstEvent(state, pitch);
         return 0;
     } catch (const std::exception& e) {
         nt::testing::countAllocations = false;

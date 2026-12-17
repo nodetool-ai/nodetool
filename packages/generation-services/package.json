@@ -1,0 +1,75 @@
+{
+  "name": "@nodetool-ai/generation-services",
+  "version": "0.8.21",
+  "description": "Media generation on the store port: the generation commands, the durable lifecycle, its recovery worker and the output and attachment adapters",
+  "type": "module",
+  "sideEffects": false,
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "nodetool-dev": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./model-catalog": {
+      "nodetool-dev": "./src/model-catalog.ts",
+      "types": "./dist/model-catalog.d.ts",
+      "import": "./dist/model-catalog.js",
+      "default": "./dist/model-catalog.js"
+    },
+    "./recovery": {
+      "nodetool-dev": "./src/recovery.ts",
+      "types": "./dist/recovery.d.ts",
+      "import": "./dist/recovery.js",
+      "default": "./dist/recovery.js"
+    },
+    "./testing": {
+      "nodetool-dev": "./src/testing/store-conformance.ts",
+      "types": "./dist/testing/store-conformance.d.ts",
+      "import": "./dist/testing/store-conformance.js",
+      "default": "./dist/testing/store-conformance.js"
+    }
+  },
+  "scripts": {
+    "build": "node ../../scripts/build-typescript-workspace.mjs",
+    "test": "node ../../scripts/run-vitest.mjs run",
+    "lint": "node ../../scripts/run-tsc.mjs --noEmit"
+  },
+  "dependencies": {
+    "@nodetool-ai/config": "*",
+    "@nodetool-ai/model-pricing": "*",
+    "@nodetool-ai/node-sdk": "*",
+    "@nodetool-ai/pack-core": "*",
+    "@nodetool-ai/presets": "*",
+    "@nodetool-ai/protocol": "*",
+    "@nodetool-ai/runtime": "*",
+    "@nodetool-ai/timeline": "*",
+    "zod": "^4.4.3"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "npm:@typescript/typescript6@6.0.2",
+    "vitest": "^5.0.1"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/nodetool-ai/nodetool.git",
+    "directory": "packages/generation-services"
+  },
+  "homepage": "https://nodetool.ai",
+  "bugs": {
+    "url": "https://github.com/nodetool-ai/nodetool/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "files": [
+    "dist"
+  ]
+}

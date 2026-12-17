@@ -1,28 +1,22 @@
 /**
- * Test media without the ffmpeg CLI: generate inputs from libavfilter
- * sources (`testsrc2`, `color`, `sine`, `anullsrc`) or from RGBA frames, and
- * measure outputs (duration, size, frame times, pixels, PCM loudness).
- *
- * These run on the same node-av build the server uses, so a test that passes
- * here needs no `ffmpeg` on PATH.
+ * Test media helpers: generate inputs from libavfilter sources (`testsrc2`,
+ * `color`, `sine`, `anullsrc`) or from RGBA frames, and measure outputs
+ * (duration, size, frame times, pixels, PCM loudness, stream format tags).
  */
 
 import { ALL_FORMATS, EncodedPacketSink, FilePathSource, Input } from "mediabunny";
-import {
-  avGetCodecName,
-  avGetPixFmtName,
-  Decoder,
-  Demuxer,
-  Encoder,
-  FilterAPI,
-  type AVPixelFormat,
-  type Frame,
-  type Packet
-} from "node-av";
 
-import { findEncoder, openFileMuxer, quietLibav, type FileMuxer } from "./av.js";
 import { decodeAudioToPcm, type PcmAudio } from "./audio.js";
-import { AudioEncoder } from "./audio-encoder.js";
+import {
+  colorSetparamsFilter,
+  muxerFormatFor,
+  muxerOptionCliArgs,
+  probeWithFfmpegStderr,
+  resolveAudioEncoder,
+  resolveVideoEncoder,
+  runFfmpeg,
+  videoEncoderCliArgs
+} from "./ffmpeg.js";
 import { packetTimes, probeMedia, type MediaProbe } from "./probe.js";
 import { openRgbaFrameReader, openVideoFrameEncoder, type VideoEncoderSpec } from "./rgba.js";
 
@@ -43,91 +37,9 @@ export interface GeneratedStream {
   options?: Record<string, string>;
 }
 
-interface TimedPacket {
-  packet: Packet;
-  sec: number;
-  stream: number;
-}
-
-interface EncodedSource {
-  packets: Packet[];
-  index: number;
-  close(): void;
-}
-
-async function encodeSource(
-  stream: GeneratedStream,
-  kind: "audio" | "video",
-  output: FileMuxer
-): Promise<EncodedSource> {
-  const codecName = stream.codec ?? (kind === "video" ? "libx264" : "aac");
-  const demuxer = await Demuxer.open(stream.source, { format: "lavfi" });
-  const source = demuxer.streams[0];
-  if (!source) {
-    await demuxer.close();
-    throw new Error(`lavfi source produced no stream: ${stream.source}`);
-  }
-  const decoder = await Decoder.create(source);
-  const steps = [stream.filter, kind === "video" ? `format=${stream.pixelFormat ?? "yuv420p"}` : undefined];
-  const chain = steps.filter((step): step is string => Boolean(step)).join(",");
-  const filter = FilterAPI.create(chain.length > 0 ? chain : kind === "video" ? "null" : "anull");
-  let encode: (frame: Frame) => Promise<Packet[]>;
-  let flush: () => Promise<Packet[]>;
-  let closeEncoder: () => void;
-  let index: number;
-  if (kind === "video") {
-    const codec = findEncoder(codecName);
-    if (!codec) throw new Error(`This libav build has no ${codecName} encoder`);
-    const encoder = await Encoder.create(codec, { options: stream.options });
-    // The muxer sets the global-header flag, which only an unopened encoder takes.
-    index = output.muxer.addStream(encoder);
-    encode = (frame) => encoder.encodeAll(frame);
-    flush = () => encoder.encodeAll(null);
-    closeEncoder = () => encoder.close();
-  } else {
-    const encoder = await AudioEncoder.create(codecName, {
-      sampleRate: source.codecpar.sampleRate,
-      channels: source.codecpar.channels,
-      options: stream.options
-    });
-    index = output.muxer.addStream(encoder.encoder);
-    encode = (frame) => encoder.encode(frame);
-    flush = () => encoder.flush();
-    closeEncoder = () => encoder.close();
-  }
-  const packets: Packet[] = [];
-  try {
-    for await (const decoded of decoder.frames(demuxer.packets(source.index))) {
-      if (!decoded) continue;
-      for (const frame of await filter.processAll(decoded)) {
-        packets.push(...(await encode(frame)));
-        frame.free();
-      }
-      decoded.free();
-    }
-    for (const frame of await filter.processAll(null)) {
-      packets.push(...(await encode(frame)));
-      frame.free();
-    }
-    packets.push(...(await flush()));
-  } finally {
-    filter.close();
-    decoder.close();
-    await demuxer.close();
-  }
-  return {
-    packets,
-    index,
-    close(): void {
-      for (const packet of packets) packet.free();
-      closeEncoder();
-    }
-  };
-}
-
 /**
- * Write a file holding the given streams, as
- * `ffmpeg -f lavfi -i <video> -f lavfi -i <audio> <encoder args> out` did.
+ * Write a file holding the given streams:
+ * `ffmpeg -f lavfi -i <video> -f lavfi -i <audio> <encoder args> out`.
  */
 export async function generateMedia(opts: {
   outPath: string;
@@ -136,33 +48,49 @@ export async function generateMedia(opts: {
   /** Muxer AVOptions, e.g. `{ movflags: "+faststart" }`. */
   muxerOptions?: Record<string, string>;
 }): Promise<void> {
-  quietLibav();
   if (!opts.video && !opts.audio) throw new Error("Give a video or an audio stream");
-  const output = await openFileMuxer(opts.outPath, { muxerOptions: opts.muxerOptions });
-  const encoded: EncodedSource[] = [];
-  try {
-    if (opts.video) encoded.push(await encodeSource(opts.video, "video", output));
-    if (opts.audio) encoded.push(await encodeSource(opts.audio, "audio", output));
-    const timed: TimedPacket[] = [];
-    for (const { packets, index } of encoded) {
-      for (const packet of packets) {
-        const { timeBase } = packet;
-        timed.push({
-          packet,
-          stream: index,
-          sec: (Number(packet.dts) * timeBase.num) / timeBase.den
-        });
+  const format = muxerFormatFor(opts.outPath);
+
+  const args: string[] = ["-hide_banner", "-loglevel", "error", "-y"];
+  if (opts.video) {
+    args.push("-f", "lavfi", "-i", opts.video.source);
+  }
+  if (opts.audio) {
+    args.push("-f", "lavfi", "-i", opts.audio.source);
+  }
+
+  if (opts.video) {
+    const resolved = await resolveVideoEncoder(
+      opts.video.codec ?? "libx264",
+      opts.video.options
+    );
+    const vfChain = [opts.video.filter, colorSetparamsFilter(resolved.options)]
+      .filter(Boolean)
+      .join(",");
+    args.push("-map", "0:v:0", "-fps_mode", "passthrough");
+    if (vfChain) {
+      args.push("-vf", vfChain);
+    }
+    args.push(...videoEncoderCliArgs(resolved, opts.video.pixelFormat ?? "yuv420p"));
+  }
+
+  if (opts.audio) {
+    const audioCodec = await resolveAudioEncoder(opts.audio.codec ?? "aac");
+    const audioIdx = opts.video ? 1 : 0;
+    args.push("-map", `${audioIdx}:a:0`);
+    if (opts.audio.filter) {
+      args.push("-af", opts.audio.filter);
+    }
+    args.push("-c:a", audioCodec);
+    if (opts.audio.options) {
+      for (const [key, value] of Object.entries(opts.audio.options)) {
+        args.push(key === "b" ? "-b:a" : `-${key}`, value);
       }
     }
-    timed.sort((a, b) => a.sec - b.sec);
-    for (const { packet, stream } of timed) {
-      await output.muxer.writePacket(packet, stream);
-    }
-    await output.close();
-  } finally {
-    await output.close();
-    for (const source of encoded) source.close();
   }
+
+  args.push(...muxerOptionCliArgs(opts.muxerOptions), "-f", format, opts.outPath);
+  await runFfmpeg(args);
 }
 
 /**
@@ -348,12 +276,6 @@ export function rmsBetween(audio: PcmAudio, startSec: number, endSec: number): n
   return Math.sqrt(sum / (last - first));
 }
 
-/** ffprobe's names for the color tags a test checks; anything else reads as its number. */
-const COLOR_SPACES: Record<number, string> = { 0: "gbr", 1: "bt709", 2: "unknown", 5: "bt470bg", 6: "smpte170m", 9: "bt2020nc" };
-const COLOR_PRIMARIES: Record<number, string> = { 1: "bt709", 2: "unknown", 5: "bt470bg", 6: "smpte170m", 9: "bt2020" };
-const COLOR_TRANSFERS: Record<number, string> = { 1: "bt709", 2: "unknown", 6: "smpte170m", 13: "iec61966-2-1", 14: "bt2020-10" };
-const COLOR_RANGES: Record<number, string> = { 0: "unknown", 1: "tv", 2: "pc" };
-
 /** What ffprobe's `-show_streams` printed for a video stream, by its names. */
 export interface VideoStreamFormat {
   /** `h264`, `vp9`, `prores`. */
@@ -368,71 +290,184 @@ export interface VideoStreamFormat {
   tags: Record<string, string>;
 }
 
+const FIELD_ORDER_TOKENS = new Set([
+  "progressive",
+  "top first",
+  "bottom first",
+  "top coded first",
+  "bottom coded first",
+  "tt",
+  "bb",
+  "tb",
+  "bt"
+]);
+
 /** The first video stream's codec, pixel format and tags, or null without one. */
 export async function videoStreamFormat(filePath: string): Promise<VideoStreamFormat | null> {
-  const demuxer = await Demuxer.open(filePath);
-  try {
-    const stream = demuxer.video();
-    if (!stream) return null;
-    const { codecpar } = stream;
-    const name = (table: Record<number, string>, value: number): string => table[value] ?? String(value);
-    return {
-      codec: avGetCodecName(codecpar.codecId) ?? "",
-      // SAFETY: a video stream's `format` is a pixel format.
-      pixelFormat: avGetPixFmtName(codecpar.format as AVPixelFormat) ?? "",
-      colorSpace: name(COLOR_SPACES, codecpar.colorSpace),
-      colorPrimaries: name(COLOR_PRIMARIES, codecpar.colorPrimaries),
-      colorTransfer: name(COLOR_TRANSFERS, codecpar.colorTrc),
-      colorRange: name(COLOR_RANGES, codecpar.colorRange),
-      tags: stream.metadata?.getAll() ?? {}
-    };
-  } finally {
-    await demuxer.close();
+  const stderr = await probeWithFfmpegStderr(filePath);
+  const lines = stderr.split(/\r?\n/);
+  const streamIdx = lines.findIndex((line) => /Stream #\d+:\d+[^:]*:\s*Video:/.test(line));
+  if (streamIdx < 0) return null;
+
+  const line = lines[streamIdx]!;
+  const afterVideo = line.split(/Video:\s*/)[1] ?? "";
+  const codecMatch = /^([a-zA-Z0-9_]+)/.exec(afterVideo);
+  const codec = codecMatch?.[1] ?? "";
+
+  // Split top-level comma-separated fields (ignoring commas inside parentheses).
+  const fields: string[] = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < afterVideo.length; i++) {
+    const ch = afterVideo[i];
+    if (ch === "(") depth += 1;
+    else if (ch === ")") depth = Math.max(0, depth - 1);
+    else if (ch === "," && depth === 0) {
+      fields.push(afterVideo.slice(start, i).trim());
+      start = i + 1;
+    }
   }
+  fields.push(afterVideo.slice(start).trim());
+
+  const pixField = fields[1] ?? "";
+  const pixMatch = /^([a-zA-Z0-9_]+)(?:\(([^)]*)\))?/.exec(pixField);
+  const pixelFormat = pixMatch?.[1] ?? "";
+  let colorRange = "unknown";
+  let colorSpace = "unknown";
+  let colorPrimaries = "unknown";
+  let colorTransfer = "unknown";
+
+  if (pixMatch?.[2]) {
+    for (const rawToken of pixMatch[2].split(",")) {
+      const token = rawToken.trim();
+      if (!token) continue;
+      if (token === "tv" || token === "pc") {
+        colorRange = token;
+      } else if (token.includes("/")) {
+        const parts = token.split("/");
+        if (parts[0]) colorSpace = parts[0];
+        if (parts[1]) colorPrimaries = parts[1];
+        if (parts[2]) colorTransfer = parts[2];
+      } else if (!FIELD_ORDER_TOKENS.has(token) && !token.includes(" ")) {
+        colorSpace = token;
+        colorPrimaries = token;
+        colorTransfer = token;
+      }
+    }
+  }
+
+  const tags: Record<string, string> = {};
+  let inMetadata = false;
+  for (let i = streamIdx + 1; i < lines.length; i++) {
+    const cur = lines[i]!;
+    if (/^\s*Stream #/.test(cur) || /^\S/.test(cur)) break;
+    if (/^\s+Metadata:\s*$/.test(cur)) {
+      inMetadata = true;
+      continue;
+    }
+    if (inMetadata) {
+      const tagMatch = /^\s+([^:]+?)\s*:\s*(.*)$/.exec(cur);
+      if (tagMatch?.[1]) {
+        tags[tagMatch[1].trim()] = tagMatch[2]?.trim() ?? "";
+      } else {
+        inMetadata = false;
+      }
+    }
+  }
+
+  if (
+    colorRange === "unknown" ||
+    colorSpace === "unknown" ||
+    colorPrimaries === "unknown" ||
+    colorTransfer === "unknown"
+  ) {
+    // FFmpeg 6/7 decoders like proresdec2 populate color_range only on decoded
+    // frames rather than AVCodecContext, so stream-level `-i` prints no range.
+    const { stderr: frameStderr } = await runFfmpeg(
+      [
+        "-hide_banner",
+        "-i",
+        filePath,
+        "-map",
+        "0:v:0",
+        "-vf",
+        "showinfo",
+        "-frames:v",
+        "1",
+        "-f",
+        "null",
+        "-"
+      ],
+      { ignoreExitCode: true }
+    );
+    const frameMatch =
+      /\bcolor_range:(\S+)\s+color_space:(\S+)\s+color_primaries:(\S+)\s+color_trc:(\S+)/.exec(
+        frameStderr
+      );
+    if (frameMatch) {
+      if (colorRange === "unknown" && frameMatch[1] && frameMatch[1] !== "unknown") {
+        colorRange = frameMatch[1];
+      }
+      if (colorSpace === "unknown" && frameMatch[2] && frameMatch[2] !== "unknown") {
+        colorSpace = frameMatch[2];
+      }
+      if (colorPrimaries === "unknown" && frameMatch[3] && frameMatch[3] !== "unknown") {
+        colorPrimaries = frameMatch[3];
+      }
+      if (colorTransfer === "unknown" && frameMatch[4] && frameMatch[4] !== "unknown") {
+        colorTransfer = frameMatch[4];
+      }
+    }
+  }
+
+  return {
+    codec,
+    pixelFormat,
+    colorSpace,
+    colorPrimaries,
+    colorTransfer,
+    colorRange,
+    tags
+  };
 }
 
 /**
  * Every video frame of `filePath` as RGBA at `width`x`height`, decoded by the
- * named libav decoder rather than the default one. A test of VP9 alpha needs
- * `libvpx-vp9`: libav's native vp9 decoder drops the alpha plane WebM keeps
- * in BlockAdditions, as `ffmpeg -c:v libvpx-vp9 -i` was needed to read it.
+ * named FFmpeg decoder rather than the default one (e.g. `libvpx-vp9` for VP9
+ * alpha in WebM).
  */
 export async function readRgbaFramesWith(
   filePath: string,
   decoderName: string,
   size: { width: number; height: number }
 ): Promise<Uint8Array[]> {
-  quietLibav();
-  const demuxer = await Demuxer.open(filePath);
-  let decoder: Decoder | null = null;
-  let filter: FilterAPI | null = null;
-  try {
-    const stream = demuxer.video();
-    if (!stream) return [];
-    // SAFETY: `decoderName` is a libav decoder name; an unknown one makes
-    // `create` throw, which fails the test that named it.
-    decoder = await Decoder.create(stream, decoderName as Parameters<typeof Decoder.create>[1] & string);
-    const activeFilter = FilterAPI.create(
-      `scale=${size.width}:${size.height}:flags=accurate_rnd+full_chroma_int,format=rgba`
-    );
-    filter = activeFilter;
-    const frames: Uint8Array[] = [];
-    const take = async (frame: Frame | null): Promise<void> => {
-      for (const out of await activeFilter.processAll(frame)) {
-        frames.push(new Uint8Array(out.toBuffer()));
-        out.free();
-      }
-    };
-    for await (const frame of decoder.frames(demuxer.packets(stream.index))) {
-      if (!frame) continue;
-      await take(frame);
-      frame.free();
-    }
-    await take(null);
-    return frames;
-  } finally {
-    filter?.close();
-    decoder?.close();
-    await demuxer.close();
+  const { stdout } = await runFfmpeg(
+    [
+      "-hide_banner",
+      "-loglevel",
+      "error",
+      "-c:v",
+      decoderName,
+      "-i",
+      filePath,
+      "-vf",
+      `scale=${size.width}:${size.height}:flags=accurate_rnd+full_chroma_int,format=rgba`,
+      "-fps_mode",
+      "passthrough",
+      "-f",
+      "rawvideo",
+      "-pix_fmt",
+      "rgba",
+      "pipe:1"
+    ],
+    { collectStdout: true }
+  );
+  const frameBytes = size.width * size.height * 4;
+  const frames: Uint8Array[] = [];
+  for (let offset = 0; offset + frameBytes <= stdout.length; offset += frameBytes) {
+    const copy = new Uint8Array(frameBytes);
+    copy.set(stdout.subarray(offset, offset + frameBytes));
+    frames.push(copy);
   }
+  return frames;
 }

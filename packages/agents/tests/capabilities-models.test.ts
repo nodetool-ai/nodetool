@@ -4,7 +4,7 @@
  * classes, and one behavioral round trip per capability through the adapter.
  */
 
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   BaseProvider,
   ComfyCloudProvider,
@@ -784,6 +784,104 @@ describe("list_models through the adapter", () => {
       model_type: "hologram"
     })) as { error: string };
     expect(result.error).toMatch(/model_type must be one of/);
+  });
+});
+
+describe("voices of text_to_speech models", () => {
+  const voices = Array.from({ length: 25 }, (_, i) => `voice-${i + 1}`);
+  const providers = () => ({
+    openai: new FakeTTSProvider("openai" as ProviderId, [
+      { id: "tts-many", name: "Many voices", provider: "openai", voices } as TTSModel,
+      { id: "tts-few", name: "Few voices", provider: "openai", voices: ["alloy", "echo"] } as TTSModel,
+      { id: "tts-none", name: "No voices", provider: "openai" } as TTSModel
+    ])
+  });
+
+  it("find_model answers each speech model's first 20 voices and says how to list all", async () => {
+    const result = (await asTool(findModel, providers()).process(ctx, {
+      capability: "text_to_speech",
+      limit: 10
+    })) as {
+      results: { model_id: string; voices?: string[]; voices_total?: number }[];
+      note?: string;
+    };
+    const byId = Object.fromEntries(result.results.map((row) => [row.model_id, row]));
+    expect(byId["tts-many"]?.voices).toEqual(voices.slice(0, 20));
+    expect(byId["tts-many"]?.voices_total).toBe(25);
+    expect(byId["tts-few"]?.voices).toEqual(["alloy", "echo"]);
+    expect(byId["tts-few"]).not.toHaveProperty("voices_total");
+    expect(byId["tts-none"]).not.toHaveProperty("voices");
+    expect(result.note).toContain('list_models({model_type: "tts", provider: "openai"})');
+  });
+
+  it("list_models answers every voice of a speech model", async () => {
+    const result = (await asTool(listModels, providers()).process(ctx, {
+      model_type: "tts"
+    })) as { results: { model_id: string; voices?: string[] }[] };
+    const byId = Object.fromEntries(result.results.map((row) => [row.model_id, row]));
+    expect(byId["tts-many"]?.voices).toEqual(voices);
+    expect(byId["tts-none"]).not.toHaveProperty("voices");
+  });
+});
+
+describe("the fake test provider", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  const providers = () => ({
+    fake: new FakeImageProvider("fake" as ProviderId, [
+      { id: "fake-image", name: "Fake image", provider: "fake" } as ImageModel
+    ]),
+    openai: new FakeImageProvider("openai" as ProviderId, [
+      { id: "dall-e-3", name: "DALL·E 3", provider: "openai" } as ImageModel
+    ])
+  });
+
+  /** A process that is not a test run and did not ask for the fake provider. */
+  function outsideTests(): void {
+    vi.stubEnv("VITEST", "");
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("NODETOOL_ENABLE_FAKE_PROVIDER", "");
+    vi.stubEnv("NODETOOL_FAKE_PROVIDERS", "");
+  }
+
+  it("is not listed by list_providers, find_model or list_models outside tests", async () => {
+    outsideTests();
+    const listed = (await asTool(listProviders, providers()).process(ctx, {})) as {
+      providers: { id: string }[];
+    };
+    expect(listed.providers.map((p) => p.id)).toEqual(["openai"]);
+
+    const models = (await asTool(listModels, providers()).process(ctx, {})) as {
+      results: { provider: string }[];
+    };
+    expect(models.results.map((row) => row.provider)).toEqual(["openai"]);
+
+    // An explicit request for the fake provider still never gets a paid one.
+    const found = (await asTool(findModel, providers()).process(ctx, {
+      capability: "text_to_image",
+      provider_hint: "fake"
+    })) as { results: unknown[]; note?: string };
+    expect(found.results).toEqual([]);
+    expect(found.note).toContain("fake");
+  });
+
+  it("is listed in a server that runs on fakes on purpose", async () => {
+    outsideTests();
+    vi.stubEnv("NODETOOL_ENABLE_FAKE_PROVIDER", "1");
+    const listed = (await asTool(listProviders, providers()).process(ctx, {})) as {
+      providers: { id: string }[];
+    };
+    expect(listed.providers.map((p) => p.id)).toEqual(["fake", "openai"]);
+  });
+
+  it("is listed in a test process", async () => {
+    const found = (await asTool(findModel, providers()).process(ctx, {
+      capability: "text_to_image",
+      provider_hint: "fake"
+    })) as { results: { model_id: string }[] };
+    expect(found.results.map((row) => row.model_id)).toEqual(["fake-image"]);
   });
 });
 

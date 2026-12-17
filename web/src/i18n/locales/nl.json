@@ -1754,7 +1754,7 @@
       "title": "Sluit een AI-provider aan",
       "allProviders": "Bekijk alle providers in instellingen",
       "done": "Klaar",
-      "chooseProvider": "Kies een account of API-sleutel om modellen in uw workflows te gebruiken.",
+      "chooseProvider": "Kies een account of API-sleutel om afbeeldingen, video, audio of chat te genereren.",
       "capabilityPrompt": "Sluit een provider aan voor {{capability}} om door te gaan.",
       "billing": "Uw API-gebruik wordt rechtstreeks aan uw provideraccount gefactureerd.",
       "localTitle": "Liever lokale modellen?",
@@ -1797,7 +1797,8 @@
       "setUpInSettings": "Instellen in Instellingen",
       "credentialsRejected": "De run is gestopt omdat {{provider}} de inloggegevens heeft afgewezen. Verbind opnieuw om door te gaan.",
       "credentialsRejectedUnknown": "De run is gestopt omdat de provider de inloggegevens heeft afgewezen. Verbind opnieuw om door te gaan.",
-      "stepPromptNone": "Verbind een van deze providers om deze stap uit te voeren."
+      "stepPromptNone": "Verbind een van deze providers om deze stap uit te voeren.",
+      "billingAndSecurity": "API-gebruik wordt rechtstreeks door je provider gefactureerd. Sleutels zijn versleuteld en worden beheerd in Instellingen."
     }
   },
   "batch2_8": {},
@@ -2225,7 +2226,8 @@
       "singular": "vaardigheid",
       "plural": "vaardigheden",
       "panelError": "Vaardighedenpaneel kan niet worden geladen",
-      "emptyDescription": "Maak een vaardigheid vanuit de werkruimte Nieuw menu."
+      "emptyDescription": "Maak een vaardigheid vanuit de werkruimte Nieuw menu.",
+      "yourSkills": "Jouw vaardigheden"
     },
     "login": {
       "cloudAlpha": "Cloud-alfa",
@@ -2600,7 +2602,15 @@
         "title": "Lokale modellen",
         "description": "Download en beheer modellen die op deze computer draaien.",
         "open": "Lokale modellen openen"
-      }
+      },
+      "connectedProvidersHelp": "API-sleutels en aanmeldingen ontgrendelen de modellen van een provider in chat, workflows en Create. Kies onder Standaardmodellen welke modellen nieuwe nodes vooraf invullen.",
+      "onThisComputerHelp": "Voer modellen uit op je eigen hardware of gebruik je aangemelde Chrome-tabbladen zonder voor API-sleutels te betalen.",
+      "providerCatalogHelp": "Koppel cloudproviders met een API-sleutel of accountaanmelding. Sleutels worden versleuteld en nooit in workflowbestanden opgeslagen.",
+      "apiKeyConnected": "API-sleutel verbonden",
+      "signInForCodex": "Inloggen voor Codex",
+      "testConnection": "Verbinding testen",
+      "removeKey": "Sleutel verwijderen",
+      "signInWithChatGpt": "Inloggen met ChatGPT"
     },
     "customProviders": {
       "addEndpoint": "Eindpunt toevoegen",
@@ -2647,7 +2657,8 @@
       "videoCount_other": "{{formattedCount}} videomodellen",
       "videoModels": "Videomodellen",
       "videoModelsHelp": "Gedetecteerd uit de modellenlijst. Voeg ID's toe die door de test worden gemist. Oproepen gaan naar /videos.",
-      "videoModelsPlaceholder": "Optioneel, b.v. kling-v2, veo-3"
+      "videoModelsPlaceholder": "Optioneel, b.v. kling-v2, veo-3",
+      "endpointHelper": "Voer een volledige URL in inclusief het API-versiepad (meestal /v1). Endpoints en API-sleutels worden versleuteld en opgeslagen in je account."
     },
     "numberSetting": {
       "rangeHint": "Bereik {{min}}–{{max}}, standaard {{defaultValue}}."
@@ -3244,7 +3255,11 @@
         "viewClipFullscreen": "Bekijk clip {{number}} op volledig scherm",
         "viewFullscreen": "Bekijk volledig scherm",
         "viewStillFullscreen": "Bekijk nog steeds {{number}} op volledig scherm",
-        "viewTakes": "Bekijk neemt"
+        "viewTakes": "Bekijk neemt",
+        "takeActions": "Take-acties",
+        "takeActionsNumbered": "Acties voor take {{number}}",
+        "setAsCurrent": "Als huidig instellen",
+        "openAsWorkflow": "Openen als workflow"
       },
       "shotInspector": {
         "appearsIn": "Verschijnt binnen",
@@ -3584,8 +3599,8 @@
       },
       "entities": {
         "editOnlyModel": "{{model}} bewerkt alleen afbeeldingen en kan dus geen referentie uit een beschrijving halen. Kies een model dat afbeeldingen van tekst maakt.",
-        "substituteModelHelper": "{{originalModel}} bewerkt alleen afbeeldingen, dus referenties gebruiken {{referenceModel}}. Bij foto's in de Look-stap blijft {{originalModel}} behouden.",
-        "referenceModelHelper": "Alleen gebruikt voor ontbrekende referenties die je wilt maken. Hetzelfde model gaat mee naar de stap Look.",
+        "substituteModelHelper": "{{originalModel}} bewerkt alleen afbeeldingen, dus referenties gebruiken {{referenceModel}}. Stills op het bord behouden {{originalModel}}.",
+        "referenceModelHelper": "Alleen gebruikt voor ontbrekende referenties die je wilt maken. Hetzelfde model gaat mee naar het bord.",
         "priceUnknown": "Prijs onbekend",
         "aboutPrice": "Over {{price}}",
         "missingScreenplayOrModel": "Het storyboard heeft eerst een scenario en een regisseurmodel nodig.",
@@ -6643,7 +6658,9 @@
           "lead": "NodeTool is open source.",
           "star": "Geef een ster op GitHub",
           "discord": "Doe mee op Discord"
-        }
+        },
+        "projectScopeEyebrow": "{{project}} · Thuis",
+        "viewAllDocuments": "Alle documenten bekijken"
       }
     }
   },
@@ -7851,12 +7868,12 @@
       "copyAllSystemInfo": "Kopieer alle systeeminformatie",
       "links": "Koppelingen",
       "githubRepository": "GitHub-opslagplaats",
-      "forum": "NodeTool-forum",
       "website": "Website",
       "privacyPolicy": "Privacybeleid",
       "termsOfUse": "Gebruiksvoorwaarden",
       "copyValue": "Kopieer {{label}}",
-      "discord": "Discord-community"
+      "discord": "Discord-community",
+      "copySystemDetails": "Systeemgegevens kopiëren"
     },
     "agentAccess": {
       "noExpiry": "Geen vervaldatum",
@@ -7896,10 +7913,12 @@
       "createTokenError": "Kan het token niet maken: {{error}}",
       "tokenRevoked": "Token ingetrokken",
       "clientDisconnected": "Klant verbinding verbroken",
-      "disconnectClientError": "Kan de verbinding met de client niet verbreken: {{error}}"
+      "disconnectClientError": "Kan de verbinding met de client niet verbreken: {{error}}",
+      "tokenHint": "Geef elke client of computer een eigen naam, zodat je één token kunt intrekken zonder de andere los te koppelen.",
+      "revokeWarning": "Het intrekken van een token verbreekt direct de verbinding van elke client die het gebruikt."
     },
     "browserExtension": {
-      "description": "Met de Nodetool-browserextensie kan de Live Browser Agent uw eigen ingelogde Chrome aansturen, sites voor het genereren van media automatiseren, resultaten opslaan als assets en assets naar pagina's uploaden. Chrome kan het niet voor je installeren, dus laad het een keer uitgepakt met onderstaande stappen.",
+      "description": "Met de NodeTool-browserextensie kan de Live Browser Agent je eigen ingelogde Chrome aansturen, mediageneratiesites automatiseren, resultaten als assets opslaan en assets naar pagina's uploaden. Chrome kan de extensie niet zelf installeren, dus laad deze eenmalig uitgepakt met de stappen hieronder.",
       "checking": "Controleren…",
       "connected": "Extensie aangesloten",
       "notConnected": "Niet verbonden",
@@ -7910,7 +7929,10 @@
         "3": "Open chrome://extensions in het Chrome dat u gebruikt voor de doelsites.",
         "4": "Schakel 'Ontwikkelaarsmodus' in (rechtsboven).",
         "5": "Klik op “Uitgepakt laden” en selecteer de extensiemap.",
-        "6": "Open een site die u wilt automatiseren, klik op de Nodetool-extensie en druk op 'Aan dit tabblad koppelen'."
+        "6": "Open een site om te automatiseren, klik op de NodeTool-extensie en druk op ‘Aan dit tabblad koppelen’.",
+        "downloadOrReveal": "Download en pak de extensie uit, of gebruik ‘Buildmap tonen’ onder Ontwikkelaarsdetails hieronder.",
+        "downloadOrCopyPath": "Download en pak de extensie uit, of kopieer het lokale buildpad onder Ontwikkelaarsdetails hieronder.",
+        "downloadOnly": "Download en pak de extensie uit."
       },
       "registrationFailed": "Registratie via browserbridge is mislukt",
       "connecting": "Verbinden…",
@@ -7921,7 +7943,60 @@
       "buildPath": "pad bouwen",
       "copyExtensionsUrl": "Kopieer chrome://extensions",
       "copied": "Gekopieerd {{item}}",
-      "copyError": "Kon {{item}} niet kopiëren"
+      "copyError": "Kon {{item}} niet kopiëren",
+      "connectedDescription": "Met de NodeTool-browserextensie kan de Live Browser Agent je ingelogde Chrome-tabbladen aansturen, resultaten als assets opslaan en assets naar pagina's uploaden.",
+      "connectedHint": "Verbonden met Chrome. Klik op de NodeTool-extensie op een tabblad om dit te koppelen.",
+      "setupStepsHeading": "Stappen voor installatie en herinstallatie",
+      "developerDetails": "Ontwikkelaarsdetails",
+      "connectedHintWithVersion": "Verbonden met Chrome (v{{version}}). Klik op de NodeTool-extensie op een tabblad om dit te koppelen.",
+      "updateAvailable": "Update beschikbaar",
+      "updateAvailableHint": "Extensie v{{current}} verbonden · v{{latest}} is beschikbaar",
+      "updateAvailableLegacyHint": "Oudere extensie verbonden · v{{latest}} is beschikbaar",
+      "updateAvailableGenericHint": "Er is een nieuwere versie van de NodeTool-extensie beschikbaar.",
+      "updateSteps": {
+        "downloadOrReveal": "Download en pak de bijgewerkte extensie uit, of gebruik ‘Buildmap tonen’ onder Ontwikkelaarsdetails hieronder.",
+        "downloadOrCopyPath": "Download en pak de bijgewerkte extensie uit, of kopieer het lokale buildpad onder Ontwikkelaarsdetails hieronder.",
+        "downloadOnly": "Download en pak de bijgewerkte extensie uit.",
+        "openExtensions": "Open chrome://extensions in Chrome.",
+        "reloadOrReplace": "Klik op het herlaadpictogram bij de NodeTool-extensie als je de map op dezelfde plek hebt vervangen, of verwijder het oude item en klik op ‘Uitgepakt laden’ om de nieuwe map te kiezen."
+      },
+      "versionMismatch": "Versieverschil",
+      "reconnectRequired": "Opnieuw verbinden vereist",
+      "aheadHint": "Extensie v{{current}} is nieuwer dan deze NodeTool-build (v{{latest}})",
+      "aheadGenericHint": "De verbonden extensie is nieuwer dan deze NodeTool-build.",
+      "hostOutdatedHint": "De browserbridge draait nog op een ouder hostproces",
+      "hostOutdatedSteps": {
+        "reconnect": "Klik hieronder op ‘Maak verbinding met Chrome’ om de registratie van de NodeTool-browserbridge te vernieuwen.",
+        "reload": "Klik op het herlaadpictogram bij de NodeTool-extensie zodat Chrome de bijgewerkte bridge opnieuw start.",
+        "upgradeOrRepair": "Werk bij naar de meegeleverde extensie (of gebruik ‘Native bridge herstellen’ onder Ontwikkelaarsdetails hieronder).",
+        "reloadAndConnect": "Klik op het herlaadpictogram bij de NodeTool-extensie en klik daarna hieronder op ‘Extensie verbinden’."
+      },
+      "aheadSteps": {
+        "choose": "Werk NodeTool bij zodat deze overeenkomt met je Chrome-extensie, of laad hieronder de extensie die met deze NodeTool-versie wordt meegeleverd.",
+        "replace": "Verwijder het nieuwere extensie-item en klik op ‘Uitgepakt laden’ om de bijbehorende map te selecteren."
+      },
+      "wsDescription": "Met de NodeTool-browserextensie kan de Live Browser Agent je ingelogde Chrome-tabbladen aansturen voor mediageneratie, resultaten opslaan als assets en assets uploaden naar pagina's. Installeer de extensie eenmalig en klik daarna op ‘Extensie verbinden’.",
+      "wsInstallHint": "Installeer de extensie in Chrome en klik hieronder op ‘Extensie verbinden’.",
+      "connectExtension": "Extensie verbinden",
+      "pairedSuccess": "Chrome-extensie verbonden.",
+      "pairPageOpened": "Chrome is geopend om het verbinden van de extensie af te ronden.",
+      "pairFailed": "Kan browserextensie niet koppelen",
+      "wsSteps": {
+        "installOrReveal": "Download en pak de extensie uit (of open de meegeleverde map onder Ontwikkelaarsdetails) en laad deze uitgepakt in chrome://extensions met de ontwikkelaarsmodus ingeschakeld.",
+        "installOrCopyPath": "Download en pak de extensie uit (of kopieer het lokale buildpad onder Ontwikkelaarsdetails) en laad deze uitgepakt in chrome://extensions met de ontwikkelaarsmodus ingeschakeld.",
+        "installOnly": "Download en pak de extensie uit en laad deze uitgepakt in chrome://extensions met de ontwikkelaarsmodus ingeschakeld.",
+        "connect": "Klik hieronder op ‘Extensie verbinden’ om Chrome met één klik aan deze NodeTool-server te koppelen.",
+        "attach": "Open een site om te automatiseren, klik op de NodeTool-extensie en koppel zo nodig een tabblad.",
+        "pairAfterUpgrade": "Klik na het herladen hieronder op ‘Extensie verbinden’ om te koppelen via de directe lokale bridge."
+      },
+      "manualPairingHeading": "Handmatig koppelen",
+      "manualPairingHint": "Plak deze gegevens in de extensie-popup onder Verbindingsinstellingen als koppelen met één klik Chrome niet kan bereiken.",
+      "serverUrlLabel": "Server-URL",
+      "copyServerUrl": "Server-URL kopiëren",
+      "pairingTokenLabel": "Koppelingstoken",
+      "copyPairingToken": "Koppelingstoken kopiëren",
+      "legacyBridgeHint": "Verouderde native messaging-bridge (alleen nodig voor extensies vóór 3.0).",
+      "repairNativeBridge": "Native bridge herstellen"
     },
     "apiKeys": {
       "unavailable": "Niet beschikbaar",
@@ -8279,7 +8354,9 @@
         },
         "playTitle": "Teruggegeven clip",
         "playLabel": "Scèneclip",
-        "downloadClip": "Clip downloaden"
+        "downloadClip": "Clip downloaden",
+        "countSummary_one": "{{count}} scèneclip",
+        "countSummary_other": "{{count}} scèneclips"
       }
     }
   },
@@ -8344,7 +8421,10 @@
         "lastFrameFailed": "Het laatste frame van opname {{number}} kon niet worden gebruikt. {{error}}",
         "deleteTitle": "Schot verwijderen?",
         "delete": "Verwijderen",
-        "deleteDescription": "Verwijder “{{shot}}” van het bord. Gegenereerde foto's en clips blijven in uw itembibliotheek."
+        "deleteDescription": "Verwijder “{{shot}}” van het bord. Gegenereerde foto's en clips blijven in uw itembibliotheek.",
+        "generateStill": "Still genereren",
+        "generateStillTooltip": "Genereer een still en kies het model",
+        "generateStillPricedTooltip": "Genereer een still en kies het model · ongeveer {{cost}}"
       }
     }
   },
@@ -8393,7 +8473,11 @@
         "duplicateShot": "Dubbele opname",
         "moveEarlier": "Beweeg eerder",
         "moveLater": "Verhuis later",
-        "deleteShot": "Schot verwijderen"
+        "deleteShot": "Schot verwijderen",
+        "editShot": "Shot bewerken",
+        "play": "Afspelen",
+        "uploadStill": "Still uploaden",
+        "openAsWorkflow": "Openen als workflow"
       },
       "shotInsertPoint": {
         "insert": "Plaats een schot",
@@ -8770,7 +8854,69 @@
       "backToEntities": "Terug naar referenties",
       "entitiesLabel": "Referenties",
       "librarySubtitle": "Herbruikbare personages, locaties, stijlen en rekwisieten",
-      "retakeImage": "Genereer nieuw"
+      "retakeImage": "Genereer nieuw",
+      "projectScopeEyebrow": "{{project}} · Projectreferenties",
+      "description": "Beschrijving (optioneel)",
+      "descriptionHelp": "Productienotities of achtergrondverhaal voor je team. Wordt niet in generatieprompts geplakt.",
+      "palette": "Kleurenpalet",
+      "paletteHelp": "Belangrijkste kleuren die het visuele uiterlijk van deze referentie bepalen.",
+      "paletteEmpty": "Nog geen kleuren toegevoegd.",
+      "paletteHexPlaceholder": "#3b82f6",
+      "paletteNamePlaceholder": "Kleurnaam (optioneel)",
+      "paletteAdd": "Kleur toevoegen",
+      "paletteRemove": "Kleur {{color}} verwijderen",
+      "loraAttached": "LoRA gekoppeld",
+      "menuHeading": "Referentie",
+      "showAssistant": "Assistent tonen",
+      "hideAssistant": "Assistent verbergen",
+      "resizeAssistant": "Formaat van referentie-assistent aanpassen",
+      "tabReference": "Referentie",
+      "tabAssistant": "Assistent",
+      "assistant": {
+        "welcomeTitle": "Referentie-assistent",
+        "welcomeBody": "Inspecteer deze referentieafbeelding, verfijn de promptbeschrijving, extraheer het kleurenpalet en tags of genereer een nieuwe variatie.",
+        "composerPlaceholder": "Vraag om deze referentie te verfijnen of een nieuwe look te genereren…",
+        "starters": {
+          "describeLabel": "Beschrijf deze afbeelding",
+          "describePrompt": "Inspecteer deze referentieafbeelding zorgvuldig en beschrijf de belangrijkste visuele details zodat ik ze kan gebruiken voor consistente generaties.",
+          "refineLabel": "Verfijn de promptbeschrijving",
+          "refinePrompt": "Bekijk deze referentieafbeelding en de huidige beschrijving, en werk de promptbeschrijving bij zodat deze levendig, beknopt en consistent over shots heen is.",
+          "variationLabel": "Genereer een nieuwe variatie",
+          "variationPrompt": "Genereer een verfijnde nieuwe variatie van deze referentieafbeelding met behoud van dezelfde kernidentiteit, en werk deze referentie bij om die te gebruiken.",
+          "paletteLabel": "Extraheer kleurenpalet en tags",
+          "palettePrompt": "Analyseer deze referentieafbeelding en werk de kleurstalen van het palet en de beschrijvende tags bij.",
+          "refineDescriptionLabel": "Promptbeschrijving verfijnen",
+          "refineDescriptionPrompt": "Bekijk deze referentieafbeelding en de huidige promptbeschrijving en stel een bijgewerkte beschrijving voor die levendig, beknopt en consistent over shots heen is.",
+          "replaceImageLabel": "Afbeelding genereren & vervangen",
+          "applyPaletteLabel": "Palet & tags extraheren & toepassen"
+        },
+        "welcomeSummary": "Inspecteer deze referentieafbeelding, verfijn de promptbeschrijving, pas het palet en tags toe of genereer een vervangende afbeelding.",
+        "composerPlaceholderMobile": "Vraag over deze referentie…",
+        "welcomePromptFor": "Vraag alles over {{name}}, of begin met:",
+        "welcomePromptDefault": "Vraag alles over deze referentie, of begin met:"
+      },
+      "imageActionLibrary": "Bibliotheek",
+      "imageActionLibraryTooltip": "Kies een afbeelding uit je bibliotheek",
+      "imageActionUpload": "Uploaden",
+      "imageActionUploadTooltip": "Upload een afbeelding vanaf je computer",
+      "imageActionGenerate": "Genereren",
+      "imageActionGenerateTooltip": "Genereer een nieuwe referentieafbeelding",
+      "promptDescription": "Promptbeschrijving",
+      "productionNotes": "Productienotities",
+      "productionNotesHelp": "Interne notities of achtergrondverhaal voor je team. Worden niet meegestuurd naar generatieprompts.",
+      "addProductionNotes": "Productienotities toevoegen",
+      "voice": "Stem (optioneel)",
+      "voicePlaceholder": "Kies een stem of voer een aangepaste ID in",
+      "tagsLabel": "Tags",
+      "tagsPlaceholder": "Voeg een tag toe en druk op Enter…",
+      "tagsAddMore": "Tag toevoegen…",
+      "palettePickColor": "Kies een kleur",
+      "namePlaceholder": "Referentienaam",
+      "renameReference": "{{name}} hernoemen",
+      "changeKind": "Type referentie",
+      "nameRequired": "Naam is verplicht",
+      "voiceCustomTag": "aangepast",
+      "addTag": "Tag toevoegen"
     }
   },
   "screens4_23": {
@@ -9029,7 +9175,9 @@
       },
       "placeholders": {
         "useChatModel": "Gebruik chatmodel"
-      }
+      },
+      "sectionDescription": "Kies welk model vooraf wordt ingevuld bij nieuwe nodes voor elke taak. Wis een standaard op elk moment om terug te keren naar de standaardoptie van de app.",
+      "configureLabel": "Standaardmodellen kiezen"
     },
     "externalMcp": {
       "disabled": "Uitgeschakeld",
@@ -9096,7 +9244,20 @@
       "ollamaModels": "Ollama-modellen",
       "customGroup": "Aangepast {{groupName}}",
       "saveButton": "MAPINSTELLINGEN OPSLAAN",
-      "empty": "Er zijn geen mapinstellingen beschikbaar of gedefinieerd in de groep 'Mappen'."
+      "empty": "Er zijn geen mapinstellingen beschikbaar of gedefinieerd in de groep 'Mappen'.",
+      "intro": "Kies waar NodeTool projecten, lokale modellen, lettertypen en hulpprogramma's op deze computer opslaat.",
+      "customPaths": "Aangepaste paden en limieten",
+      "saveLabel": "Mapinstellingen opslaan",
+      "fields": {
+        "fontPath": "Lettertypenmap",
+        "blenderPath": "Pad naar Blender-programmabestand",
+        "modelFolders": "Extra mappen voor lokale modellen",
+        "projectsDir": "Projectenmap",
+        "vectorstoreDbPath": "Pad naar vectordatabase",
+        "usersFile": "Gebruikersregisterbestand",
+        "externalAssetThreshold": "Drempel voor koppelen van grote imports (bytes)",
+        "videoProxyMinSize": "Minimale grootte voor videovoorbeeld-proxy (px)"
+      }
     }
   },
   "screens4_4": {
@@ -9442,7 +9603,29 @@
       "discard": "Gooi weg",
       "saving": "Opslaan…",
       "saveChanges": "Wijzigingen opslaan",
-      "empty": "Geen instellingen beschikbaar"
+      "empty": "Geen instellingen beschikbaar",
+      "enumOn": "Aan",
+      "enumOff": "Uit",
+      "defaultOption": "Standaard (automatisch)",
+      "sectionIntros": {
+        "local-model-servers": "Configureer adressen en runtime-opties voor modelservers die op deze computer of in je lokale netwerk draaien.",
+        "library-search": "Doorzoek je opgeslagen assets, prompts en projectdocumenten op betekenis én op bestandsnaam.",
+        "provider-options": "Optionele regio-endpoints en routeringsopties voor specifieke cloud-modelproviders.",
+        "observability": "Stuur uitvoeringstraces van workflows naar externe monitoringtools voor foutopsporing en controle.",
+        "data-and-storage": "Configureer optionele externe database- en backend-opslagverbindingen.",
+        "other": "Aanvullende serverconfiguratieopties geregistreerd door geïnstalleerde pakketten."
+      },
+      "fields": {
+        "searchSemantic": "Semantisch zoeken",
+        "searchEmbeddingProvider": "Embedding-provider",
+        "searchEmbeddingModel": "Embedding-model",
+        "searchExcludedProjects": "Uitgesloten projecten",
+        "searchDailySpendLimit": "Dagelijkse bestedingslimiet (USD)",
+        "searchCaptionModel": "Model voor afbeeldingsbijschriften",
+        "searchTranscriptModel": "Model voor audio- en videotranscriptie",
+        "searchImageEmbeddingModel": "Embedding-model voor afbeeldingen"
+      },
+      "advancedModelSettings": "Geavanceerde modelinstellingen"
     }
   },
   "screens4_6": {
@@ -9500,7 +9683,13 @@
           "description": "Zoekt op het web via de Claude Code-CLI op deze computer, met je Claude-abonnement. Geen sleutel nodig: meld je aan door claude één keer te starten.",
           "keyLink": "Claude Code instellen"
         }
-      }
+      },
+      "webSearchTitle": "Webzoeken",
+      "intro": "Kies de webzoekdienst die agents en webzoeknodes gebruiken om actuele informatie online op te zoeken. Dit staat los van bibliotheekzoeken hieronder.",
+      "noKeyNeeded": "Klaar, geen API-sleutel nodig",
+      "ready": "Inloggegevens geconfigureerd",
+      "notConfigured": "Niet geconfigureerd",
+      "optionalHint": "Optioneel. Voeg hieronder inloggegevens toe om live webzoeken met deze provider te gebruiken."
     },
     "serverNumberSetting": {
       "saveError": "Kon {{label}} niet opslaan: {{error}}",
@@ -9516,7 +9705,11 @@
         "providers": "Modellen & aanbieders",
         "integrations": "Integraties",
         "privacy": "Privacy",
-        "about": "Over"
+        "about": "Over",
+        "agents": "Agents en tools",
+        "connections": "Verbindingen en services",
+        "account": "Account en toegang",
+        "aboutUpdates": "Over en updates"
       },
       "docs": {
         "modelsAndProviders": "Modellen & aanbieders",
@@ -9534,7 +9727,9 @@
         "canvasNavigation": "Canvas en navigatie",
         "autosave": "Automatisch opslaan en versiegeschiedenis",
         "notifications": "Meldingen",
-        "advanced": "Geavanceerd"
+        "advanced": "Geavanceerd",
+        "windowBehavior": "Venstergedrag",
+        "storageHistory": "Opslag en geschiedenis"
       },
       "options": {
         "stable": "Stabiel",
@@ -9588,7 +9783,25 @@
           "whatIsCollected": "Wat wordt verzameld",
           "diagnostics": "Diagnostiek",
           "recentEvents": "Recente gebeurtenissen",
-          "rentedGpus": "Gehuurde GPU's"
+          "rentedGpus": "Gehuurde GPU's",
+          "connectedProviders": "Gekoppelde providers",
+          "onThisComputer": "Op deze computer",
+          "providerCatalog": "Providercatalogus",
+          "customProviders": "Aangepaste endpoints",
+          "toolPermissions": "Toolmachtigingen",
+          "agentAccess": "Agenttoegang",
+          "externalMcpServers": "Externe MCP-servers",
+          "librarySearch": "Bibliotheek zoeken",
+          "cloudAccount": "Cloudaccount",
+          "signedInDevices": "Aangemelde apparaten",
+          "windowBehavior": "Venstergedrag",
+          "storageHistory": "Opslag en geschiedenis",
+          "application": "Applicatie",
+          "operatingSystem": "Besturingssysteem",
+          "installationPaths": "Installatiepaden",
+          "features": "Functies en versies",
+          "links": "Links",
+          "marketingEmails": "Product-e-mails"
         }
       },
       "editor": {
@@ -9612,7 +9825,56 @@
         },
         "channel": {
           "label": "Kanaal bijwerken",
-          "description": "Stabiel volgt volledige releases. Nightly volgt de pre-release nightly-builds. Nightly bouwt standaard op het Nightly-kanaal."
+          "description": "Stable installeert geteste volledige releases. Nightly installeert dagelijkse voorlopige builds met nieuwe wijzigingen eerder, maar die kunnen minder stabiel zijn."
+        },
+        "check": {
+          "label": "Software-update",
+          "description": "Controleer GitHub Releases op een nieuwere desktopversie.",
+          "currentVersion": "Huidige versie {{version}}.",
+          "checking": "Controleren op updates",
+          "available": "Versie {{version}} is beschikbaar. Downloaden wordt gestart.",
+          "availableNoDownload": "Versie {{version}} is beschikbaar. Download deze van GitHub of schakel automatische updates in.",
+          "downloading": "Versie {{version}} downloaden",
+          "downloaded": "Versie {{version}} is klaar om te installeren.",
+          "installing": "Versie {{version}} installeren…",
+          "installingGeneric": "Update installeren…",
+          "upToDate": "NodeTool {{version}} is up-to-date.",
+          "unsupported": "In-app updates zijn niet beschikbaar voor deze build. Werk bij via je pakketbeheerder of GitHub Releases.",
+          "errorFallback": "De update kon niet worden voltooid. Controleer opnieuw of download de nieuwste release van GitHub."
+        },
+        "errors": {
+          "missingConfig": "Deze build is niet geconfigureerd voor automatische updates. Download in plaats daarvan de nieuwste release van GitHub.",
+          "network": "Kan GitHub niet bereiken om op updates te controleren. Controleer je internetverbinding en probeer het opnieuw, of download de release van GitHub.",
+          "signature": "Het updatepakket kon niet worden geverifieerd. Probeer het later opnieuw of download de nieuwste release rechtstreeks van GitHub.",
+          "download": "Het downloaden van de update kon niet worden voltooid. Controleer je verbinding en probeer het opnieuw, of download de update van GitHub.",
+          "install": "Kan het installatieprogramma voor de update niet starten. Sluit alle andere NodeTool-vensters en probeer het opnieuw, of download de nieuwste release van GitHub.",
+          "ipc": "Kan niet communiceren met de desktop-updater. Start NodeTool opnieuw en probeer het opnieuw, of download de nieuwste release van GitHub.",
+          "unknown": "De update kon niet worden voltooid. Controleer opnieuw of download de nieuwste release van GitHub."
+        },
+        "actions": {
+          "checkNow": "Controleren op updates",
+          "checkAgain": "Opnieuw controleren",
+          "restartToUpdate": "Opnieuw starten om bij te werken",
+          "installing": "Installeren…",
+          "later": "Later",
+          "dismiss": "Sluiten",
+          "releaseNotes": "Release-opmerkingen",
+          "downloadFromGitHub": "Downloaden van GitHub"
+        },
+        "banner": {
+          "regionLabel": "Applicatie-update",
+          "availableTitle": "NodeTool {{version}} beschikbaar",
+          "availableTitleGeneric": "Update beschikbaar",
+          "availableBody": "Downloaden op de achtergrond.",
+          "availableNoDownloadBody": "Automatische downloads staan uit. Je kunt deze release downloaden van GitHub.",
+          "downloadingTitle": "NodeTool {{version}} downloaden",
+          "downloadingTitleGeneric": "Update downloaden",
+          "downloadedTitle": "Update klaar om te installeren",
+          "downloadedBody": "NodeTool {{version}} staat klaar. Start opnieuw om de installatie te voltooien.",
+          "installingTitle": "Update installeren",
+          "installingBody": "NodeTool wordt afgesloten om versie {{version}} te installeren.",
+          "installingBodyGeneric": "NodeTool wordt afgesloten om de update te installeren.",
+          "errorTitle": "Update kon niet worden voltooid"
         },
         "closeBehavior": {
           "label": "Over dichtbij gedrag",
@@ -9622,7 +9884,7 @@
       "appearance": {
         "theme": {
           "label": "Thema",
-          "description": "Donkere of lichte kleuren voor de hele app. De zon- en maanknop in de zijbalk schakelt deze ook in. Klik met de rechtermuisknop op die knop om deze instellingen te openen."
+          "description": "Kies donkere of lichte kleuren voor de hele app."
         },
         "contrast": {
           "label": "Contrasterend",
@@ -9644,11 +9906,11 @@
         },
         "largeRunThreshold": {
           "label": "Drempel voor grote oplagen",
-          "description": "Waarschuw wanneer een run meer dan dit aantal model-/providerknooppunten zou uitvoeren (LLM, afbeelding, audio, API, enz.)."
+          "description": "Toont een bevestiging voordat een uitvoering met meer dan dit aantal AI- of API-nodes start."
         },
         "audioBuffer": {
           "label": "Audiobuffer (ms)",
-          "description": "Afspeelbuffer voor realtime audio (modulaire synthpatches). Lagere waarden verminderen de latentie van knop tot oor; hogere waarden voorkomen uitval als de editor bezig is."
+          "description": "Afspeelbuffer in milliseconden voor realtime audio (zoals synth-patches). Lagere waarden verminderen latentie. Hogere waarden voorkomen haperingen wanneer de editor druk is."
         },
         "webCodecs": {
           "label": "Decodeer tijdlijnvoorbeeld met WebCodecs",
@@ -9677,12 +9939,12 @@
           "description": "Lijn knooppunten uit op het canvasraster tijdens het slepen. Ook in het menu Beeld van de desktop-app."
         },
         "gridSnapPrecision": {
-          "label": "Precisie van rastersnap",
-          "description": "Rastergrootte die wordt gebruikt wanneer Uitlijnen op raster is ingeschakeld. Het canvasraster wordt elke 25 eenheden getekend."
+          "label": "Rasteruitlijning precisie (px)",
+          "description": "Afstand in pixels tussen uitlijnpunten wanneer Uitlijnen op raster aan staat. Het zichtbare raster wordt elke 25 px getekend."
         },
         "connectionSnapRange": {
-          "label": "Verbindingssnapbereik",
-          "description": "Snapafstand voor het verbinden van knooppunten."
+          "label": "Verbindingsbereik (px)",
+          "description": "Afstand in pixels waarop een versleepte kabel vastklikt aan een nabijgelegen poort. Hogere waarden maken verbinden makkelijker."
         }
       },
       "autosave": {
@@ -9717,6 +9979,16 @@
         "saveAutoUpdates": "Kan voorkeur voor automatische update niet opslaan.",
         "saveUpdateChannel": "Kan updatekanaalvoorkeur niet opslaan.",
         "copyToken": "Kan token niet naar klembord kopiëren"
+      },
+      "intros": {
+        "providers": "Koppel een provider of gebruik een model op deze computer. Kies welke modellen NodeTool standaard gebruikt.",
+        "general": "Kies hoe NodeTool eruitziet, meldingen geeft en je werk opslaat.",
+        "agents": "Bepaal wat agents mogen doen en koppel tools die met NodeTool samenwerken.",
+        "integrations": "Koppel accounts, stel zoeken in en kies waar werk wordt uitgevoerd.",
+        "account": "Beheer je NodeTool-account, kluizen en aangemelde apparaten.",
+        "privacy": "Kies wat je met NodeTool deelt en bekijk recente activiteit.",
+        "about": "Controleer je versie, werk de desktop-app bij of bekijk systeemgegevens voor ondersteuning.",
+        "aboutBrowser": "Controleer je versie, kopieer systeemgegevens voor ondersteuning of open NodeTool-links."
       }
     }
   },
@@ -9741,7 +10013,8 @@
       "removeDialogTitle": "Kluis verwijderen?",
       "removeDialogContent": "\"{{name}}\" wordt uit de lijst verwijderd. De databasebestanden blijven op schijf en kunnen handmatig opnieuw worden toegevoegd of verwijderd.",
       "remove": "Verwijderen",
-      "cancel": "Annuleer"
+      "cancel": "Annuleer",
+      "switchImpact": "Elke kluis slaat eigen workflows, bibliotheekbestanden en instellingen op schijf op. Wisselen van kluis laat bestanden in andere kluizen ongemoeid, herstart de lokale server en herlaadt het venster."
     }
   },
   "screens4_8": {
@@ -9872,7 +10145,8 @@
         "manageProfiles": "Beheer profielen",
         "startWorker": "Werknemer starten",
         "reconcile": "Verzoenen",
-        "stopAll": "Stop allemaal"
+        "stopAll": "Stop allemaal",
+        "moreWorkerActions": "Meer worker-acties"
       },
       "orphanWarning": {
         "title_one": "{{count}} De weeswerker is mogelijk nog steeds bezig met facturering. Stop dit in de console van uw provider",
@@ -10311,7 +10585,13 @@
         "takes": "Neemt"
       },
       "title": "Scène {{scene}}, opname {{shot}}",
-      "untitledEntity": "Naamloze referentie"
+      "untitledEntity": "Naamloze referentie",
+      "closeEditor": "Shoteditor sluiten",
+      "generateStill": "Still genereren",
+      "editStill": "Still bewerken",
+      "closeEditStill": "Stilleditor sluiten",
+      "iterate": "Clip verfijnen…",
+      "deleteShot": "Shot verwijderen"
     },
     "shotEditTable": {
       "camera": {
@@ -10417,7 +10697,9 @@
       "sound": {
         "label": "Geluid",
         "placeholder": "Beschrijf geluid of sfeer"
-      }
+      },
+      "moreDirection": "+ Meer regie",
+      "cameraDetails": "Cameradetails"
     },
     "shotEditViewer": {
       "clip": "Klem",
@@ -10451,7 +10733,10 @@
       "still": "Nog steeds",
       "stillAlt": "Nog steeds voor opname {{shot}}",
       "stillName": "Schot {{shot}}",
-      "versionPosition": "Versie {{current}} van {{total}}"
+      "versionPosition": "Versie {{current}} van {{total}}",
+      "noClip": "Er is nog geen clip gerenderd.",
+      "zoomMenu": "Zoom",
+      "stageActions": "Voorbeeldacties"
     }
   },
   "i18n-cont-game-06": {
@@ -10772,7 +11057,8 @@
         "sendStartCommand": "om te beginnen met koppelen.",
         "copyLinkCode": "Kopieer linkcode",
         "waitingForConfirmation": "Wachten tot {{provider}} de link bevestigt…",
-        "cancel": "Annuleer"
+        "cancel": "Annuleer",
+        "intro": "Koppel berichtenaccounts zodat je buiten de app met NodeTool-agents kunt chatten en uitvoeringen kunt starten."
       },
       "integrationLink": {
         "checkingLink": "Link controleren...",
@@ -10843,7 +11129,8 @@
         "confirmCleanupDescription": "{{cleanupCount}} verlopen records verwijderen en opgeslagen payloads uit {{redactionCount}} voorspellingen wissen?",
         "compact": "Compact",
         "clean": "Opruimen",
-        "cancel": "Annuleer"
+        "cancel": "Annuleer",
+        "intro": "Automatisch opslaan bepaalt hoe vaak momentopnamen worden gemaakt. De limieten hieronder bepalen hoe lang oudere momentopnamen, runs en generatiegegevens bewaard blijven voordat ze worden opgeruimd."
       }
     }
   },
@@ -10938,7 +11225,34 @@
       "shotCountOption_6": "6 schoten",
       "shotCountOption_8": "8 schoten",
       "shotCountOption_10": "10 schoten",
-      "shotCountOption_12": "12 schoten"
+      "shotCountOption_12": "12 schoten",
+      "briefAndStyle": "Briefing en stijl",
+      "closeBriefAndStyle": "Briefing en stijl sluiten",
+      "closeSearch": "Zoeken sluiten",
+      "renderStillsCount_one": "{{count}} still renderen",
+      "renderStillsCount_other": "{{count}} stills renderen",
+      "renderClipsCount_one": "{{count}} clip renderen",
+      "renderClipsCount_other": "{{count}} clips renderen"
+    },
+    "storyboard": {
+      "errors": {
+        "chooseModelAction": "Model kiezen",
+        "connectProviderAction": "Provider verbinden",
+        "rememberedClipModelUnavailable": "Het onthouden clipmodel {{model}} is niet meer beschikbaar. Kies een ander model.",
+        "missingKeyframe": "Shot heeft geen keyframe om te animeren. Genereer eerst een stilstaand beeld of zet de rendermodus op direct.",
+        "missingStillAsset": "Het stilstaande beeld van het shot heeft geen opgeslagen asset om te animeren. Genereer eerst een stilstaand beeld.",
+        "missingReferenceImage": "Referentiemodus vereist ten minste één gevonden referentieafbeelding.",
+        "unsupportedClipTask": "Kies voor dit shot een clipmodel dat {{task}} ondersteunt.",
+        "missingClipToRevise": "Shot heeft geen clip om te herzien — genereer er eerst een.",
+        "missingRevisionInstruction": "Een herzieningsinstructie is verplicht.",
+        "missingClipAsset": "De clip van het shot heeft geen opgeslagen asset om te herzien. Render deze opnieuw.",
+        "missingVideoModelToRevise": "Kies een videomodel voordat je dit shot herziet.",
+        "unsupportedVideoToVideo": "Kies voor dit shot een clipmodel dat video-naar-video ondersteunt.",
+        "invalidShotDuration": "Video bewerken vereist een positieve afspeelbare shotduur.",
+        "firstShotAlreadyRendering": "Het eerste shot wordt al gerenderd. Wacht tot dit klaar is.",
+        "failedRecordUnavailable": "Het mislukte renderrecord is niet meer beschikbaar.",
+        "failedShotMissing": "Het shot voor deze mislukte render bestaat niet meer."
+      }
     }
   },
   "i18n-cont-panels-12": {
@@ -11006,11 +11320,24 @@
         "examples": "Open verzonden voorbeelden of sleep 3D-modellen, schetsen en tijdlijnen naar uw werk.",
         "timelines": "Organiseer media en evenementen in de loop van de tijd.",
         "jsScripts": "Creëer en beheer herbruikbare JavaScript-code.",
-        "skills": "Vaardigheden van agenten: afprijsinstructies afgestemd op het doel.",
+        "skills": "Herbruikbare instructies die de assistent sturen.",
         "assets": "Blader door middelen die beschikbaar zijn in de huidige context.",
         "library": "Blader door activa in het huidige project.",
         "more": "Open meer werkstroom-, editor- en ontwikkelaarspanelen.",
         "files": "Blader door de bestanden in de projectmap."
+      },
+      "workspaceNavigation": "Werkruimtenavigatie",
+      "thisProject": "Dit project",
+      "libraryScope": "Bibliotheekbereik",
+      "backToMore": "Terug naar Meer",
+      "backToBrowse": "Terug naar Bladeren",
+      "mobile": {
+        "projectSection": "Project",
+        "activeProject": "Actief",
+        "inProject": "In {{name}}",
+        "currentProject": "Huidig project",
+        "home": "Thuis",
+        "switchProject": "Wisselen"
       }
     },
     "queue": {
@@ -12127,7 +12454,11 @@
         "revert": "Terugkeren",
         "applySvg": "SVG toepassen",
         "rasterizeLayer": "Laag rasteren",
-        "downloadSvg": "SVG downloaden"
+        "downloadSvg": "SVG downloaden",
+        "methodChat": "Chatmodel",
+        "methodLayered": "Gelaagde SVG",
+        "generationMethod": "Generatiemethode",
+        "layeredDescription": "Maakt een SVG met losse delen en voegt elk deel toe als eigen laag."
       },
       "imageEditor": "Afbeeldingseditor",
       "tool": {
@@ -13185,7 +13516,24 @@
       "step3": "Open chrome://extensions, schakel de ontwikkelaarsmodus in, klik op Uitgepakt laden en kies die map.",
       "copyAddress": "Kopieer adres",
       "extensionAddressHelp": "Chrome opent dit adres niet via een link, dus plak het in de adresbalk. Als NodeTool al in de lijst staat, klik dan op de herlaadknop.",
-      "step4": "Log in bij ChatGPT en Gemini in Chrome en houd die tabbladen open."
+      "step4": "Log in bij ChatGPT en Gemini in Chrome en houd die tabbladen open.",
+      "updateExtension": "Extensie bijwerken",
+      "updateAvailable": "Extensie-update beschikbaar",
+      "updateAvailableWithVersions": "Extensie-update beschikbaar (v{{current}} → v{{latest}})",
+      "updateAvailableToVersion": "Extensie-update beschikbaar (v{{latest}})",
+      "reconnectExtension": "Extensie opnieuw verbinden",
+      "aheadWithVersions": "Extensie v{{current}} is nieuwer dan deze NodeTool-build (v{{latest}})",
+      "aheadGeneric": "Verbonden extensie is nieuwer dan deze NodeTool-build",
+      "hostOutdated": "Browserbridge moet opnieuw worden verbonden na NodeTool-update",
+      "notice": {
+        "outdatedWithVersions": "Chrome-extensie-update beschikbaar (v{{current}} → v{{latest}}). Herlaad de extensie in Chrome zodat browserproviders synchroon blijven.",
+        "outdatedGeneric": "Er is een nieuwere versie van de NodeTool Chrome-extensie beschikbaar.",
+        "legacyWithVersion": "Je verbonden Chrome-extensie is een oudere build (v{{latest}} is beschikbaar). Werk deze bij via Instellingen → Browser-extensie.",
+        "legacyGeneric": "Je verbonden Chrome-extensie is een oudere build. Werk deze bij via Instellingen → Browser-extensie.",
+        "aheadWithVersions": "Chrome-extensie v{{current}} is nieuwer dan deze NodeTool-build (v{{latest}}). Werk NodeTool bij of laad de bijbehorende meegeleverde extensie.",
+        "aheadGeneric": "Je verbonden Chrome-extensie is nieuwer dan deze NodeTool-build.",
+        "hostOutdated": "De browserbridge van NodeTool draait op een ouder hostproces. Klik op ‘Maak verbinding met Chrome’ in de instellingen van Browser-extensie en herlaad de extensie."
+      }
     },
     "groupNode": {
       "defaultTitle": "Groep",
@@ -13431,7 +13779,8 @@
       "video": "Video",
       "data": "Gegevens",
       "utility": "Nut"
-    }
+    },
+    "viewModeLabel": "Knooppuntweergaven"
   },
   "missingKeyNodes": {
     "hidden_one": "Het knooppunt {{count}} heeft een API-sleutel nodig die u niet hebt toegevoegd.",
@@ -14376,7 +14725,8 @@
       "description": "Zoek en open extra panelen.",
       "group": {
         "workflow-tools": "Workflow-hulpmiddelen",
-        "agent-tools": "Hulpmiddelen voor agenten"
+        "agent-tools": "Hulpmiddelen voor agenten",
+        "project": "Project"
       },
       "category": {
         "favorites": {
@@ -14394,6 +14744,14 @@
         "skills": {
           "label": "Vaardigheden",
           "description": "Vaardigheden van agenten: afprijsinstructies afgestemd op het doel."
+        },
+        "chats": {
+          "label": "Chats",
+          "description": "Praat met de assistent en open eerdere chats."
+        },
+        "library": {
+          "label": "Bibliotheek",
+          "description": "Blader door, sorteer en sleep de assets van het project."
         }
       }
     },
@@ -15456,11 +15814,6 @@
       "newFolderName": "Nieuwe mapnaam",
       "newFolder": "Nieuwe map…",
       "createError": "Kon map niet aanmaken: {{error}}"
-    },
-    "workflowTree": {
-      "workflows": "Werkstromen",
-      "searchPlaceholder": "Zoekwerkstromen",
-      "noWorkflows": "Geen werkstromen"
     }
   },
   "i18n-next42-assets-grid": {
@@ -15472,7 +15825,8 @@
       "retry": "Opnieuw proberen",
       "clearSelection": "Duidelijke selectie",
       "resizeFolderPane": "Wijzig het formaat van het mappenvenster",
-      "showAllTypes": "Toon alle soorten"
+      "showAllTypes": "Toon alle soorten",
+      "moreOptions": "Meer bibliotheekopties"
     },
     "selection": {
       "selected_one": "{{count}} item geselecteerd",
@@ -15481,6 +15835,7 @@
     },
     "states": {
       "loading": "Activa laden",
+      "loadingMore": "Meer activa laden",
       "loadError": {
         "title": "Kan activa niet laden",
         "description": "Er is een fout opgetreden. Probeer het opnieuw."
@@ -15496,10 +15851,6 @@
         "favorites": {
           "title": "Nog geen favorieten",
           "description": "Geef een item een ster om het hier vanuit elke map te vinden."
-        },
-        "workflow": {
-          "title": "Nog geen uitvoer van deze workflow",
-          "description": "Voer de workflow uit om assets te genereren, of zet hier bestanden neer om invoer toe te voegen."
         },
         "folder": {
           "title": "Deze map is leeg",
@@ -15547,13 +15898,18 @@
       "allAssets": "Zoek alle activa",
       "currentFolder": "Zoek huidige map",
       "switchToLocal": "Schakel over naar lokaal zoeken",
-      "switchToGlobal": "Schakel over naar globaal zoeken"
+      "switchToGlobal": "Schakel over naar globaal zoeken",
+      "compactPlaceholder": "Zoeken"
     },
     "filters": {
       "ariaLabel": "Filter op bestandstype",
       "allTypes": "Alle soorten",
       "collapseAll": "Alles samenvouwen",
-      "expandAll": "Alles uitvouwen"
+      "expandAll": "Alles uitvouwen",
+      "typeAll": "Type: Alle ({{count}})",
+      "typeSelected": "{{type}} ({{count}})",
+      "clearType": "Wissen",
+      "typeTrigger": "Type"
     }
   },
   "i18n-next44-fablesynth-controls": {
@@ -16451,7 +16807,11 @@
         "settings": "Instellingen",
         "effects": "Effecten",
         "lipsync": "Lipsynchronisatie",
-        "admin": "Beheer"
+        "admin": "Beheer",
+        "scenes": "Scènes",
+        "apps": "Apps",
+        "workflows": "Werkstromen",
+        "documents": "Documenten"
       }
     },
     "script": {
@@ -16935,7 +17295,8 @@
       "openLeftPanel": "Linkerpaneel openen",
       "inspector": "Inspecteur",
       "inspectorPanel": "Inspectiepaneel",
-      "resizeInspectorPanel": "Formaat van het infovenster wijzigen"
+      "resizeInspectorPanel": "Formaat van het infovenster wijzigen",
+      "browse": "Bladeren"
     },
     "jobs": {
       "duration": {
@@ -18826,7 +19187,8 @@
       "extendStartDescription": "Inleiding vóór het eerste frame",
       "extendDuration": "Seconden om toe te voegen",
       "extendSeconds_one": "+{{count}} Sec",
-      "extendSeconds_other": "+{{count}} Sec"
+      "extendSeconds_other": "+{{count}} Sec",
+      "attachFilesAndReferences": "Bestanden of referenties bijvoegen…"
     },
     "message": {
       "addToCanvas": "Toevoegen aan canvas",
@@ -20657,7 +21019,8 @@
     "signInChatGpt": "Inloggen met ChatGPT",
     "signingIn": "Wachten op inloggen…",
     "signInFirst": "Log op deze computer in bij {{agent}} om er hier mee te chatten.",
-    "connectHint": "Hiermee kunnen ze vanuit hun eigen terminal workflows bouwen, media genereren en je projecten in NodeTool bewerken."
+    "connectHint": "Hiermee kunnen ze vanuit hun eigen terminal workflows bouwen, media genereren en je projecten in NodeTool bewerken.",
+    "menuLabel": "Gebruik NodeTool vanuit Claude Code of Codex"
   },
   "timelineClipPanels": {
     "noClip": "Geen clip geselecteerd",
@@ -20695,7 +21058,14 @@
     "ask": "Vragen",
     "saveFailed": "Deze machtiging kon niet worden opgeslagen.",
     "loadFailed": "De lijst met tools kon niet worden geladen.",
-    "noMatches": "Geen tools komen overeen met je zoekopdracht."
+    "noMatches": "Geen tools komen overeen met je zoekopdracht.",
+    "expandAll": "Alles uitvouwen",
+    "collapseAll": "Alles samenvouwen",
+    "toolCount_one": "{{count}} hulpmiddel",
+    "toolCount_other": "{{count}} hulpmiddelen",
+    "allAsk": "telkens vragen",
+    "allAllowed": "allemaal toegestaan",
+    "allowedCount": "{{count}} toegestaan"
   },
   "projectFolder": {
     "name": "Projectmap",
@@ -20830,7 +21200,8 @@
       "nodeEditor": "Node-editor",
       "timeline": "Tijdlijn",
       "desktop": "Desktop-app"
-    }
+    },
+    "currentDeviceNote": "Deze lijst toont desktop-appsessies, geen browseraanmeldingen. De sessie voor deze computer beëindigen meldt elke daarop draaiende NodeTool desktop-app af."
   },
   "storyboardText": {
     "mode": "Tekst",
@@ -21691,7 +22062,16 @@
       "turnOff": "Zoeken op betekenis uitzetten",
       "embedAgain": "Opnieuw inbedden",
       "rebuild": "Index opnieuw opbouwen",
-      "providerHint": "Stel hierboven de provider en het model in om een providermodel te gebruiken. Passages naar die provider: {{count}}"
+      "providerHint": "Stel hierboven de provider en het model in om een providermodel te gebruiken. Passages naar die provider: {{count}}",
+      "builtInLocalModel": "Ingebouwd lokaal model",
+      "builtInLocalImageModel": "Ingebouwd lokaal afbeeldingsmodel",
+      "indexedPassages": "{{count}} passages in de index.",
+      "passagesSentToProvider": "Passages verzonden naar die provider: {{count}}",
+      "providerSetupHint": "Stel hierboven de provider en het model in als je in plaats daarvan een providermodel wilt gebruiken.",
+      "summaryKeyword": "Zoeken op trefwoorden actief · {{total}} items geïndexeerd",
+      "summaryKeywordPartial": "Zoeken op trefwoorden actief · {{ready}} van {{total}} items geïndexeerd",
+      "summarySemantic": "Zoeken op betekenis actief ({{model}}) · {{total}} items geïndexeerd",
+      "summarySemanticPartial": "Zoeken op betekenis actief ({{model}}) · {{ready}} van {{total}} items geïndexeerd"
     }
   },
   "blockout3d": {
@@ -21992,7 +22372,7 @@
       "directing": "{{shots}} worden geregisseerd",
       "writingShots": "{{shots}} worden geschreven",
       "rewritingShots": "{{shots}} worden herschreven",
-      "next": "Daarna bekijk en bewerk je scènes en shots. Er worden pas stills gerenderd in de stap Stijl.",
+      "next": "Daarna bekijk en bewerk je scènes en shots. Je kunt stills op het bord renderen.",
       "chooseGenre": "Eerst een genre kiezen",
       "directorNoScreenplay": "De regisseur gaf geen scenario terug.",
       "story": "Verhaal",
@@ -22015,7 +22395,8 @@
       "cameraResult_one": "Camera-aanwijzingen toevoegen aan je script van {{count}} shot",
       "cameraResult_other": "Camera-aanwijzingen toevoegen aan je script van {{count}} shots",
       "creatingReferences_one": "Referentie wordt gemaakt",
-      "creatingReferences_other": "{{count}} referenties worden gemaakt"
+      "creatingReferences_other": "{{count}} referenties worden gemaakt",
+      "openStoryboard": "Storyboard openen"
     },
     "video": {
       "draft": "Beats opstellen",
@@ -22230,6 +22611,238 @@
     "elevenlabs": {
       "tagline": "Natuurlijke tekst-naar-spraakstemmen van hoge kwaliteit.",
       "costHint": "Betalen per teken gegenereerde spraak."
+    }
+  },
+  "simple_entry": {
+    "rail": {
+      "media": "Media",
+      "scenes": "Scènes",
+      "tools": "Tools",
+      "files": "Bestanden"
+    },
+    "newMenu": {
+      "imageLabel": "Afbeelding of video",
+      "imageSecondary": "Beschrijf het. Het komt in je media.",
+      "referenceLabel": "Referentie",
+      "referenceSecondary": "Een personage, plek, stijl of rekwisiet om te hergebruiken.",
+      "toolLabel": "Tool",
+      "toolSecondary": "Een formulier dat iedereen kan gebruiken. Bewerken toont de workflow.",
+      "blankLabel": "Leeg document",
+      "blankSecondary": "Document, tekst, schets, SVG, script, 3D en meer",
+      "timelineLabel": "Nieuwe tijdlijn",
+      "timelineSecondary": "Orden en monteer clips en audio achter elkaar.",
+      "storyboardLabel": "Nieuw storyboard",
+      "storyboardSecondary": "Plan shots op een bord voordat je gaat monteren.",
+      "workflowLabel": "Workflow",
+      "workflowSecondary": "Verbind AI- en medianodes op een canvas.",
+      "chatLabel": "Chat",
+      "chatSecondary": "Stel vragen of bouw samen met een assistent.",
+      "mediaLabel": "Afbeelding, video of audio",
+      "mediaSecondary": "Genereer of transformeer media rechtstreeks",
+      "timelineTitle": "Tijdlijn",
+      "storyboardTitle": "Storyboard",
+      "appLabel": "App",
+      "appSecondary": "Een eenvoudig scherm dat iedereen kan uitvoeren.",
+      "startFromExample": "Begin met een voorbeeld",
+      "newGame": "Nieuwe game",
+      "gameLabel": "Game",
+      "gameSecondary": "Bouw en test een 2D- of 3D-game."
+    },
+    "modes": {
+      "use": "Gebruiken",
+      "edit": "Bewerken",
+      "toolMode": "Toolmodus"
+    },
+    "storyboard": {
+      "cut": "Montage"
+    },
+    "scenes": {
+      "title": "Scènes",
+      "subtitle": "Storyboards en tijdlijnen in dit project.",
+      "newTimeline": "Nieuwe tijdlijn",
+      "newStoryboard": "Nieuw storyboard",
+      "emptyTitle": "Nog geen storyboards of tijdlijnen",
+      "emptyDescription": "Start een storyboard om shots te plannen, of een tijdlijn om clips te ordenen en te monteren."
+    },
+    "filter": {
+      "label": "Tonen",
+      "all": "Alles",
+      "image": "Afbeeldingen",
+      "video": "Video's",
+      "audio": "Audio"
+    },
+    "starters": {
+      "title": "Wat wil je maken?",
+      "subtitle": "Kies een beginpunt of schrijf hieronder je eigen.",
+      "label": "Beginpunten",
+      "lighthouse": "Een vuurtoren op een klif bij schemering, golven eronder, filmstill",
+      "portrait": "Close-up portret van een oude visser, zacht raamlicht",
+      "product": "Een glazen parfumfles op natte zwarte steen, studio-productfoto",
+      "drone": "Drone stijgt op boven een mistig dennenbos bij zonsopgang",
+      "rain": "Regen op een neonstraat 's nachts, langzame camerabeweging",
+      "theme": "Een rustig pianothema met zachte strijkers, 30 seconden",
+      "openExample": "Of open een kant-en-klaar voorbeeld"
+    },
+    "take": {
+      "edit": "Bewerken"
+    },
+    "referenceKinds": {
+      "character": "Personages",
+      "location": "Locaties",
+      "style": "Stijlen",
+      "prop": "Rekwisieten"
+    }
+  },
+  "portal": {
+    "appsPage": {
+      "title": "Apps",
+      "subtitle": "Open je eigen apps of begin met een kant-en-klare voorbeeldapp.",
+      "scopeLabel": "Apps filteren",
+      "scopeAll": "Alle",
+      "scopeMine": "Mijn apps",
+      "scopeExamples": "Voorbeelden",
+      "myAppsTitle": "Mijn apps",
+      "examplesTitle": "Voorbeeldapps",
+      "emptyMineTitle": "Nog geen apps",
+      "emptyMineDescription": "Maak een app om workflows om te zetten in een gerichte tool voor je team.",
+      "operationCount_one": "{{count}} actie",
+      "operationCount_other": "{{count}} acties",
+      "createFailed": "Kan app niet aanmaken.",
+      "exampleBadge": "Voorbeeld"
+    },
+    "workflowsPage": {
+      "title": "Werkstromen",
+      "subtitle": "Open je eigen werkstromen of begin met een kant-en-klaar voorbeeld.",
+      "searchPlaceholder": "Zoek werkstromen op naam of tag",
+      "searchLabel": "Werkstromen zoeken",
+      "scopeLabel": "Werkstromen filteren",
+      "scopeAll": "Alle",
+      "scopeMine": "Mijn werkstromen",
+      "scopeExamples": "Voorbeelden",
+      "myWorkflowsTitle": "Mijn werkstromen",
+      "examplesTitle": "Voorbeeldwerkstromen",
+      "count_one": "{{count}} werkstroom",
+      "count_other": "{{count}} werkstromen",
+      "nodeCount_one": "{{count}} node",
+      "nodeCount_other": "{{count}} nodes",
+      "loading": "Werkstromen laden",
+      "loadErrorTitle": "Kan werkstromen niet laden",
+      "emptyMineTitle": "Nog geen werkstromen",
+      "emptyMineDescription": "Maak een werkstroom om modellen, prompts en tools op een canvas te verbinden.",
+      "noSearchResultsTitle": "Geen werkstromen komen overeen met je zoekopdracht",
+      "createFailed": "Kan werkstroom niet aanmaken.",
+      "untitled": "Naamloze werkstroom",
+      "exampleBadge": "Voorbeeld"
+    },
+    "documentsPage": {
+      "eyebrow": "{{project}} · Projectdocumenten",
+      "title": "Documenten",
+      "subtitle": "Storyboards, tijdlijnen, werkstromen, apps, scripts, schetsen, 3D-modellen en games in {{project}}.",
+      "startFromExample": "Begin met een voorbeeld",
+      "newDocument": "Nieuw",
+      "searchPlaceholder": "Documenten zoeken",
+      "filterLabel": "Filters voor documenttype",
+      "filters": {
+        "all": "Alle",
+        "storyboards": "Storyboards",
+        "timelines": "Tijdlijnen",
+        "workflows": "Werkstromen",
+        "apps": "Apps",
+        "sketches": "Schetsen",
+        "text": "Tekst",
+        "model3d": "3D",
+        "games": "Games",
+        "scripts": "Scripts"
+      },
+      "types": {
+        "storyboard": "Storyboard",
+        "timeline": "Tijdlijn",
+        "workflow": "Workflow",
+        "application": "App",
+        "sketch": "Schets",
+        "svg": "SVG",
+        "text": "Tekst",
+        "script": "Script",
+        "jsscript": "JS-script",
+        "model3d": "3D-model",
+        "game": "Game"
+      },
+      "summaries": {
+        "storyboard": "Scènestoryboard",
+        "timeline": "Videotijdlijn",
+        "workflow": "Knooppunt-workflow",
+        "application": "Mini-app",
+        "sketch": "Gelaagde schets",
+        "svg": "Vectorafbeelding",
+        "text": "Tekstdocument",
+        "script": "Voice-overscript",
+        "jsscript": "JavaScript-script",
+        "model3d": "3D-model",
+        "game": "Speelbare game"
+      },
+      "loadFailed": "Kan projectdocumenten niet laden",
+      "loading": "Documenten laden…",
+      "emptyTitle": "Nog geen documenten in {{project}}",
+      "emptyDescription": "Maak een nieuw document aan of begin met een kant-en-klaar voorbeeld.",
+      "noMatchesTitle": "Geen overeenkomende documenten in {{project}}",
+      "noMatchesDescription": "Probeer een andere zoekopdracht of wis je actieve filters.",
+      "clearFilters": "Filters wissen",
+      "listLabel": "Projectdocumenten",
+      "updated": "Bijgewerkt {{time}}",
+      "open": "Openen",
+      "sortedByUpdated": "Gesorteerd op laatst bijgewerkt",
+      "sort": {
+        "updated": "Laatst bijgewerkt",
+        "name": "Naam A–Z",
+        "type": "Type",
+        "ariaLabel": "Documenten sorteren: {{sort}}"
+      },
+      "view": {
+        "ariaLabel": "Weergavemodus",
+        "grid": "Rasterweergave",
+        "list": "Lijstweergave"
+      }
+    }
+  },
+  "timelineRedesign": {
+    "layout": {
+      "simple": "Eenvoudig",
+      "edit": "Bewerken",
+      "script": "Script",
+      "audio": "Audio",
+      "custom": "Aangepast",
+      "customDockable": "Aangepast (koppelbaar)",
+      "saveLayoutAs": "Indeling opslaan als…",
+      "resetLayout": "Indeling herstellen",
+      "resizeLeftPane": "Linkerpaneel vergroten of verkleinen",
+      "resizeRightPane": "Rechterpaneel vergroten of verkleinen",
+      "closePanel": "Paneel sluiten",
+      "versionHistory": "Versiegeschiedenis"
+    },
+    "preview": {
+      "moreOptions": "Voorbeeldopties",
+      "stepFrameHint": "←/→ per frame",
+      "volume": "Volume"
+    },
+    "toolbar": {
+      "moreTools": "Meer gereedschappen",
+      "view": "Weergave",
+      "barsRuler": "Matenliniaal",
+      "trackHeight": "Spoorhoogte"
+    },
+    "trackHeader": {
+      "moreActions": "Spooracties",
+      "targetTrack": "Doelspoor",
+      "syncLock": "Synchronisatievergrendeling",
+      "effectsChain": "Effectketen",
+      "automation": "Automatisering"
+    },
+    "inspector": {
+      "effectControls": "Effectregelaars",
+      "motion": "Beweging",
+      "color": "Kleur",
+      "ai": "AI",
+      "shot": "Shot"
     }
   }
 }

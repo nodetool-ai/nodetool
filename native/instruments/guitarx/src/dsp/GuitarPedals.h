@@ -47,6 +47,13 @@ public:
         shimmerBufSize = static_cast<size_t>(sr * 0.090) + 64;
         shimmerDelay.prepare(shimmerBufSize + 32);
 
+        // SR-invariant delay time smoother (~14 ms) and pedal bypass/mix smoothers (12 ms)
+        delaySmoothCoeff = 1.0 - std::exp(-1.0 / (sr * 0.014));
+        tremDepthSmoother.prepare(sr, 12.0);
+        chorusMixSmoother.prepare(sr, 12.0);
+        delayMixSmoother.prepare(sr, 12.0);
+        reverbMixSmoother.prepare(sr, 12.0);
+
         reset();
     }
 
@@ -106,6 +113,12 @@ public:
         shimmerHp.setLowpass(260.0, sampleRate);
 
         smoothedDelaySamples = 0.36 * sampleRate;
+        delayTimeSeeded = false;
+        tremDepthSmoother.reset(0.0);
+        chorusMixSmoother.reset(0.0);
+        delayMixSmoother.reset(0.0);
+        reverbMixSmoother.reset(0.0);
+        mixSmoothersSeeded = false;
     }
 
     void processStereo(float monoIn, float& outL, float& outR, const GuitarParameters& params) noexcept
@@ -113,13 +126,39 @@ public:
         double L = static_cast<double>(monoIn);
         double R = L;
 
+        const double targetTremDepth = params.tremEnabled ? clampd(static_cast<double>(params.tremDepth), 0.0, 1.0) : 0.0;
+        const double targetChorusDepth = params.chorusEnabled ? clampd(static_cast<double>(params.chorusDepth), 0.0, 1.0) : 0.0;
+        const double targetChorusMix = (targetChorusDepth > 0.005) ? (0.48 * (0.45 + 0.55 * targetChorusDepth)) : 0.0;
+        const double targetDelayMix = params.delayEnabled ? clampd(static_cast<double>(params.delayMix), 0.0, 0.85) : 0.0;
+        const double targetReverbMix = params.reverbEnabled ? clampd(static_cast<double>(params.reverbMix), 0.0, 0.88) : 0.0;
+
+        if (!mixSmoothersSeeded)
+        {
+            tremDepthSmoother.reset(targetTremDepth);
+            chorusMixSmoother.reset(targetChorusMix);
+            delayMixSmoother.reset(targetDelayMix);
+            reverbMixSmoother.reset(targetReverbMix);
+            mixSmoothersSeeded = true;
+        }
+        else
+        {
+            tremDepthSmoother.setTarget(targetTremDepth);
+            chorusMixSmoother.setTarget(targetChorusMix);
+            delayMixSmoother.setTarget(targetDelayMix);
+            reverbMixSmoother.setTarget(targetReverbMix);
+        }
+
+        const double depth = tremDepthSmoother.next();
+        const double cMix  = chorusMixSmoother.next();
+        const double dMix  = delayMixSmoother.next();
+        const double rMix  = reverbMixSmoother.next();
+
         // ============================================================
         // 1. Optical / Bias Tremolo (Spaghetti Western / Vintage Amp)
         // ============================================================
-        if (params.tremEnabled && params.tremDepth > 0.005f)
+        if (depth > 1.0e-4)
         {
             const double rate = clampd(static_cast<double>(params.tremRate), 0.3, 14.0);
-            const double depth = clampd(static_cast<double>(params.tremDepth), 0.0, 1.0);
             tremPhase += kTwoPi * rate / sampleRate;
             if (tremPhase >= kTwoPi) tremPhase -= kTwoPi;
 
@@ -127,17 +166,16 @@ public:
             const double lfo = 0.5 * (1.0 - std::cos(tremPhase));
             const double shaped = std::pow(lfo, 0.78);
             const double gain = 1.0 - depth * 0.90 * shaped;
-            // Subtle warm tube-bias harmonic modulation on troughs
             L *= gain;
             R *= gain;
         }
 
         // ============================================================
-        // 2. Stereo Analog BBD Chorus / Vibrato
+        // 2. Stereo Analog BBD Chorus / Vibrato (Cubic Hermite)
         // ============================================================
         chorusDelayL.push(L);
         chorusDelayR.push(R);
-        if (params.chorusEnabled && params.chorusDepth > 0.005f)
+        if (cMix > 1.0e-4)
         {
             const double cRate = clampd(static_cast<double>(params.chorusRate), 0.08, 6.0);
             const double cDepth = clampd(static_cast<double>(params.chorusDepth), 0.0, 1.0);
@@ -150,20 +188,27 @@ public:
             const double dL = (baseMs + modMs * std::sin(chorusPhase)) * 0.001 * sampleRate;
             const double dR = (baseMs + modMs * std::cos(chorusPhase)) * 0.001 * sampleRate;
 
-            const double wetL = chorusDelayL.readLinear(dL);
-            const double wetR = chorusDelayR.readLinear(dR);
-            const double mix = 0.48 * (0.45 + 0.55 * cDepth);
-            L = L * (1.0 - mix * 0.4) + wetL * mix;
-            R = R * (1.0 - mix * 0.4) + wetR * mix;
+            const double wetL = chorusDelayL.readHermite(dL);
+            const double wetR = chorusDelayR.readHermite(dR);
+            L = L * (1.0 - cMix * 0.4) + wetL * cMix;
+            R = R * (1.0 - cMix * 0.4) + wetR * cMix;
         }
 
         // ============================================================
-        // 3. Analog Tape / BBD Stereo Ping-Pong Delay
+        // 3. Analog Tape / BBD Stereo Ping-Pong Delay (Cubic Hermite + SR-invariant smoother)
         // ============================================================
-        if (params.delayEnabled && params.delayMix > 0.005f)
+        if (dMix > 1.0e-4)
         {
             const double targetDelay = clampd(static_cast<double>(params.delayTimeMs), 55.0, 1100.0) * 0.001 * sampleRate;
-            smoothedDelaySamples += (targetDelay - smoothedDelaySamples) * 0.0015;
+            if (!delayTimeSeeded)
+            {
+                smoothedDelaySamples = targetDelay;
+                delayTimeSeeded = true;
+            }
+            else
+            {
+                smoothedDelaySamples += (targetDelay - smoothedDelaySamples) * delaySmoothCoeff;
+            }
 
             // Subtle analog tape wow & flutter
             wowPhase += kTwoPi * 0.55 / sampleRate;
@@ -172,8 +217,8 @@ public:
             if (flutterPhase >= kTwoPi) flutterPhase -= kTwoPi;
             const double mod = (0.00075 * std::sin(wowPhase) + 0.00018 * std::sin(flutterPhase)) * sampleRate;
 
-            const double readL = tapeDelayL.readLinear(std::max(4.0, smoothedDelaySamples + mod));
-            const double readR = tapeDelayR.readLinear(std::max(4.0, smoothedDelaySamples * 0.75 - mod)); // dotted-8th/stereo spread!
+            const double readL = tapeDelayL.readHermite(std::max(4.0, smoothedDelaySamples + mod));
+            const double readR = tapeDelayR.readHermite(std::max(4.0, smoothedDelaySamples * 0.75 - mod));
 
             // Dark analog tape feedback path with gentle saturation
             const double fb = clampd(static_cast<double>(params.delayFeedback), 0.0, 0.88);
@@ -184,7 +229,6 @@ public:
             tapeDelayL.push(flushDenormal(L + darkR * fb));
             tapeDelayR.push(flushDenormal(R + darkL * fb));
 
-            const double dMix = clampd(static_cast<double>(params.delayMix), 0.0, 0.85);
             L += darkL * dMix;
             R += darkR * dMix;
         }
@@ -197,7 +241,7 @@ public:
         // ============================================================
         // 4. Dual-Mode Reverb: Surf 3-Spring Tank vs Post-Rock Shimmer Hall
         // ============================================================
-        if (params.reverbEnabled && params.reverbMix > 0.005f)
+        if (rMix > 1.0e-4)
         {
             double revL = 0.0;
             double revR = 0.0;
@@ -207,7 +251,6 @@ public:
             else
                 processShimmerHall(L, R, revL, revR, params.reverbDecay);
 
-            const double rMix = clampd(static_cast<double>(params.reverbMix), 0.0, 0.88);
             // Dry/wet crossfade that keeps guitar body punchy even in big ambient washes
             const double dryGain = 1.0 - rMix * 0.42;
             L = L * dryGain + revL * rMix;
@@ -269,7 +312,7 @@ private:
         for (int i = 0; i < 8; ++i)
         {
             const double mod = std::sin(fdnModPhase + static_cast<double>(i) * 0.785) * (0.0006 * sampleRate);
-            x[i] = fdnLines[i].readLinear(std::max(16.0, fdnLengths[i] + mod));
+            x[i] = fdnLines[i].readHermite(std::max(16.0, fdnLengths[i] + mod));
         }
 
         // 8x8 normalized Hadamard orthogonal diffusion matrix (fast Walsh-Hadamard transform!)
@@ -308,7 +351,7 @@ private:
         const double winA = 0.5 - 0.5 * std::cos(kTwoPi * shimmerPhase);
         const double winB = 0.5 - 0.5 * std::cos(kTwoPi * ph2);
 
-        double octUp = shimmerDelay.readLinear(delayA) * winA + shimmerDelay.readLinear(delayB) * winB;
+        double octUp = shimmerDelay.readHermite(delayA) * winA + shimmerDelay.readHermite(delayB) * winB;
         octUp = shimmerLp.processLP(shimmerHp.processHP(octUp));
 
         const double shimmerAmt = 0.22 + 0.26 * clampd(static_cast<double>(decayParam), 0.0, 1.0);
@@ -335,6 +378,13 @@ private:
     double shimmerPhase = 0.0;
     double fdnModPhase = 0.0;
     double smoothedDelaySamples = 17280.0;
+    double delaySmoothCoeff = 0.0015;
+    bool delayTimeSeeded = false;
+    ParamSmoother tremDepthSmoother;
+    ParamSmoother chorusMixSmoother;
+    ParamSmoother delayMixSmoother;
+    ParamSmoother reverbMixSmoother;
+    bool mixSmoothersSeeded = false;
 
     FracDelayLine<double> chorusDelayL, chorusDelayR;
     FracDelayLine<double> tapeDelayL, tapeDelayR;

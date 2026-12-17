@@ -27,7 +27,6 @@ public:
 
     void prepare(double sr)
     {
-        pendingNotes.reserve(128);
         sampleRate = sr;
         for (int i = 0; i < kNumStrings; ++i)
             strings[i].prepare(sr, i, kOpenMidi[i]);
@@ -40,11 +39,14 @@ public:
         feedbackDelay.prepare(static_cast<size_t>(sr * 0.020) + 32);
         feedbackBandpass.setBandpass(720.0, 0.75, sr);
         sympatheticLp.setLowpass(1800.0, sr);
-        masterLimiterDcL.setRadius(0.9994);
-        masterLimiterDcR.setRadius(0.9994);
+        masterLimiterDcL.setCutoff(4.5, sr);
+        masterLimiterDcR.setCutoff(4.5, sr);
+        masterSmoother.prepare(sr, 12.0);
 
         reset();
     }
+
+    int getLatencySamples() const noexcept { return ampCab.getLatencySamples(); }
 
     void reset() noexcept
     {
@@ -59,7 +61,7 @@ public:
         masterLimiterDcL.reset();
         masterLimiterDcR.reset();
 
-        pendingNotes.clear();
+        pendingCount = 0;
         heldNotes.fill(false);
         stringAssignedMidi.fill(-1);
         sustainPedal = false;
@@ -67,10 +69,14 @@ public:
         modWheel = 0.0;
         vibratoPhase = 0.0;
         lastNoteOnSample = 0;
+        hasPlayedNote = false;
+        lastDispatchString = -1;
         chordBurstCount = 0;
         sampleClock = 0;
         handPositionFret = 3.0;
         scopeDecim = 0;
+        masterSmoother.reset(0.15 + 1.45 * clampd(static_cast<double>(params.master), 0.0, 1.0));
+        masterSeeded = false;
     }
 
     void setParameters(const GuitarParameters& p) noexcept
@@ -93,6 +99,11 @@ public:
 
         heldNotes[static_cast<size_t>(midiNote)] = true;
 
+        // Notes that start within 30 ms of the previous one belong to a chord: never legato
+        const bool partOfChord = hasPlayedNote
+            && (sampleClock - lastNoteOnSample) <= static_cast<uint64_t>(sampleRate * 0.030);
+        hasPlayedNote = true;
+
         // Detect simultaneous chord notes within an 18 ms window -> apply natural strum micro-delay!
         const uint64_t chordWindowSamples = static_cast<uint64_t>(sampleRate * 0.018);
         if (sampleClock - lastNoteOnSample <= chordWindowSamples && params.strumMs > 0.5f)
@@ -112,18 +123,20 @@ public:
 
         if (delaySamples <= 1)
         {
-            dispatchNoteOn(midiNote, velocity);
+            dispatchNoteOn(midiNote, velocity, !partOfChord);
         }
-        else
+        else if (pendingCount < kMaxPendingNotes)
         {
             PendingNote pn;
             pn.midiNote = midiNote;
             pn.velocity = velocity;
             pn.samplesRemaining = delaySamples;
-            const auto pending = std::find_if(pendingNotes.begin(), pendingNotes.end(),
-                [midiNote](const PendingNote& note) { return note.midiNote == midiNote; });
-            if (pending != pendingNotes.end()) { *pending = pn; }
-            else if (pendingNotes.size() < 128) { pendingNotes.push_back(pn); }
+            pn.allowLegato = !partOfChord;
+            pendingNotes[pendingCount++] = pn;
+        }
+        else
+        {
+            dispatchNoteOn(midiNote, velocity, !partOfChord);
         }
     }
 
@@ -134,11 +147,14 @@ public:
 
         heldNotes[static_cast<size_t>(midiNote)] = false;
 
-        // Cancel any pending strummed note-on that was released before firing
-        pendingNotes.erase(
-            std::remove_if(pendingNotes.begin(), pendingNotes.end(),
-                           [midiNote](const PendingNote& pn) { return pn.midiNote == midiNote; }),
-            pendingNotes.end());
+        // Cancel any pending strummed note-on that was released before firing (zero-alloc)
+        size_t writeIdx = 0;
+        for (size_t i = 0; i < pendingCount; ++i)
+        {
+            if (pendingNotes[i].midiNote != midiNote)
+                pendingNotes[writeIdx++] = pendingNotes[i];
+        }
+        pendingCount = writeIdx;
 
         if (sustainPedal)
             return;
@@ -178,7 +194,7 @@ public:
 
     void allNotesOff() noexcept
     {
-        pendingNotes.clear();
+        pendingCount = 0;
         heldNotes.fill(false);
         sustainPedal = false;
         for (int i = 0; i < kNumStrings; ++i)
@@ -196,16 +212,16 @@ public:
         {
             ++sampleClock;
 
-            // Fire any strum-delayed chord notes whose countdown reached 0
-            if (!pendingNotes.empty())
+            // Fire any strum-delayed chord notes whose countdown reached 0 (zero-alloc)
+            if (pendingCount > 0)
             {
-                for (size_t i = 0; i < pendingNotes.size(); )
+                for (size_t i = 0; i < pendingCount; )
                 {
                     if (--pendingNotes[i].samplesRemaining <= 0)
                     {
                         const auto pn = pendingNotes[i];
-                        pendingNotes.erase(pendingNotes.begin() + static_cast<ptrdiff_t>(i));
-                        dispatchNoteOn(pn.midiNote, pn.velocity);
+                        pendingNotes[i] = pendingNotes[--pendingCount];
+                        dispatchNoteOn(pn.midiNote, pn.velocity, pn.allowLegato);
                     }
                     else
                     {
@@ -257,10 +273,20 @@ public:
             float L = 0.0f, R = 0.0f;
             pedals.processStereo(ampMono, L, R, params);
 
-            // Master Volume + soft studio output limiter (guarantees finite, pleasant ceiling!)
-            const float masterGain = 0.15f + 1.45f * clampf(params.master, 0.0f, 1.0f);
-            L = static_cast<float>(masterLimiterDcL.process(static_cast<double>(L * masterGain)));
-            R = static_cast<float>(masterLimiterDcR.process(static_cast<double>(R * masterGain)));
+            // Master Volume (smoothed) + soft studio output limiter (guarantees finite, pleasant ceiling!)
+            const double targetMaster = 0.15 + 1.45 * clampd(static_cast<double>(params.master), 0.0, 1.0);
+            if (!masterSeeded)
+            {
+                masterSmoother.reset(targetMaster);
+                masterSeeded = true;
+            }
+            else
+            {
+                masterSmoother.setTarget(targetMaster);
+            }
+            const double masterGain = masterSmoother.next();
+            L = static_cast<float>(masterLimiterDcL.process(static_cast<double>(L) * masterGain));
+            R = static_cast<float>(masterLimiterDcR.process(static_cast<double>(R) * masterGain));
             L = fastTanh(L * 0.88f) * 0.96f;
             R = fastTanh(R * 0.88f) * 0.96f;
 
@@ -298,11 +324,12 @@ public:
         const float rmsL = static_cast<float>(std::sqrt(sumSqL / static_cast<double>(std::max(1, numSamples))));
         const float rmsR = static_cast<float>(std::sqrt(sumSqR / static_cast<double>(std::max(1, numSamples))));
 
-        // Smooth meter decay
+        // SR/block-size-invariant meter decay (~42 ms time constant)
+        const float peakDecay = static_cast<float>(std::exp(-static_cast<double>(std::max(1, numSamples)) / (sampleRate * 0.042)));
         const float prevPeakL = telemetry.peakL.load(std::memory_order_relaxed);
         const float prevPeakR = telemetry.peakR.load(std::memory_order_relaxed);
-        telemetry.peakL.store(std::max(blockPeakL, prevPeakL * 0.88f), std::memory_order_relaxed);
-        telemetry.peakR.store(std::max(blockPeakR, prevPeakR * 0.88f), std::memory_order_relaxed);
+        telemetry.peakL.store(std::max(blockPeakL, prevPeakL * peakDecay), std::memory_order_relaxed);
+        telemetry.peakR.store(std::max(blockPeakR, prevPeakR * peakDecay), std::memory_order_relaxed);
         telemetry.rmsL.store(rmsL, std::memory_order_relaxed);
         telemetry.rmsR.store(rmsR, std::memory_order_relaxed);
     }
@@ -313,16 +340,50 @@ private:
         int midiNote = 60;
         float velocity = 0.8f;
         int samplesRemaining = 0;
+        bool allowLegato = true;
     };
 
+    enum class Legato { None, HammerOn, Slide };
+
     // Ergonomic 6-string fretboard allocator
-    int allocateString(int midiNote, bool& outLegatoSlide) noexcept
+    int allocateString(int midiNote, bool allowLegato, Legato& outLegato) noexcept
     {
-        outLegatoSlide = false;
+        outLegato = Legato::None;
 
         // If note is below standard E2 (e.g. Drop-D or Baritone low B1..Eb2), use string 0 (Low E)!
         if (midiNote < kOpenMidi[0])
             return 0;
+
+        // Overlapping monophonic line: stay on the string that holds the previous note.
+        // 1-2 semitones -> hammer-on / pull-off, 3-7 semitones -> slide on the same string.
+        if (allowLegato && lastDispatchString >= 0)
+        {
+            const int ls = lastDispatchString;
+            const int prev = stringAssignedMidi[static_cast<size_t>(ls)];
+            const int fret = midiNote - kOpenMidi[static_cast<size_t>(ls)];
+            int heldStrings = 0;
+            for (int s = 0; s < kNumStrings; ++s)
+            {
+                const int m = stringAssignedMidi[static_cast<size_t>(s)];
+                if (strings[static_cast<size_t>(s)].isGateOpen() && m >= 0 && m < 128 && heldNotes[static_cast<size_t>(m)])
+                    ++heldStrings;
+            }
+            if (prev >= 0 && prev < 128 && prev != midiNote && heldNotes[static_cast<size_t>(prev)]
+                && strings[static_cast<size_t>(ls)].isGateOpen() && fret >= 0 && fret <= kMaxFret && heldStrings <= 2)
+            {
+                const int delta = std::abs(midiNote - prev);
+                if (delta <= 2)
+                {
+                    outLegato = Legato::HammerOn;
+                    return ls;
+                }
+                if (delta <= 7)
+                {
+                    outLegato = Legato::Slide;
+                    return ls;
+                }
+            }
+        }
 
         // 1. If a string already matches this exact open string note and is free, prefer open string!
         for (int s = 0; s < kNumStrings; ++s)
@@ -385,24 +446,39 @@ private:
         {
             const int delta = std::abs(midiNote - stringAssignedMidi[bestString]);
             if (delta >= 1 && delta <= 2)
-                outLegatoSlide = true;
+                outLegato = Legato::HammerOn;
         }
 
         return bestString;
     }
 
-    void dispatchNoteOn(int midiNote, float velocity) noexcept
+    void dispatchNoteOn(int midiNote, float velocity, bool allowLegato) noexcept
     {
-        bool legatoSlide = false;
-        const int s = allocateString(midiNote, legatoSlide);
-        stringAssignedMidi[s] = midiNote;
+        Legato legato = Legato::None;
+        const int s = allocateString(midiNote, allowLegato, legato);
+        const auto si = static_cast<size_t>(s);
+        const int prevMidi = stringAssignedMidi[si];
+        stringAssignedMidi[si] = midiNote;
+        lastDispatchString = s;
 
-        const int fret = std::max(0, midiNote - kOpenMidi[s]);
+        const int fret = std::max(0, midiNote - kOpenMidi[si]);
         if (fret > 0)
             handPositionFret = handPositionFret * 0.65 + static_cast<double>(fret) * 0.35;
 
         const auto mode = static_cast<PlayMode>(params.playMode);
-        strings[s].noteOn(midiNote, velocity, mode, params.swellMs, legatoSlide);
+        if (legato == Legato::Slide)
+        {
+            // Quantized glissando through every fret: ~40 ms for 3 frets .. ~110 ms for 7,
+            // a little faster when played harder
+            const int steps = std::abs(midiNote - prevMidi);
+            const double v = clampd(static_cast<double>(velocity), 0.0, 1.0);
+            const double seconds = clampd((0.0275 + 0.0118 * steps) * (1.15 - 0.30 * v), 0.040, 0.120);
+            strings[si].slideTo(midiNote, velocity, mode, params.swellMs, seconds);
+        }
+        else
+        {
+            strings[si].noteOn(midiNote, velocity, mode, params.swellMs, legato == Legato::HammerOn);
+        }
     }
 
     double sampleRate = 48000.0;
@@ -417,7 +493,9 @@ private:
     OnePole sympatheticLp;
     DcBlocker masterLimiterDcL, masterLimiterDcR;
 
-    std::vector<PendingNote> pendingNotes;
+    static constexpr size_t kMaxPendingNotes = 64;
+    std::array<PendingNote, kMaxPendingNotes> pendingNotes{};
+    size_t pendingCount = 0;
     std::array<bool, 128> heldNotes{};
     std::array<int, kNumStrings> stringAssignedMidi{};
 
@@ -427,9 +505,13 @@ private:
     double vibratoPhase = 0.0;
     uint64_t sampleClock = 0;
     uint64_t lastNoteOnSample = 0;
+    bool hasPlayedNote = false;
+    int lastDispatchString = -1;
     int chordBurstCount = 0;
     double handPositionFret = 3.0;
     uint32_t scopeDecim = 0;
+    ParamSmoother masterSmoother;
+    bool masterSeeded = false;
 
     GuitarTelemetry telemetry;
 };

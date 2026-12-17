@@ -532,6 +532,11 @@ void TimelineModel::setTimeline(nt::Timeline timeline) {
     installTimeline(std::move(timeline), nullptr);
 }
 
+void TimelineModel::setMediaPlayhead(double timeMs) {
+    m_mediaPlayhead = timeMs;
+    if (m_mediaBinding) { m_mediaBinding->setPlayhead(timeMs); }
+}
+
 void TimelineModel::adoptExternalTimeline(nt::Timeline timeline, const HistoryRebase& rebase) {
     installTimeline(std::move(timeline), &rebase);
 }
@@ -605,6 +610,9 @@ bool TimelineModel::rebaseHistory(const HistoryRebase& rebase) {
 }
 
 void TimelineModel::installTimeline(nt::Timeline timeline, const HistoryRebase* rebase) {
+    const QPointer<TimelineModel> lifetime(this);
+    m_mediaBinding.reset();
+    const auto pendingMedia = std::exchange(timeline.pendingMedia, {});
     m_hasDocument = !m_closing;
     clearMixerOverrides();
     timeline.matteClipId.clear();
@@ -649,7 +657,7 @@ void TimelineModel::installTimeline(nt::Timeline timeline, const HistoryRebase* 
             const QString key = (i < nextRoot->clips.size() && nextRoot->clips[i].get().id.toStdString() == c.id)
                 ? nt::app::mediaKey(nextRoot->clips[i].get())
                 : (hasNode(c) ? nt::app::mediaKey(c.node.get()) : QString());
-            m_media.insert(key, {c.mediaPath, c.originalMediaPath, c.audioPath});
+            m_media.insert(key, {c.mediaPath, c.originalMediaPath, c.audioPath, c.media});
         }
     }
 
@@ -661,6 +669,7 @@ void TimelineModel::installTimeline(nt::Timeline timeline, const HistoryRebase* 
         mutableProj->sourcePath = sourcePath;
         projected = std::move(mutableProj);
     }
+    const auto prevTimeline = m_timeline;
     m_timeline = std::move(projected);
     // The JSON caches hold the previous root (Astra F4). Release it with the document.
     m_jsonView.clear();
@@ -683,6 +692,13 @@ void TimelineModel::installTimeline(nt::Timeline timeline, const HistoryRebase* 
         notifyChanges(true);
         emit markersChanged();
         emit sourceChanged();
+    }
+    if (!lifetime) { return; }
+    if (pendingMedia) {
+        const QPointer<TimelineModel> self(this);
+        m_mediaBinding = pendingMedia->bind(*this, [self](const nt::Clip& media) {
+            if (self) { self->registerMedia(media); }
+        }, m_mediaPlayhead);
     }
 }
 
@@ -1042,8 +1058,9 @@ bool TimelineModel::previewTrackHeight(const QString& trackId, double heightPx) 
         return t;
     });
     if (nextRoot == m_root) { return false; }
+    const auto prevTimeline = m_timeline;
     const ChangeSet stepChanges = nt::app::diff(m_root, nextRoot);
-    auto nextTimeline = nt::app::projectTimeline(nextRoot, &stepChanges, m_root, m_timeline, m_media, m_mattes);
+    auto nextTimeline = nt::app::projectTimeline(nextRoot, &stepChanges, m_root, prevTimeline, m_media, m_mattes);
     m_root = nextRoot;
     m_timeline = std::move(nextTimeline);
     m_docIndex.update(m_root, &stepChanges);
@@ -1076,6 +1093,16 @@ const nt::Clip* TimelineModel::findClip(const QString& clipId) const {
 }
 
 void TimelineModel::pushCommand(std::unique_ptr<QUndoCommand> command) {
+    if (m_stager && (m_stagingDepth > 0 || (!m_applyingEdit.isEmpty() && m_stageNext.contains(m_applyingEdit)))) {
+        if (const auto* document = dynamic_cast<const DocumentCommand*>(command.get())) {
+            m_stageNext.remove(m_applyingEdit);
+            // A caller that showed the change before committing it put the document back first.
+            if (m_root != document->beforeRoot()) { replaceRoot(document->beforeRoot()); }
+            ++m_stagedCommits;
+            m_stager(StagedCommit{document->text(), m_applyingEdit, m_applyingPayload, document->beforeRoot(), document->afterRoot()});
+            return;
+        }
+    }
     const Measurement measurement(*this, "undo_stack");
     const QScopedValueRollback<bool> pushing(m_pushingCommand, true);
     // QUndoStack takes ownership and destroys discarded commands on the UI thread.
@@ -1173,6 +1200,14 @@ quint64 TimelineModel::commitRoot(const QString& text, const Root& before, const
         token, mergeId, continuation);
     pushCommand(std::move(command));
     return token;
+}
+
+bool TimelineModel::setName(const QString& name) {
+    if (m_readOnly || !m_root) { return false; }
+    const QString trimmed = name.trimmed();
+    if (trimmed.isEmpty() || trimmed == m_root->nameOr()) { return false; }
+    Document doc = m_root->withName(trimmed);
+    return commitRoot(QStringLiteral("Rename timeline"), m_root, std::make_shared<const Document>(std::move(doc))) != 0;
 }
 
 bool TimelineModel::moveClip(const QString& clipId, double startMs) {
@@ -1342,6 +1377,8 @@ quint64 TimelineModel::applyEdit(const QString& name, const QJsonObject& payload
     }
 
     const auto token = nextCommandToken();
+    const QScopedValueRollback<QString> applying(m_applyingEdit, name);
+    const QScopedValueRollback<QJsonObject> applyingPayload(m_applyingPayload, payload);
     const QHash<QString, QString> musicLabels{
         {QStringLiteral("insert_time"), tr("Insert silence")},
         {QStringLiteral("delete_time"), tr("Delete section")},
@@ -1376,12 +1413,34 @@ bool TimelineModel::setProjectId(const QString& projectId) {
     return installRoot(nextRoot, false, false);
 }
 
-void TimelineModel::registerMedia(const nt::Clip& media) {
+void TimelineModel::registerMedia(const nt::Clip& incoming) {
+    nt::Clip media = incoming;
     const QString key = nt::app::mediaKey(media.node.get());
-    m_media.insert(key, {media.mediaPath, media.originalMediaPath, media.audioPath});
+    const auto previous = m_media.constFind(key);
+    const bool incomingLease = media.media.picture || media.media.audio || media.media.original || media.media.matte;
+    if (previous != m_media.constEnd() && !incomingLease && media.mediaPath.starts_with("pending://") &&
+        (previous->leases.picture || previous->leases.audio || previous->leases.original)) { return; }
+    if (previous != m_media.constEnd() && incomingLease) {
+        if (!media.media.picture) {
+            media.media.picture = previous->leases.picture;
+            media.mediaPath = previous->picture;
+        }
+        if (!media.media.audio) {
+            media.media.audio = previous->leases.audio;
+            media.audioPath = previous->audio;
+        }
+        if (!media.media.original) {
+            media.media.original = previous->leases.original;
+            media.originalMediaPath = previous->originalPicture;
+        }
+    }
+    m_media.insert(key, {media.mediaPath, media.originalMediaPath, media.audioPath, media.media});
     const QString matteId = nt::doc::generatedMatteAssetId(media.node.get());
+    const bool clearMatte = !incomingLease && media.mediaPath.starts_with("error://");
     if (!matteId.isEmpty() && !media.generatedMattePath.empty()) {
         m_mattes.insert(matteId, media.generatedMattePath);
+    } else if (!matteId.isEmpty() && clearMatte) {
+        m_mattes.remove(matteId);
     }
     // D19: update resolved media paths on m_timeline without changing m_root.
     auto next = std::make_shared<nt::Timeline>(*m_timeline);
@@ -1391,6 +1450,7 @@ void TimelineModel::registerMedia(const nt::Clip& media) {
         const auto& sc = m_root->clips[i].get();
         QSet<QString> fields;
         if (nt::app::mediaKey(sc) == key) {
+            clip.media = media.media;
             if (clip.mediaPath != media.mediaPath) { clip.mediaPath = media.mediaPath; fields.insert(QStringLiteral("mediaPath")); }
             if (clip.originalMediaPath != media.originalMediaPath) { clip.originalMediaPath = media.originalMediaPath; fields.insert(QStringLiteral("originalMediaPath")); }
             if (clip.audioPath != media.audioPath) { clip.audioPath = media.audioPath; fields.insert(QStringLiteral("audioPath")); }
@@ -1398,7 +1458,7 @@ void TimelineModel::registerMedia(const nt::Clip& media) {
         const QString clipMatteId = sc.generatedMatte()
             ? sc.generatedMatte()->get().assetId
             : sc.extras.value(u"generatedMatte").toObject().value(u"assetId").toString();
-        if (!matteId.isEmpty() && !media.generatedMattePath.empty() &&
+        if (!matteId.isEmpty() && (!media.generatedMattePath.empty() || clearMatte) &&
             clipMatteId == matteId && clip.generatedMattePath != media.generatedMattePath) {
             clip.generatedMattePath = media.generatedMattePath;
             fields.insert(QStringLiteral("generatedMattePath"));
@@ -1492,6 +1552,13 @@ bool TimelineModel::settleDocument(const QJsonObject& document) {
     if (!installRoot(settledRoot, false, false)) { return false; }
     emit commandSettled();
     return true;
+}
+
+TimelineModel::LastCommand TimelineModel::lastCommand() const {
+    const int count = m_undo->count();
+    if (count <= 0 || m_undo->index() != count) { return {}; }
+    const auto* command = dynamic_cast<const DocumentCommand*>(m_undo->command(count - 1));
+    return command ? LastCommand{command->token(), command->beforeRoot()} : LastCommand{};
 }
 
 bool TimelineModel::settleCommand(quint64 token, const QJsonObject& document) {

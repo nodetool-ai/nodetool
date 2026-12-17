@@ -15,9 +15,6 @@ import ScriptSurface from "../ScriptSurface";
 import mockTheme from "../../../__mocks__/themeMock";
 import type { DocumentLoadState } from "../../../stores/documentSync";
 
-// The look step reaches the generation store, the entity library and the
-// cost estimate. `LookStep.test.tsx` covers what it does; these suites only
-// need it to exist so the flow can mount.
 const boardTab = {
   id: "storyboard:board-1",
   type: "storyboard" as const,
@@ -40,16 +37,6 @@ const scriptTab = {
   mode: "edit" as const,
   title: "Script"
 };
-
-jest.mock("../../../components/setup/storyboard/LookStep", () => ({
-  LookStep: () => null,
-  LookFooterControls: () => null,
-  useLookStep: () => ({
-    canAdvance: true,
-    primaryDetail: undefined,
-    generate: jest.fn(async () => {})
-  })
-}));
 
 jest.mock("@mui/material/useMediaQuery", () => () => false);
 

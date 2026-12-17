@@ -7,7 +7,7 @@ import {
   createTimeOrderedUuid,
   nextUpdatedAtAfter
 } from "./base-model.js";
-import { getPortableDb } from "./db.js";
+import { getPortableDb } from "./db-runtime.js";
 import { skills } from "./schema/skills.js";
 import { isValidSkillDescription, isValidSkillName } from "@nodetool-ai/protocol";
 

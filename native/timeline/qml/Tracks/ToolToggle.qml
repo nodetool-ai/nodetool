@@ -1,10 +1,7 @@
 pragma ComponentBehavior: Bound
-// Mirrors web/src/components/timeline/ToolToggle.tsx: the pointer tools in
-// Premiere's Tools panel order (Select, Track select forward and backward,
-// Ripple edit, Rolling edit, Rate stretch, Cut, Slip, Slide, Hand, Zoom), the
-// Ripple toggle, the three drop modes as one exclusive group, Snap, Linked
-// selection and Follow playhead. Labelled ghost buttons; `compact` shows
-// icons only. Tempo controls plug into the toolbar slot after Snap.
+// Pointer tools (`Select`, `Cut`, and a grouped specialist-tools popover),
+// the drop-mode picker, `Snap`, and the `toolbar` extension slot.
+// Labelled ghost buttons; `compact` collapses labels to icons only.
 import QtQuick
 import NodeTool.Timeline
 import NodeTool.UiPrimitives as Ui
@@ -15,46 +12,104 @@ Row {
     required property ClipGestureController gestures
     property TimelineModel timeline: null
     property TimelineViewState viewState: null
-    property bool followPlayhead: true
     property bool compact: false
     spacing: Ui.Metrics.micro
 
     // JSON records consumed by the shared registry, menu, or control API.
-    readonly property var editTools: [
-        { tool: "trackSelect", action: "trackSelectTool", label: "Track select",
-          description: "Click to select every clip from there on. Shift: that track only",
-          icon: "toolTrackSelect" },
-        { tool: "trackSelectBackward", action: "trackSelectBackwardTool", label: "Track select backward",
-          description: "Click to select every clip up to there. Shift: that track only",
-          icon: "toolTrackSelectBackward" },
-        { tool: "ripple", action: "rippleTool", label: "Ripple edit",
-          description: "Drag an edge. Later clips follow so no gap opens",
-          icon: "toolRipple" },
-        { tool: "roll", action: "rollTool", label: "Rolling edit",
-          description: "Drag a cut. The clip across it gives up what this one gains",
-          icon: "toolRoll" },
-        { tool: "rateStretch", action: "rateStretchTool", label: "Rate stretch",
-          description: "Drag an edge. The clip's speed changes to fill the new length",
-          icon: "toolRateStretch" }
+    readonly property var specialistGroups: [
+        { header: "Trim & edit", items: [
+            { tool: "ripple", action: "rippleTool", label: "Ripple edit",
+              description: "Drag an edge. Later clips follow so no gap opens",
+              icon: "toolRipple" },
+            { tool: "roll", action: "rollTool", label: "Rolling edit",
+              description: "Drag a cut. The clip across it gives up what this one gains",
+              icon: "toolRoll" },
+            { tool: "rateStretch", action: "rateStretchTool", label: "Rate stretch",
+              description: "Drag an edge. The clip's speed changes to fill the new length",
+              icon: "toolRateStretch" },
+            { tool: "slip", action: "slipTool", label: "Slip",
+              description: "Drag a clip to change which part of its source plays",
+              icon: "toolSlip" },
+            { tool: "slide", action: "slideTool", label: "Slide",
+              description: "Drag a clip along its track. The clips on either side trim to follow",
+              icon: "toolSlide" }
+        ]},
+        { header: "Track select", items: [
+            { tool: "trackSelect", action: "trackSelectTool", label: "Track select forward",
+              description: "Click to select every clip from there on. Shift: that track only",
+              icon: "toolTrackSelect" },
+            { tool: "trackSelectBackward", action: "trackSelectBackwardTool", label: "Track select backward",
+              description: "Click to select every clip up to there. Shift: that track only",
+              icon: "toolTrackSelectBackward" }
+        ]},
+        { header: "Navigate", items: [
+            { tool: "hand", action: "handTool", label: "Hand",
+              description: "Drag to scroll the timeline",
+              icon: "toolHand" },
+            { tool: "zoom", action: "zoomTool", label: "Zoom",
+              description: "Click to zoom in at that point. Alt-click zooms out",
+              icon: "toolZoom" }
+        ]}
     ]
-    // JSON records consumed by the shared registry, menu, or control API.
-    readonly property var afterCutTools: [
-        { tool: "slip", action: "slipTool", label: "Slip",
-          description: "Drag a clip to change which part of its source plays",
-          icon: "toolSlip" },
-        { tool: "slide", action: "slideTool", label: "Slide",
-          description: "Drag a clip along its track. The clips on either side trim to follow",
-          icon: "toolSlide" },
-        { tool: "hand", action: "handTool", label: "Hand",
-          description: "Drag to scroll the timeline",
-          icon: "toolHand" },
-        { tool: "zoom", action: "zoomTool", label: "Zoom",
-          description: "Click to zoom in at that point. Alt-click zooms out",
-          icon: "toolZoom" }
+    readonly property var dropModes: [
+        { mode: "overwrite", label: "Overwrite", description: "A drop replaces what it covers", icon: "flipToFront" },
+        { mode: "insert", label: "Insert", description: "A drop pushes later clips right (or Ctrl+drag in any mode)", icon: "keyboardTab" },
+        { mode: "overlap", label: "Overlap", description: "A drop stacks and cross-fades", icon: "layers" }
     ]
+    function findSpecialistTool(toolId) {
+        for (let g = 0; g < specialistGroups.length; ++g) {
+            const items = specialistGroups[g].items
+            for (let i = 0; i < items.length; ++i) {
+                if (items[i].tool === toolId) return items[i]
+            }
+        }
+        return null
+    }
+    function findDropMode(modeId) {
+        for (let i = 0; i < dropModes.length; ++i) {
+            if (dropModes[i].mode === modeId) return dropModes[i]
+        }
+        return dropModes[0]
+    }
     // Re-read the shortcuts when the keyboard layout changes.
     function shortcut(action) {
         return tools.gestures.keyboardPreset !== "" ? tools.gestures.shortcutFor(action) : ""
+    }
+    function buildMoreToolsEntries() {
+        const entries = []
+        const activeTool = tools.gestures.activeTool
+        for (let g = 0; g < specialistGroups.length; ++g) {
+            if (g > 0) entries.push({ separator: true })
+            entries.push({ header: specialistGroups[g].header })
+            const items = specialistGroups[g].items
+            for (let i = 0; i < items.length; ++i) {
+                const t = items[i]
+                entries.push({
+                    id: t.tool,
+                    label: t.label,
+                    icon: t.icon,
+                    shortcut: tools.shortcut(t.action),
+                    tooltip: t.description,
+                    checked: activeTool === t.tool
+                })
+            }
+        }
+        return entries
+    }
+    function buildDropModeEntries() {
+        const entries = []
+        const current = tools.gestures.dropMode
+        for (let i = 0; i < dropModes.length; ++i) {
+            const m = dropModes[i]
+            entries.push({
+                id: m.mode,
+                label: m.label,
+                icon: m.icon,
+                tooltip: m.description,
+                checked: current === m.mode
+            })
+        }
+        return entries
     }
 
     ToolButton {
@@ -67,23 +122,6 @@ Row {
         iconName: "toolSelect"
         onClicked: tools.gestures.activeTool = "select"
     }
-    Repeater {
-        model: tools.editTools
-        delegate: ToolButton {
-            // JSON record supplied by the delegate model.
-            required property var modelData
-            objectName: "tool_" + modelData.tool
-            anchors.verticalCenter: parent.verticalCenter
-            label: modelData.label
-            shortcut: tools.shortcut(modelData.action)
-            description: modelData.description
-            active: tools.gestures.activeTool === modelData.tool
-            compact: tools.compact
-            iconOnly: true
-            iconName: modelData.icon
-            onClicked: tools.gestures.activeTool = modelData.tool
-        }
-    }
     ToolButton {
         objectName: "tool_cut"
         anchors.verticalCenter: parent.verticalCenter
@@ -94,59 +132,57 @@ Row {
         iconName: "contentCut"
         onClicked: tools.gestures.activeTool = "cut"
     }
-    Repeater {
-        model: tools.afterCutTools
-        delegate: ToolButton {
-            // JSON record supplied by the delegate model.
-            required property var modelData
-            objectName: "tool_" + modelData.tool
-            anchors.verticalCenter: parent.verticalCenter
-            label: modelData.label
-            shortcut: tools.shortcut(modelData.action)
-            description: modelData.description
-            active: tools.gestures.activeTool === modelData.tool
-            compact: tools.compact
-            iconOnly: true
-            iconName: modelData.icon
-            onClicked: tools.gestures.activeTool = modelData.tool
+    ToolButton {
+        id: moreToolsButton
+        objectName: "moreToolsButton"
+        anchors.verticalCenter: parent.verticalCenter
+        readonly property var activeSpecialist: tools.findSpecialistTool(tools.gestures.activeTool)
+        label: activeSpecialist ? activeSpecialist.label : "Tools"
+        shortcut: activeSpecialist ? tools.shortcut(activeSpecialist.action) : ""
+        description: activeSpecialist ? activeSpecialist.description : "Trim, track select, and navigation tools"
+        active: activeSpecialist !== null
+        compact: tools.compact
+        iconName: activeSpecialist ? activeSpecialist.icon : "moreHoriz"
+        trailingIconName: "arrowDropDown"
+        menuButton: true
+        menuExpanded: moreToolsMenu.visible
+        onClicked: moreToolsMenu.visible ? moreToolsMenu.close() : moreToolsMenu.openAt(moreToolsButton)
+        Keys.onDownPressed: event => {
+            if (enabled) moreToolsMenu.openAt(moreToolsButton)
+            event.accepted = true
+        }
+        Ui.ContextMenu {
+            id: moreToolsMenu
+            objectName: "moreToolsMenu"
+            entries: tools.gestures.keyboardPreset !== undefined && tools.gestures.activeTool !== undefined
+                ? tools.buildMoreToolsEntries() : []
+            onEntryTriggered: id => { tools.gestures.activeTool = id }
         }
     }
-    ToolButton {
-        objectName: "rippleToggle"
-        anchors.verticalCenter: parent.verticalCenter
-        label: "Ripple edit"
-        description: "Trims and deletes close the gap"
-        active: tools.gestures.rippleMode
-        compact: tools.compact
-        iconName: "swapHoriz"
-        onClicked: tools.gestures.rippleMode = !tools.gestures.rippleMode
-    }
     ToolbarDivider { anchors.verticalCenter: parent.verticalCenter }
-    // Drop mode: one exclusive choice (a radio group).
-    Row {
-        objectName: "dropModeGroup"
+    ToolButton {
+        id: dropModeButton
+        objectName: "dropModeButton"
         anchors.verticalCenter: parent.verticalCenter
-        spacing: Ui.Metrics.micro
-        Accessible.role: Accessible.RadioButton
-        Accessible.name: "Drop mode"
-        Repeater {
-            model: [
-                { mode: "overwrite", label: "Overwrite", description: "A drop replaces what it covers", icon: "flipToFront" },
-                { mode: "insert", label: "Insert", description: "A drop pushes later clips right (or Ctrl+drag in any mode)", icon: "keyboardTab" },
-                { mode: "overlap", label: "Overlap", description: "A drop stacks and cross-fades", icon: "layers" }
-            ]
-            delegate: ToolButton {
-                // JSON record supplied by the delegate model.
-                required property var modelData
-                objectName: "dropMode_" + modelData.mode
-                anchors.verticalCenter: parent.verticalCenter
-                label: modelData.label
-                description: modelData.description
-                active: tools.gestures.dropMode === modelData.mode
-                compact: tools.compact
-                iconName: modelData.icon
-                onClicked: tools.gestures.dropMode = modelData.mode
-            }
+        readonly property var currentDropMode: tools.findDropMode(tools.gestures.dropMode)
+        label: currentDropMode.label
+        accessibleName: "Drop mode: " + currentDropMode.label
+        description: currentDropMode.description
+        compact: tools.compact
+        iconName: currentDropMode.icon
+        trailingIconName: "arrowDropDown"
+        menuButton: true
+        menuExpanded: dropModeMenu.visible
+        onClicked: dropModeMenu.visible ? dropModeMenu.close() : dropModeMenu.openAt(dropModeButton)
+        Keys.onDownPressed: event => {
+            if (enabled) dropModeMenu.openAt(dropModeButton)
+            event.accepted = true
+        }
+        Ui.ContextMenu {
+            id: dropModeMenu
+            objectName: "dropModeMenu"
+            entries: tools.gestures.dropMode !== undefined ? tools.buildDropModeEntries() : []
+            onEntryTriggered: id => { tools.gestures.dropMode = id }
         }
     }
     ToolbarDivider { anchors.verticalCenter: parent.verticalCenter }
@@ -166,26 +202,5 @@ Row {
         slot: "toolbar"
         slotProperties: ({ timeline: tools.timeline, gestures: tools.gestures,
                            viewState: tools.viewState, compact: tools.compact })
-    }
-    ToolbarDivider { anchors.verticalCenter: parent.verticalCenter }
-    ToolButton {
-        objectName: "linkedToggle"
-        anchors.verticalCenter: parent.verticalCenter
-        label: "Linked"
-        description: "Video and its audio move together"
-        active: tools.gestures.linkedSelection
-        compact: tools.compact
-        iconName: tools.gestures.linkedSelection ? "link" : "linkOff"
-        onClicked: tools.gestures.linkedSelection = !tools.gestures.linkedSelection
-    }
-    ToolButton {
-        objectName: "followToggle"
-        anchors.verticalCenter: parent.verticalCenter
-        label: "Follow"
-        description: "The tracks scroll to keep the playhead in view during playback"
-        active: tools.followPlayhead
-        compact: tools.compact
-        iconName: "myLocation"
-        onClicked: tools.followPlayhead = !tools.followPlayhead
     }
 }

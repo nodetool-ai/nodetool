@@ -1277,6 +1277,124 @@ private slots:
         model.clear();
         QCOMPARE(model.rowCount(), 0);
     }
+    void documentProposalForwardsFieldsAndAdvancesSequence() {
+        ChatSession session;
+        session.upsertThread({{"id", "thread-doc"}});
+        session.selectThread("thread-doc");
+        QSignalSpy proposals(&session, &ChatSession::documentProposalReceived);
+
+        session.applyEvent({{"type", "chunk"}, {"thread_id", "thread-doc"}, {"content", "Reviewing"}, {"chat_seq", 1}});
+        session.applyEvent({{"type", "document_proposal"},
+                            {"proposal_id", "prop-1"},
+                            {"asset_id", "asset-doc-1"},
+                            {"thread_id", "thread-doc"},
+                            {"turn_id", "turn-1"},
+                            {"base_content", "# Old\n"},
+                            {"proposed_content", "# New\n"},
+                            {"chat_seq", 2}});
+        session.applyEvent({{"type", "chunk"}, {"thread_id", "thread-doc"}, {"content", " done"}, {"done", true}, {"chat_seq", 3}});
+
+        QCOMPARE(proposals.size(), 1);
+        const auto proposal = proposals.at(0).at(0).toMap();
+        QCOMPARE(proposal.value("proposal_id").toString(), QStringLiteral("prop-1"));
+        QCOMPARE(proposal.value("asset_id").toString(), QStringLiteral("asset-doc-1"));
+        QCOMPARE(proposal.value("thread_id").toString(), QStringLiteral("thread-doc"));
+        QCOMPARE(proposal.value("turn_id").toString(), QStringLiteral("turn-1"));
+        QCOMPARE(proposal.value("base_content").toString(), QStringLiteral("# Old\n"));
+        QCOMPARE(proposal.value("proposed_content").toString(), QStringLiteral("# New\n"));
+        QVERIFY(session.error().isEmpty());
+        QCOMPARE(session.turnStatus(), QStringLiteral("idle"));
+        QCOMPARE(session.messages()->rowCount(), 1);
+        QCOMPARE(session.messages()->data(session.messages()->index(0, 0), MessageModel::TextRole).toString(),
+                 QStringLiteral("Reviewing done"));
+        auto *model = qobject_cast<MessageModel *>(session.messages());
+        QVERIFY(model);
+        QCOMPARE(partsFor(*model, 0)->rowCount(), 0);
+
+        // Proposals without thread_id still forward without touching message models.
+        session.applyEvent({{"type", "document_proposal"},
+                            {"proposal_id", "prop-2"},
+                            {"asset_id", "asset-doc-2"},
+                            {"turn_id", "turn-2"},
+                            {"base_content", "A"},
+                            {"proposed_content", "B"}});
+        QCOMPARE(proposals.size(), 2);
+        QCOMPARE(proposals.at(1).at(0).toMap().value("proposal_id").toString(), QStringLiteral("prop-2"));
+        QCOMPARE(proposals.at(1).at(0).toMap().value("thread_id").toString(), QString());
+    }
+    void evictingMergedGroupRemovesSecondaryIds() {
+        MessageModel model;
+        // Row 0 is a merged tool-call group combining m0-a and m0-b.
+        model.upsert({{"id", "m0-a"},
+                      {"role", "assistant"},
+                      {"content", ""},
+                      {"tool_calls", QJsonArray{QJsonObject{{"id", "tc-a"}, {"name", "search"}, {"args", QJsonObject{}}}}}});
+        model.upsert({{"id", "m0-b"},
+                      {"role", "assistant"},
+                      {"content", ""},
+                      {"tool_calls", QJsonArray{QJsonObject{{"id", "tc-b"}, {"name", "search"}, {"args", QJsonObject{}}}}}});
+        QCOMPARE(model.rowCount(), 1);
+        for (int i = 1; i < 10000; ++i) {
+            model.upsert({{"id", QStringLiteral("msg-%1").arg(i)},
+                          {"role", "user"},
+                          {"content", QStringLiteral("m%1").arg(i)}});
+        }
+        QCOMPARE(model.rowCount(), 10000);
+        // Evict row 0 (the merged group).
+        model.upsert({{"id", "msg-10000"}, {"role", "user"}, {"content", "evict"}});
+        QCOMPARE(model.rowCount(), 10000);
+        // Subsequent lookups or upserts for the evicted secondary id must not index negatively.
+        QVERIFY(!model.addResolvedPart("m0-b", {{"type", "image"}, {"originalMedia", "x"}}));
+        model.upsert({{"id", "m0-b"}, {"role", "assistant"}, {"content", "replayed"}});
+        QCOMPARE(model.rowCount(), 10000);
+        QCOMPARE(model.data(model.index(model.rowCount() - 1), MessageModel::MessageIdRole).toString(),
+                 QStringLiteral("m0-b"));
+    }
+    void clearDetachesPartModelChildrenBeforeDeleting() {
+        MessageModel model;
+        model.upsert({{"id", "ev-1"},
+                      {"type", "task_update"},
+                      {"agent_execution_id", "exec-1"},
+                      {"event", "task_created"},
+                      {"task", QJsonObject{{"id", "task-1"},
+                                           {"title", "Build"},
+                                           {"steps", QJsonArray{QJsonObject{{"id", "step-1"}, {"instructions", "Compile"}}}}}}});
+        QCOMPARE(model.rowCount(), 1);
+        QPointer<QAbstractItemModel> parts = partsFor(model, 0);
+        QVERIFY(parts != nullptr);
+        const auto before = parts->data(parts->index(0, 0), PartModel::ModelDataRole).toMap();
+        QVERIFY(before.value("childModel").value<QAbstractItemModel *>() != nullptr);
+
+        model.clear();
+        // Immediately after clear(), PartModel must not expose any child model pointer.
+        const auto after = parts->data(parts->index(0, 0), PartModel::ModelDataRole).toMap();
+        QVERIFY(after.value("childModel").value<QAbstractItemModel *>() == nullptr);
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QVERIFY(parts == nullptr);
+    }
+    void reduceNestedIgnoresEmptyStepIds() {
+        MessageModel model;
+        model.upsert({{"id", "ev-empty-1"},
+                      {"type", "task_update"},
+                      {"agent_execution_id", "exec-empty"},
+                      {"event", "task_created"},
+                      {"task", QJsonObject{{"id", "task-1"},
+                                           {"title", "Task"},
+                                           {"steps", QJsonArray{QJsonObject{{"id", ""}, {"instructions", "No id"}},
+                                                                QJsonObject{{"id", "step-ok"}, {"instructions", "Valid"}}}}}}});
+        // Empty step_id step_result must not mutate m_indices or crash.
+        model.upsert({{"id", "ev-empty-2"},
+                      {"type", "step_result"},
+                      {"agent_execution_id", "exec-empty"},
+                      {"step", QJsonObject{{"id", ""}}},
+                      {"result", "ignored"}});
+        model.upsert({{"id", "ev-empty-3"},
+                      {"type", "step_result"},
+                      {"agent_execution_id", "exec-empty"},
+                      {"step", QJsonObject{{"id", "step-ok"}}},
+                      {"result", "done"}});
+        QCOMPARE(model.rowCount(), 1);
+    }
 };
 QTEST_MAIN(ChatModelTests)
 #include "ChatModelTests.moc"

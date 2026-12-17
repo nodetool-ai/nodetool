@@ -411,8 +411,8 @@ const ApplicationSurface = ({
         <ModeSwitch<ApplicationView>
           ariaLabel={t("i18n-next51.application.appView")}
           options={[
-            { value: "run", label: t("i18n-next51.application.run") },
-            { value: "design", label: t("i18n-next51.application.design") },
+            { value: "run", label: t("simple_entry.modes.use") },
+            { value: "design", label: t("simple_entry.modes.edit") },
             { value: "settings", label: t("i18n-next51.application.settings") }
           ]}
           value={view}

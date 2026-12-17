@@ -9,10 +9,9 @@ import { stagePackageAssets } from "./lib/stage-package-assets.mjs";
  * Usage:
  *   node scripts/bundle-backend.mjs [--out <dir>] [--profile desktop|server|timeline]
  *
- * The timeline profile is the desktop profile without Dawn (webgpu) and
- * node-web-audio-api. The NodeTool Timeline app renders and mixes in C++, and
- * its assistant gets no server tools that load either package. Both load
- * lazily, so the server starts without them.
+ * The timeline profile is the desktop profile without Dawn (webgpu). The
+ * NodeTool Timeline app renders in C++, and its assistant gets no server tools
+ * that load it. It loads lazily, so the server starts without it.
  *                                   [--with-migrate]
  *
  * Defaults preserve the Electron flow: --out electron/backend-bundle,
@@ -28,6 +27,7 @@ import { stagePackageAssets } from "./lib/stage-package-assets.mjs";
  *   <out>/js-sandbox-worker/worker-entry.js
  *                             — QuickJS sandbox worker thread entry
  *   <out>/native-host-bin.js  — Chrome extension native messaging host
+ *   <out>/search-indexer.mjs  — library indexer child the server forks
  *   <out>/db-migrate.mjs      — bundled migration runner (--with-migrate only)
  */
 
@@ -63,6 +63,13 @@ const NATIVE_HOST_ENTRY_POINT = path.join(
   "native-host-bin.js"
 );
 const MIGRATE_ENTRY_POINT = path.join(__dirname, "db-migrate.mjs");
+const SEARCH_INDEXER_ENTRY_POINT = path.join(
+  ROOT_DIR,
+  "packages",
+  "websocket",
+  "dist",
+  "search-indexer-main.js"
+);
 const SANDBOX_WORKER_ENTRY_POINT = path.join(
   ROOT_DIR,
   "packages",
@@ -121,16 +128,13 @@ const PROFILE = OPTIONS.profile;
 // timelines through the same GPU compositor the editor previews with, on
 // lavapipe in the container (D9, docs/plans/motion-graphics.md).
 // Packages the timeline profile does not stage.
-const TIMELINE_OMITTED_PACKAGES = new Set(["webgpu", "node-web-audio-api"]);
+const TIMELINE_OMITTED_PACKAGES = new Set(["webgpu"]);
 
 const REQUIRED_EXTERNAL_PACKAGES = [
   "@opentelemetry/api",
   "sharp",
-  "better-sqlite3",
   "@jitl/quickjs-ng-wasmfile-release-sync",
   "mediabunny",
-  "@mediabunny/server",
-  "node-av",
   "webgpu",
   "esbuild",
 ].filter((pkg) => PROFILE !== "timeline" || !TIMELINE_OMITTED_PACKAGES.has(pkg));
@@ -138,7 +142,6 @@ const REQUIRED_EXTERNAL_PACKAGES = [
 // Staged into _modules/ on every profile.
 const COMMON_EXTERNAL_PACKAGES = [
   // Native modules (contain .node binaries)
-  "better-sqlite3",
   "sqlite-vec",
   "sharp",
   // Dawn. The GPU compositor behind nodetool.image.* and RenderTimeline needs
@@ -153,9 +156,6 @@ const COMMON_EXTERNAL_PACKAGES = [
   // "already copied" — shipping a native binary from a different sharp major.
   // Letting sharp's optionalDependencies drive staging resolves them from
   // sharp's own directory, so JS and binary always match.
-  // node-web-audio-api is a prod dependency of @nodetool-ai/audio-nodes,
-  // which is in the websocket closure via base-nodes — every profile needs it.
-  "node-web-audio-api",
   // onnxruntime-node is intentionally NOT staged: @huggingface/transformers is
   // a devDependency only, so no runtime import path exists in the packaged
   // backend. On desktop those nodes install via the Package Manager.
@@ -169,12 +169,9 @@ const COMMON_EXTERNAL_PACKAGES = [
   // Large optional packages (dynamic await import())
   "@napi-rs/canvas",
   "chart.js",
-  // The sandbox uses Mediabunny in browsers and on Node. Keep both packages
-  // external in the backend so the server adapter registers codecs on the
-  // same Mediabunny module instance used by the sandbox media bridge.
+  // The sandbox uses pure-JS Mediabunny in browsers and on Node for container
+  // demuxing and muxing. Keep it external so one module instance is shared.
   "mediabunny",
-  "@mediabunny/server",
-  "node-av",
   // Modules that source code lazy-imports but whose own top-level imports
   // would be hoisted into server.mjs if inlined, defeating the lazy intent.
   // Same trap waits for any package that side-effects at module init.
@@ -786,10 +783,6 @@ async function copyExternalPackages() {
       const optionalDeps = pkgJson.optionalDependencies ?? {};
       const deps = { ...(pkgJson.dependencies ?? {}), ...optionalDeps };
       for (const depName of Object.keys(deps)) {
-        // node-av uses werift only for optional WebRTC sources. Sandbox media
-        // operations read in-memory files, so staging that graph adds weight
-        // without providing a reachable runtime path.
-        if (pkgName === "node-av" && depName === "werift") continue;
         // Skip packages that are external for esbuild but must NOT be staged.
         // These are loaded via runtime try/catch with a fallback (e.g. linkedom
         // → canvas) and copying them would trigger a node-gyp rebuild.
@@ -977,81 +970,6 @@ async function pruneTargetedPackages(modulesDir) {
     await remove(path.join(pdfjsDir, "web"));
   }
 
-  // node-av's postinstall downloads an FFmpeg CLI build into node-av/binary/
-  // for its optional node-av/ffmpeg export, which the backend never imports.
-  // Media runs in process on libav through node-av.node. Keep only .node
-  // files there, since node-av's binding also looks for node-av.node in it.
-  const nodeAvBinaryDir = path.join(modulesDir, "node-av", "binary");
-  if (fs.existsSync(nodeAvBinaryDir)) {
-    for (const entry of await fsp.readdir(nodeAvBinaryDir)) {
-      if (!entry.endsWith(".node")) {
-        await remove(path.join(nodeAvBinaryDir, entry));
-      }
-    }
-  }
-
-  return reclaimed;
-}
-
-/**
- * node-web-audio-api ships one prebuilt .node per platform/arch at the
- * package root (node-web-audio-api.<platform>-<arch>[-<abi>].node — see its
- * load-native.cjs). Delete the prebuilds that can't load on the bundle
- * target. Guard: never delete anything unless a prebuild matching
- * TARGET_PLATFORM/TARGET_ARCH is confirmed present, so a wrong
- * NODETOOL_BUNDLE_PLATFORM leaves the package untouched. On darwin every
- * darwin prebuild is kept for after-pack.cjs to trim. On linux both -gnu
- * and -musl variants of the target arch are kept, and unknown-token files
- * (e.g. a local node-web-audio-api.build-release.node) are never touched.
- * Returns bytes reclaimed.
- */
-async function pruneWebAudioPrebuilds(modulesDir) {
-  const pkgDir = path.join(modulesDir, "node-web-audio-api");
-  if (!fs.existsSync(pkgDir)) return 0;
-
-  const KNOWN_PLATFORMS = new Set(["darwin", "linux", "win32"]);
-  const binRe = /^node-web-audio-api\.(.+)\.node$/;
-
-  // Token examples: darwin-arm64, linux-x64-gnu, linux-arm64-musl,
-  // linux-arm-gnueabihf, win32-x64-msvc.
-  const parseToken = (token) => {
-    const [platform, arch = ""] = token.split("-");
-    return { platform, arch };
-  };
-
-  let targetMatched = false;
-  const removable = [];
-  for (const file of await fsp.readdir(pkgDir)) {
-    const match = file.match(binRe);
-    if (!match) continue;
-    const { platform, arch } = parseToken(match[1]);
-    if (!KNOWN_PLATFORMS.has(platform)) continue; // local builds etc. — keep
-    if (platform === TARGET_PLATFORM && arch === TARGET_ARCH) {
-      targetMatched = true;
-    } else if (platform === "darwin" && TARGET_PLATFORM === "darwin") {
-      // One macOS bundle feeds both the arm64 and x64 apps. after-pack.cjs
-      // removes the other arch's prebuild from each app.
-      continue;
-    } else {
-      removable.push(file);
-    }
-  }
-
-  if (!targetMatched) {
-    console.warn(
-      `  Warning: no node-web-audio-api prebuild matches ` +
-        `${TARGET_PLATFORM}/${TARGET_ARCH} — check NODETOOL_BUNDLE_PLATFORM/` +
-        `NODETOOL_BUNDLE_ARCH; leaving all prebuilds in place`
-    );
-    return 0;
-  }
-
-  let reclaimed = 0;
-  for (const file of removable) {
-    const full = path.join(pkgDir, file);
-    reclaimed += (await fsp.stat(full)).size;
-    await fsp.rm(full);
-  }
   return reclaimed;
 }
 
@@ -1063,9 +981,8 @@ async function pruneWebAudioPrebuilds(modulesDir) {
  * Bundle the Postgres migration runner (scripts/db-migrate.mjs) into a single
  * <out>/db-migrate.mjs. @nodetool-ai/models and postgres are pure JS
  * (migrations are code-defined in packages/models/src/migrations/versions.ts,
- * no import.meta.url asset loads), so they bundle in. Native modules stay
- * external — models statically imports better-sqlite3, which _modules/
- * provides at runtime.
+ * no import.meta.url asset loads), so they bundle in. SQLite uses Node's
+ * built-in `node:sqlite`.
  */
 async function buildMigrateBundle() {
   console.log("\nBundling migration runner (db-migrate.mjs)...");
@@ -1126,6 +1043,34 @@ async function buildSandboxWorkerBundle() {
     logLevel: "warning",
   });
   console.log("  Wrote js-sandbox-worker/worker-entry.js");
+}
+
+/**
+ * Bundle the library indexer child into <out>/search-indexer.mjs.
+ *
+ * The server forks it (`searchIndexerEntry` in search-indexer.ts looks for it
+ * next to its own import.meta.url, which here is server.mjs). Without it the
+ * child forks server.mjs and loads the whole server to run the indexer.
+ */
+async function buildSearchIndexerBundle() {
+  console.log("\nBundling library indexer (search-indexer.mjs)...");
+  await esbuild.build({
+    ...backendServerBuildOptions,
+    entryPoints: [SEARCH_INDEXER_ENTRY_POINT],
+    outfile: path.join(BUNDLE_DIR, "search-indexer.mjs"),
+    external: ESBUILD_EXTERNAL_PACKAGES,
+    define: {
+      __NODETOOL_VERSION__: JSON.stringify(await readBackendVersion()),
+    },
+    banner: {
+      js: [
+        'import { createRequire as __ntCreateRequire } from "node:module";',
+        "const require = __ntCreateRequire(import.meta.url);",
+      ].join("\n"),
+    },
+    logLevel: "warning",
+  });
+  console.log("  Wrote search-indexer.mjs");
 }
 
 // The child must remain a separate executable beside the flattened server.
@@ -1310,10 +1255,6 @@ async function main() {
   const targetedBytes = await pruneTargetedPackages(modulesDir);
   console.log(
     `  Targeted prune reclaimed ${(targetedBytes / 1024 / 1024).toFixed(1)} MB`
-  );
-  const webAudioBytes = await pruneWebAudioPrebuilds(modulesDir);
-  console.log(
-    `  node-web-audio-api prune reclaimed ${(webAudioBytes / 1024 / 1024).toFixed(1)} MB`
   );
 
   // --- Stage registered package runtime assets next to server.mjs ---
@@ -1593,6 +1534,7 @@ async function main() {
   await buildSandboxWorkerBundle();
   await buildNativeHostBundle();
   await buildPreviewRenderChildBundle();
+  await buildSearchIndexerBundle();
 
   // --- Migration runner entry (opt-in) ---
   if (OPTIONS.withMigrate) {

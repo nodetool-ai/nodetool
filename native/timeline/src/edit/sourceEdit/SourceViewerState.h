@@ -1,5 +1,4 @@
 #pragma once
-#include "server/AssetCache.h"
 
 class QQmlEngine;
 class QJSEngine;
@@ -8,8 +7,10 @@ class QJSEngine;
 #include "SourceMonitor.h"
 #include "SourceRange.h"
 #include <QObject>
+#include <QString>
 #include <QVariantMap>
 #include <QtQmlIntegration/qqmlintegration.h>
+#include <concepts>
 
 class SourceViewerState : public QObject {
     Q_OBJECT

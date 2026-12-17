@@ -9,7 +9,7 @@
  * test can reach without a network call.
  */
 
-import { isObjectLike } from "@nodetool-ai/protocol";
+import { isObjectLike } from "@nodetool-ai/protocol/guest";
 import type {
   ChatCompletionResponse,
   ChatCompletionUsage

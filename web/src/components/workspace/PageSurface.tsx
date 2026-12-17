@@ -3,10 +3,13 @@ import { useTranslation } from "react-i18next";
 
 import { isCloudProfile } from "../../lib/runtimeConfig";
 import { EmptyState, LoadingSpinner } from "../ui_primitives";
-import { type PageTabKey } from "./pageTabs";
+import { PAGE_TAB_TITLES, type PageTabKey } from "./pageTabs";
 
 const AssetExplorer = React.lazy(() => import("../assets/AssetExplorer"));
+const DocumentsPage = React.lazy(() => import("../portal/DocumentsPage"));
 const TutorialsPage = React.lazy(() => import("../tutorials/TutorialsPage"));
+const AppsPage = React.lazy(() => import("../portal/AppsPage"));
+const WorkflowsPage = React.lazy(() => import("../portal/WorkflowsPage"));
 const ExamplesPage = React.lazy(() => import("../portal/ExamplesPage"));
 const CostsDashboard = React.lazy(() => import("../costs/CostsDashboard"));
 const ModelsPage = React.lazy(
@@ -22,10 +25,14 @@ const LipsyncStudio = React.lazy(() => import("../lipsync/LipsyncStudio"));
 const EffectsGallery = React.lazy(() => import("../effects/EffectsGallery"));
 const MemoryPage = React.lazy(() => import("../memory/MemoryPage"));
 const AdminPage = React.lazy(() => import("../admin/AdminPage"));
+const ScenesPage = React.lazy(() => import("../simple_mode/ScenesPage"));
 
 const PAGE_COMPONENTS = {
   assets: AssetExplorer,
+  documents: DocumentsPage,
   tutorials: TutorialsPage,
+  apps: AppsPage,
+  workflows: WorkflowsPage,
   examples: ExamplesPage,
   costs: CostsDashboard,
   models: ModelsPage,
@@ -36,7 +43,8 @@ const PAGE_COMPONENTS = {
   effects: EffectsGallery,
   memory: MemoryPage,
   settings: SettingsPage,
-  admin: AdminPage
+  admin: AdminPage,
+  scenes: ScenesPage
 } satisfies Record<PageTabKey, React.ComponentType>;
 
 const surfaceStyle: React.CSSProperties = {
@@ -83,7 +91,9 @@ interface PageSurfaceProps {
  */
 const PageSurface = ({ pageKey }: PageSurfaceProps) => {
   const { t } = useTranslation();
-  const pageTitle = t(`i18n-next51.page.titles.${pageKey}`);
+  const pageTitle = t(`i18n-next51.page.titles.${pageKey}`, {
+    defaultValue: PAGE_TAB_TITLES[pageKey]
+  });
   if (LOCAL_ONLY_PAGES.has(pageKey) && isCloudProfile()) {
     return (
       <div style={surfaceStyle} aria-label={pageTitle}>

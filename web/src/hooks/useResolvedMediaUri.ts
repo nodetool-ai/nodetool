@@ -16,7 +16,7 @@
  * renders nothing rather than a URL known to fail.
  */
 
-import { useQueries, useQuery } from "@tanstack/react-query";
+import { skipToken, useQueries, useQuery } from "@tanstack/react-query";
 
 import { useAssetStore } from "../stores/AssetStore";
 import { useImageThumbnail } from "./useImageThumbnail";
@@ -110,7 +110,7 @@ export function useResolvedMedia(source: MediaLocator): ResolvedMedia {
     isError
   } = useQuery({
     queryKey: ["asset", assetId],
-    queryFn: () => getAsset(assetId as string),
+    queryFn: assetId ? () => getAsset(assetId) : skipToken,
     enabled: needsAsset,
     staleTime: ASSET_STALE_TIME
   });
@@ -171,7 +171,7 @@ export function useResolvedMediaUris(
   const results = useQueries({
     queries: parts.map(({ assetId }, i) => ({
       queryKey: ["asset", assetId],
-      queryFn: () => getAsset(assetId as string),
+      queryFn: assetId ? () => getAsset(assetId) : skipToken,
       enabled: staticUrls[i] === null && Boolean(assetId),
       staleTime: ASSET_STALE_TIME
     }))

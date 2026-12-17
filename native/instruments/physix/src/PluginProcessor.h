@@ -1,5 +1,6 @@
 #pragma once
 
+#include "dsp/DspSafety.h"
 #include "dsp/MidiFilePlayer.h"
 #include "dsp/PianoPresets.h"
 #include "dsp/PianoSynth.h"
@@ -75,10 +76,30 @@ private:
     mutable std::mutex                 irNameMutex_;
     juce::String                       loadedIRName_{ "2D Spruce FDTD IR" };
 
-    mutable std::mutex     telemetryMutex_;
-    physix::SynthTelemetry latestTelemetry_;
-    std::atomic<bool>      midiSustainDown_{ false };
-    int                    currentPresetIndex_ = 0;
+    // Cached lock-free APVTS parameter pointers (populated once in constructor; zero per-block lookups)
+    static_assert(std::atomic<float>::is_always_lock_free, "APVTS atomic<float> must be lock-free");
+    std::atomic<float>* pParadigm_        = nullptr;
+    std::atomic<float>* pWgInterp_        = nullptr;
+    std::atomic<float>* pHammerStiffness_ = nullptr;
+    std::atomic<float>* pHammerNonlin_    = nullptr;
+    std::atomic<float>* pHammerHyst_      = nullptr;
+    std::atomic<float>* pStrikePos_       = nullptr;
+    std::atomic<float>* pInharmonicity_   = nullptr;
+    std::atomic<float>* pAirDamping_      = nullptr;
+    std::atomic<float>* pViscoLoss_       = nullptr;
+    std::atomic<float>* pUnisonDetune_    = nullptr;
+    std::atomic<float>* pFdtdOversample_  = nullptr;
+    std::atomic<float>* pBoardMix_        = nullptr;
+    std::atomic<float>* pBoardDecay_      = nullptr;
+    std::atomic<float>* pSympathetic_     = nullptr;
+    std::atomic<float>* pSustain_         = nullptr;
+    std::atomic<float>* pIrEnabled_       = nullptr;
+    std::atomic<float>* pMasterGain_      = nullptr;
+
+    physix::MidiFilePlayer::BlockEvents            midiPlayerEvents_{};
+    physix_rt::TripleBuffer<physix::SynthTelemetry> telemetryBuffer_{};
+    std::atomic<bool>                              midiSustainDown_{ false };
+    int                                            currentPresetIndex_ = 0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PhysixPianoAudioProcessor)
 };

@@ -164,6 +164,7 @@ export const ShotRenderDialog: React.FC<ShotRenderDialogProps> = ({
   const [pickedStill, setPickedStill] = useState<ImageModelValue | null>(null);
   const [pickedClip, setPickedClip] = useState<VideoModelValue | null>(null);
 
+  // SAFETY: clipTaskForShot returns the task names that ClipModelTask enumerates.
   const clipTask = clipTaskForShot(shot) as ClipModelTask;
   // A keyframe shot animates its still, so there is nothing to animate yet.
   const needsStill = shotRenderMode(shot) === "keyframe" && !shot.keyframe;

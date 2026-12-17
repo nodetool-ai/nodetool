@@ -1,7 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getNodeMetadata } from "@nodetool-ai/node-sdk";
 import { isCloudNodeType } from "@nodetool-ai/protocol";
-import { Wan2GPClient, type ProcessingContext, type Wan2GPRecord } from "@nodetool-ai/runtime";
+import {
+  Wan2GPClient,
+  Wan2GPProvider,
+  type ProcessingContext,
+  type Wan2GPRecord
+} from "@nodetool-ai/runtime";
 import {
   WAN2GP_NODES,
   Wan2GPGenerateNode,
@@ -77,6 +82,20 @@ function stubClient(options: { job?: Wan2GPRecord; output?: Uint8Array; capabili
 
 function submitted(calls: Array<[string, ...unknown[]]>): Wan2GPRecord {
   return calls.find(([name]) => name === "submit")?.[1] as Wan2GPRecord;
+}
+
+function wan2gpContext(extra: Record<string, unknown> = {}): ProcessingContext {
+  const provider = new Wan2GPProvider();
+  return {
+    getProvider: async (id: string) => {
+      if (id !== "wangp") throw new Error(`Unexpected provider: ${id}`);
+      return provider;
+    },
+    getSetting: async () => null,
+    getSecret: async () => null,
+    postMessage: () => undefined,
+    ...extra
+  } as unknown as ProcessingContext;
 }
 
 const imageRef = { type: "image", uri: "", data: PNG.toString("base64") };
@@ -160,11 +179,11 @@ describe("TextToVideo", () => {
     const node = new Wan2GPTextToVideoNode({ prompt: "a fox", loras: ["l1"], lora_multipliers: [0.8], negative_prompt: "blur" });
     node.__node_id = "n1";
     const messages: unknown[] = [];
-    const context = {
+    const context = wan2gpContext({
       postMessage: (message: unknown) => messages.push(message),
       getSetting: async () => null,
       getSecret: async (key: string) => (key === "WAN2GP_MCP_TOKEN" ? "tok" : null)
-    } as unknown as ProcessingContext;
+    });
     const result = await node.process(context);
     expect(connect).toHaveBeenCalledWith("http://127.0.0.1:7866/mcp", {
       maxTransferBytes: 512 * 1024 ** 2,
@@ -194,29 +213,35 @@ describe("TextToVideo", () => {
 
   it("rejects an empty prompt and a size off the grid before connecting", async () => {
     const { connect } = stubClient();
-    await expect(new Wan2GPTextToVideoNode({ prompt: " " }).process()).rejects.toThrow("Prompt is required");
-    await expect(new Wan2GPTextToVideoNode({ prompt: "x", width: 100 }).process()).rejects.toThrow(/multiple of 16/);
+    await expect(new Wan2GPTextToVideoNode({ prompt: " " }).process(wan2gpContext())).rejects.toThrow("Prompt is required");
+    await expect(new Wan2GPTextToVideoNode({ prompt: "x", width: 100 }).process(wan2gpContext())).rejects.toThrow(/multiple of 16/);
     expect(connect).not.toHaveBeenCalled();
   });
 
   it("closes the session when the generation fails", async () => {
     const { client } = stubClient({ job: doneJob("image", "x.png") });
-    await expect(new Wan2GPTextToVideoNode({ prompt: "x" }).process()).rejects.toThrow(/returned image output/);
+    await expect(new Wan2GPTextToVideoNode({ prompt: "x" }).process(wan2gpContext())).rejects.toThrow(/returned image output/);
     expect(client.close).toHaveBeenCalled();
+  });
+
+  it("requires a processing context with provider access", async () => {
+    await expect(new Wan2GPTextToVideoNode({ prompt: "x" }).process()).rejects.toThrow(
+      /processing context with provider access/
+    );
   });
 });
 
 describe("ImageToVideo", () => {
   it("uploads the image and starts from it", async () => {
     const { calls } = stubClient();
-    await new Wan2GPImageToVideoNode({ image: imageRef, prompt: "moves" }).process();
+    await new Wan2GPImageToVideoNode({ image: imageRef, prompt: "moves" }).process(wan2gpContext());
     expect(calls[0]).toEqual(["uploadMedia", "image.png", PNG.length]);
     expect(submitted(calls)).toMatchObject({ model_type: "i2v_2_2", image_start: "media:image.png", image_prompt_type: "S" });
   });
 
   it("needs an image", async () => {
     stubClient();
-    await expect(new Wan2GPImageToVideoNode({ prompt: "x" }).process()).rejects.toThrow(/starting image/);
+    await expect(new Wan2GPImageToVideoNode({ prompt: "x" }).process(wan2gpContext())).rejects.toThrow(/starting image/);
   });
 });
 
@@ -235,7 +260,7 @@ describe("Generate", () => {
       video_mask: video,
       source_video: video,
       audio
-    }).process();
+    }).process(wan2gpContext());
     const settings = submitted(calls);
     expect(settings).toMatchObject({
       model_type: "qwen_image_edit_20B",
@@ -265,7 +290,7 @@ describe("Generate", () => {
       settings: { video_prompt_type: "mine" },
       custom_file: { type: "asset", uri: "", data: Buffer.from("X:1").toString("base64") },
       custom_file_name: "score.abc"
-    }).process();
+    }).process(wan2gpContext());
     expect(calls.find(([name]) => name === "uploadFile")).toEqual(["uploadFile", "score.abc"]);
     expect(submitted(calls)).toMatchObject({
       custom_guide: "@documents/uploads/1/score.abc",
@@ -277,14 +302,14 @@ describe("Generate", () => {
 
   it("returns a 3D model with its format", async () => {
     stubClient({ job: doneJob("3d", "mesh.glb"), output: new Uint8Array([1]) });
-    const result = await new Wan2GPGenerateNode({ model_type: "hunyuan3d" }).process();
+    const result = await new Wan2GPGenerateNode({ model_type: "hunyuan3d" }).process(wan2gpContext());
     expect(result.output).toEqual({ type: "model_3d", uri: "", data: "AQ==", format: "glb", content_type: "model/gltf-binary" });
   });
 
   it("asks for the custom file name before any upload", async () => {
     const { calls } = stubClient();
     await expect(
-      new Wan2GPGenerateNode({ model_type: "wanmove", custom_file: { type: "asset", uri: "", data: "AA==" } }).process()
+      new Wan2GPGenerateNode({ model_type: "wanmove", custom_file: { type: "asset", uri: "", data: "AA==" } }).process(wan2gpContext())
     ).rejects.toThrow(/Set custom_file_name/);
     expect(calls).toEqual([]);
   });
@@ -309,7 +334,7 @@ describe("ListModels", () => {
       media_input: " image ",
       capability: "text_to_image",
       limit: 5
-    }).process();
+    }).process(wan2gpContext());
     expect(calls[0]).toEqual(["search", "flux", { main_output: "image", inputs: "image", capabilities: ["text_to_image"] }, 5]);
     expect(result.output).toEqual([{ model_type: "flux", name: "Flux", family: "flux", capabilities: ["text_to_image"] }]);
   });

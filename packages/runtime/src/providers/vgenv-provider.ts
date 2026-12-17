@@ -143,7 +143,10 @@ export class VgenvProvider extends BaseProvider {
   }
 
   override async referenceToVideo(inputs: ReferenceToVideoInputs, params: ReferenceToVideoParams): Promise<Uint8Array> {
-    if (inputs.videos.some((video) => video.length > 0)) {
+    if (
+      inputs.videos.some((video) => video.length > 0) ||
+      (inputs.audios ?? []).some((audio) => audio.length > 0)
+    ) {
       throw new Error("vgenv reference-to-video accepts images only");
     }
     const images = inputs.images.filter((image) => image.length > 0);

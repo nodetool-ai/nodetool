@@ -11,16 +11,16 @@ describe("NodetoolProvider task routing", () => {
   it("routes text-to-image through the catalog's default delegate", async () => {
     const provider = new NodetoolProvider();
     await expect(
-      provider.textToImage({ model: model("nodetool/flux-schnell"), prompt: "cat" })
-    ).rejects.toThrow(/missing NODETOOL_PLATFORM_FAL_KEY/);
+      provider.textToImage({ model: model("nodetool/seedream"), prompt: "cat" })
+    ).rejects.toThrow(/missing NODETOOL_PLATFORM_COMFY_KEY/);
   });
 
-  it("rejects a video model without reference_to_video before delegation", async () => {
+  it("rejects a non-video model on reference_to_video before delegation", async () => {
     const provider = new NodetoolProvider();
     await expect(
       provider.referenceToVideo(
         { images: [new Uint8Array([1])], videos: [] },
-        { model: model("nodetool/hailuo-fast"), prompt: "cat" }
+        { model: model("nodetool/seedream"), prompt: "cat" }
       )
     ).rejects.toThrow(/does not support reference_to_video/);
   });

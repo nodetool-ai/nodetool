@@ -3,10 +3,54 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
 #include <vector>
 
 namespace choirx
 {
+
+namespace reverb_detail
+{
+inline uint32_t nextPowerOfTwo(uint32_t v) noexcept
+{
+    if (v <= 2u) return 2u;
+    --v;
+    v |= v >> 1u;
+    v |= v >> 2u;
+    v |= v >> 4u;
+    v |= v >> 8u;
+    v |= v >> 16u;
+    return v + 1u;
+}
+
+inline float readHermitePow2(const float* buf, uint32_t mask, uint32_t writePos, float delaySamples) noexcept
+{
+    const float clamped = std::clamp(delaySamples, 2.0f, static_cast<float>(mask - 3u));
+    const uint32_t dInt = static_cast<uint32_t>(clamped);
+    const float frac = clamped - static_cast<float>(dInt);
+
+    const uint32_t i0 = (writePos - dInt) & mask;
+    const uint32_t im1 = (i0 + 1u) & mask;
+    const uint32_t i1 = (i0 - 1u) & mask;
+    const uint32_t i2 = (i0 - 2u) & mask;
+
+    const float ym1 = buf[im1];
+    const float y0 = buf[i0];
+    const float y1 = buf[i1];
+    const float y2 = buf[i2];
+
+    const float c0 = y0;
+    const float c1 = 0.5f * (y1 - ym1);
+    const float c2 = ym1 - 2.5f * y0 + 2.0f * y1 - 0.5f * y2;
+    const float c3 = 0.5f * (y2 - ym1) + 1.5f * (y0 - y1);
+    return ((c3 * frac + c2) * frac + c1) * frac + c0;
+}
+
+inline float flushDenorm(float x) noexcept
+{
+    return (std::abs(x) < 1.0e-20f || !std::isfinite(x)) ? 0.0f : x;
+}
+} // namespace reverb_detail
 
 enum class SpaceMode : int
 {
@@ -17,23 +61,26 @@ enum class SpaceMode : int
 };
 
 // Smooth dual-window granular +1 octave pitch shifter for Celestial Shimmer
+// Power-of-two unsigned bitmask buffer + Cubic Hermite interpolation
 class OctaveShimmer
 {
 public:
-    void prepare(double sampleRate) noexcept
+    void prepare(double sampleRate)
     {
         sr = std::max(8000.0, sampleRate);
         // ~68 ms grain window for silky, artifact-free choral shimmer
         grainSize = std::max(1024, static_cast<int>(sr * 0.068));
-        bufSize = grainSize * 2;
-        buf.assign(static_cast<size_t>(bufSize), 0.0f);
+        const uint32_t pow2Size = reverb_detail::nextPowerOfTwo(static_cast<uint32_t>(grainSize * 2 + 16));
+        mask = pow2Size - 1u;
+        buf.assign(static_cast<size_t>(pow2Size), 0.0f);
+        lpAlpha = 1.0f - static_cast<float>(std::exp(-6.283185307179586 * 5500.0 / sr));
         reset();
     }
 
     void reset() noexcept
     {
         std::fill(buf.begin(), buf.end(), 0.0f);
-        writePos = 0;
+        writePos = 0u;
         readPhaseA = 0.0f;
         readPhaseB = 0.5f;
         lpState = 0.0f;
@@ -44,71 +91,59 @@ public:
         buf[static_cast<size_t>(writePos)] = x;
 
         const float grainF = static_cast<float>(grainSize);
-        // For +1 octave (2x speed), read pointer moves forward by 1 extra sample per input sample,
-        // meaning delay decreases at rate 1.0/grainSize per sample.
         const float step = 1.0f / grainF;
         readPhaseA += step;
         if (readPhaseA >= 1.0f) readPhaseA -= 1.0f;
         readPhaseB += step;
         if (readPhaseB >= 1.0f) readPhaseB -= 1.0f;
 
-        auto readGrain = [&](float ph) -> float {
-            // Delay goes from grainSize down to 0
+        auto readGrain = [&](float ph) noexcept -> float {
             const float delay = (1.0f - ph) * grainF + 8.0f;
-            float rp = static_cast<float>(writePos) - delay;
-            while (rp < 0.0f) rp += static_cast<float>(bufSize);
-            while (rp >= static_cast<float>(bufSize)) rp -= static_cast<float>(bufSize);
-
-            const int i0 = static_cast<int>(rp);
-            const int i1 = (i0 + 1) % bufSize;
-            const float frac = rp - static_cast<float>(i0);
-            const float s = buf[static_cast<size_t>(i0)] + frac * (buf[static_cast<size_t>(i1)] - buf[static_cast<size_t>(i0)]);
-
-            // Hann window
+            const float s = reverb_detail::readHermitePow2(buf.data(), mask, writePos, delay);
             const float w = 0.5f * (1.0f - std::cos(6.2831853f * ph));
             return s * w;
         };
 
         const float pitched = readGrain(readPhaseA) + readGrain(readPhaseB);
 
-        if (++writePos >= bufSize)
-            writePos = 0;
+        writePos = (writePos + 1u) & mask;
 
-        // Warm 5.5 kHz air filter so shimmer stays angelic and never harsh
-        const float alpha = std::min(0.85f, static_cast<float>(34500.0 / sr));
-        lpState += alpha * (pitched - lpState);
+        // Warm 5.5 kHz air filter (SR-invariant precomputed alpha)
+        lpState = reverb_detail::flushDenorm(lpState + lpAlpha * (pitched - lpState));
         return lpState;
     }
 
 private:
     double sr = 48000.0;
     int grainSize = 3264;
-    int bufSize = 6528;
+    uint32_t mask = 8191u;
     std::vector<float> buf;
-    int writePos = 0;
+    uint32_t writePos = 0u;
     float readPhaseA = 0.0f;
     float readPhaseB = 0.5f;
     float lpState = 0.0f;
+    float lpAlpha = 0.51f;
 };
 
 // Scoring Stage & Cathedral Space:
-//  - 6-tap Stereo Early Reflections (Chamber / Scoring Stage / Grand Cathedral / Abyss)
-//  - Modulated 8x8 Householder Feedback Delay Network (zero metallic ringing)
-//  - Warm HF air damping + LF rumble control
+//  - 6-tap Stereo Early Reflections (power-of-two bitmasked)
+//  - Modulated 8x8 Householder FDN with Cubic Hermite interpolation & power-of-two bitmasks
+//  - SR-invariant ms-based modulation depth & exact exponential HF damping / LF HPF
 //  - Optional Celestial Octave-Up Shimmer
-//  - Stereo Width & Transparent Mastering Soft-Limiter
 class CathedralReverb
 {
 public:
-    void prepare(double sampleRate) noexcept
+    void prepare(double sampleRate)
     {
         sr = std::max(8000.0, sampleRate);
         const double srScale = sr / 48000.0;
 
-        // Early reflection buffer (~120 ms)
-        erSize = std::max(2048, static_cast<int>(sr * 0.14));
-        erBufL.assign(static_cast<size_t>(erSize), 0.0f);
-        erBufR.assign(static_cast<size_t>(erSize), 0.0f);
+        // Early reflection buffer (~140 ms, power-of-two)
+        const uint32_t erPow2 = reverb_detail::nextPowerOfTwo(
+            static_cast<uint32_t>(std::max(2048, static_cast<int>(sr * 0.14))));
+        erMask = erPow2 - 1u;
+        erBufL.assign(static_cast<size_t>(erPow2), 0.0f);
+        erBufR.assign(static_cast<size_t>(erPow2), 0.0f);
 
         // 8 mutually prime base delay lengths at 48 kHz (ranging ~29 ms to ~73 ms)
         static constexpr std::array<int, 8> kBaseDelays48k {
@@ -118,10 +153,16 @@ public:
         for (size_t i = 0; i < 8; ++i)
         {
             baseDelays[i] = static_cast<float>(kBaseDelays48k[i] * srScale);
-            const int maxLen = static_cast<int>(baseDelays[i] * 1.95f) + 64;
-            fdnBuf[i].assign(static_cast<size_t>(maxLen), 0.0f);
-            fdnWrite[i] = 0;
+            const uint32_t minLen = static_cast<uint32_t>(baseDelays[i] * 1.95f) + 64u;
+            const uint32_t pow2Len = reverb_detail::nextPowerOfTwo(minLen);
+            fdnMask[i] = pow2Len - 1u;
+            fdnBuf[i].assign(static_cast<size_t>(pow2Len), 0.0f);
+            fdnWrite[i] = 0u;
         }
+
+        hpAlpha = 1.0f - static_cast<float>(std::exp(-6.283185307179586 * 75.0 / sr));
+        twoPiInvSr = static_cast<float>(6.283185307179586 / sr);
+        msToSampBase = static_cast<float>(sr * 0.001);
 
         shimmerL.prepare(sr);
         shimmerR.prepare(sr);
@@ -132,17 +173,25 @@ public:
     {
         std::fill(erBufL.begin(), erBufL.end(), 0.0f);
         std::fill(erBufR.begin(), erBufR.end(), 0.0f);
-        erWrite = 0;
+        erWrite = 0u;
         for (size_t i = 0; i < 8; ++i)
         {
             std::fill(fdnBuf[i].begin(), fdnBuf[i].end(), 0.0f);
-            fdnWrite[i] = 0;
+            fdnWrite[i] = 0u;
             dampState[i] = 0.0f;
             hpState[i] = 0.0f;
             lfoPhase[i] = static_cast<float>(i) * 0.785398f;
         }
         shimmerL.reset();
         shimmerR.reset();
+        cachedDamp = -1.0f;
+        cachedDampAlpha = 0.5f;
+        cachedMix = -1.0f;
+        cachedDryG = 1.0f;
+        cachedWetG = 0.0f;
+        cachedMode = -1;
+        cachedSize = -1.0f;
+        cachedFb = 0.8f;
     }
 
     inline void processSample(float inL,
@@ -191,14 +240,27 @@ public:
 
         const float sizeClamped = std::clamp(size, 0.15f, 1.0f);
         const float delayScale = modeDelayScale * (0.68f + 0.42f * sizeClamped);
-        const float fb = std::clamp(0.46f + (modeFeedbackMax - 0.46f) * std::pow(sizeClamped, 0.72f), 0.35f, 0.965f);
 
-        // HF damping coefficient: higher damping -> lower LP cutoff
-        const float dampHz = 1250.0f + (1.0f - std::clamp(damping, 0.0f, 1.0f)) * 9800.0f;
-        const float dampAlpha = 1.0f - std::exp(-6.2831853f * dampHz / static_cast<float>(sr));
-        const float hpAlpha = 1.0f - std::exp(-6.2831853f * 75.0f / static_cast<float>(sr));
+        const int modeInt = static_cast<int>(mode);
+        if (modeInt != cachedMode || std::abs(sizeClamped - cachedSize) > 1.0e-5f)
+        {
+            cachedMode = modeInt;
+            cachedSize = sizeClamped;
+            cachedFb = std::clamp(0.46f + (modeFeedbackMax - 0.46f) * std::pow(sizeClamped, 0.72f), 0.35f, 0.965f);
+        }
+        const float fb = cachedFb;
 
-        // 1. Stereo Early Reflections
+        // Cached HF damping coefficient (exact exponential)
+        const float dampClamped = std::clamp(damping, 0.0f, 1.0f);
+        if (std::abs(dampClamped - cachedDamp) > 1.0e-5f)
+        {
+            cachedDamp = dampClamped;
+            const float dampHz = 1250.0f + (1.0f - dampClamped) * 9800.0f;
+            cachedDampAlpha = 1.0f - std::exp(-6.2831853f * dampHz / static_cast<float>(sr));
+        }
+        const float dampAlpha = cachedDampAlpha;
+
+        // 1. Stereo Early Reflections (unsigned bitmask)
         erBufL[static_cast<size_t>(erWrite)] = inL;
         erBufR[static_cast<size_t>(erWrite)] = inR;
 
@@ -208,26 +270,23 @@ public:
 
         float erL = 0.0f;
         float erR = 0.0f;
-        const float msToSamp = static_cast<float>(sr * 0.001) * modeErScale;
+        const float msToSamp = msToSampBase * modeErScale;
+        const uint32_t maxErDelay = erMask - 2u;
         for (size_t t = 0; t < 6; ++t)
         {
-            const int dL = std::clamp(static_cast<int>(kErMsL[t] * msToSamp), 1, erSize - 2);
-            const int dR = std::clamp(static_cast<int>(kErMsR[t] * msToSamp), 1, erSize - 2);
-            int idxL = erWrite - dL;
-            if (idxL < 0) idxL += erSize;
-            int idxR = erWrite - dR;
-            if (idxR < 0) idxR += erSize;
-            erL += erBufL[static_cast<size_t>(idxL)] * kErGain[t];
-            erR += erBufR[static_cast<size_t>(idxR)] * kErGain[t];
+            const uint32_t dL = std::clamp(static_cast<uint32_t>(kErMsL[t] * msToSamp), 1u, maxErDelay);
+            const uint32_t dR = std::clamp(static_cast<uint32_t>(kErMsR[t] * msToSamp), 1u, maxErDelay);
+            erL += erBufL[static_cast<size_t>((erWrite - dL) & erMask)] * kErGain[t];
+            erR += erBufR[static_cast<size_t>((erWrite - dR) & erMask)] * kErGain[t];
         }
-        if (++erWrite >= erSize) erWrite = 0;
+        erWrite = (erWrite + 1u) & erMask;
 
-        // 2. Read 8 Modulated FDN Delay Lines
+        // 2. Read 8 Modulated FDN Delay Lines (Cubic Hermite + power-of-two bitmask + ms-based mod depth)
         static constexpr std::array<float, 8> kModRates {
             0.17f, 0.23f, 0.29f, 0.34f, 0.19f, 0.27f, 0.37f, 0.43f
         };
-        const float modDepth = (mode == SpaceMode::Chamber) ? 4.0f : 9.5f;
-        const float twoPiInvSr = 6.2831853f / static_cast<float>(sr);
+        // SR-invariant modulation depth in milliseconds (~0.085 ms Chamber, ~0.20 ms Hall/Cathedral)
+        const float modDepthSamples = ((mode == SpaceMode::Chamber) ? 0.085f : 0.20f) * msToSampBase;
 
         std::array<float, 8> tap {};
         float tapSum = 0.0f;
@@ -237,30 +296,23 @@ public:
             lfoPhase[i] += kModRates[i] * twoPiInvSr;
             if (lfoPhase[i] >= 6.2831853f) lfoPhase[i] -= 6.2831853f;
 
-            const auto& line = fdnBuf[i];
-            const int len = static_cast<int>(line.size());
-            const float d = std::clamp(baseDelays[i] * delayScale + std::sin(lfoPhase[i]) * modDepth,
+            const float maxDelay = static_cast<float>(fdnMask[i] - 4u);
+            const float d = std::clamp(baseDelays[i] * delayScale + std::sin(lfoPhase[i]) * modDepthSamples,
                                        16.0f,
-                                       static_cast<float>(len - 4));
+                                       maxDelay);
 
-            float rp = static_cast<float>(fdnWrite[i]) - d;
-            if (rp < 0.0f) rp += static_cast<float>(len);
-            const int i0 = static_cast<int>(rp);
-            const int i1 = (i0 + 1 < len) ? (i0 + 1) : 0;
-            const float frac = rp - static_cast<float>(i0);
+            const float y = reverb_detail::readHermitePow2(fdnBuf[i].data(), fdnMask[i], fdnWrite[i], d);
 
-            float y = line[static_cast<size_t>(i0)] + frac * (line[static_cast<size_t>(i1)] - line[static_cast<size_t>(i0)]);
-
-            // Warm HF air absorption + gentle LF rumble removal
-            dampState[i] += dampAlpha * (y - dampState[i]);
-            hpState[i] += hpAlpha * (dampState[i] - hpState[i]);
+            // Warm HF air absorption + gentle LF rumble removal with denormal flushing
+            dampState[i] = reverb_detail::flushDenorm(dampState[i] + dampAlpha * (y - dampState[i]));
+            hpState[i] = reverb_detail::flushDenorm(hpState[i] + hpAlpha * (dampState[i] - hpState[i]));
             const float filtered = dampState[i] - hpState[i];
 
             tap[i] = filtered;
             tapSum += filtered;
         }
 
-        // 3. Celestial Octave-Up Shimmer (subtle angelic harmonic bloom inside tank)
+        // 3. Celestial Octave-Up Shimmer
         float shimL = 0.0f;
         float shimR = 0.0f;
         const float shimClamped = std::clamp(shimmerAmt, 0.0f, 1.0f);
@@ -282,12 +334,9 @@ public:
             const float mixed = (tap[i] - hTerm) * fb;
             const float inject = (i % 2 == 0) ? feedL : feedR;
             const float signIn = ((i & 2u) == 0u) ? 1.0f : -1.0f;
-            // Flush denormals gently
-            float nextVal = mixed + inject * signIn;
-            if (std::abs(nextVal) < 1.0e-18f) nextVal = 0.0f;
+            const float nextVal = reverb_detail::flushDenorm(mixed + inject * signIn);
             fdnBuf[i][static_cast<size_t>(fdnWrite[i])] = nextVal;
-            if (++fdnWrite[i] >= static_cast<int>(fdnBuf[i].size()))
-                fdnWrite[i] = 0;
+            fdnWrite[i] = (fdnWrite[i] + 1u) & fdnMask[i];
         }
 
         // 5. Stereo Decorrelated Wet Output + Early Reflections
@@ -298,26 +347,44 @@ public:
         const float wetR = tailR + erR * modeErMix;
 
         const float m = std::clamp(mix, 0.0f, 1.0f);
-        const float dryG = std::cos(m * 1.57079633f * 0.65f);
-        const float wetG = std::sin(m * 1.57079633f) * 1.15f;
+        if (std::abs(m - cachedMix) > 1.0e-5f)
+        {
+            cachedMix = m;
+            cachedDryG = std::cos(m * 1.57079633f * 0.65f);
+            cachedWetG = std::sin(m * 1.57079633f) * 1.15f;
+        }
 
-        outL = inL * dryG + wetL * wetG;
-        outR = inR * dryG + wetR * wetG;
+        outL = inL * cachedDryG + wetL * cachedWetG;
+        outR = inR * cachedDryG + wetR * cachedWetG;
     }
 
 private:
     double sr = 48000.0;
-    int erSize = 6720;
-    int erWrite = 0;
+    float hpAlpha = 0.0098f;
+    float twoPiInvSr = 6.2831853f / 48000.0f;
+    float msToSampBase = 48.0f;
+
+    uint32_t erMask = 8191u;
+    uint32_t erWrite = 0u;
     std::vector<float> erBufL;
     std::vector<float> erBufR;
 
     std::array<std::vector<float>, 8> fdnBuf;
+    std::array<uint32_t, 8> fdnMask {};
     std::array<float, 8> baseDelays {};
-    std::array<int, 8> fdnWrite {};
+    std::array<uint32_t, 8> fdnWrite {};
     std::array<float, 8> dampState {};
     std::array<float, 8> hpState {};
     std::array<float, 8> lfoPhase {};
+
+    float cachedDamp = -1.0f;
+    float cachedDampAlpha = 0.5f;
+    float cachedMix = -1.0f;
+    float cachedDryG = 1.0f;
+    float cachedWetG = 0.0f;
+    int cachedMode = -1;
+    float cachedSize = -1.0f;
+    float cachedFb = 0.8f;
 
     OctaveShimmer shimmerL;
     OctaveShimmer shimmerR;

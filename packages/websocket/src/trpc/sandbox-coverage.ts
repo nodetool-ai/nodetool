@@ -386,6 +386,11 @@ export const SANDBOX_API_COVERAGE: Readonly<
       "A preview proxy only speeds up seeking in the timeline editor's " +
       "preview. No headless consumer: renders and exports read the original."
   },
+  "assets.ensureThumbnail": {
+    gap:
+      "Background thumbnail repair only serves asset browser previews in the " +
+      "UI. No headless consumer: runs read the asset bytes directly."
+  },
   "assets.externalImportConfig": {
     gap:
       "Tells the desktop renderer when to reference a dropped file in " +
@@ -409,6 +414,12 @@ export const SANDBOX_API_COVERAGE: Readonly<
       "Relinking stores a new host path on an asset, the same standing " +
       "read capability as creating an external reference. Only the " +
       "desktop renderer, acting on a file the user picked, may do it."
+  },
+  "assets.resolve": {
+    elsewhere:
+      "get_asset returns one asset with its URLs. The batch form, with " +
+      "local file paths on a local server, exists for a native client " +
+      "that resolves a document's media before it plays."
   },
   "assets.search": { capability: "asset_search" },
   "assets.update": { capability: "update_asset" },
@@ -597,6 +608,12 @@ export const SANDBOX_API_COVERAGE: Readonly<
       "Writes a native messaging host into the user's browser profiles " +
       "and an executable wrapper into their home directory. Host setup the " +
       "user asks for in the app, never something sandboxed code may do."
+  },
+  "extension.pairInfo": {
+    withheld:
+      "Returns the local pairing secret that authorizes Chrome to open the " +
+      "CDP bridge to the user's signed-in browser; sandboxed code must never " +
+      "read bridge credentials."
   },
   "extension.status": {
     gap:

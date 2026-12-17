@@ -192,7 +192,12 @@ const ImageViewer: React.FC<ImageViewerProps> = ({ asset, url }) => {
   }), []);
 
   return (
-    <div css={viewerStyles} className="image-viewer">
+    <div
+      css={viewerStyles}
+      className="image-viewer"
+      // A zoomed image pans under a finger, so the viewer's swipe leaves it.
+      data-zoomed={zoom > 1}
+    >
       {imageWidth > 0 && imageHeight > 0 && (
         <div className="image-info">
           <Text

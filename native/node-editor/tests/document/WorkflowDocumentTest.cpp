@@ -836,6 +836,26 @@ private slots:
         d.undo(); QCOMPARE(d.snapshot(), grouped);
         QVERIFY(d.applyCommand({{"op", "removeNodes"}, {"ids", QJsonArray{"group"}}})); QCOMPARE(d.nodes().size(), 1); QCOMPARE(d.edges().size(), 0); d.undo(); QCOMPARE(d.snapshot(), grouped);
     }
+    void legacyEmptyIdEdgesPreserveDuplicateAndCycleChecks() {
+        WorkflowDocument d;
+        QVERIFY(d.loadJson(R"({"graph":{"nodes":[
+            {"id":"a","type":"Node"},
+            {"id":"b","type":"Node"},
+            {"id":"c","type":"Node"}
+        ],"edges":[
+            {"id":"","source":"a","sourceHandle":"out","target":"b","targetHandle":"in"},
+            {"id":"","source":"b","sourceHandle":"out","target":"c","targetHandle":"in"}
+        ]}})"));
+        QVERIFY(!d.isReadOnly());
+        // Duplicate of the first empty-ID edge must be rejected even though the second empty-ID edge exists.
+        const auto dup = d.addEdgeTyped(schema::GraphEdge::fromJson(QJsonObject{
+            {"id", "dup"}, {"source", "a"}, {"sourceHandle", "out"}, {"target", "b"}, {"targetHandle", "in"}}));
+        QVERIFY(!dup);
+        // Closing a cycle c -> a through empty-ID edges a -> b -> c must be rejected.
+        const auto cycle = d.addEdgeTyped(schema::GraphEdge::fromJson(QJsonObject{
+            {"id", "cyc"}, {"source", "c"}, {"sourceHandle", "out"}, {"target", "a"}, {"targetHandle", "in"}}));
+        QVERIFY(!cycle);
+    }
 };
 QTEST_GUILESS_MAIN(WorkflowDocumentTest)
 #include "WorkflowDocumentTest.moc"

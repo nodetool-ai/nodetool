@@ -1,6 +1,7 @@
 #pragma once
 
 #include "model/TimelineSource.h"
+#include "model/TimelineMedia.h"
 
 #include <memory>
 
@@ -26,9 +27,12 @@ public:
     void setTimeline(nt::Timeline timeline, std::shared_ptr<void> mediaLeases = {});
     // Drops the document. snapshot() is null afterwards.
     void clear();
+    void setMediaPlayhead(double timeMs);
 
 private:
     // The renderer may keep a copy after the source is cleared. The audio
     // engine stops before the controller clears or destroys the source.
     RenderState m_state;
+    std::unique_ptr<nt::TimelineMediaBinding> m_mediaBinding;
+    double m_mediaPlayhead = 0;
 };

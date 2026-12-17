@@ -322,7 +322,7 @@ describe("PreviewArea", () => {
     ).toBeNull();
   });
 
-  describe("show matte", () => {
+  describe("show matte (in preview overflow menu, T5)", () => {
     const mattedClip = (status: "ready" | "generating") => ({
       id: "shot",
       startMs: 0,
@@ -330,11 +330,15 @@ describe("PreviewArea", () => {
       generatedMatte: { assetId: "mask-1", status }
     });
 
-    it("is offered only once the selected clip's matte is ready", () => {
+    it("is offered only once the selected clip's matte is ready", async () => {
       mockClips = [mattedClip("generating")];
       mockSelectedClipIds = new Set(["shot"]);
       renderPreview();
-      expect(screen.getByRole("button", { name: /show matte/i })).toBeDisabled();
+      await userEvent.click(screen.getByRole("button", { name: "Preview options" }));
+      expect(screen.getByRole("menuitemcheckbox", { name: /show matte/i })).toHaveAttribute(
+        "aria-disabled",
+        "true"
+      );
     });
 
     it("toggles the view for a clip that has one", async () => {
@@ -342,38 +346,42 @@ describe("PreviewArea", () => {
       mockSelectedClipIds = new Set(["shot"]);
       renderPreview();
 
-      const toggle = screen.getByRole("button", { name: /show matte/i });
-      expect(toggle).toBeEnabled();
-      fireEvent.click(toggle);
+      await userEvent.click(screen.getByRole("button", { name: "Preview options" }));
+      const toggle = screen.getByRole("menuitemcheckbox", { name: /show matte/i });
+      expect(toggle).not.toHaveAttribute("aria-disabled", "true");
+      await userEvent.click(toggle);
       expect(mockToggleMatteView).toHaveBeenCalledTimes(1);
     });
 
-    it("is not offered with nothing selected", () => {
+    it("is not offered with nothing selected", async () => {
       renderPreview();
-      expect(screen.getByRole("button", { name: /show matte/i })).toBeDisabled();
+      await userEvent.click(screen.getByRole("button", { name: "Preview options" }));
+      expect(screen.getByRole("menuitemcheckbox", { name: /show matte/i })).toHaveAttribute(
+        "aria-disabled",
+        "true"
+      );
     });
   });
 
-  describe("rendering", () => {
+  describe("rendering (T5 simplified transport)", () => {
     it("renders the compositor", () => {
       renderPreview();
       expect(screen.getByTestId("preview-compositor")).toBeInTheDocument();
     });
 
-    it("renders transport control buttons", () => {
+    it("renders the 6 simplified transport controls and drops Stop, step arrows, scrubber and inline fps", () => {
       renderPreview();
-      expect(
-        screen.getByRole("button", { name: /play/i })
-      ).toBeInTheDocument();
-      expect(
-        screen.getByRole("button", { name: /stop/i })
-      ).toBeInTheDocument();
-      expect(
-        screen.getByRole("button", { name: /step back/i })
-      ).toBeInTheDocument();
-      expect(
-        screen.getByRole("button", { name: /step forward/i })
-      ).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Go to start" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /play/i })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Go to end" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Volume" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Fullscreen" })).toBeInTheDocument();
+
+      expect(screen.queryByRole("button", { name: /stop/i })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /step back/i })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /step forward/i })).not.toBeInTheDocument();
+      expect(screen.queryByRole("slider", { name: "Scrub timeline" })).not.toBeInTheDocument();
+      expect(screen.queryByText("30 fps")).not.toBeInTheDocument();
     });
 
     it("shows initial timecode 00:00:00:00", () => {
@@ -381,21 +389,17 @@ describe("PreviewArea", () => {
       expect(screen.getByText("00:00:00:00")).toBeInTheDocument();
     });
 
-    it("shows the FPS readout", () => {
-      renderPreview({ fps: 24 });
-      expect(screen.getByText("24 fps")).toBeInTheDocument();
-    });
-
-    it("shows 30 fps by default", () => {
+    it("opens the volume popover with mute toggle and slider", async () => {
       renderPreview();
-      expect(screen.getByText("30 fps")).toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "Volume" }));
+      expect(screen.getByRole("slider", { name: "Volume" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Mute" })).toBeInTheDocument();
     });
 
-    it("hides duration and fps when those readouts are off", () => {
-      renderPreview({ showDuration: false, showFps: false });
+    it("hides duration when showDuration is off", () => {
+      renderPreview({ showDuration: false });
       expect(screen.getByText("00:00:00:00")).toBeInTheDocument();
       expect(screen.queryByText("/00:01:00:00")).not.toBeInTheDocument();
-      expect(screen.queryByText("30 fps")).not.toBeInTheDocument();
     });
   });
 
@@ -416,7 +420,7 @@ describe("PreviewArea", () => {
   });
 
   describe("live position while playing", () => {
-    it("moves the timecode and the scrub bar with the playhead", () => {
+    it("moves the timecode with the playhead", () => {
       mockIsPlaying = true;
       mockCurrentTimeMs = 0;
       renderPreview();
@@ -428,9 +432,6 @@ describe("PreviewArea", () => {
         }
       });
       expect(screen.getByText("00:00:12:00")).toBeInTheDocument();
-      expect(
-        screen.getByRole("slider", { name: "Scrub timeline" })
-      ).toHaveAttribute("aria-valuenow", "12000");
       mockIsPlaying = false;
     });
   });
@@ -449,36 +450,27 @@ describe("PreviewArea", () => {
       fireEvent.keyDown(screen.getByTestId("preview-area"), { key: "End" });
       expect(mockStop).toHaveBeenCalled();
     });
+
+    it("steps frames with ArrowLeft and ArrowRight when paused", () => {
+      mockIsPlaying = false;
+      mockCurrentTimeMs = 1000;
+      renderPreview({ fps: 30 });
+      fireEvent.keyDown(screen.getByTestId("preview-area"), { key: "ArrowRight" });
+      expect(mockSetCurrentTimeMs).toHaveBeenCalledWith(expect.closeTo(1000 + 1000 / 30, 1));
+      fireEvent.keyDown(screen.getByTestId("preview-area"), { key: "ArrowLeft" });
+      expect(mockSetCurrentTimeMs).toHaveBeenCalledWith(expect.closeTo(1000 - 1000 / 30, 1));
+    });
+
+    it("ignores ArrowLeft and ArrowRight frame step while playing", () => {
+      mockIsPlaying = true;
+      renderPreview({ fps: 30 });
+      fireEvent.keyDown(screen.getByTestId("preview-area"), { key: "ArrowLeft" });
+      fireEvent.keyDown(screen.getByTestId("preview-area"), { key: "ArrowRight" });
+      expect(mockSetCurrentTimeMs).not.toHaveBeenCalled();
+    });
   });
 
   describe("transport buttons", () => {
-    it("calls stop when Stop button is clicked", () => {
-      renderPreview();
-      fireEvent.click(screen.getByRole("button", { name: /stop/i }));
-      expect(mockStop).toHaveBeenCalled();
-    });
-
-    it("step-back button is disabled when playing", () => {
-      mockIsPlaying = true;
-      renderPreview();
-      const stepBack = screen.getByRole("button", { name: /step back one frame/i });
-      expect(stepBack).toBeDisabled();
-    });
-
-    it("step-forward button is disabled when playing", () => {
-      mockIsPlaying = true;
-      renderPreview();
-      const stepFwd = screen.getByRole("button", { name: /step forward one frame/i });
-      expect(stepFwd).toBeDisabled();
-    });
-
-    it("step-back button is enabled when paused", () => {
-      mockIsPlaying = false;
-      renderPreview();
-      const stepBack = screen.getByRole("button", { name: /step back one frame/i });
-      expect(stepBack).not.toBeDisabled();
-    });
-
     it("does not navigate to a stale stored duration boundary", () => {
       mockDurationMs = 60_000;
       mockClips = [{ id: "clip", startMs: 0, durationMs: 10_000 }];
@@ -661,8 +653,9 @@ describe("PreviewArea", () => {
       }
     );
 
-    describe("a video clip with its own audio", () => {
+    describe("audio playback uses audio tracks only", () => {
       const videoTrack = { id: "video-track", type: "video", index: 0, visible: true };
+      const audioTrack = { id: "audio-track", type: "audio", index: 1, visible: true };
       const shot = {
         id: "shot",
         trackId: "video-track",
@@ -676,7 +669,7 @@ describe("PreviewArea", () => {
         volumeDb: -3
       };
 
-      it("is scheduled through the audio graph when it has no audio partner", async () => {
+      it("does not schedule a standalone video clip through the audio graph", async () => {
         jest.useFakeTimers();
         const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
         mockTracks = [videoTrack];
@@ -689,15 +682,13 @@ describe("PreviewArea", () => {
           await Promise.resolve();
         });
 
-        expect(mockScheduleClips).toHaveBeenCalledTimes(1);
-        const scheduled = mockScheduleClips.mock.calls[0][0];
-        expect(scheduled.map((c: { clip: { id: string } }) => c.clip.id)).toEqual(["shot"]);
+        expect(mockScheduleClips).not.toHaveBeenCalled();
       });
 
-      it("is not scheduled while an extracted-audio clip stands in for it", async () => {
+      it("schedules an extracted audio-track clip instead of its linked video clip", async () => {
         jest.useFakeTimers();
         const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
-        mockTracks = [videoTrack, { id: "audio-track", type: "audio", index: 1, visible: true }];
+        mockTracks = [videoTrack, audioTrack];
         mockClips = [
           { ...shot, linkId: "L" },
           { ...shot, id: "partner", trackId: "audio-track", mediaType: "audio", linkId: "L" }
@@ -714,11 +705,19 @@ describe("PreviewArea", () => {
         expect(scheduled.map((c: { clip: { id: string } }) => c.clip.id)).toEqual(["partner"]);
       });
 
-      it("stops when its track is muted during playback", async () => {
+      it("stops the linked audio-track clip when removed during playback without falling back to the video clip", async () => {
         jest.useFakeTimers();
         const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
-        mockTracks = [videoTrack];
-        mockClips = [shot];
+        const partner = {
+          ...shot,
+          id: "partner",
+          trackId: "audio-track",
+          mediaType: "audio",
+          linkId: "L"
+        };
+        const linkedShot = { ...shot, linkId: "L" };
+        mockTracks = [videoTrack, audioTrack];
+        mockClips = [linkedShot, partner];
         renderPreview();
 
         await user.click(screen.getByRole("button", { name: "Play" }));
@@ -729,14 +728,13 @@ describe("PreviewArea", () => {
 
         mockStopClips.mockClear();
         mockAddClips.mockClear();
-        mockTracks = [{ ...videoTrack, muted: true }];
         await act(async () => {
-          setMockClips([shot]);
+          setMockClips([linkedShot]);
           await Promise.resolve();
           await Promise.resolve();
         });
 
-        expect(mockStopClips).toHaveBeenCalledWith(["shot"]);
+        expect(mockStopClips).toHaveBeenCalledWith(["partner"]);
         expect(mockAddClips).not.toHaveBeenCalled();
       });
     });

@@ -1,12 +1,15 @@
 #pragma once
 #include "assets/TimelineMediaConsumer.h"
 #include "model/TimelineModel.h"
-#include "server/ServerClient.h"
+#include "server/SessionRpc.h"
 #include "assets/AssetMedia.h"
+#include <nodetool/qt/receiver.h>
 #include <QPointer>
 #include <functional>
 #include <atomic>
+#include <memory>
 #include <QtQmlIntegration/qqmlintegration.h>
+// UI thread only. Background RPCs post results back through m_receiver.
 class AssistController : public nt::assets::TimelineMediaConsumer {
     Q_OBJECT
     Q_INTERFACES(QQmlParserStatus)
@@ -29,7 +32,7 @@ class AssistController : public nt::assets::TimelineMediaConsumer {
 public:
     using MediaResolver = std::function<nt::Clip(const QJsonObject&)>;
     void setMediaResolver(MediaResolver resolver) { m_mediaResolver = std::move(resolver); }
-    using Call = std::function<nt::server::QueryResult(bool, const QString&, const QJsonObject&)>;
+    using Call = std::function<nt::server::RpcResult(bool, const QString&, const QJsonObject&)>;
     explicit AssistController(QObject* parent = nullptr);
     explicit AssistController(const nt::server::AssetCacheRoot& cache, QObject* parent = nullptr);
     ~AssistController() override;
@@ -42,6 +45,9 @@ public:
     bool scriptDirty() const;
     quint64 scriptDraftRevision() const { return m_scriptDraftRevision; }
     Q_INVOKABLE bool hasScriptLineDraft(const QString& scriptId, const QString& lineId) const;
+    // The id of the script line `step` lines after `lineId` (before it when negative), counting
+    // only lines of the script, not retained drafts. Empty when there is none.
+    Q_INVOKABLE QString neighbourScriptLine(const QString& lineId, int step) const;
     QVariantMap scriptHeader() const;
     Q_INVOKABLE QUrl scriptEditorUrl() const;
     Q_INVOKABLE bool addScriptLine();
@@ -112,8 +118,10 @@ private:
     bool m_offline = false;
     bool m_documentOnly = false;
     bool m_linkedResourcesActive = true;
-    // native-rules #1: std::shared_ptr atomic flag shared with a worker, no justification comment
+    // Shared between the UI thread and the detached RPC worker so cancellation outlives controller destruction.
     std::shared_ptr<std::atomic_bool> m_cancelled;
+    // Shared with detached workers via weak_ptr so UI dispatch synchronizes with destruction.
+    std::shared_ptr<nodetool::qt::Receiver> m_receiver;
     QString m_error;
     QVariant m_result;
     QString m_resultScope;

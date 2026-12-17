@@ -1,4 +1,5 @@
 #include "MoogControls.h"
+#include "nt/BackgroundCache.h"
 
 #include <algorithm>
 #include <cmath>
@@ -411,8 +412,12 @@ MoogScope::MoogScope()
 void MoogScope::pushSamples(const float* samples, int count)
 {
     sampleCount_ = std::min(count, static_cast<int>(trace_.size()));
+    const bool silent = nt::isAudioSilent(samples, sampleCount_);
     for (int i = 0; i < sampleCount_; ++i)
-        trace_[static_cast<size_t>(i)] = samples[i];
+        trace_[static_cast<size_t>(i)] = silent ? 0.0f : samples[i];
+    if (silent && wasSilent_)
+        return;
+    wasSilent_ = silent;
     repaint();
 }
 

@@ -29,7 +29,7 @@ RhodexAudioProcessorEditor::RhodexAudioProcessorEditor(RhodexAudioProcessor& p)
     : AudioProcessorEditor(&p),
       processorRef(p),
       scopeVisualizer(p),
-      keyboardComponent(p.getKeyboardState(), juce::MidiKeyboardComponent::horizontalKeyboard) {
+      keyboardComponent(p.getKeyboardState(), p.getHostHeldNotes()) {
     setLookAndFeel(&lookAndFeel);
     auto& apvts = processorRef.getAPVTS();
 
@@ -131,8 +131,9 @@ RhodexAudioProcessorEditor::RhodexAudioProcessorEditor(RhodexAudioProcessor& p)
     addAndMakeVisible(keyboardComponent);
 
     syncPresetCombo();
+    setOpaque(true);
     setSize(1060, 660);
-    startTimerHz(45);
+    startTimerHz(30);
 }
 
 RhodexAudioProcessorEditor::~RhodexAudioProcessorEditor() {
@@ -145,8 +146,18 @@ void RhodexAudioProcessorEditor::syncPresetCombo() {
 }
 
 void RhodexAudioProcessorEditor::timerCallback() {
+    if (!isShowing())
+        return;
     scopeVisualizer.refreshFromProcessor();
     outputMeter.setLevels(processorRef.getPeakL(), processorRef.getPeakR());
+    const auto& hostHeld = processorRef.getHostHeldNotes();
+    const auto keyMask = nt::NoteMask::fromPredicate([&](int n) {
+        return hostHeld[static_cast<size_t>(n)].load(std::memory_order_relaxed);
+    });
+    if (!(keyMask == lastKeyMask_)) {
+        lastKeyMask_ = keyMask;
+        keyboardComponent.repaint();
+    }
 }
 
 void RhodexAudioProcessorEditor::updateVisualsNow() {
@@ -159,67 +170,68 @@ void RhodexAudioProcessorEditor::updateVisualsNow() {
 void RhodexAudioProcessorEditor::paint(juce::Graphics& g) {
     using namespace rhodex::ui;
 
+    bgCache_.paint(g, getLocalBounds(), [&](juce::Graphics& bg) {
     // 1. Vintage Black Tolex / Anodized Aluminum Outer Chassis
-    g.fillAll(juce::Colour(Palette::kTolexBg));
+    bg.fillAll(juce::Colour(Palette::kTolexBg));
 
     // Subtle metallic sheen across top faceplate
     auto bodyRect = getLocalBounds().reduced(8).toFloat();
     juce::ColourGradient chassisGrad(juce::Colour(0xFF1D1E23), 0.0f, 0.0f,
                                      juce::Colour(0xFF141519), 0.0f, static_cast<float>(getHeight()), false);
-    g.setGradientFill(chassisGrad);
-    g.fillRoundedRectangle(bodyRect, 10.0f);
-    g.setColour(juce::Colour(0xFF2D2F38));
-    g.drawRoundedRectangle(bodyRect, 10.0f, 1.5f);
+    bg.setGradientFill(chassisGrad);
+    bg.fillRoundedRectangle(bodyRect, 10.0f);
+    bg.setColour(juce::Colour(0xFF2D2F38));
+    bg.drawRoundedRectangle(bodyRect, 10.0f, 1.5f);
 
     // 2. Classic Rhodes Chrome-Trimmed Header Nameplate
     {
         auto hr = headerRect.toFloat();
         juce::ColourGradient plateGrad(juce::Colour(0xFF272930), hr.getX(), hr.getY(),
                                        juce::Colour(0xFF17181C), hr.getX(), hr.getBottom(), false);
-        g.setGradientFill(plateGrad);
-        g.fillRoundedRectangle(hr, 7.0f);
-        g.setColour(juce::Colour(Palette::kChromeMid).withAlpha(0.42f));
-        g.drawRoundedRectangle(hr, 7.0f, 1.2f);
+        bg.setGradientFill(plateGrad);
+        bg.fillRoundedRectangle(hr, 7.0f);
+        bg.setColour(juce::Colour(Palette::kChromeMid).withAlpha(0.42f));
+        bg.drawRoundedRectangle(hr, 7.0f, 1.2f);
 
         // Iconic metallic Rhodes-style silver accent stripe
-        g.setColour(juce::Colour(Palette::kAmber).withAlpha(0.85f));
-        g.fillRoundedRectangle(hr.getX() + 14.0f, hr.getY() + 14.0f, 4.0f, hr.getHeight() - 28.0f, 2.0f);
+        bg.setColour(juce::Colour(Palette::kAmber).withAlpha(0.85f));
+        bg.fillRoundedRectangle(hr.getX() + 14.0f, hr.getY() + 14.0f, 4.0f, hr.getHeight() - 28.0f, 2.0f);
 
         // Brand Logo: RHODEX
-        g.setColour(juce::Colour(Palette::kChromeLight));
-        g.setFont(juce::FontOptions(26.0f, juce::Font::bold));
-        g.drawText("RHODEX",
+        bg.setColour(juce::Colour(Palette::kChromeLight));
+        bg.setFont(juce::FontOptions(26.0f, juce::Font::bold));
+        bg.drawText("RHODEX",
                    juce::Rectangle<float>(hr.getX() + 28.0f, hr.getY() + 9.0f, 155.0f, 30.0f),
                    juce::Justification::centredLeft);
 
-        g.setColour(juce::Colour(Palette::kAmber));
-        g.setFont(juce::FontOptions(9.5f, juce::Font::bold));
-        g.drawText("PHYSICAL TINE PIANO",
+        bg.setColour(juce::Colour(Palette::kAmber));
+        bg.setFont(juce::FontOptions(9.5f, juce::Font::bold));
+        bg.drawText("PHYSICAL TINE PIANO",
                    juce::Rectangle<float>(hr.getX() + 29.0f, hr.getY() + 39.0f, 165.0f, 14.0f),
                    juce::Justification::centredLeft);
 
         // Small labels above selectors
-        g.setColour(juce::Colour(Palette::kMutedText));
-        g.setFont(juce::FontOptions(9.5f, juce::Font::bold));
-        g.drawText("PRESET",  presetBox.getBounds().withY(headerRect.getY() + 7).withHeight(13), juce::Justification::centredLeft);
-        g.drawText("ERA MODEL", modelBox.getBounds().withY(headerRect.getY() + 7).withHeight(13), juce::Justification::centredLeft);
-        g.drawText("CABINET", cabBox.getBounds().withY(headerRect.getY() + 7).withHeight(13), juce::Justification::centredLeft);
+        bg.setColour(juce::Colour(Palette::kMutedText));
+        bg.setFont(juce::FontOptions(9.5f, juce::Font::bold));
+        bg.drawText("PRESET",  presetBox.getBounds().withY(headerRect.getY() + 7).withHeight(13), juce::Justification::centredLeft);
+        bg.drawText("ERA MODEL", modelBox.getBounds().withY(headerRect.getY() + 7).withHeight(13), juce::Justification::centredLeft);
+        bg.drawText("CABINET", cabBox.getBounds().withY(headerRect.getY() + 7).withHeight(13), juce::Justification::centredLeft);
     }
 
     // Helper for clean vintage hardware panels
     auto drawPanel = [&](juce::Rectangle<int> rect, const juce::String& title) {
         auto r = rect.toFloat();
-        g.setColour(juce::Colour(Palette::kPanelBg));
-        g.fillRoundedRectangle(r, 7.0f);
-        g.setColour(juce::Colour(Palette::kPanelBorder));
-        g.drawRoundedRectangle(r.reduced(0.5f), 7.0f, 1.0f);
+        bg.setColour(juce::Colour(Palette::kPanelBg));
+        bg.fillRoundedRectangle(r, 7.0f);
+        bg.setColour(juce::Colour(Palette::kPanelBorder));
+        bg.drawRoundedRectangle(r.reduced(0.5f), 7.0f, 1.0f);
 
         if (title.isNotEmpty()) {
-            g.setColour(juce::Colour(Palette::kAmber).withAlpha(0.9f));
-            g.setFont(juce::FontOptions(11.0f, juce::Font::bold));
-            g.drawText(title, r.reduced(12.0f, 7.0f).withHeight(15.0f), juce::Justification::centredLeft);
-            g.setColour(juce::Colour(Palette::kPanelBorder).withAlpha(0.7f));
-            g.drawHorizontalLine(rect.getY() + 25, r.getX() + 10.0f, r.getRight() - 10.0f);
+            bg.setColour(juce::Colour(Palette::kAmber).withAlpha(0.9f));
+            bg.setFont(juce::FontOptions(11.0f, juce::Font::bold));
+            bg.drawText(title, r.reduced(12.0f, 7.0f).withHeight(15.0f), juce::Justification::centredLeft);
+            bg.setColour(juce::Colour(Palette::kPanelBorder).withAlpha(0.7f));
+            bg.drawHorizontalLine(rect.getY() + 25, r.getX() + 10.0f, r.getRight() - 10.0f);
         }
     };
 
@@ -231,10 +243,11 @@ void RhodexAudioProcessorEditor::paint(juce::Graphics& g) {
     drawPanel(reverbRect, "");
 
     // Keyboard wood/tolex lip trim
-    g.setColour(juce::Colour(0xFF0A0B0D));
-    g.fillRoundedRectangle(keyboardRect.expanded(2).toFloat(), 5.0f);
-    g.setColour(juce::Colour(Palette::kAmber).withAlpha(0.45f));
-    g.fillRect(keyboardRect.getX(), keyboardRect.getY() - 3, keyboardRect.getWidth(), 2);
+    bg.setColour(juce::Colour(0xFF0A0B0D));
+    bg.fillRoundedRectangle(keyboardRect.expanded(2).toFloat(), 5.0f);
+    bg.setColour(juce::Colour(Palette::kAmber).withAlpha(0.45f));
+    bg.fillRect(keyboardRect.getX(), keyboardRect.getY() - 3, keyboardRect.getWidth(), 2);
+    });
 }
 
 void RhodexAudioProcessorEditor::resized() {

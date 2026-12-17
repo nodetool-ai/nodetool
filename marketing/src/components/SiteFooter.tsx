@@ -3,7 +3,7 @@ import React from "react";
 import Image from "next/image";
 import { usePathname } from "next/navigation";
 import { track } from "../lib/analytics";
-import { DISCORD_URL } from "../lib/community";
+import { DISCORD_URL, X_URL } from "../lib/community";
 import { footerCompareLinks } from "../data/competitorEntries";
 import { EDITIONS } from "../data/editions";
 import { LANGUAGE_PAGES } from "../data/languagePages";
@@ -76,6 +76,7 @@ const COLUMNS: Col[] = [
       { name: "Sandbox compiler", href: "/libraries/sandbox-compiler" },
       { name: "GitHub", href: GITHUB_URL, external: true, onClick: () => track("Star GitHub") },
       { name: "Discord", href: DISCORD_URL, external: true, onClick: () => track("Join Discord") },
+      { name: "X (@mgeorgi)", href: X_URL, external: true, onClick: () => track("Follow on X") },
     ],
   },
   {

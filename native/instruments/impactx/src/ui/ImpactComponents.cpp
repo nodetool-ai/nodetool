@@ -1,4 +1,5 @@
 #include "ImpactComponents.h"
+#include "nt/BackgroundCache.h"
 
 #include <cmath>
 
@@ -264,11 +265,20 @@ void CinematicPadButton::mouseDown(const juce::MouseEvent& e)
 // ============================================================================
 void DualMasterMeter::setLevels(float peakL, float peakR, float rmsL, float rmsR, float limGrDb) noexcept
 {
-    peakL_ = peakL;
-    peakR_ = peakR;
-    rmsL_ = rmsL;
-    rmsR_ = rmsR;
-    limGrDb_ = limGrDb;
+    const float nextPL = peakL < 1.0e-4f ? 0.0f : peakL;
+    const float nextPR = peakR < 1.0e-4f ? 0.0f : peakR;
+    const float nextRL = rmsL < 1.0e-4f ? 0.0f : rmsL;
+    const float nextRR = rmsR < 1.0e-4f ? 0.0f : rmsR;
+    const float nextGr = limGrDb < 0.05f ? 0.0f : limGrDb;
+    if (!nt::levelChanged(peakL_, nextPL) && !nt::levelChanged(peakR_, nextPR)
+        && !nt::levelChanged(rmsL_, nextRL) && !nt::levelChanged(rmsR_, nextRR)
+        && std::abs(limGrDb_ - nextGr) < 0.05f)
+        return;
+    peakL_ = nextPL;
+    peakR_ = nextPR;
+    rmsL_ = nextRL;
+    rmsR_ = nextRR;
+    limGrDb_ = nextGr;
     repaint();
 }
 
@@ -356,7 +366,14 @@ void DualMasterMeter::paint(juce::Graphics& g)
 // ============================================================================
 void WaveformSpectrumMonitor::updateTelemetry(const TelemetrySnapshot& snap) noexcept
 {
+    const bool silent = snap.peakL < 1.0e-4f && snap.peakR < 1.0e-4f
+        && nt::isAudioSilent(snap.waveL.data(), static_cast<int>(snap.waveL.size()))
+        && nt::isAudioSilent(snap.waveR.data(), static_cast<int>(snap.waveR.size()))
+        && nt::isAudioSilent(snap.spectrum.data(), static_cast<int>(snap.spectrum.size()));
     snap_ = snap;
+    if (silent && wasSilent_)
+        return;
+    wasSilent_ = silent;
     repaint();
 }
 
@@ -458,7 +475,12 @@ void WaveformSpectrumMonitor::paint(juce::Graphics& g)
 // ============================================================================
 void StepSequencerStrip::setState(int selectedPad, const StepPattern& pattern, int activeStep) noexcept
 {
-    selectedPad_ = std::clamp(selectedPad, 0, kNumPads - 1);
+    const int clampedPad = std::clamp(selectedPad, 0, kNumPads - 1);
+    if (initialized_ && selectedPad_ == clampedPad && activeStep_ == activeStep
+        && pattern_.velocities == pattern.velocities)
+        return;
+    initialized_ = true;
+    selectedPad_ = clampedPad;
     pattern_ = pattern;
     activeStep_ = activeStep;
     repaint();

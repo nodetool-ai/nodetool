@@ -88,8 +88,13 @@ const getSx = (theme: Theme, maxHeight: string): SxProps<Theme> => ({
     flexShrink: 0,
     borderBottom: `1px solid ${theme.vars.palette.divider}`
   },
+  // A column, so content that sets a height and minHeight: 0 shrinks to the
+  // space the header leaves instead of running past the sheet's bottom edge.
   "& .sheet-body": {
     flex: 1,
+    minHeight: 0,
+    display: "flex",
+    flexDirection: "column",
     overflow: "auto",
     WebkitOverflowScrolling: "touch"
   }

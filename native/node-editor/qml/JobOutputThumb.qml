@@ -1,4 +1,5 @@
 import QtQuick
+import NodeTool.OutputViews
 
 // A queue history row's image output (MediaThumbnail in JobItem.tsx).
 // QueueOverlay.qml loads it by URL, so the overlay itself needs no media types.

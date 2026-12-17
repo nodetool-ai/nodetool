@@ -20,7 +20,42 @@ ChoirXAudioProcessor::ChoirXAudioProcessor()
     : AudioProcessor(BusesProperties().withOutput("Output", juce::AudioChannelSet::stereo(), true)),
       apvts(*this, nullptr, "CHOIRX_STATE", createParameterLayout())
 {
+    cacheParameterPointers();
     applyFactoryPreset(0);
+}
+
+void ChoirXAudioProcessor::cacheParameterPointers() noexcept
+{
+    paramPtrs.voiceType      = apvts.getRawParameterValue(ParamIDs::voiceType);
+    paramPtrs.ensembleSize   = apvts.getRawParameterValue(ParamIDs::ensembleSize);
+    paramPtrs.vowelX         = apvts.getRawParameterValue(ParamIDs::vowelX);
+    paramPtrs.vowelY         = apvts.getRawParameterValue(ParamIDs::vowelY);
+    paramPtrs.vowelModDepth  = apvts.getRawParameterValue(ParamIDs::vowelModDepth);
+    paramPtrs.vowelModSource = apvts.getRawParameterValue(ParamIDs::vowelModSource);
+    paramPtrs.vowelModRate   = apvts.getRawParameterValue(ParamIDs::vowelModRate);
+    paramPtrs.tractShift     = apvts.getRawParameterValue(ParamIDs::tractShift);
+    paramPtrs.softness       = apvts.getRawParameterValue(ParamIDs::softness);
+    paramPtrs.effort         = apvts.getRawParameterValue(ParamIDs::effort);
+    paramPtrs.breath         = apvts.getRawParameterValue(ParamIDs::breath);
+    paramPtrs.whisper        = apvts.getRawParameterValue(ParamIDs::whisper);
+    paramPtrs.ensembleSpread = apvts.getRawParameterValue(ParamIDs::ensembleSpread);
+    paramPtrs.stageWidth     = apvts.getRawParameterValue(ParamIDs::stageWidth);
+    paramPtrs.vibDepth       = apvts.getRawParameterValue(ParamIDs::vibDepth);
+    paramPtrs.vibRate        = apvts.getRawParameterValue(ParamIDs::vibRate);
+    paramPtrs.vibDelay       = apvts.getRawParameterValue(ParamIDs::vibDelay);
+    paramPtrs.attack         = apvts.getRawParameterValue(ParamIDs::attack);
+    paramPtrs.decay          = apvts.getRawParameterValue(ParamIDs::decay);
+    paramPtrs.sustain        = apvts.getRawParameterValue(ParamIDs::sustain);
+    paramPtrs.release        = apvts.getRawParameterValue(ParamIDs::release);
+    paramPtrs.legato         = apvts.getRawParameterValue(ParamIDs::legato);
+    paramPtrs.glide          = apvts.getRawParameterValue(ParamIDs::glide);
+    paramPtrs.spaceMode      = apvts.getRawParameterValue(ParamIDs::spaceMode);
+    paramPtrs.reverbSize     = apvts.getRawParameterValue(ParamIDs::reverbSize);
+    paramPtrs.reverbDamp     = apvts.getRawParameterValue(ParamIDs::reverbDamp);
+    paramPtrs.shimmer        = apvts.getRawParameterValue(ParamIDs::shimmer);
+    paramPtrs.reverbMix      = apvts.getRawParameterValue(ParamIDs::reverbMix);
+    paramPtrs.dynamics       = apvts.getRawParameterValue(ParamIDs::dynamics);
+    paramPtrs.masterVol      = apvts.getRawParameterValue(ParamIDs::masterVol);
 }
 
 juce::AudioProcessorValueTreeState::ParameterLayout ChoirXAudioProcessor::createParameterLayout()
@@ -129,52 +164,78 @@ juce::AudioProcessorValueTreeState::ParameterLayout ChoirXAudioProcessor::create
 
 SynthParams ChoirXAudioProcessor::readParamsFromApvts() const noexcept
 {
-    auto getF = [&](const char* id) -> float {
-        return apvts.getRawParameterValue(id)->load(std::memory_order_relaxed);
+    auto load = [](const std::atomic<float>* ptr, float fallback = 0.0f) noexcept -> float {
+        return (ptr != nullptr) ? ptr->load(std::memory_order_relaxed) : fallback;
     };
 
     SynthParams s;
-    s.voiceType = static_cast<VoiceSection>(static_cast<int>(std::lround(getF(ParamIDs::voiceType))));
-    s.ensembleSizeIdx = std::clamp(static_cast<int>(std::lround(getF(ParamIDs::ensembleSize))), 0, 3);
+    s.voiceType = static_cast<VoiceSection>(static_cast<int>(std::lround(load(paramPtrs.voiceType))));
+    s.ensembleSizeIdx = std::clamp(static_cast<int>(std::lround(load(paramPtrs.ensembleSize, 2.0f))), 0, 3);
 
-    s.vowelX = getF(ParamIDs::vowelX);
-    s.vowelY = getF(ParamIDs::vowelY);
-    s.vowelModDepth = getF(ParamIDs::vowelModDepth);
-    s.vowelModSource = static_cast<VowelModSource>(static_cast<int>(std::lround(getF(ParamIDs::vowelModSource))));
-    s.vowelModRate = getF(ParamIDs::vowelModRate);
+    s.vowelX = load(paramPtrs.vowelX, 0.50f);
+    s.vowelY = load(paramPtrs.vowelY, 0.95f);
+    s.vowelModDepth = load(paramPtrs.vowelModDepth, 0.14f);
+    s.vowelModSource = static_cast<VowelModSource>(static_cast<int>(std::lround(load(paramPtrs.vowelModSource))));
+    s.vowelModRate = load(paramPtrs.vowelModRate, 0.22f);
 
-    s.tractShift = getF(ParamIDs::tractShift);
-    s.softness = getF(ParamIDs::softness);
-    s.effort = getF(ParamIDs::effort);
-    s.breath = getF(ParamIDs::breath);
-    s.whisper = getF(ParamIDs::whisper);
+    s.tractShift = load(paramPtrs.tractShift, 0.0f);
+    s.softness = load(paramPtrs.softness, 0.36f);
+    s.effort = load(paramPtrs.effort, 0.64f);
+    s.breath = load(paramPtrs.breath, 0.24f);
+    s.whisper = load(paramPtrs.whisper, 0.0f);
 
-    s.ensembleSpread = getF(ParamIDs::ensembleSpread);
-    s.stageWidth = getF(ParamIDs::stageWidth);
-    s.vibDepth = getF(ParamIDs::vibDepth);
-    s.vibRate = getF(ParamIDs::vibRate);
-    s.vibDelay = getF(ParamIDs::vibDelay);
+    s.ensembleSpread = load(paramPtrs.ensembleSpread, 0.56f);
+    s.stageWidth = load(paramPtrs.stageWidth, 0.82f);
+    s.vibDepth = load(paramPtrs.vibDepth, 0.44f);
+    s.vibRate = load(paramPtrs.vibRate, 5.40f);
+    s.vibDelay = load(paramPtrs.vibDelay, 0.38f);
 
-    s.attack = getF(ParamIDs::attack);
-    s.decay = getF(ParamIDs::decay);
-    s.sustain = getF(ParamIDs::sustain);
-    s.release = getF(ParamIDs::release);
-    s.legato = getF(ParamIDs::legato) >= 0.5f;
-    s.glide = getF(ParamIDs::glide);
+    s.attack = load(paramPtrs.attack, 0.36f);
+    s.decay = load(paramPtrs.decay, 0.70f);
+    s.sustain = load(paramPtrs.sustain, 0.90f);
+    s.release = load(paramPtrs.release, 1.15f);
+    s.legato = load(paramPtrs.legato, 0.0f) >= 0.5f;
+    s.glide = load(paramPtrs.glide, 0.08f);
 
-    s.spaceMode = static_cast<SpaceMode>(std::clamp(static_cast<int>(std::lround(getF(ParamIDs::spaceMode))), 0, 3));
-    s.reverbSize = getF(ParamIDs::reverbSize);
-    s.reverbDamp = getF(ParamIDs::reverbDamp);
-    s.shimmer = getF(ParamIDs::shimmer);
-    s.reverbMix = getF(ParamIDs::reverbMix);
+    s.spaceMode = static_cast<SpaceMode>(std::clamp(static_cast<int>(std::lround(load(paramPtrs.spaceMode, 2.0f))), 0, 3));
+    s.reverbSize = load(paramPtrs.reverbSize, 0.78f);
+    s.reverbDamp = load(paramPtrs.reverbDamp, 0.40f);
+    s.shimmer = load(paramPtrs.shimmer, 0.06f);
+    s.reverbMix = load(paramPtrs.reverbMix, 0.46f);
 
-    s.dynamics = getF(ParamIDs::dynamics);
-    s.masterVol = getF(ParamIDs::masterVol);
+    s.dynamics = load(paramPtrs.dynamics, 0.76f);
+    s.masterVol = load(paramPtrs.masterVol, 0.82f);
     return s;
+}
+
+void ChoirXAudioProcessor::handleMidiMessage(const juce::MidiMessage& msg) noexcept
+{
+    if (msg.isNoteOn())
+        synth.noteOn(msg.getNoteNumber(), msg.getFloatVelocity());
+    else if (msg.isNoteOff())
+        synth.noteOff(msg.getNoteNumber());
+    else if (msg.isAllSoundOff())
+        synth.allSoundOff();
+    else if (msg.isAllNotesOff())
+        synth.allNotesOff();
+    else if (msg.isPitchWheel())
+        synth.setPitchBend((static_cast<float>(msg.getPitchWheelValue()) - 8192.0f) / 8192.0f);
+    else if (msg.isController())
+    {
+        const int cc = msg.getControllerNumber();
+        const float val = static_cast<float>(msg.getControllerValue()) / 127.0f;
+        if (cc == 1) // CC1 Mod Wheel -> Film-scoring Dynamics
+            synth.setModWheel(val);
+        else if (cc == 11) // CC11 Expression
+            synth.setExpression(val);
+        else if (cc == 64) // Sustain Pedal
+            synth.setSustainPedal(msg.getControllerValue() >= 64);
+    }
 }
 
 void ChoirXAudioProcessor::prepareToPlay(double sampleRate, int)
 {
+    setLatencySamples(0);
     synth.prepare(sampleRate);
     synth.setParams(readParamsFromApvts());
 }
@@ -192,13 +253,24 @@ void ChoirXAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::
     juce::ScopedNoDenormals noDenormals;
 
 #if !NT_JUCE_IN_PROCESS
-    // Merge pending UI keyboard events
+    // Drain lock-free SPSC UI keyboard events directly into synth (zero locks, zero heap allocs)
+    UiMidiEvent uiEv;
+    while (uiMidiQueue.pop(uiEv))
     {
-        std::lock_guard<std::mutex> lock(uiMidiMutex);
-        if (!pendingUiMidi.isEmpty())
+        switch (uiEv.type)
         {
-            midiMessages.addEvents(pendingUiMidi, 0, buffer.getNumSamples(), 0);
-            pendingUiMidi.clear();
+            case UiMidiEvent::Type::NoteOn:
+                synth.noteOn(uiEv.note, uiEv.velocity);
+                break;
+            case UiMidiEvent::Type::NoteOff:
+                synth.noteOff(uiEv.note);
+                break;
+            case UiMidiEvent::Type::SustainPedal:
+                synth.setSustainPedal(uiEv.isOn);
+                break;
+            case UiMidiEvent::Type::AllNotesOff:
+                synth.allNotesOff();
+                break;
         }
     }
 
@@ -210,7 +282,11 @@ void ChoirXAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::
     buffer.clear();
 
     if (numChannels == 0 || numSamples == 0)
+    {
+        for (const auto meta : midiMessages)
+            handleMidiMessage(meta.getMessage());
         return;
+    }
 
     auto* outL = buffer.getWritePointer(0);
     auto* outR = (numChannels > 1) ? buffer.getWritePointer(1) : nullptr;
@@ -222,26 +298,7 @@ void ChoirXAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::
     {
         while (midiIt != midiEnd && (*midiIt).samplePosition <= i)
         {
-            const auto msg = (*midiIt).getMessage();
-            if (msg.isNoteOn())
-                synth.noteOn(msg.getNoteNumber(), msg.getFloatVelocity());
-            else if (msg.isNoteOff())
-                synth.noteOff(msg.getNoteNumber());
-            else if (msg.isAllNotesOff() || msg.isAllSoundOff())
-                synth.allNotesOff();
-            else if (msg.isPitchWheel())
-                synth.setPitchBend((static_cast<float>(msg.getPitchWheelValue()) - 8192.0f) / 8192.0f);
-            else if (msg.isController())
-            {
-                const int cc = msg.getControllerNumber();
-                const float val = static_cast<float>(msg.getControllerValue()) / 127.0f;
-                if (cc == 1) // CC1 Mod Wheel -> Film-scoring Dynamics!
-                    synth.setModWheel(val);
-                else if (cc == 11) // CC11 Expression
-                    synth.setExpression(val);
-                else if (cc == 64) // Sustain Pedal
-                    synth.setSustainPedal(msg.getControllerValue() >= 64);
-            }
+            handleMidiMessage((*midiIt).getMessage());
             ++midiIt;
         }
 
@@ -249,11 +306,22 @@ void ChoirXAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::
         float sR = 0.0f;
         synth.processSample(sL, sR);
 
-        outL[i] = sL;
         if (outR != nullptr)
+        {
+            outL[i] = sL;
             outR[i] = sR;
+        }
         else
+        {
             outL[i] = 0.5f * (sL + sR);
+        }
+    }
+
+    // Drain any end-of-block MIDI events with samplePosition >= numSamples
+    while (midiIt != midiEnd)
+    {
+        handleMidiMessage((*midiIt).getMessage());
+        ++midiIt;
     }
 }
 
@@ -264,7 +332,7 @@ void ChoirXAudioProcessor::applyFactoryPreset(int index)
     currentPresetIndex.store(clamped, std::memory_order_relaxed);
 
     const auto& pr = presets[static_cast<size_t>(clamped)].params;
-    synth.clearModWheelOverride();
+    synth.requestClearModWheelOverride();
 
     setParamValue(apvts, ParamIDs::voiceType, static_cast<float>(static_cast<int>(pr.voiceType)));
     setParamValue(apvts, ParamIDs::ensembleSize, static_cast<float>(pr.ensembleSizeIdx));
@@ -302,8 +370,6 @@ void ChoirXAudioProcessor::applyFactoryPreset(int index)
 
     setParamValue(apvts, ParamIDs::dynamics, pr.dynamics);
     setParamValue(apvts, ParamIDs::masterVol, pr.masterVol);
-
-    synth.setParams(pr);
 }
 
 void ChoirXAudioProcessor::setCurrentProgram(int index)
@@ -321,19 +387,28 @@ const juce::String ChoirXAudioProcessor::getProgramName(int index)
 
 void ChoirXAudioProcessor::pushUiNoteOn(int midiNote, float velocity)
 {
-    std::lock_guard<std::mutex> lock(uiMidiMutex);
-    pendingUiMidi.addEvent(juce::MidiMessage::noteOn(1, midiNote, velocity), 0);
+    uiMidiQueue.push({ UiMidiEvent::Type::NoteOn, midiNote, velocity, true });
 }
 
 void ChoirXAudioProcessor::pushUiNoteOff(int midiNote)
 {
-    std::lock_guard<std::mutex> lock(uiMidiMutex);
-    pendingUiMidi.addEvent(juce::MidiMessage::noteOff(1, midiNote), 0);
+    uiMidiQueue.push({ UiMidiEvent::Type::NoteOff, midiNote, 0.0f, false });
+}
+
+void ChoirXAudioProcessor::pushUiSustainPedal(bool down)
+{
+    uiMidiQueue.push({ UiMidiEvent::Type::SustainPedal, 0, 0.0f, down });
+}
+
+void ChoirXAudioProcessor::pushUiAllNotesOff()
+{
+    uiMidiQueue.push({ UiMidiEvent::Type::AllNotesOff, 0, 0.0f, false });
 }
 
 void ChoirXAudioProcessor::getStateInformation(juce::MemoryBlock& destData)
 {
     auto state = apvts.copyState();
+    state.setProperty("schemaVersion", 1, nullptr);
     state.setProperty("presetIndex", currentPresetIndex.load(std::memory_order_relaxed), nullptr);
     if (auto xml = state.createXml())
         copyXmlToBinary(*xml, destData);
@@ -346,9 +421,12 @@ void ChoirXAudioProcessor::setStateInformation(const void* data, int sizeInBytes
         if (xml->hasTagName(apvts.state.getType()))
         {
             auto tree = juce::ValueTree::fromXml(*xml);
+            const int schemaVersion = static_cast<int>(tree.getProperty("schemaVersion", 1));
+            (void) schemaVersion;
             const int pIdx = static_cast<int>(tree.getProperty("presetIndex", 0));
             currentPresetIndex.store(std::clamp(pIdx, 0, static_cast<int>(getFactoryPresets().size()) - 1),
                                      std::memory_order_relaxed);
+            synth.requestClearModWheelOverride();
             apvts.replaceState(tree);
         }
     }

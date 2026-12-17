@@ -34,7 +34,7 @@ endif()
 # GuiPrivate carries the include path of the semi-public QRhi API (<rhi/qrhi.h>),
 # which is only compatible within one Qt minor version.
 set(QT_NO_PRIVATE_MODULE_WARNING ON)
-find_package(Qt6 6.12 REQUIRED COMPONENTS Core Gui GuiPrivate Network Qml Quick ShaderTools Test)
+find_package(Qt6 6.12 REQUIRED COMPONENTS Core Gui GuiPrivate Network WebSockets Qml Quick ShaderTools Test)
 if(Qt6_VERSION VERSION_GREATER_EQUAL 6.13)
     message(FATAL_ERROR "The timeline player is tested with Qt 6.12 (private QRhi API). Found ${Qt6_VERSION}.")
 endif()
@@ -218,6 +218,20 @@ set(NT_PLAYER_FONTS_DIR "" CACHE PATH "Fallback fonts directory compiled into re
 # Decode and GPU: the media sources and their pools, hardware interop, the
 # layer and compose hook registries, the effects and render2d. The standard
 # hooks register through src/preview/StandardHooks.h.
+if(NOT TARGET nodetool_media_store)
+    set(_nt_saved_build_testing "${BUILD_TESTING}")
+    set(BUILD_TESTING OFF)
+    add_subdirectory(../media-store ${CMAKE_CURRENT_BINARY_DIR}/media-store EXCLUDE_FROM_ALL)
+    set(BUILD_TESTING "${_nt_saved_build_testing}")
+endif()
+add_library(nodetool_timeline_media_io STATIC src/media/LeaseIo.cpp)
+target_include_directories(nodetool_timeline_media_io PUBLIC src)
+target_link_libraries(nodetool_timeline_media_io PUBLIC nodetool_media_store PkgConfig::FFMPEG PRIVATE Qt6::Core)
+
+add_executable(lease-bench tools/lease-bench.cpp)
+set_target_properties(lease-bench PROPERTIES MACOSX_BUNDLE FALSE)
+target_link_libraries(lease-bench PRIVATE nodetool_timeline_media_io Qt6::Core)
+
 add_library(nodetool_timeline_decode STATIC
     src/preview/LayerSource.h
     src/preview/WorkingFormat.h
@@ -227,6 +241,7 @@ add_library(nodetool_timeline_decode STATIC
     src/preview/YuvFormat.cpp
     src/preview/FfmpegSource.h
     src/preview/FfmpegSource.cpp
+    src/preview/VideoFrameNormalize.h
     src/preview/SourcePool.h
     src/preview/SourcePool.cpp
     src/preview/SurfacePool.h
@@ -283,7 +298,7 @@ add_library(nodetool_timeline_decode STATIC
     src/render3d/Render3dRegistrations.cpp
     ${NT_PLAYER_DECODE_PLATFORM_SOURCES})
 target_link_libraries(nodetool_timeline_decode
-    PUBLIC nodetool_timeline_scene Qt6::Gui Qt6::GuiPrivate PkgConfig::FFMPEG ${NT_PLAYER_DECODE_PLATFORM_LIBS}
+    PUBLIC nodetool_timeline_scene nodetool_timeline_media_io Qt6::Gui Qt6::GuiPrivate PkgConfig::FFMPEG ${NT_PLAYER_DECODE_PLATFORM_LIBS}
     PRIVATE harfbuzz::harfbuzz Freetype::Freetype)
 target_compile_definitions(nodetool_timeline_decode PUBLIC ${NT_PLAYER_DECODE_DEFINES})
 target_compile_options(nodetool_timeline_decode PRIVATE ${NT_PLAYER_WARNINGS})
@@ -377,7 +392,7 @@ add_library(nodetool_timeline_audio STATIC
     src/audio/loudness/Loudness.h
     src/audio/loudness/Loudness.cpp)
 target_link_libraries(nodetool_timeline_audio
-    PUBLIC nodetool_timeline_scene PkgConfig::FFMPEG
+    PUBLIC nodetool_timeline_scene nodetool_timeline_media_io PkgConfig::FFMPEG
     PRIVATE nodetool_kernels ${NT_PLAYER_AUDIO_PLATFORM_LIBS})
 target_compile_options(nodetool_timeline_audio PRIVATE ${NT_PLAYER_WARNINGS})
 if(CMAKE_CXX_COMPILER_ID STREQUAL "AppleClang")
@@ -431,22 +446,32 @@ target_compile_options(nodetool_timeline_player PRIVATE ${NT_PLAYER_WARNINGS})
 # The generated type registration includes each header by its file name.
 target_include_directories(nodetool_timeline_player PRIVATE src/model src/playback src/player src/preview)
 
+if(NOT TARGET nodetool_documents_server)
+    set(_nt_saved_docs_local "${NODETOOL_DOCUMENTS_BUILD_LOCAL}")
+    set(NODETOOL_DOCUMENTS_BUILD_LOCAL OFF)
+    set(_nt_saved_build_testing "${BUILD_TESTING}")
+    set(BUILD_TESTING OFF)
+    add_subdirectory(../documents ${CMAKE_CURRENT_BINARY_DIR}/documents EXCLUDE_FROM_ALL)
+    set(BUILD_TESTING "${_nt_saved_build_testing}")
+    if(DEFINED _nt_saved_docs_local AND NOT "${_nt_saved_docs_local}" STREQUAL "")
+        set(NODETOOL_DOCUMENTS_BUILD_LOCAL "${_nt_saved_docs_local}")
+    else()
+        unset(NODETOOL_DOCUMENTS_BUILD_LOCAL)
+    endif()
+endif()
 add_library(nodetool_timeline_player_server STATIC
-    src/server/AssetCache.h
-    src/server/AssetCache.cpp
+    src/server/CacheRoot.h
+    src/server/CacheRoot.cpp
+    src/server/ServerTimelineMedia.cpp
+    src/server/ServerTimelineMedia.h
     src/server/FieldAudit.h
     src/server/FieldAudit.cpp
-    src/server/ServerClient.h
-    src/server/ServerClient.cpp
-    src/server/ServerIdentity/ServerIdentity.h
-    src/server/ServerIdentity/ServerIdentity.cpp
     src/server/ServerTimeline.h
     src/server/ServerTimeline.cpp
     src/server/ServerTimelineLoader.h
     src/server/ServerTimelineLoader.cpp)
 set_target_properties(nodetool_timeline_player_server PROPERTIES AUTOMOC ON)
-target_include_directories(nodetool_timeline_player_server PRIVATE ../account/qt/include)
-target_link_libraries(nodetool_timeline_player_server PUBLIC nodetool_timeline_scene Qt6::Network)
+target_link_libraries(nodetool_timeline_player_server PUBLIC nodetool_timeline_scene Qt6::Network nodetool_media_store nodetool_documents_server)
 target_compile_options(nodetool_timeline_player_server PRIVATE ${NT_PLAYER_WARNINGS})
 
 if(BUILD_TESTING)

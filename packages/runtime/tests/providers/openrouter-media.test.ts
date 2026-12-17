@@ -1,6 +1,7 @@
-import { describe, it, expect, vi } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
 import { OpenRouterProvider } from "../../src/providers/openrouter-provider.js";
 import { BaseProvider } from "../../src/providers/base-provider.js";
+import { runWithGenerationReceipt } from "../../src/generation-receipt.js";
 import type { VideoModel } from "../../src/providers/types.js";
 
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
@@ -45,8 +46,21 @@ function bodyOf(fetchFn: ReturnType<typeof routedFetch>, url: string) {
 
 const BASE = "https://openrouter.ai/api/v1";
 
+/** The `/videos/models` row a node run looks up for VIDEO_MODEL. */
+const VEO_LISTING = {
+  data: [
+    {
+      id: "google/veo-3.1",
+      name: "Google: Veo 3.1",
+      supported_durations: [4, 6, 8],
+      supported_resolutions: ["720p", "1080p"]
+    }
+  ]
+};
+
 function videoRoutes(status: Record<string, unknown>) {
   return {
+    [`${BASE}/videos/models`]: () => json(VEO_LISTING),
     [`${BASE}/videos`]: () =>
       json({ id: "job 1", polling_url: "https://evil.example/poll", status: "pending" }, 202),
     [`${BASE}/videos/job%201`]: () => json(status),
@@ -189,6 +203,7 @@ describe("OpenRouterProvider video", () => {
 
   it("names the status when submission is rejected", async () => {
     const fetchFn = routedFetch({
+      [`${BASE}/videos/models`]: () => json(VEO_LISTING),
       [`${BASE}/videos`]: () => json({ error: "bad duration" }, 400)
     });
     const provider = makeProvider(fetchFn);
@@ -212,5 +227,205 @@ describe("OpenRouterProvider video", () => {
     await expect(
       provider.textToVideo({ model: VIDEO_MODEL, prompt: "x" })
     ).rejects.toThrow("OpenRouter video job job 1 failed");
+  });
+
+  it("rounds a duration up to one the listed model offers", async () => {
+    const fetchFn = routedFetch(videoRoutes({ status: "completed" }));
+    const controller = new AbortController();
+    await makeProvider(fetchFn).textToVideo({
+      model: VIDEO_MODEL,
+      prompt: "x",
+      durationSeconds: 5,
+      signal: controller.signal
+    });
+    expect(bodyOf(fetchFn, `${BASE}/videos`).duration).toBe(6);
+    const listing = fetchFn.mock.calls.find(
+      ([u]) => String(u) === `${BASE}/videos/models`
+    );
+    expect(listing?.[1]?.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it("falls back to the longest offered duration", async () => {
+    const fetchFn = routedFetch(videoRoutes({ status: "completed" }));
+    await makeProvider(fetchFn).textToVideo({
+      model: VIDEO_MODEL,
+      prompt: "x",
+      durationSeconds: 12
+    });
+    expect(bodyOf(fetchFn, `${BASE}/videos`).duration).toBe(8);
+  });
+
+  it("uses the model's own durations without a listing", async () => {
+    const fetchFn = routedFetch(videoRoutes({ status: "completed" }));
+    await makeProvider(fetchFn).textToVideo({
+      model: { ...VIDEO_MODEL, durations: [5, 10] },
+      prompt: "x",
+      durationSeconds: 7
+    });
+    expect(bodyOf(fetchFn, `${BASE}/videos`).duration).toBe(10);
+    expect(fetchFn.mock.calls.map(([u]) => String(u))).not.toContain(
+      `${BASE}/videos/models`
+    );
+  });
+
+  it("sends the requested duration when the listing fails", async () => {
+    const fetchFn = routedFetch({
+      ...videoRoutes({ status: "completed" }),
+      [`${BASE}/videos/models`]: () => json({ error: "down" }, 503)
+    });
+    await makeProvider(fetchFn).textToVideo({
+      model: VIDEO_MODEL,
+      prompt: "x",
+      durationSeconds: 5
+    });
+    expect(bodyOf(fetchFn, `${BASE}/videos`).duration).toBe(5);
+  });
+
+  it("stops before submit when the job is cancelled during the lookup", async () => {
+    const controller = new AbortController();
+    const fetchFn = routedFetch({
+      ...videoRoutes({ status: "completed" }),
+      [`${BASE}/videos/models`]: () => {
+        controller.abort();
+        throw new DOMException("aborted", "AbortError");
+      }
+    });
+    await expect(
+      makeProvider(fetchFn).textToVideo({
+        model: VIDEO_MODEL,
+        prompt: "x",
+        durationSeconds: 5,
+        signal: controller.signal
+      })
+    ).rejects.toThrow();
+    expect(fetchFn.mock.calls.map(([u]) => String(u))).not.toContain(
+      `${BASE}/videos`
+    );
+  });
+});
+
+describe("OpenRouterProvider video resolution cap", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  /** Video routes plus a `/videos/models` listing with the given rows. */
+  function cappedRoutes(listing: Record<string, unknown>[]) {
+    return {
+      ...videoRoutes({ status: "completed" }),
+      [`${BASE}/videos/models`]: () => json({ data: listing })
+    };
+  }
+
+  const VEO_ROW = {
+    id: "google/veo-3.1",
+    name: "Google: Veo 3.1",
+    supported_durations: [4, 6, 8],
+    supported_resolutions: ["720p", "1080p", "4K"]
+  };
+
+  it("sends the requested resolution when no cap is set", async () => {
+    vi.stubEnv("OPENROUTER_VIDEO_MAX_RESOLUTION", "");
+    const fetchFn = routedFetch(videoRoutes({ status: "completed" }));
+    await makeProvider(fetchFn).textToVideo({
+      model: VIDEO_MODEL,
+      prompt: "x",
+      resolution: "4K"
+    });
+    expect(bodyOf(fetchFn, `${BASE}/videos`).resolution).toBe("4K");
+  });
+
+  it("caps to the highest offered resolution at or below the cap", async () => {
+    vi.stubEnv("OPENROUTER_VIDEO_MAX_RESOLUTION", "540p");
+    const fetchFn = routedFetch(videoRoutes({ status: "completed" }));
+    await makeProvider(fetchFn).textToVideo({
+      model: { ...VIDEO_MODEL, resolutions: ["480p", "720p", "1080p"] },
+      prompt: "x",
+      resolution: "1080p"
+    });
+    expect(bodyOf(fetchFn, `${BASE}/videos`).resolution).toBe("480p");
+  });
+
+  it("caps a 4K request on a bare model from the /videos/models listing", async () => {
+    vi.stubEnv("OPENROUTER_VIDEO_MAX_RESOLUTION", "720P");
+    const fetchFn = routedFetch(cappedRoutes([VEO_ROW]));
+    const controller = new AbortController();
+    await makeProvider(fetchFn).textToVideo({
+      model: { id: "google/veo-3.1" } as VideoModel,
+      prompt: "x",
+      resolution: "4K",
+      signal: controller.signal
+    });
+    expect(bodyOf(fetchFn, `${BASE}/videos`).resolution).toBe("720p");
+    const listing = fetchFn.mock.calls.find(
+      ([u]) => String(u) === `${BASE}/videos/models`
+    );
+    expect(listing?.[1]?.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it("reads 1440p as an alias of 2K", async () => {
+    vi.stubEnv("OPENROUTER_VIDEO_MAX_RESOLUTION", "1440p");
+    const fetchFn = routedFetch(
+      cappedRoutes([
+        { ...VEO_ROW, supported_resolutions: ["720p", "1080p", "2K", "4K"] }
+      ])
+    );
+    await makeProvider(fetchFn).textToVideo({
+      model: VIDEO_MODEL,
+      prompt: "x",
+      resolution: "4K"
+    });
+    expect(bodyOf(fetchFn, `${BASE}/videos`).resolution).toBe("2K");
+  });
+
+  it("refuses to submit when the listing offers no resolutions", async () => {
+    vi.stubEnv("OPENROUTER_VIDEO_MAX_RESOLUTION", "540p");
+    const fetchFn = routedFetch(cappedRoutes([]));
+    await expect(
+      makeProvider(fetchFn).textToVideo({
+        model: VIDEO_MODEL,
+        prompt: "x",
+        resolution: "1080p"
+      })
+    ).rejects.toThrow("OpenRouter lists no resolutions for google/veo-3.1");
+    expect(fetchFn.mock.calls.map(([u]) => String(u))).not.toContain(
+      `${BASE}/videos`
+    );
+  });
+
+  it("ignores an unknown cap value", async () => {
+    vi.stubEnv("OPENROUTER_VIDEO_MAX_RESOLUTION", "small");
+    const fetchFn = routedFetch(videoRoutes({ status: "completed" }));
+    await makeProvider(fetchFn).textToVideo({
+      model: VIDEO_MODEL,
+      prompt: "x",
+      resolution: "1080p"
+    });
+    expect(bodyOf(fetchFn, `${BASE}/videos`).resolution).toBe("1080p");
+  });
+
+  it("prefers the stored setting over the environment", async () => {
+    vi.stubEnv("OPENROUTER_VIDEO_MAX_RESOLUTION", "1080p");
+    const fetchFn = routedFetch(videoRoutes({ status: "completed" }));
+    const provider = new OpenRouterProvider(
+      { OPENROUTER_API_KEY: "or-key", OPENROUTER_VIDEO_MAX_RESOLUTION: "480p" },
+      { client: {} as never, fetchFn: fetchFn as unknown as typeof fetch }
+    );
+    await provider.textToVideo({
+      model: { ...VIDEO_MODEL, resolutions: ["480p", "1080p"] },
+      prompt: "x",
+      resolution: "1080p"
+    });
+    expect(bodyOf(fetchFn, `${BASE}/videos`).resolution).toBe("480p");
+  });
+
+  it("records the cost OpenRouter states for the rendered clip", async () => {
+    const fetchFn = routedFetch(
+      videoRoutes({ status: "completed", usage: { cost: 0.25 } })
+    );
+    const { receipt } = await runWithGenerationReceipt(() =>
+      makeProvider(fetchFn).textToVideo({ model: VIDEO_MODEL, prompt: "x" })
+    );
+    expect(receipt?.cost).toEqual({ amount: 0.25, currency: "USD" });
   });
 });

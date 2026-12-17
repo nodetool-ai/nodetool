@@ -78,14 +78,14 @@ private slots:
   Fixture server;
   bool restored = false, deleted = false;
   server.respond = [&restored, &deleted](QByteArray req) {
-   if (req.startsWith("GET /api/workflows/") && restored) return QByteArray(R"({"id":"bound","name":"Original","extension":{"kept":true},"updated_at":"r2","graph":{"nodes":[],"edges":[],"links":[]}})");
-   if (req.startsWith("GET /api/workflows/")) return QByteArray(R"({"id":"bound","extension":{"kept":true},"name":"Original","updated_at":"r1","graph":{"nodes":[],"edges":[]}})");
+   if (req.startsWith("GET /trpc/workflows.get?") && restored) return QByteArray(R"({"result":{"data":{"id":"bound","name":"Original","extension":{"kept":true},"updated_at":"r2","graph":{"nodes":[],"edges":[],"links":[]}}}})");
+   if (req.startsWith("GET /trpc/workflows.get?")) return QByteArray(R"({"result":{"data":{"id":"bound","extension":{"kept":true},"name":"Original","updated_at":"r1","graph":{"nodes":[],"edges":[]}}}})");
    if (req.contains("versions.delete")) { deleted = true; return QByteArray(R"({"result":{"data":{"ok":true}}})"); }
    if (req.contains("versions.list") && deleted) return QByteArray(R"({"result":{"data":{"versions":[]}}})");
    if (req.contains("versions.list")) return QByteArray(R"({"result":{"data":{"versions":[{"id":"version-one","version":1,"name":"Checkpoint","created_at":"2026-01-01T12:00:00Z","description":"Initial text pipeline","graph":{"nodes":[{"id":"source","type":"Text","ui_properties":{"position":{"x":0,"y":0}}},{"id":"output","type":"Preview","ui_properties":{"position":{"x":220,"y":100}}}],"edges":[{"source":"source","target":"output"}]}},{"version":2,"name":"Manual save","graph":{"nodes":[],"edges":[]}}]}}})");
    if (req.contains("versions.restore")) { restored = true; return QByteArray(R"({"result":{"data":{"id":"bound","updated_at":"r2","graph":{"nodes":[],"edges":[],"links":[]}}}})"); }
-   if (req.startsWith("PUT /api/workflows/")) {
-    auto body = QJsonDocument::fromJson(req.mid(req.indexOf("\r\n\r\n") + 4)).object(); body.insert("updated_at", "r3"); body.remove("extension"); return QJsonDocument(body).toJson(QJsonDocument::Compact);
+   if (req.startsWith("POST /trpc/workflows.update")) {
+    auto body = QJsonDocument::fromJson(req.mid(req.indexOf("\r\n\r\n") + 4)).object(); body.insert("updated_at", "r3"); body.remove("extension"); return QJsonDocument(QJsonObject{{"result", QJsonObject{{"data", body}}}}).toJson(QJsonDocument::Compact);
    }
    return QByteArray(R"({"error":{"message":"Permission denied"}})");
   };
@@ -138,7 +138,7 @@ private slots:
   QTRY_COMPARE(window.document()->snapshot()["name"].toString(), QString("Renamed"));
   QTRY_VERIFY(!window.session()->saving());
   QVERIFY(window.document()->snapshot()["extension"].toObject()["kept"].toBool());
-  bool wrote = false; for (const auto &request : server.requests) if (request.startsWith("PUT")) { wrote = true; QVERIFY(request.contains("Renamed")); QVERIFY(request.contains("extension")); }
+  bool wrote = false; for (const auto &request : server.requests) if (request.startsWith("POST /trpc/workflows.update")) { wrote = true; QVERIFY(request.contains("Renamed")); QVERIFY(request.contains("extension")); }
   QVERIFY(wrote);
   if (!capture.isEmpty()) { for (const auto &scheme : {QString("dark"),QString("light")}) { window.setDarkTheme(scheme == "dark"); panel(window)->rootObject()->forceActiveFocus(); resetScroll(panel(window)->rootObject()); QTest::qWait(80); QVERIFY(panel(window)->grab().save(capture + "/metadata-" + scheme + ".png")); } }
  }

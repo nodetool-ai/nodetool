@@ -1,0 +1,11 @@
+# ThreadSanitizer suppressions for tst_qt_bridge, in the form
+# account/qt/tests/tsan.supp uses. The Qt that CI installs is uninstrumented,
+# and QMutex locks with a futex, so TSan cannot see the lock of Qt's event
+# queue and thread data.
+
+# QtCore allocates a block on the main thread (operator new called from
+# libQt6Core.so under QtBridgeTest::qt_static_metacall) and frees it on the
+# QThread that the test started (operator delete called from libQt6Core.so).
+# TSan reports the access at the interceptor, so the top frame is not in Qt.
+# native-rules #15: race suppression for an uninstrumented library
+called_from_lib:libQt6Core.so

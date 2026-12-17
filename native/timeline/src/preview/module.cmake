@@ -29,7 +29,7 @@ function(nt_preview_tests)
     if(NT_APPLE_CODE)
         target_link_libraries(tst_ffmpegsource PRIVATE "-framework CoreVideo")
     endif()
-    target_link_libraries(tst_sourcepool PRIVATE Qt6::Network)
+    target_link_libraries(tst_sourcepool PRIVATE timeline_server nodetool_timeline_audio Qt6::Network)
 
     nt_qt_test(tst_monitorcompositor
         SOURCES src/preview/tst_monitorcompositor.cpp

@@ -166,17 +166,18 @@ dialogs, `ExportVideoDialog`, and the gizmo and tracking overlays.
   starts from the raw object and writes only the fields the native model owns.
   Reason: F3. A native save must not delete animations, effects, captions, or
   other fields that the server schema supports and the native model does not.
-  The guarantee stops at the server schema: the server strips a field it does
-  not know and reports it in `stripped` only after the write commits. So:
-  1. A save response with a non-empty `stripped` list is logged and shown as a
-     warning. The client keeps the raw document of the last load on disk next
-     to the asset cache, so the stripped data is recoverable.
+  The guarantee stops at the server schema: the server saves strictly and
+  refuses a document with a key its schema does not declare. So:
+  1. A refused save returns `apiCode` UNKNOWN_FIELDS with the paths in
+     `unknownFields`, and the server stores nothing. The client keeps the
+     edits and a recovery copy, does not send the same document again, and
+     shows a banner that names the fields.
   2. The client sends `X-Nodetool-Client: native-timeline/<version>` so the
-     server log names the source of a strip.
-  3. Tests: a no-edit save of every shipped example timeline must give the
-     same document content (all fields except `updatedAt` and `createdAt`) and
-     an empty `stripped` list. A second test sends a document with an invented
-     field and asserts that the client reports the strip.
+     server log names the source of a refused save.
+  3. Tests: a no-edit save of every shipped example timeline must succeed and
+     give the same document content (all fields except `updatedAt` and
+     `createdAt`). A second test sends a document with an invented field and
+     asserts that the server refuses it and the client reports the field.
   4. Edits keep data the native model does not own, and refuse an edit that
      would strand it: a split or a drop never splits or removes a clip that
      owns a media track (`mediaTracks[].clipId` would dangle), and a link
@@ -557,7 +558,7 @@ dialogs, `ExportVideoDialog`, and the gizmo and tracking overlays.
   |---|---|
   | List timelines | `GET /trpc/timeline.list?input={"projectId":...}` |
   | Fetch a timeline | `GET /trpc/timeline.get?input={"id":...}` returns `timelineSequenceResponse` |
-  | Save | `POST /trpc/timeline.update` with `{id, baseUpdatedAt, document}`. The server compares `baseUpdatedAt` and swaps atomically. A mismatch returns a tRPC error with `error.data.code = "CONFLICT"` and `error.data.apiCode = "ALREADY_EXISTS"`. The response has the new `updatedAt` and the `stripped` paths |
+  | Save | `POST /trpc/timeline.update` with `{id, baseUpdatedAt, document}`. The server compares `baseUpdatedAt` and swaps atomically. A mismatch returns a tRPC error with `error.data.code = "CONFLICT"` and `error.data.apiCode = "ALREADY_EXISTS"`. The response has the new `updatedAt`. A document with undeclared keys returns `error.data.apiCode = "UNKNOWN_FIELDS"` and the paths in `error.data.unknownFields` |
   | List assets | `GET /trpc/assets.list?input={...}` |
   | Asset metadata | `GET /trpc/assets.get?input={"id":...}` returns `get_url`, `proxy_url`, `proxy_status`, `content_type`, `size` |
   | Bytes | `GET /api/storage/<key>`, which supports `Range` |

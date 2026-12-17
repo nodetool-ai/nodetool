@@ -26,10 +26,17 @@ namespace gr::host {
 // JobResult to the worker, or is destroyed on the completing thread when the
 // mailbox is closed.
 struct ContextResponse final : nodetool::jobs::JobPayload {
-  explicit ContextResponse(std::string json) : text(std::move(json)), bytes(text.size()) {}
+  explicit ContextResponse(std::string json, std::vector<ContextBlob> binaryBlobs = {})
+      : text(std::move(json)), blobs(std::move(binaryBlobs)), bytes(totalBytes(text, blobs)) {}
   ContextResponse(size_t oversized, std::nullptr_t) : bytes(oversized) {}
+  static size_t totalBytes(const std::string& t, const std::vector<ContextBlob>& b) noexcept {
+    size_t total = t.size();
+    for (const auto& item : b) total += item.size();
+    return total;
+  }
   std::string text;
-  // The size of the callback's response.
+  std::vector<ContextBlob> blobs;
+  // The total size of the callback's response (text + blobs).
   size_t bytes;
 };
 
@@ -61,7 +68,7 @@ public:
   // `responseCap` is the most response bytes the call reserved. A larger
   // response is dropped on arrival and fails as too large, and a larger
   // error message is replaced by a short diagnostic with its first bytes.
-  ContextCompletionState(std::string operation, std::shared_ptr<const ContextOptions::AsyncCallback> owner,
+  ContextCompletionState(std::string operation, std::shared_ptr<const ContextOptions::BinaryAsyncCallback> owner,
                          std::shared_ptr<nodetool::jobs::StopRelay> relay, nodetool::jobs::JobDelivery delivery,
                          nodetool::jobs::RunnerTracker::Ticket retention, RunIdentity run, uint64_t responseCap,
                          nodetool::jobs::Reservation reservation);
@@ -75,7 +82,7 @@ public:
   // with a reference that keeps the state alive until the request ran.
   static void linkRunStop(const std::shared_ptr<ContextCompletionState>& state);
 
-  const ContextOptions::AsyncCallback& callback() const { return *owner_; }
+  const ContextOptions::BinaryAsyncCallback& callback() const { return *owner_; }
   // The submitting run. Immutable.
   const RunIdentity& run() const { return run_; }
 
@@ -118,7 +125,7 @@ private:
   const std::string operation_;
   const uint64_t responseCap_;
   // The callback, which owns the embedder's captures. Immutable.
-  const std::shared_ptr<const ContextOptions::AsyncCallback> owner_;
+  const std::shared_ptr<const ContextOptions::BinaryAsyncCallback> owner_;
   // The I/O lane's relay: where the run's stop reaches the callback's token.
   // Immutable.
   const std::shared_ptr<nodetool::jobs::StopRelay> relay_;
@@ -141,8 +148,8 @@ private:
 // `relay` is the I/O lane's stop relay. `run` is the submitting run, which
 // the callback reads from its completion. Its cost is the request plus
 // `responseCap` response bytes, the most a response may hold.
-std::unique_ptr<nodetool::jobs::NativeJob> makeContextJob(std::string operation, std::string request,
-                                                          std::shared_ptr<const ContextOptions::AsyncCallback> callback,
+std::unique_ptr<nodetool::jobs::NativeJob> makeContextJob(std::string operation, ContextPayload request,
+                                                          std::shared_ptr<const ContextOptions::BinaryAsyncCallback> callback,
                                                           std::shared_ptr<nodetool::jobs::StopRelay> relay,
                                                           RunIdentity run, uint64_t responseCap);
 

@@ -14,7 +14,7 @@
 import {
   analyzeNodetoolSurfaceFromCode,
   type NodetoolSurfaceAnalysis
-} from "@nodetool-ai/node-sdk";
+} from "@nodetool-ai/node-sdk/code-analysis";
 
 import { GRAPH_JSON_PRELUDE } from "../graph-dsl-core.js";
 import { DSL_SOURCE_LINES_PRELUDE } from "../graph-dsl-source-lines.js";

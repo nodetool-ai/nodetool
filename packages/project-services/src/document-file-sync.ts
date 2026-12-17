@@ -66,12 +66,12 @@ import {
   type DocumentFileLocation,
   type DocumentFileRow,
   type DocumentFileSync
-} from "@nodetool-ai/models";
+} from "@nodetool-ai/models/documents";
 import {
   WorkspacePathError,
   getProjectFolderResolver,
   type Workspace
-} from "@nodetool-ai/runtime";
+} from "@nodetool-ai/runtime/workspace";
 import {
   isProjectAssetPathInFlux,
   withProjectFolderLock
@@ -177,6 +177,8 @@ export interface DocumentFileAdapter<Row extends DocumentRow, Fields> {
   list(userId: string, projectIds: readonly string[]): Promise<Row[]>;
   /** Whether any row, of any user, has exactly this ID. */
   exists(id: string): Promise<boolean>;
+  /** The row stored now under `id`, or null when there is none. */
+  load(id: string): Promise<Row | null>;
   /**
    * Keep the content `row` holds as a version. For `replaced-file` the row
    * is a copy that carries the fields of the file being replaced, so an
@@ -785,6 +787,19 @@ async function deleteDocumentFile(
   await workspace.delete(path);
 }
 
+/** Whether the file at `path` names document `id`. */
+async function holdsDocument(
+  adapter: DocumentFileKind,
+  workspace: Workspace,
+  path: string,
+  id: string
+): Promise<boolean> {
+  const file = await readDocumentFile(adapter, workspace, path);
+  if (file === null) return false;
+  const parsed = parseDocumentFile(adapter, file.text);
+  return parsed.ok && parsed.id === id;
+}
+
 /**
  * The edit NodeTool has not seen in the file `row` has at `path`, when the
  * file is `row`'s own and was changed since it had the hash `fileHash`. Null
@@ -900,23 +915,91 @@ export function documentFileSync<Row extends DocumentRow, Fields>(
     }
   };
 
+  /** The row stored now, when it has exactly the id of `row`. */
+  const storedRow = async (row: Row): Promise<Row | null> => {
+    const stored = await adapter.load(row.id);
+    return stored?.id === row.id ? stored : null;
+  };
+
+  /** Whether the document of `row` has its file in the folder of `projectId`. */
+  const isIn = (row: Row, projectId: string): boolean =>
+    projectIdsOfFolder(row.project_id, row.user_id).includes(projectId) ||
+    projectIdsOfFolder(projectId, row.user_id).includes(row.project_id);
+
+  /**
+   * Make the stored row forget the file at `previous`, when its path still
+   * names that file. The path is relative to the folder the document left. A
+   * later save can have written the document's file at the same path in the
+   * folder it is in now, and the row then keeps it. Returns whether the row
+   * referred to the left file, and the hash it had recorded for it.
+   */
+  const forgetLeftFile = async (
+    row: Row,
+    previous: DocumentFileLocation
+  ): Promise<{ referred: boolean; hash: string | null }> => {
+    const kept = { referred: false, hash: previous.file_hash ?? null };
+    const before = await storedRow(row);
+    if (!before || isIn(before, previous.project_id)) return kept;
+    let folder: Awaited<ReturnType<typeof documentFolder>> = null;
+    try {
+      folder = await documentFolder(before.user_id, before.project_id);
+    } catch (error) {
+      // A folder that cannot be reached holds no file this row can name.
+      log.debug(`Could not look at the new folder of a moved ${adapter.kind}`, {
+        id: row.id,
+        error: describe(error)
+      });
+    }
+    const workspace = folder?.workspace;
+    const forget = async () => {
+      const stored = await storedRow(row);
+      if (
+        stored?.project_id !== before.project_id ||
+        stored.file_path !== previous.file_path ||
+        (workspace && (await holdsDocument(adapter, workspace, previous.file_path, row.id)))
+      ) {
+        return kept;
+      }
+      const cleared = { file_path: null, file_hash: null, file_error: null };
+      await adapter.setFileState(row.id, cleared);
+      Object.assign(row, cleared);
+      return { referred: true, hash: stored.file_hash };
+    };
+    return folder
+      ? withProjectFolderLock(row.user_id, folder.projectId, forget)
+      : forget();
+  };
+
+  /**
+   * Remove the file at `previous`, unless the document is back in that
+   * project: the file is then its file. A document whose row no longer
+   * refers to the file loses only a file that names it.
+   */
   const removeLeftBehind = async (
     row: Row,
     previous: DocumentFileLocation,
-    fileHash: string | null
+    left: { referred: boolean; hash: string | null }
   ): Promise<void> => {
     try {
       const folder = await documentFolder(row.user_id, previous.project_id);
       if (!folder) return;
-      await withProjectFolderLock(row.user_id, folder.projectId, () =>
-        deleteFileLeftBehind(
+      await withProjectFolderLock(row.user_id, folder.projectId, async () => {
+        const stored = await storedRow(row);
+        if (stored && isIn(stored, previous.project_id)) return;
+        if (
+          !left.referred &&
+          !(await holdsDocument(adapter, folder.workspace, previous.file_path, row.id))
+        ) {
+          return;
+        }
+        await deleteFileLeftBehind(
           adapter,
           folder.workspace,
           row,
           previous.file_path,
-          fileHash
-        )
-      );
+          left.hash
+        );
+      });
     } catch (error) {
       log.warn(`Could not delete the file of a moved ${adapter.kind}`, {
         id: row.id,
@@ -950,21 +1033,27 @@ export function documentFileSync<Row extends DocumentRow, Fields>(
       if (reconciling.getStore()) return;
       try {
         if (previous) {
-          // The document changed project. Its path is relative to the folder
-          // it left, so the row forgets it before the file there is deleted.
-          // A file left behind would be found there as a new document. An
-          // edit to that file NodeTool has not seen is kept as a version.
-          const previousHash = row.file_hash;
-          const cleared = { file_path: null, file_hash: null, file_error: null };
-          await adapter.setFileState(row.id, cleared);
-          Object.assign(row, cleared);
-          await removeLeftBehind(row, previous, previousHash);
+          // The document changed project. The row forgets the path before
+          // the file in the folder it left is deleted. A file left behind
+          // would be found there as a new document. An edit to that file
+          // NodeTool has not seen is kept as a version.
+          const left = await forgetLeftFile(row, previous);
+          await removeLeftBehind(row, previous, left);
         }
         const folder = await documentFolder(row.user_id, row.project_id);
         if (folder) {
-          await withProjectFolderLock(row.user_id, folder.projectId, () =>
-            writeDocumentFile(adapter, folder.workspace, folder.projectId, row)
-          );
+          await withProjectFolderLock(row.user_id, folder.projectId, async () => {
+            // The caller's row can be older than the stored one by the time
+            // the lock is held. Its content must not replace a newer file.
+            const stored = await storedRow(row);
+            // Gone, or moved to another folder, whose save writes the file.
+            // A loose row moved to Personal stays in the same folder.
+            if (!stored || !isIn(stored, row.project_id)) return;
+            await writeDocumentFile(adapter, folder.workspace, folder.projectId, stored);
+            row.file_path = stored.file_path;
+            row.file_hash = stored.file_hash;
+            row.file_error = stored.file_error;
+          });
           return;
         }
       } catch (error) {

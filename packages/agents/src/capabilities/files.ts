@@ -24,7 +24,6 @@
  * namespaces".
  */
 
-import { countTokens, initializeTokenCounter } from "@nodetool-ai/runtime";
 import type {
   JsonSchema,
   ProcessingContext,
@@ -66,7 +65,6 @@ export function fileCapabilityRun(context: ProcessingContext): CapabilityRun {
 // ---------------------------------------------------------------------------
 
 const MAX_READ_CHARS = 100_000;
-const MAX_TOKENS = 25_000;
 const DEFAULT_READ_LIMIT = 2000;
 
 /** Context variable holding the set of file paths read in this session. */
@@ -317,16 +315,6 @@ const readFileCapability: CapabilityExport = {
     const slice = allLines.slice(startIdx, endIdx).join("\n");
     const truncated = slice.length > MAX_READ_CHARS;
     const content = truncated ? slice.slice(0, MAX_READ_CHARS) : slice;
-
-    await initializeTokenCounter();
-    const tokenCount = countTokens(content);
-    if (tokenCount > MAX_TOKENS) {
-      return (
-        `Error: requested window (${endIdx - startIdx} lines) is ` +
-        `${tokenCount} tokens, over the ${MAX_TOKENS}-token limit. ` +
-        `Read a smaller range using offset/limit.`
-      );
-    }
 
     markRead(context, workspace, filePath);
     const numbered = formatNumberedLines(content, offset);

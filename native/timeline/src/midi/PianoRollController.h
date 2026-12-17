@@ -17,6 +17,7 @@
 
 struct ChangeSet;
 class TimelineModel;
+Q_MOC_INCLUDE("model/TimelineModel.h")
 
 // UI-thread drag value. The renderer reads it only during scene-graph sync.
 struct NoteDragValue {

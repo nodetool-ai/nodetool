@@ -43,6 +43,11 @@ qt_add_qml_module(nodetool_dock
 target_include_directories(nodetool_dock PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(nodetool_dock PUBLIC nodetool_ui_primitives Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick)
 
+# Oracle helper for the dock-conformance scripts of each host's dock policy.
+add_library(nodetool_dock_conformance STATIC tests/DockConformance.h tests/DockConformance.cpp)
+target_include_directories(nodetool_dock_conformance PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+target_link_libraries(nodetool_dock_conformance PUBLIC nodetool_dock Qt6::Core)
+
 function(nodetool_use_dock target)
     nodetool_use_ui_primitives(${target})
     get_target_property(already_added ${target} NODETOOL_DOCK_PLUGIN_IMPORTED)
@@ -60,7 +65,7 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR AND BUILD_TESTING)
     find_package(Qt6 6.12 REQUIRED COMPONENTS Test)
 
     qt_add_executable(tst_dock_model tests/tst_dock_model.cpp)
-    target_link_libraries(tst_dock_model PRIVATE nodetool_dock Qt6::Test)
+    target_link_libraries(tst_dock_model PRIVATE nodetool_dock nodetool_dock_conformance Qt6::Test)
     add_test(NAME tst_dock_model COMMAND tst_dock_model)
 
     find_program(NODE_EXECUTABLE node REQUIRED)

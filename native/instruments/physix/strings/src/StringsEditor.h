@@ -1,6 +1,7 @@
 #pragma once
 
 #include "StringsProcessor.h"
+#include "nt/BackgroundCache.h"
 #include <juce_audio_utils/juce_audio_utils.h>
 
 class BowPhaseVisualizer final : public juce::Component
@@ -8,7 +9,16 @@ class BowPhaseVisualizer final : public juce::Component
 public:
     void setTelemetry(const physix_strings::BowedTelemetry& t)
     {
+        const bool metaChanged = (telemetry_.isSticking != t.isSticking)
+            || (std::abs(telemetry_.bowForce - t.bowForce) > 0.01f)
+            || (std::abs(telemetry_.bowVRel - t.bowVRel) > 0.01f);
+        const bool silent = t.activeVoices == 0
+            && nt::isAudioSilent(t.phaseVRel.data(), static_cast<int>(t.phaseVRel.size()))
+            && nt::isAudioSilent(t.phaseForce.data(), static_cast<int>(t.phaseForce.size()));
         telemetry_ = t;
+        if (!metaChanged && silent && wasSilent_)
+            return;
+        wasSilent_ = silent;
         repaint();
     }
 
@@ -55,6 +65,7 @@ public:
 
 private:
     physix_strings::BowedTelemetry telemetry_{};
+    bool wasSilent_ = false;
 };
 
 class BowedScopeVisualizer final : public juce::Component
@@ -62,7 +73,12 @@ class BowedScopeVisualizer final : public juce::Component
 public:
     void setTelemetry(const physix_strings::BowedTelemetry& t)
     {
+        const bool silent = t.activeVoices == 0
+            && nt::isAudioSilent(t.scopeSamples.data(), static_cast<int>(t.scopeSamples.size()));
         telemetry_ = t;
+        if (silent && wasSilent_)
+            return;
+        wasSilent_ = silent;
         repaint();
     }
 
@@ -99,6 +115,7 @@ public:
 
 private:
     physix_strings::BowedTelemetry telemetry_{};
+    bool wasSilent_ = false;
 };
 
 class PhysixStringsAudioProcessorEditor final : public juce::AudioProcessorEditor,
@@ -151,6 +168,8 @@ private:
     bool               isSeeking_ = false;
 
     juce::MidiKeyboardComponent keyboard_;
+    bool lastPlaying_ = false;
+    bool stateInit_ = false;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PhysixStringsAudioProcessorEditor)
 };

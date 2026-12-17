@@ -15,7 +15,13 @@
       "path": "../models"
     },
     {
+      "path": "../models-core"
+    },
+    {
       "path": "../security"
+    },
+    {
+      "path": "../daemon-client"
     }
   ]
 }

@@ -7,7 +7,7 @@
  */
 import { eq } from "drizzle-orm";
 
-import { getPortableDb } from "./db.js";
+import { getPortableDb } from "./db-runtime.js";
 import { userPermissions } from "./schema/user-permissions.js";
 
 /** The `user_id` of the row that holds the default flags. */

@@ -12,6 +12,7 @@
 // ContextServices and models.mjs. No provider SDK or ambient database is opened.
 import { fromJson } from "../values.mjs";
 import { createGuestModels } from "./models.mjs";
+import { createDaemonModels } from "./models-daemon.mjs";
 import { ContextServices, hostSignal, contextCall } from "./context-services.mjs";
 import { InMemoryStorageAdapter, hostAssetStorage } from "./storage.mjs";
 import { LocalWorkspace, hostWorkspace } from "./workspace.mjs";
@@ -144,7 +145,11 @@ export class GuestContext extends ContextServices {
     this.storage = new InMemoryStorageAdapter();
     this.assetStorage = hostAssetStorage();
     const grantedModels = modelOptions ?? JSON.parse(globalThis.__host?.context?.modelOptions?.() ?? "{}");
-    this._models = modelServices ?? createGuestModels({ ...grantedModels, userId: this.userId, assetStorage: this.assetStorage });
+    // With a daemon model service (HostOptions::modelCall) no repository is
+    // made: the daemon owns the database (daemon.md, section 10).
+    this._models = modelServices ?? (grantedModels.daemon
+      ? createDaemonModels({ userId: this.userId })
+      : createGuestModels({ ...grantedModels, userId: this.userId, assetStorage: this.assetStorage }));
     this._modelInterfaces = { ...this._models.interfaces, ...modelInterfaces };
     this.workspaceStorage = null;
     this.workspace = hostWorkspace();
@@ -847,7 +852,10 @@ export class GuestContext extends ContextServices {
   }
 
   async localPath(uri) {
-    return this._models.repository ? this._models.localPath(uri) : null;
+    // The repository resolves the path in this process. With a daemon model
+    // service the host does (HostOptions::assetLocalPath).
+    if (this._models.repository) return this._models.localPath(uri);
+    return this._models.daemon && this._models.localPath ? this._models.localPath(uri) : null;
   }
 
   _assetAdapters() {
@@ -886,6 +894,12 @@ export class GuestContext extends ContextServices {
     const attempts = [];
     if (this._models.repository && !/^(memory:|data:|https?:|file:|package:)/.test(String(assetId).trim())) {
       return {bytes: await this._models.resolveAssetBytes(assetId), attempts};
+    }
+    // The host names the file of the asset, from the app's media leases. The
+    // files capability confines the read to the granted folders.
+    if (this._models.daemon && this._models.localPath && !/^(memory:|data:|https?:|file:|package:)/.test(String(assetId).trim())) {
+      const path = await this._models.localPath(assetId);
+      if (path) return {bytes: new Uint8Array(fs.readFileSync(path)), attempts};
     }
     const trimmed = String(assetId).trim();
     if (isPackageAssetUri(trimmed)) {
@@ -1140,140 +1154,6 @@ export class GuestContext extends ContextServices {
 /** A fresh context for one run. */
 export function createContext(jobId, workflowId) {
   return new GuestContext({ jobId, workflowId });
-}
-
-function serviceError(code, message) {
-  const err = new Error(message);
-  err.code = code;
-  return err;
-}
-
-const HOST_DB_COLLECTIONS = new Set([
-  "assets",
-  "workflows",
-  "jobs",
-  "threads",
-  "messages",
-  "storyboards",
-  "scripts",
-  "timelineSequences",
-  "imageDocuments",
-  "entities",
-  "projects",
-  "settings"
-]);
-
-function parseServicePayload(requestJson) {
-  let req;
-  try {
-    req = requestJson ? JSON.parse(requestJson) : {};
-  } catch (err) {
-    throw serviceError(
-      "invalid",
-      `Invalid service request JSON: ${err instanceof Error ? err.message : String(err)}`
-    );
-  }
-  if (req === null || req === undefined) return {};
-  if (typeof req !== "object" || Array.isArray(req)) {
-    throw serviceError("invalid", "Service request payload must be a JSON object");
-  }
-  return req;
-}
-
-/**
- * Dispatcher for `globalThis.__nodetool.callService` (`GraphRunner::call`),
- * serving `"host.db.<collection>.<op>"` against a lazy persistent GuestContext
- * backed by the runner's granted SQLite handle.
- */
-export function createHostServiceDispatcher() {
-  let serviceContext = null;
-  const ensureContext = () => {
-    if (!serviceContext) {
-      serviceContext = new GuestContext({ jobId: "service", workflowId: null });
-    }
-    return serviceContext;
-  };
-  return async function callHostService(service, requestJson) {
-    if (typeof service !== "string" || !service.startsWith("host.db.")) {
-      throw serviceError("not_found", `Unknown service: ${String(service)}`);
-    }
-    const parts = service.slice("host.db.".length).split(".");
-    if (parts.length !== 2) {
-      throw serviceError("not_found", `Unknown service: ${service}`);
-    }
-    const [collectionName, op] = parts;
-    if (!HOST_DB_COLLECTIONS.has(collectionName)) {
-      throw serviceError("not_found", `Unknown service: ${service}`);
-    }
-    const ctx = ensureContext();
-    const collection = ctx.host.db[collectionName];
-    if (!collection || typeof collection[op] !== "function") {
-      throw serviceError("not_found", `Unknown service: ${service}`);
-    }
-    const req = parseServicePayload(requestJson);
-    const prevProjectId = ctx.projectId;
-    const prevSignal = ctx.signal;
-    ctx.signal = hostSignal();
-    if (typeof req.projectId === "string" && req.projectId.length > 0) {
-      ctx.projectId = req.projectId;
-    }
-    try {
-      if (op === "get") {
-        const id = collectionName === "settings" ? (req.id ?? req.key) : req.id;
-        if (typeof id !== "string") {
-          throw serviceError("invalid", "id must be a non-empty string");
-        }
-        return await collection.get(id);
-      }
-      if (op === "list") {
-        const cursor = req.cursor ?? null;
-        let query;
-        if (req.query !== undefined) {
-          query = req.query;
-        } else {
-          const { cursor: _c, projectId: _p, ...rest } = req;
-          query = Object.keys(rest).length > 0 ? rest : undefined;
-        }
-        return await collection.list(query, cursor);
-      }
-      if (op === "create") {
-        let input;
-        if (req.input !== undefined) {
-          input = req.input;
-        } else {
-          const { projectId: _p, ...rest } = req;
-          input = rest;
-        }
-        return await collection.create(input);
-      }
-      if (op === "update") {
-        const id = req.id;
-        if (typeof id !== "string") {
-          throw serviceError("invalid", "id must be a non-empty string");
-        }
-        let patch;
-        if (req.patch !== undefined) {
-          patch = req.patch;
-        } else {
-          const { id: _id, projectId: _p, ...rest } = req;
-          patch = rest;
-        }
-        return await collection.update(id, patch);
-      }
-      if (op === "delete") {
-        const id = req.id;
-        if (typeof id !== "string") {
-          throw serviceError("invalid", "id must be a non-empty string");
-        }
-        await collection.delete(id);
-        return null;
-      }
-      throw serviceError("not_found", `Unknown service: ${service}`);
-    } finally {
-      ctx.projectId = prevProjectId;
-      ctx.signal = prevSignal;
-    }
-  };
 }
 
 export { NEVER_ABORTED };

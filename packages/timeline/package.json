@@ -36,6 +36,12 @@
       "import": "./dist/ops/index.js",
       "default": "./dist/ops/index.js"
     },
+    "./generative": {
+      "nodetool-dev": "./src/generative.ts",
+      "types": "./dist/generative.d.ts",
+      "import": "./dist/generative.js",
+      "default": "./dist/generative.js"
+    },
     ".": {
       "nodetool-dev": "./src/index.ts",
       "types": "./dist/index.d.ts",

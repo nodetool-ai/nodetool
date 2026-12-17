@@ -362,6 +362,9 @@ export function lexicalKeyWithin(
  */
 export const NESTED_FOLDER_MEMORY_MS = 10_000;
 
+/** Files of a directory move copied at once on an object store. */
+const MOVE_CONCURRENCY = 4;
+
 /** A value read at a time, kept until {@link NESTED_FOLDER_MEMORY_MS} passed. */
 interface Remembered<T> {
   at: number;
@@ -1106,6 +1109,16 @@ export class StorageWorkspace implements Workspace {
   }
 
   async copy(from: string, to: string): Promise<void> {
+    const { storage } = this;
+    if (storage.copy && !this.localDir) {
+      // An object store copies inside itself, so a video of any size never
+      // passes through this process. Both ends are held to the same rules a
+      // read and a write apply.
+      await this.assertContained(from);
+      await this.assertContained(to);
+      const copied = await storage.copy(this.uri(from), this.key(to));
+      if (copied !== null) return;
+    }
     const bytes = await this.read(from);
     if (bytes === null) {
       throw new Error(`Cannot copy '${from}': it does not exist`);
@@ -1161,10 +1174,14 @@ export class StorageWorkspace implements Workspace {
     if (own.length !== listing.entries.length) {
       throw new WorkspaceReservedPathError(from, "holds");
     }
-    for (const entry of listing.entries) {
-      const moved = `${toKey}/${entry.key.slice(fromKey.length + 1)}`;
-      await this.copy(entry.key, moved);
-      await this.storage.delete(entry.uri);
+    for (let start = 0; start < listing.entries.length; start += MOVE_CONCURRENCY) {
+      await Promise.all(
+        listing.entries.slice(start, start + MOVE_CONCURRENCY).map(async (entry) => {
+          const moved = `${toKey}/${entry.key.slice(fromKey.length + 1)}`;
+          await this.copy(entry.key, moved);
+          await this.storage.delete(entry.uri);
+        })
+      );
     }
   }
 

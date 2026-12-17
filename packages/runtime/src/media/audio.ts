@@ -1,4 +1,4 @@
-/** Decode a file's audio to float PCM with node-av. */
+/** Decode a file's audio to float PCM with `ffmpeg`. */
 
 import { openFilterGraph } from "./filter-graph.js";
 import { probeMedia } from "./probe.js";
@@ -63,7 +63,6 @@ export async function* decodeAudioChunks(
     for await (const frame of run.frames()) {
       try {
         const bytes = frame.toBuffer();
-        // Copy out of the frame's buffer, which libav reuses once it is freed.
         const samples = new Float32Array(bytes.byteLength / 4);
         new Uint8Array(samples.buffer).set(bytes);
         yield { samples, channels: frame.channels };

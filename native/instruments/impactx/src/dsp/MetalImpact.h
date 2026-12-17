@@ -26,6 +26,11 @@ public:
     void prepare(float sampleRate) noexcept
     {
         sr_ = std::max(sampleRate, 8000.0f);
+        bowEnvCoeff_ = 1.0f - std::exp(-1.0f / (0.00946f * sr_));
+        bloomEnvCoeff_ = 1.0f - std::exp(-1.0f / (0.0260f * sr_));
+        lowEnergyCoeff_ = 1.0f - std::exp(-1.0f / (0.00694f * sr_));
+        thudFreqDecay_ = std::exp(-1.0f / (0.0347f * sr_));
+        quickFadeCoeff_ = std::exp(-6.907755f / (0.015f * sr_));
         dcL_.prepare(sr_, 22.0f);
         dcR_.prepare(sr_, 22.0f);
         reset();
@@ -35,10 +40,29 @@ public:
     {
         active_ = false;
         releasing_ = false;
+        quickReleasing_ = false;
+        quickFade_ = 1.0f;
+        sampleCounter_ = 0;
+        for (auto& m : modes_)
+        {
+            m.env = 0.0f;
+            m.bloomEnv = 0.0f;
+            m.phase = 0.0f;
+        }
+        shimmerBp_.reset();
+        strikeBp_.reset();
+        bowFilter_.reset();
+        tapeSatL_.reset();
+        tapeSatR_.reset();
         dcL_.reset();
         dcR_.reset();
         lowEnergySmooth_ = 0.0f;
         cascadeBloom_ = 0.0f;
+        strikeEnv_ = 0.0f;
+        thudEnv_ = 0.0f;
+        thudPhase_ = 0.0f;
+        bowEnv_ = 0.0f;
+        bowLfoPhase_ = 0.0f;
     }
 
     bool isActive() const noexcept { return active_; }
@@ -46,6 +70,15 @@ public:
     void release() noexcept
     {
         releasing_ = true;
+    }
+
+    void quickRelease() noexcept
+    {
+        if (active_)
+        {
+            releasing_ = true;
+            quickReleasing_ = true;
+        }
     }
 
     void trigger(Mode mode, float velocity, const PadParams& params, uint32_t seed, float pitchMultiplier = 1.0f) noexcept
@@ -56,7 +89,11 @@ public:
         velocity_ = clampf(velocity, 0.05f, 1.0f);
         active_ = true;
         releasing_ = false;
+        quickReleasing_ = false;
+        quickFade_ = 1.0f;
         sampleCounter_ = 0;
+        tapeSatL_.reset();
+        tapeSatR_.reset();
 
         const float tuneRatio = semitonesToRatio(params.tuneSemitones) * pitchMultiplier;
         const float decayScale = 0.35f + params.decay * 1.65f;
@@ -220,7 +257,7 @@ public:
             {
                 // Bow excites high-Q partials gradually, peaking on mid-upper metallic harmonics
                 const float target = mode.baseAmp * bowEnv_ * (0.55f + 0.45f * std::sin(bowLfoPhase_ * (0.5f + 0.13f * m) + static_cast<float>(m)));
-                mode.env += (target - mode.env) * 0.0022f;
+                mode.env = flushDenormal(mode.env + (target - mode.env) * bowEnvCoeff_);
             }
             else
             {
@@ -232,7 +269,7 @@ public:
             if (m >= 5)
             {
                 const float cascadeTarget = cascadeBloom_ * (0.14f + 0.08f * static_cast<float>(m - 5)) * cascadeStrength_;
-                mode.bloomEnv += (cascadeTarget - mode.bloomEnv) * 0.0008f;
+                mode.bloomEnv += (cascadeTarget - mode.bloomEnv) * bloomEnvCoeff_;
                 mode.bloomEnv = flushDenormal(mode.bloomEnv * mode.decay);
                 totalModeAmp += mode.bloomEnv;
             }
@@ -258,7 +295,7 @@ public:
 
         // Update Föppl-von Kármán nonlinear energy cascade from low modes (cubic/quadratic plate stretching)
         const float lowInstant = std::fabs(lowModeSum);
-        lowEnergySmooth_ = flushDenormal(lowEnergySmooth_ + 0.003f * (lowInstant - lowEnergySmooth_));
+        lowEnergySmooth_ = flushDenormal(lowEnergySmooth_ + lowEnergyCoeff_ * (lowInstant - lowEnergySmooth_));
         const float nonlinearDrive = clampf(lowEnergySmooth_ * lowEnergySmooth_ * 1.65f, 0.0f, 1.5f);
         cascadeBloom_ = flushDenormal(cascadeBloom_ + cascadeRate_ * (nonlinearDrive - cascadeBloom_));
 
@@ -290,7 +327,7 @@ public:
                 thudPhase_ -= kTwoPi;
             thud = std::sin(thudPhase_) * thudEnv_ * 0.55f;
             thudEnv_ = flushDenormal(thudEnv_ * thudDecay_);
-            thudFreq_ = std::max(38.0f, thudFreq_ * 0.9994f);
+            thudFreq_ = std::max(38.0f, thudFreq_ * thudFreqDecay_);
         }
 
         float mixL = sumL * 0.17f + shimmerWideL * 0.55f + strikeL * 0.42f + thud * 0.55f + bowScrape * 0.36f;
@@ -298,12 +335,19 @@ public:
 
         if (drive > 0.02f)
         {
-            mixL = tapeSaturate(mixL, drive * 0.70f);
-            mixR = tapeSaturate(mixR, drive * 0.70f);
+            mixL = tapeSatL_.process(mixL, drive * 0.70f);
+            mixR = tapeSatR_.process(mixR, drive * 0.70f);
         }
 
-        outL = dcL_.process(mixL);
-        outR = dcR_.process(mixR);
+        if (quickReleasing_)
+        {
+            quickFade_ = flushDenormal(quickFade_ * quickFadeCoeff_);
+            if (quickFade_ < 1.0e-4f)
+                active_ = false;
+        }
+
+        outL = dcL_.process(mixL * quickFade_);
+        outR = dcR_.process(mixR * quickFade_);
 
         if (maxAmp < 2.0e-4f && strikeEnv_ < 1.0e-4f && thudEnv_ < 1.0e-4f && cascadeBloom_ < 2.0e-4f && (!bowMode_ || bowEnv_ < 2.0e-4f))
             active_ = false;
@@ -323,8 +367,15 @@ private:
     };
 
     float sr_ = 48000.0f;
+    float bowEnvCoeff_ = 0.0022f;
+    float bloomEnvCoeff_ = 0.0008f;
+    float lowEnergyCoeff_ = 0.003f;
+    float thudFreqDecay_ = 0.9994f;
+    float quickFadeCoeff_ = 0.99f;
+    float quickFade_ = 1.0f;
     bool active_ = false;
     bool releasing_ = false;
+    bool quickReleasing_ = false;
     bool bowMode_ = false;
     int sampleCounter_ = 0;
     Mode mode_ = Mode::AnvilSlam;
@@ -358,6 +409,8 @@ private:
     float bowLfoPhase_ = 0.0f;
     SvfFilter bowFilter_;
 
+    AdaaTapeSaturator tapeSatL_;
+    AdaaTapeSaturator tapeSatR_;
     DcBlocker dcL_;
     DcBlocker dcR_;
 };

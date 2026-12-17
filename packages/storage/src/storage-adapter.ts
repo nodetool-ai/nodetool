@@ -31,6 +31,30 @@ export interface StorageAdapter {
   /** Retrieve an asset by URI (as returned by store). */
   retrieve(uri: string): Promise<Uint8Array | null>;
 
+  /**
+   * Retrieve bytes `start` to `end` (inclusive) of an asset, or fewer when it
+   * ends sooner. Null when the asset is missing or `start` is past its end.
+   *
+   * An object store answers with just those bytes, so a caller that needs a
+   * file's first kilobytes, or one range of a video, reads that and not the
+   * whole object. Optional: a caller falls back to `retrieve` without it.
+   */
+  retrieveRange?(
+    uri: string,
+    range: { start: number; end: number }
+  ): Promise<Uint8Array | null>;
+
+  /**
+   * Copy the object at `fromUri` to `toKey` inside the store, replacing any
+   * object there, and return its URI. The bytes never reach this process.
+   *
+   * Null when nothing was copied: the source is missing or belongs to
+   * another store. A caller then falls back to `retrieve` and `store`, which
+   * report a missing source in their own way. Optional: only the object
+   * stores have it.
+   */
+  copy?(fromUri: string, toKey: string): Promise<string | null>;
+
   /** Check if an asset exists by URI. */
   exists(uri: string): Promise<boolean>;
 

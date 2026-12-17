@@ -112,7 +112,10 @@ export function missingRuntimePackageDetails(
   const runtimeAdd = host === "cli" ? `nodetool runtime add ${runtimePackage}`
     : host === "source" ? `npm run dev:nodetool -- runtime add ${runtimePackage}`
     : null;
-  if (isRuntimeNpmPackageId(runtimePackage)) {
+  if (missing === "ffmpeg" && runtimePackage === "media-codecs") {
+    managed = null;
+    bringYourOwn = "Install ffmpeg on PATH (brew install ffmpeg, apt install ffmpeg) or set NODETOOL_FFMPEG_PATH to an ffmpeg executable.";
+  } else if (isRuntimeNpmPackageId(runtimePackage)) {
     const specs = RUNTIME_NPM_PACKAGES[runtimePackage].npmPackages.join(" ");
     const modules = env["NODETOOL_OPTIONAL_NODE_MODULES"];
     const root = modules?.replace(/[\\/]node_modules[\\/]?$/, "");
@@ -167,10 +170,12 @@ export function missingRuntimePackageDetails(
 /** Shared prose for human-only surfaces. Installation commands match migration step 2. */
 export function missingRuntimeText(details: MissingRuntimeDetails): string {
   const name = RUNTIME_PACKAGE_NAMES[details.runtimePackage];
-  const subject = isRuntimeNpmPackageId(details.runtimePackage)
+  const isSystemFfmpeg = details.missing === "ffmpeg" && details.runtimePackage === "media-codecs";
+  const isNpmPackage = isRuntimeNpmPackageId(details.runtimePackage) && !isSystemFfmpeg;
+  const subject = isNpmPackage
     ? `The optional "${details.missing}" package (${name})`
     : details.runtimePackage === "python" ? "The Python worker" : details.missing;
-  const state = details.reason === "missing" ? isRuntimeNpmPackageId(details.runtimePackage) ? "is not installed"
+  const state = details.reason === "missing" ? isNpmPackage ? "is not installed"
     : details.runtimePackage === "python" ? "is not available" : "is not installed or not on PATH"
     : details.reason === "incompatible" ? "has an incompatible version" : "could not be loaded";
   const lines = [`${subject} ${state}.`];

@@ -159,6 +159,7 @@ const BrowseStep = memo(function BrowseStep({
           <EditorButton
             density="compact"
             variant="text"
+            color="inherit"
             size="small"
             disabled={isDisconnecting}
             onClick={() => void disconnect()}

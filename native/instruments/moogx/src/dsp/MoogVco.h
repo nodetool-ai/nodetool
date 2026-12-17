@@ -51,6 +51,7 @@ public:
     {
         phase_ = initialPhase - std::floor(initialPhase);
         lpState_ = 0.0f;
+        drift_.reset();
     }
 
     // Octave multiplier from Range rotary switch (relative to 8' = 1.0)

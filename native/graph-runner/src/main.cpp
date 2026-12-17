@@ -1,20 +1,27 @@
 // nodetool-graph-runner: runs a NodeTool graph with the C++ kernel and the
 // TypeScript node bodies in an embedded JavaScript engine.
 //
-//   nodetool-graph-runner run --bundle <guest.js|guest.bin> --graph <graph.json> [--params '<json>'] [--repeat <n>] [--job-summary]
+//   nodetool-graph-runner run [--bundle <guest.js|guest.bin>] --graph <graph.json> [--params '<json>'] [--trigger-event '<json>']
+//                             [--job-id <id>] [--workflow-id <id>] [--project-id <id>] [--repeat <n>] [--job-summary]
+//                             [--data-dir <dir>] [--user <id>] [--no-daemon]
 //                             [--sqlite-dir <dir> [--models-db <file>]]
 //                             [--workspace <dir>] [--read-root <dir>]... [--asset-dir <dir>]
-//                             [--secrets <file.json>] [--allow-http] [--allow-media]
+//                             [--secrets <file.json>] [--allow-http] [--allow-media | --no-media]
 //                             [--media-encoder <name>]...
 //                             [--package-assets <dir>] [--fake-providers] [--host-threads <n>]
 //   nodetool-graph-runner compile --bundle <guest.js> --out <guest.bin>
 //
-// The host options grant node code what HostOptions describes: a workspace
-// directory (created when missing), read-only directories, an asset store,
-// secrets from a JSON object file, https media fetches, and media decoding
-// in the native media host (no encoders), a read-only directory for
-// package:// sample media, and fake providers (every provider id answers
-// with the runtime's FakeProvider). Nothing is granted by default.
+// By default `run` matches the desktop app's local defaults:
+// - bundle: --bundle, NODETOOL_GUEST_BUNDLE, or guest.bin / guest.js beside this executable
+// - data dir: --data-dir, NODETOOL_DATA_DIR, or the OS default NodeTool data folder
+// - daemon: connects to the daemon of <data-dir>/nodetool.sqlite3 as --user ("1" by default),
+//   starting nodetool-daemon when none runs (NODETOOL_DAEMON_PATH, beside this executable, or
+//   ../Helpers/nodetool-daemon). Pass --no-daemon, set NODETOOL_DAEMON=0, or pass --models-db
+//   to run without the daemon.
+// - workspace: --workspace, NODETOOL_WORKSPACES_DIR/<user>, or <data-dir>/workspaces/<user>
+// - asset dir: --asset-dir, ASSET_FOLDER, STORAGE_PATH, or <data-dir>/assets
+// - GPU enabled (--no-gpu disables), media enabled (--no-media disables) with default encoders
+//   libx264, aac, libmp3lame, libopus (pass --media-encoder to override).
 //
 // `run` prints every kernel ProcessingMessage as one JSON line on stdout.
 // The job summary the library sends after the terminal job_update is
@@ -27,6 +34,12 @@
 // inside that directory (ContextOptions::modelOptionsJson databasePath), so
 // context.createAsset can save media outputs into --asset-dir.
 //
+// In daemon mode every model method of the run is a daemon request
+// (HostOptions::modelCall) as --user ("1" by default), and assets.localPath
+// resolves stored asset files through the daemon when supported. No model
+// database opens in this process, so --data-dir and --models-db exclude each
+// other. Needs a build with NODETOOL_GRAPH_RUNNER_DAEMON.
+//
 // --host-threads sets the thread count of each process lane that runs native
 // host jobs (HostOptions::cpuThreads, ioThreads and networkThreads). 0 runs
 // them inline on the runner thread (HostOptions::inlineHostJobs). Without the
@@ -37,14 +50,24 @@
 // under a live job.
 #include "nodetool/graph_runner.h"
 #include "nodetool/host_lanes.h"
+#include "nodetool/module_runtime.h"
+#include "nodetool/provider_bridge.h"
 #ifdef NODETOOL_GRAPH_RUNNER_REALTIME
 #include "nodetool/realtime/live_bench.h"
 #include "nodetool/realtime/offline.h"
 #endif
 
+#ifdef NODETOOL_GRAPH_RUNNER_DAEMON
+#include "nodetool/daemon/model_call.h"
+#endif
+#ifdef NODETOOL_GRAPH_RUNNER_SIDECAR
+#include "sidecar_supervisor.h"
+#endif
+
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <climits>
 #include <condition_variable>
@@ -55,7 +78,9 @@
 #include <iterator>
 #include <iostream>
 #include <map>
+#include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <vector>
 #if defined(_WIN32)
@@ -64,12 +89,13 @@
 #endif
 #include <windows.h>
 #include <psapi.h>
+#include <shellapi.h>
 #else
 #include <sys/resource.h>
-#if defined(__APPLE__)
-#include <mach/mach.h>
-#else
 #include <unistd.h>
+#if defined(__APPLE__)
+#include <mach-o/dyld.h>
+#include <mach/mach.h>
 #endif
 #endif
 
@@ -85,19 +111,61 @@ int usage(const char* message) {
                "  nodetool-graph-runner live <plan.json> --duration <seconds> --fps <rate> --out <new-dir> [--slot <id=file>]...\n"
                "  nodetool-graph-runner live bench <plan.json> --profile <idle|busy|stall|swap> --seconds <s> [--null-audio] [--budget <file>] [--json <file>]\n"
                "      (both require NODETOOL_GRAPH_RUNNER_REALTIME=ON)\n"
-               "  nodetool-graph-runner run --bundle <guest.js|guest.bin> --graph "
-               "<graph.json> [--params '<json>'] [--repeat <n>] [--job-summary]\n"
+               "  nodetool-graph-runner run [--bundle <guest.js|guest.bin>] --graph "
+               "<graph.json> [--params '<json>'] [--trigger-event '<json>']\n"
+               "      [--job-id <id>] [--workflow-id <id>] [--project-id <id>] [--repeat <n>] [--job-summary]\n"
+               "      [--data-dir <dir>] [--user <id>] [--no-daemon]\n"
                "      [--sqlite-dir <dir> [--models-db <file>]]\n"
                "      [--workspace <dir>] [--read-root <dir>]... [--asset-dir <dir>]\n"
-               "      [--secrets <file.json>] [--allow-http] [--allow-media]\n"
+               "      [--secrets <file.json>] [--allow-http] [--allow-media | --no-media]\n"
                "      [--media-encoder <name>]...\n"
                "      [--package-assets <dir>] [--fake-providers] [--host-threads <n>]\n"
+               "      [--no-gpu] [--gpu-readback-intermediate]\n"
                "  nodetool-graph-runner compile --bundle <guest.js> --out <guest.bin>\n");
   return 2;
 }
 
+#if defined(_WIN32)
+std::string wideToUtf8(std::wstring_view input) {
+  if (input.empty()) return {};
+  const int needed =
+      WideCharToMultiByte(CP_UTF8, 0, input.data(), static_cast<int>(input.size()), nullptr, 0, nullptr, nullptr);
+  if (needed <= 0) return {};
+  std::string out(static_cast<std::size_t>(needed), '\0');
+  (void)WideCharToMultiByte(CP_UTF8, 0, input.data(), static_cast<int>(input.size()), out.data(), needed, nullptr,
+                            nullptr);
+  return out;
+}
+
+std::wstring utf8ToWide(std::string_view input) {
+  if (input.empty()) return {};
+  const int needed =
+      MultiByteToWideChar(CP_UTF8, 0, input.data(), static_cast<int>(input.size()), nullptr, 0);
+  if (needed <= 0) return {};
+  std::wstring out(static_cast<std::size_t>(needed), L'\0');
+  (void)MultiByteToWideChar(CP_UTF8, 0, input.data(), static_cast<int>(input.size()), out.data(), needed);
+  return out;
+}
+
+std::filesystem::path utf8Path(const std::string& utf8) {
+  return utf8.empty() ? std::filesystem::path{} : std::filesystem::path(utf8ToWide(utf8));
+}
+
+std::string pathToUtf8(const std::filesystem::path& path) {
+  return wideToUtf8(path.wstring());
+}
+#else
+std::filesystem::path utf8Path(const std::string& utf8) {
+  return std::filesystem::path(utf8);
+}
+
+std::string pathToUtf8(const std::filesystem::path& path) {
+  return path.string();
+}
+#endif
+
 bool readFile(const std::string& path, std::string& out) {
-  std::ifstream in(path, std::ios::binary);
+  std::ifstream in(utf8Path(path), std::ios::binary);
   if (!in) return false;
   out.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
   return true;
@@ -105,8 +173,400 @@ bool readFile(const std::string& path, std::string& out) {
 
 std::string absolute(const std::string& path) {
   std::error_code ec;
-  auto p = std::filesystem::absolute(path, ec);
-  return ec ? path : p.lexically_normal().string();
+  auto p = std::filesystem::absolute(utf8Path(path), ec);
+  return ec ? path : pathToUtf8(p.lexically_normal());
+}
+
+std::string trimAscii(std::string value) {
+  auto isSpace = [](unsigned char c) { return std::isspace(c) != 0; };
+  value.erase(value.begin(), std::find_if_not(value.begin(), value.end(), isSpace));
+  value.erase(std::find_if_not(value.rbegin(), value.rend(), isSpace).base(), value.end());
+  return value;
+}
+
+std::string envVar(const char* name) {
+#if defined(_WIN32)
+  const std::wstring wideName = utf8ToWide(name);
+  const DWORD needed = GetEnvironmentVariableW(wideName.c_str(), nullptr, 0);
+  if (needed == 0) return {};
+  std::wstring buf(needed, L'\0');
+  const DWORD got = GetEnvironmentVariableW(wideName.c_str(), buf.data(), needed);
+  if (got == 0 || got >= needed) return {};
+  buf.resize(got);
+  return trimAscii(wideToUtf8(buf));
+#else
+  const char* raw = std::getenv(name);
+  return raw ? trimAscii(std::string(raw)) : std::string();
+#endif
+}
+
+std::filesystem::path selfExecutableDir() {
+  std::error_code ec;
+#if defined(_WIN32)
+  std::wstring buf(32768, L'\0');
+  const DWORD n = GetModuleFileNameW(nullptr, buf.data(), static_cast<DWORD>(buf.size()));
+  if (n == 0 || n >= buf.size()) return {};
+  buf.resize(n);
+  return std::filesystem::path(buf).parent_path();
+#elif defined(__APPLE__)
+  uint32_t size = 0;
+  (void)_NSGetExecutablePath(nullptr, &size);
+  if (size == 0) return {};
+  std::string buf(size, '\0');
+  if (_NSGetExecutablePath(buf.data(), &size) != 0) return {};
+  return std::filesystem::path(buf.c_str()).parent_path();
+#else
+  const auto exe = std::filesystem::read_symlink("/proc/self/exe", ec);
+  return ec ? std::filesystem::path{} : exe.parent_path();
+#endif
+}
+
+// Mirrors nodetool::runs::local::findGuestBundle: NODETOOL_GUEST_BUNDLE, then
+// guest.bin or guest.js beside this executable.
+std::string findDefaultBundle() {
+  std::error_code ec;
+  if (const std::string fromEnv = envVar("NODETOOL_GUEST_BUNDLE"); !fromEnv.empty()) {
+    if (std::filesystem::exists(utf8Path(fromEnv), ec)) return fromEnv;
+    return {};
+  }
+  const auto dir = selfExecutableDir();
+  if (dir.empty()) return {};
+  for (const char* name : {"guest.bin", "guest.js"}) {
+    const auto candidate = dir / name;
+    if (std::filesystem::exists(candidate, ec)) return pathToUtf8(candidate);
+  }
+  return {};
+}
+
+// Mirrors getNodetoolDataDir in packages/config and nodetoolDataDir in RunController.cpp.
+std::filesystem::path defaultDataDir() {
+  if (const std::string fromEnv = envVar("NODETOOL_DATA_DIR"); !fromEnv.empty()) {
+    return utf8Path(fromEnv);
+  }
+#if defined(_WIN32)
+  std::string base = envVar("APPDATA");
+  if (base.empty()) {
+    std::string home = envVar("USERPROFILE");
+    if (home.empty()) home = envVar("HOME");
+    if (!home.empty()) base = pathToUtf8(utf8Path(home) / "AppData" / "Roaming");
+  }
+#else
+  std::string base = envVar("XDG_DATA_HOME");
+  if (base.empty()) {
+    if (const std::string home = envVar("HOME"); !home.empty()) {
+      base = pathToUtf8(utf8Path(home) / ".local" / "share");
+    }
+  }
+#endif
+  if (base.empty()) return {};
+  return utf8Path(base) / "nodetool";
+}
+
+// Mirrors localWorkspaceDir in RunController.cpp.
+std::filesystem::path defaultWorkspaceDir(const std::filesystem::path& dataDir, const std::string& userId) {
+  if (const std::string root = envVar("NODETOOL_WORKSPACES_DIR"); !root.empty()) {
+    return utf8Path(root) / utf8Path(userId);
+  }
+  if (dataDir.empty()) return {};
+  return dataDir / "workspaces" / utf8Path(userId);
+}
+
+// Mirrors localAssetDir in RunController.cpp and getDefaultAssetsPath in packages/config.
+std::filesystem::path defaultAssetDir(const std::filesystem::path& dataDir) {
+  for (const char* name : {"ASSET_FOLDER", "STORAGE_PATH"}) {
+    if (const std::string value = envVar(name); !value.empty()) {
+      return utf8Path(value);
+    }
+  }
+  if (dataDir.empty()) return {};
+  return dataDir / "assets";
+}
+
+std::string verifiedExecutable(const std::filesystem::path& candidate) {
+  if (candidate.empty()) return {};
+  std::error_code ec;
+  const std::filesystem::path abs = std::filesystem::absolute(candidate, ec);
+  if (ec) return {};
+  const std::filesystem::path norm = abs.lexically_normal();
+  if (!std::filesystem::is_regular_file(norm, ec) || ec) return {};
+#ifndef _WIN32
+  if (::access(norm.c_str(), X_OK) != 0) return {};
+#endif
+  return norm.string();
+}
+
+std::string findExecutableOnPath(const std::string& name) {
+  const std::string pathEnv = envVar("PATH");
+  if (pathEnv.empty()) return {};
+#if defined(_WIN32)
+  constexpr char kPathSep = ';';
+#else
+  constexpr char kPathSep = ':';
+#endif
+  size_t start = 0;
+  while (start <= pathEnv.size()) {
+    const size_t sep = pathEnv.find(kPathSep, start);
+    const std::string entry = trimAscii(
+        sep == std::string::npos ? pathEnv.substr(start) : pathEnv.substr(start, sep - start));
+    if (!entry.empty()) {
+      const std::filesystem::path dir(entry);
+      if (std::string found = verifiedExecutable(dir / name); !found.empty()) return found;
+#if defined(_WIN32)
+      if (!name.ends_with(".exe")) {
+        if (std::string found = verifiedExecutable(dir / (name + ".exe")); !found.empty()) return found;
+      }
+#endif
+    }
+    if (sep == std::string::npos) break;
+    start = sep + 1;
+  }
+  return {};
+}
+
+std::string discoverBlenderBinary(const std::filesystem::path& dataDir) {
+  if (const std::string fromEnv = envVar("BLENDER_PATH"); !fromEnv.empty()) {
+    if (std::string found = verifiedExecutable(fromEnv); !found.empty()) return found;
+  }
+  if (!dataDir.empty()) {
+#if defined(__APPLE__)
+    const auto managed = dataDir / "blender" / "Blender.app" / "Contents" / "MacOS" / "Blender";
+#elif defined(_WIN32)
+    const auto managed = dataDir / "blender" / "blender.exe";
+#else
+    const auto managed = dataDir / "blender" / "blender";
+#endif
+    if (std::string found = verifiedExecutable(managed); !found.empty()) return found;
+  }
+  if (std::string found = findExecutableOnPath("blender"); !found.empty()) return found;
+#if defined(__APPLE__)
+  for (const char* p : {"/Applications/Blender.app/Contents/MacOS/Blender",
+                        "/opt/homebrew/bin/blender",
+                        "/usr/local/bin/blender"}) {
+    if (std::string found = verifiedExecutable(p); !found.empty()) return found;
+  }
+  if (const std::string home = envVar("HOME"); !home.empty()) {
+    const auto userApp =
+        std::filesystem::path(home) / "Applications" / "Blender.app" / "Contents" / "MacOS" / "Blender";
+    if (std::string found = verifiedExecutable(userApp); !found.empty()) return found;
+  }
+#elif defined(_WIN32)
+  for (const char* rootVar : {"ProgramFiles", "ProgramFiles(x86)"}) {
+    const std::string root = envVar(rootVar);
+    if (root.empty()) continue;
+    const std::filesystem::path base = std::filesystem::path(root) / "Blender Foundation";
+    std::error_code ec;
+    if (!std::filesystem::is_directory(base, ec) || ec) continue;
+    std::vector<std::string> dirs;
+    for (std::filesystem::directory_iterator it(base, ec), end; !ec && it != end; it.increment(ec)) {
+      const std::string name = it->path().filename().string();
+      if (name.starts_with("Blender")) dirs.push_back(name);
+    }
+    std::sort(dirs.rbegin(), dirs.rend());
+    for (const auto& name : dirs) {
+      if (std::string found = verifiedExecutable(base / name / "blender.exe"); !found.empty()) return found;
+    }
+  }
+#else
+  for (const char* p : {"/usr/bin/blender", "/usr/local/bin/blender", "/snap/bin/blender"}) {
+    if (std::string found = verifiedExecutable(p); !found.empty()) return found;
+  }
+#endif
+  return {};
+}
+
+std::string discoverYtDlpBinary(const std::filesystem::path& dataDir) {
+  if (const std::string fromEnv = envVar("YT_DLP_PATH"); !fromEnv.empty()) {
+    if (std::string found = verifiedExecutable(fromEnv); !found.empty()) return found;
+  }
+  if (!dataDir.empty()) {
+#if defined(_WIN32)
+    const auto managed = dataDir / "yt-dlp" / "yt-dlp.exe";
+#else
+    const auto managed = dataDir / "yt-dlp" / "yt-dlp";
+#endif
+    if (std::string found = verifiedExecutable(managed); !found.empty()) return found;
+  }
+  if (std::string found = findExecutableOnPath("yt-dlp"); !found.empty()) return found;
+#if defined(__APPLE__)
+  for (const char* p : {"/opt/homebrew/bin/yt-dlp", "/usr/local/bin/yt-dlp", "/usr/bin/yt-dlp"}) {
+    if (std::string found = verifiedExecutable(p); !found.empty()) return found;
+  }
+#elif defined(_WIN32)
+  if (const std::string localAppData = envVar("LOCALAPPDATA"); !localAppData.empty()) {
+    const auto winget = std::filesystem::path(localAppData) / "Microsoft" / "WinGet" / "Links" / "yt-dlp.exe";
+    if (std::string found = verifiedExecutable(winget); !found.empty()) return found;
+  }
+#else
+  for (const char* p : {"/usr/local/bin/yt-dlp", "/usr/bin/yt-dlp", "/snap/bin/yt-dlp"}) {
+    if (std::string found = verifiedExecutable(p); !found.empty()) return found;
+  }
+#endif
+  return {};
+}
+
+std::string discoverTimelineBinary(const std::filesystem::path& exeDir) {
+  if (const std::string fromEnv = envVar("NODETOOL_TIMELINE_BIN"); !fromEnv.empty()) {
+    if (std::string found = verifiedExecutable(fromEnv); !found.empty()) return found;
+  }
+  if (!exeDir.empty()) {
+#if defined(_WIN32)
+    if (std::string found = verifiedExecutable(exeDir / "nodetool-timeline.exe"); !found.empty()) return found;
+#elif defined(__APPLE__)
+    for (const auto& candidate :
+         {exeDir / "nodetool-timeline",
+          exeDir / ".." / "Helpers" / "nodetool-timeline",
+          exeDir / "nodetool-timeline.app" / "Contents" / "MacOS" / "nodetool-timeline"}) {
+      if (std::string found = verifiedExecutable(candidate); !found.empty()) return found;
+    }
+#else
+    if (std::string found = verifiedExecutable(exeDir / "nodetool-timeline"); !found.empty()) return found;
+#endif
+  }
+  return findExecutableOnPath("nodetool-timeline");
+}
+
+std::string discoverTessdataDir(const std::filesystem::path& dataDir, const std::filesystem::path& exeDir) {
+  auto hasTrainedData = [](const std::filesystem::path& dir) -> std::string {
+    if (dir.empty()) return {};
+    std::error_code ec;
+    if (!std::filesystem::is_directory(dir, ec) || ec) return {};
+    for (const auto& entry : std::filesystem::directory_iterator(dir, ec)) {
+      if (ec) break;
+      if (entry.is_regular_file(ec) && entry.path().extension() == ".traineddata") {
+        const auto canon = std::filesystem::weakly_canonical(dir, ec);
+        return (ec || canon.empty()) ? dir.lexically_normal().string() : canon.string();
+      }
+    }
+    return {};
+  };
+  if (const std::string env = envVar("TESSDATA_PREFIX"); !env.empty()) {
+    if (auto found = hasTrainedData(env); !found.empty()) return found;
+    if (auto found = hasTrainedData(std::filesystem::path(env) / "tessdata"); !found.empty()) return found;
+  }
+  const std::vector<std::filesystem::path> candidates = {
+      dataDir.empty() ? std::filesystem::path{} : dataDir / "tessdata",
+      exeDir.empty() ? std::filesystem::path{} : exeDir / "tessdata",
+      exeDir.empty() ? std::filesystem::path{} : exeDir / "guest.assets" / "tessdata",
+#if defined(__APPLE__)
+      std::filesystem::path("/opt/homebrew/share/tessdata"),
+      std::filesystem::path("/usr/local/share/tessdata"),
+#elif !defined(_WIN32)
+      std::filesystem::path("/usr/share/tesseract-ocr/5/tessdata"),
+      std::filesystem::path("/usr/share/tesseract-ocr/4.00/tessdata"),
+      std::filesystem::path("/usr/share/tessdata"),
+#endif
+  };
+  for (const auto& candidate : candidates) {
+    if (auto found = hasTrainedData(candidate); !found.empty()) return found;
+  }
+  return {};
+}
+
+std::string discoverPackageAssetsDir(const std::filesystem::path& bundleDir, const std::filesystem::path& exeDir) {
+  auto hasPackageAssets = [](const std::filesystem::path& dir) -> std::string {
+    if (dir.empty()) return {};
+    std::error_code ec;
+    if (!std::filesystem::is_directory(dir, ec) || ec) return {};
+    if ((std::filesystem::is_directory(dir / "nodetool-base", ec) && !ec) ||
+        (std::filesystem::is_regular_file(dir / "nodetool-base.media.json", ec) && !ec)) {
+      const auto canon = std::filesystem::weakly_canonical(dir, ec);
+      return (ec || canon.empty()) ? dir.lexically_normal().string() : canon.string();
+    }
+    return {};
+  };
+  if (const std::string env = envVar("NODETOOL_PACKAGE_ASSETS_DIR"); !env.empty()) {
+    if (auto found = hasPackageAssets(env); !found.empty()) return found;
+  }
+  for (const auto& base : {bundleDir, exeDir}) {
+    if (base.empty()) continue;
+    for (const auto& rel : {std::filesystem::path("package-media"),
+                            std::filesystem::path("..") / "Resources" / "package-media"}) {
+      if (auto found = hasPackageAssets(base / rel); !found.empty()) return found;
+    }
+    auto cur = base;
+    for (int depth = 0; depth < 6 && !cur.empty(); ++depth) {
+      if (auto found = hasPackageAssets(cur / "packages" / "node-catalog" / "data" / "package-media"); !found.empty()) {
+        return found;
+      }
+      const auto parent = cur.parent_path();
+      if (parent == cur) break;
+      cur = parent;
+    }
+  }
+  return {};
+}
+
+void populateExecHostOptions(gr::HostOptions& host, const std::filesystem::path& dataDir) {
+  if (host.context.ocrDataDirectory.empty()) {
+    if (std::string tessdata = discoverTessdataDir(dataDir, selfExecutableDir()); !tessdata.empty()) {
+      host.context.ocrDataDirectory = std::move(tessdata);
+    }
+  }
+  if (std::string blender = discoverBlenderBinary(dataDir); !blender.empty()) {
+    host.execPrograms.emplace("blender", std::move(blender));
+  }
+  if (std::string ytdlp = discoverYtDlpBinary(dataDir); !ytdlp.empty()) {
+    host.execPrograms.emplace("yt-dlp", std::move(ytdlp));
+  }
+  if (std::string timeline = discoverTimelineBinary(selfExecutableDir()); !timeline.empty()) {
+    host.execPrograms.emplace("nodetool-timeline", std::move(timeline));
+  }
+  if (host.execScratchDir.empty()) {
+    std::error_code ec;
+    std::filesystem::path scratch = !dataDir.empty() ? (dataDir / "scratch") : std::filesystem::path{};
+    if (!scratch.empty() &&
+        (std::filesystem::create_directories(scratch, ec), !ec || std::filesystem::is_directory(scratch, ec))) {
+      host.execScratchDir = scratch.lexically_normal().string();
+    } else {
+      const auto tmp = std::filesystem::temp_directory_path(ec);
+      if (!ec && !tmp.empty()) {
+        const auto fallback = tmp / "nodetool-exec-scratch";
+        if (std::filesystem::create_directories(fallback, ec), !ec || std::filesystem::is_directory(fallback, ec)) {
+          host.execScratchDir = fallback.lexically_normal().string();
+        }
+      }
+    }
+  }
+}
+
+#ifdef NODETOOL_GRAPH_RUNNER_DAEMON
+std::string assetIdFromUri(std::string_view uri) {
+  if (uri.starts_with("asset://")) uri.remove_prefix(8);
+  const auto cut = uri.find_first_of("/?#");
+  if (cut != std::string_view::npos) uri = uri.substr(0, cut);
+  const auto dot = uri.find('.');
+  if (dot != std::string_view::npos) uri = uri.substr(0, dot);
+  return std::string(uri);
+}
+
+gr::HostOptions::AssetLocalPath daemonAssetLocalPath(const std::shared_ptr<nodetool::daemon::Client>& client) {
+  return [weak = std::weak_ptr<nodetool::daemon::Client>(client)](std::string uri,
+                                                                  std::function<void(std::string)> done) {
+    if (!done) return;
+    const auto self = weak.lock();
+    const std::string id = assetIdFromUri(uri);
+    if (!self || id.empty()) {
+      done({});
+      return;
+    }
+    (void)self->call("assets.localPath", nlohmann::json{{"id", id}})
+        .forward([done = std::move(done)](nodetool::Result<nodetool::daemon::Reply> reply) {
+          if (!reply || !reply.value().result.is_object()) {
+            done({});
+            return;
+          }
+          const auto found = reply.value().result.find("path");
+          done(found != reply.value().result.end() && found->is_string() ? found->get<std::string>() : std::string());
+        });
+  };
+}
+#endif
+
+gr::SidecarEndpointResolver staticEndpointResolver(std::string url, std::string token) {
+  return [url = std::move(url), token = std::move(token)](
+             std::stop_token, std::function<void(bool, gr::SidecarEndpoint, std::string)> done) {
+    done(true, gr::SidecarEndpoint{url, token}, {});
+  };
 }
 
 double msSince(std::chrono::steady_clock::time_point start) {
@@ -152,13 +612,14 @@ size_t peakResidentBytes() {
 
 // Runs one job and waits for its last message. Returns the status of its
 // first terminal job_update. Messages after that one are the job summary.
-std::string runOnce(gr::GraphRunner& runner, const std::string& graph,
-                    const std::string& params, bool print, bool printSummary) {
+std::string runOnce(gr::GraphRunner& runner, const std::string& jobId, const std::string& workflowId,
+                    const std::string& graph, const std::string& params, const std::string& triggerEvent,
+                    bool print, bool printSummary) {
   std::mutex mutex;
   std::condition_variable done;
   std::string status;
   bool finished = false;
-  runner.submit("job", "wf", graph, params, [&](const std::string& message, bool last) {
+  runner.submit(jobId, workflowId, graph, params, [&](const std::string& message, bool last) {
     std::lock_guard lock(mutex);
     if (print && (status.empty() || printSummary)) {
       std::fwrite(message.data(), 1, message.size(), stdout);
@@ -175,7 +636,7 @@ std::string runOnce(gr::GraphRunner& runner, const std::string& graph,
       finished = true;
       done.notify_all();
     }
-  });
+  }, triggerEvent);
   std::unique_lock lock(mutex);
   done.wait(lock, [&] { return finished; });
   return status;
@@ -184,11 +645,34 @@ std::string runOnce(gr::GraphRunner& runner, const std::string& graph,
 }  // namespace
 
 int main(int argc, char** argv) {
+  std::vector<std::string> cliArgs;
+#if defined(_WIN32)
+  (void)argc;
+  (void)argv;
+  int wargc = 0;
+  LPWSTR* wargv = CommandLineToArgvW(GetCommandLineW(), &wargc);
+  struct LocalFreeGuard {
+    LPWSTR* ptr = nullptr;
+    ~LocalFreeGuard() {
+      if (ptr != nullptr) LocalFree(ptr);
+    }
+  } wargvGuard{wargv};
+  if (wargv == nullptr || wargc < 2) return usage(nullptr);
+  cliArgs.reserve(static_cast<std::size_t>(wargc));
+  for (int i = 0; i < wargc; ++i) {
+    cliArgs.push_back(wideToUtf8(wargv[i] != nullptr ? std::wstring_view(wargv[i]) : std::wstring_view()));
+  }
+#else
   if (argc < 2) return usage(nullptr);
-  std::string command = argv[1];
+  cliArgs.reserve(static_cast<std::size_t>(argc));
+  for (int i = 0; i < argc; ++i) {
+    cliArgs.emplace_back(argv[i] != nullptr ? argv[i] : "");
+  }
+#endif
+  const std::string& command = cliArgs[1];
   if (command == "live") {
 #ifdef NODETOOL_GRAPH_RUNNER_REALTIME
-    const std::vector<std::string> arguments(argv + 2, argv + argc);
+    const std::vector<std::string> arguments(cliArgs.begin() + 2, cliArgs.end());
     if (!arguments.empty() && arguments[0] == "bench") {
       return nt::realtime::liveBenchMain(std::span<const std::string>(arguments).subspan(1));
     }
@@ -202,20 +686,25 @@ int main(int argc, char** argv) {
   gr::HostOptions host;
   bool printSummary = false;
   bool benchLoad = false;
-  
+  bool noDaemon = false;
+  bool explicitMedia = false;
+  bool explicitMediaEncoders = false;
+
   host.gpu.enabled = true;
   // One process runs one bundle load's worth of jobs: a spare context would
   // only delay the exit.
   host.spareContext = false;
   // The CLI's one runner owns the process's admission limits.
   host.admissionLedger = gr::newAdmissionLedger();
-  for (int i = 2; i < argc; ++i) {
-    std::string a = argv[i];
+  const std::size_t argCount = cliArgs.size();
+  for (std::size_t i = 2; i < argCount; ++i) {
+    const std::string& a = cliArgs[i];
     if (a == "--job-summary") {
       printSummary = true;
       continue;
     }
     if (a == "--bench-load") { benchLoad = true; continue; }
+    if (a == "--no-daemon") { noDaemon = true; continue; }
     if (a == "--no-gpu") { host.gpu.enabled = false; continue; }
     if (a == "--gpu-readback-intermediate") { host.gpu.readbackIntermediate = true; continue; }
     if (a == "--allow-http") {
@@ -224,27 +713,148 @@ int main(int argc, char** argv) {
     }
     if (a == "--allow-media") {
       host.allowMedia = true;
+      explicitMedia = true;
       continue;
     }
-    if (a == "--media-encoder" && i + 1 < argc) {
+    if (a == "--no-media") {
+      host.allowMedia = false;
+      explicitMedia = true;
+      continue;
+    }
+    if (a == "--media-encoder" && i + 1 < argCount) {
       // Grants one libav encoder to the media host; repeat for more.
-      host.mediaEncoders.push_back(argv[++i]);
+      host.mediaEncoders.push_back(cliArgs[++i]);
+      explicitMediaEncoders = true;
       continue;
     }
     if (a == "--fake-providers") {
       host.fakeProviders = true;
       continue;
     }
-    if (a == "--read-root" && i + 1 < argc) {
-      host.readRoots.push_back(absolute(argv[++i]));
+    if (a == "--read-root" && i + 1 < argCount) {
+      host.readRoots.push_back(absolute(cliArgs[++i]));
       continue;
     }
-    if (a.rfind("--", 0) != 0 || i + 1 >= argc) return usage(("bad argument " + a).c_str());
-    flags[a.substr(2)] = argv[++i];
+    if (a.rfind("--", 0) != 0 || i + 1 >= argCount) return usage(("bad argument " + a).c_str());
+    flags[a.substr(2)] = cliArgs[++i];
   }
-  if (!flags.count("bundle")) return usage("--bundle is required");
-
+  if (command == "module-serve") {
+    // One module instance for tests and benchmarks: each stdin line is
+    // {"procedure", "input", "user"?}, each stdout line its end with the
+    // call's time and the heap after it. Grants follow the manifest's needs:
+    // --database, and --folder for a folders need. `ms` ends at the call's
+    // end, `settledMs` when the work after it is done, which the line waits
+    // for. --exit-after-reply 1 prints the first end and exits at once, as a
+    // crash after the reply would.
+    std::string manifestText, bundle;
+    if (!readFile(flags["manifest"], manifestText)) return usage("cannot read --manifest");
+    if (!readFile(flags["bytecode"], bundle)) return usage("cannot read --bytecode");
+    const std::vector<uint8_t> bytecode(bundle.begin(), bundle.end());
+    int status = 0;
+    gr::runOnModuleStack([&] {
+      const auto manifest = gr::ModuleManifest::parse(manifestText);
+      gr::ModuleGrants grants;
+      if (!manifest.db.empty()) grants.db = gr::SqliteGrant{flags["database"], manifest.db == "read"};
+      if (!manifest.folders.empty() && flags.count("folder")) grants.folders.emplace_back(flags["folder"]);
+      const auto start = std::chrono::steady_clock::now();
+      auto loaded = gr::ModuleRuntime::load(bytecode, manifestText, grants);
+      if (auto* error = std::get_if<gr::ModuleLoadError>(&loaded)) {
+        std::fprintf(stderr, "module-serve: load: %s\n", error->message.c_str());
+        status = 1;
+        return;
+      }
+      auto runtime = std::move(std::get<std::unique_ptr<gr::ModuleRuntime>>(loaded));
+      const double startMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+      runtime->collectIfIdle();
+      std::printf("%s\n", nlohmann::json{{"startMs", startMs}, {"heapBytes", runtime->heapBytes()}}.dump().c_str());
+      std::fflush(stdout);
+      std::string line;
+      while (std::getline(std::cin, line)) {
+        if (line.empty()) continue;
+        const auto request = nlohmann::json::parse(line);
+        std::optional<gr::ModuleEnd> end;
+        double ms = 0;
+        const auto t0 = std::chrono::steady_clock::now();
+        const auto since = [&t0] {
+          return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        };
+        const auto lineOf = [](const std::optional<gr::ModuleEnd>& end, nlohmann::json out) {
+          if (!end) out["ok"] = false, out["code"] = "Internal", out["message"] = "no end";
+          else if (end->ok) out["ok"] = true, out["value"] = nlohmann::json::parse(end->json);
+          else out["ok"] = false, out["code"] = end->code, out["message"] = end->message,
+               out["error"] = end->json.empty() ? nlohmann::json() : nlohmann::json::parse(end->json);
+          return out.dump();
+        };
+        const bool exitAfterReply = flags["exit-after-reply"] == "1";
+        runtime->start(request.at("procedure").get<std::string>(), {request.value("user", std::string("u1")), {}},
+                       request.at("input").dump(), {}, [&](gr::ModuleEnd e) {
+                         ms = since();
+                         end = std::move(e);
+                         if (!exitAfterReply) return;
+                         std::printf("%s\n", lineOf(end, {{"ms", ms}}).c_str());
+                         std::fflush(stdout);
+                         std::_Exit(0);
+                       });
+        runtime->pump();
+        const double settledMs = since();
+        runtime->collectIfIdle();
+        std::printf("%s\n", lineOf(end, {{"ms", ms}, {"settledMs", settledMs}, {"heapBytes", runtime->heapBytes()}}).c_str());
+        std::fflush(stdout);
+      }
+    });
+    return status;
+  }
+  if (command == "module-check") {
+    // The CI check of a service module (service-modules.md, "The CI check"):
+    // load with grants that match the needs, call each procedure with its
+    // fixture, and load again with the db need removed. Prints one JSON line.
+    std::string manifestText, fixturesText, bundle;
+    if (!readFile(flags["manifest"], manifestText)) return usage("cannot read --manifest");
+    if (!readFile(flags["fixtures"], fixturesText)) return usage("cannot read --fixtures");
+    if (!readFile(flags["bytecode"], bundle)) return usage("cannot read --bytecode");
+    const std::vector<uint8_t> bytecode(bundle.begin(), bundle.end());
+    int status = 0;
+    gr::runOnModuleStack([&] {
+      const auto fail = [&](const std::string& message) {
+        std::fprintf(stderr, "module-check: %s\n", message.c_str());
+        status = 1;
+      };
+      gr::ModuleGrants grants;
+      // --folder: a write module, with a writable database and the folder.
+      const bool write = flags.count("folder") > 0;
+      grants.db = gr::SqliteGrant{flags["database"], !write};
+      if (write) grants.folders = {flags["folder"]};
+      const auto start = std::chrono::steady_clock::now();
+      auto loaded = gr::ModuleRuntime::load(bytecode, manifestText, grants);
+      if (auto* error = std::get_if<gr::ModuleLoadError>(&loaded)) return fail("load: " + error->message);
+      auto runtime = std::move(std::get<std::unique_ptr<gr::ModuleRuntime>>(loaded));
+      const double startMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+      runtime->collectIfIdle();
+      const size_t heap = runtime->heapBytes();
+      const auto fixtures = nlohmann::json::parse(fixturesText);
+      size_t ran = 0;
+      for (const auto& procedure : runtime->manifest().procedures) {
+        if (!fixtures.contains(procedure.name)) { fail("no fixture for " + procedure.name); continue; }
+        std::optional<gr::ModuleEnd> end;
+        runtime->start(procedure.name, {fixtures.value("$user", std::string("u1")), {}},
+                       fixtures[procedure.name].dump(), {}, [&end](gr::ModuleEnd e) { end = std::move(e); });
+        runtime->pump();
+        if (!end || !end->ok) fail(procedure.name + ": " + (end ? end->code + " " + end->message : "no end"));
+        ++ran;
+      }
+      if (ran == 0) fail("ran no procedure");
+      runtime.reset();
+      auto without = gr::ModuleRuntime::load(bytecode, manifestText, {});
+      const auto* refused = std::get_if<gr::ModuleLoadError>(&without);
+      if (!refused || refused->code != gr::ModuleLoadErrc::NeedNotGranted) fail("a load without the db grant was not refused");
+      std::printf("{\"module\":\"%s\",\"procedures\":%zu,\"startMs\":%.0f,\"heapBytes\":%zu}\n",
+                  manifestText.empty() ? "" : nlohmann::json::parse(manifestText).value("name", std::string()).c_str(),
+                  ran, startMs, heap);
+    });
+    return status;
+  }
   if (command == "compile") {
+    if (!flags.count("bundle")) return usage("--bundle is required");
     if (!flags.count("out")) return usage("--out is required");
     std::string source;
     if (!readFile(flags["bundle"], source)) return usage("cannot read --bundle");
@@ -255,7 +865,7 @@ int main(int argc, char** argv) {
       std::fprintf(stderr, "compile failed: %s\n", e.what());
       return 1;
     }
-    std::ofstream out(flags["out"], std::ios::binary);
+    std::ofstream out(utf8Path(flags["out"]), std::ios::binary);
     out.write(reinterpret_cast<const char*>(bytecode.data()), std::streamsize(bytecode.size()));
     if (!out) return usage("cannot write --out");
     std::fprintf(stderr, "wrote %zu bytes to %s\n", bytecode.size(), flags["out"].c_str());
@@ -263,10 +873,16 @@ int main(int argc, char** argv) {
     // node modules on first use. It sits in <stem>.assets, which the source
     // bundle and the bytecode share. The load that makes it evaluates every
     // module, so the old snapshot goes first.
-    const std::string assets = gr::defaultBundleAssetsDir(flags["bundle"]);
+    const std::filesystem::path bundleFsPath = utf8Path(flags["bundle"]);
+#if defined(_WIN32)
+    const std::filesystem::path assetsPath = bundleFsPath.parent_path() / (bundleFsPath.stem().wstring() + L".assets");
+#else
+    const std::filesystem::path assetsPath = bundleFsPath.parent_path() / (bundleFsPath.stem().string() + ".assets");
+#endif
+    const std::string assets = pathToUtf8(assetsPath);
     std::error_code ec;
-    if (std::filesystem::is_directory(assets, ec)) {
-      std::filesystem::remove(std::filesystem::path(assets) / "types.json", ec);
+    if (std::filesystem::is_directory(assetsPath, ec)) {
+      std::filesystem::remove(assetsPath / "types.json", ec);
       gr::HostOptions snapshotHost = host;
       snapshotHost.writeTypeSnapshot = true;
       gr::GraphRunner runner(flags["bundle"], snapshotHost);
@@ -274,7 +890,7 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "type snapshot failed: %s\n", runner.loadError().c_str());
         return 1;
       }
-      if (std::filesystem::exists(std::filesystem::path(assets) / "types.json", ec)) {
+      if (std::filesystem::exists(assetsPath / "types.json", ec)) {
         std::fprintf(stderr, "wrote the node type snapshot to %s/types.json\n", assets.c_str());
       }
     }
@@ -282,34 +898,172 @@ int main(int argc, char** argv) {
   }
 
   if (command != "run") return usage(("unknown command " + command).c_str());
+  const std::string bundlePath = flags.count("bundle") ? flags["bundle"] : findDefaultBundle();
+  if (bundlePath.empty()) {
+    return usage("--bundle is required (or set NODETOOL_GUEST_BUNDLE, or place guest.bin/guest.js beside nodetool-graph-runner)");
+  }
   if (!flags.count("graph") && !benchLoad) return usage("--graph is required");
 
   std::string graph;
   std::string params = flags.count("params") ? flags["params"] : "{}";
+  std::string triggerEvent = flags.count("trigger-event") ? flags["trigger-event"] : std::string();
+  const std::string jobId = flags.count("job-id") && !flags["job-id"].empty() ? flags["job-id"] : std::string("job");
+  const std::string workflowId =
+      flags.count("workflow-id") && !flags["workflow-id"].empty() ? flags["workflow-id"] : std::string("wf");
   if (!benchLoad && !readFile(flags["graph"], graph)) return usage("cannot read --graph");
   if (!benchLoad && !nlohmann::json::accept(graph)) return usage("invalid JSON in --graph");
   if (!nlohmann::json::accept(params)) return usage("invalid JSON in --params");
+  if (!triggerEvent.empty() && !nlohmann::json::accept(triggerEvent)) return usage("invalid JSON in --trigger-event");
   {
     std::string probe;
-    if (!readFile(flags["bundle"], probe)) return usage("cannot read --bundle");
+    if (!readFile(bundlePath, probe)) return usage("cannot read --bundle");
   }
 
+  // Match the app's local defaults (native/runs/src/local.cpp): media enabled
+  // with its encoder allowlist unless turned off or explicitly overridden.
+  if (!explicitMedia) host.allowMedia = true;
+  if (host.allowMedia && !explicitMediaEncoders) {
+    host.mediaEncoders = {
+        "libx264", "libx265", "libvpx", "libvpx-vp9",
+        "aac", "libmp3lame", "libopus", "libvorbis", "flac", "pcm_s16le", "pcm_f32le",
+    };
+  }
+
+  const std::string userId = flags.count("user") ? flags["user"] : std::string("1");
+  host.context.userId = userId;
+  const std::string projectId = flags.count("project-id") ? flags["project-id"] : std::string();
+
   if (flags.count("sqlite-dir")) host.sqliteDirectory = absolute(flags["sqlite-dir"]);
-  if (flags.count("models-db")) {
+  const bool hasModelsDb = flags.count("models-db") > 0;
+  if (hasModelsDb) {
     if (host.sqliteDirectory.empty()) return usage("--models-db needs --sqlite-dir");
     host.context.modelOptionsJson = nlohmann::json{{"databasePath", flags["models-db"]}}.dump();
+  }
+  const bool explicitDataDir = flags.count("data-dir") > 0;
+  if (explicitDataDir && hasModelsDb) {
+    return usage("--data-dir and --models-db name two owners of the model database");
+  }
+  if (explicitDataDir && noDaemon) {
+    return usage("--data-dir and --no-daemon cannot be used together");
+  }
+  const std::filesystem::path dataDir =
+      explicitDataDir ? utf8Path(absolute(flags["data-dir"])) : defaultDataDir();
+  const bool useDaemon = explicitDataDir ||
+      (!benchLoad && !noDaemon && !hasModelsDb && envVar("NODETOOL_DAEMON") != "0");
+
+#ifdef NODETOOL_GRAPH_RUNNER_DAEMON
+  // Declared before the runner, which borrows the connection for its runs.
+  // Shared with the model call and assetLocalPath, which hold it weakly.
+  std::shared_ptr<nodetool::daemon::Client> daemon;
+#endif
+#ifdef NODETOOL_GRAPH_RUNNER_SIDECAR
+  // Declared before the runner: its resolver holds a weak reference, and the
+  // supervisor shuts down after the runner has stopped.
+  std::unique_ptr<gr::cli::SidecarSupervisor> sidecar;
+#endif
+  if (useDaemon) {
+#ifdef NODETOOL_GRAPH_RUNNER_DAEMON
+    if (dataDir.empty()) {
+      return usage("cannot determine default data directory; pass --data-dir or --no-daemon");
+    }
+    std::error_code dirEc;
+    std::filesystem::create_directories(dataDir, dirEc);
+    if (dirEc && !std::filesystem::is_directory(dataDir, dirEc)) {
+      std::fprintf(stderr, "error: cannot create data directory %s: %s\n", dataDir.string().c_str(),
+                   dirEc.message().c_str());
+      return 1;
+    }
+    nodetool::daemon::ConnectOptions connect;
+    connect.database = dataDir / "nodetool.sqlite3";
+    connect.userId = userId;
+    if (!projectId.empty()) connect.projectId = projectId;
+    connect.appName = "nodetool-graph-runner";
+    connect.want = {"rows.read.v1", "store.generic.v1"};
+    auto connected = nodetool::daemon::Client::connect(std::move(connect));
+    if (!connected) {
+      std::fprintf(stderr, "error: cannot reach the daemon of %s: %s\n", dataDir.string().c_str(),
+                   connected.error().message.c_str());
+      return 1;
+    }
+    daemon = std::move(connected).value();
+    host.context.userId = std::string(daemon->userId());
+    host.modelCall = nodetool::daemon::modelCall(daemon);
+    if (host.sqliteDirectory.empty()) {
+      const std::filesystem::path sqliteDir = dataDir / "sqlite";
+      std::error_code sqliteEc;
+      std::filesystem::create_directories(sqliteDir, sqliteEc);
+      if (!sqliteEc || std::filesystem::is_directory(sqliteDir, sqliteEc)) {
+        host.sqliteDirectory = pathToUtf8(sqliteDir);
+      }
+    }
+    if (daemon->supports("assets.localPath.v1")) {
+      host.assetLocalPath = daemonAssetLocalPath(daemon);
+    }
+#ifdef NODETOOL_GRAPH_RUNNER_SIDECAR
+    if (!host.fakeProviders) {
+      gr::cli::SidecarSupervisorOptions sidecarOpts;
+      sidecarOpts.dataDir = dataDir;
+      if (flags.count("sidecar-url")) {
+        sidecarOpts.endpointUrl = flags["sidecar-url"];
+      } else if (const std::string envUrl = envVar("NODETOOL_SIDECAR_URL"); !envUrl.empty()) {
+        sidecarOpts.endpointUrl = envUrl;
+      }
+      if (flags.count("sidecar-token")) {
+        sidecarOpts.token = flags["sidecar-token"];
+      } else if (const std::string envTok = envVar("NODETOOL_SIDECAR_TOKEN"); !envTok.empty()) {
+        sidecarOpts.token = envTok;
+      }
+      sidecar = std::make_unique<gr::cli::SidecarSupervisor>(std::move(sidecarOpts));
+      (void)gr::installSidecarProviderBridge(host, sidecar->resolver());
+    }
+#endif
+#else
+    if (explicitDataDir) return usage("--data-dir needs a build with NODETOOL_GRAPH_RUNNER_DAEMON");
+#endif
+  } else if (!host.fakeProviders) {
+    const std::string url = flags.count("sidecar-url") ? flags["sidecar-url"] : envVar("NODETOOL_SIDECAR_URL");
+    if (!url.empty()) {
+      const std::string token = flags.count("sidecar-token") ? flags["sidecar-token"] : envVar("NODETOOL_SIDECAR_TOKEN");
+      (void)gr::installSidecarProviderBridge(host, staticEndpointResolver(url, token));
+    }
   }
   if (flags.count("workspace")) {
     host.workspaceDir = absolute(flags["workspace"]);
     std::error_code ec;
-    std::filesystem::create_directories(host.workspaceDir, ec);
+    std::filesystem::create_directories(utf8Path(host.workspaceDir), ec);
     if (ec) return usage("cannot create --workspace");
+  } else if (!benchLoad) {
+    const auto ws = defaultWorkspaceDir(dataDir, host.context.userId);
+    std::error_code ec;
+    if (!ws.empty() && (std::filesystem::create_directories(ws, ec), !ec || std::filesystem::is_directory(ws, ec))) {
+      host.workspaceDir = pathToUtf8(ws.lexically_normal());
+    }
   }
-  if (flags.count("asset-dir")) host.assetDir = absolute(flags["asset-dir"]);
+  if (flags.count("asset-dir")) {
+    host.assetDir = absolute(flags["asset-dir"]);
+  } else if (!benchLoad) {
+    const auto assets = defaultAssetDir(dataDir);
+    std::error_code ec;
+    if (!assets.empty() &&
+        (std::filesystem::create_directories(assets, ec), !ec || std::filesystem::is_directory(assets, ec))) {
+      host.assetDir = pathToUtf8(assets.lexically_normal());
+    }
+  }
+  if (!benchLoad) {
+    populateExecHostOptions(host, dataDir);
+  }
   if (flags.count("package-assets")) {
     host.packageAssetsDir = absolute(flags["package-assets"]);
     std::error_code ec;
-    if (!std::filesystem::is_directory(host.packageAssetsDir, ec)) return usage("--package-assets must name a directory");
+    if (!std::filesystem::is_directory(utf8Path(host.packageAssetsDir), ec)) return usage("--package-assets must name a directory");
+  } else if (!benchLoad) {
+    if (auto found = discoverPackageAssetsDir(utf8Path(bundlePath).parent_path(), selfExecutableDir());
+        !found.empty()) {
+      host.packageAssetsDir = std::move(found);
+    }
+  }
+  if (host.allowHttpFetch) {
+    (void)gr::installSafeHttpRequest(host);
   }
   if (flags.count("secrets")) {
     std::string text;
@@ -339,7 +1093,7 @@ int main(int argc, char** argv) {
 
   std::string status;
   {
-    gr::GraphRunner runner(flags["bundle"], host);
+    gr::GraphRunner runner(bundlePath, host);
     if (!runner.waitUntilLoaded(INT_MAX)) {
       std::fprintf(stderr, "bundle load failed: %s\n", runner.loadError().c_str());
       return 1;
@@ -358,7 +1112,7 @@ int main(int argc, char** argv) {
     const int repeat = flags.count("repeat") ? std::max(1, std::stoi(flags["repeat"])) : 1;
     for (int i = 0; i < repeat; ++i) {
       auto start = std::chrono::steady_clock::now();
-      status = runOnce(runner, graph, params, i == repeat - 1, printSummary);
+      status = runOnce(runner, jobId, workflowId, graph, params, triggerEvent, i == repeat - 1, printSummary);
       std::fprintf(stderr, "INFO  | graph-runner | run %d %s in %.1f ms\n", i + 1, status.c_str(),
                    msSince(start));
     }
@@ -368,6 +1122,13 @@ int main(int argc, char** argv) {
     }
   }
   const int exitStatus = status == "completed" ? 0 : 1;
+#ifdef NODETOOL_GRAPH_RUNNER_SIDECAR
+  if (sidecar) sidecar->shutdown();
+#endif
+#ifdef NODETOOL_GRAPH_RUNNER_DAEMON
+  // After the runner: no run holds a model call now.
+  if (daemon) (void)daemon->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(5));
+#endif
   const gr::HostShutdown lanes =
       gr::shutdownHostLanes(std::chrono::steady_clock::now() + kLaneShutdownGrace);
   if (lanes.status == gr::HostShutdownStatus::TimedOut) {

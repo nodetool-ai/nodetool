@@ -5,7 +5,6 @@ import { CopyButton } from "../CopyButton";
 import { CloseButton } from "../CloseButton";
 import { DeleteButton } from "../DeleteButton";
 import { EditButton } from "../EditButton";
-import { SettingsButton } from "../SettingsButton";
 
 // Mock the clipboard hook
 jest.mock("../../../hooks/browser/useClipboard", () => ({
@@ -204,42 +203,5 @@ describe("EditButton", () => {
       </TestWrapper>
     );
     expect(screen.getByRole("button")).toBeInTheDocument();
-  });
-});
-
-describe("SettingsButton", () => {
-  it("renders with default props", () => {
-    render(
-      <TestWrapper>
-        <SettingsButton onClick={() => {}} />
-      </TestWrapper>
-    );
-    expect(screen.getByRole("button")).toBeInTheDocument();
-  });
-
-  it("handles click", () => {
-    const onClick = jest.fn();
-    render(
-      <TestWrapper>
-        <SettingsButton onClick={onClick} />
-      </TestWrapper>
-    );
-    
-    fireEvent.click(screen.getByRole("button"));
-    expect(onClick).toHaveBeenCalled();
-  });
-
-  it("renders different icon variants", () => {
-    const variants = ["settings", "tune", "moreVert", "moreHoriz"] as const;
-    
-    variants.forEach((variant) => {
-      const { unmount } = render(
-        <TestWrapper>
-          <SettingsButton onClick={() => {}} iconVariant={variant} />
-        </TestWrapper>
-      );
-      expect(screen.getByRole("button")).toBeInTheDocument();
-      unmount();
-    });
   });
 });

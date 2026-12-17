@@ -672,14 +672,17 @@ int main(int argc, char* argv[])
                   << (audioSec / std::max(1.0e-5, elapsedSec)) << "x real-time)\n";
     }
 
-    // 1b. Strict Single-String Isolation Test (never two strings sounding together!)
+    // 1b. String hand-over test. Like a real player's hands, a new note on another string mutes
+    //     the previous strings physically: a choked string must be silent ~0.1 s after the new
+    //     note; a still-held open string may ring on under a light mute, but well below the new
+    //     note, and it must be gone after ~0.4 s.
     {
         proc.prepareToPlay(48000.0, 256);
         proc.applyPreset(0);
         juce::AudioBuffer<float> buf(2, 256);
         juce::MidiBuffer midi;
 
-        // Play E1, then while E1 is still held, play A1, then D2, then G2
+        // Play E1, then while E1 is still held, play A1, then D2
         midi.addEvent(juce::MidiMessage::noteOn(1, 28, 0.90f), 0);
         proc.processBlock(buf, midi);
         midi.clear();
@@ -691,20 +694,36 @@ int main(int argc, char* argv[])
         proc.processBlock(buf, midi);
         midi.clear();
 
-        // Advance ~20 ms (4 blocks of 256 samples at 48 kHz = 21.3 ms)
-        for (int b = 0; b < 4; ++b) proc.processBlock(buf, midi);
+        // Advance ~107 ms (20 blocks of 256 samples at 48 kHz). The audio of a choked string is
+        // at -60 dB after ~35-40 ms; the UI amplitude follower (8.3 ms power smoothing, about
+        // -0.5 dB/ms) needs a little longer to read below the threshold.
+        for (int b = 0; b < 20; ++b) proc.processBlock(buf, midi);
 
-        const auto tele = proc.getTelemetry();
+        auto tele = proc.getTelemetry();
+        const float ampE1 = tele.stringAmp[1];
+        const float ampA1 = tele.stringAmp[2];
+        const float ampD2 = tele.stringAmp[3];
+        std::cout << "String hand-over check @107 ms: E1(choked)=" << ampE1 << " A1(open, light mute)=" << ampA1
+                  << " D2(new)=" << ampD2 << "\n";
+        if (!(ampE1 < 0.005f && ampA1 < 0.25f * ampD2 && ampD2 > 0.005f))
+        {
+            std::cerr << "FAIL: Previous strings not muted fast or deep enough!\n";
+            allPassed = false;
+        }
+
+        // Advance another ~300 ms: only the new note may still sound
+        for (int b = 0; b < 56; ++b) proc.processBlock(buf, midi);
+        tele = proc.getTelemetry();
         int activeStrings = 0;
         for (int s = 0; s < bassx::dsp::BassVoiceEngine::kNumStrings; ++s)
         {
             if (tele.stringAmp[static_cast<size_t>(s)] > 0.005f)
                 ++activeStrings;
         }
-        std::cout << "Single-string isolation check: activeStrings=" << activeStrings << " (expected 1)\n";
+        std::cout << "Single-string check @400 ms: activeStrings=" << activeStrings << " (expected 1)\n";
         if (activeStrings != 1)
         {
-            std::cerr << "FAIL: More than one string sounding together!\n";
+            std::cerr << "FAIL: More than one string still sounding!\n";
             allPassed = false;
         }
     }

@@ -38,9 +38,10 @@ std::array<float, 512> kernel(bool up) {
     return result;
 }
 float shape(float x, std::span<const float, 4096> curve) {
-    const float position = (std::clamp(x, -1.f, 1.f) + 1) * .5f * 4095;
-    const auto a = static_cast<std::size_t>(position);
-    return curve[a] + (position - a) * (curve[std::min<std::size_t>(a + 1, 4095)] - curve[a]);
+    const float finite = std::isfinite(x) ? x : 0.f;
+    const float position = std::clamp((std::clamp(finite, -1.f, 1.f) + 1.f) * .5f * 4095.f, 0.f, 4095.f);
+    const auto a = std::min<std::size_t>(static_cast<std::size_t>(position), curve.size() - 1);
+    return curve[a] + (position - static_cast<float>(a)) * (curve[std::min<std::size_t>(a + 1, curve.size() - 1)] - curve[a]);
 }
 }
 void Oversampler::prepare() { up_ = kernel(true); down_ = kernel(false); reset(); }
@@ -51,7 +52,7 @@ void Oversampler::reset() noexcept {
 }
 void Oversampler::tick(std::span<float, 2> stereo, std::span<const float, 4096> curve, float gain) noexcept {
     for (int c = 0; c < 2; ++c) {
-        input_[c][cursor_] = stereo[c];
+        input_[c][cursor_] = std::isfinite(stereo[c]) ? stereo[c] : 0.f;
         // Two oversampled phases, followed by decimation at the even phase.
         float output = 0;
         for (std::size_t phase = 0; phase < 2; ++phase) {

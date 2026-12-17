@@ -228,16 +228,16 @@ const BootMessage: React.FC<BootMessageProps> = ({
         <div className="brand">NodeTool</div>
         <div className="brand-ring" aria-hidden="true" />
 
-        {!isInstalling && (
+        {!isInstalling && !isError && (
           <div className="boot-logo-wrapper">
             <img src={logoUrl} className="boot-logo" alt="Nodetool" />
           </div>
         )}
 
-        <div className="boot-text">{resolvedMessage}</div>
+        {!isError && <div className="boot-text">{resolvedMessage}</div>}
 
         {isError && (
-          <div className="boot-error">
+          <div className="boot-error" role="alert">
             <div className="boot-error-title">Backend failed to start</div>
             <div className="boot-error-message">
               {resolvedMessage ||
@@ -263,7 +263,7 @@ const BootMessage: React.FC<BootMessageProps> = ({
           </div>
         )}
 
-        {showUpdateSteps && (
+        {isInstalling && (
           <div id="update-steps">
             <div className="progress-container">
               <div className="progress-label">

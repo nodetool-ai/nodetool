@@ -4,7 +4,7 @@ import { randomUUID } from '../guest/host/crypto.mjs';
 import { Buffer } from 'buffer/';
 globalThis.Buffer ??= Buffer;
 globalThis.crypto ??= { randomUUID };
-import Database from 'better-sqlite3';
+import { DatabaseSync } from 'node:sqlite';
 import { getTableColumns, getTableName } from 'drizzle-orm';
 import { createGuestModels, openModelRepository, MODEL_METHODS, MODEL_TABLES } from '../guest/host/models.mjs';
 import { GuestContext } from '../guest/host/context.mjs';
@@ -26,10 +26,10 @@ throws(() => openModelRepository(`${root}/../outside.sqlite`, 'alice'), /outside
 const models = createGuestModels({ userId: 'alice', databasePath: `${root}/models.sqlite`, assetStorage: storage, assetRoot: `${root}/assets` });
 const r = models.repository, api = models.interfaces;
 // A fresh database the server never migrated has every column the mapped schemas select.
-const schemaDb = new Database(`${root}/models.sqlite`);
+const schemaDb = new DatabaseSync(`${root}/models.sqlite`);
 for (const table of Object.values(MODEL_TABLES)) {
   const name = getTableName(table);
-  const present = new Set(schemaDb.pragma(`table_info("${name}")`).map((column) => column.name));
+  const present = new Set(schemaDb.prepare(`PRAGMA table_info("${name}")`).all().map((column) => column.name));
   check(present.size > 0, `table ${name} exists`);
   for (const column of Object.values(getTableColumns(table))) check(present.has(column.name), `column ${name}.${column.name} exists`);
 }

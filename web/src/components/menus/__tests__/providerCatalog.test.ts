@@ -1,4 +1,4 @@
-import { parseHiggsfieldCredential } from "../providerCatalog";
+import { PROVIDER_META, parseHiggsfieldCredential } from "../providerCatalog";
 
 describe("parseHiggsfieldCredential", () => {
   it("splits the credential copied from Higgsfield", () => {
@@ -19,5 +19,16 @@ describe("parseHiggsfieldCredential", () => {
     "00000000-0000-4000-8000-000000000000:"
   ])("rejects malformed credentials: %s", (value) => {
     expect(parseHiggsfieldCredential(value)).toBeNull();
+  });
+});
+
+describe("PROVIDER_META copy", () => {
+  it("contains no raw markdown backticks in user-visible descriptions or notes", () => {
+    for (const provider of PROVIDER_META) {
+      expect(provider.description).not.toContain("`");
+      if (provider.note) {
+        expect(provider.note).not.toContain("`");
+      }
+    }
   });
 });

@@ -55,10 +55,13 @@ public:
 
 private:
     void syncParametersToEngine();
-    void pushEngineParamsToApvts();
+    void pushKitPresetToApvts(const drumx::KitPreset& preset);
 
     // Lock-free pending UI pad trigger queue (velocity > 0 means trigger on audio thread)
     std::array<std::atomic<float>, drumx::NumVoices> pendingUiVelocity{};
+
+    // Kit hi-hat pedal tightness handed to the audio thread (< 0 means none pending)
+    std::atomic<float> pendingHihatPedal{-1.0f};
 
     // Cached raw parameter pointers for zero-overhead audio-thread reads
     struct VoiceParamPtrs {

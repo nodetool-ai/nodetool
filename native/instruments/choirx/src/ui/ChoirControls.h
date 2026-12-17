@@ -78,6 +78,7 @@ private:
     float liveX = 0.5f;
     float liveY = 0.95f;
     std::deque<juce::Point<float>> trail;
+    bool initialized = false;
 };
 
 // Real-Time 5-Formant Vocal Tract Response + Live Stereo Output Waveform Display
@@ -100,6 +101,7 @@ private:
     int voiceCount = 0;
     juce::String badgeText = "AUTO SATB";
     float whisper = 0.0f;
+    bool wasSilent = false;
 };
 
 // Mini real-time ADSR Envelope silhouette visualizer
@@ -115,6 +117,7 @@ private:
     float sus = 0.90f;
     float rel = 1.10f;
     bool legato = false;
+    bool initialized = false;
 };
 
 // Compact top-bar Dynamics + Stereo Level Meter

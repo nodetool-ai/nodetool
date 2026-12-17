@@ -90,6 +90,8 @@ export const ZH_HEADER = {
   starLabel: "在 GitHub 上为 NodeTool 加星",
   discord: "加入 Discord",
   discordLabel: "加入 NodeTool 的 Discord",
+  x: "在 X 上关注 @mgeorgi",
+  xLabel: "在 X 上关注 @mgeorgi",
   openMenu: "打开菜单",
   closeMenu: "关闭菜单",
   menu: "网站菜单",

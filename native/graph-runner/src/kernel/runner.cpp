@@ -180,8 +180,11 @@ namespace {
 Task<Json> outputValue(Guest* guest, std::string nodeId, Json value) {
   js::Engine& e = guest->engine();
   Guest::Passed in = Guest::pass(e, value);
-  co_return co_await guest->callSettled(
-      e.call(guest->api("outputValue"), e.undefined(), {e.string(nodeId), in.text, in.blobs}));
+  // GCC 13 crashes on a braced argument list in a statement that awaits
+  // (GCC PR 109227), so the call is a statement of its own.
+  js::Value promise =
+      e.call(guest->api("outputValue"), e.undefined(), {e.string(nodeId), in.text, in.blobs});
+  co_return co_await guest->callSettled(std::move(promise));
 }
 
 }  // namespace
@@ -538,9 +541,16 @@ void Runner::initializeInboxes() {
 Executor& Runner::resolveExecutor(const Node& node) {
   auto it = executors_.find(node.id);
   if (it != executors_.end()) return *it->second;
-  auto created = node.type == "nodetool.workflows.subgraph.Subgraph"
-    ? makeSubgraphExecutor(catalog_, *this, node.id, options_)
-    : catalog_.create(node.raw);
+  std::unique_ptr<Executor> created;
+  if (node.type == "nodetool.workflows.subgraph.Subgraph") {
+    created = makeSubgraphExecutor(catalog_, *this, node.id, options_, InnerGraphMode::Subgraph);
+  } else if (node.type == "nodetool.workflows.workflow_node.Workflow") {
+    created = makeSubgraphExecutor(catalog_, *this, node.id, options_, InnerGraphMode::Workflow);
+  } else if (node.type == "nodetool.workflows.app_node.App") {
+    created = makeSubgraphExecutor(catalog_, *this, node.id, options_, InnerGraphMode::App);
+  } else {
+    created = catalog_.create(node.raw);
+  }
   if (!created) throw std::runtime_error("Unknown node type: " + node.type);
   // native-rules #12: lambda captures raw this and is stored in the executor, runs later
   created = statefulExecutor(std::move(created), node, options_.executionPolicy, [this] { return cancelled_; });
@@ -593,7 +603,9 @@ Task<void> Runner::dispatchInputs(Json params) {
     Json outputs;
     std::optional<std::string> error;
     try {
-      outputs = co_await executor.process(Json{{"value", value}});
+      // A braced list in the awaiting statement crashes GCC 13 (PR 109227).
+      Json inputs{{"value", value}};
+      outputs = co_await executor.process(std::move(inputs));
     } catch (const std::exception& e) {
       error = e.what();
     }

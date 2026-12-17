@@ -33,8 +33,8 @@ private slots:
         nt::chat::AppearanceSettings appearance(settings);
         nt::chat::ChatSession session;
         QQmlApplicationEngine engine;
-        engine.rootContext()->setContextProperty("chatAppearance", &appearance);
-        engine.rootContext()->setContextProperty("chatSession", &session);
+        engine.setInitialProperties({{"chatAppearance", QVariant::fromValue<QObject*>(&appearance)},
+                                     {"chatSession", QVariant::fromValue<QObject*>(&session)}});
         engine.loadFromModule("NodeTool.Chat", "Main");
         QVERIFY(!engine.rootObjects().isEmpty());
         auto* window = qobject_cast<QQuickWindow*>(engine.rootObjects().first());

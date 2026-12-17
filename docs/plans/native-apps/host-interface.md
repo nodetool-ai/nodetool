@@ -210,6 +210,19 @@ Matthias agreed to D1 to D4 on 2026-12-02.
 | D3 | How to enforce rule 1 | A lint rule on node packages, with the F4 files moved first | Without it, the guest keeps needing shims |
 | D4 | Shared local data | The native host opens the local server's data folder, and refuses a database whose schema version differs from its own | The app, Studio and the native editors see the same objects with no server running. A guest that migrates the shared file could break the installed server |
 
+### Changes of 2026-12-02
+
+[Section 10 of the native Host design](host-interface-native.md#10-changes-to-agreed-decisions-and-to-8138)
+is approved by the implementation order of 2026-12-02. It changes the decisions above as follows.
+
+- D1: `db` still runs in a guest. The native host uses two service guests that take no jobs. They import the real TypeScript read and write functions. Nothing runs on the job worker.
+- D2: Generic collections stay for the TypeScript interface. In C++, rows have `get` and `list`. Documents have `load` and `save` with a base revision and a result.
+- D4: The native host still opens the local server's data folder. It adds a durable `change_log` and a proof of the folder, and then opens the paths that the server names. Both need small server changes.
+- Rules 4 and 8: They hold for node code and QML. The C++ media store gives in-process C++ a reader on an open file, and no path.
+- D3: No change.
+
+PR #8138 stays open and merges on its own schedule. It brings the TypeScript `Host` types and the `host-boundary` lint rule. Section 10 lists its native parts that stay.
+
 ## 6. Steps
 
 The first slice (S1 to S3 for three kinds) is specified in

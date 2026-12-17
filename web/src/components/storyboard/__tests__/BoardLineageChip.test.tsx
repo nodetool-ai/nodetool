@@ -16,6 +16,7 @@ import { useWorkspaceTabsStore } from "../../../stores/WorkspaceTabsStore";
 /** Answer each `storyboards.get` by id, so the chip's two queries differ. */
 const boards = (rows: Record<string, unknown>): void => {
   useQuery.mockImplementation((input: unknown) => {
+    // SAFETY: the chip calls useQuery with a storyboards.get input, which carries an id.
     const id = (input as { id: string }).id;
     return { data: rows[id] };
   });

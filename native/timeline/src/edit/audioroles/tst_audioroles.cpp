@@ -1,5 +1,6 @@
 #include "AudioRoleJson.h"
 #include "AudioRoles.h"
+#include "edit/SpeechJoins.h"
 #include "AudioRolesTestSupport.h"
 #include "RoleAnalysis.h"
 #include "app/EditRegistry.h"
@@ -899,6 +900,8 @@ private slots:
         QVERIFY2(tail->startMsOr() >= 650 && tail->startMsOr() <= 750, qPrintable(QString::number(tail->startMsOr())));
         QCOMPARE(model->undoStack()->count(), 1);
         QVERIFY2(roles->message().contains("Cut 1 filler") && roles->message().contains("onto quiet"), qPrintable(roles->message()));
+        QCOMPARE(tail->fadeInMsOr(), nt::edit::kSpeechJoinFadeMs);
+        QCOMPARE(model->findSchemaClip("dlg")->fadeOutMsOr(), nt::edit::kSpeechJoinFadeMs);
         model->undoStack()->undo();
         QCOMPARE(model->root()->clips.size(), std::size_t{1});
     }
@@ -914,6 +917,89 @@ private slots:
         QCOMPARE(model->documentObject(), before);  // json-boundary: whole-document snapshot compare
         QCOMPARE(model->undoStack()->count(), 0);
         QVERIFY2(roles->message().contains("Nothing was cut") && roles->message().contains("\"um\" at 0:00.8"), qPrintable(roles->message()));
+    }
+
+    // The words of fillerDocument with a spoken word where the filler was: "so", "really", "then". The
+    // transcript puts "really" 60 ms late, so its word time ends inside "then".
+    QByteArray wordsDocument(bool joined = false) {
+        auto raw = QJsonDocument::fromJson(fillerDocument(joined)).object();
+        auto clips = raw.value("clips").toArray();
+        auto clip = clips[0].toObject();
+        const auto word = [](const char* text, double startMs, double endMs) {
+            return QJsonObject{{"word", text}, {"startMs", startMs}, {"endMs", endMs}};
+        };
+        clip.insert("caption", QJsonObject{{"words", QJsonArray{word("so", 200, 600), word("really", 810, 1160), word("then", 1160, 1600)}}});
+        clips[0] = clip;
+        raw.insert("clips", clips);
+        return QJsonDocument(raw).toJson(QJsonDocument::Compact);
+    }
+    // The RMS level in dBFS of the mix over [fromMs, fromMs + durationMs).
+    double levelDb(const TimelineModel& model, double fromMs, double durationMs) {
+        const auto rendered = nt::audio::renderOffline(parse(QJsonDocument(model.documentObject()).toJson()), kRate, fromMs, durationMs);  // json-boundary: the document goes to the JSON-only render parser
+        double sum = 0;
+        for (const float sample : rendered) sum += double(sample) * sample;
+        return 20 * std::log10(std::max(std::sqrt(sum / double(std::max<std::size_t>(1, rendered.size()))), 1e-9));
+    }
+
+    void deleteTranscriptRangeAtTheWordTimesClipsTheNextWord() {
+        // The reproduction: the edit alone cuts at the word times, 60 ms into "then", so the sound right
+        // after the join is the middle of a word.
+        auto model = load(wordsDocument());
+        QVERIFY(model->applyEdit("assist.deleteTranscriptRange", {{"startMs", 810}, {"endMs", 1160}}));
+        const auto* tail = tailAfterCut(*model);
+        QVERIFY(tail);
+        QCOMPARE(tail->inPointMsOr(), 1160.0);
+        const double after = levelDb(*model, tail->startMsOr(), 20);
+        QVERIFY2(after > -30, qPrintable(QString::number(after) + " dBFS after the join"));
+    }
+
+    void deleteWordsCutsOnTheQuietBesideTheWords() {
+        auto model = load(wordsDocument());
+        auto* roles = AudioRoles::forTimeline(model.get());
+        QSignalSpy finished(roles, &AudioRoles::finished);
+        roles->deleteWords(810, 1160);
+        QVERIFY(roles->busy());
+        QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 30000);
+        QVERIFY2(finished.first().at(1).toBool(), qPrintable(roles->message()));
+        const auto* tail = tailAfterCut(*model);
+        QVERIFY(tail);
+        QVERIFY2(tail->inPointMsOr() >= 950 && tail->inPointMsOr() <= 1100 - 50 + 1, qPrintable(QString::number(tail->inPointMsOr())));
+        QVERIFY2(tail->startMsOr() >= 650 && tail->startMsOr() <= 750, qPrintable(QString::number(tail->startMsOr())));
+        // The join starts in quiet.
+        const double after = levelDb(*model, tail->startMsOr(), 20);
+        QVERIFY2(after < -50, qPrintable(QString::number(after) + " dBFS after the join"));
+        // Short equal-power fades on both sides of the join.
+        QCOMPARE(tail->fadeInMsOr(), nt::edit::kSpeechJoinFadeMs);
+        QVERIFY(tail->fadeInShape() == nt::schema::ClipFadeShapeEnum::Plus3dB);
+        const auto* head = model->findSchemaClip("dlg");
+        QVERIFY(head);
+        QCOMPARE(head->fadeOutMsOr(), nt::edit::kSpeechJoinFadeMs);
+        QCOMPARE(model->undoStack()->count(), 1);
+        QVERIFY2(roles->message().contains("\"really\"") && roles->message().contains("onto quiet"), qPrintable(roles->message()));
+        model->undoStack()->undo();
+        QCOMPARE(model->root()->clips.size(), std::size_t{1});
+        QCOMPARE(model->findSchemaClip("dlg")->fadeOutMsOr(), 0.0);
+    }
+
+    void deleteWordsRunningIntoSpeechIsHeld() {
+        auto model = load(wordsDocument(true));
+        const auto before = model->documentObject();  // json-boundary: whole-document snapshot compare
+        auto* roles = AudioRoles::forTimeline(model.get());
+        QSignalSpy finished(roles, &AudioRoles::finished);
+        roles->deleteWords(810, 1160);
+        QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 30000);
+        QVERIFY(!finished.first().at(1).toBool());
+        QCOMPARE(model->documentObject(), before);  // json-boundary: whole-document snapshot compare
+        QCOMPARE(model->undoStack()->count(), 0);
+        QVERIFY2(roles->message().contains("Nothing was cut") && roles->message().contains("\"really\" at 0:00.8"), qPrintable(roles->message()));
+    }
+
+    void deleteWordsWithoutWordsSaysSo() {
+        auto model = load(wordsDocument());
+        auto* roles = AudioRoles::forTimeline(model.get());
+        roles->deleteWords(1700, 1900);
+        QVERIFY(!roles->busy());
+        QVERIFY(roles->message().contains("No caption words"));
     }
 
     void removeFillersWithoutFillersSaysSo() {

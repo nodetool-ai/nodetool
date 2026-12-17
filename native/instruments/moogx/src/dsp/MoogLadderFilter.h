@@ -32,6 +32,7 @@ public:
         s1_ = s2_ = s3_ = s4_ = 0.0;
         y1_ = y2_ = y3_ = y4_ = 0.0;
         prevIn_ = 0.0;
+        noiseRng_.seed(0x4D6F6F67u);
         for (auto& b : decBiquad_)
             b.reset();
     }
@@ -51,9 +52,8 @@ public:
         const double k = emp * (3.76 + 0.66 * emp * emp);
 
         // Exact nonlinear describing-function compensation during self-oscillation (k > 4.0):
-        // As tanh saturates the 4 stages in the limit cycle, effective stage conductance scales
-        // by ~4/k; pre-scaling fc by (1 + 0.94 * (k - 4)/4) keeps self-oscillation dead-in-tune!
-        const double selfOscComp = (k > 4.0) ? (1.0 + 0.94 * (k - 4.0) / 4.0) : 1.0;
+        // Calibrated for Padé fastTanh so self-oscillation tracks 1V/oct dead-in-tune!
+        const double selfOscComp = (k > 4.0) ? (1.0 + 0.60 * (k - 4.0) / 4.0) : 1.0;
         const double fc = clampd(cutoffHz * selfOscComp, 16.0, maxCut);
         const double g = std::tan(kPi * fc * invOsSampleRate_);
 
@@ -145,25 +145,23 @@ private:
 
             // Input differential pair has 2x linear headroom (2*tanh(u1/2)) relative to inner ladder stages
             // so small-signal threshold stays exact at k = 4.0 while self-oscillation blooms to rich full level!
-            const double thU1 = fastTanh(0.5 * u1);
+            double thU1 = 0.0, du1 = 0.0;
+            double ty1 = 0.0, dy1_s = 0.0;
+            double ty2 = 0.0, dy2_s = 0.0;
+            double ty3 = 0.0, dy3_s = 0.0;
+            double ty4 = 0.0, dy4_s = 0.0;
+            fastTanhAndDeriv(0.5 * u1, thU1, du1);
             const double tu1 = 2.0 * thU1;
-            const double ty1 = fastTanh(y1);
-            const double ty2 = fastTanh(y2);
-            const double ty3 = fastTanh(y3);
-            const double ty4 = fastTanh(y4);
+            fastTanhAndDeriv(y1, ty1, dy1_s);
+            fastTanhAndDeriv(y2, ty2, dy2_s);
+            fastTanhAndDeriv(y3, ty3, dy3_s);
+            fastTanhAndDeriv(y4, ty4, dy4_s);
 
             // Residuals F_i = y_i - s_i - g * (tanh(u_i) - tanh(y_i))
             const double F1 = y1 - s1_ - g * (tu1 - ty1);
             const double F2 = y2 - s2_ - g * (ty1 - ty2);
             const double F3 = y3 - s3_ - g * (ty2 - ty3);
             const double F4 = y4 - s4_ - g * (ty3 - ty4);
-
-            // Derivatives: d/du [2*tanh(u/2)] = sech^2(u/2) = 1 - tanh^2(u/2)
-            const double du1 = 1.0 - thU1 * thU1;
-            const double dy1_s = 1.0 - ty1 * ty1;
-            const double dy2_s = 1.0 - ty2 * ty2;
-            const double dy3_s = 1.0 - ty3 * ty3;
-            const double dy4_s = 1.0 - ty4 * ty4;
 
             // Diagonal entries d_i = 1 + g * sech^2(y_i)
             const double d1 = 1.0 + g * dy1_s;

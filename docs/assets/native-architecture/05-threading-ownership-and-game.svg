@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 820" width="1440" height="820" role="img" aria-labelledby="t d">
+  <title id="t">Thread Affinity &amp; Native Game Engine</title>
+  <desc id="d">Thread-ownership swimlanes from native/AGENTS.md paired with the deterministic 60 Hz native/game engine layer DAG.</desc>
+  <defs>
+            <linearGradient id="canvas-bg" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#0b0d11"/>
+              <stop offset="100%" stop-color="#08090c"/>
+            </linearGradient>
+            <pattern id="dots" width="28" height="28" patternUnits="userSpaceOnUse">
+              <circle cx="14" cy="14" r="0.9" fill="#232732" fill-opacity="0.45"/>
+            </pattern>
+            
+                <marker id="arr-neutral" viewBox="0 0 10 10" refX="8.5" refY="5"
+                        markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+                  <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#8a92a0"/>
+                </marker>
+                
+                <marker id="arr-blue" viewBox="0 0 10 10" refX="8.5" refY="5"
+                        markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+                  <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#5b8ee6"/>
+                </marker>
+                
+                <marker id="arr-teal" viewBox="0 0 10 10" refX="8.5" refY="5"
+                        markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+                  <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#22d3ee"/>
+                </marker>
+                
+                <marker id="arr-green" viewBox="0 0 10 10" refX="8.5" refY="5"
+                        markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+                  <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#34d399"/>
+                </marker>
+                
+                <marker id="arr-purple" viewBox="0 0 10 10" refX="8.5" refY="5"
+                        markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+                  <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#d07bf2"/>
+                </marker>
+                
+                <marker id="arr-amber" viewBox="0 0 10 10" refX="8.5" refY="5"
+                        markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+                  <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#f59e0b"/>
+                </marker>
+                
+                <marker id="arr-red" viewBox="0 0 10 10" refX="8.5" refY="5"
+                        markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+                  <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#f87171"/>
+                </marker>
+                </defs>
+<rect width="1440" height="820" rx="18" fill="url(#canvas-bg)"/><rect width="1440" height="820" rx="18" fill="url(#dots)"/><rect x="0.75" y="0.75" width="1438.5" height="818.5" rx="17.5" fill="none" stroke="#1f232c" stroke-width="1.5"/>
+<g><rect x="56" y="166" width="636" height="608" rx="14" fill="#1f1214" fill-opacity="0.7" stroke="#5c262a" stroke-width="1.25"/><rect x="56" y="184" width="4" height="22" rx="2" fill="#f87171"/><text x="76" y="200" font-family="'JetBrains Mono', 'SF Mono', Menlo, Monaco, Consolas, monospace" font-size="12.5" font-weight="700" letter-spacing="1.1" fill="#fca5a5">THREAD LANES  (native/AGENTS.md)</text><text x="76" y="220" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#858d9c">Strict thread affinity — no raw pointers or locks across lanes</text></g>
+<g><rect x="748" y="166" width="636" height="608" rx="14" fill="#1a1221" fill-opacity="0.7" stroke="#4c2b5e" stroke-width="1.25"/><rect x="748" y="184" width="4" height="22" rx="2" fill="#d07bf2"/><text x="768" y="200" font-family="'JetBrains Mono', 'SF Mono', Menlo, Monaco, Consolas, monospace" font-size="12.5" font-weight="700" letter-spacing="1.1" fill="#e4aef9">NATIVE GAME ENGINE  (native/game)</text><text x="768" y="220" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#858d9c">Deterministic 60 Hz · boundary-only JSON · atomic rollback</text></g>
+<path d="M 166.0 314 L 166.0 353" fill="none" stroke="#5b8ee6" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round" marker-start="url(#arr-blue)" marker-end="url(#arr-blue)"/>
+<path d="M 582.0 314 L 582.0 353" fill="none" stroke="#5b8ee6" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round" marker-start="url(#arr-blue)" marker-end="url(#arr-blue)"/>
+<path d="M 166.0 436 L 166.0 475" fill="none" stroke="#d07bf2" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round" marker-start="url(#arr-purple)" marker-end="url(#arr-purple)"/>
+<path d="M 582.0 436 L 582.0 475" fill="none" stroke="#d07bf2" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round" marker-start="url(#arr-purple)" marker-end="url(#arr-purple)"/>
+<path d="M 166.0 558 L 166.0 597" fill="none" stroke="#34d399" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round" marker-start="url(#arr-green)" marker-end="url(#arr-green)"/>
+<path d="M 582.0 558 L 582.0 597" fill="none" stroke="#34d399" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round" marker-start="url(#arr-green)" marker-end="url(#arr-green)"/>
+<path d="M 866.0 312 L 866.0 352" fill="none" stroke="#5b8ee6" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arr-blue)"/>
+<path d="M 1066.0 312 L 1066.0 352" fill="none" stroke="#5b8ee6" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arr-blue)"/>
+<path d="M 1266.0 312 L 1266.0 352" fill="none" stroke="#5b8ee6" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arr-blue)"/>
+<path d="M 915 448 L 915 484" fill="none" stroke="#d07bf2" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arr-purple)"/>
+<path d="M 1217 448 L 1217 484" fill="none" stroke="#34d399" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arr-green)"/>
+<path d="M 915 626 L 915 664" fill="none" stroke="#8a92a0" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arr-neutral)"/>
+<path d="M 1217 626 L 1217 664" fill="none" stroke="#8a92a0" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arr-neutral)"/>
+<g><rect x="80" y="234" width="588" height="78" rx="10" fill="#111926" stroke="#284166" stroke-width="1.4"/><text x="374.0" y="269.0" text-anchor="middle" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="600" fill="#f4f6fa">UI / Qt Event Loop</text><text x="374.0" y="290.0" text-anchor="middle" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#9aa3b2">QObject trees &amp; QML · never blocks on I/O</text></g>
+<g><rect x="80" y="356" width="588" height="78" rx="10" fill="#1a1221" stroke="#4c2b5e" stroke-width="1.4"/><text x="374.0" y="391.0" text-anchor="middle" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="600" fill="#f4f6fa">Qt Render Thread</text><text x="374.0" y="412.0" text-anchor="middle" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#9aa3b2">QRhi compositing · consumes moved GPU textures</text></g>
+<g><rect x="80" y="478" width="588" height="78" rx="10" fill="#0e1d17" stroke="#1e523d" stroke-width="1.4"/><text x="374.0" y="513.0" text-anchor="middle" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="600" fill="#f4f6fa">Host Lanes</text><text x="374.0" y="534.0" text-anchor="middle" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#9aa3b2">Read / Write / Work / Net · serial QuickJS &amp; SQLite</text></g>
+<g><rect x="80" y="600" width="588" height="78" rx="10" fill="#1d160c" stroke="#5c4218" stroke-width="1.4"/><text x="374.0" y="635.0" text-anchor="middle" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="600" fill="#f4f6fa">Realtime Audio &amp; Decode</text><text x="374.0" y="656.0" text-anchor="middle" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#9aa3b2">miniaudio RT · FFmpeg pools · zero allocs/locks</text></g>
+<g><rect x="80" y="720" width="588" height="36" rx="18.0" fill="#1f1214" stroke="#5c262a" stroke-width="1.2"/><text x="374.0" y="742.5" text-anchor="middle" font-family="'JetBrains Mono', 'SF Mono', Menlo, Monaco, Consolas, monospace" font-size="12.5" font-weight="500" fill="#fca5a5">RAII unique_ptr default  ·  zero raw C handles  ·  ASan / UBSan / TSan</text></g>
+<g><rect x="776" y="238" width="180" height="74" rx="10" fill="#111926" stroke="#284166" stroke-width="1.4"/><text x="866.0" y="271.0" text-anchor="middle" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="600" fill="#f4f6fa">Desktop Editor</text><text x="866.0" y="292.0" text-anchor="middle" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#9aa3b2">Qt Quick + QRhi</text></g>
+<g><rect x="976" y="238" width="180" height="74" rx="10" fill="#111926" stroke="#284166" stroke-width="1.4"/><text x="1066.0" y="271.0" text-anchor="middle" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="600" fill="#f4f6fa">game-worker</text><text x="1066.0" y="292.0" text-anchor="middle" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#9aa3b2">Headless RPC</text></g>
+<g><rect x="1176" y="238" width="180" height="74" rx="10" fill="#111926" stroke="#284166" stroke-width="1.4"/><text x="1266.0" y="271.0" text-anchor="middle" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="600" fill="#f4f6fa">Browser WASM</text><text x="1266.0" y="292.0" text-anchor="middle" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#9aa3b2">Emscripten</text></g>
+<g><rect x="776" y="356" width="580" height="92" rx="10" fill="#1a1221" stroke="#4c2b5e" stroke-width="1.4"/><rect x="790" y="356" width="552" height="3" rx="1.5" fill="#d07bf2"/><text x="1066.0" y="388.0" text-anchor="middle" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="600" fill="#f4f6fa">game_core — Atomic 60 Hz Session</text><text x="1066.0" y="409.0" text-anchor="middle" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#9aa3b2">Fixed-tick simulation · snapshots · full rollback on error</text><text x="1066.0" y="428.0" text-anchor="middle" font-family="'JetBrains Mono', 'SF Mono', Menlo, Monaco, Consolas, monospace" font-size="11.5" fill="#e4aef9">game_service &amp; JSON codecs stay at outer boundary only</text></g>
+<g><rect x="776" y="488" width="278" height="62" rx="10" fill="#1a1221" stroke="#4c2b5e" stroke-width="1.4"/><text x="915.0" y="515.0" text-anchor="middle" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="600" fill="#f4f6fa">Luau 0.748</text><text x="915.0" y="536.0" text-anchor="middle" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#9aa3b2">JSON-free scripts</text></g>
+<g><rect x="1078" y="488" width="278" height="62" rx="10" fill="#0e1d17" stroke="#1e523d" stroke-width="1.4"/><text x="1217.0" y="515.0" text-anchor="middle" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="600" fill="#f4f6fa">Jolt Physics</text><text x="1217.0" y="536.0" text-anchor="middle" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#9aa3b2">3D + 2D worlds</text></g>
+<g><rect x="776" y="564" width="278" height="62" rx="10" fill="#0e1d17" stroke="#1e523d" stroke-width="1.4"/><text x="915.0" y="591.0" text-anchor="middle" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="600" fill="#f4f6fa">miniaudio</text><text x="915.0" y="612.0" text-anchor="middle" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#9aa3b2">Headless audio</text></g>
+<g><rect x="1078" y="564" width="278" height="62" rx="10" fill="#0e1c1f" stroke="#1d4e59" stroke-width="1.4"/><text x="1217.0" y="591.0" text-anchor="middle" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="600" fill="#f4f6fa">EnTT ECS</text><text x="1217.0" y="612.0" text-anchor="middle" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#9aa3b2">Scene &amp; animation</text></g>
+<g><rect x="776" y="668" width="580" height="84" rx="10" fill="#12141a" stroke="#262a34" stroke-width="1.4"/><rect x="790" y="668" width="552" height="3" rx="1.5" fill="#8a92a0"/><text x="1066.0" y="706.0" text-anchor="middle" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="600" fill="#f4f6fa">game_types — STL-Only Generated POD Core</text><text x="1066.0" y="727.0" text-anchor="middle" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#9aa3b2">Generated from packages/protocol/src/native-game.ts (Zod v4)</text></g>
+
+            <g>
+              <text x="56" y="54" font-family="'JetBrains Mono', 'SF Mono', Menlo, Monaco, Consolas, monospace" font-size="12" font-weight="600"
+                    letter-spacing="1.6" fill="#5b8ee6">05 / 05 · THREADING &amp; GAME ENGINE</text>
+              <text x="56" y="88" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="30" font-weight="700"
+                    fill="#f7f8f8">Thread Boundaries &amp; Native Game Engine</text>
+              <text x="56" y="114" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15" font-weight="400"
+                    fill="#8f97a6">Sanitizer-enforced thread handoffs across native/ (left) and the headless-first 60 Hz game DAG (right)</text>
+              <line x1="56" y1="136" x2="1384" y2="136" stroke="#1c2029" stroke-width="1"/>
+            </g>
+            
+<g><rect x="244.2" y="321.0" width="259.6" height="26" rx="13" fill="#0b0d12" stroke="#284166" stroke-width="1.2"/><text x="374.0" y="338.2" text-anchor="middle" font-family="'JetBrains Mono', 'SF Mono', Menlo, Monaco, Consolas, monospace" font-size="12" font-weight="500" fill="#9bc0ff">Qt::QueuedConnection · QPointer</text></g>
+<g><rect x="229.0" y="443.0" width="290.0" height="26" rx="13" fill="#0b0d12" stroke="#4c2b5e" stroke-width="1.2"/><text x="374.0" y="460.2" text-anchor="middle" font-family="'JetBrains Mono', 'SF Mono', Menlo, Monaco, Consolas, monospace" font-size="12" font-weight="500" fill="#e4aef9">std::move(FrameHandle / GpuTexture)</text></g>
+<g><rect x="210.0" y="565.0" width="328.0" height="26" rx="13" fill="#0b0d12" stroke="#1e523d" stroke-width="1.2"/><text x="374.0" y="582.2" text-anchor="middle" font-family="'JetBrains Mono', 'SF Mono', Menlo, Monaco, Consolas, monospace" font-size="12" font-weight="500" fill="#7ee8bf">Op&lt;T&gt; + Receiver  ·  SPSC Ring / Seqlock</text></g>
+</svg>

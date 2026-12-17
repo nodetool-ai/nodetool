@@ -6,23 +6,37 @@ both link (component K4 in
 It signs in to a NodeTool server through the browser, keeps one session per
 server and user that both apps share, renews the access token, and signs out.
 
-The library depends on the C++20 standard library, threads, sockets and
-nlohmann_json only. Three interfaces connect it to the rest of the app:
+**Sections:** [Targets and dependencies](#targets-and-dependencies) · [Public headers](#public-headers) · [What is on the computer](#what-is-on-the-computer) · [How the two apps coordinate](#how-the-two-apps-coordinate) · [Choices this library made](#choices-this-library-made) · [The request layer and the saved state](#the-request-layer-and-the-saved-state) · [Sharing](#sharing) · [Not in this library yet](#not-in-this-library-yet) · [The managed policy](#the-managed-policy) · [The Qt layer](#the-qt-layer) · [Build and test](#build-and-test)
+
+The core library (`nodetool_account`, namespace `nodetool::account`) needs no
+Qt. It builds with C++20, threads, sockets, `nlohmann_json`,
+[`nodetool_net`](../net/README.md), and the platform credential APIs. Four
+interfaces connect it to the rest of the app:
 
 - `SecretStore` is the operating system's credential store.
   `KeychainStore` writes items exactly as keytar does, the keychain library
   the Node backend uses for its master key, so either side can read what
   the other wrote. `MemorySecretStore` serves the tests and the case where
   no store exists.
-- `HttpTransport` sends one HTTP request. Each app implements it with its
-  own network stack (`QNetworkAccessManager` in the Qt apps), so the library
-  needs no HTTP or TLS library.
+- `HttpTransport` sends one HTTP request. `NetHttpTransport` implements it
+  directly over [`nodetool_net`](../net/README.md) without Qt, and tests can
+  substitute a fake.
 - `TokenEndpoint` makes the three server calls: the code exchange, the
   refresh and `/oauth/session/end`. `HttpTokenEndpoint` makes them over an
   `HttpTransport`.
 - `CloudSaver` sends one save of a whole document to the cloud server.
   `WorkflowCloudSaver` and `TimelineCloudSaver` implement it for the two
   kinds phase 1 opens from the cloud.
+
+## Targets and dependencies
+
+| Target | Type | Built when | Links |
+|---|---|---|---|
+| `nodetool_account` | `STATIC` | Always | `Threads::Threads` (public); `nodetool_net`, `nlohmann_json::nlohmann_json`, platform credential/socket libs (`Security` + `CoreFoundation` on macOS, `advapi32` + `ws2_32` on Windows, optional `libsecret-1` on Linux) |
+| `nodetool_account_qt` | `STATIC` | `NODETOOL_ACCOUNT_QT=ON` | `nodetool_account`, `Qt6::Core` (6.12+) |
+| `nodetool_account_server_token` | `INTERFACE` | `NODETOOL_ACCOUNT_QT=ON` and `Qt6::Network` found | `Qt6::Core`, `Qt6::Network`; exposes `ServerToken.h` for apps still migrating off Qt Network |
+
+## Public headers
 
 | Header | What it holds |
 |---|---|
@@ -34,18 +48,19 @@ nlohmann_json only. Three interfaces connect it to the rest of the app:
 | `nodetool/account/accounts_index.h` | `AccountsIndex`, the `accounts.json` list the Account control reads |
 | `nodetool/account/token_endpoint.h` | `TokenEndpoint` and its results |
 | `nodetool/account/http_transport.h` | `HttpTransport`, `HttpRequest`, `HttpResponse` |
+| `nodetool/account/net_http_transport.h` | `NetHttpTransport`, the Qt-free `HttpTransport` backed by `nodetool_net` |
 | `nodetool/account/http_token_endpoint.h` | `HttpTokenEndpoint` and `parseTokenResponse` |
+| `nodetool/account/origin.h` | `canonicalHttpsOrigin`, `httpsOriginOfUrl`, `isLoopbackHttpOrigin` |
 | `nodetool/account/cloud_client.h` | `CloudClient`, the one request layer that attaches the credential (WP1.10) |
 | `nodetool/account/cloud_drafts.h` | `CloudDocumentSaver`, the saved-state rule (FR11). `DraftStore` and `LocalServerDraftStore`, the client of the local store |
+| `nodetool/account/cloud_listing.h` | `listOwnDocuments` and `listSharedDocuments` for the Cloud and Shared with me document lists (FR9) |
 | `nodetool/account/cloud_savers.h` | `WorkflowCloudSaver` and `TimelineCloudSaver`, the save of each kind, and the schema versions this client writes |
+| `nodetool/account/cloud_sharing.h` | `readCurrentAccess`, `readSharing`, link and person mutations, `shareUrl`, `linkStatement`, `linkedDocuments`, `findSecretLike` |
 | `nodetool/account/cloud_transfer.h` | `LocalTransferClient`, the client of the bundled server's `cloudTransfer` router for Publish and Synchronize, and `TransferReview`, the rows and choices of the review sheet (WP2.8) |
 | `nodetool/account/project_lock.h` | The project lock file `.nodetool/open.lock`: `acquireProjectLock` with the stale rules, `takeOverProjectLock`, `releaseProjectLock`, `ProjectLocks` (the locks of one process, counted per window), and the process start time of each platform (WP2.13) |
-| `nodetool/account/qt/ProjectLockState.h` | `ProjectLockState`, the project lock of one window, which `qml/ProjectLockBanner.qml` shows in both apps |
+| `nodetool/account/qt/ProjectLockState.h` | `ProjectLockState` (in `qt/`), the project lock of one window, which `qt/qml/ProjectLockBanner.qml` shows in both apps |
 | `nodetool/account/policy.h` | `ManagedPolicy`, the managed policy file per platform and `checkServer` (WP1.9) |
 | `nodetool/account/crypto.h` | SHA-256, base64url, hex, random bytes, the server key |
-
-Everything is in the namespace `nodetool::account`. The CMake target is the
-static library `nodetool_account`.
 
 ## What is on the computer
 
@@ -197,7 +212,7 @@ draft that is not the kind's JSON is never sent and reads as refused with
 
 The local store is the `cloudLocal` tRPC router of the app's bundled
 server, over the `cloud_drafts` and `cloud_open_state` tables
-(`packages/models/src/cloud-local-store.ts`). Each draft write gets a new
+([`packages/models/src/cloud-local-store.ts`](../../packages/models/src/cloud-local-store.ts)). Each draft write gets a new
 random `draft_id` that is never reused. An acceptance deletes the row only
 when it is still the draft that was sent, rebases a newer row only when it
 edits the same base, and leaves any other row alone, so a late
@@ -261,10 +276,11 @@ path that is a broken link or not a regular file.
 ## The Qt layer
 
 `qt/` builds `nodetool_account_qt` when `NODETOOL_ACCOUNT_QT` is on. It
-needs Qt Core and Network.
+needs Qt Core only; `ServerToken.h` is exposed separately through
+`nodetool_account_server_token` for apps still migrating off Qt Network.
 
-- `QtHttpTransport` implements `HttpTransport` with a
-  `QNetworkAccessManager` per call. It blocks, so it runs on a worker
+- `QtHttpTransport` is a backwards-compatible wrapper around
+  `NetHttpTransport` (`nodetool_net`). It blocks, so it runs on a worker
   thread. It never follows a redirect, because a redirect would take the
   credential to another URL. The request's timeout is a deadline on the
   whole request, its cancel flag aborts it in flight, and a request bound
@@ -342,14 +358,16 @@ needs Qt Core and Network.
   local draft store's client takes the token in its headers for the local
   server. The header is available through `nodetool_account_server_token`.
 
-`qt/qml/` holds the QML both apps compile: `AccountControl.qml`, with the
-server menu and the Sign in to another server dialog, `CloudDocumentsPanel.qml`,
-`CloudSyncStatus.qml`, `SharePanel.qml` and `ShareDialog.qml`, which shows
-the panel in a dialog, and `TransferPanel.qml` with `TransferDialog.qml`, the
-review sheet of Publish and Synchronize. The node editor shows the panel in its
-own overlay window from Workflow > Share or the header's Share button, and the
-timeline shows the dialog from Share in the document bar. Both show Share only
-on a cloud document the account owns.
+`qt/qml/` holds the QML both apps compile: `AccountControl.qml` (with the
+server menu and the Sign in to another server dialog),
+`CloudDocumentsPanel.qml`, `CloudSyncStatus.qml`, `ProjectLockBanner.qml`,
+`SharePanel.qml` and `ShareDialog.qml` (which shows the panel in a dialog),
+and `TransferPanel.qml` with `TransferDialog.qml` (the review sheet of
+Publish and Synchronize). Sign-in, sign-out and server selection live in
+the File menu of both apps. The node editor shows `SharePanel.qml` in its
+own overlay window from Workflow > Share… or the header's Share button, and
+the timeline shows `ShareDialog.qml` from File > Share… or Share in the
+document bar. Both show Share only on a cloud document the account owns.
 
 Both apps open the review sheet from File > Publish to Cloud… and File >
 Synchronize…. The node editor shows `TransferPanel.qml` in its own overlay
@@ -388,10 +406,22 @@ against a fake bundled server, and `CloudDocumentSaver`, including TC9 (the
 disk fills while editing) and edits made during a send, and the two
 savers against a fake cloud server.
 
+`account_transfer_tests` covers `LocalTransferClient` against a fake bundled
+server and the rows and choices of `TransferReview` (WP2.8).
+
 `account_policy_tests` covers the JSON policy, the origin rule and TC91's
 policy half.
 
-`account_qt_tests` builds with the Qt layer. It runs `QtHttpTransport`
+`account_project_lock_tests` covers `.nodetool/open.lock` and its stale
+holder, dead process, copied folder and concurrent opener rules (WP2.13,
+TC105).
+
+`account_http_tests` covers `NetHttpTransport` (`nodetool_net`) against a
+loopback HTTP server without Qt: deadlines, cancellation, origin checks,
+redirects returned without following, and truncated bodies.
+
+`account_qt_tests` builds with the Qt layer when `Qt6::Test` and
+`Qt6::Network` are present (Qt 6.12+). It runs `QtHttpTransport`
 against a local HTTP server, and two `AccountController` objects on one
 data folder and one keychain against the fake token server: a sign-in in
 one shows in the other within 5 seconds without a browser (TC1's second

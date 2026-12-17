@@ -27,5 +27,5 @@ if(NT_INSTRUMENTS_PLUGIN_FORMATS)
             PRODUCT_NAME "RHODEX"
     )
     target_sources(Rhodex PRIVATE PluginEntry.cpp)
-    target_link_libraries(Rhodex PRIVATE nt_instrument_rhodex juce::juce_audio_utils juce::juce_dsp)
+    target_link_libraries(Rhodex PRIVATE nt_instrument_rhodex)
 endif()

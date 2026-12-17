@@ -101,7 +101,7 @@ panel titles and icons are in [`dock/timelinePanels.tsx`](dock/timelinePanels.ts
 | `code` | Code | Right |
 
 The right group follows the native editor's order and ids, and
-`native/timeline/qml/dock/DockLayout.js` ports the same list. Each clip control
+`native/timeline/src/dock/TimelineDockPolicy.cpp` ports the same list. Each clip control
 has one panel, all in
 [`Inspector/TimelineClipPanels.tsx`](Inspector/TimelineClipPanels.tsx) except
 the Inspector:

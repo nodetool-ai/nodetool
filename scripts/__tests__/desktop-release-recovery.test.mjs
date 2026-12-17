@@ -120,6 +120,26 @@ describe("desktop release recovery", { timeout: 30_000 }, () => {
     expect(result.trace).not.toContain("fetch");
   });
 
+  it("computes the UTC nightly date without referencing undefined github.run_started_at", () => {
+    const metaStep = workflow.jobs.preflight.steps.find(step => step.id === "meta");
+    expect(JSON.stringify(metaStep.env ?? {})).not.toContain("run_started_at");
+    const repository = fixture();
+    mkdirSync(join(repository.checkout, "scripts"));
+    mkdirSync(join(repository.checkout, "electron"));
+    copyFileSync(new URL("../resolve-nightly-release.mjs", import.meta.url), join(repository.checkout, "scripts/resolve-nightly-release.mjs"));
+    writeFileSync(join(repository.checkout, "electron/package.json"), JSON.stringify({ version: "0.8.4" }));
+    const result = preflight(repository, {
+      GITHUB_EVENT_NAME: "schedule",
+      INPUT_CHANNEL: "nightly",
+      INPUT_VERSION: "",
+      INPUT_SOURCE_TAG: "",
+      RUN_STARTED_AT: ""
+    });
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.outputs.release_channel).toBe("nightly");
+    expect(result.outputs.version).toMatch(/^0\.8\.5-nightly\.\d{8}\.37$/);
+  });
+
   it.each([
     { INPUT_CHANNEL: "nightly" },
     { INPUT_VERSION: "" },
@@ -158,15 +178,26 @@ describe("desktop release recovery", { timeout: 30_000 }, () => {
     expect(checkouts[1].with).toMatchObject({
       ref: "${{ github.sha }}",
       path: ".release-tools",
-      "sparse-checkout": "scripts/smoke-backend-bundle.mjs\nscripts/check-linux-isa-baseline.mjs\n.github/scripts/with-window-manager.sh\n",
+      "sparse-checkout": "scripts/smoke-backend-bundle.mjs\nscripts/check-linux-isa-baseline.mjs\nscripts/update-windows-app-update-publisher.mjs\n.github/scripts/with-window-manager.sh\n",
       "sparse-checkout-cone-mode": false
     });
+    expect(steps.find(step => step.name === "Record Windows signer publisherName in app-update.yml").run)
+      .toContain("node .release-tools/scripts/update-windows-app-update-publisher.mjs ");
     expect(steps.find(step => step.name === "Build VST host").run)
       .toContain("bash .release-tools/.github/scripts/with-window-manager.sh node electron/scripts/build-vst-host.mjs --test");
     const smokeSteps = steps.filter(step => step.name?.startsWith("Smoke-boot packaged backend"));
     expect(smokeSteps).toHaveLength(2);
     for (const step of smokeSteps) {
       expect(step.run).toContain("node .release-tools/scripts/smoke-backend-bundle.mjs ");
+      expect(step.run).toContain("--daemon ");
+    }
+    const journeySteps = steps.filter(step =>
+      step.name?.startsWith("Reliability Ring 2 packed-backend journey")
+    );
+    expect(journeySteps).toHaveLength(2);
+    for (const step of journeySteps) {
+      expect(step.run).toContain("node scripts/reliability-packed-journey.mjs ");
+      expect(step.run).toContain("--daemon ");
     }
     const isaCheck = steps.find(step => step.name === "Check the Linux x64 CPU baseline");
     expect(isaCheck.if).toBe("matrix.os == 'ubuntu-24.04'");

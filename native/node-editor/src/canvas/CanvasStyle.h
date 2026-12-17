@@ -30,12 +30,18 @@ struct CanvasTheme {
   QColor canvas;
   QColor grid;
   QColor node;
+  QColor nodeHeader;
+  QColor nodeHeaderBorder;
   QColor reroutePaper;
   QColor rerouteBorder;
   QColor divider;
+  QColor recessed;
+  QColor recessedBorder;
   QColor field;
+  QColor fieldBorder;
   QColor textPrimary;
   QColor textSecondary;
+  QColor portLabel;
   QColor checker;
   QColor subgraphAccent;
   QColor primary;

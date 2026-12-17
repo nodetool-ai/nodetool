@@ -9,8 +9,17 @@ const models = [
   { id: "shared", provider: "second", name: "Second provider model" }
 ];
 
+// The field reads only the selected provider's listing.
+const lookup = jest.fn(
+  (_kind: string, provider?: string | null, id?: string | null) =>
+    models.find((m) => m.provider === provider && m.id === id)
+);
 jest.mock("../../../hooks/useModelsByProvider", () => ({
-  useImageModelsByProvider: () => ({ models })
+  useProviderModelLookup: (
+    kind: string,
+    provider?: string | null,
+    id?: string | null
+  ) => lookup(kind, provider, id)
 }));
 jest.mock("../../model_menu/ImageModelMenuDialog", () => ({
   __esModule: true,
@@ -35,4 +44,5 @@ it("shows the selected provider when two image models share an ID", () => {
     screen.getByRole("button", { name: /second provider model/i })
   ).toBeInTheDocument();
   expect(screen.queryByText("First provider model")).not.toBeInTheDocument();
+  expect(lookup).toHaveBeenCalledWith("image", "second", "shared");
 });

@@ -15,7 +15,7 @@
  * The same endpoints serve two scopes. `mcp` is an MCP client connection,
  * gated on the `/mcp` mount. `native` is a device session of the desktop
  * apps (client `nodetool-native`), gated on `nativeSignInState`; its access
- * tokens are `ntd_`, accepted on the API and refused on `/mcp`, and its code
+ * tokens are `ntd_`, accepted on the API and on `/mcp`, and its code
  * exchange also returns the session id, the user, and the revocation handle
  * that `/oauth/session/end` takes (docs/plans/native-cloud-sync/
  * technical-design.md, "Sign-in protocol").

@@ -280,10 +280,8 @@ async function resolveProjectScope(
   userId: string,
   projectId: string
 ): Promise<string> {
-  await Project.migrateToPersonal(userId);
-  if (projectId === LOOSE_PROJECT_ID) {
-    return (await Project.ensurePersonal(userId)).id;
-  }
+  const personal = await Project.preparePersonal(userId);
+  if (projectId === LOOSE_PROJECT_ID) return personal.id;
   if (!(await Project.findOwned(userId, projectId))) return notFound("project");
   return projectId;
 }

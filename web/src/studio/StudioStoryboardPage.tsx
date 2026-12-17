@@ -172,7 +172,10 @@ const StudioStoryboardPage = () => {
   }
 
   return (
-    <StudioShell title={title || t("screen_remaining.studio.untitledStoryboard")}>
+    <StudioShell
+      title={title || t("screen_remaining.studio.untitledStoryboard")}
+      surfaceLabel={t("screen_remaining.studio.storyboard")}
+    >
       {assemblyNotice && (
         <AlertBanner
           severity="warning"

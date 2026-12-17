@@ -1,13 +1,25 @@
 /**
  * @jest-environment node
  */
+jest.mock("../../../trpc/client", () => ({
+  trpcClient: {
+    assets: {
+      list: { query: jest.fn() }
+    }
+  }
+}));
+
 import {
   assetToOutputValue,
   assetsToPreviewValue,
+  fetchNodeAssets,
   nodeAssetsQueryKey
 } from "../useNodeResultHistory";
+import { trpcClient } from "../../../trpc/client";
 import { stub } from "../../../test-utils/doubles";
 import type { Asset } from "../../../stores/ApiTypes";
+
+const listQuery = trpcClient.assets.list.query as jest.Mock;
 
 const makeAsset = (overrides: Partial<Asset> = {}): Asset =>
   stub<Asset>({
@@ -225,5 +237,56 @@ describe("assetsToPreviewValue", () => {
     it("returns the whole list when no handle is given", () => {
       expect(assetsToPreviewValue([videoAsset, frameAsset])).toHaveLength(2);
     });
+  });
+});
+
+describe("fetchNodeAssets pagination", () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it("follows next cursors while preserving workflow_id and node_id and deduplicating", async () => {
+    listQuery
+      .mockResolvedValueOnce({
+        assets: [makeAsset({ id: "a1" })],
+        next: "cursor-2"
+      })
+      .mockResolvedValueOnce({
+        assets: [makeAsset({ id: "a1" }), makeAsset({ id: "a2" })],
+        next: "cursor-2"
+      });
+
+    const controller = new AbortController();
+    const result = await fetchNodeAssets("wf-1", "node-42", controller.signal);
+
+    expect(result.map((a) => a.id)).toEqual(["a1", "a2"]);
+    expect(listQuery).toHaveBeenCalledTimes(2);
+    expect(listQuery).toHaveBeenNthCalledWith(
+      1,
+      { node_id: "node-42", workflow_id: "wf-1" },
+      { signal: controller.signal }
+    );
+    expect(listQuery).toHaveBeenNthCalledWith(
+      2,
+      { node_id: "node-42", workflow_id: "wf-1", cursor: "cursor-2" },
+      { signal: controller.signal }
+    );
+  });
+
+  it("stops fetching when the abort signal is triggered", async () => {
+    const controller = new AbortController();
+    listQuery.mockImplementationOnce(async () => {
+      controller.abort(new Error("cancelled"));
+      return { assets: [makeAsset({ id: "a1" })], next: "cursor-2" };
+    });
+
+    await expect(
+      fetchNodeAssets(null, "node-42", controller.signal)
+    ).rejects.toThrow("cancelled");
+    expect(listQuery).toHaveBeenCalledTimes(1);
+    expect(listQuery).toHaveBeenCalledWith(
+      { node_id: "node-42" },
+      { signal: controller.signal }
+    );
   });
 });

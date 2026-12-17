@@ -52,7 +52,12 @@ import { useModel3DClipThumbnails } from "./useModel3DClipThumbnails";
 import { useAudioPeaks } from "./useAudioPeaks";
 import { samplePeaksWindow } from "./audioPeaks";
 import { clipBorderTint } from "./trackVisuals";
-import { regionColors, trackRegionColor } from "./regionColors";
+import {
+  contrastInkTone,
+  regionColors,
+  resolveRegionBaseColor,
+  trackRegionColor
+} from "./regionColors";
 import type { RegionColors } from "./regionColors";
 import { GroupBracket } from "./GroupBracket";
 import { ClipKeyframeDiamonds } from "./ClipKeyframeDiamonds";
@@ -866,7 +871,8 @@ export const ClipBody: React.FC<ClipBodyProps> = memo(
     const labelColor = clip.labelColor;
     const region = useMemo(() => {
       const scheme = theme.colorSchemes?.[activeScheme]?.palette;
-      const base = labelColor ?? trackRegionColor(theme, activeScheme, trackIndex);
+      const fallback = trackRegionColor(theme, activeScheme, trackIndex);
+      const base = resolveRegionBaseColor(labelColor, fallback);
       return regionColors(
         base,
         activeScheme,
@@ -874,10 +880,16 @@ export const ClipBody: React.FC<ClipBodyProps> = memo(
         scheme?.common ?? theme.palette.common
       );
     }, [theme, activeScheme, labelColor, trackIndex]);
-    const bandInk = useMemo(
-      () => theme.palette.getContrastText(region.band),
-      [theme, region.band]
-    );
+    const bandInk = useMemo(() => {
+      const tone = contrastInkTone(region.band);
+      if (tone === "light") {
+        return theme.vars.palette.common.white;
+      }
+      if (tone === "dark") {
+        return theme.vars.palette.common.black;
+      }
+      return theme.vars.palette.text.primary;
+    }, [theme, region.band]);
     const rootCss = useMemo(
       () => clipStyles(theme, isSelected, interactionLocked, region),
       [theme, isSelected, interactionLocked, region]

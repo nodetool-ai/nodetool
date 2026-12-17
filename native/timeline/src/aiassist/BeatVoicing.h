@@ -5,6 +5,7 @@
 #include "assets/AssetMedia.h"
 #include "model/TimelineModel.h"
 #include "server/AutosaveController.h"
+#include "server/SessionRpc.h"
 #include <QPointer>
 #include <QThread>
 #include <QTimer>
@@ -25,7 +26,7 @@ class BeatVoicing : public nt::assets::TimelineMediaConsumer {
     Q_PROPERTY(bool hasCandidate READ hasCandidate NOTIFY changed)
     Q_PROPERTY(QVariantMap candidate READ candidate NOTIFY changed)
 public:
-    using MediaResolver = std::function<nt::Clip(nt::server::ServerClient&, const QString&, const QJsonObject&, const QJsonObject&, nt::assets::MediaProtection&, quint64)>;
+    using MediaResolver = std::function<nt::Clip(nt::server::SessionRpcClient&, const QString&, const QJsonObject&, const QJsonObject&, nt::assets::MediaProtection&, quint64)>;
     explicit BeatVoicing(QObject* parent = nullptr);
     explicit BeatVoicing(const nt::server::AssetCacheRoot& cache, QObject* parent = nullptr);
     void setMediaResolver(MediaResolver resolver) { m_mediaResolver = std::move(resolver); }
@@ -50,6 +51,7 @@ private:
     void persist(const QJsonObject& transcription);
     void fail(const QString& error);
     bool current() const;
+    QString documentId() const;
     bool checkpoint();
     void lookup();
     nt::ai::GenerationTransport m_transport;

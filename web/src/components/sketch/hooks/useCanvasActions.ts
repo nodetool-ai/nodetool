@@ -61,7 +61,8 @@ import {
 } from "./useCanvasGeometryActions";
 import { getLayerGeometry } from "../transform/geometry/layerGeometry";
 import { useSketchStore } from "../state";
-import { combineMasks, type SelectionCombineOp } from "../selection";
+import { combineSelections } from "@nodetool-ai/image-editor/raster.js";
+import type { SelectionCombineOp } from "../selection";
 
 interface UseCanvasActionsParams {
   canvasRef: RefObject<SketchCanvasRef | null>;
@@ -237,7 +238,7 @@ export function useCanvasActions({
       const next =
         op === "replace"
           ? overlay
-          : combineMasks(store.selection, overlay, op);
+          : combineSelections(store.selection, overlay, op);
       store.setSelection(next);
     },
     [document, canvasRef]

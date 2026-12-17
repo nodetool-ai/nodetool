@@ -9,6 +9,8 @@
 //   __host.image.metadata(bytes, spec)      -> Promise<{width, height, channels, format, hasAlpha}>
 //   __host.image.transform(bytes, spec, ...overlays)
 //                                           -> Promise<{data: Uint8Array, info}>
+//   __host.image.rasterizeSvg(svgBytes, width?, height?, density?)
+//                                           -> Uint8Array (PNG)
 //
 // The promise-returning functions copy their inputs at the call and run on
 // the bound run's CPU lane (host/image_jobs.h). Outside a run they run at
@@ -61,5 +63,9 @@ std::string base64Encode(const uint8_t* data, size_t size);
 
 // Defined in image_jobs.cpp, which submits the promise-returning functions.
 void installImage(js::Engine& engine, const js::Value& object, const HostOptions& options);
+
+// Installs __host.image.rasterizeSvg onto the image host object (defined in
+// capabilities.cpp so gr_host_image stays free of gr_js/gr_kernel).
+void installImageSvg(js::Engine& engine, const js::Value& object);
 
 }  // namespace gr::host

@@ -165,6 +165,12 @@ describe("renderDashboard", () => {
     expect(html).not.toContain("</script><b>");
     expect(html).toContain("\\u003c/script>");
   });
+
+  it("preserves replacement special sequences like $' and $$ literally (CHN-25)", () => {
+    const template = "<script>const PAYLOAD = /*__CODE_HEALTH_DATA__*/null;</script><footer>END</footer>";
+    const html = renderDashboard(template, { file: "a$'b$$c$&d.cpp" }, []);
+    expect(html).toBe('<script>const PAYLOAD = {"data":{"file":"a$\'b$$c$&d.cpp"},"history":[]};</script><footer>END</footer>');
+  });
 });
 
 describe("the workflows' dashboard lookup", () => {

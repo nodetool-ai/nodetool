@@ -1,6 +1,7 @@
 #include "export/ExportEngine.h"
 #include "export/DeliveryFrame.h"
 #include "assets/AssetMedia.h"
+#include "server/CacheRoot.h"
 #include "export/OffscreenFrames.h"
 #include "export/ExportCapabilities.h"
 #include "export/ExportSettings.h"

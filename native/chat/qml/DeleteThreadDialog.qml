@@ -9,7 +9,7 @@ Ui.Dialog {
     property string threadId: ""
     property string label: ""
     title: qsTr("Delete this conversation?")
-    width: Math.min(420 * Ui.Theme.uiScale, (parent && parent.Window.window ? parent.Window.window.width : 420) - Ui.Metrics.xl * 2)
+    width: Math.min(Ui.Metrics.dialogCompactWidth, (parent && parent.Window.window ? parent.Window.window.width : Ui.Metrics.dialogCompactWidth) - Ui.Metrics.dialogNarrowInset * 2)
     function openFor(id, name) {
         threadId = id
         label = name

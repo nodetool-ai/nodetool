@@ -29,7 +29,7 @@ describe("OpenRouterProvider hardening", () => {
     );
   });
 
-  it("exposes the SDXL and Gemini image models with their tasks", async () => {
+  it("exposes the SDXL, Muse and Gemini image models with their tasks", async () => {
     // A failed /images/models listing falls back to the built-in catalog.
     const models = await make({
       client: {},
@@ -41,6 +41,18 @@ describe("OpenRouterProvider hardening", () => {
         name: "Stable Diffusion XL",
         provider: "openrouter",
         supportedTasks: ["text_to_image"]
+      },
+      {
+        id: "meta/muse-image-2",
+        name: "Muse Image 2",
+        provider: "openrouter",
+        supportedTasks: ["text_to_image", "image_to_image"]
+      },
+      {
+        id: "google/gemini-nano-banana-3",
+        name: "Nano Banana 3",
+        provider: "openrouter",
+        supportedTasks: ["text_to_image", "image_to_image"]
       },
       {
         id: "google/gemini-2.5-flash-image",

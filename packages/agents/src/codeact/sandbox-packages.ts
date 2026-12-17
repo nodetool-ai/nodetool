@@ -16,8 +16,8 @@ import {
   MAX_SANDBOX_DESCRIPTION,
   sanitizeSandboxDescription,
   type SandboxModuleResolution
-} from "@nodetool-ai/protocol";
-import type { SandboxModuleCatalog } from "@nodetool-ai/runtime";
+} from "@nodetool-ai/protocol/guest";
+import type { SandboxModuleCatalog } from "@nodetool-ai/runtime/chat";
 import {
   dynamicModuleAccess,
   exportedNames,
@@ -25,7 +25,7 @@ import {
   staticImportBindings,
   staticImportSpecifiers,
   type CodeBodyStatement
-} from "@nodetool-ai/node-sdk";
+} from "@nodetool-ai/node-sdk/code-analysis";
 import {
   formatDslTypeErrors,
   importsGraphDsl,

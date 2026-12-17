@@ -56,6 +56,10 @@
         {
             "from": "account-helper",
             "to": "account-helper"
+        },
+        {
+            "from": "daemon",
+            "to": "daemon"
         }
     ],
     "publish": [

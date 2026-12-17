@@ -4,6 +4,7 @@ import NodeTool.Timeline
 import NodeTool.UiPrimitives as Ui
 
 // One scope: a dark plate as media has, in both schemes, its scale, and the trace image.
+// A thin frame separates the plates, and a caption in the corner names the scope.
 Rectangle {
     id: root
     objectName: "scopeTile_" + kind
@@ -11,13 +12,19 @@ Rectangle {
     required property var controller
     readonly property var image: kind === "waveform" ? controller.waveform : kind === "parade" ? controller.parade : kind === "vectorscope" ? controller.vectorscope : controller.histogram
     readonly property bool square: kind === "vectorscope"
+    readonly property string caption: kind === "waveform" ? "Luma waveform" : kind === "parade" ? "RGB parade" : kind === "vectorscope" ? "Vectorscope" : "Histogram"
+    // No frame came from the playhead yet. An error means none will come until the cause is fixed.
+    readonly property bool waiting: !controller.hasFrame
     color: controller.plateColor
+    border.width: Ui.Metrics.border
+    border.color: Ui.Theme.borderSubtle
     clip: true
     Accessible.role: Accessible.Graphic
-    Accessible.name: kind
+    Accessible.name: caption
     Canvas {
         id: scale
         anchors.fill: parent
+        anchors.margins: Ui.Metrics.border
         onWidthChanged: requestPaint()
         onHeightChanged: requestPaint()
         onPaint: {
@@ -73,6 +80,8 @@ Rectangle {
     FrameImage {
         objectName: "scopeImage_" + root.kind
         anchors.fill: parent
+        anchors.margins: Ui.Metrics.border
+        visible: !root.waiting
         image: root.image
         stretch: !root.square
     }
@@ -102,11 +111,37 @@ Rectangle {
         }
     }
     Ui.Text {
-        x: Ui.Metrics.xs
+        objectName: "scopeCaption_" + root.kind
+        x: Ui.Metrics.sm
         y: Ui.Metrics.micro
-        text: root.kind === "waveform" ? "Luma" : root.kind === "parade" ? "RGB" : ""
-        visible: text !== ""
+        width: Math.max(0, root.width - 2 * Ui.Metrics.sm - Ui.Metrics.xl)
+        text: root.caption
+        elide: Text.ElideRight
         role: Ui.Typography.SansCaption
         domainColor: root.controller.labelColor
+    }
+    // The plate before the first frame: a spinner while the frame is read, the reason when it fails.
+    Column {
+        objectName: "scopeWaiting_" + root.kind
+        anchors.centerIn: parent
+        width: Math.max(0, root.width - 2 * Ui.Metrics.sm)
+        visible: root.waiting && root.height > Ui.Metrics.xxxl
+        spacing: Ui.Metrics.xs
+        Ui.BusyIndicator {
+            anchors.horizontalCenter: parent.horizontalCenter
+            width: Ui.Metrics.iconSm
+            height: Ui.Metrics.iconSm
+            visible: running
+            running: root.controller.error === ""
+            accessibleName: "Reading the frame"
+        }
+        Ui.Text {
+            width: parent.width
+            text: root.controller.error === "" ? "Reading the frame" : "No frame"
+            horizontalAlignment: Text.AlignHCenter
+            elide: Text.ElideRight
+            role: Ui.Typography.SansCaption
+            domainColor: root.controller.labelColor
+        }
     }
 }

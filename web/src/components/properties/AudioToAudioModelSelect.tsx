@@ -2,13 +2,11 @@ import React, { useMemo } from "react";
 import isEqual from "../../utils/isEqual";
 import AudioToAudioModelMenuDialog from "../model_menu/AudioToAudioModelMenuDialog";
 import type {
-  AudioToAudioModel,
   AudioToAudioModelValue,
   ModelPack,
   UnifiedModel
 } from "../../stores/ApiTypes";
-import { trpc } from "../../lib/trpc";
-import { useQuery } from "@tanstack/react-query";
+import { useProviderModelLookup } from "../../hooks/useModelsByProvider";
 import ModelSelectButton from "./shared/ModelSelectButton";
 import useModelSelectMenu from "./shared/useModelSelectMenu";
 import { isString } from "../../utils/typePredicates";
@@ -28,11 +26,6 @@ const AudioToAudioModelSelect: React.FC<AudioToAudioModelSelectProps> = ({
 }) => {
   const { anchorEl, buttonRef, handleClick, handleClose, handleSelect } =
     useModelSelectMenu("audio_to_audio_model", onChange);
-  const { data: models } = useQuery({
-    queryKey: ["audio-to-audio-models"],
-    queryFn: () =>
-      trpc.models.audioToAudio.query() as Promise<AudioToAudioModel[]>
-  });
 
   const modelId = useMemo(() => {
     if (isString(value)) {
@@ -46,15 +39,12 @@ const AudioToAudioModelSelect: React.FC<AudioToAudioModelSelectProps> = ({
     [value]
   );
 
-  const currentSelectedModelDetails = useMemo(() => {
-    if (!models || !modelId) {
-      return null;
-    }
-    return models.find(
-      (m) =>
-        m.id === modelId && (!modelProvider || m.provider === modelProvider)
-    ) ?? null;
-  }, [models, modelId, modelProvider]);
+  // Only the selected model's provider is fetched, to show its details.
+  const currentSelectedModelDetails = useProviderModelLookup(
+    "audio_to_audio",
+    modelProvider,
+    modelId
+  );
 
   return (
     <>

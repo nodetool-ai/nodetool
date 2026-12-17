@@ -8,6 +8,67 @@ MoogXAudioProcessor::MoogXAudioProcessor()
                          .withOutput("Output", juce::AudioChannelSet::stereo(), true)),
       apvts_(*this, nullptr, "MOOGX_STATE", createParameterLayout())
 {
+    // Cache all 52 APVTS atomic parameter pointers once at construction (zero lookups on audio thread)
+    pMasterTune_     = apvts_.getRawParameterValue(paramId::masterTune);
+    pGlideTime_      = apvts_.getRawParameterValue(paramId::glideTime);
+    pGlideOn_        = apvts_.getRawParameterValue(paramId::glideOn);
+    pDecaySwitchOn_  = apvts_.getRawParameterValue(paramId::decaySwitchOn);
+    pModMix_         = apvts_.getRawParameterValue(paramId::modMix);
+    pModWheel_       = apvts_.getRawParameterValue(paramId::modWheel);
+    pOscModOn_       = apvts_.getRawParameterValue(paramId::oscModOn);
+    pFilterModOn_    = apvts_.getRawParameterValue(paramId::filterModOn);
+    pLfoRate_        = apvts_.getRawParameterValue(paramId::lfoRate);
+    pModAltSource_   = apvts_.getRawParameterValue(paramId::modAltSource);
+    pAnalogDrift_    = apvts_.getRawParameterValue(paramId::analogDrift);
+
+    pOsc1Range_      = apvts_.getRawParameterValue(paramId::osc1Range);
+    pOsc1Wave_       = apvts_.getRawParameterValue(paramId::osc1Wave);
+    pOsc2Range_      = apvts_.getRawParameterValue(paramId::osc2Range);
+    pOsc2Freq_       = apvts_.getRawParameterValue(paramId::osc2Freq);
+    pOsc2Wave_       = apvts_.getRawParameterValue(paramId::osc2Wave);
+    pOsc3Range_      = apvts_.getRawParameterValue(paramId::osc3Range);
+    pOsc3Freq_       = apvts_.getRawParameterValue(paramId::osc3Freq);
+    pOsc3Wave_       = apvts_.getRawParameterValue(paramId::osc3Wave);
+    pOsc3KbdCtrl_    = apvts_.getRawParameterValue(paramId::osc3KbdCtrl);
+
+    pMixOsc1Vol_     = apvts_.getRawParameterValue(paramId::mixOsc1Vol);
+    pMixOsc1On_      = apvts_.getRawParameterValue(paramId::mixOsc1On);
+    pMixOsc2Vol_     = apvts_.getRawParameterValue(paramId::mixOsc2Vol);
+    pMixOsc2On_      = apvts_.getRawParameterValue(paramId::mixOsc2On);
+    pMixOsc3Vol_     = apvts_.getRawParameterValue(paramId::mixOsc3Vol);
+    pMixOsc3On_      = apvts_.getRawParameterValue(paramId::mixOsc3On);
+    pMixNoiseVol_    = apvts_.getRawParameterValue(paramId::mixNoiseVol);
+    pMixNoiseOn_     = apvts_.getRawParameterValue(paramId::mixNoiseOn);
+    pNoisePink_      = apvts_.getRawParameterValue(paramId::noisePink);
+    pMixOverloadVol_ = apvts_.getRawParameterValue(paramId::mixOverloadVol);
+    pMixOverloadOn_  = apvts_.getRawParameterValue(paramId::mixOverloadOn);
+
+    pFilterCutoff_   = apvts_.getRawParameterValue(paramId::filterCutoff);
+    pFilterEmphasis_ = apvts_.getRawParameterValue(paramId::filterEmphasis);
+    pFilterContour_  = apvts_.getRawParameterValue(paramId::filterContour);
+    pFilterKbd1_     = apvts_.getRawParameterValue(paramId::filterKbd1);
+    pFilterKbd2_     = apvts_.getRawParameterValue(paramId::filterKbd2);
+    pFilterBassComp_ = apvts_.getRawParameterValue(paramId::filterBassComp);
+
+    pFEnvAttack_     = apvts_.getRawParameterValue(paramId::fEnvAttack);
+    pFEnvDecay_      = apvts_.getRawParameterValue(paramId::fEnvDecay);
+    pFEnvSustain_    = apvts_.getRawParameterValue(paramId::fEnvSustain);
+
+    pAEnvAttack_     = apvts_.getRawParameterValue(paramId::aEnvAttack);
+    pAEnvDecay_      = apvts_.getRawParameterValue(paramId::aEnvDecay);
+    pAEnvSustain_    = apvts_.getRawParameterValue(paramId::aEnvSustain);
+
+    pMainVolume_     = apvts_.getRawParameterValue(paramId::mainVolume);
+    pA440On_         = apvts_.getRawParameterValue(paramId::a440On);
+    pVoiceMode_      = apvts_.getRawParameterValue(paramId::voiceMode);
+    pNotePriority_   = apvts_.getRawParameterValue(paramId::notePriority);
+    pRetriggerMode_  = apvts_.getRawParameterValue(paramId::retriggerMode);
+
+    pDelayMix_       = apvts_.getRawParameterValue(paramId::delayMix);
+    pDelayTime_      = apvts_.getRawParameterValue(paramId::delayTime);
+    pDelayFeedback_  = apvts_.getRawParameterValue(paramId::delayFeedback);
+    pReverbMix_      = apvts_.getRawParameterValue(paramId::reverbMix);
+
     applyFactoryPreset(0);
 }
 
@@ -123,78 +184,76 @@ bool MoogXAudioProcessor::isBusesLayoutSupported(const BusesLayout& layouts) con
 
 SynthParams MoogXAudioProcessor::readParamsFromApvts() const noexcept
 {
-    auto getF = [&](const char* id) noexcept -> float {
-        if (auto* p = apvts_.getRawParameterValue(id))
-            return p->load(std::memory_order_relaxed);
-        return 0.0f;
+    auto getF = [](const std::atomic<float>* p) noexcept -> float {
+        return p != nullptr ? p->load(std::memory_order_relaxed) : 0.0f;
     };
-    auto getB = [&](const char* id) noexcept -> bool {
-        return getF(id) >= 0.5f;
+    auto getB = [](const std::atomic<float>* p) noexcept -> bool {
+        return p != nullptr && p->load(std::memory_order_relaxed) >= 0.5f;
     };
-    auto getI = [&](const char* id) noexcept -> int {
-        return static_cast<int>(std::lround(getF(id)));
+    auto getI = [](const std::atomic<float>* p) noexcept -> int {
+        return p != nullptr ? static_cast<int>(std::lround(p->load(std::memory_order_relaxed))) : 0;
     };
 
     SynthParams s;
-    s.masterTune     = getF(paramId::masterTune);
-    s.glideTime      = getF(paramId::glideTime);
-    s.glideOn        = getB(paramId::glideOn);
-    s.decaySwitchOn  = getB(paramId::decaySwitchOn);
-    s.modMix         = getF(paramId::modMix);
-    s.modWheel       = getF(paramId::modWheel);
-    s.oscModOn       = getB(paramId::oscModOn);
-    s.filterModOn    = getB(paramId::filterModOn);
-    s.lfoRate        = getF(paramId::lfoRate);
-    s.modAltNoise    = getB(paramId::modAltSource);
-    s.analogDrift    = getF(paramId::analogDrift);
+    s.masterTune     = getF(pMasterTune_);
+    s.glideTime      = getF(pGlideTime_);
+    s.glideOn        = getB(pGlideOn_);
+    s.decaySwitchOn  = getB(pDecaySwitchOn_);
+    s.modMix         = getF(pModMix_);
+    s.modWheel       = getF(pModWheel_);
+    s.oscModOn       = getB(pOscModOn_);
+    s.filterModOn    = getB(pFilterModOn_);
+    s.lfoRate        = getF(pLfoRate_);
+    s.modAltNoise    = getB(pModAltSource_);
+    s.analogDrift    = getF(pAnalogDrift_);
 
-    s.osc1Range      = getI(paramId::osc1Range);
-    s.osc1Wave       = getI(paramId::osc1Wave);
-    s.osc2Range      = getI(paramId::osc2Range);
-    s.osc2Freq       = getF(paramId::osc2Freq);
-    s.osc2Wave       = getI(paramId::osc2Wave);
-    s.osc3Range      = getI(paramId::osc3Range);
-    s.osc3Freq       = getF(paramId::osc3Freq);
-    s.osc3Wave       = getI(paramId::osc3Wave);
-    s.osc3KbdCtrl    = getB(paramId::osc3KbdCtrl);
+    s.osc1Range      = getI(pOsc1Range_);
+    s.osc1Wave       = getI(pOsc1Wave_);
+    s.osc2Range      = getI(pOsc2Range_);
+    s.osc2Freq       = getF(pOsc2Freq_);
+    s.osc2Wave       = getI(pOsc2Wave_);
+    s.osc3Range      = getI(pOsc3Range_);
+    s.osc3Freq       = getF(pOsc3Freq_);
+    s.osc3Wave       = getI(pOsc3Wave_);
+    s.osc3KbdCtrl    = getB(pOsc3KbdCtrl_);
 
-    s.mixOsc1Vol     = getF(paramId::mixOsc1Vol);
-    s.mixOsc1On      = getB(paramId::mixOsc1On);
-    s.mixOsc2Vol     = getF(paramId::mixOsc2Vol);
-    s.mixOsc2On      = getB(paramId::mixOsc2On);
-    s.mixOsc3Vol     = getF(paramId::mixOsc3Vol);
-    s.mixOsc3On      = getB(paramId::mixOsc3On);
-    s.mixNoiseVol    = getF(paramId::mixNoiseVol);
-    s.mixNoiseOn     = getB(paramId::mixNoiseOn);
-    s.noisePink      = getB(paramId::noisePink);
-    s.mixOverloadVol = getF(paramId::mixOverloadVol);
-    s.mixOverloadOn  = getB(paramId::mixOverloadOn);
+    s.mixOsc1Vol     = getF(pMixOsc1Vol_);
+    s.mixOsc1On      = getB(pMixOsc1On_);
+    s.mixOsc2Vol     = getF(pMixOsc2Vol_);
+    s.mixOsc2On      = getB(pMixOsc2On_);
+    s.mixOsc3Vol     = getF(pMixOsc3Vol_);
+    s.mixOsc3On      = getB(pMixOsc3On_);
+    s.mixNoiseVol    = getF(pMixNoiseVol_);
+    s.mixNoiseOn     = getB(pMixNoiseOn_);
+    s.noisePink      = getB(pNoisePink_);
+    s.mixOverloadVol = getF(pMixOverloadVol_);
+    s.mixOverloadOn  = getB(pMixOverloadOn_);
 
-    s.filterCutoff   = getF(paramId::filterCutoff);
-    s.filterEmphasis = getF(paramId::filterEmphasis);
-    s.filterContour  = getF(paramId::filterContour);
-    s.filterKbd1     = getB(paramId::filterKbd1);
-    s.filterKbd2     = getB(paramId::filterKbd2);
-    s.filterBassComp = getB(paramId::filterBassComp);
+    s.filterCutoff   = getF(pFilterCutoff_);
+    s.filterEmphasis = getF(pFilterEmphasis_);
+    s.filterContour  = getF(pFilterContour_);
+    s.filterKbd1     = getB(pFilterKbd1_);
+    s.filterKbd2     = getB(pFilterKbd2_);
+    s.filterBassComp = getB(pFilterBassComp_);
 
-    s.fEnvAttack     = getF(paramId::fEnvAttack);
-    s.fEnvDecay      = getF(paramId::fEnvDecay);
-    s.fEnvSustain    = getF(paramId::fEnvSustain);
+    s.fEnvAttack     = getF(pFEnvAttack_);
+    s.fEnvDecay      = getF(pFEnvDecay_);
+    s.fEnvSustain    = getF(pFEnvSustain_);
 
-    s.aEnvAttack     = getF(paramId::aEnvAttack);
-    s.aEnvDecay      = getF(paramId::aEnvDecay);
-    s.aEnvSustain    = getF(paramId::aEnvSustain);
+    s.aEnvAttack     = getF(pAEnvAttack_);
+    s.aEnvDecay      = getF(pAEnvDecay_);
+    s.aEnvSustain    = getF(pAEnvSustain_);
 
-    s.mainVolume     = getF(paramId::mainVolume);
-    s.a440On         = getB(paramId::a440On);
-    s.voiceMode      = getI(paramId::voiceMode);
-    s.notePriority   = getI(paramId::notePriority);
-    s.multiRetrigger = (getI(paramId::retriggerMode) == 1);
+    s.mainVolume     = getF(pMainVolume_);
+    s.a440On         = getB(pA440On_);
+    s.voiceMode      = getI(pVoiceMode_);
+    s.notePriority   = getI(pNotePriority_);
+    s.multiRetrigger = (getI(pRetriggerMode_) == 1);
 
-    s.delayMix       = getF(paramId::delayMix);
-    s.delayTime      = getF(paramId::delayTime);
-    s.delayFeedback  = getF(paramId::delayFeedback);
-    s.reverbMix      = getF(paramId::reverbMix);
+    s.delayMix       = getF(pDelayMix_);
+    s.delayTime      = getF(pDelayTime_);
+    s.delayFeedback  = getF(pDelayFeedback_);
+    s.reverbMix      = getF(pReverbMix_);
     return s;
 }
 
@@ -204,6 +263,8 @@ void MoogXAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::M
 
     const int numSamples = buffer.getNumSamples();
     const int numChannels = buffer.getNumChannels();
+    if (numChannels <= 0)
+        return;
     buffer.clear();
 
     // Merge interactive UI keyboard events into incoming MIDI buffer
@@ -217,6 +278,18 @@ void MoogXAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::M
     float* outL = buffer.getWritePointer(0);
     float* outR = (numChannels > 1) ? buffer.getWritePointer(1) : nullptr;
 
+    auto writeSample = [&](int idx, float l, float r) noexcept {
+        if (outR != nullptr)
+        {
+            outL[idx] = l;
+            outR[idx] = r;
+        }
+        else
+        {
+            outL[idx] = 0.5f * (l + r);
+        }
+    };
+
     int samplePos = 0;
     for (const auto metadata : midiMessages)
     {
@@ -225,23 +298,29 @@ void MoogXAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::M
         {
             float l = 0.0f, r = 0.0f;
             synth_.processSample(l, r);
-            outL[samplePos] = l;
-            if (outR != nullptr) outR[samplePos] = r;
+            writeSample(samplePos, l, r);
             ++samplePos;
         }
 
         const auto msg = metadata.getMessage();
         if (msg.isNoteOn())
         {
+            uiHeldNotes_[static_cast<size_t>(msg.getNoteNumber())].store(true, std::memory_order_relaxed);
             synth_.noteOn(msg.getNoteNumber(), msg.getFloatVelocity());
         }
         else if (msg.isNoteOff())
         {
+            uiHeldNotes_[static_cast<size_t>(msg.getNoteNumber())].store(false, std::memory_order_relaxed);
             synth_.noteOff(msg.getNoteNumber());
         }
         else if (msg.isAllNotesOff() || msg.isAllSoundOff())
         {
-            synth_.allNotesOff();
+            for (auto& h : uiHeldNotes_)
+                h.store(false, std::memory_order_relaxed);
+            if (msg.isAllSoundOff())
+                synth_.allSoundOff();
+            else
+                synth_.allNotesOff();
         }
         else if (msg.isPitchWheel())
         {
@@ -249,13 +328,19 @@ void MoogXAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::M
             pitchBendNorm_.store(dsp::clampf(norm, -1.0f, 1.0f), std::memory_order_relaxed);
             synth_.setPitchBend(static_cast<double>(norm), 2.0);
         }
-        else if (msg.isController() && msg.getControllerNumber() == 1)
+        else if (msg.isController())
         {
-            // Mod Wheel CC#1 updates APVTS modWheel parameter seamlessly
-            const float mw = static_cast<float>(msg.getControllerValue()) / 127.0f;
-            if (auto* p = apvts_.getParameter(paramId::modWheel))
-                p->setValueNotifyingHost(mw);
-            synth_.setParams(readParamsFromApvts());
+            const int cc = msg.getControllerNumber();
+            const int val = msg.getControllerValue();
+            if (cc == 1)
+            {
+                // RT-safe direct audio-thread Mod Wheel update (zero host notification / allocation!)
+                synth_.setMidiModWheel(static_cast<float>(val) / 127.0f);
+            }
+            else if (cc == 64)
+            {
+                synth_.setSustainPedal(val >= 64);
+            }
         }
     }
 
@@ -263,8 +348,7 @@ void MoogXAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::M
     {
         float l = 0.0f, r = 0.0f;
         synth_.processSample(l, r);
-        outL[samplePos] = l;
-        if (outR != nullptr) outR[samplePos] = r;
+        writeSample(samplePos, l, r);
         ++samplePos;
     }
 }
@@ -386,13 +470,13 @@ void MoogXAudioProcessor::applyFactoryPreset(int index)
     setParamValue(paramId::delayTime,      p.delayTime);
     setParamValue(paramId::delayFeedback,  p.delayFeedback);
     setParamValue(paramId::reverbMix,      p.reverbMix);
-
-    synth_.setParams(readParamsFromApvts());
+    // Parameters flow to the audio thread solely through lock-free APVTS atomics (zero UI->synth race)
 }
 
 void MoogXAudioProcessor::getStateInformation(juce::MemoryBlock& destData)
 {
     auto state = apvts_.copyState();
+    state.setProperty("schemaVersion", 1, nullptr);
     state.setProperty("presetIndex", currentPreset_.load(std::memory_order_relaxed), nullptr);
     if (auto xml = state.createXml())
         copyXmlToBinary(*xml, destData);
@@ -400,14 +484,20 @@ void MoogXAudioProcessor::getStateInformation(juce::MemoryBlock& destData)
 
 void MoogXAudioProcessor::setStateInformation(const void* data, int sizeInBytes)
 {
+    if (data == nullptr || sizeInBytes <= 0)
+        return;
+
     if (auto xml = getXmlFromBinary(data, sizeInBytes))
     {
         if (xml->hasTagName(apvts_.state.getType()))
         {
             auto vt = juce::ValueTree::fromXml(*xml);
-            currentPreset_.store(static_cast<int>(vt.getProperty("presetIndex", 0)), std::memory_order_relaxed);
+            const auto& presets = getFactoryPresets();
+            const int maxIdx = std::max(0, static_cast<int>(presets.size()) - 1);
+            const int loadedIdx = static_cast<int>(vt.getProperty("presetIndex", 0));
+            currentPreset_.store(std::clamp(loadedIdx, 0, maxIdx), std::memory_order_relaxed);
             apvts_.replaceState(vt);
-            synth_.setParams(readParamsFromApvts());
+            // Audio thread reads updated state via APVTS atomics in processBlock (zero data race)
         }
     }
 }

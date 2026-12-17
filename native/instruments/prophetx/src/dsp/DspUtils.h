@@ -52,21 +52,21 @@ inline double semitonesToRatioD(double semis) noexcept
     return std::pow(2.0, semis / 12.0);
 }
 
-// Fast rational tanh approximation for analog saturation stages
+// C1-smooth monotonic Padé tanh approximation clamped at ±3.0 (zero overshoot, zero discontinuity)
 inline float fastTanh(float x) noexcept
 {
-    if (x < -4.5f) return -1.0f;
-    if (x > 4.5f) return 1.0f;
+    if (x <= -3.0f) return -1.0f;
+    if (x >= 3.0f)  return 1.0f;
     const float x2 = x * x;
-    return x * (27.0f + x2) / (27.0f + 9.0f * x2);
+    return clampf(x * (27.0f + x2) / (27.0f + 9.0f * x2), -1.0f, 1.0f);
 }
 
 inline double fastTanhD(double x) noexcept
 {
-    if (x < -4.5) return -1.0;
-    if (x > 4.5) return 1.0;
+    if (x <= -3.0) return -1.0;
+    if (x >= 3.0)  return 1.0;
     const double x2 = x * x;
-    return x * (27.0 + x2) / (27.0 + 9.0 * x2);
+    return clampd(x * (27.0 + x2) / (27.0 + 9.0 * x2), -1.0, 1.0);
 }
 
 // Lightweight deterministic xorshift32 PRNG for analog noise and thermal floor

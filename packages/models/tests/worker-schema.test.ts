@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import Database from "better-sqlite3";
+import { DatabaseSync } from "node:sqlite";
+import { sqlitePragma } from "@nodetool-ai/models-core/node-sqlite";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -24,10 +25,10 @@ describe("worker tables migration", () => {
     }
   });
 
-  function columnNames(sqlite: Database.Database, table: string): string[] {
-    return (
-      sqlite.pragma(`table_info("${table}")`) as Array<{ name: string }>
-    ).map((row) => row.name);
+  function columnNames(sqlite: DatabaseSync, table: string): string[] {
+    return sqlitePragma<{ name: string }>(sqlite, `table_info("${table}")`).map(
+      (row) => row.name
+    );
   }
 
   it("creates worker_profiles and worker_instances with the spec columns", async () => {
@@ -36,7 +37,7 @@ describe("worker tables migration", () => {
 
     await migrateSqliteDb(dbPath);
 
-    const sqlite = new Database(dbPath);
+    const sqlite = new DatabaseSync(dbPath);
     try {
       const tables = sqlite
         .prepare(
@@ -89,7 +90,7 @@ describe("worker tables migration", () => {
 
     await migrateSqliteDb(dbPath);
 
-    const sqlite = new Database(dbPath);
+    const sqlite = new DatabaseSync(dbPath);
     try {
       const insert = sqlite.prepare(
         `INSERT INTO worker_profiles

@@ -206,7 +206,7 @@ export const useSeedDefaultModels = (): void => {
         provider: languageDefault.provider,
         id: languageDefault.id,
         name: languageDefault.name
-      } as LanguageModel);
+      });
     }
   }, [languageDefault, selectedModel, setSelectedModel]);
 

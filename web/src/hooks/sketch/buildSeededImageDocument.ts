@@ -1,5 +1,5 @@
 import type { sketch } from "@nodetool-ai/protocol/api-schemas";
-import { serializeLayerData } from "../../components/sketch/serialization";
+import { encodeSketchLayerData } from "@nodetool-ai/protocol/api-schemas/sketch.js";
 
 type ImageDocumentData = sketch.ImageDocumentData;
 
@@ -36,7 +36,7 @@ export function buildSeededImageDocument(
   const seededLayer = {
     ...firstLayer,
     name,
-    data: serializeLayerData(imageUri, bounds),
+    data: encodeSketchLayerData(imageUri, bounds),
     contentBounds: bounds
   };
   const seededSketch: Record<string, unknown> = {

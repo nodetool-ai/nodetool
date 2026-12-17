@@ -1,4 +1,4 @@
-import { chmodSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "fs";
 import os from "os";
 import path from "path";
 import { assertSafeOpenablePath } from "../utils";
@@ -35,11 +35,18 @@ describe("assertSafeOpenablePath", () => {
     },
   );
 
-  it("refuses a harmless-looking symlink to a script", () => {
-    const script = path.join(dir, "payload.command");
-    writeFileSync(script, "#!/bin/sh\n");
+  it("refuses a harmless-looking link to a launchable target", () => {
     const link = path.join(dir, "notes.txt");
-    symlinkSync(script, link);
+    if (process.platform === "win32") {
+      // Directory junctions exercise realpath without requiring Developer Mode.
+      const bundle = path.join(dir, "Tool.app");
+      mkdirSync(bundle);
+      symlinkSync(bundle, link, "junction");
+    } else {
+      const script = path.join(dir, "payload.command");
+      writeFileSync(script, "#!/bin/sh\n");
+      symlinkSync(script, link);
+    }
 
     expect(() => assertSafeOpenablePath(link)).toThrow(
       "Opening applications or scripts is not permitted",

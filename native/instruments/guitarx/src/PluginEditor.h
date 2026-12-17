@@ -5,6 +5,7 @@
 #include "ui/GuitarControls.h"
 #include "ui/FretboardView.h"
 #include "ui/GuitarKeyboard.h"
+#include "nt/BackgroundCache.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
@@ -88,6 +89,9 @@ private:
     juce::Rectangle<int> chorusPedalBounds;
     juce::Rectangle<int> delayPedalBounds;
     juce::Rectangle<int> reverbPedalBounds;
+    nt::BackgroundCache bgCache_;
+    nt::NoteMask lastKeyMask_;
+    uint64_t lastStompMask_ = ~uint64_t{0};
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(GuitarXAudioProcessorEditor)
 };

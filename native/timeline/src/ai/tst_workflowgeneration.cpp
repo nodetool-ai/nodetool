@@ -4,6 +4,7 @@
 #include <QJsonDocument>
 #include <QSignalSpy>
 #include <QTest>
+#include <QWebSocket>
 #include <QWebSocketServer>
 
 class WorkflowGenerationTest : public QObject {

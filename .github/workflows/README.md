@@ -61,43 +61,55 @@ test a reference change before it merges.
 `native-ui-primitives.yml` runs its Python design, dependency and performance
 checks for any `native/` change. Its Qt build legs on Linux, macOS and Windows
 run only when the pull request changes `native/ui_primitives`, `native/chat`,
-`native/model-picker`, `native/media-player`, the CI image or the workflow.
+`native/model-picker`, `native/media-player`, `native/net`, `native/qt-bridge`,
+`native/core`, the CI image or the workflow.
 
 `native-graph-runner.yml` runs on a pull request or a push to `main` for its
 native paths and for the backend files its tests read as contracts: the host
 contract cases and fixtures in `packages/runtime-core`, the SQLite schema in
-`packages/models`, `packages/models-core` and `packages/database-sqlite`, and
-the realtime audio node. Other backend changes, such as `packages/protocol`,
-`packages/sdk` or the tRPC routers, reach the runner through its guest bundle
-and the server that `native/host` tests start. The Quality Gate's
-`native-guest-contract` selfcheck builds the bundle on pull requests that
-change a package it contains, and the nightly run tests `main` in full when a commit in the last day touched a
+`packages/models`, `packages/models-core` and `packages/database-sqlite`, the
+realtime audio node, and `packages/cli-workflow/tests/dual-cli-workflows*`.
+On every `Release` run it runs the fast CLI parity tier: stream conformance
+(`native/graph-runner/tools/conformance.mjs`), dual-CLI workflow parity
+(`dual-cli-workflows.test.ts` comparing Node.js `nodetool workflows run` and
+C++ `nodetool-graph-runner run`), and targeted Linux realtime-audio parity.
+On nightly runs, manual dispatches, and pull requests labeled `full-matrix`,
+the `Release` leg also runs the full parity tier: all-node parity
+(`native/graph-runner/parity/run.mjs --check`) and all shipped example
+workflows on the native CLI (`native/graph-runner/parity/examples.mjs --check`).
+Other backend changes, such as `packages/protocol`, `packages/sdk` or the tRPC
+routers, reach the runner through its guest bundle and the server that
+`native/host` tests start. The Quality Gate's `native-guest-contract` selfcheck
+builds the bundle on pull requests that change a package it contains, and the
+nightly run tests `main` in full when a commit in the last day touched a
 watched package. Dispatch the workflow on a branch to test such a change
 before it merges.
 
-Native timeline compiles go through sccache on the Cloudflare R2 bucket
+Native builds go through sccache on the Cloudflare R2 bucket
 `nodetool-ci-compiler-cache` (`.github/actions/native-compiler-cache`). Pushes
-write with `NATIVE_CACHE_R2_WRITE_KEY_ID` and `NATIVE_CACHE_R2_WRITE_SECRET`.
-Pull requests, the nightly run and dispatches read with
+and same-repo pull requests write with `NATIVE_CACHE_R2_WRITE_KEY_ID` and
+`NATIVE_CACHE_R2_WRITE_SECRET`. Scheduled runs and dispatches read with
 `NATIVE_CACHE_R2_READ_KEY_ID` and `NATIVE_CACHE_R2_READ_SECRET`, an R2 token
-with object read permission only, so a pull request cannot change objects
-that `main` builds use. On Linux and macOS a local disk level sits in front
-of R2 so that sccache can skip the preprocessor on a hit. Its `preprocessor/`
-directory, which records the headers each file included, is saved to the
-Actions cache by pushes and restored by every run. Without these secrets, as
-in fork pull requests, the jobs fall back to ccache with the Actions cache.
+with object read permission only. On Linux and macOS a local disk level sits in
+front of R2 so that sccache can skip the preprocessor on a hit. Its
+`preprocessor/` directory, which records the headers each file included, is
+saved to the Actions cache by pushes and restored by every run. Without these
+secrets, as in fork pull requests, the jobs fall back to ccache with the Actions
+cache. Release builds (`native-timeline-release.yml`) disable compiler caching
+for supply-chain isolation.
 
 | Workflow | Purpose | Ring | Required today? |
 |---|---|---|---|
 | `test.yml` | Quality gate (typecheck, lint, tests) via `quality-checks.yml`, scoped to the legs the diff reaches; skipped for prose-only and marketing-only diffs. Runs for every pull request, including one stacked on another branch. A new push to a PR cancels that PR's running run. A push to `main` waits for the running `main` run instead of cancelling it, and diffs against the last `main` commit whose Test run passed. A nightly run and `merge_group` events are also wired | 0 | Required |
-| `quality-checks.yml` | Reusable gate: a lint static leg (lint plus dependency guards) plus the TypeScript 6 build when manifests change, one shared build, and `built` legs chosen per diff (typecheck+parity+examples+packaged-backend smoke, plus the electron and mobile suites when the diff reaches them, the `test-packages-*` shards of the backend suite (the game suites run serially in their own, the agents suite in three), three web Jest shards for the whole suite or for the related tests, harness gate). The shipped-workflow integration tests and the workflow-runner browser E2E share one runner here too, so their failures fail the required check. The `docker` leg builds the image, boots it, and loads the app in a browser when a diff changes the image's own files, and nightly. The macOS node catalog check runs when a diff reaches the catalog generator's inputs. CI installs no Blender, so the Blender render suites skip | 0 | Required (infra called by `test.yml`) |
+| `quality-checks.yml` | Reusable gate: a lint static leg (lint plus dependency guards) plus the TypeScript 6 build when manifests change, one shared build, and `built` legs chosen per diff (typecheck+parity+examples+packaged-backend smoke, plus the electron and mobile suites when the diff reaches them, the `test-packages-*` shards of the backend suite (the game suites run serially in their own, the websocket and agents suites in three each), three web Jest shards for the whole suite or for the related tests, and three harness gate shards). The shipped-workflow integration tests and the workflow-runner browser E2E share one runner here too, so their failures fail the required check. The `docker` leg builds the image, boots it, and loads the app in a browser when a diff changes the image's own files, and nightly. The macOS node catalog check runs when a diff reaches the catalog generator's inputs. CI installs no Blender, so the Blender render suites skip | 0 | Required (infra called by `test.yml`) |
 | `page-load-smoke.yml` | Playwright: every route loads against a seeded backend. Nightly, dispatch, labeled PRs | 0 | Advisory on PRs with the `browser-suites` label |
 | `e2e-runner.yml` | Browser-driven e2e_runner suite against the real backend stack. Nightly, dispatch, labeled PRs | 1 | Advisory on PRs with the `browser-suites` label |
 | `docker.yml` | Build and push the GHCR image (main, `preview/**`, tags) | 1 | Required |
 | `fly-deploy.yml` | **Deploy to Docker**: release the GHCR image to the production host over restricted SSH, gated on Docker + User Journeys succeeding for the same commit | 1 | Required |
 | `web-deploy.yml` | Build the web app and deploy to Cloudflare Pages | 1 | Required |
 | `user-journeys.yml` | `journeys`: Playwright journey suite nightly, on dispatch, and on pull requests with the `browser-suites` label (build a graph and run it, chat, mini app, library). `reliability-ring1` (on push to `main`, schedule, dispatch): full `reliability/journeys/*` suite on kernel+ws-server with `--diff`, plus one packaged-backend journey — gates `fly-deploy.yml` | 1 | `reliability-ring1` gates deploy; `journeys` advisory on labeled PRs |
-| `release.yaml` | Cross-platform signed release artifacts, packed-tree smoke, a packed-backend reliability journey per OS, updater assets | 2 | Required |
+| `release.yaml` | Electron desktop release: cross-platform signed artifacts, packed-tree smoke, a packed-backend reliability journey per OS, updater assets | 2 | Required |
+| `release-native.yml` | Native apps release on `native-v*` tags: the native timeline packages (`native-timeline-release.yml`) in their own GitHub release, never marked Latest | 2 | Required for its own release |
 | `example-smoke-debug.yml` | Nightly + manual real-provider smoke via `nodetool debug` | 2 | Nightly (spend-capped), also dispatch-only |
 | `agent-pr-report.yml` | Monthly table of opened, merged, and closed PRs and net lines per `agent:*` label | none/maintenance | n/a (report only) |
 | `abstraction-improver.yaml` | Weekly agent flattens single-implementation interfaces, forwarding wrappers, re-export-only barrels | none/maintenance | Advisory (`continue-on-error`) |
@@ -252,9 +264,9 @@ A leg whose runner stops reporting does not answer a cancel. It holds the
 run, and the concurrency group, until its `timeout-minutes` plus about ten
 minutes. The `test-packages-nodes` leg did this in 4 of 222 runs. Each leg
 therefore carries its own `timeout` in the leg list, about twice its 95th
-percentile, where every `built` leg used to share 45 minutes. `harness-gate`
-keeps 60 minutes, which the nightly `--all` run needs. Raise a leg's timeout
-when its suite grows, and measure before you do:
+percentile, where every `built` leg used to share 45 minutes. Each
+`harness-gate` shard gets 50 minutes (three parallel shards). Raise a leg's
+timeout when its suite grows, and measure before you do:
 
 ```bash
 gh api "repos/nodetool-ai/nodetool/actions/runs/<run id>/jobs?per_page=100" \
@@ -291,11 +303,12 @@ The planner reuses `buildPlan` from `scripts/test-affected.mjs`, the mapping
   `engine` were part of `core`, which took about twice as long as any other
   leg. `scripts/__tests__/test-packages-shards.test.mjs` checks that the
   shards' filters put every package in exactly one of them.
-- The agents suite runs as three vitest `--shard` legs, one test file at a
-  time. Its sequencer (`packages/agents/tests/_helpers/weighted-shards.ts`)
-  assigns the files by the durations in `tests/shard-seconds.json`, because
-  vitest's split by file count put the three longest files in one shard.
-  A file without an entry is still assigned to a shard.
+- The websocket and agents suites each run as three vitest `--shard` legs.
+  The agents suite runs one test file at a time, and its sequencer
+  (`packages/agents/tests/_helpers/weighted-shards.ts`) assigns the files by
+  the durations in `tests/shard-seconds.json`, because vitest's split by file
+  count put the three longest files in one shard. A file without an entry is
+  still assigned to a shard.
 - The `nodes` shard runs four packages at a time, one for each core of the
   runner. Without a limit Turbo ran up to ten at once, each with a vitest
   worker per core, and tests failed against wall-clock timeouts.
@@ -331,14 +344,14 @@ The planner reuses `buildPlan` from `scripts/test-affected.mjs`, the mapping
   outside `TYPECHECK_FREE` in `scripts/ci-plan.mjs`: native code, the
   marketing site, `.agents/`, `scripts/finetune/`, the script suites and the
   backlog lint configs. None of its steps reads those files.
-- The `harness-gate` leg runs when `nodetool harness gate` would do
-  something with the diff (`harnessGateNeeded`): run a cheap selfcheck that
-  is not suite-only, fail on a code file no surface claims, or compare a
-  changed capability table. Otherwise the gate printed an empty plan and
-  passed after about five minutes of install and dist download. The planner
-  loads the registry from source with Node's type stripping, so the
-  `changes` job still needs no install. `skip-tests` turns the leg on, since
-  it then passes `--include-suites`.
+- The `harness-gate` legs run as three parallel `--shard` legs (`--shard 1/3`,
+  `2/3`, `3/3`) when `nodetool harness gate` would do something with the diff
+  (`harnessGateNeeded`): run a cheap selfcheck that is not suite-only, fail on
+  a code file no surface claims, or compare a changed capability table.
+  Otherwise the gate printed an empty plan and passed after about five minutes
+  of install and dist download. The planner loads the registry from source
+  with Node's type stripping, so the `changes` job still needs no install.
+  `skip-tests` turns the legs on, since it then passes `--include-suites`.
 - The `build` job runs only when a `built` leg runs. A diff of native code,
   workflow files or lint configs runs `lint` and, when a selfcheck covers it,
   the harness gate.

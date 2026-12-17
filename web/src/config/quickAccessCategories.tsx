@@ -1,4 +1,5 @@
 /** @jsxImportSource @emotion/react */
+import GridViewOutlinedIcon from "@mui/icons-material/GridViewOutlined";
 /**
  * Left-panel sidebar (top-level) and node-browser sub-tabs.
  *
@@ -37,7 +38,6 @@ import CollectionsOutlinedIcon from "@mui/icons-material/CollectionsOutlined";
 import ForumOutlinedIcon from "@mui/icons-material/ForumOutlined";
 import PersonOutlineOutlinedIcon from "@mui/icons-material/PersonOutlineOutlined";
 import FolderOutlinedIcon from "@mui/icons-material/FolderOutlined";
-import FolderCopyOutlinedIcon from "@mui/icons-material/FolderCopyOutlined";
 import MoreHorizIcon from "@mui/icons-material/MoreHoriz";
 import ExploreOutlinedIcon from "@mui/icons-material/ExploreOutlined";
 
@@ -52,6 +52,8 @@ import type { LeftPanelView, NodeCategoryId } from "../stores/PanelStore";
 export interface LeftPanelTopLevelCategory {
   readonly id: LeftPanelView;
   readonly label: string;
+  /** Concise 1-word label displayed beneath the icon on the desktop left rail. */
+  readonly shortLabel?: string;
   readonly description: string;
   readonly docsTopic: DocsTopic;
   readonly icon: ReactNode;
@@ -101,9 +103,10 @@ const LEFT_PANEL_CATEGORY_BY_ID: Readonly<
   documents: {
     id: "documents",
     label: "Documents",
+    shortLabel: "Docs",
     description: "Browse every document in the current project.",
     docsTopic: "workflows",
-    icon: <FolderCopyOutlinedIcon />
+    icon: <GridViewOutlinedIcon />
   },
   nodes: {
     id: "nodes",
@@ -178,6 +181,7 @@ const LEFT_PANEL_CATEGORY_BY_ID: Readonly<
   entities: {
     id: "entities",
     label: "References",
+    shortLabel: "Refs",
     description:
       "Reusable characters, locations, styles, and props for prompts and shots.",
     docsTopic: "storyboards",
@@ -207,8 +211,7 @@ const LEFT_PANEL_CATEGORY_BY_ID: Readonly<
   skills: {
     id: "skills",
     label: "Skills",
-    description:
-      "Agent skills — markdown instructions matched to the objective.",
+    description: "Reusable instructions that guide the assistant.",
     docsTopic: "agents",
     icon: <AutoAwesomeIcon />
   },
@@ -243,23 +246,64 @@ const LEFT_PANEL_CATEGORY_BY_ID: Readonly<
   }
 };
 
-export const LEFT_PANEL_DIRECT: readonly LeftPanelTopLevelCategory[] = [
+/** Rail and panel names that use `simple_entry.rail.*` translation keys. */
+export const RAIL_VIEW_LABEL_KEYS: Partial<Record<LeftPanelView, string>> = {
+  storyboards: "scenes",
+  files: "files"
+};
+
+/** Concise 1-word rail labels that use `simple_entry.railShort.*` translation keys. */
+export const RAIL_SHORT_LABEL_KEYS: Partial<Record<LeftPanelView, string>> = {
+  documents: "docs",
+  entities: "refs"
+};
+
+/** Translation key suffixes under `i18n-cont-panels-12.left.categories` / `categoryDescriptions`. */
+export const LEFT_PANEL_CATEGORY_TRANSLATION_KEYS: Partial<
+  Record<LeftPanelView, string>
+> = {
+  documents: "documents",
+  nodes: "nodes",
+  favorites: "favoriteNodes",
+  history: "recentNodes",
+  settings: "workflowSettings",
+  workflows: "workflows",
+  apps: "apps",
+  chats: "chats",
+  sketches: "sketches",
+  scripts: "scripts",
+  storyboards: "storyboards",
+  entities: "entities",
+  examples: "examples",
+  timelines: "timelines",
+  jsscripts: "jsScripts",
+  skills: "skills",
+  assets: "assets",
+  library: "library",
+  more: "more",
+  files: "files"
+};
+
+/** Group 1 on the left rail: workspace tab destinations (close any drawer). */
+export const LEFT_PANEL_TAB_DESTINATIONS: readonly LeftPanelTopLevelCategory[] =
+  [LEFT_PANEL_CATEGORY_BY_ID.documents, LEFT_PANEL_CATEGORY_BY_ID.entities];
+
+/** Group 2 on the left rail: editor-feeding drawers. */
+export const LEFT_PANEL_DRAWERS: readonly LeftPanelTopLevelCategory[] = [
   LEFT_PANEL_CATEGORY_BY_ID.chats,
-  LEFT_PANEL_CATEGORY_BY_ID.files,
-  LEFT_PANEL_CATEGORY_BY_ID.library,
-  LEFT_PANEL_CATEGORY_BY_ID.entities,
-  LEFT_PANEL_CATEGORY_BY_ID.examples
+  LEFT_PANEL_CATEGORY_BY_ID.library
+];
+
+export const LEFT_PANEL_DIRECT: readonly LeftPanelTopLevelCategory[] = [
+  ...LEFT_PANEL_TAB_DESTINATIONS,
+  ...LEFT_PANEL_DRAWERS
 ];
 
 export const LEFT_PANEL_MORE_GROUPS: readonly LeftPanelSection[] = [
   {
-    id: "workflow-tools",
-    label: "Workflow tools",
-    categories: [
-      LEFT_PANEL_CATEGORY_BY_ID.favorites,
-      LEFT_PANEL_CATEGORY_BY_ID.history,
-      LEFT_PANEL_CATEGORY_BY_ID.settings
-    ]
+    id: "project",
+    label: "Project",
+    categories: [{ ...LEFT_PANEL_CATEGORY_BY_ID.files, label: "Files" }]
   },
   {
     id: "agent-tools",
@@ -277,6 +321,9 @@ export const LEFT_PANEL_TOP_LEVEL: readonly LeftPanelTopLevelCategory[] = [
   LEFT_PANEL_CATEGORY_BY_ID.more,
   LEFT_PANEL_CATEGORY_BY_ID.nodes
 ];
+
+export const isRailTabDestination = (view: LeftPanelView | ""): boolean =>
+  LEFT_PANEL_TAB_DESTINATIONS.some((category) => category.id === view);
 
 export const isMorePanelView = (view: LeftPanelView | ""): boolean =>
   view === "more" ||

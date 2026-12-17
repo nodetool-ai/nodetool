@@ -1,4 +1,4 @@
-import type { Chunk } from "@nodetool-ai/protocol";
+import type { Chunk } from "@nodetool-ai/protocol/guest";
 import type {
   Message,
   MessageContent,
@@ -9,7 +9,7 @@ import type {
 } from "./types.js";
 import type { UsageInfo } from "./cost-calculator.js";
 
-import { isRecord, isString } from "@nodetool-ai/protocol";
+import { isRecord, isString } from "@nodetool-ai/protocol/guest";
 import { sniffAudioMime } from "./audio-mime.js";
 
 export { isRecord };

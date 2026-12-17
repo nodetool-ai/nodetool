@@ -1,5 +1,6 @@
 import type { ClipVersion, MediaTrack, TimelineClip } from "./types.js";
 import { activeTakeIdOf, ensureBaselineTake } from "./takes.js";
+export { ensureBaselineTake } from "./takes.js";
 import { sourceRate } from "./sourceRate.js";
 
 export interface MediaEditSourceContext {

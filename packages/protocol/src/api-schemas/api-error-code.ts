@@ -39,6 +39,11 @@ export enum ApiErrorCode {
    */
   SCHEMA_DOWNGRADE = "SCHEMA_DOWNGRADE",
   /**
+   * The saved document has keys its schema does not declare. Nothing was
+   * written. The error names the paths.
+   */
+  UNKNOWN_FIELDS = "UNKNOWN_FIELDS",
+  /**
    * The client's protocol version is below the lowest this server accepts
    * writes from. Listing and reading still work.
    */

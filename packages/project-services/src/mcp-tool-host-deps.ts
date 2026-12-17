@@ -96,6 +96,46 @@ export function exampleSearchDeps(options: ExampleSourceOptions = {}): {
   };
 }
 
+/** Catalogs by registry (or none) and source, so sessions share one. */
+const sharedCatalogs = new WeakMap<object, Map<string, ExampleWorkflowCatalog>>();
+const NO_REGISTRY = {};
+
+/**
+ * One catalog per example source and registry for the whole process.
+ *
+ * The `search_examples` index is cached per catalog object. A catalog built
+ * per MCP session rebuilt that index, about 0.8 s of file reads and parsing,
+ * on each session's first search.
+ */
+export function sharedExampleWorkflowCatalog(
+  options: ExampleSourceOptions = {}
+): ExampleWorkflowCatalog {
+  const owner = options.registry ?? NO_REGISTRY;
+  let byKey = sharedCatalogs.get(owner);
+  if (!byKey) {
+    byKey = new Map();
+    sharedCatalogs.set(owner, byKey);
+  }
+  const key = JSON.stringify([
+    options.examplesDir ?? null,
+    options.examplesAssetsFallbackDir ?? null,
+    options.metadataRoots ?? null,
+    options.metadataMaxDepth ?? null
+  ]);
+  let catalog = byKey.get(key);
+  if (!catalog) {
+    catalog = createExampleWorkflowCatalog({
+      examplesDir: options.examplesDir,
+      examplesAssetsFallbackDir: options.examplesAssetsFallbackDir,
+      registry: options.registry,
+      metadataRoots: options.metadataRoots,
+      metadataMaxDepth: options.metadataMaxDepth
+    });
+    byKey.set(key, catalog);
+  }
+  return catalog;
+}
+
 /**
  * The injection half of `getAllMcpTools({...})` — everything except the node
  * registry and the provider map, which each call site supplies itself.
@@ -112,7 +152,7 @@ export function mcpToolHostDeps(
   | "secretAvailability"
 > {
   return {
-    examples: createExampleWorkflowCatalog(options),
+    examples: sharedExampleWorkflowCatalog(options),
     // The host has a secret store, so `validate_workflow` can tell a
     // credential nobody set from one it simply could not look up.
     secretAvailability: contextSecretAvailability,

@@ -6,7 +6,7 @@
  * from the baseline, which has no constraint, so only a migrated database
  * shows the bug.
  */
-import Database from "better-sqlite3";
+import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { createEmptyDocument } from "@nodetool-ai/app-runtime";
 
@@ -54,8 +54,8 @@ describe("publish save type on a Postgres database built by the migration chain"
 });
 
 /** The table as the 2026-01 migrations left it on SQLite, with one row and its indexes. */
-function migratedSqliteDb(): Database.Database {
-  const db = new Database(":memory:");
+function migratedSqliteDb(): DatabaseSync {
+  const db = new DatabaseSync(":memory:");
   db.exec(`
     CREATE TABLE nodetool_workflow_versions (
       id TEXT PRIMARY KEY,
@@ -80,7 +80,7 @@ function migratedSqliteDb(): Database.Database {
   return db;
 }
 
-const insertPublish = (db: Database.Database): void => {
+const insertPublish = (db: DatabaseSync): void => {
   db.prepare(
     `INSERT INTO nodetool_workflow_versions
        (id, workflow_id, user_id, graph, version, save_type, created_at)

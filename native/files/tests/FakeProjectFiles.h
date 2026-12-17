@@ -27,6 +27,15 @@ public:
   QVector<QPair<QString, QString>> uploads;
   using ProjectFiles::changeFinished;
 
+  // A backend whose calls go nowhere: the overrides below take every request.
+  void setFakeBackend(const QUrl &origin) {
+    Backend backend;
+    backend.trpc = [](const QString &, const QJsonObject &, bool, Backend::JsonReply) {};
+    backend.download = [](const QString &, Backend::BytesReply) {};
+    backend.upload = [](const QString &, const QJsonObject &, Backend::BytesReply) {};
+    setBackend(origin, std::move(backend));
+  }
+
   // Answers the oldest open request for a path.
   bool answer(const QString &path, const QJsonArray &entries, const QString &error = {}) {
     for (int i = 0; i < requests.size(); ++i) {

@@ -2,6 +2,20 @@ import type { ModuleConfig } from "../types.js";
 
 export const config: ModuleConfig = {
   configs: {
+    "alibaba/qwen-audio-3.1-tts/flash": {
+      className: "QwenAudio31TtsFlash",
+      docstring:
+        "Generate natural multilingual speech from text with fast voice and language control using Qwen Audio 3.1 TTS Flash.",
+      tags: ["text-to-speech", "alibaba"]
+    },
+
+    "alibaba/qwen-audio-3.1-tts/plus": {
+      className: "QwenAudio31TtsPlus",
+      docstring:
+        "Generate natural multilingual speech from text with voice and language control using Qwen Audio 3.1 TTS Plus.",
+      tags: ["text-to-speech", "alibaba"]
+    },
+
     "heygen/heygen-voice": {
       className: "HeygenVoice",
       docstring: "HeyGen Voice converts text to natural speech.",

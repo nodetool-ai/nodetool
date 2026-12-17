@@ -48,12 +48,12 @@ interface JsScriptDebugCliOptions {
 async function scriptLoader(): Promise<
   (id: string) => Promise<JsScriptRecord | null>
 > {
-  const { initDb, JsScript } = await import("@nodetool-ai/models");
-  const { getDefaultDbPath } = await import("@nodetool-ai/config");
+  const { JsScript } = await import("@nodetool-ai/models");
+  const { setupLocalDb } = await import("@nodetool-ai/cli-local/local-db");
   let ready = false;
   return async (id: string) => {
     if (!ready) {
-      initDb(getDefaultDbPath());
+      await setupLocalDb({ unlockSecrets: false });
       ready = true;
     }
     const row = await JsScript.findById(id);

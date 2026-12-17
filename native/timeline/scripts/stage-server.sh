@@ -6,8 +6,10 @@
 # through src/server/BundledServer.h. Runs on macOS, Windows (Git Bash) and
 # Linux, for the host platform.
 #
-# It needs an installed workspace (npm ci). better-sqlite3 is built for the
-# Node on PATH, so that Node must be the bundled runtime version (.nvmrc).
+# It needs an installed workspace with built packages (npm ci, then
+# npm run build:packages), which the CMake build of the app needs first for
+# its own bundles. better-sqlite3 is built for the Node on PATH, so that Node
+# must be the bundled runtime version (.nvmrc).
 #
 #   scripts/stage-server.sh DEST
 #   NT_SERVER_LOG_DIR=build-package scripts/stage-server.sh DEST
@@ -36,8 +38,10 @@ bundle="$dest.bundle"
 rm -rf "$bundle"
 trap 'rm -rf "$bundle"' EXIT
 
-# The backend bundle reads the built packages, so build them first.
-(cd "$root" && npm run build:packages > "$logs/server-packages.log")
+# The backend bundle reads the built packages. The caller built them before
+# the CMake build of the app, so this script does not build them again.
+[[ -f "$root/packages/models/dist/index.js" ]] ||
+    { echo "error: the packages are not built: run npm run build:packages in $root" >&2; exit 1; }
 (cd "$root" && node scripts/bundle-backend.mjs --profile timeline --out "$bundle" > "$logs/server-bundle.log")
 (cd "$root/electron" && node scripts/fetch-node-runtime.mjs "$platform-$arch" > "$logs/server-node.log")
 runtime="$root/electron/.node-runtime/$version/$platform-$arch/$binary"

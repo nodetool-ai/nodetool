@@ -58,17 +58,16 @@ export type NativeTokenDecision =
   | { ok: false };
 
 /**
- * Decide an `ntd_` bearer presentation. Refused on `/mcp` (the MCP audience
- * takes `nta_` only), when native sign-in is not enabled on this server, and
- * when the token, its expiry or its grant does not verify.
+ * Decide an `ntd_` bearer presentation. Refused when native sign-in is not
+ * enabled on this server, and when the token, its expiry or its grant does
+ * not verify.
  */
 export async function authenticateNativeAccessToken(
   token: string,
-  pathname: string,
+  _pathname: string,
   now: number = Date.now(),
   options: { write?: boolean } = {}
 ): Promise<NativeTokenDecision> {
-  if (pathname === "/mcp" || pathname.startsWith("/mcp/")) return { ok: false };
   if (nativeSignInState().state !== "enabled") return { ok: false };
   const cached = checks.get(token);
   // A write reads the grant from the database every time: a revocation

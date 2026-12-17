@@ -2,7 +2,7 @@
 
 #include "nodetool/account/account_session.h"
 #include "nodetool/account/cloud_client.h"
-#include "nodetool/account/qt/QtHttpTransport.h"
+#include "nodetool/account/net_http_transport.h"
 #include "TaskQueue.h"
 
 #include <QMetaObject>
@@ -73,7 +73,7 @@ ShareController::ShareController(QObject* parent) : ShareController(nullptr, par
 
 ShareController::ShareController(std::unique_ptr<HttpTransport> transport, QObject* parent)
     : QObject(parent), shared_(std::make_shared<Shared>()) {
-  shared_->transport = transport ? std::move(transport) : std::make_unique<QtHttpTransport>();
+  shared_->transport = transport ? std::move(transport) : std::make_unique<NetHttpTransport>();
   shared_->controller = this;
   tasks_ = std::make_unique<detail::TaskQueue>();
 }

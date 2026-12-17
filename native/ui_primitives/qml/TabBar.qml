@@ -57,7 +57,7 @@ Item {
     Row {
         id: tabRow
         height: parent.height
-        spacing: root.filled ? 0 : Ui.Metrics.md
+        spacing: root.filled ? Ui.Metrics.micro : Ui.Metrics.md
         Repeater {
             id: repeater
             // Counting the tabs keeps each delegate alive while a tab's title or count changes.
@@ -74,7 +74,7 @@ Item {
                 readonly property bool hasCount: entry.count !== undefined
                 objectName: entry.objectName !== undefined ? entry.objectName : ""
                 height: tabRow.height
-                width: root.filled ? content.implicitWidth + Ui.Metrics.lg * 2 : content.implicitWidth + Ui.Metrics.sm
+                width: root.filled ? content.implicitWidth + Ui.Metrics.tabPadding * 2 : content.implicitWidth + Ui.Metrics.sm
                 function forceFocus() { button.forceActiveFocus() }
                 Accessible.role: Accessible.PageTab
                 Accessible.name: label
@@ -95,7 +95,7 @@ Item {
                     leftPadding: 0; rightPadding: 0; topPadding: 0; bottomPadding: 0
                     contentItem: Item {}
                     background: Rectangle {
-                        color: !root.filled ? "transparent" : button.down ? Ui.Theme.actionPressed : cell.active ? Ui.Theme.actionSelected : button.hovered && button.enabled ? Ui.Theme.actionHover : "transparent"
+                        color: !root.filled ? "transparent" : button.down ? Ui.Theme.actionPressed : cell.active ? Ui.Theme.actionSelected : button.hovered && button.enabled ? Ui.Theme.graphTabHover : "transparent"
                         radius: Ui.Metrics.radiusControl
                         border.width: button.visualFocus ? Ui.Metrics.focus : 0
                         border.color: Ui.Theme.borderFocus
@@ -131,7 +131,7 @@ Item {
                         role: Ui.Typography.SansLabel
                         font.weight: Font.Normal
                         lineHeight: 1
-                        tone: root.filled ? (cell.available ? Ui.Text.Secondary : Ui.Text.Disabled) : (cell.active ? Ui.Text.Primary : Ui.Text.Secondary)
+                        tone: root.filled ? (!cell.available ? Ui.Text.Disabled : (cell.active || button.hovered) ? Ui.Text.Primary : Ui.Text.Secondary) : (cell.active ? Ui.Text.Primary : Ui.Text.Secondary)
                     }
                     Ui.Text {
                         objectName: cell.objectName === "" ? "" : cell.objectName + "-count"

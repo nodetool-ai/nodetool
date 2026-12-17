@@ -194,6 +194,7 @@ public:
     AutomatedInsert(std::shared_ptr<audio::BlockProcessor> inner,std::vector<Parameter> parameters,bool quantum)
         : inner_(std::move(inner)),parameters_(std::move(parameters)),quantum_(quantum) { id=inner_->id; }
     void prepare(double rate) override { inner_->prepare(rate); }
+    void prepare(double rate, int deviceBlockFrames) override { inner_->prepare(rate, deviceBlockFrames); }
     void reset() noexcept override { audio::BlockProcessor::reset(); inner_->reset(); }
     bool hasPendingOutput(int n) const noexcept override { return inner_->hasPendingOutput(n); }
     bool keepsActiveInput() const noexcept override { return inner_->keepsActiveInput(); }

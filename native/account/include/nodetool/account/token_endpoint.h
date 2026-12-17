@@ -5,6 +5,7 @@
 #pragma once
 
 #include <cstdint>
+#include <stop_token>
 #include <string>
 #include <string_view>
 
@@ -62,6 +63,12 @@ public:
   virtual ~TokenEndpoint() = default;
   virtual TokenResult exchangeCode(const CodeExchange& exchange) = 0;
   virtual TokenResult refresh(std::string_view refreshToken) = 0;
+  // A refresh that answers Offline soon after `stop` is requested. The
+  // default ignores `stop`, for an endpoint that never blocks.
+  virtual TokenResult refreshUntilStopped(std::string_view refreshToken, std::stop_token stop) {
+    (void)stop;
+    return refresh(refreshToken);
+  }
   virtual EndSessionStatus endSession(std::string_view revocationHandle) = 0;
   // The canonical HTTPS origin the calls go to, or empty for an endpoint
   // that is not HTTP, such as a test fake. A session refuses to refresh

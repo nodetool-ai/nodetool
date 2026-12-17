@@ -2,6 +2,7 @@
 #include "model/TimelineSource.h"
 #include "playback/PlaybackClock.h"
 #include "preview/WorkingFormat.h"
+#include "preview/FrameCache.h"
 #include "preview/compose/BackdropStage.h"
 
 #include <QImage>
@@ -87,6 +88,8 @@ public:
     std::function<void(QRhi*, QRhiCommandBuffer*, QRhiTexture*, bool, bool, int, bool)> workingObserver;
 #endif
     explicit PreviewCompositor(QQuickItem* parent = nullptr);
+    ~PreviewCompositor() override;
+    PreviewCompositor(QQuickItem* parent, std::shared_ptr<nt::FrameCache> cache);
     void setWorkingFormat(nt::WorkingFormat format) { m_workingFormat = format; update(); }
 
     TimelineSource* timeline() const { return m_timeline; }
@@ -114,6 +117,7 @@ public:
     // Per-frame stats are kept only while collection is on (the bench), so
     // normal playback does not grow memory. GUI thread.
     void setCollectFrameStats(bool on) { m_collectStats = on; }
+    nt::FrameCache* frameCache() const { return m_cache.get(); }
     const std::vector<FrameStat>& frameStats() const { return m_stats; }
     // Frames rendered so far, always counted. GUI thread.
     long long framesRendered() const { return m_framesRendered; }
@@ -166,6 +170,7 @@ protected:
     QQuickRhiItemRenderer* createRenderer() override;
 
 private:
+    void attachWindowCache(QQuickWindow* window);
     void timelineEdited();
     void timelineReplaced();
     friend class PreviewCompositorRenderer;
@@ -192,6 +197,9 @@ private:
     // synchronize(), while the UI thread is blocked.
     QPointer<PlaybackClock> m_clock;
     bool m_collectStats = false;
+    QMetaObject::Connection m_windowCacheConnection;
+    // The renderer shares the window cache during render-thread teardown.
+    std::shared_ptr<nt::FrameCache> m_cache;
     std::vector<FrameStat> m_stats;  // written in synchronize(), GUI thread blocked
     long long m_framesRendered = 0;  // written in synchronize(), GUI thread blocked
     int m_openDecoders = 0;

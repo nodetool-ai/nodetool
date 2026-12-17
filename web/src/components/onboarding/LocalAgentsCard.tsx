@@ -51,8 +51,8 @@ import {
 } from "./useLocalAgents";
 
 /** "Claude Code and Codex", in the interface language. */
-const joinLabels = (agents: readonly LocalAgent[], language: string): string =>
-  new Intl.ListFormat(language, { style: "long", type: "conjunction" }).format(
+export const joinLabels = (agents: readonly LocalAgent[], language: string): string =>
+  new Intl.ListFormat(language || "en", { style: "long", type: "conjunction" }).format(
     agents.map((agent) => agent.label)
   );
 
@@ -70,6 +70,7 @@ const CodexSignInButton: React.FC = () => {
     <>
       <EditorButton
         variant="outlined"
+        color="inherit"
         size="small"
         disabled={oauth.isConnecting}
         onClick={() => void oauth.connect()}
@@ -95,7 +96,7 @@ interface AgentRowProps {
 }
 
 /** One agent: whether it reaches NodeTool, and how to chat with it here. */
-const AgentRow: React.FC<AgentRowProps> = ({ agent, chat }) => {
+export const AgentRow: React.FC<AgentRowProps> = ({ agent, chat }) => {
   const { t } = useTranslation();
   const selectedModel = useGlobalChatStore((s) => s.selectedModel);
   const setSelectedModel = useGlobalChatStore((s) => s.setSelectedModel);
@@ -118,6 +119,7 @@ const AgentRow: React.FC<AgentRowProps> = ({ agent, chat }) => {
       chatAction = (
         <EditorButton
           variant="outlined"
+          color="inherit"
           size="small"
           onClick={() => setSelectedModel(model)}
         >
@@ -153,7 +155,7 @@ const AgentRow: React.FC<AgentRowProps> = ({ agent, chat }) => {
           compact
           color="success"
           icon={<CheckCircleIcon />}
-          label={t("localAgents.connected")}
+          label={`MCP · ${t("localAgents.connected")}`}
         />
       )}
       {chatAction}

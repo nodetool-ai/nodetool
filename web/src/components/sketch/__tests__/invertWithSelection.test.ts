@@ -6,14 +6,14 @@
  * - Invert correctly accounts for layer transform offset
  * - Invert correctly accounts for layer contentBounds offset
  * - Invert correctly handles selection masks with non-zero origin
- * - combineMasks fast-path produces same results as general path
+ * - combineSelections fast-path produces same results as general path
  */
 
+import { combineSelections } from "@nodetool-ai/image-editor/raster.js";
 import { invertLayerColors } from "../rendering/canvas2d/reconcile";
 import {
   createEmptyMask,
   rectSelectionMask,
-  combineMasks,
   fillRectMask
 } from "../selection";
 import { setCanvasRasterBounds } from "../transform/geometry/layerGeometry";
@@ -316,11 +316,11 @@ describe("invertLayerColors with selection", () => {
   });
 });
 
-describe("combineMasks fast-path correctness", () => {
+describe("combineSelections fast-path correctness", () => {
   it("fast-path add matches general-path add for same-size masks", () => {
     const base = rectSelectionMask(64, 64, 10, 10, 20, 20);
     const overlay = rectSelectionMask(64, 64, 25, 25, 20, 20);
-    const result = combineMasks(base, overlay, "add");
+    const result = combineSelections(base, overlay, "add");
 
     // Union of base (10,10–30,30) and overlay (25,25–45,45) → (10,10–45,45) = 35×35
     expect(result.width).toBe(35);
@@ -340,7 +340,7 @@ describe("combineMasks fast-path correctness", () => {
   it("fast-path subtract matches general-path subtract", () => {
     const base = rectSelectionMask(64, 64, 0, 0, 64, 64);
     const overlay = rectSelectionMask(64, 64, 20, 20, 24, 24);
-    const result = combineMasks(base, overlay, "subtract");
+    const result = combineSelections(base, overlay, "subtract");
 
     // Inside overlay area: subtracted from full → 0
     expect(result.data[30 * 64 + 30]).toBe(0);
@@ -351,7 +351,7 @@ describe("combineMasks fast-path correctness", () => {
   it("fast-path intersect matches general-path intersect", () => {
     const base = rectSelectionMask(64, 64, 10, 10, 30, 30);
     const overlay = rectSelectionMask(64, 64, 25, 25, 30, 30);
-    const result = combineMasks(base, overlay, "intersect");
+    const result = combineSelections(base, overlay, "intersect");
 
     // Union of base (10,10–40,40) and overlay (25,25–55,55) → (10,10–55,55) = 45×45
     expect(result.width).toBe(45);
@@ -373,7 +373,7 @@ describe("combineMasks fast-path correctness", () => {
     // Overlay: doc (20,20)–(50,50) at origin (20,20)
     const overlay = rectSelectionMask(64, 64, 20, 20, 30, 30);
 
-    const result = combineMasks(base, overlay, "intersect");
+    const result = combineSelections(base, overlay, "intersect");
 
     // Union bbox: (0,0)–(50,50) = 50×50 at origin (0,0)
     expect(result.width).toBe(50);
@@ -398,7 +398,7 @@ describe("combineMasks fast-path correctness", () => {
     overlay.originY = 50;
     fillRectMask(overlay, 0, 0, 20, 20, 255);
 
-    const result = combineMasks(base, overlay, "add");
+    const result = combineSelections(base, overlay, "add");
 
     // Union should cover from (0,0) to (70,70)
     expect(result.width).toBe(70);
@@ -420,7 +420,7 @@ describe("combineMasks fast-path correctness", () => {
     const overlay = rectSelectionMask(32, 32, 0, 0, 15, 15);
 
     for (const op of ["add", "subtract", "intersect"] as const) {
-      const result = combineMasks(base, overlay, op);
+      const result = combineSelections(base, overlay, op);
       // Same origin/size → fast path. Result should also be 15x15 at origin (0,0).
       expect(result.width).toBe(15);
       expect(result.height).toBe(15);
@@ -432,7 +432,7 @@ describe("combineMasks fast-path correctness", () => {
   it("replace op always returns a clone of overlay", () => {
     const base = rectSelectionMask(32, 32, 0, 0, 32, 32);
     const overlay = rectSelectionMask(32, 32, 10, 10, 10, 10);
-    const result = combineMasks(base, overlay, "replace");
+    const result = combineSelections(base, overlay, "replace");
 
     expect(result.data).toEqual(overlay.data);
     expect(result.data).not.toBe(overlay.data); // Must be a clone

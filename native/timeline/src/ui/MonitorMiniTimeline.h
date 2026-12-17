@@ -16,6 +16,7 @@
 #include <QtQmlIntegration/qqmlintegration.h>
 
 class TimelineModel;
+Q_MOC_INCLUDE("model/TimelineModel.h")
 
 struct MiniTimelineMarker {
     Q_GADGET

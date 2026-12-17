@@ -36,6 +36,10 @@ TimelinePlayerController::TimelinePlayerController(QObject* parent)
     : QObject(parent), m_clock(std::make_unique<PlaybackClock>()), m_source(std::make_unique<StaticTimelineSource>()) {
     connect(m_clock.get(), &PlaybackClock::playingChanged, this, &TimelinePlayerController::playingChanged);
     connect(m_clock.get(), &PlaybackClock::timeChanged, this, &TimelinePlayerController::clockTimeChanged);
+    const QPointer<TimelinePlayerController> self(this);
+    connect(m_source.get(), &TimelineSource::sourceChanged, this, [self] {
+        if (self && self->m_audio) { self->m_audio->setTimelineAsync(self->m_source->snapshot()); }
+    });
 }
 
 TimelinePlayerController::~TimelinePlayerController() {
@@ -70,6 +74,7 @@ void TimelinePlayerController::loaderDestroyed() {
 void TimelinePlayerController::refreshAvailability() { reload(false); }
 
 void TimelinePlayerController::clockTimeChanged() {
+    m_source->setMediaPlayhead(m_clock->time());
     emit positionMsChanged();
     updateFrame();
 }

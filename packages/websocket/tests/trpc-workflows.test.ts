@@ -35,12 +35,13 @@ vi.mock("@nodetool-ai/models", async (orig) => {
     Workflow: {
       ...actual.Workflow,
       get: vi.fn(),
+      getMany: vi.fn(),
       find: vi.fn(),
       paginate: vi.fn(),
       paginateSummaries: vi.fn(),
       getManyByIds: vi.fn(),
       paginatePublic: vi.fn(),
-      create: vi.fn(),
+      insertNew: vi.fn(),
       updateFieldsIfUnchanged: vi.fn(),
       deleteOwned: vi.fn()
     },
@@ -443,7 +444,7 @@ describe("workflows router", () => {
   describe("create", () => {
     it("creates a new workflow", async () => {
       const wf = makeWorkflow({ id: "wf-new" });
-      (Workflow.create as ReturnType<typeof vi.fn>).mockResolvedValue(wf);
+      (Workflow.insertNew as ReturnType<typeof vi.fn>).mockResolvedValue(wf);
 
       const caller = createCaller(makeCtx());
       const result = await caller.workflows.create({
@@ -452,7 +453,7 @@ describe("workflows router", () => {
         graph: { nodes: [], edges: [] }
       });
       expect(result.id).toBe("wf-new");
-      expect(Workflow.create).toHaveBeenCalledWith(
+      expect(Workflow.insertNew).toHaveBeenCalledWith(
         expect.objectContaining({ user_id: "user-1", name: "New Workflow" })
       );
     });
@@ -529,7 +530,7 @@ describe("workflows router", () => {
     it("upserts when workflow does not exist", async () => {
       (Workflow.get as ReturnType<typeof vi.fn>).mockResolvedValue(null);
       const wf = makeWorkflow({ id: "wf-new" });
-      (Workflow.create as ReturnType<typeof vi.fn>).mockResolvedValue(wf);
+      (Workflow.insertNew as ReturnType<typeof vi.fn>).mockResolvedValue(wf);
 
       const caller = createCaller(makeCtx());
       const result = await caller.workflows.update({
@@ -539,7 +540,7 @@ describe("workflows router", () => {
         graph: { nodes: [], edges: [] }
       });
       expect(result.id).toBe("wf-new");
-      expect(Workflow.create).toHaveBeenCalled();
+      expect(Workflow.insertNew).toHaveBeenCalled();
     });
 
     // The client relies on this: a first save of a never-persisted workflow
@@ -557,7 +558,7 @@ describe("workflows router", () => {
           expected_updated_at: new Date().toISOString()
         })
       ).rejects.toMatchObject({ code: "NOT_FOUND" });
-      expect(Workflow.create).not.toHaveBeenCalled();
+      expect(Workflow.insertNew).not.toHaveBeenCalled();
     });
 
     it("rejects unauthenticated callers", async () => {
@@ -1602,7 +1603,7 @@ describe("workflows.sharing router", () => {
       asMock(Workflow.get).mockResolvedValue(
         makeWorkflow({ id: "wf-1", user_id: "owner-1", name: "Shared", graph })
       );
-      asMock(Workflow.create).mockImplementation(
+      asMock(Workflow.insertNew).mockImplementation(
         async (row: Record<string, unknown>) => ({
           ...makeWorkflow({ id: "wf-copy" }),
           ...row,
@@ -1615,7 +1616,7 @@ describe("workflows.sharing router", () => {
         token: "tok_abc"
       });
       expect(result.id).toBe("wf-copy");
-      expect(Workflow.create).toHaveBeenCalledWith(
+      expect(Workflow.insertNew).toHaveBeenCalledWith(
         expect.objectContaining({
           user_id: "user-1",
           name: "Shared",
@@ -1659,7 +1660,7 @@ describe("workflows.sharing router", () => {
       await expect(
         caller.workflows.sharing.duplicatePublic({ token: "tok_abc" })
       ).rejects.toMatchObject({ code: "NOT_FOUND" });
-      expect(Workflow.create).not.toHaveBeenCalled();
+      expect(Workflow.insertNew).not.toHaveBeenCalled();
     });
 
     it("duplicatePublic requires an account", async () => {
@@ -1723,12 +1724,13 @@ describe("workflows.sharing router", () => {
         makeGrant({ workflow_id: "wf-1", user_id: "user-1", role: "editor" }),
         makeGrant({ workflow_id: "wf-gone", user_id: "user-1", role: "viewer" })
       ]);
-      asMock(Workflow.get).mockImplementation(async (id: string) =>
-        id === "wf-1" ? makeWorkflow({ id: "wf-1", user_id: "owner-1" }) : null
+      asMock(Workflow.getMany).mockImplementation(async (ids: string[]) =>
+        ids.includes("wf-1") ? [makeWorkflow({ id: "wf-1", user_id: "owner-1" })] : []
       );
 
       const caller = createCaller(makeCtx());
       const result = await caller.workflows.sharing.sharedWithMe({});
+      expect(Workflow.getMany).toHaveBeenCalledTimes(1);
       expect(result.workflows).toHaveLength(1);
       expect(result.workflows[0].id).toBe("wf-1");
       expect(result.workflows[0].shared_role).toBe("editor");

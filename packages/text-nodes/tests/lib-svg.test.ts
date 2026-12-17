@@ -22,6 +22,19 @@ describe("SVGToImageLibNode", () => {
     expect(output.height).toBe(100);
     expect(output.data).toBeDefined();
   });
+
+  it("refuses external SVG references via runtime rasterizeSvg", async () => {
+    const node = new SVGToImageLibNode();
+    node.assign({
+      elements: [{ name: "image", attributes: { href: "file:///etc/passwd" } }],
+      width: 100,
+      height: 50,
+      viewBox: "0 0 100 50",
+      scale: 1
+    });
+
+    await expect(node.process()).rejects.toThrow("file:///etc/passwd");
+  });
 });
 
 

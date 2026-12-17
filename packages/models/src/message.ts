@@ -19,7 +19,7 @@ import {
 } from "drizzle-orm";
 import type { ProviderSession } from "@nodetool-ai/protocol";
 import { DBModel, createTimeOrderedUuid } from "./base-model.js";
-import { getPortableDb } from "./db.js";
+import { getPortableDb } from "./db-runtime.js";
 import { eraseRunTraceParentForModelDeletion } from "./run-trace.js";
 import { messages } from "./schema/messages.js";
 

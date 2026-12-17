@@ -25,7 +25,8 @@ namespace nt::assets { class MediaProtection; }
 // frame always shows the current document.
 //
 // Everything here is view state. It writes neither the document nor undo.
-// native-rules #9: used across threads (QThread worker) and declares no thread affinity at its top
+// UI thread only. Take media resolution runs on a QThread worker and reports
+// back to the UI thread via QThread::finished.
 class ReferenceController : public nt::assets::TimelineMediaConsumer {
     Q_OBJECT
     Q_INTERFACES(QQmlParserStatus)

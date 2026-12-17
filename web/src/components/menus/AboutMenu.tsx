@@ -1,7 +1,7 @@
-/** @jsxImportSource @emotion/react */
 import React, { useState, useEffect, useCallback, memo } from "react";
 import { useTranslation } from "react-i18next";
 import { useTheme } from "@mui/material/styles";
+import type { Theme } from "@mui/material/styles";
 import CheckCircleIcon from "@mui/icons-material/CheckCircle";
 import CancelIcon from "@mui/icons-material/Cancel";
 import ContentCopyIcon from "@mui/icons-material/ContentCopy";
@@ -14,7 +14,33 @@ import {
 import { isElectron, isProduction } from "../../lib/env";
 import { useNotificationStore } from "../../stores/NotificationStore";
 import ErrorBanner from "../support/ErrorBanner";
-import { FlexRow, FlexColumn, Text, Caption, LoadingSpinner, Chip, Box, getSpacingPx, SPACING } from "../ui_primitives";
+import {
+  Box,
+  Caption,
+  Card,
+  Chip,
+  CopyButton,
+  EditorButton,
+  FlexColumn,
+  FlexRow,
+  GAP,
+  LoadingSpinner,
+  PADDING,
+  SPACING,
+  Text,
+  TextLink,
+  getSpacingPx
+} from "../ui_primitives";
+
+const LABEL_COLUMN_WIDTH = "180px";
+
+const aboutLinkSx = (theme: Theme) => ({
+  color: theme.vars.palette.primary.main,
+  alignSelf: "flex-start",
+  [theme.getColorSchemeSelector("dark")]: {
+    color: theme.vars.palette.primary.light
+  }
+});
 
 // Note: This interface mirrors the SystemInfo type from window.d.ts
 // We use a local copy to avoid type export complexity
@@ -42,23 +68,19 @@ const InfoRow: React.FC<{
   label: string;
   value: string | null;
   copyable?: boolean;
-  onCopy?: (value: string) => void;
-}> = memo(({ label, value, copyable = false, onCopy }) => {
+  onCopySuccess?: () => void;
+  onCopyError?: (error: Error) => void;
+}> = memo(({ label, value, copyable = false, onCopySuccess, onCopyError }) => {
   const theme = useTheme();
   const { t } = useTranslation();
 
-  const handleCopy = () => {
-    if (value && onCopy) {
-      onCopy(value);
-    }
-  };
-
   return (
     <FlexRow
-      justify="space-between"
       align="flex-start"
+      gap={GAP.comfortable}
       sx={{
-        padding: `${getSpacingPx(SPACING.md)} 0`,
+        flexDirection: { xs: "column", sm: "row" },
+        padding: `${getSpacingPx(SPACING.md)} ${getSpacingPx(SPACING.sm)}`,
         borderBottom: `1px solid ${theme.vars.palette.divider}`,
         "&:last-child": {
           borderBottom: "none"
@@ -66,44 +88,46 @@ const InfoRow: React.FC<{
       }}
     >
       <Caption
+        color="secondary"
         sx={{
-          minWidth: "140px",
-          flexShrink: 0
+          width: { xs: "100%", sm: LABEL_COLUMN_WIDTH },
+          flexShrink: 0,
+          paddingTop: { sm: getSpacingPx(SPACING.micro) }
         }}
       >
         {label}
       </Caption>
       <FlexRow
-        gap={2}
-        align="center"
+        gap={GAP.normal}
+        align="flex-start"
+        justify="space-between"
         sx={{
           flex: 1,
-          justifyContent: "flex-end",
-          textAlign: "right"
+          minWidth: 0,
+          width: "100%",
+          textAlign: "left"
         }}
       >
         <Text
           size="small"
           sx={{
-            wordBreak: "break-all",
+            flex: 1,
+            minWidth: 0,
+            textAlign: "left",
+            overflowWrap: "anywhere",
             fontFamily: "var(--fontFamily2)"
           }}
         >
           {value || t("screens4_1.about.notAvailable")}
         </Text>
         {copyable && value && (
-          <ContentCopyIcon
-            aria-label={t("screens4_1.about.copyValue", { label })}
-            titleAccess={t("screens4_1.about.copyValue", { label })}
-            sx={{
-              fontSize: "inherit",
-              cursor: "pointer",
-              opacity: 0.6,
-              "&:hover": {
-                opacity: 1
-              }
-            }}
-            onClick={handleCopy}
+          <CopyButton
+            value={value}
+            tooltip={t("screens4_1.about.copyValue", { label })}
+            buttonSize="small"
+            onCopySuccess={onCopySuccess}
+            onCopyError={onCopyError}
+            sx={{ flexShrink: 0 }}
           />
         )}
       </FlexRow>
@@ -124,29 +148,28 @@ const FeatureStatus: React.FC<{
     <FlexRow
       justify="space-between"
       align="center"
+      gap={GAP.comfortable}
       sx={{
-        padding: `${getSpacingPx(SPACING.md)} 0`,
+        padding: `${getSpacingPx(SPACING.md)} ${getSpacingPx(SPACING.sm)}`,
         borderBottom: `1px solid ${theme.vars.palette.divider}`,
         "&:last-child": {
           borderBottom: "none"
         }
       }}
     >
-      <Text color="secondary">
+      <Text size="small" color="secondary">
         {label}
       </Text>
-      <FlexRow align="center" gap={1}>
+      <FlexRow align="center" gap={GAP.tight}>
         {available ? (
-          <>
-            <Chip
-              icon={<CheckCircleIcon />}
-              label={version || t("screens4_1.about.available")}
-              size="small"
-              color="success"
-              variant="outlined"
-              sx={{ fontFamily: "var(--fontFamily2)" }}
-            />
-          </>
+          <Chip
+            icon={<CheckCircleIcon />}
+            label={version || t("screens4_1.about.available")}
+            size="small"
+            color="success"
+            variant="outlined"
+            sx={{ fontFamily: "var(--fontFamily2)" }}
+          />
         ) : (
           <Chip
             icon={<CancelIcon />}
@@ -193,31 +216,30 @@ const AboutMenu: React.FC = memo(() => {
     fetchSystemInfo();
   }, [t]);
 
-  const handleCopy = useCallback(async (value: string) => {
-    try {
-      await navigator.clipboard.writeText(value);
-      addNotification({
-        type: "info",
-        alert: true,
-        content: t("screens4_1.about.copied")
-      });
-    } catch (error) {
-      console.error("Failed to copy to clipboard:", error);
+  const handleCopySuccess = useCallback(() => {
+    addNotification({
+      type: "info",
+      alert: true,
+      content: t("screens4_1.about.copied")
+    });
+  }, [addNotification, t]);
+
+  const handleCopyError = useCallback(
+    (copyError: Error) => {
+      console.error("Failed to copy to clipboard:", copyError);
       addNotification({
         type: "error",
         alert: true,
         content: t("screens4_1.about.copyError")
       });
-    }
-  }, [addNotification, t]);
+    },
+    [addNotification, t]
+  );
 
   const handleCopyAll = useCallback(async () => {
-    if (!systemInfo) {
-      return;
-    }
-
-    const text = `NodeTool System Information
-=============================
+    const text = systemInfo
+      ? `NodeTool System Details
+=======================
 Version: ${VERSION}
 Git Commit: ${GIT_COMMIT_HASH}
 Build: ${BUILD_NUMBER}
@@ -244,10 +266,22 @@ Features & Versions
 Python: ${systemInfo.pythonVersion || "Not available"}
 CUDA: ${systemInfo.cudaAvailable ? systemInfo.cudaVersion || "Available" : "Not available"}
 Ollama: ${systemInfo.ollamaInstalled ? systemInfo.ollamaVersion || "Installed" : "Not installed"}
+`
+      : `NodeTool System Details
+=======================
+Version: ${VERSION}
+Git Commit: ${GIT_COMMIT_HASH}
+Build: ${BUILD_NUMBER}
+Platform: ${navigator.platform}
+User Agent: ${navigator.userAgent}
 `;
 
     try {
-      await navigator.clipboard.writeText(text);
+      if (window.api?.clipboard?.writeText) {
+        await window.api.clipboard.writeText(text);
+      } else {
+        await navigator.clipboard.writeText(text);
+      }
       addNotification({
         type: "info",
         alert: true,
@@ -269,7 +303,7 @@ Ollama: ${systemInfo.ollamaInstalled ? systemInfo.ollamaVersion || "Installed" :
         justify="center"
         align="center"
         sx={{
-          padding: "3em"
+          padding: PADDING.section
         }}
       >
         <LoadingSpinner size="medium" />
@@ -279,7 +313,7 @@ Ollama: ${systemInfo.ollamaInstalled ? systemInfo.ollamaVersion || "Installed" :
 
   if (error) {
     return (
-      <Box sx={{ padding: getSpacingPx(SPACING.xl) }}>
+      <Box sx={{ padding: PADDING.spacious }}>
         <ErrorBanner
           report={{
             source: "operation-failure",
@@ -295,210 +329,186 @@ Ollama: ${systemInfo.ollamaInstalled ? systemInfo.ollamaVersion || "Installed" :
 
   return (
     <Box>
-      <Text size="big" id="application">
+      <Text
+        size="big"
+        component="h3"
+        className="settings-heading"
+        id="application"
+      >
         {t("screens4_1.about.application")}
       </Text>
       <div className="settings-section">
-        <InfoRow label={t("screens4_1.about.version")} value={VERSION} />
-        <InfoRow
-          label={t("screens4_1.about.gitCommit")}
-          value={GIT_COMMIT_HASH}
-          copyable
-          onCopy={handleCopy}
-        />
-        <InfoRow label={t("screens4_1.about.build")} value={BUILD_NUMBER} />
-        {systemInfo && (
-          <>
-            <InfoRow label="Electron" value={systemInfo.electronVersion} />
-            <InfoRow label="Chrome" value={systemInfo.chromeVersion} />
-            <InfoRow label="Node.js" value={systemInfo.nodeVersion} />
-          </>
-        )}
+        <Card variant="outlined" padding="compact">
+          <InfoRow label={t("screens4_1.about.version")} value={VERSION} />
+          <InfoRow
+            label={t("screens4_1.about.gitCommit")}
+            value={GIT_COMMIT_HASH}
+            copyable
+            onCopySuccess={handleCopySuccess}
+            onCopyError={handleCopyError}
+          />
+          <InfoRow label={t("screens4_1.about.build")} value={BUILD_NUMBER} />
+          {systemInfo && (
+            <>
+              <InfoRow label="Electron" value={systemInfo.electronVersion} />
+              <InfoRow label="Chrome" value={systemInfo.chromeVersion} />
+              <InfoRow label="Node.js" value={systemInfo.nodeVersion} />
+            </>
+          )}
+        </Card>
       </div>
 
-      <Text size="big" id="operating-system">
+      <Text
+        size="big"
+        component="h3"
+        className="settings-heading"
+        id="operating-system"
+      >
         {t("screens4_1.about.operatingSystem")}
       </Text>
       <div className="settings-section">
-        {systemInfo ? (
-          <>
-            <InfoRow label="OS" value={systemInfo.os} />
-            <InfoRow label={t("screens4_1.about.version")} value={systemInfo.osVersion} />
-            <InfoRow label={t("screens4_1.about.architecture")} value={systemInfo.arch} />
-          </>
-        ) : (
-          <>
-            <InfoRow label={t("screens4_1.about.platform")} value={navigator.platform} />
-            <InfoRow label={t("screens4_1.about.userAgent")} value={navigator.userAgent} />
-          </>
-        )}
+        <Card variant="outlined" padding="compact">
+          {systemInfo ? (
+            <>
+              <InfoRow label="OS" value={systemInfo.os} />
+              <InfoRow label={t("screens4_1.about.version")} value={systemInfo.osVersion} />
+              <InfoRow label={t("screens4_1.about.architecture")} value={systemInfo.arch} />
+            </>
+          ) : (
+            <>
+              <InfoRow label={t("screens4_1.about.platform")} value={navigator.platform} />
+              <InfoRow label={t("screens4_1.about.userAgent")} value={navigator.userAgent} />
+            </>
+          )}
+        </Card>
       </div>
 
       {systemInfo && !isProduction && (
         <>
-          <Text size="big" id="installation-paths">
+          <Text
+            size="big"
+            component="h3"
+            className="settings-heading"
+            id="installation-paths"
+          >
             {t("screens4_1.about.installationPaths")}
           </Text>
           <div className="settings-section">
-            <InfoRow
-              label={t("screens4_1.about.application")}
-              value={systemInfo.installPath}
-              copyable
-              onCopy={handleCopy}
-            />
-            <InfoRow
-              label={t("screens4_1.about.condaEnvironment")}
-              value={systemInfo.condaEnvPath}
-              copyable
-              onCopy={handleCopy}
-            />
-            <InfoRow
-              label={t("screens4_1.about.data")}
-              value={systemInfo.dataPath}
-              copyable
-              onCopy={handleCopy}
-            />
-            <InfoRow
-              label={t("screens4_1.about.logs")}
-              value={systemInfo.logsPath}
-              copyable
-              onCopy={handleCopy}
-            />
-            <InfoRow
-              label={t("screens4_1.about.npmPackages")}
-              value={systemInfo.optionalNodePath}
-              copyable
-              onCopy={handleCopy}
-            />
+            <Card variant="outlined" padding="compact">
+              <InfoRow
+                label={t("screens4_1.about.application")}
+                value={systemInfo.installPath}
+                copyable
+                onCopySuccess={handleCopySuccess}
+                onCopyError={handleCopyError}
+              />
+              <InfoRow
+                label={t("screens4_1.about.condaEnvironment")}
+                value={systemInfo.condaEnvPath}
+                copyable
+                onCopySuccess={handleCopySuccess}
+                onCopyError={handleCopyError}
+              />
+              <InfoRow
+                label={t("screens4_1.about.data")}
+                value={systemInfo.dataPath}
+                copyable
+                onCopySuccess={handleCopySuccess}
+                onCopyError={handleCopyError}
+              />
+              <InfoRow
+                label={t("screens4_1.about.logs")}
+                value={systemInfo.logsPath}
+                copyable
+                onCopySuccess={handleCopySuccess}
+                onCopyError={handleCopyError}
+              />
+              <InfoRow
+                label={t("screens4_1.about.npmPackages")}
+                value={systemInfo.optionalNodePath}
+                copyable
+                onCopySuccess={handleCopySuccess}
+                onCopyError={handleCopyError}
+              />
+            </Card>
           </div>
         </>
       )}
 
       {systemInfo && (
         <>
-          <Text size="big" id="features">
+          <Text
+            size="big"
+            component="h3"
+            className="settings-heading"
+            id="features"
+          >
             {t("screens4_1.about.featuresAndVersions")}
           </Text>
           <div className="settings-section">
-            <InfoRow label="Python" value={systemInfo.pythonVersion} />
-            <FeatureStatus
-              label="CUDA (GPU)"
-              available={systemInfo.cudaAvailable}
-              version={systemInfo.cudaVersion}
-            />
-            <FeatureStatus
-              label="Ollama"
-              available={systemInfo.ollamaInstalled}
-              version={systemInfo.ollamaVersion}
-            />
+            <Card variant="outlined" padding="compact">
+              <InfoRow label="Python" value={systemInfo.pythonVersion} />
+              <FeatureStatus
+                label="CUDA (GPU)"
+                available={systemInfo.cudaAvailable}
+                version={systemInfo.cudaVersion}
+              />
+              <FeatureStatus
+                label="Ollama"
+                available={systemInfo.ollamaInstalled}
+                version={systemInfo.ollamaVersion}
+              />
+            </Card>
           </div>
         </>
       )}
 
-      {systemInfo && (
-        <Box sx={{ marginTop: getSpacingPx(SPACING.xxl), marginBottom: getSpacingPx(SPACING.xl) }}>
-          <Text
-            size="small"
-            component="button"
-            type="button"
-            onClick={handleCopyAll}
-            sx={{
-              background: "none",
-              border: "none",
-              padding: 0,
-              color: "var(--palette-primary-main)",
-              cursor: "pointer",
-              display: "inline-flex",
-              alignItems: "center",
-              gap: getSpacingPx(SPACING.md),
-              "&:hover": {
-                textDecoration: "underline"
-              }
-            }}
-          >
-            <ContentCopyIcon sx={{ fontSize: "1.2em" }} />
-            {t("screens4_1.about.copyAllSystemInfo")}
-          </Text>
-        </Box>
-      )}
+      <Box sx={{ marginTop: SPACING.xl, marginBottom: SPACING.xl }}>
+        <EditorButton
+          size="small"
+          variant="outlined"
+          color="inherit"
+          startIcon={<ContentCopyIcon />}
+          onClick={handleCopyAll}
+        >
+          {t("screens4_1.about.copySystemDetails", {
+            defaultValue: "Copy system details"
+          })}
+        </EditorButton>
+      </Box>
 
-      <Text size="big" id="links">
+      <Text
+        size="big"
+        component="h3"
+        className="settings-heading"
+        id="links"
+      >
         {t("screens4_1.about.links")}
       </Text>
       <div className="settings-section">
-        <FlexColumn
-          gap={1}
-          sx={{
-            padding: `${getSpacingPx(SPACING.md)} 0`
-          }}
-        >
-          <a
-            href="https://github.com/nodetool-ai/nodetool"
-            target="_blank"
-            rel="noopener noreferrer"
-            style={{
-              color: "var(--palette-primary-main)",
-              textDecoration: "none"
-            }}
-          >
-            {t("screens4_1.about.githubRepository")}
-          </a>
-          <a
-            href={DISCORD_INVITE_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            style={{
-              color: "var(--palette-primary-main)",
-              textDecoration: "none"
-            }}
-          >
-            {t("screens4_1.about.discord")}
-          </a>
-          <a
-            href="https://forum.nodetool.ai"
-            target="_blank"
-            rel="noopener noreferrer"
-            style={{
-              color: "var(--palette-primary-main)",
-              textDecoration: "none"
-            }}
-          >
-            {t("screens4_1.about.forum")}
-          </a>
-          <a
-            href="https://nodetool.ai"
-            target="_blank"
-            rel="noopener noreferrer"
-            style={{
-              color: "var(--palette-primary-main)",
-              textDecoration: "none"
-            }}
-          >
-            {t("screens4_1.about.website")}
-          </a>
-          <a
-            href="https://nodetool.ai/privacy"
-            target="_blank"
-            rel="noopener noreferrer"
-            style={{
-              color: "var(--palette-primary-main)",
-              textDecoration: "none"
-            }}
-          >
-            {t("screens4_1.about.privacyPolicy")}
-          </a>
-          <a
-            href="https://nodetool.ai/terms"
-            target="_blank"
-            rel="noopener noreferrer"
-            style={{
-              color: "var(--palette-primary-main)",
-              textDecoration: "none"
-            }}
-          >
-            {t("screens4_1.about.termsOfUse")}
-          </a>
-        </FlexColumn>
+        <Card variant="outlined" padding="normal">
+          <FlexColumn gap={GAP.normal}>
+            <TextLink
+              href="https://github.com/nodetool-ai/nodetool"
+              external
+              sx={aboutLinkSx}
+            >
+              {t("screens4_1.about.githubRepository")}
+            </TextLink>
+            <TextLink href={DISCORD_INVITE_URL} external sx={aboutLinkSx}>
+              {t("screens4_1.about.discord")}
+            </TextLink>
+            <TextLink href="https://nodetool.ai" external sx={aboutLinkSx}>
+              {t("screens4_1.about.website")}
+            </TextLink>
+            <TextLink href="https://nodetool.ai/privacy" external sx={aboutLinkSx}>
+              {t("screens4_1.about.privacyPolicy")}
+            </TextLink>
+            <TextLink href="https://nodetool.ai/terms" external sx={aboutLinkSx}>
+              {t("screens4_1.about.termsOfUse")}
+            </TextLink>
+          </FlexColumn>
+        </Card>
       </div>
     </Box>
   );

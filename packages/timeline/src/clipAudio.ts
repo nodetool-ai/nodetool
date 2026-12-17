@@ -33,12 +33,7 @@ export function soundTrackSoloed(tracks: readonly TimelineTrack[]): boolean {
 }
 
 /**
- * linkIds of audio-track clips that are the detached audio of a video clip.
- * Such a clip existing at all means the linked video's own audio is not
- * played: audio comes only from the audio track. This is intentionally not
- * gated on mute or status — those govern whether the audio clip is mixed in,
- * not whether the video's embedded audio resurfaces. Deleting the audio clip
- * unlinks the survivor, so the video's audio returns on its own.
+ * linkIds of audio-track clips that are the linked audio of a video clip.
  */
 export function extractedAudioLinkIds(
   clips: readonly TimelineClip[],
@@ -62,29 +57,14 @@ export function extractedAudioLinkIds(
 }
 
 /**
- * Video clips whose own audio is mixed: on an unmuted picture track, unmuted,
- * with a playable asset and no extracted-audio clip standing in for them. A
- * soloed sound track silences every one of them. A direct generation with
- * native sound, or a video an agent placed, has no audio partner and sounds
- * through this rule.
+ * Video tracks never play audio directly (Premiere/Resolve model): sound comes
+ * exclusively from audio and MIDI tracks. Deleting, disabling, or muting a
+ * linked audio clip permanently silences that clip without resurfacing audio
+ * from the video file.
  */
 export function videoClipsWithOwnAudio(
-  clips: readonly TimelineClip[],
-  tracks: readonly TimelineTrack[]
+  _clips: readonly TimelineClip[],
+  _tracks: readonly TimelineTrack[]
 ): TimelineClip[] {
-  if (soundTrackSoloed(tracks)) return [];
-  const byId = new Map(tracks.map((track) => [track.id, track]));
-  const suppressed = extractedAudioLinkIds(clips, tracks);
-  return clips.filter((clip) => {
-    const track = byId.get(clip.trackId);
-    return (
-      (track?.type === "video" || track?.type === "overlay") &&
-      track.muted !== true &&
-      !clip.muted &&
-      clip.mediaType === "video" &&
-      !!effectiveAssetId(clip) &&
-      clip.durationMs > 0 &&
-      !(typeof clip.linkId === "string" && suppressed.has(clip.linkId))
-    );
-  });
+  return [];
 }

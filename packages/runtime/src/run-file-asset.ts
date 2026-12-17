@@ -23,7 +23,7 @@ export interface RunFileAssetContext {
   createAsset(
     args: Pick<
       AssetCreateParamsLike,
-      "name" | "contentType" | "content" | "path" | "metadata"
+      "name" | "contentType" | "content" | "path" | "metadata" | "projectId" | "directory"
     >
   ): Promise<unknown>;
 }
@@ -107,6 +107,8 @@ export async function saveRunFileAsset(
     name: string;
     contentType: string;
     metadata?: Record<string, unknown> | null;
+    projectId?: string | null;
+    directory?: string | null;
   }
 ): Promise<SavedRunFile> {
   let assetId: string | null = null;
@@ -119,15 +121,25 @@ export async function saveRunFileAsset(
           contentType: opts.contentType,
           content: bytes,
           path: opts.path,
-          metadata: opts.metadata ?? null
+          metadata: opts.metadata ?? null,
+          ...(opts.projectId !== undefined && { projectId: opts.projectId }),
+          ...(opts.directory !== undefined && { directory: opts.directory })
         })
       );
     } catch (error) {
       assetError = errorMessage(error);
     }
   }
+  const effectiveContext =
+    opts.projectId !== undefined
+      ? {
+          userId: context.userId,
+          projectId: opts.projectId,
+          workspace: context.workspace
+        }
+      : context;
   const path = await ensureRunFile(
-    context,
+    effectiveContext,
     bytes,
     opts.path,
     opts.contentType,

@@ -935,6 +935,42 @@ void aRawCallSetsTheAccountAndTheToken(TestContext& t) {
   CHECK(!LocalTransferClient::carriesToken("cloudTransfer"));
 }
 
+// F16: malformed or type-mismatched JSON fields in transfer replies never throw.
+void malformedTransferRepliesDoNotThrow(TestContext& t) {
+  SignedInApp app;
+  FakeTransport transport([](const HttpRequest& req) {
+    if (req.url.find("cloudTransfer.send.capture") != std::string::npos) {
+      return ok({{"status", "captured"},
+                 {"transfer_id", "t1"},
+                 {"first_publication", "yes"},
+                 {"operations", nullptr},
+                 {"file_operations", 42},
+                 {"documents", "bad"},
+                 {"missing_files", nullptr}});
+    }
+    if (req.url.find("cloudTransfer.receive.capture") != std::string::npos) {
+      return ok({{"set_id", "s1"},
+                 {"documents", json::array({{{"status", "new"}, {"changed_files", "bad"}, {"missing_files", nullptr}}})},
+                 {"workspace_files", nullptr},
+                 {"cloud_deleted_workspace_files", 123}});
+    }
+    if (req.url.find("cloudTransfer.resume") != std::string::npos) {
+      return ok({{"sends", nullptr}, {"receives", "not-an-array"}});
+    }
+    return ok({{"status", "committed"}, {"result", nullptr}});
+  });
+  LocalTransferClient client(transport, kLocal, {}, *app.session);
+  const auto cap = client.captureSend("p1");
+  CHECK(cap.status == TransferStatus::Ok && cap.transferId == "t1" && !cap.firstPublication);
+  const auto rcap = client.captureReceive("p1");
+  CHECK(rcap.status == TransferStatus::Ok && rcap.documents.size() == 1 && rcap.documents[0].changedFiles == 0 &&
+        rcap.documents[0].missingFiles == 0);
+  const auto run = client.runSend("t1", {}, {}, {}, {}, {});
+  CHECK(run.status == TransferStatus::Ok && run.committed && run.cloudProjectId.empty());
+  const auto res = client.resume();
+  CHECK(res.status == TransferStatus::Ok && res.sends == 0 && res.receives == 0);
+}
+
 int main() {
   return account_test::runTests({
       {"callsTheLocalRouterForTheAccount", callsTheLocalRouterForTheAccount},
@@ -963,5 +999,6 @@ int main() {
       {"aRefusedDeletionAsksAgain", aRefusedDeletionAsksAgain},
       {"aRefusedDocumentKeepsOneRow", aRefusedDocumentKeepsOneRow},
       {"cancelsAReceive", cancelsAReceive},
+      {"malformedTransferRepliesDoNotThrow", malformedTransferRepliesDoNotThrow},
   });
 }

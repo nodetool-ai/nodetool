@@ -17,8 +17,8 @@
  */
 
 import type { ProcessingContext } from "@nodetool-ai/runtime";
-import type { Skill as SkillRow } from "@nodetool-ai/models";
-import type { CapabilityExport, CapabilityModule } from "./types.js";
+import type { CapabilityExport, CapabilityModule, CapabilityRun } from "./types.js";
+import { requireCapabilityMethod } from "./store-port.js";
 import {
   listSkillsSpec,
   loadSkillSpec,
@@ -62,9 +62,9 @@ function reservedNameError(name: string, verb: string): string {
   );
 }
 
-async function findSkill(userId: string, name: string) {
-  const { Skill } = await import("@nodetool-ai/models");
-  return Skill.findByName(userId, name);
+async function findSkill(run: CapabilityRun, userId: string, name: string) {
+  const getSkillByName = await requireCapabilityMethod(run, "getSkillByName");
+  return getSkillByName({ userId, name });
 }
 
 // ---------------------------------------------------------------------------
@@ -77,8 +77,8 @@ const listSkills: CapabilityExport = {
     const scope = requireUser(run.context);
     if ("error" in scope) return { success: false, error: scope.error };
     try {
-      const { Skill } = await import("@nodetool-ai/models");
-      const rows = await Skill.listByUser(scope.userId);
+      const listSkillsFn = await requireCapabilityMethod(run, "listSkills");
+      const rows = await listSkillsFn({ userId: scope.userId });
       const query = isString(params.query)
         ? params.query.trim().toLowerCase()
         : "";
@@ -146,7 +146,7 @@ const loadSkill: CapabilityExport = {
     const name = skillName(params.name);
     if (!name) return { success: false, error: "name is required" };
     try {
-      const skill = await findSkill(scope.userId, name);
+      const skill = await findSkill(run, scope.userId, name);
       if (skill) {
         return {
           success: true,
@@ -200,15 +200,15 @@ const createSkill: CapabilityExport = {
       return { success: false, error: reservedNameError(name, "overwritten") };
     }
     try {
-      if (await findSkill(scope.userId, name)) {
+      if (await findSkill(run, scope.userId, name)) {
         return {
           success: false,
           error: `A skill named "${name}" already exists. Use update_skill to change it.`
         };
       }
-      const { Skill } = await import("@nodetool-ai/models");
-      const skill = await Skill.create<SkillRow>({
-        user_id: scope.userId,
+      const createSkillFn = await requireCapabilityMethod(run, "createSkill");
+      const skill = await createSkillFn({
+        userId: scope.userId,
         name,
         description,
         content
@@ -232,7 +232,7 @@ const updateSkill: CapabilityExport = {
     const name = skillName(params.name);
     if (!name) return { success: false, error: "name is required" };
     try {
-      const skill = await findSkill(scope.userId, name);
+      const skill = await findSkill(run, scope.userId, name);
       if (!skill) {
         // A shipped name with no user row behind it is the immutable tier, and
         // says so — rather than the "no such skill" a plain lookup would give.
@@ -243,6 +243,7 @@ const updateSkill: CapabilityExport = {
       }
 
       const newName = skillName(params.new_name);
+      let nextName: string | undefined;
       if (newName && newName !== name) {
         if (isSystemSkillName(newName)) {
           return {
@@ -250,20 +251,28 @@ const updateSkill: CapabilityExport = {
             error: reservedNameError(newName, "renamed over")
           };
         }
-        if (await findSkill(scope.userId, newName)) {
+        if (await findSkill(run, scope.userId, newName)) {
           return {
             success: false,
             error: `A skill named "${newName}" already exists.`
           };
         }
-        skill.name = newName;
+        nextName = newName;
       }
-      if (isString(params.description)) {
-        skill.description = params.description.trim();
+      const updateSkillFn = await requireCapabilityMethod(run, "updateSkill");
+      const updated = await updateSkillFn({
+        userId: scope.userId,
+        id: skill.id,
+        ...(nextName !== undefined && { name: nextName }),
+        ...(isString(params.description) && {
+          description: params.description.trim()
+        }),
+        ...(isString(params.content) && { content: params.content })
+      });
+      if (!updated) {
+        return { success: false, error: `No skill named "${name}"` };
       }
-      if (isString(params.content)) skill.content = params.content;
-      await skill.save();
-      return { success: true, name: skill.name, skill_id: skill.id };
+      return { success: true, name: updated.name, skill_id: updated.id };
     } catch (e) {
       return { success: false, error: errorMessage(e) };
     }
@@ -282,14 +291,15 @@ const deleteSkill: CapabilityExport = {
     const name = skillName(params.name);
     if (!name) return { success: false, error: "name is required" };
     try {
-      const skill = await findSkill(scope.userId, name);
+      const skill = await findSkill(run, scope.userId, name);
       if (!skill) {
         if (isSystemSkillName(name)) {
           return { success: false, error: reservedNameError(name, "deleted") };
         }
         return { success: false, error: `No skill named "${name}"` };
       }
-      await skill.delete();
+      const deleteSkillFn = await requireCapabilityMethod(run, "deleteSkill");
+      await deleteSkillFn({ userId: scope.userId, id: skill.id });
       return { success: true, name };
     } catch (e) {
       return { success: false, error: errorMessage(e) };

@@ -20,6 +20,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <stop_token>
 #include <string>
 #include <vector>
 
@@ -135,21 +136,25 @@ public:
   // credential: it compares the generation file with the generation of the
   // tokens this app holds, adopts the record when they differ, and renews
   // the access token when it expires within kRefreshMarginMs.
-  Credential credentialForRequest();
+  // A stop requested while it waits or refreshes answers Offline.
+  Credential credentialForRequest(std::stop_token stop = {});
 
   // The request rule, and the request registered in the same step: when the
   // status is Ready, `cancel` is set at the moment this app moves to signed
   // out, by its own sign-out or by noticing the other app's. The request
   // layer starts the request only while `cancel` is unset and aborts it when
   // it turns true. Keep the returned `cancel` for the life of the request.
-  Authorization authorizeRequest();
+  Authorization authorizeRequest(std::stop_token stop = {});
 
   // The refresh algorithm, steps 1 to 7.
   //
   // `rejectedAccessToken` is a token the server just refused. The record's
   // token is adopted without a server call only when it differs, so a
   // revoked token is never reused because it has not expired.
-  RefreshOutcome refresh(std::string_view rejectedAccessToken = {});
+  //
+  // A stop requested while it waits for `operationMutex_` or `account.lock`,
+  // or while the server call runs, answers Offline and writes nothing.
+  RefreshOutcome refresh(std::string_view rejectedAccessToken = {}, std::stop_token stop = {});
 
   // The local sign-out steps, which always complete, then one attempt to end
   // every pending session on the server.
@@ -235,7 +240,7 @@ private:
   // The token endpoint is bound to another origin than the session.
   const bool endpointMismatch_;
 
-  std::mutex operationMutex_;
+  std::timed_mutex operationMutex_;
   // Guards held_, cachedStatus_, requests_ and unsavedHandles_.
   std::mutex mutex_;
   std::optional<Held> held_;

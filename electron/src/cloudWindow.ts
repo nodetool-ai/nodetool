@@ -87,6 +87,10 @@ export class CloudWindow {
   private cancelClose: (() => void) | null = null;
   /** Documents asked for while the window writes its drafts. They open once it is gone. */
   private queued: CloudDocumentRef[] = [];
+  /** Waiters for an explicit flush-and-close before app quit or update restart. */
+  private closeWaiters: Array<(closed: boolean) => void> = [];
+  /** When true, a draft-flush timeout keeps the cloud window open and resolves false. */
+  private abortOnCloseTimeout = false;
   /**
    * Every page this launch opened as a cloud window, closed ones included.
    * Electron never reuses a webContents id within a process, so the set
@@ -218,6 +222,62 @@ export class CloudWindow {
     }
   }
 
+  /** Whether a cloud window is currently open on screen. */
+  hasOpenWindow(): boolean {
+    return this.window !== null && !this.window.isDestroyed();
+  }
+
+  /**
+   * Flushes in-memory drafts in a ready cloud window before closing it for
+   * app quit or update installation. When `abortOnTimeout` is true, a flush
+   * timeout leaves the window open and resolves `false` instead of destroying
+   * unsaved drafts.
+   */
+  flushAndClose(options: { readonly abortOnTimeout?: boolean } = {}): Promise<boolean> {
+    const window = this.window;
+    this.queued = [];
+    if (!window || window.isDestroyed()) {
+      return Promise.resolve(true);
+    }
+    if (!this.ready) {
+      this.closeWindow();
+      return Promise.resolve(true);
+    }
+    const abortOnTimeout = options.abortOnTimeout === true;
+    return new Promise<boolean>((resolve) => {
+      this.closeWaiters.push(resolve);
+      if (!this.cancelClose) {
+        this.abortOnCloseTimeout = abortOnTimeout;
+        this.deps.log("Flushing cloud window drafts before closing");
+        this.cancelClose = this.deps.after(CLOSE_GRACE_MS, () => {
+          if (this.window !== window) {
+            return;
+          }
+          if (this.abortOnCloseTimeout) {
+            this.deps.log(
+              "The cloud window did not finish writing its drafts in time; aborting close to preserve drafts",
+              "warn",
+            );
+            this.cancelClose = null;
+            this.abortOnCloseTimeout = false;
+            const waiters = this.closeWaiters;
+            this.closeWaiters = [];
+            for (const finish of waiters) {
+              finish(false);
+            }
+            return;
+          }
+          this.deps.log("The cloud window did not finish writing its drafts in time", "warn");
+          this.closeWindow();
+        });
+        window.sendClosing();
+      } else if (!abortOnTimeout) {
+        // An unstoppable shutdown overrides a prior abort-on-timeout preference.
+        this.abortOnCloseTimeout = false;
+      }
+    });
+  }
+
   dispose(): void {
     this.queued = [];
     this.closeWindow();
@@ -249,6 +309,11 @@ export class CloudWindow {
   /** The window is gone: its state is dropped and the documents that waited for it open. */
   private windowClosed(): void {
     this.forget();
+    const waiters = this.closeWaiters;
+    this.closeWaiters = [];
+    for (const resolve of waiters) {
+      resolve(true);
+    }
     const queued = this.queued;
     this.queued = [];
     for (const document of queued) {
@@ -262,6 +327,7 @@ export class CloudWindow {
   private forget(): void {
     this.cancelClose?.();
     this.cancelClose = null;
+    this.abortOnCloseTimeout = false;
     this.window = null;
     this.origin = null;
     this.ready = false;

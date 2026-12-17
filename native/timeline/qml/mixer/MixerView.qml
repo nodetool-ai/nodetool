@@ -44,12 +44,15 @@ Ui.Surface {
         }
         Controls.ScrollBar.horizontal: Ui.ScrollBar {}
     }
-    Ui.Text { role: Ui.Typography.SansLabel;
-        visible: channels.count===0; x: Ui.Metrics.md; width: channels.width-2*Ui.Metrics.md
+    // Centered in the space the strips would fill, left of the pinned master.
+    Ui.EmptyState {
+        objectName: "mixerEmptyState"
+        visible: channels.count===0
+        x: channels.x + (channels.width - width) / 2
         anchors.verticalCenter: parent.verticalCenter
-        text: "No audio or MIDI tracks\nAdd an audio or MIDI track to mix it here."
-        horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap
-        tone: Ui.Text.Secondary;
+        maxTextWidth: Math.max(0, Math.min(Ui.Metrics.dialogCompactWidth, channels.width - 2*Ui.Metrics.lg))
+        title: "No audio or MIDI tracks"
+        message: "Add an audio or MIDI track to mix it here."
     }
     // The master sits pinned right of the strips on a canvas-tinted gutter.
     Rectangle {

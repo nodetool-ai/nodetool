@@ -231,6 +231,10 @@ export {
   RelightImageNode,
   VectorizeImageNode,
   SegmentImageNode,
+  GenerateLayeredSvgNode,
+  VideoToImageNode,
+  DecomposeLayersNode,
+  PerceptionMapNode,
   IMAGE_NODES
 } from "@nodetool-ai/image-nodes/nodes/image";
 export {

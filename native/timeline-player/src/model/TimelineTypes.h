@@ -9,6 +9,7 @@
 // any field that this projection does not hold.
 
 #include "model/generated/TimelineSchema.h"
+#include "model/TimelineMedia.h"
 
 #include <QJsonObject>
 #include <QString>
@@ -221,6 +222,7 @@ struct Clip {
     std::string audioPath;
     // Resolved for this session only; never serialized into the document.
     std::string generatedMattePath;
+    ClipMedia media;
     // Groups, animations, repeaters, mattes and the other scene fields,
     // parsed once from `node` (src/scene/ClipScene.h). Null: none of them.
     // Shared, because each copy of the row (a snapshot, an audio plan, a
@@ -233,6 +235,8 @@ struct Clip {
 };
 
 struct Timeline {
+    // Load results and models can adopt the same immutable media plan.
+    std::shared_ptr<const TimelineMedia> pendingMedia;
     std::string id;
     std::string name;
     double fps = 30.0;

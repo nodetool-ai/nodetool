@@ -487,7 +487,8 @@ private slots:
             }
         }
         auto raw = result.doc; raw.insert("clips", QJsonArray{clip});
-        const auto parsed = nt::parseTimelineJson(QJsonDocument(raw).toJson()); QVERIFY(parsed.timeline);
+        const auto parsed = nt::parseTimelineJson(QJsonDocument(raw).toJson());
+        if (!parsed.timeline) { QFAIL("video hold parses"); }
         const auto& typed = parsed.timeline->clips[0];
         for (double t : {0.0, 2000.0, 5000.0, 11000.0}) {
             QCOMPARE(nt::speed::clipRemapSourceMs(typed, t).value_or(-1), 200.0);
@@ -496,8 +497,19 @@ private slots:
         }
         const auto segments = nt::speed::timeRemapAudioSegments(typed);
         QCOMPARE(segments.size(), size_t{1}); QCOMPARE(segments[0].rate, 0.0); QVERIFY(segments[0].reverse);
-        const auto plan = nt::audio::buildMixPlan(*parsed.timeline);
-        QCOMPARE(plan.voices.size(), size_t{1}); QVERIFY(plan.voices[0].videoOwnAudio); QVERIFY(plan.voices[0].silent);
+        // Video tracks never produce audio voices directly; a frame hold on an audio clip stays silent.
+        const auto videoPlan = nt::audio::buildMixPlan(*parsed.timeline);
+        QCOMPARE(videoPlan.voices.size(), size_t{0});
+        QJsonObject audioHold = clip;
+        audioHold.insert("mediaType", "audio");
+        audioHold.insert("trackId", "a1");
+        auto rawAudio = result.doc;
+        rawAudio.insert("tracks", QJsonArray{QJsonObject{{"id", "a1"}, {"type", "audio"}, {"index", 0}}});
+        rawAudio.insert("clips", QJsonArray{audioHold});
+        const auto parsedAudio = nt::parseTimelineJson(QJsonDocument(rawAudio).toJson());
+        if (!parsedAudio.timeline) { QFAIL("audio hold parses"); }
+        const auto plan = nt::audio::buildMixPlan(*parsedAudio.timeline);
+        QCOMPARE(plan.voices.size(), size_t{1}); QVERIFY(plan.voices[0].silent);
         std::array<float, 2000> input; input.fill(0.5f);
         nt::audio::VoicePcm pcm; pcm.linear = input.data(); pcm.linearCount = 1000;
         std::array<float, 200> output; output.fill(1);

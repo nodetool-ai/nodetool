@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstring>
 #include <exception>
 #include <stdexcept>
 
@@ -30,20 +31,52 @@ public:
       : charge_(std::move(charge)), bytes_(std::move(bytes)) {}
   uint8_t* data() override { return bytes_.data(); }
   size_t size() const override { return bytes_.size(); }
-  // A transfer to another length. The charge follows the bytes, but never
-  // drops below the adoption minimum, so the JavaScript cap keeps bounding
-  // the number of adopted buffers. A growth the caps cannot take is refused.
+  // A transfer to another length. The charge follows the vector's retained
+  // capacity, never dropping below the adoption minimum, so the JavaScript cap
+  // keeps bounding both retained bytes and the count of adopted buffers. A
+  // growth the caps cannot take is refused.
   uint8_t* resize(size_t size) noexcept override {
     const uint64_t before = charge_.bytes();
-    if (!charge_.resize(std::max<uint64_t>(size, ResultConversion::kAdoptMinimum))) return nullptr;
+    const size_t oldSize = bytes_.size();
+    if (size > bytes_.capacity()) {
+      const uint64_t want = std::max<uint64_t>(size, ResultConversion::kAdoptMinimum);
+      if (want > before && !charge_.resize(want)) return nullptr;
+      std::vector<uint8_t> next;
+      try {
+        next.reserve(size);
+        next.resize(size);
+      } catch (...) {
+        (void)charge_.resize(before);
+        return nullptr;
+      }
+      if (oldSize > 0) {
+        std::memcpy(next.data(), bytes_.data(), oldSize);
+      }
+      const uint64_t actual =
+          std::max<uint64_t>(std::max<uint64_t>(next.size(), next.capacity()), ResultConversion::kAdoptMinimum);
+      if (actual != charge_.bytes() && !charge_.resize(actual)) {
+        (void)charge_.resize(before);
+        return nullptr;
+      }
+      bytes_.swap(next);
+      return bytes_.data();
+    }
     try {
-      const size_t old = bytes_.size();
       bytes_.resize(size);
-      if (size < old) bytes_.shrink_to_fit();
     } catch (...) {
-      charge_.resize(before);
       return nullptr;
     }
+    if (size < oldSize) {
+      try {
+        bytes_.shrink_to_fit();
+      } catch (...) {
+        (void)charge_.resize(
+            std::max<uint64_t>(std::max<uint64_t>(bytes_.size(), bytes_.capacity()), ResultConversion::kAdoptMinimum));
+        return bytes_.data();
+      }
+    }
+    (void)charge_.resize(
+        std::max<uint64_t>(std::max<uint64_t>(bytes_.size(), bytes_.capacity()), ResultConversion::kAdoptMinimum));
     return bytes_.data();
   }
 
@@ -74,9 +107,12 @@ nodetool::jobs::RunnerAccount& ResultConversion::runner() const {
 
 js::Value ResultConversion::adoptBytes(std::vector<uint8_t> bytes) {
   if (bytes.size() < kAdoptMinimum) return copyBytes(bytes.data(), bytes.size());
+  // Charge the vector's retained heap capacity (not just its logical length)
+  // while the adopted ArrayBuffer still exposes `bytes.size()` as its length.
   // The charge moves before the native one is released, in one transaction.
+  const uint64_t retained = std::max<uint64_t>(bytes.size(), bytes.capacity());
   ExternalCharge charge = chargeWithCollection(engine_, [&] {
-    return reservation_ ? reservation_.transferToJavaScript(bytes.size()) : runner().reserveJavaScript(bytes.size());
+    return reservation_ ? reservation_.transferToJavaScript(retained) : runner().reserveJavaScript(retained);
   });
   return engine_.adoptBytes(std::make_unique<ChargedBytes>(std::move(bytes), std::move(charge)));
 }

@@ -1,6 +1,7 @@
 #include "nodetool/graph_runner.h"
 
 #include "host/capabilities.h"
+#include "host/model_call_grants.h"
 #include "host/provider_job_grants.h"
 #include "js/engine.h"
 #include "kernel/actor.h"
@@ -29,6 +30,14 @@
 
 #if !defined(_WIN32)
 #include <pthread.h>
+#else
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
 #endif
 
 using nodetool::jobs::AdmissionLedger;
@@ -37,6 +46,40 @@ namespace gr {
 namespace {
 
 using Clock = std::chrono::steady_clock;
+
+#if defined(_WIN32)
+std::filesystem::path utf8Path(const std::string& utf8) {
+  if (utf8.empty()) return {};
+  const int needed = MultiByteToWideChar(CP_UTF8, 0, utf8.data(), static_cast<int>(utf8.size()), nullptr, 0);
+  if (needed <= 0) return std::filesystem::path(utf8);
+  std::wstring wide(static_cast<std::size_t>(needed), L'\0');
+  (void)MultiByteToWideChar(CP_UTF8, 0, utf8.data(), static_cast<int>(utf8.size()), wide.data(), needed);
+  return std::filesystem::path(std::move(wide));
+}
+
+std::string pathToUtf8(const std::filesystem::path& path) {
+  const std::wstring wide = path.wstring();
+  if (wide.empty()) return {};
+  const int needed =
+      WideCharToMultiByte(CP_UTF8, 0, wide.data(), static_cast<int>(wide.size()), nullptr, 0, nullptr, nullptr);
+  if (needed <= 0) return {};
+  std::string out(static_cast<std::size_t>(needed), '\0');
+  (void)WideCharToMultiByte(CP_UTF8, 0, wide.data(), static_cast<int>(wide.size()), out.data(), needed, nullptr, nullptr);
+  return out;
+}
+
+std::filesystem::path bundleAssetsPathFor(const std::string& bundlePath) {
+  const std::filesystem::path p = utf8Path(bundlePath);
+  return p.parent_path() / (p.stem().wstring() + L".assets");
+}
+#else
+std::filesystem::path utf8Path(const std::string& utf8) { return std::filesystem::path(utf8); }
+std::string pathToUtf8(const std::filesystem::path& path) { return path.string(); }
+std::filesystem::path bundleAssetsPathFor(const std::string& bundlePath) {
+  const std::filesystem::path p(bundlePath);
+  return p.parent_path() / (p.stem().string() + ".assets");
+}
+#endif
 
 const char* kLog = "graph-runner";
 
@@ -82,6 +125,9 @@ constexpr auto kCancelGrace = std::chrono::milliseconds(500);
 // sent right after a load or a run then starts at once instead of waiting
 // for the whole spare load.
 constexpr auto kSpareIdleDelay = std::chrono::milliseconds(1000);
+// Service calls that leave the heap 1.25 times its collected size start a
+// collection only after the queue stays empty this long.
+constexpr auto kCollectIdleDelay = std::chrono::milliseconds(100);
 // Types the guest has but the kernel rejects (README: what A1 does not
 // support). Controlled node classes are excluded at load time.
 const std::set<std::string> kRejectedTypes = {};
@@ -278,6 +324,10 @@ struct GraphRunner::Impl {
   void load(bool asSpare = false);
   void runJob(Job& job);
   void runServiceCall(ServiceCall& call);
+  // Worker thread only: whether service calls grew the heap past the bound
+  // since the last collection, and the collection itself.
+  bool wantsIdleCollect();
+  void collectWhenIdle();
   bool isStopping() const;
   bool interruptRequested();
 
@@ -312,6 +362,14 @@ struct GraphRunner::Impl {
   // runner lacks (the guest's `requires` flag), with the reason.
   std::map<std::string, std::string> unavailable;
   int loads = 0;
+  // Collections after service calls. Guarded by `mutex`.
+  int idleCollections = 0;
+  // Worker thread only. A service call ran since the last idle collection.
+  bool callsSinceCollect = false;
+  // Worker thread only. The heap after the last collection of
+  // `collectedEngine`, which is compared by address only.
+  const js::Engine* collectedEngine = nullptr;
+  size_t collectedHeapBytes = 0;
   // The worker thread's loop while the worker runs. cancel() and teardown
   // wake it when it sleeps until a timer is due.
   Loop* workerLoop = nullptr;
@@ -383,7 +441,7 @@ void GraphRunner::Impl::load(bool asSpare) {
   double firstNodeMs = 0;
   try {
     if (bundle.empty()) {
-      std::ifstream in(bundlePath, std::ios::binary | std::ios::ate);
+      std::ifstream in(utf8Path(bundlePath), std::ios::binary | std::ios::ate);
       if (!in) throw std::runtime_error("cannot read guest bundle " + bundlePath);
       bundle.resize(static_cast<size_t>(in.tellg()));
       in.seekg(0);
@@ -413,6 +471,7 @@ void GraphRunner::Impl::load(bool asSpare) {
       return std::string("null");
     };
     host::grantProviderJobs(options, guestOptions.context, [run = currentRun] { return run->get(); });
+    host::grantModelCall(options, guestOptions.context);
     const auto grantedCancellation = options.context.cancelled;
     // native-rules #12: lambda captures raw this and is stored in guest options, runs later
     guestOptions.context.cancelled = [this, grantedCancellation] {
@@ -425,6 +484,18 @@ void GraphRunner::Impl::load(bool asSpare) {
     guestMs = msSince(guestStart);
     const auto catalogStart = Clock::now();
     next->catalog = std::make_unique<GuestCatalog>(*next->guest);
+    const bool providersGranted = [](const HostOptions& opts) {
+      if (opts.fakeProviders || opts.providerJobs) return true;
+      auto hasProvider = [](const auto& map) {
+        for (const auto& [name, _] : map) {
+          if (name.starts_with("provider:") || name.starts_with("prediction:")) return true;
+        }
+        return false;
+      };
+      return hasProvider(opts.context.operations) || hasProvider(opts.context.asyncOperations) ||
+             hasProvider(opts.context.binaryAsyncOperations);
+    }(options);
+    const bool sqliteGranted = !options.sqliteDirectory.empty();
     for (const auto& type : next->catalog->types()) {
       if (kRejectedTypes.count(type)) continue;
       const auto describeStart = Clock::now();
@@ -440,18 +511,27 @@ void GraphRunner::Impl::load(bool asSpare) {
         missing[type] = std::move(reason);
         continue;
       }
+      if (flags->value("requires_provider", false) && !providersGranted) {
+        missing[type] = "a provider bridge (daemon sidecar or server)";
+        continue;
+      }
+      if (flags->value("requires_sqlite", false) && !sqliteGranted) {
+        missing[type] = "a SQLite directory (HostOptions::sqliteDirectory)";
+        continue;
+      }
       types.insert(type);
     }
     catalogMs = msSince(catalogStart);
     if (!asSpare && options.writeTypeSnapshot && !options.bundleAssetsDir.empty()) {
       const std::string snapshot = next->guest->typeSnapshot();
       if (snapshot != "null") {
-        const std::filesystem::path target = std::filesystem::path(options.bundleAssetsDir) / "types.json";
-        const std::filesystem::path staged = target.string() + ".tmp";
+        const std::filesystem::path target = utf8Path(options.bundleAssetsDir) / "types.json";
+        std::filesystem::path staged = target;
+        staged += ".tmp";
         {
           std::ofstream out(staged, std::ios::binary | std::ios::trunc);
           out << snapshot;
-          if (!out) throw std::runtime_error("cannot write " + staged.string());
+          if (!out) throw std::runtime_error("cannot write " + pathToUtf8(staged));
         }
         std::filesystem::rename(staged, target);
       }
@@ -522,6 +602,15 @@ void GraphRunner::Impl::work() {
       if (wantsSpare() && !changed.wait_for(lock, kSpareIdleDelay, [this, &hasWork] { return stopping || hasWork(); })) {
         lock.unlock();
         load(true);
+        lock.lock();
+      }
+      // A call's garbage would wait for the next threshold collection, which a
+      // large heap sets far above its live size. Collect it while no call
+      // waits: a collection cannot be interrupted once it starts.
+      if (!hasWork() && !stopping && wantsIdleCollect() &&
+          !changed.wait_for(lock, kCollectIdleDelay, [this, &hasWork] { return stopping || hasWork(); })) {
+        lock.unlock();
+        collectWhenIdle();
         lock.lock();
       }
       changed.wait(lock, [this, &hasWork] { return stopping || hasWork(); });
@@ -814,6 +903,11 @@ void GraphRunner::Impl::runServiceCall(ServiceCall& call) {
   bool unknownState = false;
   ServiceCallResult outcome;
   const std::string runLabel = "service:" + std::to_string(call.id);
+  if (context->engine.get() != collectedEngine) {
+    // The first call on a context: the loaded heap is the bound's base.
+    collectedEngine = context->engine.get();
+    collectedHeapBytes = context->engine->heapBytes();
+  }
   {
     Guest& guest = *context->guest;
     js::Engine& engine = *context->engine;
@@ -978,6 +1072,20 @@ void GraphRunner::Impl::runServiceCall(ServiceCall& call) {
     context.reset();
   }
   deliver(std::move(outcome));
+  if (context) callsSinceCollect = true;
+}
+
+bool GraphRunner::Impl::wantsIdleCollect() {
+  if (!callsSinceCollect || !context || context->engine.get() != collectedEngine) return false;
+  return context->engine->heapBytes() > collectedHeapBytes + collectedHeapBytes / 4;
+}
+
+void GraphRunner::Impl::collectWhenIdle() {
+  context->engine->collectGarbage();
+  collectedHeapBytes = context->engine->heapBytes();
+  callsSinceCollect = false;
+  std::lock_guard lock(mutex);
+  ++idleCollections;
 }
 
 std::shared_ptr<AdmissionLedger> newAdmissionLedger(AdmissionLimits limits) {
@@ -990,9 +1098,9 @@ std::shared_ptr<AdmissionLedger> newAdmissionLedger(AdmissionLimits limits) {
 
 GraphRunner::GraphRunner(std::string bundlePath, HostOptions options) {
   if (options.bundleAssetsDir.empty()) {
-    std::string dir = defaultBundleAssetsDir(bundlePath);
+    const std::filesystem::path dir = bundleAssetsPathFor(bundlePath);
     std::error_code ec;
-    if (std::filesystem::is_directory(dir, ec)) options.bundleAssetsDir = std::move(dir);
+    if (std::filesystem::is_directory(dir, ec)) options.bundleAssetsDir = pathToUtf8(dir);
   }
   impl_ = std::make_unique<Impl>(std::move(bundlePath), std::move(options));
 }
@@ -1101,21 +1209,37 @@ void GraphRunner::submit(std::string jobId, std::string workflowId, std::string 
 }
 
 bool GraphRunner::cancel(const std::string& jobId) {
-  std::lock_guard lock(impl_->mutex);
-  if (impl_->active && impl_->active->id == jobId && !impl_->active->finished) {
-    if (!impl_->active->cancelRequested.exchange(true)) {
-      // The request and its deadline are published together. The loop is
-      // woken after the cancel state is unlocked.
-      impl_->cancelState.request(impl_->active->generation, Clock::now() + kCancelGrace);
-      if (impl_->workerLoop) impl_->workerLoop->wake();
-    }
-    return true;
-  }
-  for (auto& job : impl_->queue) {
-    if (job->id == jobId) {
-      job->cancelRequested = true;
+  std::shared_ptr<Job> queued;
+  {
+    std::lock_guard lock(impl_->mutex);
+    if (impl_->active && impl_->active->id == jobId && !impl_->active->finished) {
+      if (!impl_->active->cancelRequested.exchange(true)) {
+        // The request and its deadline are published together. The loop is
+        // woken after the cancel state is unlocked.
+        impl_->cancelState.request(impl_->active->generation, Clock::now() + kCancelGrace);
+        if (impl_->workerLoop) impl_->workerLoop->wake();
+      }
       return true;
     }
+    for (auto it = impl_->queue.begin(); it != impl_->queue.end(); ++it) {
+      if ((*it)->id == jobId) {
+        queued = std::move(*it);
+        impl_->queue.erase(it);
+        queued->cancelRequested = true;
+        queued->finished = true;
+        break;
+      }
+    }
+  }
+  if (queued) {
+    try {
+      queued->handler(dumpWire(jobUpdate(*queued, "cancelled", ""), Json::error_handler_t::replace), true);
+    } catch (const std::exception& e) {
+      logLine("WARN", kLog, std::string("queued cancel handler threw: ") + e.what());
+    } catch (...) {
+      logLine("WARN", kLog, "queued cancel handler threw an unknown exception");
+    }
+    return true;
   }
   return false;
 }
@@ -1219,10 +1343,14 @@ int GraphRunner::contextLoads() const {
   return impl_->loads;
 }
 
+int GraphRunner::idleCollections() const {
+  std::lock_guard lock(impl_->mutex);
+  return impl_->idleCollections;
+}
+
 std::vector<uint8_t> compileBundle(const std::string& source, const std::string& filename) {
   auto engine = js::createQuickJsEngine();
-  Guest guest(*engine);
-  return guest.compile(source, filename);
+  return Guest::compile(*engine, source, filename);
 }
 
 bool isBundleBytecode(const std::vector<uint8_t>& bundle) { return Guest::isBytecode(bundle); }

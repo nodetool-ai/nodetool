@@ -9,6 +9,7 @@
 #include <QQuickRenderTarget>
 #include <QQuickWindow>
 #include <QtTest>
+#include <cmath>
 #include <memory>
 
 namespace {
@@ -359,6 +360,54 @@ private slots:
         h.sendMouse(QEvent::MouseButtonRelease, secondStart + QPoint(-50, 0), Qt::LeftButton, Qt::NoButton);
         h.render();
         QCOMPARE(h.store.requestedLeft(), 320.0);
+    }
+
+    // A new title for a registered panel reaches its tab without a layout change.
+    void renamedPanelUpdatesItsTab() {
+        DockHarness h;
+        QVERIFY2(h.rootObject != nullptr, qPrintable(h.error));
+        QQuickItem *tab = named(h.root(), QStringLiteral("dockTab_revisions"));
+        QVERIFY(tab);
+        const auto hasText = [](QQuickItem *item, const QString &text) {
+            QList<QQuickItem *> pending{item};
+            while (!pending.isEmpty()) {
+                QQuickItem *next = pending.takeLast();
+                if (next->property("text").toString() == text) { return true; }
+                pending.append(next->childItems());
+            }
+            return false;
+        };
+        QVERIFY(hasText(tab, QStringLiteral("Revisions")));
+        const int revision = h.store.layoutRevision();
+        h.store.registerPanel(QStringLiteral("revisions"), QStringLiteral("History"), QStringLiteral("history"), QStringLiteral("left"));
+        h.render();
+        QVERIFY(h.store.layoutRevision() > revision);
+        QVERIFY(hasText(tab, QStringLiteral("History")));
+    }
+
+    // A group pair drag keeps the total weight, so the groups must follow the
+    // weights themselves, not only their sum.
+    void groupPairResizeFollowsTheDrag() {
+        DockHarness h;
+        QVERIFY2(h.rootObject != nullptr, qPrintable(h.error));
+        QVERIFY(h.store.splitPanelZone(QStringLiteral("revisions"), QStringLiteral("left"), QStringLiteral("left-main"), QStringLiteral("bottom")));
+        h.render();
+        QQuickItem *hierarchyPanel = named(h.root(), QStringLiteral("panel_hierarchy"));
+        QQuickItem *revisionsPanel = named(h.root(), QStringLiteral("panel_revisions"));
+        QQuickItem *handle = named(h.root(), QStringLiteral("dockResizeGroups_left_0"));
+        QVERIFY(hierarchyPanel && revisionsPanel && handle);
+        QVERIFY(hierarchyPanel->isVisible() && revisionsPanel->isVisible());
+        const double hierarchyHeight = hierarchyPanel->height();
+        const double revisionsHeight = revisionsPanel->height();
+        const QPoint start = handle->mapToScene(QPointF(handle->width() / 2.0, handle->height() / 2.0)).toPoint();
+        h.sendMouse(QEvent::MouseButtonPress, start, Qt::LeftButton, Qt::LeftButton);
+        h.sendMouse(QEvent::MouseMove, start + QPoint(0, 30), Qt::NoButton, Qt::LeftButton);
+        h.render();
+        QVERIFY2(std::abs(hierarchyPanel->height() - hierarchyHeight - 30) < 0.001,
+            qPrintable(QString("hierarchy %1 -> %2").arg(hierarchyHeight).arg(hierarchyPanel->height())));
+        QVERIFY(std::abs(revisionsPanel->height() - revisionsHeight + 30) < 0.001);
+        h.sendMouse(QEvent::MouseButtonRelease, start + QPoint(0, 30), Qt::LeftButton, Qt::NoButton);
+        h.render();
     }
 };
 

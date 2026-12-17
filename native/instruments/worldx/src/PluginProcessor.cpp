@@ -82,6 +82,27 @@ WorldXAudioProcessor::WorldXAudioProcessor()
     : AudioProcessor(BusesProperties().withOutput("Output", juce::AudioChannelSet::stereo(), true)),
       apvts(*this, nullptr, "WORLDX_STATE", createParameterLayout())
 {
+    pInstrument   = apvts.getRawParameterValue(param::instrument);
+    pScale        = apvts.getRawParameterValue(param::scale);
+    pRootNote     = apvts.getRawParameterValue(param::rootNote);
+    pSpaceType    = apvts.getRawParameterValue(param::spaceType);
+    pExpression   = apvts.getRawParameterValue(param::expression);
+    pExciter      = apvts.getRawParameterValue(param::exciter);
+    pBodyRes      = apvts.getRawParameterValue(param::bodyRes);
+    pJawari       = apvts.getRawParameterValue(param::jawari);
+    pVibratoDepth = apvts.getRawParameterValue(param::vibratoDepth);
+    pVibratoRate  = apvts.getRawParameterValue(param::vibratoRate);
+    pGlideSec     = apvts.getRawParameterValue(param::glideSec);
+    pLegatoMode   = apvts.getRawParameterValue(param::legatoMode);
+    pSympathetic  = apvts.getRawParameterValue(param::sympathetic);
+    pDroneLevel   = apvts.getRawParameterValue(param::droneLevel);
+    pReverbMix    = apvts.getRawParameterValue(param::reverbMix);
+    pReverbDecay  = apvts.getRawParameterValue(param::reverbDecay);
+    pEchoMix      = apvts.getRawParameterValue(param::echoMix);
+    pEchoTime     = apvts.getRawParameterValue(param::echoTime);
+    pEchoFeedback = apvts.getRawParameterValue(param::echoFeedback);
+    pMasterGainDb = apvts.getRawParameterValue(param::masterGainDb);
+
     applyFactoryPreset(0);
 }
 
@@ -104,35 +125,63 @@ bool WorldXAudioProcessor::isBusesLayoutSupported(const BusesLayout& layouts) co
 
 SynthParams WorldXAudioProcessor::readCurrentParams() const noexcept
 {
-    SynthParams p;
-    auto getF = [this](const char* id) -> float
-    {
-        if (auto* v = apvts.getRawParameterValue(id))
-            return v->load();
-        return 0.0f;
-    };
+    static_assert(std::atomic<float>::is_always_lock_free, "Atomic float must be lock-free on audio thread");
+    constexpr auto relaxed = std::memory_order_relaxed;
 
-    p.instrument   = static_cast<InstrumentType>(static_cast<int>(std::round(getF(param::instrument))));
-    p.scale        = static_cast<dsp::ScaleType>(static_cast<int>(std::round(getF(param::scale))));
-    p.rootNote     = static_cast<int>(std::round(getF(param::rootNote)));
-    p.spaceType    = static_cast<dsp::SpaceType>(static_cast<int>(std::round(getF(param::spaceType))));
-    p.expression   = getF(param::expression);
-    p.exciter      = getF(param::exciter);
-    p.bodyRes      = getF(param::bodyRes);
-    p.jawari       = getF(param::jawari);
-    p.vibratoDepth = getF(param::vibratoDepth);
-    p.vibratoRate  = getF(param::vibratoRate);
-    p.glideSec     = getF(param::glideSec);
-    p.legatoMode   = getF(param::legatoMode) >= 0.5f;
-    p.sympathetic  = getF(param::sympathetic);
-    p.droneLevel   = getF(param::droneLevel);
-    p.reverbMix    = getF(param::reverbMix);
-    p.reverbDecay  = getF(param::reverbDecay);
-    p.echoMix      = getF(param::echoMix);
-    p.echoTime     = getF(param::echoTime);
-    p.echoFeedback = getF(param::echoFeedback);
-    p.masterGainDb = getF(param::masterGainDb);
+    SynthParams p;
+    p.instrument   = static_cast<InstrumentType>(static_cast<int>(std::round(pInstrument->load(relaxed))));
+    p.scale        = static_cast<dsp::ScaleType>(static_cast<int>(std::round(pScale->load(relaxed))));
+    p.rootNote     = static_cast<int>(std::round(pRootNote->load(relaxed)));
+    p.spaceType    = static_cast<dsp::SpaceType>(static_cast<int>(std::round(pSpaceType->load(relaxed))));
+    p.expression   = pExpression->load(relaxed);
+    p.exciter      = pExciter->load(relaxed);
+    p.bodyRes      = pBodyRes->load(relaxed);
+    p.jawari       = pJawari->load(relaxed);
+    p.vibratoDepth = pVibratoDepth->load(relaxed);
+    p.vibratoRate  = pVibratoRate->load(relaxed);
+    p.glideSec     = pGlideSec->load(relaxed);
+    p.legatoMode   = pLegatoMode->load(relaxed) >= 0.5f;
+    p.sympathetic  = pSympathetic->load(relaxed);
+    p.droneLevel   = pDroneLevel->load(relaxed);
+    p.reverbMix    = pReverbMix->load(relaxed);
+    p.reverbDecay  = pReverbDecay->load(relaxed);
+    p.echoMix      = pEchoMix->load(relaxed);
+    p.echoTime     = pEchoTime->load(relaxed);
+    p.echoFeedback = pEchoFeedback->load(relaxed);
+    p.masterGainDb = pMasterGainDb->load(relaxed);
     return p;
+}
+
+void WorldXAudioProcessor::handleMidiMessage(const juce::MidiMessage& msg) noexcept
+{
+    if (msg.isNoteOn())
+        engine.noteOn(msg.getNoteNumber(), msg.getFloatVelocity());
+    else if (msg.isNoteOff())
+        engine.noteOff(msg.getNoteNumber());
+    else if (msg.isController())
+    {
+        if (msg.getControllerNumber() == 1)
+            engine.setModWheel(static_cast<float>(msg.getControllerValue()) / 127.0f);
+        else if (msg.getControllerNumber() == 64)
+            engine.setSustainPedal(msg.getControllerValue() >= 64);
+        else if (msg.getControllerNumber() == 120)
+            engine.reset();
+        else if (msg.getControllerNumber() == 123)
+            engine.allNotesOff();
+    }
+    else if (msg.isPitchWheel())
+    {
+        const float bendNorm = (static_cast<float>(msg.getPitchWheelValue()) - 8192.0f) / 8192.0f;
+        engine.setPitchBend(bendNorm * 2.0f); // ±2 semitones expressive world pitch bend
+    }
+    else if (msg.isAllSoundOff())
+    {
+        engine.reset();
+    }
+    else if (msg.isAllNotesOff())
+    {
+        engine.allNotesOff();
+    }
 }
 
 void WorldXAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midiMessages)
@@ -142,6 +191,8 @@ void WorldXAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::
     const int numSamples = buffer.getNumSamples();
     const int numChannels = buffer.getNumChannels();
     buffer.clear();
+    if (numChannels <= 0)
+        return;
 
 #if !NT_JUCE_IN_PROCESS
     keyboardState.processNextMidiBuffer(midiMessages, 0, numSamples, true);
@@ -158,35 +209,28 @@ void WorldXAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::
     {
         while (midiIt != midiEnd && (*midiIt).samplePosition <= sample)
         {
-            const auto msg = (*midiIt).getMessage();
-            if (msg.isNoteOn())
-                engine.noteOn(msg.getNoteNumber(), msg.getFloatVelocity());
-            else if (msg.isNoteOff())
-                engine.noteOff(msg.getNoteNumber());
-            else if (msg.isController())
-            {
-                if (msg.getControllerNumber() == 1)
-                    engine.setModWheel(static_cast<float>(msg.getControllerValue()) / 127.0f);
-                else if (msg.getControllerNumber() == 64)
-                    engine.setSustainPedal(msg.getControllerValue() >= 64);
-            }
-            else if (msg.isPitchWheel())
-            {
-                const float bendNorm = (static_cast<float>(msg.getPitchWheelValue()) - 8192.0f) / 8192.0f;
-                engine.setPitchBend(bendNorm * 2.0f); // ±2 semitones expressive world pitch bend
-            }
-            else if (msg.isAllNotesOff() || msg.isAllSoundOff())
-            {
-                engine.reset();
-            }
+            handleMidiMessage((*midiIt).getMessage());
             ++midiIt;
         }
 
         float l = 0.0f, r = 0.0f;
         engine.processSample(l, r);
-        outL[sample] = l;
         if (outR != nullptr)
+        {
+            outL[sample] = l;
             outR[sample] = r;
+        }
+        else
+        {
+            outL[sample] = 0.5f * (l + r);
+        }
+    }
+
+    // Drain any MIDI events positioned at or past end of block (samplePosition >= numSamples)
+    while (midiIt != midiEnd)
+    {
+        handleMidiMessage((*midiIt).getMessage());
+        ++midiIt;
     }
 
 #if !NT_JUCE_IN_PROCESS
@@ -264,6 +308,7 @@ VisualizerSnapshot WorldXAudioProcessor::getVisualizerSnapshot() const
 void WorldXAudioProcessor::getStateInformation(juce::MemoryBlock& destData)
 {
     auto state = apvts.copyState();
+    state.setProperty("schemaVersion", 1, nullptr);
     state.setProperty("presetIndex", currentPresetIndex.load(), nullptr);
     if (auto xml = state.createXml())
         copyXmlToBinary(*xml, destData);
@@ -276,8 +321,12 @@ void WorldXAudioProcessor::setStateInformation(const void* data, int sizeInBytes
         if (xml->hasTagName(apvts.state.getType()))
         {
             auto tree = juce::ValueTree::fromXml(*xml);
-            currentPresetIndex.store(static_cast<int>(tree.getProperty("presetIndex", 0)));
-            apvts.replaceState(tree);
+            const int schemaVersion = static_cast<int>(tree.getProperty("schemaVersion", 1));
+            if (schemaVersion >= 1)
+            {
+                currentPresetIndex.store(static_cast<int>(tree.getProperty("presetIndex", 0)));
+                apvts.replaceState(tree);
+            }
         }
     }
 }

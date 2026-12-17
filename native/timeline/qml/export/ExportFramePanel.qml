@@ -165,116 +165,116 @@ Item {
             contentWidth: availableWidth
             ColumnLayout {
                 width: scroller.availableWidth
-                spacing: Ui.Metrics.lg
+                spacing: Ui.Metrics.md
                 Rectangle {
                     objectName: "exportFramePreview"
                     Layout.fillWidth: true
                     Layout.preferredHeight: Ui.Metrics.dialogCompactWidth / 2
                     color: Ui.Theme.surfaceCanvas
                     radius: Ui.Metrics.radiusCard
+                    border.width: Ui.Metrics.border
+                    border.color: Ui.Theme.borderSubtle
                     clip: true
                     FrameImage {
                         objectName: "exportFrameImage"
                         anchors.fill: parent
+                        anchors.margins: Ui.Metrics.border
                         image: frameExporter.image
                     }
-                    Ui.Text {
+                    Column {
                         anchors.centerIn: parent
                         visible: root.frameState === "capturing"
-                        text: "Rendering the frame at full resolution…"
-                        role: Ui.Typography.SansCaption
-                        tone: Ui.Text.Secondary
+                        spacing: Ui.Metrics.sm
+                        Ui.BusyIndicator {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            running: parent.visible
+                            accessibleName: "Rendering the frame"
+                        }
+                        Ui.Text {
+                            text: "Rendering the frame at full resolution…"
+                            role: Ui.Typography.SansCaption
+                            tone: Ui.Text.Secondary
+                        }
                     }
                 }
                 Ui.Text {
                     objectName: "exportFrameDetail"
                     Layout.fillWidth: true
-                    text: root.detail + (frameExporter.frameSize.width > 0 ? ", " + frameExporter.frameSize.width + "x" + frameExporter.frameSize.height : "")
-                    role: Ui.Typography.SansCaption
+                    text: root.detail + (frameExporter.frameSize.width > 0 ? " · " + frameExporter.frameSize.width + "x" + frameExporter.frameSize.height : "")
+                    role: Ui.Typography.MonoCaption
                     tone: Ui.Text.Secondary
                     elide: Text.ElideRight
                 }
                 ColumnLayout {
                     Layout.fillWidth: true
+                    Layout.topMargin: Ui.Metrics.sm
                     visible: !root.saved
-                    spacing: Ui.Metrics.lg
-                    ColumnLayout {
-                        Layout.fillWidth: true
-                        spacing: Ui.Metrics.micro
-                        Ui.Text { text: "Name"; role: Ui.Typography.SansLabel; tone: Ui.Text.Secondary }
+                    spacing: Ui.Metrics.md
+                    ExportVideoDialog.FormRow {
+                        label: "Name"
                         Ui.TextField {
                             id: nameField
                             objectName: "exportFrameName"
                             Layout.fillWidth: true
+                            density: Ui.EditorButton.Compact
+                            suffix: root.extension
                             accessibleName: "Frame name"
                             onTextEdited: root.replaceTarget = ""
                             onAccepted: root.save()
                         }
                     }
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: Ui.Metrics.lg
-                        ColumnLayout {
-                            Layout.fillWidth: true
-                            spacing: Ui.Metrics.micro
-                            Ui.Text { text: "Format"; role: Ui.Typography.SansLabel; tone: Ui.Text.Secondary }
-                            Ui.Select {
-                                objectName: "exportFrameFormat"
-                                Layout.fillWidth: true
-                                accessibleName: "Format"
-                                options: [{label: "PNG", value: "png"}, {label: "JPEG", value: "jpeg"}]
-                                value: root.format
-                                onValueCommitted: next => { root.format = next; root.replaceTarget = "" }
-                            }
+                    ExportVideoDialog.FormRow {
+                        label: "Format"
+                        Ui.SegmentedControl {
+                            objectName: "exportFrameFormat"
+                            variant: Ui.SegmentedControl.Tray
+                            optionNamePrefix: "exportFrameFormat_"
+                            accessibleName: "Format"
+                            options: [{label: "PNG", value: "png"}, {label: "JPEG", value: "jpeg"}]
+                            value: root.format
+                            onValueCommitted: next => { root.format = next; root.replaceTarget = "" }
                         }
-                        ColumnLayout {
+                        Item { Layout.fillWidth: true }
+                    }
+                    ExportVideoDialog.FormRow {
+                        label: "Save to"
+                        Ui.Select {
+                            objectName: "exportFrameDestination"
                             Layout.fillWidth: true
-                            spacing: Ui.Metrics.micro
-                            Ui.Text { text: "Save to"; role: Ui.Typography.SansLabel; tone: Ui.Text.Secondary }
-                            Ui.Select {
-                                objectName: "exportFrameDestination"
-                                Layout.fillWidth: true
-                                accessibleName: "Save to"
-                                options: frameExporter.libraryAvailable
-                                    ? [{label: "Library", value: "library"}, {label: "File", value: "file"}]
-                                    : [{label: "File", value: "file"}]
-                                value: root.destination
-                                onValueCommitted: next => { root.destination = next; root.replaceTarget = "" }
-                            }
+                            density: Ui.EditorButton.Compact
+                            accessibleName: "Save to"
+                            options: frameExporter.libraryAvailable
+                                ? [{label: "Library", value: "library"}, {label: "File", value: "file"}]
+                                : [{label: "File", value: "file"}]
+                            value: root.destination
+                            onValueCommitted: next => { root.destination = next; root.replaceTarget = "" }
                         }
                     }
-                    Ui.Text {
+                    ExportVideoDialog.FormNote {
                         objectName: "exportFrameNoLibrary"
-                        Layout.fillWidth: true
                         visible: !frameExporter.libraryAvailable
                         text: "This timeline is not on a server, so the frame can only go to a file."
-                        role: Ui.Typography.SansCaption
-                        tone: Ui.Text.Secondary
-                        wrapMode: Text.Wrap
                     }
-                    ColumnLayout {
-                        Layout.fillWidth: true
+                    ExportVideoDialog.FormRow {
+                        label: "Folder"
                         visible: root.destination === "file"
-                        spacing: Ui.Metrics.micro
-                        Ui.Text { text: "Folder"; role: Ui.Typography.SansLabel; tone: Ui.Text.Secondary }
-                        RowLayout {
+                        Ui.TextField {
+                            id: folderField
+                            objectName: "exportFrameFolder"
                             Layout.fillWidth: true
-                            spacing: Ui.Metrics.md
-                            Ui.TextField {
-                                id: folderField
-                                objectName: "exportFrameFolder"
-                                Layout.fillWidth: true
-                                accessibleName: "Folder"
-                                onTextEdited: root.replaceTarget = ""
-                                onAccepted: root.save()
-                            }
-                            Ui.EditorButton {
-                                objectName: "exportFrameBrowse"
-                                text: "Browse…"
-                                onClicked: {
-                                    folderDialog.currentFolder = frameExporter.folderUrl(folderField.text)
-                                    folderDialog.open()
-                                }
+                            density: Ui.EditorButton.Compact
+                            role: Ui.Typography.MonoLabel
+                            accessibleName: "Folder"
+                            onTextEdited: root.replaceTarget = ""
+                            onAccepted: root.save()
+                        }
+                        Ui.EditorButton {
+                            objectName: "exportFrameBrowse"
+                            text: "Browse…"
+                            density: Ui.EditorButton.Compact
+                            onClicked: {
+                                folderDialog.currentFolder = frameExporter.folderUrl(folderField.text)
+                                folderDialog.open()
                             }
                         }
                     }
@@ -291,14 +291,15 @@ Item {
                     Layout.fillWidth: true
                     visible: root.saved
                     spacing: Ui.Metrics.md
-                    Ui.Text {
+                    Ui.Status {
                         objectName: "exportFrameSavedText"
+                        readonly property string text: message
                         Layout.fillWidth: true
-                        text: root.destination === "library"
+                        status: Ui.Status.Success
+                        wrap: true
+                        message: root.destination === "library"
                             ? "Saved to the Library as " + (frameExporter.savedAsset.name || nameField.text.trim() + root.extension) + "."
                             : "Saved to " + frameExporter.savedPath
-                        role: Ui.Typography.SansBody
-                        wrapMode: Text.Wrap
                     }
                     Ui.Text {
                         Layout.fillWidth: true
@@ -316,53 +317,53 @@ Item {
                             objectName: "exportFrameUseStart"
                             text: "Use as start frame"
                             enabled: !!root.generationHost
+                            disabledReason: "Generation is not available in this editor."
                             onClicked: root.useAsStartFrame()
                         }
                         Ui.EditorButton {
                             objectName: "exportFrameUseReference"
                             text: "Use as reference"
                             enabled: !!root.generationHost
+                            disabledReason: "Generation is not available in this editor."
                             onClicked: root.useAsReference()
                         }
                     }
-                    Ui.Text {
+                    Ui.Banner {
                         id: routeError
                         objectName: "exportFrameRouteError"
+                        property string text: ""
                         Layout.fillWidth: true
                         visible: text !== ""
-                        role: Ui.Typography.SansCaption
-                        tone: Ui.Text.Error
-                        wrapMode: Text.Wrap
+                        status: Ui.Status.Error
+                        message: text
                     }
                 }
-                Ui.Text {
+                Ui.Banner {
                     objectName: "exportFrameError"
+                    readonly property string text: frameExporter.error
                     Layout.fillWidth: true
-                    visible: frameExporter.error !== ""
-                    text: frameExporter.error
-                    role: Ui.Typography.SansCaption
-                    tone: Ui.Text.Error
-                    wrapMode: Text.Wrap
+                    visible: text !== ""
+                    status: Ui.Status.Error
+                    message: text
                 }
             }
         }
-        footer: Row {
-            spacing: Ui.Metrics.md
-            padding: Ui.Metrics.lg
-            layoutDirection: Qt.RightToLeft
-            Ui.EditorButton {
-                objectName: "exportFrameSave"
-                visible: !root.saved
-                text: root.frameState === "saving" ? "Saving…" : root.replaceTarget !== "" ? "Replace" : "Save"
-                variant: Ui.EditorButton.Primary
-                enabled: root.canSave
-                onClicked: root.save()
-            }
+        footer: ExportVideoDialog.FormFooter {
             Ui.EditorButton {
                 objectName: "exportFrameCancel"
                 text: root.saved ? "Done" : "Cancel"
                 variant: root.saved ? Ui.EditorButton.Primary : Ui.EditorButton.Default
                 onClicked: root.closeDialog()
+            }
+            Ui.EditorButton {
+                objectName: "exportFrameSave"
+                visible: !root.saved
+                text: root.frameState === "saving" ? "Saving…" : root.replaceTarget !== "" ? "Replace" : "Save"
+                variant: root.replaceTarget !== "" ? Ui.EditorButton.Destructive : Ui.EditorButton.Primary
+                loading: root.frameState === "saving"
+                enabled: root.canSave
+                disabledReason: root.frameState === "capturing" ? "Wait for the frame to finish rendering." : "Enter a name for the frame."
+                onClicked: root.save()
             }
         }
     }
@@ -378,10 +379,7 @@ Item {
             wrapMode: Text.Wrap
             role: Ui.Typography.SansBody
         }
-        footer: Row {
-            spacing: Ui.Metrics.md
-            padding: Ui.Metrics.lg
-            layoutDirection: Qt.RightToLeft
+        footer: ExportVideoDialog.FormFooter {
             Ui.EditorButton {
                 objectName: "exportFrameReasonClose"
                 text: "Close"

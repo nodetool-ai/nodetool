@@ -17,7 +17,7 @@ const log = createLogger("nodetool.runtime.providers.dreamina");
 /** Evaluates JavaScript inside the user's logged-in Dreamina tab. */
 export interface DreaminaPageRunner {
   /** Run `expression` (an async-wrapped JS expression) in the tab and return its JSON value. */
-  evaluate(expression: string, timeoutMs?: number): Promise<unknown>;
+  evaluate(expression: string, timeoutMs?: number, signal?: AbortSignal): Promise<unknown>;
 }
 
 const DREAMINA_HOST = "dreamina.capcut.com";
@@ -30,12 +30,15 @@ export function setDreaminaPageRunner(runner: DreaminaPageRunner | null): void {
 }
 
 /**
- * The tab the NodeTool extension attaches to. The shared tab unfreezes a
- * background tab before each script: a frozen page runs the script but not
- * its own request callbacks, so every request would stall.
+ * The tab the NodeTool extension attaches to. Dreamina issues stateless XHRs
+ * keyed by UUID `submit_id`, so concurrent generations share one tab safely
+ * with zero cross-shot mixing while `multiSession: true` lets it coexist with
+ * other browser providers. The tab unfreezes a background tab before each
+ * script: a frozen page runs the script but not its own request callbacks, so
+ * every request would stall.
  */
 function runner(): DreaminaPageRunner {
-  return (pageRunner ??= createExtensionTab(DREAMINA_HOST));
+  return (pageRunner ??= createExtensionTab(DREAMINA_HOST, { multiSession: true }));
 }
 
 let pendingStore: DreaminaPendingStore | null = null;
@@ -64,16 +67,28 @@ function stalled(error: unknown): boolean {
  * Evaluate `expression` in the tab, but stop waiting after `timeoutMs`. The
  * provider keeps its own limit, so a stalled tab or bridge cannot hang a poll.
  */
-async function evaluateBounded(expression: string, what: string, timeoutMs = TAB_CALL_TIMEOUT_MS): Promise<unknown> {
+async function evaluateBounded(
+  expression: string,
+  what: string,
+  timeoutMs = TAB_CALL_TIMEOUT_MS,
+  signal?: AbortSignal
+): Promise<unknown> {
+  if (signal?.aborted) throw new Error("Dreamina generation aborted");
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {
     timer = setTimeout(() => reject(new DreaminaStallError(`Dreamina tab did not answer ${what} within ${timeoutMs / 1000}s`)), timeoutMs);
     timer.unref?.();
   });
+  let onAbort: (() => void) | undefined;
+  const aborted = new Promise<never>((_, reject) => {
+    onAbort = () => reject(new Error("Dreamina generation aborted"));
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
   try {
-    return await Promise.race([runner().evaluate(expression, timeoutMs), timeout]);
+    return await Promise.race([runner().evaluate(expression, timeoutMs, signal), timeout, aborted]);
   } finally {
     clearTimeout(timer);
+    if (onAbort) signal?.removeEventListener("abort", onAbort);
   }
 }
 
@@ -196,8 +211,8 @@ const ACCOUNT_INFO_URL = `https://${DREAMINA_HOST}/passport/web/account/info/?ai
 class DreaminaTabError extends Error {}
 
 /** The logged-in account's user id, read through the tab's own cookies. */
-async function accountUserId(timeoutMs = TAB_CALL_TIMEOUT_MS): Promise<string> {
-  const account = (await evaluateBounded(`fetch(${JSON.stringify(ACCOUNT_INFO_URL)}, { credentials: "include" }).then((r) => r.json())`, "the login check", timeoutMs)) as { data?: { user_id_str?: string } } | null;
+async function accountUserId(timeoutMs = TAB_CALL_TIMEOUT_MS, signal?: AbortSignal): Promise<string> {
+  const account = (await evaluateBounded(`fetch(${JSON.stringify(ACCOUNT_INFO_URL)}, { credentials: "include" }).then((r) => r.json())`, "the login check", timeoutMs, signal)) as { data?: { user_id_str?: string } } | null;
   const userId = account?.data?.user_id_str;
   if (!userId) throw new DreaminaTabError(`The Dreamina tab is not logged in. Sign in at https://${DREAMINA_HOST} in that tab and try again`);
   return userId;
@@ -208,20 +223,22 @@ async function accountUserId(timeoutMs = TAB_CALL_TIMEOUT_MS): Promise<string> {
  * uploaded or paid for. A frozen or broken tab fails here in seconds with a
  * clear cause, instead of as a stalled job minutes later.
  */
-async function checkTab(): Promise<void> {
+async function checkTab(signal?: AbortSignal): Promise<void> {
   try {
-    await accountUserId(TAB_CHECK_TIMEOUT_MS);
+    await accountUserId(TAB_CHECK_TIMEOUT_MS, signal);
   } catch (error) {
     if (!stalled(error)) throw error;
     throw new DreaminaTabError(`The Dreamina tab does not answer. Bring the ${DREAMINA_HOST} tab to the front or reload it, then try again. Nothing was submitted`, { cause: error });
   }
 }
 
-async function callApi<T>(path: string, body: unknown): Promise<T> {
-  return path === GENERATE_PATH ? callApiOnce<T>(path, body) : retryOnTabLoss(path, () => callApiOnce<T>(path, body));
+async function callApi<T>(path: string, body: unknown, signal?: AbortSignal): Promise<T> {
+  return path === GENERATE_PATH
+    ? callApiOnce<T>(path, body, signal)
+    : retryOnTabLoss(path, () => callApiOnce<T>(path, body, signal));
 }
 
-async function callApiOnce<T>(path: string, body: unknown): Promise<T> {
+async function callApiOnce<T>(path: string, body: unknown, signal?: AbortSignal): Promise<T> {
   const query = new URLSearchParams({ aid: APP_ID, device_platform: "web", region: region(), da_version: DA_VERSION, web_version: WEB_VERSION, aigc_features: "app_lip_sync" });
   const request = { url: `${API_BASE}${path}?${query}`, headers: signedHeaders(path), body: JSON.stringify(body) };
   const expression = `(() => { const a = ${JSON.stringify(request)};
@@ -240,7 +257,7 @@ async function callApiOnce<T>(path: string, body: unknown): Promise<T> {
   const started = Date.now();
   let response: DreaminaResponse<T>;
   try {
-    response = (await evaluateBounded(expression, path)) as DreaminaResponse<T>;
+    response = (await evaluateBounded(expression, path, TAB_CALL_TIMEOUT_MS, signal)) as DreaminaResponse<T>;
   } catch (error) {
     // A request that ran out of time has an unknown outcome, like a lost tab.
     if (error instanceof Error && /timed out after/.test(error.message)) throw new DreaminaStallError(error.message);
@@ -737,13 +754,17 @@ export function recreateDraftFor(mode: VideoRecreateMode, model: string, prompt:
 
 /** Submit a generation and poll until it finishes, then return the finished record. */
 async function submitAndAwait(body: Record<string, unknown>, submitId: string, timeoutMs: number, signal?: AbortSignal): Promise<HistoryRecord> {
+  if (signal?.aborted) {
+    throw new DreaminaSubmitRejectedError("Dreamina generation aborted");
+  }
   // A lost tab leaves the submit's outcome unknown: Dreamina may already run
   // (and bill) the job. Sending it again could pay twice, so the job is looked
   // up by its submit id instead, and only a job that never appears fails.
   let unconfirmed: Error | null = null;
   try {
-    await callApi(GENERATE_PATH, body);
+    await callApi(GENERATE_PATH, body, signal);
   } catch (error) {
+    if (signal?.aborted) throw error;
     if (!tabLost(error) && !stalled(error)) {
       throw new DreaminaSubmitRejectedError(error instanceof Error ? error.message : String(error), { cause: error });
     }
@@ -782,8 +803,9 @@ async function awaitJob(submitId: string, timeoutMs: number, signal?: AbortSigna
     await sleep(POLL_INTERVAL_MS, signal);
     let history: Record<string, HistoryRecord>;
     try {
-      history = await callApi<Record<string, HistoryRecord>>("/mweb/v1/get_history_by_ids", { submit_ids: [submitId] });
+      history = await callApi<Record<string, HistoryRecord>>("/mweb/v1/get_history_by_ids", { submit_ids: [submitId] }, signal);
     } catch (error) {
+      if (signal?.aborted) throw error;
       // Reading the history is idempotent, and Dreamina answers it with a
       // transient error while a fresh task registers. The submit is never retried.
       log.warn("Dreamina poll failed", { submitId, pollFailures: pollFailures + 1, error: error instanceof Error ? error.message : String(error) });
@@ -832,7 +854,7 @@ async function downloadOnce(url: string, signal?: AbortSignal): Promise<Uint8Arr
 }
 
 /** Fetch `url` inside the Dreamina tab, which can always reach Dreamina's CDN. */
-async function downloadViaTab(url: string): Promise<Uint8Array> {
+async function downloadViaTab(url: string, signal?: AbortSignal): Promise<Uint8Array> {
   const expression = `(async () => {
     const response = await fetch(${JSON.stringify(url)}, { credentials: "omit", signal: AbortSignal.timeout(${DOWNLOAD_TIMEOUT_MS}) });
     if (!response.ok) throw new Error("Dreamina download failed in the tab: HTTP " + response.status);
@@ -841,7 +863,7 @@ async function downloadViaTab(url: string): Promise<Uint8Array> {
     for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
     return btoa(binary);
   })()`;
-  const base64 = (await evaluateBounded(expression, "the download", DOWNLOAD_TIMEOUT_MS + 15_000)) as string;
+  const base64 = (await evaluateBounded(expression, "the download", DOWNLOAD_TIMEOUT_MS + 15_000, signal)) as string;
   return new Uint8Array(Buffer.from(base64, "base64"));
 }
 
@@ -861,8 +883,9 @@ async function download(url: string, signal?: AbortSignal): Promise<Uint8Array> 
     }
   }
   try {
-    return await downloadViaTab(url);
+    return await downloadViaTab(url, signal);
   } catch (error) {
+    if (signal?.aborted) throw error;
     log.warn("Dreamina download through the tab failed", { error: error instanceof Error ? error.message : String(error) });
     throw new Error(`Dreamina download failed: ${lastError instanceof Error ? lastError.message : String(lastError)}. The result is still in your Dreamina history`);
   }
@@ -928,8 +951,15 @@ function videoDurations(model: DreaminaVideoModelConfig): number[] {
 function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) return reject(new Error("Dreamina generation aborted"));
-    const timer = setTimeout(resolve, ms);
-    signal?.addEventListener("abort", () => { clearTimeout(timer); reject(new Error("Dreamina generation aborted")); }, { once: true });
+    const onAbort = (): void => {
+      clearTimeout(timer);
+      reject(new Error("Dreamina generation aborted"));
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener("abort", onAbort, { once: true });
   });
 }
 
@@ -940,7 +970,9 @@ function sleep(ms: number, signal?: AbortSignal): Promise<void> {
  */
 export class DreaminaProvider extends BaseProvider {
   private configCache: { at: number; models: DreaminaModelConfig[] } | null = null;
+  private configCacheInFlight: Promise<DreaminaModelConfig[]> | null = null;
   private videoConfigCache: { at: number; models: DreaminaVideoModelConfig[] } | null = null;
+  private videoConfigCacheInFlight: Promise<DreaminaVideoModelConfig[]> | null = null;
   private readonly audioApi: DreaminaMusicApi = { callApi, submitAndAwait, download, appId: Number(APP_ID), daVersion: DA_VERSION };
   private readonly music: DreaminaMusic = createDreaminaMusic(this.audioApi);
 
@@ -957,10 +989,18 @@ export class DreaminaProvider extends BaseProvider {
 
   private async imageConfigs(): Promise<DreaminaModelConfig[]> {
     if (this.configCache && Date.now() - this.configCache.at < CONFIG_TTL_MS) return this.configCache.models;
-    const data = await callApi<{ model_list?: DreaminaModelConfig[] }>("/mweb/v1/get_common_config", {});
-    const models = (data.model_list ?? []).filter((m) => m.feats?.includes("t2i"));
-    this.configCache = { at: Date.now(), models };
-    return models;
+    if (!this.configCacheInFlight) {
+      this.configCacheInFlight = callApi<{ model_list?: DreaminaModelConfig[] }>("/mweb/v1/get_common_config", {})
+        .then((data) => {
+          const models = (data.model_list ?? []).filter((m) => m.feats?.includes("t2i"));
+          this.configCache = { at: Date.now(), models };
+          return models;
+        })
+        .finally(() => {
+          this.configCacheInFlight = null;
+        });
+    }
+    return this.configCacheInFlight;
   }
 
   /** Served from the captured catalog, so listing never waits on the browser tab. */
@@ -1004,8 +1044,9 @@ export class DreaminaProvider extends BaseProvider {
   }
 
   override async textToImage(params: TextToImageParams): Promise<Uint8Array> {
-    await checkTab();
+    await checkTab(params.signal ?? undefined);
     const config = await this.imageConfig(params.model.id);
+    if (params.signal?.aborted) throw new Error("Dreamina generation aborted");
     const { resolution, ratioType, size } = this.imageSize(config, params.resolution, aspectRatioFor(params));
     const seed = params.seed ?? Math.floor(Math.random() * 4_000_000_000);
     return this.submitImage(config, () => draftFor(config.model_req_key, params.prompt, params.negativePrompt ?? "", seed, ratioType, size, resolution), params.signal);
@@ -1020,12 +1061,18 @@ export class DreaminaProvider extends BaseProvider {
   override async imageToImage(images: Uint8Array[], params: ImageToImageParams): Promise<Uint8Array> {
     if (images.length === 0) throw new Error("imageToImage needs at least one source image");
     if (images.length > MAX_REFERENCE_IMAGES) throw new Error(`Dreamina takes at most ${MAX_REFERENCE_IMAGES} source images, not ${images.length}`);
-    await checkTab();
+    await checkTab(params.signal ?? undefined);
     const config = await this.imageConfig(params.model.id);
+    if (params.signal?.aborted) throw new Error("Dreamina generation aborted");
     if (!config.feats?.includes("byte_edit")) throw new Error(`Dreamina model ${config.model_name} does not take source images`);
     const sources: UploadedImage[] = [];
-    for (const image of images) sources.push(await uploadImage(image));
+    for (const image of images) {
+      if (params.signal?.aborted) throw new Error("Dreamina generation aborted");
+      sources.push(await uploadImage(image));
+    }
+    if (params.signal?.aborted) throw new Error("Dreamina generation aborted");
     await auditReferences(config.model_req_key, sources);
+    if (params.signal?.aborted) throw new Error("Dreamina generation aborted");
     const ratio = aspectRatioFor({ aspectRatio: params.aspectRatio, width: params.targetWidth, height: params.targetHeight }, nearestRatio(sources[0].width, sources[0].height));
     const { resolution, ratioType, size } = this.imageSize(config, params.resolution, ratio);
     const seed = params.seed ?? Math.floor(Math.random() * 4_000_000_000);
@@ -1035,10 +1082,18 @@ export class DreaminaProvider extends BaseProvider {
 
   private async videoConfigs(): Promise<DreaminaVideoModelConfig[]> {
     if (this.videoConfigCache && Date.now() - this.videoConfigCache.at < CONFIG_TTL_MS) return this.videoConfigCache.models;
-    const data = await callApi<{ model_list?: DreaminaVideoModelConfig[] }>("/mweb/v1/video_generate/get_common_config", {});
-    const models = data.model_list ?? [];
-    this.videoConfigCache = { at: Date.now(), models };
-    return models;
+    if (!this.videoConfigCacheInFlight) {
+      this.videoConfigCacheInFlight = callApi<{ model_list?: DreaminaVideoModelConfig[] }>("/mweb/v1/video_generate/get_common_config", {})
+        .then((data) => {
+          const models = data.model_list ?? [];
+          this.videoConfigCache = { at: Date.now(), models };
+          return models;
+        })
+        .finally(() => {
+          this.videoConfigCacheInFlight = null;
+        });
+    }
+    return this.videoConfigCacheInFlight;
   }
 
   override async getAvailableVideoModels(): Promise<VideoModel[]> {

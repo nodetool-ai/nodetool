@@ -9,13 +9,27 @@ interface SetAssetFavoriteInput {
   favorite: boolean;
 }
 
-/** Flip the star on every cached list holding one of the assets. */
+/**
+ * Flip the star on every cached list holding one of the assets, paged lists
+ * included.
+ */
 const withFavorite = (
   data: unknown,
   ids: Set<string>,
   favorite: boolean
 ): unknown => {
-  if (typeof data !== "object" || data === null || !("assets" in data)) {
+  if (typeof data !== "object" || data === null) {
+    return data;
+  }
+  if ("pages" in data && Array.isArray(data.pages)) {
+    return {
+      ...data,
+      pages: data.pages.map((page: unknown) =>
+        withFavorite(page, ids, favorite)
+      )
+    };
+  }
+  if (!("assets" in data)) {
     return data;
   }
   const { assets } = data;

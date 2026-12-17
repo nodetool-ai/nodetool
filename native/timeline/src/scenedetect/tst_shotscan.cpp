@@ -1,5 +1,6 @@
 #include "scenedetect/SceneDetect.h"
 #include "scenedetect/ShotScan.h"
+#include "../../tests/FakeLeasedFile.h"
 
 #include <QDebug>
 #include <QDir>
@@ -125,6 +126,21 @@ private slots:
         QVERIFY(ordered);
         QCOMPARE(last, std::size_t{10});
         QCOMPARE(result.diffs.size(), std::size_t{10});
+    }
+    void aHostLeaseScansAsThePathDoes() {
+        FakeLeasedFile file(QString::fromStdString(media("scene-cuts-360p30.mp4")));
+        QVERIFY(file.lease());
+        ScanRequest leased{{}, times(240)};
+        leased.lease = file.lease();
+        const auto fromLease = scanShots(leased);
+        QVERIFY2(fromLease.error.empty(), fromLease.error.c_str());
+        const auto fromPath = scanShots({media("scene-cuts-360p30.mp4"), times(240)});
+        QCOMPARE(fromLease.diffs, fromPath.diffs);
+        // A stopped read ends the scan with an error, not a hang.
+        std::stop_source stop;
+        stop.request_stop();
+        leased.stop = stop.get_token();
+        QVERIFY(!scanShots(leased).error.empty());
     }
     void errors() {
         const auto missing = scanShots({media("missing-scene-file.mp4"), times(1)});

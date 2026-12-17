@@ -12,9 +12,12 @@
  */
 
 import { IS_NODE, getNodeBuiltinSync } from "./node-import.js";
+import { validateSqliteDbPath } from "./sqlite-target.js";
 
 type PathApi = {
+  dirname: (p: string) => string;
   join: (...parts: string[]) => string;
+  resolve: (...parts: string[]) => string;
   isAbsolute: (path: string) => boolean;
 };
 type OsApi = { homedir: () => string };
@@ -33,8 +36,12 @@ function notOnNode(name: string): never {
   );
 }
 
+const dirname = (p: string): string =>
+  pathLib ? pathLib.dirname(p) : notOnNode("dirname");
 const join = (...parts: string[]): string =>
   pathLib ? pathLib.join(...parts) : notOnNode("join");
+const resolve = (...parts: string[]): string =>
+  pathLib ? pathLib.resolve(...parts) : notOnNode("resolve");
 const homedir = (): string => (osLib ? osLib.homedir() : notOnNode("homedir"));
 const fileURLToPath = (url: string | URL): string =>
   urlLib ? urlLib.fileURLToPath(url) : notOnNode("fileURLToPath");
@@ -78,15 +85,41 @@ export function getNodetoolDataDir(overrides?: PathEnv): string {
   );
 }
 
-function stripUrlSuffix(value: string): string {
-  return value.split(/[?#]/, 1)[0];
-}
-
 function normalizeWindowsDrivePath(value: string): string {
   if (process.platform === "win32" && /^\/[A-Za-z]:[\\/]/.test(value)) {
     return value.slice(1);
   }
   return value;
+}
+
+/**
+ * Return `true` only when a SQLite URI path specifies a real filename under
+ * platform-specific separator rules (`A1R5-12`, `A1R6-16`).
+ *
+ * - On POSIX, `/` is the sole path separator, so `ledger\.` is a valid filename.
+ * - On Windows, both `/` and `\` are separators and drive-relative directory
+ *   targets (`C:`, `C:.`, `C:..`, `/C:.`, `/C:..`) are rejected.
+ */
+export function hasValidSqliteFilename(
+  value: string,
+  platform: NodeJS.Platform = process.platform
+): boolean {
+  if (value === "" || value === "." || value === "..") {
+    return false;
+  }
+  if (platform === "win32") {
+    return !(
+      value.endsWith("/") ||
+      value.endsWith("\\") ||
+      /[\\/]\.\.?$/.test(value) ||
+      /^\/?[A-Za-z]:(?:[\\/]|\.\.?|[\\/]\.\.?)?$/.test(value)
+    );
+  }
+  return !(
+    value.endsWith("/") ||
+    /\/\.\.?$/.test(value) ||
+    /^\/?[A-Za-z]:(?:\/|\.\.?|\/\.\.?)?$/.test(value)
+  );
 }
 
 function assertNoDatabaseOverrideConflict(env: PathEnv = process.env): void {
@@ -109,40 +142,151 @@ export function getPostgresDatabaseUrl(): string | undefined {
 /**
  * Resolve a SQLite database path from DATABASE_URL.
  *
- * Supports common SQLite forms such as:
+ * Supports plain Prisma-style SQLite forms without URI query parameters:
  * - /absolute/path/nodetool.sqlite3
  * - file:./nodetool.sqlite3
  * - file:///absolute/path/nodetool.sqlite3
  * - sqlite:./nodetool.sqlite3
  * - sqlite:///absolute/path/nodetool.sqlite3
+ *
+ * Rejects SQLite URI query strings/fragments (e.g. `?mode=memory`, `?mode=rw`,
+ * `?cache=shared`), in-memory URIs (`file::memory:`), and non-empty `file://`
+ * authorities because `better-sqlite3` does not run in SQLite URI mode.
  */
 function getDatabaseUrlDbPath(env: PathEnv): string | undefined {
-  const raw = env["DATABASE_URL"]?.trim();
-  if (!raw) {
+  const rawOriginal = env["DATABASE_URL"];
+  const raw = rawOriginal?.trim();
+  if (!raw || rawOriginal === undefined) {
     return undefined;
   }
-
-  if (/^file:\/\//i.test(raw)) {
-    return fileURLToPath(new URL(raw));
+  if (rawOriginal.includes("\0")) {
+    throw new Error("SQLite DATABASE_URL must not contain embedded NUL bytes.");
   }
 
   if (/^file:/i.test(raw)) {
-    return stripUrlSuffix(raw.slice("file:".length));
+    if (rawOriginal !== raw) {
+      throw new Error(
+        `SQLite DATABASE_URL ("${rawOriginal}") must not have leading or trailing whitespace.`
+      );
+    }
+    if (raw.includes("?") || raw.includes("#")) {
+      throw new Error(
+        `Unsupported SQLite URI query or fragment in DATABASE_URL ("${raw}"). Pass a plain "file:<path>" without query parameters, or set DB_PATH=":memory:".`
+      );
+    }
+    const afterScheme = raw.slice("file:".length);
+    if (afterScheme === "" || afterScheme.toLowerCase() === ":memory:") {
+      throw new Error(
+        `Unsupported in-memory SQLite URI in DATABASE_URL ("${raw}"). Set DB_PATH=":memory:" for an in-memory database.`
+      );
+    }
+    if (afterScheme.startsWith("//")) {
+      const afterSlashes = afterScheme.slice(2);
+      const slashIdx = afterSlashes.indexOf("/");
+      const authority = slashIdx === -1 ? afterSlashes : afterSlashes.slice(0, slashIdx);
+      if (authority !== "" || slashIdx === -1) {
+        throw new Error(
+          `Unsupported SQLite file: URI authority in DATABASE_URL ("${raw}"). Pass a plain "file:<path>" or "file:///<absolute-path>" without a host.`
+        );
+      }
+      let decoded: string;
+      try {
+        decoded = fileURLToPath(new URL(raw));
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        throw new Error(`Invalid SQLite file: URL in DATABASE_URL ("${raw}"): ${msg}`);
+      }
+      if (decoded.includes("\0")) {
+        throw new Error(
+          `SQLite DATABASE_URL ("${raw}") resolves to a path containing embedded NUL bytes.`
+        );
+      }
+      if (decoded !== decoded.trim()) {
+        throw new Error(
+          `SQLite DATABASE_URL ("${raw}") resolves to a path with leading or trailing whitespace.`
+        );
+      }
+      return decoded;
+    }
+    if (afterScheme !== afterScheme.trim()) {
+      throw new Error(
+        `SQLite DATABASE_URL ("${raw}") must not have leading or trailing whitespace in its path.`
+      );
+    }
+    return afterScheme;
   }
 
   if (/^sqlite:/i.test(raw)) {
-    const value = stripUrlSuffix(raw.slice("sqlite:".length));
-    if (value.startsWith("///")) {
-      return normalizeWindowsDrivePath(`/${value.slice(3)}`);
+    if (rawOriginal !== raw) {
+      throw new Error(
+        `SQLite DATABASE_URL ("${rawOriginal}") must not have leading or trailing whitespace.`
+      );
+    }
+    if (raw.includes("?") || raw.includes("#")) {
+      throw new Error(
+        `Unsupported SQLite URI query or fragment in DATABASE_URL ("${raw}"). Pass a plain "sqlite:<path>" without query parameters, or set DB_PATH=":memory:".`
+      );
+    }
+    const value = raw.slice("sqlite:".length);
+    if (value === "" || value.toLowerCase() === ":memory:") {
+      throw new Error(
+        `Unsupported in-memory SQLite URI in DATABASE_URL ("${raw}"). Set DB_PATH=":memory:" for an in-memory database.`
+      );
     }
     if (value.startsWith("//")) {
-      return value.slice(2);
+      const afterSlashes = value.slice(2);
+      if (afterSlashes === "" || afterSlashes.toLowerCase() === ":memory:") {
+        throw new Error(
+          `Unsupported in-memory or empty SQLite URI in DATABASE_URL ("${raw}"). Pass a plain "sqlite:<path>" or "sqlite:///<absolute-path>", or set DB_PATH=":memory:".`
+        );
+      }
+      const slashIdx = afterSlashes.indexOf("/");
+      const authority = slashIdx === -1 ? afterSlashes : afterSlashes.slice(0, slashIdx);
+      if (authority !== "" || slashIdx === -1) {
+        throw new Error(
+          `Unsupported SQLite URI authority in DATABASE_URL ("${raw}"). Pass a plain "sqlite:<path>" or "sqlite:///<absolute-path>" without a host.`
+        );
+      }
+      const rawAbsPath = afterSlashes.slice(slashIdx);
+      if (
+        rawAbsPath.startsWith("//") ||
+        (process.platform === "win32" && rawAbsPath.startsWith("/\\"))
+      ) {
+        throw new Error(
+          `Invalid SQLite DATABASE_URL ("${raw}"). Extra leading slashes are not allowed; pass "sqlite:///<absolute-path>".`
+        );
+      }
+      if (
+        rawAbsPath !== rawAbsPath.trim() ||
+        !hasValidSqliteFilename(rawAbsPath)
+      ) {
+        throw new Error(
+          `Invalid SQLite DATABASE_URL ("${raw}"). Pass a plain "sqlite:<path>" or "sqlite:///<absolute-path>" with a non-empty filename.`
+        );
+      }
+      const absPath = normalizeWindowsDrivePath(rawAbsPath);
+      if (absPath !== absPath.trim() || !hasValidSqliteFilename(absPath)) {
+        throw new Error(
+          `Invalid SQLite DATABASE_URL ("${raw}"). Pass a plain "sqlite:<path>" or "sqlite:///<absolute-path>" with a non-empty filename.`
+        );
+      }
+      return absPath;
+    }
+    if (value !== value.trim()) {
+      throw new Error(
+        `SQLite DATABASE_URL ("${raw}") must not have leading or trailing whitespace in its path.`
+      );
+    }
+    if (!hasValidSqliteFilename(value)) {
+      throw new Error(
+        `Invalid SQLite DATABASE_URL ("${raw}"). Pass a plain "sqlite:<path>" or "sqlite:///<absolute-path>" with a non-empty filename.`
+      );
     }
     return value;
   }
 
   if (!/^[a-z][a-z0-9+.-]*:/i.test(raw)) {
-    return raw;
+    return rawOriginal;
   }
 
   // Non-SQLite DATABASE_URL values are handled by callers that support other
@@ -158,11 +302,26 @@ function getDatabaseUrlDbPath(env: PathEnv): string | undefined {
 export function getDefaultDbPath(overrides?: PathEnv): string {
   const env = overrides ?? process.env;
   assertNoDatabaseOverrideConflict(env);
-  return (
-    env["DB_PATH"] ??
-    getDatabaseUrlDbPath(env) ??
-    join(getNodetoolDataDir(env), "nodetool.sqlite3")
-  );
+  const candidate =
+    env["DB_PATH"] !== undefined
+      ? env["DB_PATH"]
+      : (getDatabaseUrlDbPath(env) ?? join(getNodetoolDataDir(env), "nodetool.sqlite3"));
+  validateSqliteDbPath(candidate);
+  return candidate;
+}
+
+/**
+ * Directory containing the resolved SQLite database file (for `writer.lock`
+ * and `server.instance.json`). Follows `DB_PATH` / `DATABASE_URL` overrides
+ * rather than always returning `getNodetoolDataDir()`.
+ */
+export function getDbDir(overrides?: PathEnv): string {
+  if (!IS_NODE) return notOnNode("getDbDir");
+  const dbPath = getDefaultDbPath(overrides);
+  if (dbPath === "" || dbPath === ":memory:") {
+    return getNodetoolDataDir(overrides);
+  }
+  return dirname(resolve(dbPath));
 }
 
 /** Default path for the vector store database. Override with VECTORSTORE_DB_PATH. */

@@ -19,15 +19,23 @@ import {
   generationRegistry,
   providerGeneration,
   registerCostReconciler,
+  type ImageToImageParams,
+  type ImageToVideoParams,
   type Message,
   type ProviderGeneration,
   type ProviderGenerationPage,
   type ProviderGenerationQuery,
   type ProviderStreamItem,
-  type TextToImageParams
+  type ReferenceToVideoInputs,
+  type ReferenceToVideoParams,
+  type SegmentImageParams,
+  type TextToImageParams,
+  type TextToMusicParams,
+  type TextToSpeechParams,
+  type TextToVideoParams
 } from "@nodetool-ai/runtime";
 import { attachRunCostLedger } from "@nodetool-ai/execution";
-import { ungatedCapabilityRun } from "../src/capabilities/invoke.js";
+import { UNGATED, createCapabilityRun, ungatedCapabilityRun } from "../src/capabilities/invoke.js";
 import { module as generations } from "../src/capabilities/generations.js";
 import { module as media } from "../src/capabilities/media.js";
 import type { CapabilityExport } from "../src/capabilities/types.js";
@@ -48,46 +56,82 @@ const MP4 = new Uint8Array([0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70, 1]);
 const MP3 = new Uint8Array([0x49, 0x44, 0x33, 4, 0, 0, 0, 0, 0, 0]);
 
 class SlowImageProvider extends BaseProvider {
+  readonly startedCapabilities: string[] = [];
   constructor(private readonly delayMs: number) {
     super("fake");
   }
   private async pause(signal: AbortSignal | undefined): Promise<void> {
+    if (signal?.aborted) {
+      throw signal.reason ?? new Error("aborted");
+    }
     await new Promise<void>((resolve, reject) => {
       const timer = setTimeout(resolve, this.delayMs);
-      signal?.addEventListener("abort", () => {
-        clearTimeout(timer);
-        reject(signal?.reason ?? new Error("aborted"));
-      });
+      signal?.addEventListener(
+        "abort",
+        () => {
+          clearTimeout(timer);
+          reject(signal.reason ?? new Error("aborted"));
+        },
+        { once: true }
+      );
     });
   }
   override async textToImage(params: TextToImageParams): Promise<Uint8Array> {
+    this.startedCapabilities.push("text_to_image");
     await this.pause(params.signal);
     return PNG;
   }
-  override async imageToImage(): Promise<Uint8Array> {
-    await this.pause(undefined);
+  override async imageToImage(
+    _images: Uint8Array[],
+    params: ImageToImageParams
+  ): Promise<Uint8Array> {
+    this.startedCapabilities.push("image_to_image");
+    await this.pause(params.signal);
     return PNG;
   }
-  override async textToVideo(): Promise<Uint8Array> {
-    await this.pause(undefined);
+  override async segmentImage(
+    _image: Uint8Array,
+    params: SegmentImageParams
+  ): Promise<Array<{ mask: Uint8Array; mimeType: string; label?: string }>> {
+    this.startedCapabilities.push("segment_image");
+    await this.pause(params.signal);
+    return [{ mask: PNG, mimeType: "image/png", label: "subject" }];
+  }
+  override async textToVideo(params: TextToVideoParams): Promise<Uint8Array> {
+    this.startedCapabilities.push("text_to_video");
+    await this.pause(params.signal);
     return MP4;
   }
-  override async imageToVideo(): Promise<Uint8Array> {
-    await this.pause(undefined);
+  override async imageToVideo(
+    _image: Uint8Array,
+    params: ImageToVideoParams
+  ): Promise<Uint8Array> {
+    this.startedCapabilities.push("image_to_video");
+    await this.pause(params.signal);
     return MP4;
   }
-  override async textToMusic(): Promise<{
+  override async referenceToVideo(
+    _inputs: ReferenceToVideoInputs,
+    params: ReferenceToVideoParams
+  ): Promise<Uint8Array> {
+    this.startedCapabilities.push("reference_to_video");
+    await this.pause(params.signal);
+    return MP4;
+  }
+  override async textToMusic(params: TextToMusicParams): Promise<{
     data: Uint8Array;
     mimeType: string;
   }> {
-    await this.pause(undefined);
+    this.startedCapabilities.push("text_to_music");
+    await this.pause(params.signal);
     return { data: MP3, mimeType: "audio/mpeg" };
   }
-  override async textToSpeechEncoded(): Promise<{
+  override async textToSpeechEncoded(params: TextToSpeechParams): Promise<{
     data: Uint8Array;
     mimeType: string;
   }> {
-    await this.pause(undefined);
+    this.startedCapabilities.push("text_to_speech");
+    await this.pause(params.signal);
     return { data: MP3, mimeType: "audio/mpeg" };
   }
   async generateMessage(): Promise<Message> {
@@ -482,6 +526,189 @@ describe("generations capabilities", () => {
     expect(refused.error).toContain("16 background generations");
     for (const id of generationRegistry.runningFor(USER))
       generationRegistry.cancel(id, USER);
+  });
+
+  it("generate_music resolves 12-char project_id and forwards projectId and directory to createAsset", async () => {
+    const projectId = "abcd1234567890abcdef1234567890ab";
+    const createdArgs: Array<{ projectId?: string | null; directory?: string | null }> = [];
+    const ctx = contextWithAssets(1);
+    ctx.setModelInterfaces({
+      createAsset: async (args) => {
+        createdArgs.push({
+          projectId: args.projectId,
+          directory: args.directory
+        });
+        return { id: "asset-music", content_type: args.contentType };
+      }
+    });
+    const run = createCapabilityRun({
+      context: ctx,
+      gate: UNGATED,
+      store: {
+        getProject: async ({ id }) =>
+          id === projectId || id === projectId.slice(0, 12)
+            ? {
+                id: projectId,
+                name: "Episode 01",
+                kind: "video",
+                isPersonal: false,
+                threadId: null,
+                archivedAt: null,
+                createdAt: "2026-01-01T00:00:00.000Z",
+                updatedAt: "2026-01-01T00:00:00.000Z"
+              }
+            : null
+      }
+    });
+
+    const result = (await capability(media, "generate_music").impl(run, {
+      provider: "fake",
+      model: "m",
+      prompt: "warm analog synth",
+      project_id: projectId.slice(0, 12),
+      directory: "audio/score"
+    })) as { asset_id?: string; error?: string };
+
+    expect(result.error).toBeUndefined();
+    expect(result.asset_id).toBe("asset-music");
+    expect(createdArgs).toEqual([{ projectId, directory: "audio/score" }]);
+
+    const refused = (await capability(media, "generate_music").impl(run, {
+      provider: "fake",
+      model: "m",
+      prompt: "never billed",
+      project_id: "999999999999"
+    })) as { error?: string };
+    expect(String(refused.error)).toContain("was not found");
+    expect(createdArgs).toHaveLength(1);
+  });
+
+  it("aborting per-call run.signal cancels in-flight foreground media generations without persisting assets", async () => {
+    const cases: Array<[string, Record<string, unknown>]> = [
+      ["generate_image", { provider: "fake", model: "m", prompt: "a fox" }],
+      [
+        "edit_image",
+        { provider: "fake", model: "m", input_file: "asset://seed.png", prompt: "snow" }
+      ],
+      ["generate_video", { provider: "fake", model: "m", prompt: "a fox running" }],
+      [
+        "animate_image",
+        { provider: "fake", model: "m", input_file: "asset://seed.png", prompt: "pan" }
+      ],
+      [
+        "generate_video_from_references",
+        {
+          provider: "fake",
+          model: "m",
+          reference_files: ["asset://seed.png"],
+          prompt: "walk"
+        }
+      ],
+      ["generate_speech", { provider: "fake", model: "m", text: "hello" }],
+      ["generate_music", { provider: "fake", model: "m", prompt: "calm piano" }],
+      [
+        "segment_image",
+        { provider: "fake", model: "m", input_file: "asset://seed.png", prompt: "fox" }
+      ]
+    ];
+
+    for (const [name, params] of cases) {
+      const provider = new SlowImageProvider(5_000);
+      const ctx = new ProcessingContext({ jobId: `job-${name}`, userId: USER });
+      ctx.registerProvider("fake", provider);
+      attachRunCostLedger(ctx, { userId: USER, workflowId: null });
+      let createdAssets = 0;
+      ctx.setModelInterfaces({
+        createAsset: async (args) => {
+          createdAssets += 1;
+          return { id: `asset-${createdAssets}`, content_type: args.contentType };
+        }
+      });
+      Object.assign(ctx, {
+        resolveAssetBytes: async () => ({ bytes: PNG, contentType: "image/png" })
+      });
+      const controller = new AbortController();
+      const run = createCapabilityRun({
+        context: ctx,
+        gate: UNGATED,
+        signal: controller.signal
+      });
+
+      const pending = capability(media, name).impl(run, params) as Promise<{
+        generation_id?: string;
+        error?: string;
+      }>;
+      setTimeout(() => controller.abort(new Error("call cancelled")), 20);
+      const result = await pending;
+
+      expect(provider.startedCapabilities, name).toHaveLength(1);
+      expect(String(result.error), name).toContain("call cancelled");
+      expect(ctx.signal.aborted, name).toBe(false);
+      expect(createdAssets, name).toBe(0);
+      if (name !== "segment_image") {
+        expect(result.generation_id, name).toBeTruthy();
+        await settled();
+        const row = await Prediction.find(result.generation_id!);
+        expect(row?.status, name).toBe("cancelled");
+        expect(row?.asset_ids ?? [], name).toEqual([]);
+      }
+    }
+  });
+
+  it("aborting per-call run.signal does not cancel background: true media generations", async () => {
+    const cases: Array<[string, Record<string, unknown>]> = [
+      ["generate_image", { provider: "fake", model: "m", prompt: "a fox" }],
+      [
+        "edit_image",
+        { provider: "fake", model: "m", input_file: "asset://seed.png", prompt: "snow" }
+      ],
+      ["generate_video", { provider: "fake", model: "m", prompt: "a fox running" }],
+      [
+        "animate_image",
+        { provider: "fake", model: "m", input_file: "asset://seed.png", prompt: "pan" }
+      ],
+      [
+        "generate_video_from_references",
+        {
+          provider: "fake",
+          model: "m",
+          reference_files: ["asset://seed.png"],
+          prompt: "walk"
+        }
+      ],
+      ["generate_speech", { provider: "fake", model: "m", text: "hello" }],
+      ["generate_music", { provider: "fake", model: "m", prompt: "calm piano" }]
+    ];
+
+    for (const [name, params] of cases) {
+      const ctx = contextWithAssets(40);
+      Object.assign(ctx, {
+        resolveAssetBytes: async () => ({ bytes: PNG, contentType: "image/png" })
+      });
+      const controller = new AbortController();
+      const run = createCapabilityRun({
+        context: ctx,
+        gate: UNGATED,
+        signal: controller.signal
+      });
+
+      const started = (await capability(media, name).impl(run, {
+        ...params,
+        background: true
+      })) as { generation_id: string; status: string; background: boolean };
+      expect(started.status, name).toBe("running");
+      expect(started.background, name).toBe(true);
+
+      // Cancel the per-call signal immediately after the background tool call returns.
+      controller.abort(new Error("tool call finished"));
+
+      const awaited = (await capability(generations, "await_generation").impl(
+        ungatedCapabilityRun(ctx),
+        { generation_id: started.generation_id, timeout_seconds: 5 }
+      )) as { status: string; asset_ids: string[] };
+      expect(awaited.status, name).toBe("completed");
+      expect(awaited.asset_ids, name).toEqual(["asset-1"]);
+    }
   });
 });
 

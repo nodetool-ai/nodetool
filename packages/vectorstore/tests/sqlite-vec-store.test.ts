@@ -593,7 +593,7 @@ describe("SqliteVecStore", () => {
       const s1 = getDefaultStore();
       resetDefaultStore();
       const s2 = getDefaultStore();
-      expect(s1).not.toBe(s2);
+      expect(s1 !== s2).toBe(true);
       s2.close();
     });
   });

@@ -5,7 +5,7 @@
 #include "nodetool/account/http_token_endpoint.h"
 #include "nodetool/account/keychain_store.h"
 #include "nodetool/account/origin.h"
-#include "nodetool/account/qt/QtHttpTransport.h"
+#include "nodetool/account/net_http_transport.h"
 #include "nodetool/account/sign_in.h"
 #include "TaskQueue.h"
 
@@ -205,7 +205,7 @@ AccountController::AccountController(AccountServices services, QObject* parent)
     }
   }
   if (!services.transport) {
-    services.transport = std::make_unique<QtHttpTransport>();
+    services.transport = std::make_unique<NetHttpTransport>();
   }
   if (!services.endpoint) {
     services.endpoint = std::make_unique<HttpTokenEndpoint>(*services.transport, services.serverOrigin);

@@ -45,7 +45,8 @@ const TAB_TYPE_TO_SURFACE: Partial<Record<WorkspaceTabType, UiSurfaceType>> = {
   jsscript: "jsscript",
   svg: "svg",
   audio: "audio",
-  chat: "chat"
+  chat: "chat",
+  entity: "entity"
 };
 
 const toRef = (tab: WorkspaceTab): UiDocumentRef | null => {

@@ -53,6 +53,23 @@ import {
   isGateRelevantCodeFile,
   isGlobalGateFile
 } from "../harness/changed-files.js";
+import {
+  estimateCheckWeight,
+  parseShardSpec,
+  partitionChecks,
+  shardChecks,
+  type GateShard,
+  type GateShardSummary
+} from "../harness/shard.js";
+
+export {
+  estimateCheckWeight,
+  parseShardSpec,
+  partitionChecks,
+  shardChecks,
+  type GateShard,
+  type GateShardSummary
+};
 
 /** Sentinel exit code for a selfcheck the gate had to kill on timeout. */
 const TIMEOUT_EXIT_CODE = 124;
@@ -275,6 +292,10 @@ export function registerHarnessCommands(program: Command): void {
       "Run up to n cheap selfchecks at once (default 1, serial)",
       "1"
     )
+    .option(
+      "--shard <index/total>",
+      "Run only 1-based shard <index> of <total> of the selected selfchecks"
+    )
     .action(
       async (
         files: string[],
@@ -289,6 +310,7 @@ export function registerHarnessCommands(program: Command): void {
           strict?: boolean;
           timeout?: string;
           jobs?: string;
+          shard?: string;
         }
       ) => {
         const repoRoot = harnessRepositoryRoot();
@@ -296,6 +318,15 @@ export function registerHarnessCommands(program: Command): void {
           process.exit(printCommandError(new Error(
             "harness gate requires a NodeTool Git checkout with repository test scripts. Run it from the checkout root. For a local document, use nodetool validate, jsscript test, app debug, or timeline debug."
           ), opts.json));
+        }
+
+        let shard: GateShard | undefined;
+        if (opts.shard !== undefined) {
+          try {
+            shard = parseShardSpec(opts.shard);
+          } catch (error) {
+            process.exit(printCommandError(error, opts.json));
+          }
         }
 
         // An unusable --timeout falls back to the default, and so does the
@@ -364,15 +395,26 @@ export function registerHarnessCommands(program: Command): void {
             workspaces: readWorkspacePackages(repoRoot)
           }
         );
+        const checksToRun = shard ? shardChecks(toRun, shard) : toRun;
+        const shardSummary: GateShardSummary | undefined = shard
+          ? {
+              index: shard.index,
+              total: shard.total,
+              checkCount: checksToRun.length,
+              totalChecks: toRun.length,
+              harnessIds: checksToRun.map((c) => c.harnessId)
+            }
+          : undefined;
         const unmappedCodeFiles = unclaimedCodeFiles(plan.unmappedFiles, repoRoot);
 
         if (!opts.json) {
           printGatePlan(
             plan,
-            toRun.length,
+            checksToRun.length,
             skippedExpensive.length,
             skippedSuites,
-            opts.all
+            opts.all,
+            shardSummary
           );
           if (prunedSuites.length > 0) {
             console.log(
@@ -394,19 +436,24 @@ export function registerHarnessCommands(program: Command): void {
 
         if (opts.dryRun) {
           if (opts.json) {
-            console.log(
-              JSON.stringify(
-                {
-                  plan,
-                  skippedSuites: skippedSuiteIds,
-                  prunedSuites,
-                  mappingViolations,
-                  unmappedCodeFiles
-                },
-                null,
-                2
-              )
-            );
+            const payload: {
+              plan: GatePlan;
+              shard?: GateShardSummary;
+              skippedSuites: string[];
+              prunedSuites: PrunedSuites[];
+              mappingViolations: string[];
+              unmappedCodeFiles: string[];
+            } = {
+              plan,
+              skippedSuites: skippedSuiteIds,
+              prunedSuites,
+              mappingViolations,
+              unmappedCodeFiles
+            };
+            if (shardSummary) {
+              payload.shard = shardSummary;
+            }
+            console.log(JSON.stringify(payload, null, 2));
           }
           if (
             mappingViolations.length > 0 ||
@@ -418,7 +465,7 @@ export function registerHarnessCommands(program: Command): void {
           return;
         }
 
-        const results = await executeChecks(toRun, {
+        const results = await executeChecks(checksToRun, {
           repoRoot,
           json: opts.json === true,
           timeoutMs,
@@ -428,21 +475,27 @@ export function registerHarnessCommands(program: Command): void {
 
         const failed = results.filter((r) => !r.ok);
         if (opts.json) {
-          console.log(
-            JSON.stringify(
-              {
-                plan,
-                results,
-                skippedSuites: skippedSuiteIds,
-                prunedSuites,
-                mappingViolations,
-                unmappedCodeFiles
-              },
-              null,
-              2
-            )
-          );
-        } else if (toRun.length > 0) {
+          const payload: {
+            plan: GatePlan;
+            shard?: GateShardSummary;
+            results: GateCheckResult[];
+            skippedSuites: string[];
+            prunedSuites: PrunedSuites[];
+            mappingViolations: string[];
+            unmappedCodeFiles: string[];
+          } = {
+            plan,
+            results,
+            skippedSuites: skippedSuiteIds,
+            prunedSuites,
+            mappingViolations,
+            unmappedCodeFiles
+          };
+          if (shardSummary) {
+            payload.shard = shardSummary;
+          }
+          console.log(JSON.stringify(payload, null, 2));
+        } else if (checksToRun.length > 0) {
           console.log(
             `\nGate: ${results.length - failed.length}/${results.length} selfchecks passed`
           );
@@ -1102,9 +1155,13 @@ export function printGatePlan(
   runCount: number,
   skippedExpensive: number,
   skippedSuites: readonly GateCheck[],
-  all?: boolean
+  all?: boolean,
+  shard?: GateShardSummary
 ): void {
   const skipNote = [
+    shard
+      ? `shard ${shard.index}/${shard.total}: ${shard.checkCount}/${shard.totalChecks}`
+      : "",
     skippedExpensive > 0
       ? `${skippedExpensive} expensive skipped — pass --expensive`
       : "",
@@ -1121,7 +1178,11 @@ export function printGatePlan(
     for (const c of skippedSuites) console.log(`  ${c.harnessId}`);
   };
   if (all) {
-    console.log(`\nRunning all ${runCount} selfcheck(s)${suffix}`);
+    console.log(
+      shard
+        ? `\nRunning ${runCount} selfcheck(s)${suffix}`
+        : `\nRunning all ${runCount} selfcheck(s)${suffix}`
+    );
     printSkippedSuites();
     return;
   }

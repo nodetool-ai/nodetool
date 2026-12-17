@@ -1,7 +1,7 @@
 /**
- * The browser export mixes the same clips the server export does: a video
- * clip with no extracted-audio partner sounds its own audio, and a clip
- * sounds under the status rule its picture is drawn under.
+ * The browser export mixes the same clips the server export does: audio comes
+ * from audio tracks only (standalone video clips are silent), and an audio
+ * clip sounds under the status rule its picture is drawn under.
  */
 import type { TimelineClip, TimelineTrack } from "@nodetool-ai/timeline";
 import { renderTimelineAudio } from "../renderAudio";
@@ -71,9 +71,9 @@ beforeAll(() => {
     MockOfflineAudioContext;
 });
 
-describe("renderTimelineAudio — video clips with their own audio", () => {
-  it("mixes a video clip that has no audio partner", async () => {
-    expect(await render([clip({ id: "shot" })])).toEqual(["shot"]);
+describe("renderTimelineAudio — audio tracks only", () => {
+  it("leaves out a standalone video clip that has no audio partner", async () => {
+    expect(await render([clip({ id: "shot" })])).toEqual([]);
   });
 
   it("mixes the audio partner instead of a linked video", async () => {
@@ -87,8 +87,10 @@ describe("renderTimelineAudio — video clips with their own audio", () => {
     expect(await render([shot, partner])).toEqual(["partner"]);
   });
 
-  it("leaves out a muted video clip", async () => {
-    expect(await render([clip({ id: "shot", muted: true })])).toEqual([]);
+  it("leaves out a muted audio clip", async () => {
+    expect(
+      await render([clip({ id: "partner", trackId: "a", mediaType: "audio", muted: true })])
+    ).toEqual([]);
   });
 });
 

@@ -31,6 +31,7 @@ import {
 } from "../lib/public-storyboard-share.js";
 import { parseRangeHeader } from "../storage-api.js";
 import { resolveShotMedia } from "./storyboards.js";
+import { signedShotMedia } from "../lib/shot-media-redirect.js";
 
 interface RouteOptions {
   packageAssetsRoots?: readonly string[];
@@ -132,6 +133,26 @@ const publicSharedStoryboardRoutes: FastifyPluginAsync<RouteOptions> = async (
       const { token, shotId, slot } = req.params;
       const board = await loadPublicShareStoryboard(token);
       const ref = publicShotMediaRef(board, shotId, slot);
+      // On an object store the viewer's browser reads the clip from the
+      // store, through a short-lived signed URL, and range requests never
+      // reach this process. The first bytes still decide the type, so the
+      // slot check below applies as it does to a served clip.
+      const signed = ref
+        ? await signedShotMedia(ref, board.user_id, SNIFF_BYTES)
+        : null;
+      if (signed) {
+        const mime = sniffMedia(signed.head)?.mime;
+        if (!mime || !SLOT_TYPES[slot].test(mime)) {
+          sendUnavailable(reply);
+          return reply;
+        }
+        reply
+          .header("x-content-type-options", "nosniff")
+          // Shorter than the URL's life, so a revoked link stops soon after.
+          .header("cache-control", "private, max-age=60")
+          .redirect(signed.url, 302);
+        return reply;
+      }
       // The owner's id reads the bytes: the board is theirs, and the ref was
       // taken from it above, not from the request.
       const source = ref

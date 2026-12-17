@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
+import { availableParallelism } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -45,8 +46,23 @@ export function check({ build = process.env.NODETOOL_REALTIME_BUILD_DIR || join(
   run("cmake", ["--version"]);
   run("ctest", ["--version"]);
   run(process.execPath, ["--test", join(source, "scripts/check.test.mjs")]);
-  run("cmake", ["-S", source, "-B", build, "-DCMAKE_BUILD_TYPE=Release", "-DNT_REALTIME_BUILD_SPIKES=OFF", "-DNT_REALTIME_OFFLINE_GPU=ON"]);
-  run("cmake", ["--build", build, "--config", "Release", "--parallel", "2"]);
+  const hasCmd = (cmd) => spawnSync(cmd, ["--version"], { stdio: "ignore" }).status === 0;
+  const jobs = process.env.CMAKE_BUILD_PARALLEL_LEVEL ?? String(Math.max(1, availableParallelism()));
+  const configureArgs = ["-S", source, "-B", build, "-DCMAKE_BUILD_TYPE=Release", "-DNT_REALTIME_BUILD_SPIKES=OFF", "-DNT_REALTIME_OFFLINE_GPU=ON"];
+  if (!existsSync(join(build, "CMakeCache.txt")) && hasCmd("ninja")) {
+    configureArgs.push("-G", "Ninja");
+  }
+  if (process.env.NT_COMPILER_LAUNCHER) {
+    configureArgs.push(
+      `-DCMAKE_C_COMPILER_LAUNCHER=${process.env.NT_COMPILER_LAUNCHER}`,
+      `-DCMAKE_CXX_COMPILER_LAUNCHER=${process.env.NT_COMPILER_LAUNCHER}`
+    );
+  }
+  if (process.platform === "linux" && hasCmd("ld.lld")) {
+    configureArgs.push("-DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld");
+  }
+  run("cmake", configureArgs);
+  run("cmake", ["--build", build, "--config", "Release", "--parallel", jobs]);
   const inventory = JSON.parse(run("ctest", ["--test-dir", build, "-C", "Release", "--show-only=json-v1"], true));
   requireTestInventory(inventory);
   console.log(`Verified ${budget.requiredTests.length} required CTest entries with no disabled or skip policies before execution.`);

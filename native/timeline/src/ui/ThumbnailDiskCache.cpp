@@ -67,8 +67,9 @@ std::shared_ptr<const ThumbnailSet> ThumbnailDiskCache::load(const QString& key)
     stream.setVersion(QDataStream::Qt_6_0);
     quint32 magic = 0, count = 0, width = 0, height = 0;
     stream >> magic >> count >> width >> height;
+    // One picture can be a poster (POSTER_MAX_PX), a strip has small frames.
     if (magic != MAGIC || count == 0 || count > THUMBNAIL_COUNT || width == 0 ||
-        width > 2 * THUMBNAIL_WIDTH_PX || height == 0 || height > 16384 ||
+        width > (count == 1 ? POSTER_MAX_PX : 2 * THUMBNAIL_WIDTH_PX) || height == 0 || height > 16384 ||
         qint64(width) * count * height * 4 > MAX_ENTRY_BYTES) return nullptr;
     auto result = std::make_shared<ThumbnailSet>();
     result->thumbSize = QSize(static_cast<int>(width), static_cast<int>(height));

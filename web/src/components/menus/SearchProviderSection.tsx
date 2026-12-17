@@ -1,24 +1,21 @@
-/** @jsxImportSource @emotion/react */
 import type React from "react";
 import { useMemo, useCallback, memo } from "react";
 import { useTranslation } from "react-i18next";
 
 import {
-  FlexRow,
-  FlexColumn,
   Box,
+  Caption,
   Chip,
-  BORDER_RADIUS,
+  FlexColumn,
+  FlexRow,
   SelectField,
-  getSpacingPx,
-  SPACING
+  SPACING,
+  Text,
+  TextInput
 } from "../ui_primitives";
 import { formatSettingLabel } from "./settingsLabel";
-import CheckCircleIcon from "@mui/icons-material/CheckCircle";
-import ErrorIcon from "@mui/icons-material/Error";
-import { TextInput, Text } from "../ui_primitives";
+import CheckCircleOutlinedIcon from "@mui/icons-material/CheckCircleOutlined";
 import ExternalLink from "../common/ExternalLink";
-import { useTheme } from "@mui/material/styles";
 import {
   SEARCH_PROVIDER_CONFIGS as PROVIDER_CONFIGS,
   DEFAULT_SERP_PROVIDER,
@@ -38,7 +35,6 @@ const SearchProviderSection = memo(function SearchProviderSection({
   search = ""
 }: SearchProviderSectionProps) {
   const { t } = useTranslation();
-  const theme = useTheme();
   const selectedProvider = (settingValues["SERP_PROVIDER"] ||
     DEFAULT_SERP_PROVIDER) as SerpProviderId;
   const config = PROVIDER_CONFIGS[selectedProvider];
@@ -107,13 +103,13 @@ const SearchProviderSection = memo(function SearchProviderSection({
     }
   })();
 
+  const requiresCredentials = (config?.credentialFields.length ?? 0) > 0;
   const hasAllCredentials = useMemo(() => {
     if (!config) return false;
     return config.credentialFields.every(
       (field) => settingValues[field] && settingValues[field].trim().length > 0
     );
   }, [config, settingValues]);
-  const credentialTone = hasAllCredentials ? "success" : "warning";
 
   const handleProviderChange = useCallback(
     (value: string) => {
@@ -140,7 +136,7 @@ const SearchProviderSection = memo(function SearchProviderSection({
 
   if (
     !matchesSearch(
-      "search provider serp brave serpapi dataforseo apify antigravity codex claude",
+      "web search provider serp brave serpapi dataforseo apify antigravity codex claude",
       search
     )
   ) {
@@ -148,12 +144,20 @@ const SearchProviderSection = memo(function SearchProviderSection({
   }
 
   return (
-    <div className="settings-section">
-      <Text size="big" id="search-provider" className="settings-heading">
-        {t("screens4_6.searchProvider.title")}
-      </Text>
+    <FlexColumn gap={SPACING.lg} className="settings-section">
+      <FlexColumn gap={SPACING.xs}>
+        <Text size="big" id="search-provider" className="settings-heading">
+          {t("screens4_6.searchProvider.webSearchTitle", "Web search")}
+        </Text>
+        <Caption color="secondary">
+          {t(
+            "screens4_6.searchProvider.intro",
+            "Choose the web search service used by agents and web search nodes to look up live information online. This is separate from Library search below."
+          )}
+        </Caption>
+      </FlexColumn>
 
-      <div className="settings-item large">
+      <FlexColumn gap={SPACING.md} className="settings-item">
         <SelectField
           id="provider-select"
           label={t("screens4_6.searchProvider.providerLabel")}
@@ -163,93 +167,91 @@ const SearchProviderSection = memo(function SearchProviderSection({
           description={providerDescription}
         />
 
-        <FlexRow
-          align="center"
-          sx={{
-            gap: getSpacingPx(SPACING.md),
-            padding: getSpacingPx(SPACING.lg),
-            // Tinted fill + main-colour text from theme.vars so the banner
-            // follows the active light/dark scheme.
-            backgroundColor: `rgb(${theme.vars.palette[credentialTone].mainChannel} / 0.12)`,
-            borderRadius: BORDER_RADIUS.sm
-          }}
-        >
-          {hasAllCredentials ? (
-            <CheckCircleIcon
-              sx={{ color: theme.vars.palette.success.main, fontSize: "1.2em" }}
+        <FlexRow align="center" gap={SPACING.sm} wrap>
+          {!requiresCredentials ? (
+            <Chip
+              icon={<CheckCircleOutlinedIcon fontSize="small" />}
+              label={t("screens4_6.searchProvider.noKeyNeeded", "Ready, no API key needed")}
+              compact
+              color="success"
+            />
+          ) : hasAllCredentials ? (
+            <Chip
+              icon={<CheckCircleOutlinedIcon fontSize="small" />}
+              label={t("screens4_6.searchProvider.ready", "Credentials configured")}
+              compact
+              color="success"
             />
           ) : (
-            <ErrorIcon
-              sx={{ color: theme.vars.palette.warning.main, fontSize: "1.2em" }}
-            />
+            <>
+              <Chip
+                label={t("screens4_6.searchProvider.notConfigured", "Not configured")}
+                compact
+                variant="outlined"
+              />
+              <Caption color="secondary">
+                {t(
+                  "screens4_6.searchProvider.optionalHint",
+                  "Optional. Add credentials below to use live web search with this provider."
+                )}
+              </Caption>
+            </>
           )}
-          <Text
-            size="small"
-            sx={{
-              color: theme.vars.palette[credentialTone].main,
-              margin: 0
-            }}
-          >
-            {hasAllCredentials
-              ? t("screens4_6.searchProvider.credentialsConfigured")
-              : t("screens4_6.searchProvider.credentialsMissing")}
-          </Text>
         </FlexRow>
-      </div>
+      </FlexColumn>
 
       {config && (
-        <FlexColumn gap={SPACING.lg} className="settings-item large">
-        {config.credentialFields.map((field) => {
-          const value = settingValues[field] || "";
-          const isFilled = value.trim().length > 0;
+        <FlexColumn gap={SPACING.lg} className="settings-item">
+          {config.credentialFields.map((field) => {
+            const value = settingValues[field] || "";
+            const isFilled = value.trim().length > 0;
 
-          return (
-            <Box key={field}>
-              <TextInput
-                type="password"
-                autoComplete="off"
-                id={`${field.toLowerCase()}-input`}
-                label={t("screens4_6.searchProvider.credentialLabel", {
-                  field: credentialFieldLabel(field)
-                })}
-                value={value}
-                onChange={(
-                  e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>
-                ) => {
-                  handleCredentialChange(field, e.target.value);
-                }}
-                size="small"
-                onKeyDown={(e: React.KeyboardEvent) => e.stopPropagation()}
-              />
-              {isFilled && (
-                <Chip
-                  icon={<CheckCircleIcon />}
-                  label={t("screens4_6.searchProvider.configured")}
-                  size="small"
-                  color="success"
-                  sx={{
-                    marginTop: getSpacingPx(SPACING.md),
-                    height: "24px"
+            return (
+              <FlexColumn key={field} gap={SPACING.xs}>
+                <TextInput
+                  type="password"
+                  autoComplete="off"
+                  id={`${field.toLowerCase()}-input`}
+                  label={t("screens4_6.searchProvider.credentialLabel", {
+                    field: credentialFieldLabel(field)
+                  })}
+                  value={value}
+                  onChange={(
+                    e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>
+                  ) => {
+                    handleCredentialChange(field, e.target.value);
                   }}
+                  size="small"
+                  fullWidth
+                  onKeyDown={(e: React.KeyboardEvent) => e.stopPropagation()}
                 />
-              )}
-            </Box>
-          );
-        })}
+                {isFilled && (
+                  <Box>
+                    <Chip
+                      icon={<CheckCircleOutlinedIcon fontSize="small" />}
+                      label={t("screens4_6.searchProvider.configured")}
+                      compact
+                      color="success"
+                    />
+                  </Box>
+                )}
+              </FlexColumn>
+            );
+          })}
 
-        <Box>
-          <ExternalLink
-            href={config.getApiKeyUrl}
-            tooltipText={t("screens4_6.searchProvider.getCredentialsTooltip", {
-              provider: config.label
-            })}
-          >
-            {providerKeyLinkLabel}
-          </ExternalLink>
-        </Box>
+          <Box>
+            <ExternalLink
+              href={config.getApiKeyUrl}
+              tooltipText={t("screens4_6.searchProvider.getCredentialsTooltip", {
+                provider: config.label
+              })}
+            >
+              {providerKeyLinkLabel}
+            </ExternalLink>
+          </Box>
         </FlexColumn>
       )}
-    </div>
+    </FlexColumn>
   );
 });
 

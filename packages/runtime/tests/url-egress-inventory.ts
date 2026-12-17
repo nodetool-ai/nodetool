@@ -482,13 +482,22 @@ export const URL_EGRESS_INVENTORY: EgressEntry[] = [
     "resultUrls / audioUrl come out of a response body and reach downloadMedia; the API calls beside them are fixed-host."
   ),
   guardedSafeFetch(
-    "packages/runtime/src/providers/fal-provider.ts",
-    "FAL provider result download",
+    "packages/runtime/src/providers/result-download.ts",
+    "Shared streaming provider result download",
     "provider-response",
-    "The original reason safeFetch exists."
+    "Downloads provider result URLs through safeFetch and streams them into the active media sink or a bounded buffer."
   ),
+  {
+    ...guardedSafeFetch(
+      "packages/runtime/src/providers/fal-provider.ts",
+      "FAL provider result download",
+      "provider-response",
+      "The original reason safeFetch exists; delegates to downloadResultMedia and downloadResultBytes in result-download.ts."
+    ),
+    guardedBy: ["downloadResultMedia", "downloadResultBytes"]
+  },
   guardedMedia(
-    "packages/websocket/src/generation-recovery.ts",
+    "packages/generation-services/src/recovery-adapters.ts",
     "Durable FAL output recovery download",
     "A persisted FAL result URL is copied into NodeTool storage during recovery.",
     "provider-response"
@@ -1374,5 +1383,11 @@ export const URL_EGRESS_INVENTORY: EgressEntry[] = [
     "KIE endpoint API calls",
     "KIE_API_KEY",
     "kie.ai endpoints; a route path must be an /api/v1/ path. The result downloads beside them are guarded."
+  ),
+  guardedSafeFetch(
+    "packages/sidecar/src/provider-bridge.ts",
+    "sidecar provider bridge downloadMedia fallback",
+    "provider-response",
+    "Downloads provider-returned media URLs for providers without a custom downloadMedia handler through safeFetch."
   ),
 ];

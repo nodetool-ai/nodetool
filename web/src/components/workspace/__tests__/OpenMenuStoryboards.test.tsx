@@ -1,103 +1,67 @@
 /**
- * The `[+]` menu's storyboard submenu: a blank board, and the boards that ship
- * with the install. Installing one opens it as a tab, which is the whole point
- * of shipping them.
+ * Storyboards and apps live at the root of `[+]` without duplicate entries
+ * under Blank document, and shipped examples open via Start from an example.
  */
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import {
-  mockExampleStoryboards,
+  mockGuidedStarters,
   mockOpenMenu,
   renderOpenMenu
 } from "../openMenuTestHarness";
 
-const openSubmenu = async () => {
-  const user = userEvent.setup();
-  renderOpenMenu();
-  await user.click(screen.getByText("New storyboard…"));
-  return user;
-};
+const startStoryboard = jest.fn(async () => undefined);
+const startApp = jest.fn(async () => undefined);
 
-describe("OpenMenu storyboards", () => {
+describe("OpenMenu storyboards and examples", () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    mockExampleStoryboards.value = [
+    mockGuidedStarters.value = [
       {
-        slug: "lighthouse-keeper",
-        name: "Lighthouse Keeper — Opening",
-        description: "A four-shot opening.",
-        tags: [],
-        shotCount: 4,
-        clipCount: 4,
-        aspectRatio: "16:9",
-        thumbnailUrl: "/api/assets/packages/nodetool-base/storyboards/x.jpg"
+        id: "storyboard",
+        title: "Storyboard",
+        description: "Plan shots on a board before cutting.",
+        start: startStoryboard
+      },
+      {
+        id: "app",
+        title: "App",
+        description: "A simple screen anyone can run.",
+        start: startApp
       }
     ];
-    mockOpenMenu.createStoryboard.mockResolvedValue({
-      id: "board-blank",
-      projectId: "default",
-      name: "Untitled storyboard"
-    });
-    mockOpenMenu.installExample.mockResolvedValue({
-      id: "board-1",
-      projectId: "default",
-      name: "Lighthouse Keeper — Opening"
-    });
   });
 
-  it("offers a blank board and every shipped example", async () => {
-    await openSubmenu();
-    expect(screen.getByText("Blank storyboard")).toBeInTheDocument();
-    expect(screen.getByText("Lighthouse Keeper — Opening")).toBeInTheDocument();
-    expect(screen.getByText("4 shots, stills included")).toBeInTheDocument();
+  afterEach(() => {
+    mockGuidedStarters.value = [];
   });
 
-  it("installs the example it was asked for and opens it", async () => {
-    const user = await openSubmenu();
-    await user.click(screen.getByText("Lighthouse Keeper — Opening"));
+  it("omits duplicate New storyboard and New app rows from Blank document", async () => {
+    const user = userEvent.setup();
+    renderOpenMenu();
+    await user.click(screen.getByText("More formats"));
+    await user.click(screen.getByText("Blank document"));
 
-    await waitFor(() =>
-      expect(mockOpenMenu.installExample).toHaveBeenCalledWith({
-        slug: "lighthouse-keeper",
-        projectId: "default"
-      })
-    );
-    expect(mockOpenMenu.openTab).toHaveBeenCalledWith({
-      type: "storyboard",
-      ref: "board-1",
-      mode: "edit",
-      title: "Lighthouse Keeper — Opening",
-      projectId: "default"
-    });
-    expect(mockOpenMenu.createStoryboard).not.toHaveBeenCalled();
+    expect(screen.queryByText("New storyboard…")).toBeNull();
+    expect(screen.queryByText("New app")).toBeNull();
   });
 
-  it("still creates an empty board from the same submenu", async () => {
-    const user = await openSubmenu();
-    await user.click(screen.getByText("Blank storyboard"));
+  it("starts a storyboard from the root Storyboard row", async () => {
+    const user = userEvent.setup();
+    renderOpenMenu();
+    await user.click(screen.getByText("Storyboard"));
 
-    await waitFor(() => expect(mockOpenMenu.createStoryboard).toHaveBeenCalled());
-    expect(mockOpenMenu.openTab).toHaveBeenCalledWith({
-      type: "storyboard",
-      ref: "board-blank",
-      mode: "edit",
-      title: "Untitled storyboard",
-      projectId: "default"
-    });
+    await waitFor(() => expect(startStoryboard).toHaveBeenCalledTimes(1));
   });
 
-  it("reports a failed install instead of dying quietly", async () => {
-    mockOpenMenu.installExample.mockRejectedValueOnce(
-      new Error("disk on fire")
-    );
-    const user = await openSubmenu();
-    await user.click(screen.getByText("Lighthouse Keeper — Opening"));
+  it("routes Start from an example to the Examples page tab and closes the menu", async () => {
+    const user = userEvent.setup();
+    const onClose = jest.fn();
+    renderOpenMenu(onClose);
+    await user.click(screen.getByText("Start from an example"));
 
-    await waitFor(() => expect(mockOpenMenu.addNotification).toHaveBeenCalled());
-    expect(mockOpenMenu.addNotification.mock.calls[0][0].content).toContain(
-      "disk on fire"
-    );
-    expect(mockOpenMenu.openTab).not.toHaveBeenCalled();
+    expect(mockOpenMenu.openPageTab).toHaveBeenCalledWith("examples");
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

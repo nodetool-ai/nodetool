@@ -1,5 +1,6 @@
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, readFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { availableParallelism } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -25,8 +26,11 @@ const run = (command, args, capture = false) => {
 };
 const version = run(resolve(sdk, 'upstream/emscripten/emcc'), ['--version'], true);
 if (!version.split('\n')[0].includes(` ${requiredVersion} `)) { throw new Error(`Emscripten ${requiredVersion} is required`); }
-run(resolve(sdk, 'upstream/emscripten/emcmake'), ['cmake', '-S', source, '-B', build, '-DCMAKE_BUILD_TYPE=Release', '-DCMAKE_EXPORT_COMPILE_COMMANDS=ON']);
-run('cmake', ['--build', build, '--target', 'native-game', '-j2']);
+const hasNinja = spawnSync('ninja', ['--version'], { stdio: 'ignore' }).status === 0;
+const genArgs = !existsSync(resolve(build, 'CMakeCache.txt')) && hasNinja ? ['-G', 'Ninja'] : [];
+const jobs = process.env.CMAKE_BUILD_PARALLEL_LEVEL ?? String(Math.max(1, availableParallelism()));
+run(resolve(sdk, 'upstream/emscripten/emcmake'), ['cmake', '-S', source, '-B', build, ...genArgs, '-DCMAKE_BUILD_TYPE=Release', '-DCMAKE_EXPORT_COMPILE_COMMANDS=ON']);
+run('cmake', ['--build', build, '--target', 'native-game', '-j', jobs]);
 const commands = JSON.parse(readFileSync(resolve(build, 'compile_commands.json'), 'utf8'));
 if (commands.length === 0 || commands.some(entry => /Qt|AudioDevice\.cpp|host\/Worker\.cpp|\-pthread/.test(entry.command + entry.file))) {
   throw new Error('Browser compilation must contain portable sources and exclude Qt, device audio, stdio and native threads');

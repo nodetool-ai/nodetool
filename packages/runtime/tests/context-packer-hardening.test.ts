@@ -5,15 +5,16 @@
  * boundaries: the keep/drop decisions reveal the precise token cost of each
  * message kind (null, string, text block, non-text block) and of the system
  * prompt. Costs are derived from the shared `countTokens` so the assertions
- * track the active encoder or estimator.
+ * track the estimator.
  * See MUTATION_TESTING.md.
  */
 import { describe, it, expect } from "vitest";
 import { packContext } from "../src/context-packer.js";
-import { countTokens, initializeTokenCounter } from "../src/token-counter.js";
+import {
+  countTokens,
+  MESSAGE_OVERHEAD_TOKENS
+} from "../src/token-counter.js";
 import type { Message } from "../src/providers/types.js";
-
-await initializeTokenCounter();
 
 const user = (content: Message["content"]): Message =>
   ({ role: "user", content }) as Message;
@@ -38,15 +39,19 @@ describe("estimateMessageTokens — content kinds", () => {
       content: null,
       toolCalls: [{ id: "call-1", name, args }]
     };
-    const cost = 1 + countTokens(name) + countTokens(JSON.stringify(args));
+    const cost =
+      MESSAGE_OVERHEAD_TOKENS + countTokens(name) + countTokens(JSON.stringify(args));
 
     expectKeepDrop(message, cost);
   });
 
-  it("treats null/undefined content as 1 token (no crash)", () => {
-    expect(packContext([user(null)], "", 1).messages).toHaveLength(1);
+  it("charges null/undefined content the message overhead only (no crash)", () => {
     expect(
-      packContext([user(undefined as unknown as null)], "", 1).messages
+      packContext([user(null)], "", MESSAGE_OVERHEAD_TOKENS).messages
+    ).toHaveLength(1);
+    expect(
+      packContext([user(undefined as unknown as null)], "", MESSAGE_OVERHEAD_TOKENS)
+        .messages
     ).toHaveLength(1);
   });
 
@@ -54,7 +59,7 @@ describe("estimateMessageTokens — content kinds", () => {
     // Iterating the string as a MessageContent[] would charge 25 tokens per
     // character; the real cost is just the token count of the text.
     const text = "the quick brown fox jumps";
-    expectKeepDrop(user(text), countTokens(text));
+    expectKeepDrop(user(text), MESSAGE_OVERHEAD_TOKENS + countTokens(text));
   });
 
   it("sums text-block token counts across parts", () => {
@@ -64,11 +69,11 @@ describe("estimateMessageTokens — content kinds", () => {
       { type: "text", text: a },
       { type: "text", text: b }
     ] as never);
-    expectKeepDrop(msg, countTokens(a) + countTokens(b));
+    expectKeepDrop(msg, MESSAGE_OVERHEAD_TOKENS + countTokens(a) + countTokens(b));
   });
 
-  it("charges a non-text block 25 tokens (kept at 25, dropped at 24)", () => {
-    expectKeepDrop(user([{ type: "image" }] as never), 25);
+  it("charges an unknown non-text block the fixed block figure", () => {
+    expectKeepDrop(user([{ type: "image" }] as never), MESSAGE_OVERHEAD_TOKENS + 1_600);
   });
 });
 
@@ -87,7 +92,7 @@ describe("remaining-budget arithmetic", () => {
   const sys = "you are a helpful assistant";
   const sysCost = countTokens(sys);
   const text = "the quick brown fox jumps over";
-  const msgCost = countTokens(text);
+  const msgCost = MESSAGE_OVERHEAD_TOKENS + countTokens(text);
 
   it("subtracts system tokens from the budget (message fits exactly)", () => {
     expect(
@@ -110,13 +115,13 @@ describe("remaining-budget arithmetic", () => {
 describe("message keep/drop loop", () => {
   it("keeps a message that costs exactly the remaining budget", () => {
     const text = "the quick brown fox jumps";
-    expectKeepDrop(user(text), countTokens(text));
+    expectKeepDrop(user(text), MESSAGE_OVERHEAD_TOKENS + countTokens(text));
   });
 
   it("stops at the first (most recent) message that does not fit", () => {
     const older = user("ab"); // tiny, would fit alone
     const recent = user("a".repeat(400)); // many tokens, does not fit
-    const budget = countTokens("ab") + 1;
+    const budget = MESSAGE_OVERHEAD_TOKENS + countTokens("ab") + 1;
     expect(countTokens("a".repeat(400))).toBeGreaterThan(budget);
     // Most-recent-first; the over-budget recent message must halt the scan so
     // the older one is NOT kept.

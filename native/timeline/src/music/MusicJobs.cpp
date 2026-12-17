@@ -9,9 +9,11 @@
 #include "music/MusicEdits.h"
 #include "music/MusicPlan.h"
 #include "music/MusicRange.h"
-#include "server/AssetCache.h"
-#include "server/ServerClient.h"
+#include "server/GenerationTarget.h"
 #include "server/ServerSource.h"
+#include "server/SessionRpc.h"
+#include "server/TimelineHost.h"
+#include "server/TimelineMediaHost.h"
 
 #include <QDateTime>
 #include <QDir>
@@ -59,8 +61,18 @@ QString settingsKey(const QString& task, const QString& provider, const QString&
     return QStringLiteral("music/expectedRunRatio/") + task + QLatin1Char('/') + provider + QLatin1Char('/') + name;
 }
 
+QString safePathPart(const QString& s) {
+    QString out;
+    out.reserve(s.size());
+    for (const QChar c : s) {
+        out += (c.isLetterOrNumber() && c.unicode() < 128) || c == u'.' || c == u'_' || c == u'-' ? c : u'_';
+    }
+    if (out.isEmpty() || out == u"." || out == u"..") out = QStringLiteral("_");
+    return out.left(64);
+}
+
 QString recordPrefix(const nt::server::SaveTarget& target) {
-    return nt::server::safePathPart(target.timelineId) + QStringLiteral(".music-job-");
+    return safePathPart(target.timelineId) + QStringLiteral(".music-job-");
 }
 
 }  // namespace
@@ -292,11 +304,11 @@ void MusicJobs::setTimeline(TimelineModel* timeline) {
     if (m_timeline) disconnect(m_timeline, nullptr, this, nullptr);
     reset();
     m_timeline = timeline;
-    m_target = nt::server::serverSaveTarget();
+    m_target = nt::server::generationTarget(m_timeline ? m_timeline->timeline().document().idOr() : QString());
     if (m_timeline) {
         connect(m_timeline, &TimelineModel::documentReplaced, this, [this] {
             // Another document under the same model: its own jobs.
-            const auto target = nt::server::serverSaveTarget();
+            const auto target = nt::server::generationTarget(m_timeline->timeline().document().idOr());
             if (target && m_target && target->timelineId == m_target->timelineId) return;
             reset();
             m_target = target;
@@ -329,19 +341,24 @@ void MusicJobs::reset() {
 
 bool MusicJobs::canonicalizeTarget() {
     if (!m_target || !m_timeline) {
-        setError(QStringLiteral("Open a server timeline to generate music."));
+        setError(QStringLiteral("Open a project timeline to generate music."));
         return false;
     }
     const auto canonical = m_timeline->timeline().document().idOr();
     const auto supplied = m_target->timelineId;
     if (!canonical.isEmpty() && supplied == canonical) return true;
+    // A local target belongs to the open project: it takes the document's id.
+    if (!canonical.isEmpty() && nt::server::isLocalTarget(*m_target)) {
+        m_target->timelineId = canonical;
+        return true;
+    }
     const auto isHex = [](QChar c) { return (c >= u'0' && c <= u'9') || (c >= u'a' && c <= u'f'); };
     if (canonical.size() == 32 && supplied.size() == 12 && std::all_of(canonical.cbegin(), canonical.cend(), isHex) &&
         canonical.startsWith(supplied)) {
         m_target->timelineId = canonical;
         return true;
     }
-    setError(QStringLiteral("The server timeline does not match the open document."));
+    setError(QStringLiteral("The timeline does not match the open document."));
     return false;
 }
 
@@ -352,7 +369,7 @@ void MusicJobs::open() {
         return;
     }
     if (!m_transport.ready()) {
-        m_transport.configure(m_target->server, m_target->token);
+        m_transport.configure(*m_target);
         m_transport.open();
     }
 }
@@ -578,7 +595,7 @@ void MusicJobs::updatePolling() {
 
 QString MusicJobs::recordPath(const QString& jobId) const {
     if (!m_target) return {};
-    return QDir(m_target->backupDir).filePath(recordPrefix(*m_target) + nt::server::safePathPart(jobId) + QStringLiteral(".json"));
+    return QDir(m_target->backupDir).filePath(recordPrefix(*m_target) + safePathPart(jobId) + QStringLiteral(".json"));
 }
 
 bool MusicJobs::save(const Job& job) {
@@ -636,7 +653,7 @@ void MusicJobs::restore() {
 
 bool MusicJobs::canStart() {
     if (!m_timeline || !m_target) {
-        setError(QStringLiteral("Open a server timeline to generate music."));
+        setError(QStringLiteral("Open a project timeline to generate music."));
         return false;
     }
     if (!canonicalizeTarget()) return false;
@@ -936,13 +953,26 @@ void MusicJobs::startBounce(Job& job, const nt::Timeline& snapshot) {
         fail(job, QStringLiteral("The timeline is not saved to a server."));
         return;
     }
+    const auto host = nt::server::activeTimelineHost();
+    std::shared_ptr<nodetool::app::Assets> assets;
+    if (nt::server::isLocalTarget(*m_target)) {
+        if (host && host->isLocal()) { assets = host->assets(); }
+        if (!assets || !assets->supports(nodetool::app::AssetWrite::Import)) {
+            fail(job, QStringLiteral("This operation imports the timeline audio, which needs a local daemon or a NodeTool server."));
+            return;
+        }
+    } else if (host && !host->isLocal() && nt::server::matchesTarget(*host, *m_target)) {
+        assets = host->assets();
+    }
     MusicBounce::Job work;
     work.timeline = snapshot;
     work.kind = job.operation == u"repaint" ? BounceKind::Dry : BounceKind::Mix;
     work.targetTrackId = job.trackId.toStdString();
     work.startFrame = job.windowStartFrame;
     work.frames = job.requestFrames;
-    work.upload = m_target;
+    work.assets = std::move(assets);
+    work.projectId = m_timeline ? m_timeline->timeline().document().projectIdOr() : QString{};
+    if (!work.assets) { work.upload = m_target; }
     work.metadata = QJsonObject{{"music_job_id", job.id}, {"sequence_id", m_target->timelineId}};
     job.bounce = std::make_unique<MusicBounce>();
     // Queued: the slot destroys the bounce, which must not happen inside its own signal.
@@ -1156,7 +1186,7 @@ void MusicJobs::place(Job& job, bool reinsert) {
     const auto jobId = job.id;
     const auto requestId = job.requestId;
     auto worker = std::unique_ptr<QThread>(QThread::create([self, target, protection, generation, assets, jobId, requestId, reinsert] {
-        nt::server::ServerClient client(target.server, target.token);
+        nt::server::TargetClient client(target);
         client.setExpectedInstance(target.expectedInstance);
         QList<nt::Clip> media;
         QString error;
@@ -1168,7 +1198,7 @@ void MusicJobs::place(Job& job, bool reinsert) {
                 break;
             }
             const QJsonObject raw{{"mediaType", "audio"}, {"currentAssetId", assetId}};
-            auto resolved = nt::assets::resolveDroppedMedia(client, asset.data.toObject(), raw, *protection, generation);
+            auto resolved = nt::server::resolveTargetMedia(client, asset.data.toObject(), raw, *protection, generation);
             if (resolved.audioPath.empty() && resolved.mediaPath.empty()) {
                 error = QStringLiteral("Take ") + assetId + QStringLiteral(" could not be downloaded.");
                 break;

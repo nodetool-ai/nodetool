@@ -12,7 +12,7 @@ Ui.Dialog {
     required property var session
     objectName: "providerSettingsDialog"
     title: qsTr("Add an API key")
-    width: Math.min(460 * Ui.Theme.uiScale, (parent ? parent.width : 460) - Ui.Metrics.xl * 2)
+    width: Math.min(Ui.Metrics.dialogCompactWidth, (parent ? parent.width : Ui.Metrics.dialogCompactWidth) - Ui.Metrics.dialogNarrowInset * 2)
     property string provider: ""
     readonly property var rows: session ? session.providerKeys : []
     readonly property var current: {

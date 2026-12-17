@@ -82,7 +82,8 @@ import { SetupFlow } from "../../SetupFlow";
 // about the stage walk, so the catalog answers empty and never opens a query.
 jest.mock("../../../../hooks/useModelsByProvider", () => ({
   __esModule: true,
-  useLanguageModelsByProvider: () => ({ models: [], isLoading: false })
+  useLanguageModelsByProvider: () => ({ models: [], isLoading: false }),
+  useProviderModelLookup: () => undefined
 }));
 import {
   importedFromFdx,

@@ -10,10 +10,69 @@
  * never loads it writes no files.
  */
 
+import { AsyncLocalStorage } from "node:async_hooks";
+
+/**
+ * An exclusively created writable handle for cross-process folder locks.
+ * Node backs this with `FileHandle` from `open(path, "wx")`; QuickJS backs it
+ * with `globalThis.__host.folders`.
+ */
+export interface FolderLockHandle {
+  writeFile(data: string | Uint8Array): Promise<void>;
+  sync(): Promise<void>;
+  utimes(atime: Date | number, mtime: Date | number): Promise<void>;
+  close(): Promise<void>;
+}
+
+/**
+ * Host-provided filesystem operations required by cross-process folder locks
+ * beyond standard file reads/writes (`openExclusive`, `link`, `readlink`, and
+ * non-recursive `rmdir` for legacy directory guards).
+ */
+export interface FolderLockOps {
+  /** Create `path` exclusively (`O_CREAT | O_EXCL`), failing with `EEXIST` if present. */
+  openExclusive(path: string): Promise<FolderLockHandle>;
+  /** Create a hard link at `newPath` pointing to `existingPath`. */
+  link(existingPath: string, newPath: string): Promise<void>;
+  /** Read the target of a symbolic link at `path`. */
+  readlink(path: string): Promise<string>;
+  /** Remove an empty directory without recursion (used for legacy guard directories). */
+  rmdir(path: string): Promise<void>;
+}
+
+let folderLockOpsStorage: AsyncLocalStorage<FolderLockOps> | null = null;
+let defaultFolderLockOps: FolderLockOps | null = null;
+
+/**
+ * Install the process-wide default {@link FolderLockOps} used when no per-call
+ * ops are scoped via {@link withFolderLockOps}.
+ */
+export function setDefaultFolderLockOps(ops: FolderLockOps | null): void {
+  defaultFolderLockOps = ops;
+}
+
+/**
+ * Return the active {@link FolderLockOps} for the current async execution
+ * context, or the process-wide default if installed.
+ */
+export function getFolderLockOps(): FolderLockOps | null {
+  return folderLockOpsStorage?.getStore() ?? defaultFolderLockOps;
+}
+
+/**
+ * Execute `fn` with `ops` scoped as the active {@link FolderLockOps}.
+ */
+export function withFolderLockOps<T>(ops: FolderLockOps, fn: () => T): T {
+  folderLockOpsStorage ??= new AsyncLocalStorage<FolderLockOps>();
+  return folderLockOpsStorage.run(ops, fn);
+}
+
 /** Where a document's file was before a save moved the row. */
 export interface DocumentFileLocation {
   project_id: string;
   file_path: string;
+  /** The hash the row recorded for the file, when the caller read it. */
+  file_hash?: string | null;
 }
 
 /** The row fields a document file sync reads and writes. */

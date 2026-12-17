@@ -36,6 +36,9 @@
     },
     {
       "path": "../protocol"
+    },
+    {
+      "path": "../cli-local"
     }
   ],
   "exclude": [

@@ -50,7 +50,7 @@ import {
 } from "../../lib/sketch/renderLayerToAsset";
 import { getRememberedModel } from "../../stores/lastModelStore";
 import { resolveMediaUri } from "../../utils/resolveMediaUri";
-import { serializeLayerData } from "../../components/sketch/serialization";
+import { encodeSketchLayerData } from "@nodetool-ai/protocol/api-schemas/sketch.js";
 import type { Layer, SketchDocument } from "../../components/sketch/types";
 import type { LayerWorkflowBinding } from "@nodetool-ai/image-editor";
 import { CoordinateMapper } from "../../components/sketch/painting/CoordinateMapper";
@@ -495,7 +495,7 @@ export const useSketchAgentBridge = (documentId: string | null): void => {
 
         // The layer stores the locator, not the pixels: hydration resolves it
         // and draws it, and the persisted document stays small.
-        state.updateLayerData(layerId, serializeLayerData(image, bounds));
+        state.updateLayerData(layerId, encodeSketchLayerData(image, bounds));
         state.setLayerContentBounds(layerId, bounds);
         state.setActiveLayer(layerId);
         state.pushHistory("place image");

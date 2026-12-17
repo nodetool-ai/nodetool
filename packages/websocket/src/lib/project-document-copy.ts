@@ -92,6 +92,13 @@ async function copyStoredObject(
       return { uri, size: stored.size };
     }
   }
+  // An object store copies inside itself, so the media never passes through
+  // this process.
+  if (storage.copy) {
+    const uri = await storage.copy(fromUri, key);
+    const stored = uri ? await storage.stat(uri) : null;
+    if (uri && stored) return { uri, size: stored.size };
+  }
   const bytes = await storage.retrieve(fromUri);
   if (!bytes) throw new ProjectCopyError("Asset media disappeared during copy");
   return {

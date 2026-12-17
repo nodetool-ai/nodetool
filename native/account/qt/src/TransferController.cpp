@@ -3,7 +3,7 @@
 #include "nodetool/account/origin.h"
 
 #include "nodetool/account/account_session.h"
-#include "nodetool/account/qt/QtHttpTransport.h"
+#include "nodetool/account/net_http_transport.h"
 #include "TaskQueue.h"
 
 #include <QMetaObject>
@@ -206,7 +206,7 @@ TransferController::TransferController(QObject* parent) : TransferController(nul
 
 TransferController::TransferController(std::unique_ptr<HttpTransport> transport, QObject* parent)
     : QObject(parent), shared_(std::make_shared<Shared>()), cancel_(std::make_shared<RequestCancel>()) {
-  shared_->transport = transport ? std::move(transport) : std::make_unique<QtHttpTransport>();
+  shared_->transport = transport ? std::move(transport) : std::make_unique<NetHttpTransport>();
   shared_->controller = this;
   tasks_ = std::make_unique<detail::TaskQueue>();
 }

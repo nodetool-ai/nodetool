@@ -305,29 +305,16 @@ private slots:
         QCOMPARE(view->zoom(), zoom);
     }
 
-    // A select opens the inspector by itself only while the chat is hidden.
-    // With the chat visible, the inspector button still opens it.
-    void chatVisibleKeepsTheInspectorClosedOnSelect() {
-        QSettings().setValue("canvas-chat-dock/collapsed", true);
-        {
-            EditorWindow window;
-            load(window, 300);
-            QVERIFY(!window.chatVisible());
-            click(window, "a");
-            QTRY_VERIFY(window.inspectorVisible());
-        }
+    // Selecting a node opens the inspector.
+    void selectOpensTheInspector() {
         EditorWindow window;
         load(window, 300);
-        window.toggleChat();
-        QVERIFY(window.chatVisible());
         click(window, "a");
-        QCOMPARE(window.selection(), QString("a"));
-        QTest::qWait(100);
-        QVERIFY(!window.inspectorVisible());
+        QTRY_VERIFY(window.inspectorVisible());
+        window.action("Toggle inspector");
+        QTRY_VERIFY(!window.inspectorVisible());
         window.action("Toggle inspector");
         QTRY_VERIFY(window.inspectorVisible());
-        window.toggleChat();
-        QSettings().setValue("canvas-chat-dock/collapsed", true);
     }
 
     // The inspector pans the canvas only when it would cover a node.

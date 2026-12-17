@@ -94,16 +94,17 @@ describe("Test workflow runner demand", { timeout: 30_000 }, () => {
     expect(triggers.push.branches).toEqual(["main"]);
   });
 
-  // The harness gate may build the native game worker (about 10 minutes)
-  // and then run the game and capability suites (about 45), so it gets 75.
-  it("gives every leg a timeout of its own, at most 75 minutes for the gate", () => {
+  // Each sharded harness-gate leg may build the native game worker (about 10
+  // minutes) and run its slice of selfchecks (up to one 25-minute cap plus
+  // lighter checks), so each shard gets 50 minutes.
+  it("gives every leg a timeout of its own, at most 50 minutes for each gate shard", () => {
     const { static: staticLegs, builtLegs } = selectLegs(FULL_PLAN);
     const legs = [...staticLegs.values(), ...builtLegs];
     expect(legs.length).toBeGreaterThan(10);
     for (const leg of legs) {
       expect(Number.isInteger(leg.timeout), leg.check).toBe(true);
       expect(leg.timeout, leg.check).toBeGreaterThanOrEqual(20);
-      expect(leg.timeout, leg.check).toBeLessThanOrEqual(leg.check === "harness-gate" ? 75 : 35);
+      expect(leg.timeout, leg.check).toBeLessThanOrEqual(leg.check === "harness-gate" ? 50 : 35);
     }
     const workflow = yaml.load(read(".github/workflows/quality-checks.yml"));
     expect(workflow.jobs.static["timeout-minutes"]).toBe("${{ matrix.timeout }}");
@@ -248,16 +249,46 @@ describe("Test workflow runner demand", { timeout: 30_000 }, () => {
     expect(jobs.built.if).toBe("${{ needs.changes.outputs.built-any == 'true' }}");
   });
 
-  it("builds the native game worker on the harness gate leg only when the plan asks for it", () => {
-    const gate = (plan) => selectLegs(plan).built.get("harness-gate");
-    expect(gate(FULL_PLAN)["game-worker"]).toBe("true");
-    expect(gate({ ...FULL_PLAN, harness_gate_game_worker: false })["game-worker"]).toBe("false");
-    // Only the gate leg carries the flag.
-    expect(selectLegs(FULL_PLAN).builtLegs.filter((leg) => "game-worker" in leg).map((leg) => leg.check)).toEqual(["harness-gate"]);
+  it("builds the native game worker on the harness gate legs only when the plan asks for it", () => {
+    const gates = (plan) => selectLegs(plan).builtLegs.filter((leg) => leg.check === "harness-gate");
+    expect(gates(FULL_PLAN)).toHaveLength(3);
+    expect(gates(FULL_PLAN).every((leg) => leg["game-worker"] === "true")).toBe(true);
+    expect(gates({ ...FULL_PLAN, harness_gate_game_worker: false }).every((leg) => leg["game-worker"] === "false")).toBe(true);
+    // Only the gate legs carry the flag.
+    expect(selectLegs(FULL_PLAN).builtLegs.filter((leg) => "game-worker" in leg).map((leg) => leg.check)).toEqual([
+      "harness-gate",
+      "harness-gate",
+      "harness-gate"
+    ]);
     const step = yaml
       .load(read(".github/workflows/quality-checks.yml"))
       .jobs.built.steps.find((s) => s.name === "Prepare native game worker for isolated test shards");
     expect(step.if).toContain("matrix.game-worker == 'true'");
+  });
+
+  it("splits the harness gate across three shards with distinct diagnostic artifacts", () => {
+    const gates = selectLegs(FULL_PLAN).builtLegs.filter((leg) => leg.check === "harness-gate");
+    expect(gates.map((leg) => [leg.shard, leg.shards])).toEqual([["1", "3"], ["2", "3"], ["3", "3"]]);
+    for (const leg of gates) {
+      expect(leg.command).toContain(`--base "$CI_BASE_SHA" --json --jobs 1 --timeout 1500 --shard ${leg.shard}/3`);
+      expect(leg.command).toContain(`--all --json --jobs 1 --timeout 1500 --shard ${leg.shard}/3`);
+    }
+    expect(selectLegs({ ...FULL_PLAN, harness_gate: false }).builtLegs.some((leg) => leg.check === "harness-gate")).toBe(false);
+    const upload = yaml
+      .load(read(".github/workflows/quality-checks.yml"))
+      .jobs.built.steps.find((s) => s.name === "Retain native game golden diagnostics");
+    expect(upload.with.name).toBe("native-game-golden-diagnostics-${{ matrix.check }}${{ matrix.shard && format('-{0}', matrix.shard) || '' }}");
+  });
+
+  it("splits the websocket suite across three runners with vitest shards", () => {
+    const ws = selectLegs(FULL_PLAN).builtLegs.filter((leg) => leg.check === "test-packages-websocket");
+    expect(ws.map((leg) => [leg.shard, leg.shards])).toEqual([["1", "3"], ["2", "3"], ["3", "3"]]);
+    expect(ws.map((leg) => leg.command)).toEqual([
+      "npx turbo run test --filter=@nodetool-ai/websocket $TURBO_AFFECTED -- --shard=1/3",
+      "npx turbo run test --filter=@nodetool-ai/websocket $TURBO_AFFECTED -- --shard=2/3",
+      "npx turbo run test --filter=@nodetool-ai/websocket $TURBO_AFFECTED -- --shard=3/3"
+    ]);
+    expect(selectLegs({ ...FULL_PLAN, packages_websocket: false }).builtLegs.some((leg) => leg.check === "test-packages-websocket")).toBe(false);
   });
 
   it("splits the serial agents suite across three runners with vitest shards", () => {

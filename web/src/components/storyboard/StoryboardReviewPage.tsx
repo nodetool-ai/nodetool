@@ -135,7 +135,7 @@ const StoryboardReviewPageInner: React.FC = () => {
     shotId: string;
     seconds: number;
   } | null>(null);
-  const slide = shots[index] as PublicSharedStoryboardShot | undefined;
+  const slide: PublicSharedStoryboardShot | undefined = shots[index];
   const atEnd = index >= shots.length - 1;
 
   const step = useCallback(
@@ -179,6 +179,7 @@ const StoryboardReviewPageInner: React.FC = () => {
         return;
       }
       // A focused video or slider uses the arrows to seek.
+      // SAFETY: keydown on the document fires for DOM elements, never a bare EventTarget.
       if ((event.target as HTMLElement).closest("video, input, [role=slider]")) {
         return;
       }
@@ -207,6 +208,7 @@ const StoryboardReviewPageInner: React.FC = () => {
   const swipeStart = useRef<{ x: number; y: number } | null>(null);
   const handleTouchStart = useCallback((event: React.TouchEvent) => {
     const touch = event.touches[0];
+    // SAFETY: touchstart fires on DOM elements, never a bare EventTarget.
     const onControl = (event.target as HTMLElement).closest(
       "input, [role=slider]"
     );

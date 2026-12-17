@@ -10,6 +10,7 @@
  * here are referenced but not executed under jest).
  */
 
+import type { RunJobRequest } from "@nodetool-ai/protocol";
 import type { WorkflowGraph } from "../../stores/ApiTypes";
 import { Buffer } from "buffer";
 import { isFunction, isString } from "../../utils/typePredicates";
@@ -64,6 +65,7 @@ export interface LoadedBrowserRunner {
 export interface BrowserGraphJobOptions {
   graph: WorkflowGraph;
   params?: Record<string, unknown>;
+  triggerEvent?: RunJobRequest["trigger_event"];
   signal?: AbortSignal;
   workflowId: string;
   /** Reuse a caller-supplied job id; one is generated otherwise. */
@@ -209,10 +211,9 @@ const NODE_MODULE_GROUPS: ReadonlyArray<
   // run client-side instead of forcing a server round-trip.
   ["preview", () => import("@nodetool-ai/audio-nodes/nodes/preview")],
   // audio.ts mixes pure sample/byte transforms (hybrid) with node-only
-  // Load/Save/TTS nodes tagged server; dsp/effects route WebAudio through
-  // lib/audio-context.ts (global OfflineAudioContext or pure-JS biquad
-  // fallback) and hide node-web-audio-api / rubberband behind importHidden,
-  // so all four modules bundle cleanly.
+  // Load/Save/TTS nodes tagged server; audio-wav routes browser WebAudio
+  // decoding through lib/audio-context.ts and hides rubberband behind
+  // importHidden, so all modules bundle cleanly.
   ["audio", () => import("@nodetool-ai/audio-nodes/nodes/audio")],
   ["lib-audio-dsp", () => import("@nodetool-ai/audio-nodes/nodes/lib-audio-dsp")],
   [

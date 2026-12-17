@@ -158,6 +158,12 @@ export interface WalkOptions {
   sharedCollectionFields?: ReadonlySet<string>;
   /** Emit typed `{ kind: "map", value }` for string-keyed `z.record()`. Default `true`. */
   typedRecords?: boolean;
+  /**
+   * Unwrap `z.preprocess(fn, outSchema)` (`pipe(transform -> out)`) to `outSchema`
+   * instead of flagging a finding. Use when a separate strict validator runs
+   * preprocessing before decoding into C++ structs. Default `false`.
+   */
+  unwrapPreprocess?: boolean;
 }
 
 export interface WalkResult {
@@ -499,6 +505,7 @@ export function walkZodSchema(
   const namedSchemas = options.namedSchemas ?? new Map<unknown, string>();
   const sharedFields = options.sharedCollectionFields ?? new Set<string>();
   const typedRecords = options.typedRecords ?? true;
+  const unwrapPreprocess = options.unwrapPreprocess ?? false;
 
   const enums: EnumDecl[] = [];
   const structs: StructDecl[] = [];
@@ -547,6 +554,9 @@ export function walkZodSchema(
     if (def.type === "pipe") {
       const inType = def.in?._zod?.def?.type;
       const outType = def.out?._zod?.def?.type;
+      if (unwrapPreprocess && !meta && inType === "transform" && def.out) {
+        return undefined;
+      }
       if (!meta) {
         if (inType === "transform") {
           findings.push({
@@ -661,6 +671,16 @@ export function walkZodSchema(
         cppType: meta.type,
         meta
       };
+    }
+
+    if (
+      unwrapPreprocess &&
+      !meta &&
+      def.type === "pipe" &&
+      def.in?._zod?.def?.type === "transform" &&
+      def.out
+    ) {
+      return walkType(def.out, path, hint, shared);
     }
 
     if (def.type === "pipe" || def.type === "transform" || !SUPPORTED_DEF_TYPE_SET.has(def.type)) {
@@ -825,6 +845,14 @@ export function walkZodSchema(
               hasDefault = true;
               defaultValue = cdef.defaultValue;
               cursor = cdef.innerType;
+            } else if (
+              unwrapPreprocess &&
+              !getCppMeta(cursor) &&
+              cdef.type === "pipe" &&
+              cdef.in?._zod?.def?.type === "transform" &&
+              cdef.out
+            ) {
+              cursor = cdef.out;
             } else {
               break;
             }
@@ -887,11 +915,24 @@ export function walkZodSchema(
         const existing = variantBySchema.get(schema);
         if (existing) return { kind: "variant", name: existing };
 
+        const rawOptions = def.options ?? [];
+        const hasNullOption = rawOptions.some((opt) => opt._zod.def.type === "null");
+        const nonNullOptions = hasNullOption
+          ? rawOptions.filter((opt) => opt._zod.def.type !== "null")
+          : rawOptions;
+
+        if (hasNullOption && nonNullOptions.length === 1) {
+          return {
+            kind: "nullable",
+            inner: walkType(nonNullOptions[0]!, `${path}|0`, hint, false)
+          };
+        }
+
         const name = allocateName(namedSchemas.get(schema) ?? hint);
         variantBySchema.set(schema, name);
 
         const discriminator = def.discriminator;
-        const options = (def.options ?? []).map((opt, idx) => {
+        const options = nonNullOptions.map((opt, idx) => {
           const optHint = inferOptionHint(opt, name, discriminator, idx);
           const typeNode = walkType(opt, `${path}|${idx}`, optHint, false);
           const discVal = extractDiscriminatorValue(opt, discriminator);
@@ -901,7 +942,8 @@ export function walkZodSchema(
         const decl: VariantDecl = { name, discriminator, options };
         variants.push(decl);
         decls.push({ kind: "variant", decl });
-        return { kind: "variant", name };
+        const variantNode: TypeIR = { kind: "variant", name };
+        return hasNullOption ? { kind: "nullable", inner: variantNode } : variantNode;
       }
 
       default:

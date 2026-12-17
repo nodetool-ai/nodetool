@@ -115,6 +115,30 @@ int main() {
     require(nt_rt_audio_linked_states(engine.get()) == 2u, "both nodes should link existing state blocks");
     require(nt_rt_audio_stream_frame(engine.get()) == 1024.0, "reload must preserve stream frame");
 
+    // Hot-swapping to a plan with stateful audio controls after advancing streamFrame
+    // must continue the control executor at streamFrame instead of rejecting every tick (F18).
+    Plan statefulControlPlan = makeOscillatorGainPlan(440.0f, 0.5f);
+    statefulControlPlan["revision"] = 2;
+    statefulControlPlan["control"] = {
+        {"registers", 2},
+        {"ops", {
+            {{"node", "ctl_const"}, {"op", "constant"}, {"domain", "audio"}, {"out", 0}, {"in", Plan::array()}, {"values", {1.0}}}
+        }},
+        {"stateful", {
+            {{"node", "ctl_int"}, {"op", "integrator"}, {"domain", "audio"}, {"out", 1}, {"in", {0}}, {"values", Plan::array()}, {"stateVersion", 1}}
+        }}
+    };
+    statefulControlPlan["params"][2]["audioControl"] = 1;
+    const auto statefulText = statefulControlPlan.dump();
+    require(nt_rt_audio_load_plan(engine.get(), statefulText.data(), static_cast<uint32_t>(statefulText.size())) == 1u,
+        nt_rt_audio_last_error(engine.get()));
+    require(nt_rt_audio_stream_frame(engine.get()) == 1024.0, "stateful hot-swap must preserve stream frame");
+    require(nt_rt_audio_process_quantum(engine.get(), 1u) == 1u,
+        "process_quantum must succeed after hot-swapping to stateful audio control plan");
+    require(nt_rt_audio_process_quantum(engine.get(), 1u) == 1u,
+        "subsequent process_quantum must succeed after stateful hot-swap");
+    require(nt_rt_audio_stream_frame(engine.get()) == 1280.0, "stream frame should advance after stateful hot-swap");
+
     // Verify staged buffer slot for sample-player.
     std::vector<float> slotSamples(256, 0.75f);
     require(nt_rt_audio_stage_slot(engine.get(), "slot_pcm", 8u, 48000u, 2u, slotSamples.data(), 256u) == 1u,

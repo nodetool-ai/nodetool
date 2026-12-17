@@ -158,6 +158,13 @@ describe("KieProvider reference-to-video", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it("refuses reference audio before upload instead of dropping it", async () => {
+    const { fetchMock } = mockKieFlow([]);
+    const provider = new KieProvider({ KIE_API_KEY: "k" });
+    await expect(provider.referenceToVideo({ images: [new Uint8Array([1])], videos: [], audios: [new Uint8Array([0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x41, 0x56, 0x45])] }, { model: { id: "bytedance/seedance-2", name: "seedance", provider: "kie" }, prompt: "x" })).rejects.toThrow("Kie model bytedance/seedance-2 does not support reference audio");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it("rejects a reference-only model through image-to-video before fetch", async () => {
     const { fetchMock } = mockKieFlow([]);
     const provider = new KieProvider({ KIE_API_KEY: "k" });

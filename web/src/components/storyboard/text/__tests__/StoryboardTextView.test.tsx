@@ -48,6 +48,7 @@ const screenplay: Screenplay = {
 };
 
 const editorOf = (): LexicalEditor => {
+  // SAFETY: the Lexical content-editable root carries its editor on __lexicalEditor, and the next line fails the test if it is absent.
   const root = screen.getByRole("textbox", { name: "Storyboard as Markdown text" }) as HTMLElement & { __lexicalEditor?: LexicalEditor };
   if (!root.__lexicalEditor) {
     throw new Error("no editor on the text box");
@@ -213,6 +214,7 @@ describe("StoryboardTextView", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Replace selection" }));
 
     await waitFor(() => expect(useStoryboardStore.getState().boards[BOARD]?.shots[1].action).toBe("Extreme close on the shoot."));
+    // SAFETY: the request is the generate_text payload the view sends, which the next lines assert.
     const [command, request] = mockRpcRequest.mock.calls[0] as [string, { model: string; messages: Array<{ content: string }> }];
     expect(command).toBe("generate_text");
     expect(request.model).toBe("model-1");

@@ -63,11 +63,28 @@ const targetInfo = (
   edgeCount: graph.edges.length
 });
 
-/** A bundle file carries `app` and `workflows`; a workflow file carries neither. */
-const looksLikeBundle = (raw: unknown): boolean =>
-  isRecord(raw) && isRecord(raw.app) && Array.isArray(raw.workflows);
+/**
+ * The fields target resolution reads from a target file or workflow row. A
+ * file's JSON is untrusted, so every field stays `unknown` until its reader
+ * checks it.
+ */
+interface TargetDocument {
+  app?: unknown;
+  app_doc?: unknown;
+  workflows?: unknown;
+  workflow_id?: unknown;
+  id?: unknown;
+  graph?: unknown;
+  nodes?: unknown;
+  edges?: unknown;
+  params?: unknown;
+}
 
-const graphOf = (value: unknown): DebugGraph | null => {
+/** A bundle file carries `app` and `workflows`; a workflow file carries neither. */
+const looksLikeBundle = (raw: TargetDocument): boolean =>
+  isRecord(raw.app) && Array.isArray(raw.workflows);
+
+const graphOf = (value: TargetDocument["graph"]): DebugGraph | null => {
   if (!isRecord(value)) return null;
   const { nodes, edges } = value;
   if (!Array.isArray(nodes) || !Array.isArray(edges)) return null;
@@ -75,9 +92,9 @@ const graphOf = (value: unknown): DebugGraph | null => {
 };
 
 /** Resolve an ApplicationBundle JSON file. */
-function resolveBundle(ref: string, raw: unknown): ResolvedAppTarget {
+function resolveBundle(ref: string, raw: TargetDocument): ResolvedAppTarget {
   const bundle = parseApplicationBundle(raw);
-  const rawApp = isRecord(raw) ? raw.app : null;
+  const rawApp = raw.app;
   if (!bundle) {
     return {
       info: targetInfo(ref, "bundle", null, EMPTY_GRAPH),
@@ -99,10 +116,9 @@ function resolveBundle(ref: string, raw: unknown): ResolvedAppTarget {
 /** Resolve a workflow target — id, JSON file, or DSL file — via its `app_doc`. */
 function resolveWorkflow(
   ref: string,
-  raw: unknown,
+  record: TargetDocument,
   source: DebugTargetInfo["source"]
 ): ResolvedAppTarget {
-  const record = isRecord(raw) ? raw : {};
   const workflowId =
     (isString(record.workflow_id) ? record.workflow_id : null) ??
     (isString(record.id) ? record.id : null);
@@ -143,9 +159,12 @@ export async function resolveAppTarget(
 ): Promise<ResolvedAppTarget> {
   if (looksLikeFile(ref)) {
     const { raw, source } = await readFileTarget(ref);
-    return looksLikeBundle(raw)
-      ? resolveBundle(ref, raw)
-      : resolveWorkflow(ref, raw, source);
+    // A non-object file (`3`, `null`, an array) has no fields to read, and
+    // resolveWorkflow rejects it as a workflow with no graph.
+    const document: TargetDocument = isRecord(raw) ? raw : {};
+    return looksLikeBundle(document)
+      ? resolveBundle(ref, document)
+      : resolveWorkflow(ref, document, source);
   }
 
   if (deps.loadApplication) {

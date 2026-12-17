@@ -7,6 +7,8 @@ function useStableCallback<T extends (...args: never[]) => void>(fn: T): T {
   const ref = useRef(fn);
   ref.current = fn;
   return useCallback(
+    // SAFETY: the wrapper forwards its arguments unchanged, so it has the
+    // parameters and the `void` result that `T` declares.
     ((...args: Parameters<T>) => ref.current(...args)) as T,
     []
   );
@@ -99,7 +101,7 @@ export const useRealtimeAudioStream = (
         audio: {
           channelCount: 1,
           sampleRate: sampleRate
-        } as MediaTrackConstraints
+        }
       })
       .then(async (stream) => {
         activeStream = stream;
@@ -107,6 +109,8 @@ export const useRealtimeAudioStream = (
         setVersion((v) => v + 1);
 
         type WebkitAudioWindow = Window & { webkitAudioContext?: typeof AudioContext };
+        // SAFETY: Safari before 14.1 exposes the constructor only as
+        // `webkitAudioContext`, which `lib.dom` does not declare.
         const AudioContextCtor: typeof AudioContext =
           window.AudioContext || (window as WebkitAudioWindow).webkitAudioContext!;
         const audioContext: AudioContext = new AudioContextCtor({

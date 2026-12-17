@@ -16,9 +16,11 @@
  */
 
 import type {
+  AttachFrame,
   CdpCommandFrame,
   CdpEventFrame,
   CdpResultFrame,
+  DetachFrame,
   ExtensionFrame,
   ExtensionHostToExtFrame
 } from "./protocol.js";
@@ -101,6 +103,17 @@ export interface ExtensionCdpClientOptions {
   commandTimeoutMs?: number;
 }
 
+export interface ExtensionAttachTarget {
+  /** Prefer a tab whose URL contains this text. */
+  urlMatch?: string;
+  /** Attach directly to this Chrome tab id when still open and debuggable. */
+  tabId?: number;
+  /** Skip these Chrome tab ids when searching for a tab matching `urlMatch`. */
+  excludeTabIds?: number[];
+  /** Open a new background tab at this URL when no unexcluded tab matches `urlMatch`. */
+  createUrl?: string;
+}
+
 /**
  * RPC bridge to the Chrome extension. Construct, then read {@link client}.
  *
@@ -113,6 +126,7 @@ export class ExtensionCdpClient {
   private readonly sessionId?: string;
   private readonly commandTimeoutMs: number;
   private tabId: number | null = null;
+  private multiSessionSupported = false;
   private nextId = 1;
   private readonly pending = new Map<number, PendingCommand>();
   /** method → set of listeners. CDP event names are fully qualified. */
@@ -143,11 +157,23 @@ export class ExtensionCdpClient {
     this.startHeartbeat();
   }
 
+  /** The Chrome tab id attached by this client, or null before attach completes. */
+  getTabId(): number | null {
+    return this.tabId;
+  }
+
+  /** Whether the connected extension acknowledged this client's `sessionId` for concurrent tabs. */
+  isMultiSessionSupported(): boolean {
+    return this.multiSessionSupported;
+  }
+
   /**
    * Send an `attach` control frame and resolve once the extension acknowledges
    * with `attached`. Rejects on a fatal `error`/`detach` before acknowledgment.
    */
-  attach(timeoutMs = 30_000, urlMatch?: string): Promise<void> {
+  attach(timeoutMs = 30_000, target?: string | ExtensionAttachTarget): Promise<void> {
+    const opts: ExtensionAttachTarget =
+      typeof target === "string" ? { urlMatch: target } : (target ?? {});
     return new Promise<void>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.attachResolve = null;
@@ -168,8 +194,13 @@ export class ExtensionCdpClient {
         reject(err);
       };
       this.updateBusy();
-      log.debug("Sending attach frame", { sessionId: this.sessionId });
-      this.channel.send({ kind: "attach", sessionId: this.sessionId, urlMatch });
+      log.debug("Sending attach frame", { sessionId: this.sessionId, urlMatch: opts.urlMatch, tabId: opts.tabId });
+      const frame: AttachFrame = { kind: "attach", sessionId: this.sessionId };
+      if (opts.urlMatch !== undefined) frame.urlMatch = opts.urlMatch;
+      if (opts.tabId !== undefined) frame.tabId = opts.tabId;
+      if (opts.excludeTabIds && opts.excludeTabIds.length > 0) frame.excludeTabIds = opts.excludeTabIds;
+      if (opts.createUrl !== undefined) frame.createUrl = opts.createUrl;
+      this.channel.send(frame);
     });
   }
 
@@ -188,9 +219,11 @@ export class ExtensionCdpClient {
   }
 
   /** Send a `detach` control frame. Does not close the transport. */
-  detach(reason?: string): void {
+  detach(reason?: string, options?: { closeTab?: boolean }): void {
     if (this.closed) return;
-    this.channel.send({ kind: "detach", sessionId: this.sessionId, reason });
+    const frame: DetachFrame = { kind: "detach", sessionId: this.sessionId, reason };
+    if (options?.closeTab) frame.closeTab = true;
+    this.channel.send(frame);
   }
 
   /**
@@ -328,11 +361,18 @@ export class ExtensionCdpClient {
         this.handleResult(frame);
         break;
       case "cdp_event":
+        if (frame.sessionId !== undefined && this.sessionId !== undefined && frame.sessionId !== this.sessionId) {
+          break;
+        }
         this.handleEvent(frame);
         break;
       case "attached":
-        log.info("Extension attached", { tabId: frame.tabId });
+        if (frame.sessionId !== undefined && this.sessionId !== undefined && frame.sessionId !== this.sessionId) {
+          break;
+        }
+        log.info("Extension attached", { tabId: frame.tabId, sessionId: frame.sessionId });
         this.tabId = frame.tabId;
+        this.multiSessionSupported = Boolean(this.sessionId && frame.sessionId === this.sessionId);
         this.attachResolve?.();
         this.attachResolve = null;
         this.attachReject = null;
@@ -341,6 +381,9 @@ export class ExtensionCdpClient {
         this.awaitingPong = false;
         break;
       case "detach": {
+        if (frame.sessionId !== undefined && this.sessionId !== undefined && frame.sessionId !== this.sessionId) {
+          break;
+        }
         const err = new Error(
           frame.reason
             ? `Extension detached: ${frame.reason}`
@@ -356,6 +399,9 @@ export class ExtensionCdpClient {
         break;
       }
       case "error": {
+        if (frame.sessionId !== undefined && this.sessionId !== undefined && frame.sessionId !== this.sessionId) {
+          break;
+        }
         const err = new Error(frame.message);
         log.error(`Extension reported a fatal error: ${frame.message}`, {
           pending: this.pending.size

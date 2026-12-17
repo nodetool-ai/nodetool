@@ -23,18 +23,17 @@ Item {
     readonly property bool stacked: width > 0 && width < InspectorTokens.sliderStackWidth
     implicitHeight: Ui.Metrics.compact * (stacked ? 2 : 1)
 
+    // The label column matches InspectorRow, so the track starts where the row controls start.
     GridLayout {
         anchors.fill: parent
-        anchors.leftMargin: Ui.Metrics.xs
-        anchors.rightMargin: Ui.Metrics.xs
         columns: root.stacked ? 2 : 3
         rowSpacing: 0
-        columnSpacing: Ui.Metrics.md
+        columnSpacing: InspectorTokens.rowGap
         Ui.Text {
             Layout.row: 0
             Layout.column: 0
             Layout.fillWidth: root.stacked
-            Layout.preferredWidth: root.stacked ? -1 : InspectorTokens.sliderLabelWidth
+            Layout.preferredWidth: root.stacked ? -1 : InspectorTokens.labelWidth(root.width)
             text: root.label
             elide: Text.ElideRight
             role: Ui.Typography.SansLabel

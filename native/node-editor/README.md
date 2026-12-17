@@ -7,6 +7,20 @@ window. `WorkflowDocument` owns editing, canonical NodeTool JSON and undo histor
 viewport navigation, hit testing and capture. [QuickCanvas](src/ui/QuickCanvas.h)
 hosts the scene in the window.
 
+**Sections:** [Targets and dependencies](#targets-and-dependencies) · [Presentation](#presentation) · [Build and run](#build-and-run) · [Application menu](#application-menu) · [Examples](#examples) · [Local runs](#local-runs) · [Project folders](#project-folders) · [Interaction](#interaction) · [Headless use](#headless-use) · [Acceptance gaps](#acceptance-gaps) · [Live backend verification](#live-backend-verification) · [Compare presentation with the web editor](#compare-presentation-with-the-web-editor) · [Property picker verification](#property-picker-verification)
+
+## Targets and dependencies
+
+| Target | Kind | Role |
+|---|---|---|
+| `nodetool-node-editor` | Executable | Desktop app (`src/main.cpp`); set `-DNT_MACOS_BUNDLE=ON` for a macOS `.app` bundle |
+| `node_editor_core` | Static library | `WorkflowDocument`, Quick canvas/scene, server session, `MediaResolver`, `EditorWindow`, and vendored QtNodes model headers |
+| `node_editor_qml` | QML module | `NodeTool.NodeEditor` (`qml/*.qml`, shared account QML from `../account/qt/qml`, `TypeIcons` singleton) |
+| `node_editor_interfaces` | Static library | Narrow `QObject` panel interfaces (`src/interfaces/`), catalog search, and browser models |
+| `node_editor_schema` | Static library | Generated immutable C++ schema (`immer`; regenerate with `npm run generate:node-editor-cpp`) |
+
+The build integrates sibling native modules: [`ui_primitives`](../ui_primitives/README.md), [`model-picker`](../model-picker/README.md), [`media`](../media/README.md), [`media-player`](../media-player/README.md), [`output-views`](../output-views/README.md) (the run output and media views), [`files`](../files/README.md), [`storyboard`](../storyboard/README.md), [`script`](../script/README.md), [`chat`](../chat/README.md), [`account`](../account/README.md), [`graph-runner`](../graph-runner/README.md) (private to `node_editor_core`), and [`parity`](../parity/README.md) (`NODETOOL_PARITY_HOST=ON` by default). Configure with `-DNODETOOL_NODE_EDITOR_COMPONENTS_ONLY=ON` to build only `node_editor_interfaces`, `node_editor_qml`, `chat`, and the parity host with Qt alone.
+
 ## Presentation
 
 The editor follows the web workflow editor's layout, colors, and geometry. A
@@ -51,19 +65,27 @@ take `PanelLayout` and `StatusModel`. The run output takes `PanelLayout`,
 `TypeIcons` and `OutputStyle` singletons.
 The canvas chat window takes [`ChatWindow`](src/interfaces/ChatWindow.h) for
 its drag and resize.
-The queue overlay takes `RunState`, which also carries the run output's runs
-and models, and the asset library takes
-[`LibraryBrowser`](src/library/LibraryBrowser.h).
+The queue overlay takes `RunState`. Its `jobs` member is the job queue, a
+`JobQueue` from [`native/activity`](../activity/README.md), and it also carries
+the run output's runs and models. The Generations panel takes
+`GenerationActivity` and `GenerationRowsModel` from the same package, and
+`EditorWindow` gives the activity the builder that turns a recorded
+generation into a workflow (`run/GenerationWorkflow.h`), and the asset library dock, [`LibraryDock`](qml/LibraryDock.qml),
+binds the shared `LibraryPanel` of `NodeTool.Media` to
+[`LibraryBrowser`](src/library/LibraryBrowser.h). The window starts the
+platform drag on `dragRequested`.
 The property editors take the media resolver and the pickers from
 [`PropertyHost`](src/interfaces/PropertyHost.h), and the media and output views
 take the resolver from their parent.
-[Component interfaces](docs/component-interfaces.md) tracks which panels still
-read a root context property.
+[Component interfaces](docs/component-interfaces.md) documents the panel
+interface inventory; `scripts/component-interfaces.mjs --check` verifies that
+no QML file reads a root context property.
 
 ## Build and run
 
 Install CMake, a C++20 compiler, Git, and Qt 6.12 with Widgets, QuickWidgets,
-Quick, Qml, QuickControls2, Svg, Network, WebSockets, Multimedia, and Test. If Qt is outside
+Quick, Qml, QuickControls2, Svg, Multimedia, and Test. Tests that run fake servers
+also need Network and WebSockets. If Qt is outside
 the system prefix, supply `-DCMAKE_PREFIX_PATH=/path/to/Qt/6.12/gcc_64`.
 
 `npm run node-editor` builds the guest bundle when it is missing, builds the
@@ -247,11 +269,13 @@ host lanes 2 s to finish a running native job. If one is still running, the
 editor prints a warning and exits with `std::quick_exit`, so static destructors
 never run under a live job.
 
-CMake also fetches QuickJS-ng and nlohmann/json for the runner. Supply
-`-DFETCHCONTENT_SOURCE_DIR_QUICKJS` and `-DFETCHCONTENT_SOURCE_DIR_NLOHMANN_JSON`
-for offline builds. The `node_editor_local_run` test loads
-`native/graph-runner/build/guest.js`. Build it first with
-`node native/graph-runner/guest/build.mjs`, or point the
+For the in-process runner, CMake fetches QuickJS-ng, nlohmann/json, the SQLite
+and sqlite-vec amalgamations, stb_image, wgpu-native (unless
+`-DNODETOOL_GRAPH_RUNNER_GPU=OFF`), and Wasmtime (unless `WASMTIME_ROOT` is
+set); see [graph runner build dependencies](../graph-runner/README.md#build)
+and supply `FETCHCONTENT_SOURCE_DIR_*` overrides for offline builds. The
+`node_editor_local_run` test loads `native/graph-runner/build/guest.js`. Build
+it first with `node native/graph-runner/guest/build.mjs`, or point the
 `NODETOOL_GUEST_BUNDLE` CMake variable at another bundle.
 
 ```sh
@@ -265,7 +289,9 @@ server URL (default `http://localhost:7777`) and an optional access token withou
 restarting. Tokens stay in memory and are never saved in preferences. Remote
 authentication requires HTTPS. Connection errors appear in the status bar.
 An interactive start connects to `http://localhost:7777` with `NODETOOL_TOKEN`
-unless `--server` names another server or `--offline` is given. Screenshot, dump,
+when that server answers `/health`, unless `--server` names another server or
+`--offline` is given. With no live server it opens local mode (below).
+`--offline` keeps its meaning: no storage at all. Screenshot, dump,
 save, and replay runs skip this default. Restored tabs that show a server workflow
 still reconnect to their own server.
 Use More → Reconnect to retry the current server, or Connect to change it.
@@ -275,6 +301,135 @@ filters loaded pages. Choose a project or load more pages to extend the list.
 Create, rename, and delete act on the server. Delete requires confirmation.
 Opening a workflow prompts to save, discard, or keep unsaved work. More → Open
 file and Save operate on local files. Saving locally uses `QSaveFile`.
+
+`src/host` holds the editor's services for one server and account.
+`EditorHost` wraps the shared `nodetool::app::AppHost`
+([native/app-host](../app-host/README.md)) and one `ServerSession`.
+`EditorRpc` sends the server calls that have no domain library yet:
+`query`, `mutate`, `rest` and `upload`. `upload` streams the multipart body
+from the file through `session::Request::bodyReader`, so a large file is never
+held in memory. `node_editor_rpc` tests both against
+the window tests' loopback fake (`tests/ui/FakeRunServer.h`).
+
+Each Connect opens an `EditorHost` on a helper thread. `WorkflowSession`
+emits `hostChanged` when it opens and `hostChanged(nullptr)` on a
+disconnect. When the host does not open, it emits `hostFailed(message)`, and
+`EditorWindow` fails each load that waits for a host with that message. `serverChanged` (no arguments) reports a
+Connect or a disconnect, so controllers drop the old account's work. A disconnect or a new Connect revokes the old host's session,
+so its requests fail as signed out. The token, from `NODETOOL_TOKEN` or the
+status bar, is the session's authorizer. When the host has a user id, its
+session adds `x-user-id` (`SessionOptions::extraHeaders`) to each `Transport`
+request for the host's own origin, to match the old Qt clients. The full
+server ignores a client `x-user-id` and reads the account from the token.
+Requests sent through `session->client()` (pinned rows and document calls,
+and `EditorRpc::fetchExternal`) and the `/ws` feed send no extra header.
+`EditorRpc::fetchExternal` downloads only `https://` URLs, with its own
+public-https egress policy, so it refuses loopback, private and link-local
+hosts whatever the session's policy. The host opens for `https://`, for
+loopback `http://`, and for a remote `http://` server without a token. A token
+over remote plain `http://` is refused, and the status bar detail names the
+reason.
+
+Local mode (A7 of the
+[migration plan](../../docs/plans/native-apps/node-editor-migration.md)):
+`EditorHost::openLocal` opens `AppHost` on the data folder
+(`QStandardPaths::AppLocalDataLocation`). It creates
+`nodetool.sqlite3` on a first start and migrates it on every start, so an
+older database gains the tables saves need. A migration that finds the
+writer lock taken leaves the migration to the lock holder. The `documents` and `reads` module
+bundles come from beside the executable, where the build stages them
+(`NODETOOL_NODE_EDITOR_STAGE_MODULES`, on when `packages/document-services/dist`
+exists). The editor holds `writer.lock`. When another app holds it, the host
+opens read-only (`DatastoreOptions::readOnly`) and the status bar shows
+`formatWriterLockError`. A live local server keeps the writer role, because
+the start picks remote mode whenever one answers. `EditorRpc` fails every call
+with `Errc::Unsupported` in local mode, so pack setup, workers, ComfyUI, the
+cloud account and generations keep their "Connect to a server" state.
+`EditorWindow::openLocal` owns the local host and binds the host panels
+(`bindHost`). It emits `localHostOpened`, which `WorkflowSession` must take
+as its host for workflow open and save. An open asked for before the local
+host opens waits for it (`WorkflowSession::expectLocalHost`). A read-only host
+loads documents through `Rows::loadDocument`, because `Documents::load` runs on
+the write module, and refuses saves with the writer-lock message.
+`node_editor_host_local` covers the host, and `node_editor_session_local`
+covers `WorkflowSession` open, autosave, reload after a restart and the
+read-only load, on a temporary folder with `secrets::memoryItems()`.
+
+The editor names no Qt network class under `src/` (`node_editor_io_guard`,
+empty allowlist). `node_editor_core` and the executable link no Qt network
+module of their own. `BundledServer`'s `/health` probe uses `nodetool_net`.
+QtNetwork still loads at run time, because Qt's own `Qt6::Qml` links it.
+
+Runs go through [native/runs](../runs/README.md). `EditorHost` opens the
+server backend on its `ServerSession` (`RemoteOptions::runSocket`), so the run
+socket is the change feed's external source and a tab keeps one `/ws`.
+`EditorHost::runs()` returns it, and the host's shutdown stops it before the
+session. `src/run/RunController` holds the local backend on the process's one
+`gr::GraphRunner` and the host's server backend. It keeps the routing rule: a
+graph runs in process when the local backend admits it (the runner supports
+every node, its assets are in the local store and the project is Personal),
+otherwise on the server. It tracks each run (`TrackedRun`, the in-process
+set) under the client job ID that `RunRequest::jobId` carries. Stop returns
+at once: the backend cancels a run it tracks on the calling thread. A
+server start that fails before the backend sends it settles the run as
+failed, so it blocks no later run. A host change drops the old backend's
+pending starts, and each host keeps its own reconnect jitter draws. `WorkflowSession` owns one
+controller and keeps its signals; it maps the server link state to the status
+bar and the reconnect schedule. A cancel from the queue goes to the run
+backend for this tab's runs and through `jobs.cancel` for other jobs of the
+account. `main.cpp` keeps the exit sequence: `finishLocalRunJobs` calls
+`runs::local::finishHostJobs`, and a timeout ends with `std::quick_exit`.
+
+| Object | Owner | Thread | Destruction |
+|---|---|---|---|
+| `RunController` | `WorkflowSession`, as a member | UI thread; backend callbacks arrive through a `nodetool::qt::Receiver` on it | Drops its subscriptions, then the local backend's destructor cancels its runs and waits up to 2 s |
+| Server `Runs` | `EditorHost`, shared with the controller | Its own lane, supervisor and socket threads | The host's shutdown, on the host deleter's helper thread |
+
+The wire fakes decode frames with the library's codec through
+`tests/support/MsgPack.h`.
+
+Controllers that read through the host take `setHost(host)`, and
+`EditorWindow` passes them each `hostChanged`. They read and write only
+through the host's `Rows`, `Documents` and `EditorRpc`, and name no Qt
+network type. The host opens after the Connect, so a load or refresh asked
+for between a Connect and its host runs when `setHost` delivers one. The
+workflow browser, the resource picker and `ChildSourceLoader` take
+`expectHost(coming)` on each `serverChanged`. Before any Connect, after a
+disconnect and after `hostFailed`, their loads fail at once with a "Connect to
+a server" error until the next Connect. A waiting trigger badge fails without
+an error. A user action without a host fails with a "Connect to a server"
+error. The asset, document and
+resource pickers queue a describe, search, list or check per key, and a load in flight on a
+replaced host runs again on the next one. Each has `setRows` (or the matching seam) for its test
+on `nodetool_rows_fake`. `RowJson` re-encodes typed rows in the server's
+field names, so each controller keeps its decoder.
+
+| Controller | Host path | Test on the fake |
+|---|---|---|
+| `PreviewSourceAssets` | `Rows::listPage(Asset)` | `node_editor_preview_source_assets_rows` |
+| `AccountJobs` (in `native/activity`, `nodetool_activity_host`) | `WorkflowSession` adds each host as an `AccountJobsHost`: its `Rows` and an EditorRpc mutation, held weakly. `Rows::listPage(Job)`, `Rows::get(Workflow)` for names, `Rows::listPage(Asset)` for outputs. An injected mutation (EditorRpc) for `jobs.cancel` of jobs that are not this tab's runs; a tab's own run cancels through `Runs`. `Rows::watch(Job)` on the Rows of every open tab with these credentials refreshes the list, debounced, on job changes and resyncs, so closing one tab keeps the others' events. The host's server run backend is the session change feed's external source: it forwards each `resource_change` to the feed, so a session opens one `/ws`. A list that fails as cancelled or signed out lists again only when the host was replaced, else it shows the error. One tab's failed host open fails a waiting list only when no other tab's host is live | `node_editor_account_jobs_rows` |
+| `AssetPickerController` | `Rows::listPage(Asset)` to browse, `Rows::get` to describe, an injected query for `assets.search`. Uploads go to `EditorRpc::upload`, which reports no progress | `node_editor_asset_picker_rows` |
+| `DocumentPickerController` | `Rows::list(Script, Storyboard, ImageDocument, Timeline)` | `node_editor_document_picker_rows` |
+| `LibraryBrowser` (`AssetLibrary` in `native/media`) | `Rows::listPage(Asset)` for folders. An injected call (EditorRpc, bound by `setLibraryHost`) for `assets.search` and the writes (`assets.update`, `relinkExternal`, `POST /api/assets`). A project or host change cancels the REST call in flight | `media-library-tests` |
+| `ProjectFolder` (in `native/project-folder`) | `Rows::listPage(Project)`. An injected call (EditorRpc, bound by `setProjectFolderHost`) for `projects.documents`, `relocate` and `restoreDocumentFile` | `project-folder-rows-tests` |
+| `StoryDocumentSource` | `Documents::load` and `Documents::save(Script, Storyboard)`, then a load for the new revision. The account is the base URL, token and user id. A save dropped by a host change on the same account loads the document again, so a retry uses the current revision | `node_editor_story_document_source` (on `nodetool_documents_fake`) |
+| `WorkflowStore` | `Documents::load`, `save` and `watch(Workflow)` for one open workflow: debounced autosave, manual save, checkpoint, CAS revision, one `mutationId` per payload (a lost acknowledgement replays), rate-limit retry after `retryAfterMs`, echo drop, ops merge, conflict, deletion and `Resync`. A new workflow saves through `Documents::create`. `WorkflowSession` owns one store and keeps its signals and properties: it hands the store the host's `Documents` when the host opens, and a load or save asked for before then runs at that time. The host's run socket forwards `resource_change` and resyncs to the host's change feed, which drives the store's watch | `node_editor_workflow_store` (on `nodetool_documents_fake`), `node_editor_autosave_tests`, `node_editor_server_tests`, `node_editor_server_sync_panel`, `node_editor_server_sync_host`, `node_editor_autosave_host` (loopback tRPC fakes) |
+| `GenerationHistory` | `Rows::listPage(Asset)`. Text and JSON outputs download through `EditorRpc::rest` from the host's server, or through `EditorRpc::fetchExternal` without credentials from another https origin, such as a signed storage URL. Storage on a private or loopback address, or a URL the client refuses, skips that asset and lists the rest. Serve such storage through the server's own origin to restore those outputs | `node_editor_generation_history_rows` |
+| `ChildSourceLoader` | `Documents::load(Workflow)` for a Workflow node's source and an App node's workflow, an injected query (EditorRpc) for `applications.get`. `EditorWindow` owns one per tab, keeps the cycle check and snapshot in `EditorChildSources.cpp`, and clears it on `serverChanged`, which drops its waiting loads | `node_editor_child_source_loader` (on `nodetool_documents_fake`) |
+| `ResourcePickerController` | `Rows::listPage(Workflow)` and `Rows::get(Workflow)` for workflow pickers, `Rows::listPage(Asset)` for folders and `Rows::get(Asset)` to check an asset. An injected call (EditorRpc) for `applications.list`, `collections.list`, `fonts.list`, `assets.search` (entities), `models.*ByProvider` and a new folder (`POST /api/assets`). Lists and checks wait for a host. A new folder without one fails. `EditorWindow` also clears it on `serverChanged`. A Connect emits `cleared` once | `node_editor_resource_picker_rows`, `node_editor_rpc` for the folder POST |
+| `WorkflowBrowser` | `Rows::listPage(Workflow, Project)`, an injected query (EditorRpc) for `jobs.triggersRunning`, and `Documents::create`, `load`, `save` and `remove(Workflow)` to create, rename, edit, duplicate and delete. A `documentfile` push or a tab save reloads the list. `EditorWindow` also clears it on `serverChanged`, because a new Connect sends no null host | `node_editor_workflow_browser_rows` (also on `nodetool_documents_fake`) |
+| `PackSetup` | `Secrets::list` for provider key state, an injected call (EditorRpc) for `packs.listBuiltins` and `packs.setBuiltinEnabled`. Tabs on one server and account share its state | `node_editor_pack_setup_host` (memory secrets) |
+| `SetupController` | `Rows::listPage(Workflow)` for the first-workflow check, an injected call (EditorRpc) for `packs.*`, `workflows.examples` and `workflows.create` (the example seed has no `Documents` field). Runtimes stay on the `nodetool` CLI | `node_editor_runtime_install` |
+| `ComfyBackend` | `Settings::list` and `Settings::update` for `COMFY_TARGET`, `COMFY_SERVER_URL` and `COMFY_WORKER_URL`, `Secrets::set` for `COMFY_WORKER_TOKEN`. Injected calls (EditorRpc) for `/api/comfy/*`, `POST /api/workflows` and `worker.*`. Tabs on one server and account share its state | `node_editor_comfy_backend_host` (memory settings and secrets) |
+| `WorkflowVersions` | An injected query and mutation (EditorRpc) for `workflows.versions.*`, taken from the session's host on `hostChanged` | `node_editor_versions` |
+| `ComfyWorkflowLoader` | An injected REST call (EditorRpc) for `POST /api/comfy/resolve-workflow`, from the window's last host | `node_editor_card_bodies` |
+| `ExampleGallery` | An injected REST call (EditorRpc) for `GET /api/workflows/examples` and the copy `POST /api/workflows?from_example_*` | `node_editor_examples_panel` |
+| `CanvasDropController` | Injected calls (EditorRpc) for `assets.get`, `assets.list` and `projects.documentByFile`, `EditorRpc::rest` for the server's text content, `EditorRpc::fetchExternal` without credentials for another `https://` origin. Uploads go through `AssetPickerController` | `node_editor_canvas_drop` |
+| `EditorChatTools` | The window's last host: an injected REST call (EditorRpc) for `ui_new_workflow` (`POST /api/workflows`) and a query for `models.availableForKind` | `node_editor_chat_tools` |
+| `EditorTabs` | Opening an App node loads `applications.get`, and a linked child refresh loads `Documents::load(Workflow)`, both through the tab's `ChildSourceLoader` | `node_editor_subgraph` (baseline failures) |
+| `ActivityReads` (`WorkflowSession` member) | An injected query (EditorRpc) for `generations.list` and REST calls for `GET /api/<provider>/credits`, `POST /api/fal/pricing/estimate` and `POST /api/sdk/v1/preflight`. A request asked for while the host opens runs when it opens, and fails with the host error when it does not. A disconnect silences the replies in flight | `node_editor_server_tests`, `node_editor_generations_panel`, `node_editor_price_chip` |
+| `CatalogSource` (`WorkflowSession` member) | An injected REST call (EditorRpc) for `GET /api/nodes/metadata?fields=full`. With no server chosen, it reads the guest's node type snapshot, `guest.assets/types.json` beside the guest bundle, on a lane thread (A7d). The snapshot holds every type in the bundle, but only the resolver's fields: type strings for properties and outputs, the title, property descriptions and limits, and the flags. It has no property defaults, node descriptions or layout. Types whose flags list `requires` cannot run in process and are left out. `nodetool-graph-runner compile` writes the snapshot, and a rebuild of `guest.js` removes it | `node_editor_server_tests` |
+| `MediaResolver` | `EditorHost::media()` for asset, file and package refs: `MediaStore::acquire` with `MediaUse::Export` on two private worker threads. The store's file reaches QML as a link with an extension in the resolver's cache, and the cache entry holds the `MediaLease` until a key no longer leases it and the cache evicts it, or `clear()` runs. A file outside the store's media roots goes through `EditorRpc::rest` (`/api/files/local`). Server paths and server URLs go through `EditorRpc::rest`, other `https://` URLs through `EditorRpc::fetchExternal`. Uploads go to `EditorRpc::upload`. `local-media://` stays in `LocalMediaStore`. `EditorHost` opens the store with a cache under `QStandardPaths::CacheLocation` | `node_editor_media_tests` (on the fake and local stores) |
 
 ## Project folders
 
@@ -291,8 +446,11 @@ workflow under another project, or the tab joins a project. Personal is sent as
   state from `projects.documents`.
 
 The workflow list and the Library show the folder of the tab's project
-([`ProjectFolder`](src/server/ProjectFolder.h),
-[`ProjectFolderNotice`](qml/ProjectFolderNotice.qml)). With a path that exists
+([`ProjectFolder`](../project-folder/src/ProjectFolder.h) and
+[`ProjectFolderNotice`](../project-folder/qml/ProjectFolderNotice.qml) from
+[`native/project-folder`](../project-folder/README.md)).
+[`setProjectFolderHost`](src/server/ProjectFolder.h) binds the model to the
+tab's `EditorHost`. With a path that exists
 on this machine they show it and "Show in file manager" ("Reveal in Finder" on
 macOS, "Show in File Explorer" on Windows). A folder the server cannot reach
 shows "Folder not found" with Locate, which picks a folder and calls
@@ -300,8 +458,9 @@ shows "Folder not found" with Locate, which picks a folder and calls
 "Could not locate the folder" with its reason. A project without a folder says
 so. A cloud folder has no path and shows nothing.
 
-Above the canvas, [`DocumentFileBanner`](qml/DocumentFileBanner.qml) shows the
-open workflow's file in its project folder: "This file has an error" with the
+Above the canvas, [`DocumentFileNotice`](qml/DocumentFileNotice.qml) shows the
+project lock banner and the shared `DocumentFileBanner` for the open workflow's
+file in its project folder: "This file has an error" with the
 error, or "File missing" with Restore, which calls
 `projects.restoreDocumentFile`. It takes no space while the file is fine.
 
@@ -375,9 +534,15 @@ unknown metadata. File-picker/drop batches append once after all uploads succeed
 A failed batch leaves property references unchanged, and successful uploads remain
 in the library. Metadata-declared static append lists stay editable while
 connected. Other connected fields remain locked. Model properties open the shared model picker with search, provider
-groups, favorites, recents, provider restrictions, and node task filters. Language, embedding, image, video,
-TTS, ASR, music, audio-to-audio, rerank, and `hf.*` fields are selectable. Other model types remain preserved
-without a selector. Workflow single/list fields offer authorized selection,
+groups, favorites, recents, provider restrictions, node task filters, provider
+setup rows, recommended downloads, Ollama pulls, and download progress over
+`/ws/download`. `ModelPickerController::setHost` takes the account from the
+host and fills workflow model defaults. `nodetool_model_picker_host` in
+[native/model-picker](../model-picker/README.md) owns the catalogs, sends their
+tRPC calls through the host's `EditorRpc` and opens `/ws/download` on
+`nodetool::net::WebSocket`. Language, embedding, image, video, TTS, ASR, music,
+audio-to-audio, rerank, `llama_model`, `model_3d_model`, `hf.*`, and `tjs.*`
+fields are selectable. Other model types remain preserved without a selector. Workflow single/list fields offer authorized selection,
 loaded-page search, pagination, missing-target checks, and list ordering/removal.
 Collection fields select the caller's visible collection names. Existing wrapper
 metadata survives selection, undo, and reopen. In the I/O
@@ -447,16 +612,18 @@ a node before capture, and `--theme` takes `dark` or `light`.
 
 Presentation parity is measured per component, not claimed for the whole app. The
 [comparison guide](../../docs/native-node-editor-visual-comparison.md#known-deviations)
-lists the differences that remain. This is an initial editor, not full web
-parity. Specialized subgraph editing, live execution and branch overlays,
-grouped history thumbnails and the single-view history pager remain deferred. Existing unsupported data is preserved by the document
-module. The inspector provides scalar and supported structured editors, image/audio/video
-asset pickers, and model selection. Media recording, crop/trim,
-internal library drag payloads, connected upstream-list previews, legacy nested-list
-flattening, 3D, llama.cpp, and Transformers.js model fields, provider setup,
-and model download/install progress remain unavailable. In-card editing currently
-covers scalar properties. Model, media, workflow, collection, list, dictionary,
-record, and JSON controls remain in the inspector. See the [parity checklist](docs/parity.md) for supported authoring, browsing, runtime, and media behavior. There is no application menu yet.
+lists the differences that remain. This is an initial editor, not full web parity. Live execution and branch
+overlays, grouped history thumbnails and the single-view history pager remain
+deferred. Existing unsupported data is preserved by the document module. The
+inspector provides scalar, structured, table, color, image-size, code,
+media-parameter, path/file, tool-list, resource/document, 3D-asset,
+image/audio/video asset, and model editors. Media recording, crop/trim,
+internal library drag payloads, connected upstream-list previews, and legacy
+nested-list flattening remain unavailable. In-card editing currently covers
+scalar properties. Model, media, workflow, collection, list, dictionary,
+record, and JSON controls remain in the inspector. See the
+[parity checklist](docs/parity.md) for supported authoring, browsing, runtime,
+and media behavior.
 
 Offscreen tests cover QML panel creation, metadata defaults, typed connection
 commands, document history, file round trips, and pointer movement as one undo
@@ -501,7 +668,7 @@ Complete successful-reconnect acceptance, inferred Code ports, dedicated canvas
 add-variable targets, full Agent-control presentation, value/code convenience
 actions remain outside these subsets.
 [NodeCreation](src/graph/NodeCreation.h) shares metadata defaults, property
-overrides, unique input names, rich-preview and bespoke creation sizes, optional
+overrides, unique input names, rich-preview and per-type creation sizes, optional
 model pins, and palette Concat starters across creation entry points. The
 output-side picker also applies receiving-name and metadata-style rules.
 [NodeCreationTest](tests/graph/NodeCreationTest.cpp) checks this policy and
@@ -532,7 +699,9 @@ limit applies to offscreen tiles, including foreground tiles. Polish paints
 visible tiles first regardless of that limit, keeps queued edits in order
 across frames and keeps the old tiles visible until a replacement grid is ready.
 A running card repaints only its ring and status text, and a model reset keeps
-the cards on screen. The app uses the software backend. Each live card editor or media
+the cards on screen. Offscreen tests and software-fallback runs use the
+software backend; interactive launches use Qt's default RHI backend (see
+[Composition](#composition)). Each live card editor or media
 player follows its card through a [CardOverlay](src/canvas/CardOverlay.h).
 Software draws individual tiles while a card overlay is visible so Quick
 can interleave cards and their controls. The toolbar, picker, mini-map,
@@ -604,7 +773,7 @@ Host-level identity and local-path behavior are covered by the UI tests.
 
 ## Compare presentation with the web editor
 
-The [visual comparison harness](../../docs/native-node-editor-visual-comparison.md)
+The [visual comparison tool](../../docs/native-node-editor-visual-comparison.md)
 captures matching production controls and graph elements in both themes. Its
 report compares colors, borders, typography, and spacing and links each case
 to its owning source. Differences are diagnostic until explicitly checked.
@@ -631,8 +800,13 @@ single/list selection and collection names against deterministic authenticated
 HTTP fixtures. It covers workflow pagination and missing targets, ordered list
 changes, preserved wrapper metadata, empty/error responses, cancellation, undo,
 and reopen. Run `ctest --test-dir <build> -R node_editor_resource_picker
---output-on-failure`. Tool lists, folder/document/entity selectors, and
-document-specific create/open flows remain unavailable.
+--output-on-failure`. [RemainingPropertyTest](tests/ui/RemainingPropertyTest.cpp)
+(`node_editor_remaining_property`) covers document assets, font/folder/entity
+selectors, file and folder paths, tool lists, and media parameters.
+[DocumentPropertyTest](tests/ui/DocumentPropertyTest.cpp)
+(`node_editor_document_property`) covers document references (`sketch`,
+`timeline`, `script`, `storyboard`, `application`, `jsscript`) and 3D model
+properties.
 
 [PropertyPickerHostTest](tests/models/PropertyPickerHostTest.cpp) renders populated
 media-list and generic-asset inspectors in dark/light and wide/narrow layouts.
@@ -645,10 +819,9 @@ after replacing a workflow with the same node IDs.
 [PresentationPropertyTest](tests/models/PresentationPropertyTest.cpp) verifies
 color and image-size values, custom controls, canceled/invalid drafts, metadata
 defaults, connected descriptors, undo, and reopen. It also checks the mirrored
-preset data against the web source. The host property test exercises real
-keyboard commits and dark/light wide/narrow captures. Font, media-parameter,
-file/path, and folder-path editors remain unavailable, as do the web color
-modal's saved swatches/history, harmony/contrast tools, eyedropper, and gradients.
+preset data against the web source. The host property test exercises real keyboard commits and dark/light
+wide/narrow captures. The web color modal's saved swatches/history,
+harmony/contrast tools, eyedropper, and gradients remain unavailable.
 
 Inspector field delegates persist across value updates. Their identity and
 workflow/credential epochs cancel stale drafts and queued commands when the

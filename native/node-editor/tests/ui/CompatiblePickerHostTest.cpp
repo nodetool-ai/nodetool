@@ -223,7 +223,7 @@ private slots:
     QCOMPARE(window.document()->snapshot(),baseline); QCOMPARE(window.document()->undoStack()->count(),0);
     open(); QTRY_VERIFY(picker->active());
     const auto token=picker->generation(); const auto key=picker->rows().first().toMap()["key"].toString();
-    window.session()->credentialsChanged(QUrl{}, {}, "other-account");
+    window.session()->serverChanged();
     QVERIFY(!picker->active());
     open(); QTRY_VERIFY(picker->active());
     picker->choose(key,token); picker->search("stale",token); picker->dismiss(token);

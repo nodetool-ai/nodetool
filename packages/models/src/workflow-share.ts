@@ -20,7 +20,7 @@
 import { randomBytes } from "node:crypto";
 import { eq, and, isNull } from "drizzle-orm";
 import { DBModel, createTimeOrderedUuid } from "./base-model.js";
-import { getPortableDb } from "./db.js";
+import { getPortableDb } from "./db-runtime.js";
 import { workflowShares } from "./schema/workflow-sharing.js";
 import type { CollaboratorRole } from "./workflow-collaborator.js";
 import { changingAccess } from "./access-epoch.js";

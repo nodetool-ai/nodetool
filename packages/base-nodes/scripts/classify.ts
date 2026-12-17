@@ -57,7 +57,7 @@ interface BrowserMatcher {
 const NATIVE_MATCHERS: NativeMatcher[] = [
   // Hard native bindings — Node only.
   { pattern: /^sharp$/, reason: "sharp (libvips native)", maxServerPlatforms: ["node"] },
-  { pattern: /^better-sqlite3$/, reason: "better-sqlite3 (native)", maxServerPlatforms: ["node"] },
+  { pattern: /^node:sqlite$/, reason: "node:sqlite (native)", maxServerPlatforms: ["node"] },
   { pattern: /^@napi-rs\/canvas$/, reason: "@napi-rs/canvas (native)", maxServerPlatforms: ["node"] },
   { pattern: /^canvas$/, reason: "canvas (native cairo)", maxServerPlatforms: ["node"] },
   { pattern: /^@hyzyla\/pdfium/, reason: "pdfium (native)", maxServerPlatforms: ["node"] },

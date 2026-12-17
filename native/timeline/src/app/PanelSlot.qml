@@ -1,5 +1,6 @@
 import QtQuick
 import NodeTool.Timeline
+import NodeTool.Dock
 Item {
     id: root
     property var dock: null

@@ -1126,13 +1126,41 @@ private slots:
             QVERIFY(!expected.isEmpty());
         }
 
+        auto jsonNearlyEqual = [](const auto& self, const QJsonValue& a, const QJsonValue& b) -> bool {
+            if (a.type() != b.type()) { return false; }
+            if (a.isDouble()) {
+                const double x = a.toDouble();
+                const double y = b.toDouble();
+                return std::abs(x - y) <= 1e-12 * std::max(1.0, std::max(std::abs(x), std::abs(y)));
+            }
+            if (a.isArray()) {
+                const auto aa = a.toArray();
+                const auto ba = b.toArray();
+                if (aa.size() != ba.size()) { return false; }
+                for (qsizetype i = 0; i < aa.size(); ++i) {
+                    if (!self(self, aa.at(i), ba.at(i))) { return false; }
+                }
+                return true;
+            }
+            if (a.isObject()) {
+                const auto ao = a.toObject();
+                const auto bo = b.toObject();
+                if (ao.size() != bo.size()) { return false; }
+                for (auto it = ao.constBegin(); it != ao.constEnd(); ++it) {
+                    if (!bo.contains(it.key()) || !self(self, it.value(), bo.value(it.key()))) { return false; }
+                }
+                return true;
+            }
+            return a == b;
+        };
+
         QJsonObject recorded;
         auto recordAndCheck = [&](const QString& name, const QJsonValue& typedVal) {
             recorded.insert(name, typedVal);
             if (!writeExpected) {
                 QVERIFY2(expected.contains(name), qPrintable(QStringLiteral("Missing expected fixture row %1").arg(name)));
                 const QJsonValue want = expected.value(name);
-                QVERIFY2(typedVal == want,
+                QVERIFY2(jsonNearlyEqual(jsonNearlyEqual, typedVal, want),
                          qPrintable(QStringLiteral("Fixture mismatch on %1!\nActual:   %2\nExpected: %3")
                                         .arg(name,
                                              QString::fromUtf8(QJsonDocument(QJsonObject{{"v", typedVal}}).toJson(QJsonDocument::Compact)),

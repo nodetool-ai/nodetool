@@ -2,14 +2,15 @@
 
 #include "HammondConstants.h"
 #include "LeslieSimulator.h"
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <vector>
 
 namespace hammondx {
 
 // Vintage Hammond A-100 / Accutronics 3-Spring Reverb Tank
-// Uses a dispersive allpass chain (creating authentic spring chirp/dispersion)
-// feeding 3 cross-coupled damped stereo spring delay lines.
+// Features SR-invariant dispersive allpass chain and smoothed mix/decay parameters.
 class SpringReverb {
 public:
     SpringReverb();
@@ -23,15 +24,32 @@ public:
     StereoFrame processSample(StereoFrame input) noexcept;
 
 private:
-    struct Allpass1 {
-        float z1 = 0.0f;
+    // SR-invariant Schroeder allpass stage with sample-rate-scaled delay line
+    struct DispersiveAllpass {
+        static constexpr int kMaxDelay = 32;
+        std::array<float, kMaxDelay> buf{};
+        int delayLen = 1;
+        int idx = 0;
         float coeff = 0.62f;
 
-        void reset() { z1 = 0.0f; }
+        void init(int samples, float c) {
+            delayLen = std::clamp(samples, 1, kMaxDelay);
+            coeff = c;
+            reset();
+        }
+
+        void reset() {
+            buf.fill(0.0f);
+            idx = 0;
+        }
 
         inline float process(float x) noexcept {
-            const float y = -coeff * x + z1;
-            z1 = x + coeff * y;
+            const float delayed = buf[static_cast<size_t>(idx)];
+            const float y = -coeff * x + delayed;
+            float next = x + coeff * y;
+            if (std::abs(next) < 1.0e-20f) next = 0.0f;
+            buf[static_cast<size_t>(idx)] = next;
+            if (++idx >= delayLen) idx = 0;
             return y;
         }
     };
@@ -66,19 +84,22 @@ private:
     };
 
     double sampleRate_ = 44100.0;
-    float mix_ = 0.18f;
-    float decay_ = 0.45f;
+    float targetMix_ = 0.18f;
+    float targetDecay_ = 0.45f;
+    float smMix_ = 0.18f;
+    float smDecay_ = 0.45f;
+    float smoothCoeff_ = 0.002f;
 
-    // Input conditioning (HP ~170 Hz to keep bass pedals tight, LP ~4.2 kHz vintage tank ceiling)
+    // Input conditioning (HP ~175 Hz, LP ~4.2 kHz)
     float hpX1_ = 0.0f, hpY1_ = 0.0f;
     float hpCoeff_ = 0.98f;
     float inLp_ = 0.0f;
     float inLpCoeff_ = 0.35f;
 
-    // 6-stage dispersive allpass chain (authentic spring coil dispersion)
-    std::array<Allpass1, 6> dispersion_{};
+    // 6-stage SR-invariant dispersive allpass chain
+    std::array<DispersiveAllpass, 6> dispersion_{};
 
-    // 3 vintage springs + subtle diffuser taps
+    // 3 vintage springs
     std::array<SpringLine, 3> springs_{};
     float dampCoeff_ = 0.25f;
 };

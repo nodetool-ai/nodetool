@@ -17,6 +17,7 @@
   "dependencies": {
     "@nodetool-ai/app-runtime": "*",
     "@nodetool-ai/config": "*",
+    "@nodetool-ai/generation-services": "*",
     "@nodetool-ai/gpu": "*",
     "@nodetool-ai/kernel": "*",
     "@nodetool-ai/model-pricing": "*",

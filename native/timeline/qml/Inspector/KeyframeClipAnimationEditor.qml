@@ -38,7 +38,7 @@ Column {
     signal patch(var values, string phase)
     signal presetChange(string value)
     signal remove()
-    spacing: Ui.Metrics.md
+    spacing: InspectorTokens.rowSpacing
     function param(name,value,phase) {
         const params = Object.assign({},animation.params || {})
         params[name] = value

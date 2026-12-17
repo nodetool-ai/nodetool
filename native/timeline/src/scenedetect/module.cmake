@@ -22,7 +22,7 @@ function(nt_scenedetect_tests)
     set_target_properties(tst_shotscan PROPERTIES MACOSX_BUNDLE FALSE)
     target_compile_options(tst_shotscan PRIVATE ${NT_WARNINGS})
     target_compile_definitions(tst_shotscan PRIVATE NT_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
-    target_link_libraries(tst_shotscan PRIVATE timeline_core timeline_decode Qt6::Test)
+    target_link_libraries(tst_shotscan PRIVATE timeline_core timeline_decode nodetool_media_store Qt6::Test)
     add_test(NAME tst_shotscan COMMAND tst_shotscan)
     set_tests_properties(tst_shotscan PROPERTIES FIXTURES_REQUIRED media)
 

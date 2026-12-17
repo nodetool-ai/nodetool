@@ -14,7 +14,7 @@
 
 import { z } from "zod";
 import { findSystemSkill, loadSystemSkills } from "@nodetool-ai/agents";
-import { Skill } from "@nodetool-ai/models";
+import { isSqliteUniqueError, Skill } from "@nodetool-ai/models";
 import {
   createSkillInput,
   patchSkillInput,
@@ -96,11 +96,12 @@ function refuseSystemSkill(id: string): void {
 }
 
 function isUniqueConstraintViolation(error: unknown): boolean {
+  if (isSqliteUniqueError(error)) return true;
   if (!error || typeof error !== "object") return false;
   const code = "code" in error ? error.code : undefined;
   const message = "message" in error ? error.message : undefined;
   const detail = "detail" in error ? error.detail : undefined;
-  if (code === "23505" || code === "SQLITE_CONSTRAINT_UNIQUE") {
+  if (code === "23505") {
     return true;
   }
   const text = `${String(message ?? "")} ${String(detail ?? "")}`;

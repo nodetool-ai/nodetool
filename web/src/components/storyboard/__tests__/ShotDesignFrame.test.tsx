@@ -32,6 +32,7 @@ jest.mock("../../timeline/preview/PreviewCompositor", () => {
   };
 });
 let queryClient: QueryClient;
+// SAFETY: jest.mock replaced the tRPC query with a jest.fn.
 const getAssetQuery = trpcClient.assets.get.query as jest.Mock;
 const canonical = "a".repeat(32);
 const replacement = "b".repeat(32);

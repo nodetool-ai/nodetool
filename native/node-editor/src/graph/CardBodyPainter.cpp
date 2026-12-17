@@ -442,7 +442,7 @@ bool paintCardBodyRow(QPainter *painter, const CanvasTheme &theme, const NodeLay
             }
             return true;
         }
-        if (row.action == QStringLiteral("runNode")) {
+        if (row.action == QStringLiteral("runNode") || row.action == QStringLiteral("fireTrigger")) {
             paintRunButton(painter, theme, row, state.running, state.icons);
         } else {
             paintAction(painter, theme, row, state.icons);
