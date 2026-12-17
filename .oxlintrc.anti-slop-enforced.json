@@ -293,7 +293,8 @@
         "packages/together-nodes/src/**",
         "packages/transformers-js-provider/src/**",
         "packages/whisper-cpp/src/**",
-        "packages/workflow-runner/src/**"
+        "packages/workflow-runner/src/**",
+        "packages/workflow-services/src/**"
       ],
       "rules": {
         "anti-slop/no-known-value-widening": "error"
@@ -577,7 +578,8 @@
         "packages/together-nodes/src/**",
         "packages/transformers-js-provider/src/**",
         "packages/whisper-cpp/src/**",
-        "packages/workflow-runner/src/**"
+        "packages/workflow-runner/src/**",
+        "packages/workflow-services/src/**"
       ],
       "rules": {
         "anti-slop/no-unknown-parameters": "error"
@@ -741,7 +743,8 @@
         "packages/together-nodes/src/**",
         "packages/transformers-js-provider/src/**",
         "packages/whisper-cpp/src/**",
-        "packages/workflow-runner/src/**"
+        "packages/workflow-runner/src/**",
+        "packages/workflow-services/src/**"
       ],
       "rules": {
         "anti-slop/no-unsafe-dictionary-type": "error"
@@ -814,7 +817,8 @@
         "packages/together-nodes/src/**",
         "packages/transformers-js-provider/src/**",
         "packages/whisper-cpp/src/**",
-        "packages/workflow-runner/src/**"
+        "packages/workflow-runner/src/**",
+        "packages/workflow-services/src/**"
       ],
       "rules": {
         "anti-slop/require-safety-comment-for-type-assertion": "error"

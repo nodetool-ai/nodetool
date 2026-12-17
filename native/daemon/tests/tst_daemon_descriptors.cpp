@@ -43,8 +43,9 @@ void parseAndSchemaParity() {
     const fs::path migrationsOut = f.work / "migrations.json";
     const int nodeRc = runProcess(
         {NODETOOL_DAEMON_NODE, "--input-type=module", "-e",
-         std::string("import { migrations } from ") + Json(NODETOOL_DAEMON_MIGRATIONS_MODULE).dump() +
-             "; process.stdout.write(JSON.stringify(migrations.map(m => m.version)));"},
+         std::string("import { pathToFileURL } from 'node:url'; const { migrations } = await import(pathToFileURL(") +
+             Json(NODETOOL_DAEMON_MIGRATIONS_MODULE).dump() +
+             ").href); process.stdout.write(JSON.stringify(migrations.map(m => m.version)));"},
         migrationsOut);
     require(nodeRc == 0, "migration source query exited with " + std::to_string(nodeRc));
     const Json sourceMigrations = Json::parse(readFile(migrationsOut));
