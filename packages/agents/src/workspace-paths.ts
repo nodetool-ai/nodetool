@@ -31,7 +31,7 @@ export async function isRealPathWithinRoot(
     return (
       rel !== "" &&
       rel !== ".." &&
-      !rel.startsWith(`..${sep}`) &&
+      !rel.startsWith(`..${sep}`) && // key-boundary-ok
       !isAbsolute(rel)
     );
   } catch {
