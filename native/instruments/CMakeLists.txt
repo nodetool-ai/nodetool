@@ -37,6 +37,23 @@ target_compile_definitions(nt_instruments_juce PUBLIC
     JUCE_MODULE_AVAILABLE_juce_audio_formats=1
     JUCE_MODULE_AVAILABLE_juce_dsp=1
     JUCE_MODULE_AVAILABLE_juce_gui_extra=1)
+# Isolate JUCE's bundled HarfBuzz from system harfbuzz::harfbuzz (linked by
+# timeline-player/render2d). Defining HB_BEGIN_DECLS/HB_END_DECLS empty for
+# juce_graphics' translation units gives JUCE's hb_* symbols C++ linkage so
+# nt_instruments_juce never collides with harfbuzz.dll under lld-link on
+# Windows or shares ODR symbols with libharfbuzz on Linux and macOS.
+set(_nt_hb_isolation_header "${CMAKE_CURRENT_SOURCE_DIR}/cmake/juce_harfbuzz_cpp_linkage.h")
+if(MSVC)
+    set(_nt_hb_isolation_opts "/FI${_nt_hb_isolation_header}")
+else()
+    set(_nt_hb_isolation_opts "-include" "${_nt_hb_isolation_header}")
+endif()
+set_source_files_properties(
+    "${JUCE_MODULES_DIR}/juce_graphics/juce_graphics.cpp"
+    "${JUCE_MODULES_DIR}/juce_graphics/juce_graphics.mm"
+    "${JUCE_MODULES_DIR}/juce_graphics/juce_graphics_Harfbuzz.cpp"
+    TARGET_DIRECTORY nt_instruments_juce
+    PROPERTIES COMPILE_OPTIONS "${_nt_hb_isolation_opts}")
 add_subdirectory(prophetx)
 add_subdirectory(rhodex)
 add_subdirectory(hammondx)
