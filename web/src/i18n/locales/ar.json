@@ -10123,6 +10123,10 @@
           "button": "احصل على مفتاح مورس API",
           "tooltip": "انتقل إلى صفحة مفاتيح مورس API."
         },
+        "ATLARA_API_KEY": {
+          "button": "احصل على مفتاح Atlara API",
+          "tooltip": "انتقل إلى صفحة مفاتيح Atlara API"
+        },
         "HF_TOKEN": {
           "button": "احصل على Hugging Face token",
           "tooltip": "انتقل إلى صفحة Hugging Face tokens."
