@@ -2,62 +2,84 @@
 import { css } from "@emotion/react";
 import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
-import React, { useCallback } from "react";
+import React, { useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import MenuIcon from "@mui/icons-material/Menu";
+import MenuOutlinedIcon from "@mui/icons-material/MenuOutlined";
 
 import { usePanelStore } from "../../stores/PanelStore";
 import {
-  ToolbarIconButton,
   BORDER_RADIUS,
+  CONTROL,
+  FlexRow,
+  focusRing,
+  getSpacingPx,
+  ICON_SIZE,
+  MOTION,
+  reducedMotion,
   SPACING,
-  getSpacingPx
+  TYPOGRAPHY
 } from "../ui_primitives";
 
-const styles = (theme: Theme) =>
+const browseButtonStyles = (theme: Theme) =>
   css({
-    WebkitAppRegion: "no-drag",
-    display: "flex",
+    display: "inline-flex",
     alignItems: "center",
-    flexShrink: 0,
-    gap: getSpacingPx(SPACING.micro),
-    padding: `0 ${getSpacingPx(SPACING.xs)}`,
-    borderRight: `1px solid ${theme.vars.palette.divider}`,
-
-    "& .panel-left-mobile-launcher": {
-      width: "40px",
-      height: "40px",
-      padding: 0,
-      borderRadius: BORDER_RADIUS.lg,
-      color: theme.vars.palette.text.secondary,
-      "&:hover": {
-        backgroundColor: theme.vars.palette.action.hover
-      },
-      "&.active": {
-        backgroundColor: theme.vars.palette.action.selected,
-        color: theme.vars.palette.text.primary
-      },
+    justifyContent: "center",
+    padding: 0,
+    border: "none",
+    background: "transparent",
+    cursor: "pointer",
+    // Keep the outer button transparent so mobile.css's 44px touch target
+    // wraps a crisp 32px visual chip vertically centered in the 48px header.
+    "& .mobile-browse-chip": {
+      display: "inline-flex",
+      alignItems: "center",
+      gap: getSpacingPx(SPACING.sm),
+      height: CONTROL.height.lg - 4,
+      padding: `0 ${getSpacingPx(SPACING.md)}`,
+      borderRadius: BORDER_RADIUS.md,
+      border: `1px solid ${theme.vars.palette.divider}`,
+      backgroundColor: theme.vars.palette.c_overlay_subtle,
+      color: theme.vars.palette.text.primary,
+      ...TYPOGRAPHY.sans.label,
+      lineHeight: 1,
+      whiteSpace: "nowrap",
+      transition: `${MOTION.background}, ${MOTION.border}`,
+      ...reducedMotion({ transition: MOTION.none }),
       "& svg": {
-        fontSize: "var(--fontSizeBig)"
+        fontSize: ICON_SIZE.sm,
+        color: theme.vars.palette.text.secondary,
+        flexShrink: 0
       }
+    },
+    "&:hover .mobile-browse-chip": {
+      backgroundColor: theme.vars.palette.c_overlay,
+      borderColor: theme.vars.palette.c_overlay_strong
+    },
+    "&.active .mobile-browse-chip": {
+      backgroundColor: `rgba(${theme.vars.palette.primary.mainChannel} / 0.22)`,
+      borderColor: `rgba(${theme.vars.palette.primary.mainChannel} / 0.45)`,
+      "& svg": {
+        color: theme.vars.palette.primary.light
+      }
+    },
+    "&:focus-visible": {
+      outline: "none",
+      "& .mobile-browse-chip": focusRing(theme)
     }
   });
 
 /**
- * The left-panel toggle as the leading cell of the mobile top row. On desktop
- * it lives in the vertical rail, which mobile doesn't render — the top row
- * carries it instead so it shares the app chrome rather than floating over the
- * content.
- *
- * The sheet it opens is mobile's single navigation surface: document
- * categories plus the More panel's app pages, so there is no second menu
- * button beside it.
+ * The Browse trigger at the leading edge of the mobile top bar. Opens the
+ * unified mobile Browse sheet (project switcher, current project destinations,
+ * and More) and stays keyboard-focusable.
  */
 const MobileRailLauncher: React.FC = () => {
   const theme = useTheme();
   const { t } = useTranslation();
   const isVisible = usePanelStore((state) => state.panel.isVisible);
   const setVisibility = usePanelStore((state) => state.setVisibility);
+  const buttonCss = useMemo(() => browseButtonStyles(theme), [theme]);
 
   const toggle = useCallback(
     () => setVisibility(!isVisible),
@@ -65,20 +87,28 @@ const MobileRailLauncher: React.FC = () => {
   );
 
   return (
-    <div css={styles(theme)} className="mobile-rail-launcher">
-      <ToolbarIconButton
+    <FlexRow
+      align="center"
+      className="mobile-rail-launcher"
+      sx={{
+        WebkitAppRegion: "no-drag",
+        flexShrink: 0,
+        px: SPACING.xs
+      }}
+    >
+      <button
+        type="button"
+        css={buttonCss}
         className={`panel-left-mobile-launcher ${isVisible ? "active" : ""}`}
         onClick={toggle}
-        ariaLabel={t(
-          isVisible
-            ? "i18n-next58.panels.closePanel"
-            : "i18n-next58.panels.openLeftPanel"
-        )}
         aria-expanded={isVisible}
-        tabIndex={-1}
-        icon={<MenuIcon />}
-      />
-    </div>
+      >
+        <span className="mobile-browse-chip">
+          <MenuOutlinedIcon aria-hidden="true" />
+          <span>{t("i18n-next58.panels.browse", "Browse")}</span>
+        </span>
+      </button>
+    </FlexRow>
   );
 };
 

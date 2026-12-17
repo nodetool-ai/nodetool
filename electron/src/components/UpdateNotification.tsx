@@ -19,7 +19,7 @@ const UpdateNotification: React.FC<UpdateNotificationProps> = ({
   };
 
   const handleRestartClick = () => {
-    window.api.updates.restartAndInstall();
+    void window.api.updates?.restartAndInstall();
   };
 
   return (

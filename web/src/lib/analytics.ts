@@ -118,9 +118,9 @@ export const initProductAnalytics = (
     fetchOverride = options.fetch;
     client = createAnalyticsClient({
       clientType,
-      // Cloud asks at the start of the first session (see
-      // `noteFirstRunViewed`), so the steps taken before the answer are held
-      // in memory and sent only if the answer is yes.
+      // Cloud holds first-session events in memory until the user answers the
+      // consent prompt (after first success or 2 minutes of use) and sends them
+      // only if the answer is yes.
       holdUntilAnswered: clientType === "cloud_web",
       // The version of this app build, set at release by bump-version. The
       // server's version is not used: a bundled server cannot always read it.
@@ -157,9 +157,8 @@ const consentPromptListeners = new Set<() => void>();
 
 /**
  * The consent question is asked once: after the person's first successful
- * run, on Cloud when Home first shows the first-run starters, or after
- * {@link CONSENT_PROMPT_AFTER_USE_MS} of use in a session. This flag says one
- * of those happened this session.
+ * run or first result, or after {@link CONSENT_PROMPT_AFTER_USE_MS} of use
+ * in a session. This flag says one of those happened this session.
  */
 export const isConsentPromptRequested = (): boolean => consentPromptRequested;
 
@@ -304,9 +303,9 @@ export const currentViewport = (): ViewportClass =>
 let firstRunViewedNoted = false;
 
 /**
- * Home showed the first-run starters. Recorded once per page load. On Cloud
- * this is also when the consent question is asked: most first sessions never
- * finish a workflow run, so asking after one meant almost nobody was asked.
+ * Home showed the first-run starters. Recorded once per page load.
+ * Consent is asked after a first success or two minutes of use on both local
+ * and Cloud so it never competes with first-run setup at second 0.
  */
 export const noteFirstRunViewed = (): void => {
   try {
@@ -318,9 +317,6 @@ export const noteFirstRunViewed = (): void => {
       event: "first_run_viewed",
       properties: { viewport: currentViewport() }
     });
-    if (resolveWebClientType() === "cloud_web") {
-      requestConsentPrompt();
-    }
   } catch {
     // Analytics never affects the product.
   }
@@ -383,6 +379,7 @@ export const recordFirstResult = (feature: Feature): void => {
         viewport: currentViewport()
       }
     });
+    requestConsentPrompt();
   } catch {
     // Analytics never affects the product.
   }

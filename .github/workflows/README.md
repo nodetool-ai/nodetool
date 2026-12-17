@@ -108,7 +108,8 @@ for supply-chain isolation.
 | `fly-deploy.yml` | **Deploy to Docker**: release the GHCR image to the production host over restricted SSH, gated on Docker + User Journeys succeeding for the same commit | 1 | Required |
 | `web-deploy.yml` | Build the web app and deploy to Cloudflare Pages | 1 | Required |
 | `user-journeys.yml` | `journeys`: Playwright journey suite nightly, on dispatch, and on pull requests with the `browser-suites` label (build a graph and run it, chat, mini app, library). `reliability-ring1` (on push to `main`, schedule, dispatch): full `reliability/journeys/*` suite on kernel+ws-server with `--diff`, plus one packaged-backend journey — gates `fly-deploy.yml` | 1 | `reliability-ring1` gates deploy; `journeys` advisory on labeled PRs |
-| `release.yaml` | Cross-platform signed release artifacts, packed-tree smoke, a packed-backend reliability journey per OS, updater assets | 2 | Required |
+| `release.yaml` | Electron desktop release: cross-platform signed artifacts, packed-tree smoke, a packed-backend reliability journey per OS, updater assets | 2 | Required |
+| `release-native.yml` | Native apps release on `native-v*` tags: the native timeline packages (`native-timeline-release.yml`) in their own GitHub release, never marked Latest | 2 | Required for its own release |
 | `example-smoke-debug.yml` | Nightly + manual real-provider smoke via `nodetool debug` | 2 | Nightly (spend-capped), also dispatch-only |
 | `agent-pr-report.yml` | Monthly table of opened, merged, and closed PRs and net lines per `agent:*` label | none/maintenance | n/a (report only) |
 | `abstraction-improver.yaml` | Weekly agent flattens single-implementation interfaces, forwarding wrappers, re-export-only barrels | none/maintenance | Advisory (`continue-on-error`) |

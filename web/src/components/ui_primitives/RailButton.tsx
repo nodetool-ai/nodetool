@@ -65,25 +65,25 @@ export const RailButton = memo(
             flexShrink: 0,
             width: "100%",
             padding: `${getSpacingPx(SPACING.xs)} 0`,
-            borderRadius: BORDER_RADIUS.lg,
+            borderRadius: BORDER_RADIUS.sm,
             color: active
               ? theme.vars.palette.text.primary
               : theme.vars.palette.text.secondary,
             backgroundColor: "transparent",
             transition: `color ${MOTION.fast}`,
             ...reducedMotion({ transition: MOTION.none }),
-            // The selection and hover fill sit on a pill around the glyph,
-            // so the label stays on the rail background.
+            // The selection and hover fill sit on a crisp rounded indicator
+            // around the glyph, so the label stays on the rail background.
             "& .rail-button-icon": {
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
-              width: getSpacingPx(SPACING.xxl),
+              width: getSpacingPx(11),
               height: CONTROL.height.md,
-              borderRadius: BORDER_RADIUS.pill,
-              color: active ? theme.vars.palette.primary.main : "inherit",
+              borderRadius: BORDER_RADIUS.md,
+              color: active ? theme.vars.palette.primary.light : "inherit",
               backgroundColor: active
-                ? `rgba(${theme.vars.palette.primary.mainChannel} / 0.16)`
+                ? `rgba(${theme.vars.palette.primary.mainChannel} / 0.22)`
                 : "transparent",
               transition: `${MOTION.background}, ${MOTION.transform}`,
               ...reducedMotion({ transition: MOTION.none }),
@@ -95,7 +95,7 @@ export const RailButton = memo(
               backgroundColor: "transparent",
               "& .rail-button-icon": {
                 backgroundColor: active
-                  ? `rgba(${theme.vars.palette.primary.mainChannel} / 0.22)`
+                  ? `rgba(${theme.vars.palette.primary.mainChannel} / 0.3)`
                   : theme.vars.palette.action.hover
               }
             },

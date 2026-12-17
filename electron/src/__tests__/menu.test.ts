@@ -391,4 +391,49 @@ describe('buildMenu', () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(applyVaultSwitchMock).toHaveBeenCalledWith('work');
   });
+
+  it('wires Check for Updates to checkForUpdatesManually', async () => {
+    mockIpcChannels();
+
+    const buildFromTemplateMock = jest
+      .fn()
+      .mockImplementation((template) => ({ template }));
+
+    jest.doMock('electron', () => ({
+      app: {
+        isPackaged: false,
+        getPath: jest.fn().mockReturnValue('/mock/userData'),
+      },
+      Menu: {
+        buildFromTemplate: buildFromTemplateMock,
+        setApplicationMenu: jest.fn(),
+      },
+      shell: { openExternal: jest.fn() },
+    }));
+    jest.doMock('../state', () => ({
+      getMainWindow: jest.fn().mockReturnValue(null),
+    }));
+    jest.doMock('../window', () => ({
+      createLogViewerWindow: jest.fn(),
+      openSettingsInMainWindow: jest.fn(),
+    }));
+
+    const checkForUpdatesManuallyMock = jest.fn().mockResolvedValue({ status: 'up-to-date' });
+    jest.doMock('../updater', () => ({
+      checkForUpdatesManually: checkForUpdatesManuallyMock,
+    }));
+
+    const menuModule = await import('../menu');
+    menuModule.buildMenu();
+
+    const template = buildFromTemplateMock.mock.calls[0][0] as Array<Record<string, any>>;
+    const allSubItems = template.flatMap((item) => item.submenu ?? []);
+    const checkUpdatesItem = allSubItems.find(
+      (item: { label?: string }) => item.label === 'Check for Updates…'
+    );
+    expect(checkUpdatesItem).toBeDefined();
+
+    await checkUpdatesItem?.click?.();
+    expect(checkForUpdatesManuallyMock).toHaveBeenCalledTimes(1);
+  });
 });

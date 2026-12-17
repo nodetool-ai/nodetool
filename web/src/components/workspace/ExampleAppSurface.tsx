@@ -5,15 +5,12 @@ import { useInstallExampleApp } from "../../hooks/useInstallExampleApp";
 import type { WorkspaceTab } from "../../stores/WorkspaceTabsStore";
 import {
   Box,
-  EditorButton,
   FlexColumn,
   LoadingSpinner,
   ModeSwitch,
-  SaveStatus,
   SPACING
 } from "../ui_primitives";
 import WorkspaceDocumentBar from "./WorkspaceDocumentBar";
-import { PROTO } from "../../proto/simpleEntry";
 
 const ExampleAppUseView = React.lazy(
   () => import("../portal/ExampleAppUseView")
@@ -37,9 +34,8 @@ interface ExampleAppSurfaceProps {
 }
 
 /**
- * Runs a shipped example app in its own tab without installing it. The bar
- * says it is read only, and Edit app makes an editable copy and opens that
- * copy in a second tab.
+ * Runs a shipped example app in its own tab without installing it. Switching
+ * from Use to Edit makes an editable copy and opens that copy in its own tab.
  */
 const ExampleAppSurface = ({ slug, title, tab }: ExampleAppSurfaceProps) => {
   const install = useInstallExampleApp();
@@ -50,8 +46,7 @@ const ExampleAppSurface = ({ slug, title, tab }: ExampleAppSurfaceProps) => {
     <>
       <WorkspaceDocumentBar
         tab={tab}
-        status={PROTO ? undefined : <SaveStatus state="readOnly" />}
-        mode={PROTO ? (
+        mode={
           <ModeSwitch<"use" | "edit">
             ariaLabel={t("simple_entry.modes.toolMode")}
             value="use"
@@ -59,22 +54,14 @@ const ExampleAppSurface = ({ slug, title, tab }: ExampleAppSurfaceProps) => {
               { value: "use", label: t("simple_entry.modes.use") },
               { value: "edit", label: t("simple_entry.modes.edit") }
             ]}
-            onChange={(next) => { if (next === "edit") install.mutate({ slug, name: title }); }}
+            onChange={(next) => {
+              if (next === "edit" && !installing) {
+                install.mutate({ slug, name: title });
+              }
+            }}
           />
-        ) : undefined}
-        actions={
-          <>
-            <Box ref={setRunActionsHost} sx={{ display: "contents" }} />
-            {!PROTO && <EditorButton
-              variant="contained"
-              density="normal"
-              loading={installing}
-              onClick={() => install.mutate({ slug, name: title })}
-            >
-              {installing ? "Installing…" : "Edit app"}
-            </EditorButton>}
-          </>
         }
+        actions={<Box ref={setRunActionsHost} sx={{ display: "contents" }} />}
       />
       <FlexColumn sx={{ ...COLUMN_SX, flex: 1, paddingTop: SPACING.sm }}>
         <Box sx={{ flex: 1, minHeight: 0, overflow: "auto" }}>

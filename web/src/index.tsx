@@ -50,7 +50,7 @@ import Login from "./components/Login";
 import { consumePostLoginReturn } from "./utils/postLoginReturn";
 import ProtectedRoute from "./components/ProtectedRoute";
 import useAuth from "./stores/useAuth";
-import { isLocalhost } from "./lib/env";
+import { isElectron, isLocalhost } from "./lib/env";
 import { loadRuntimeConfig, isAuthRequired } from "./lib/runtimeConfig";
 import { initProductAnalytics } from "./lib/analytics";
 import { startFunnelAnalytics } from "./lib/funnelAnalytics";
@@ -93,6 +93,9 @@ const ProjectFolderMigrationHost = React.lazy(
 );
 const CloudTransferHost = React.lazy(
   () => import("./components/cloud/CloudTransferHost")
+);
+const AppUpdateHost = React.lazy(
+  () => import("./components/updates/AppUpdateHost")
 );
 import GitHubStarPrompt from "./components/onboarding/GitHubStarPrompt";
 import HelpDialogHost from "./components/content/Help/HelpDialogHost";
@@ -170,6 +173,9 @@ const WorkspaceShell = React.lazy(
 );
 // Studio — the beginner-facing agentic-video shell (see docs/agentic-video-product.md)
 const StudioHome = React.lazy(() => import("./studio/StudioHome"));
+const StudioLibraryPage = React.lazy(
+  () => import("./studio/StudioLibraryPage")
+);
 const StudioStoryboardPage = React.lazy(
   () => import("./studio/StudioStoryboardPage")
 );
@@ -527,6 +533,7 @@ function getRoutes() {
     ...(
       [
         { path: "/studio", el: <StudioHome /> },
+        { path: "/studio/library", el: <StudioLibraryPage /> },
         { path: "/studio/storyboard/:boardId", el: <StudioStoryboardPage /> },
         { path: "/studio/script/:scriptId", el: <StudioScriptPage /> },
         { path: "/studio/timeline/:sequenceId", el: <StudioTimelinePage /> },
@@ -916,6 +923,11 @@ const AppWrapper = ({ configReady }: { configReady: Promise<unknown> }) => {
                       <InstallRuntimePackageDialog />
                       <ProjectFolderMigrationHost />
                       <CloudTransferHost />
+                      {isElectron && !isCloudWindow() && (
+                        <Suspense fallback={null}>
+                          <AppUpdateHost />
+                        </Suspense>
+                      )}
                       <GitHubStarPrompt />
                       <CommandMenuHost />
                       <ConfirmDialogHost />

@@ -1,6 +1,7 @@
 #pragma once
 #include <QObject>
 #include <QPointer>
+#include <QSet>
 #include <QVariantList>
 #include <QJsonArray> // json-boundary: asset rows
 #include <QJsonObject> // json-boundary: REST multipart metadata
@@ -53,7 +54,8 @@ private:
  bool current(const QString& key, quint64 serial) const;
  void wait(const QString& key, std::function<void()> retry);
  void emitListed(const QString& key, const QString& kind, const QJsonArray& assets, const QString& next);
- void searchRows(const QString& key, quint64 serial, const QString& kind, const QString& text, const QString& cursor);
+ void searchRows(const QString& key, quint64 serial, const QString& kind, const QString& text, const QString& cursor,
+                 std::shared_ptr<QSet<QString>> seenCursors = {});
  void describeRows(const QString& key, quint64 serial, const QString& id);
  QString m_user;
  QHash<QString, quint64> m_serials;

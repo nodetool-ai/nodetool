@@ -57,6 +57,15 @@ import type {
   StoryboardSetupStage
 } from "@nodetool-ai/protocol/api-schemas/storyboards.js";
 import {
+  sameCleanShotModelRef,
+  sanitizeOneTakeDirection,
+  sanitizeSceneClipDirection,
+  sanitizeScreenplayModelRefs,
+  sanitizeShotModelPatch,
+  sanitizeShotModelRefs,
+  sanitizeShotsModelRefs
+} from "../../lib/storyboard/shotModelRef";
+import {
   sceneOrder,
   scenesAreContiguous
 } from "../../lib/storyboard/sceneOrder";
@@ -711,12 +720,13 @@ const blankShot = (id: string, sceneId: string | null): Shot => {
 const patchShot = (
   board: StoryboardBoard,
   shotId: string,
-  patch: Partial<Shot>
+  rawPatch: Partial<Shot>
 ): StoryboardBoard => {
   const target = board.shots.find((s) => s.id === shotId);
   if (!target) {
     return board;
   }
+  const patch = sanitizeShotModelPatch(rawPatch);
   // A failure reason describes the failed status only; any other status
   // retires it.
   const clearsFailure =
@@ -724,12 +734,16 @@ const patchShot = (
     patch.status !== "failed" &&
     target.failure_reason !== undefined;
   const keys = Object.keys(patch) as Array<keyof Shot>;
-  const unchanged = keys.every((k) => Object.is(target[k], patch[k]));
+  const unchanged = keys.every((k) =>
+    k === "still_model" || k === "clip_model"
+      ? sameCleanShotModelRef(target[k], patch[k])
+      : Object.is(target[k], patch[k])
+  );
   if (unchanged && !clearsFailure) {
     return board;
   }
   const patched = (s: Shot): Shot => {
-    const next = { ...s, ...patch };
+    const next = sanitizeShotModelRefs({ ...s, ...patch });
     if (clearsFailure) {
       delete next.failure_reason;
     }
@@ -796,6 +810,9 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => ({
       const next = {
         ...merged,
         id,
+        screenplay: merged.screenplay
+          ? sanitizeScreenplayModelRefs(merged.screenplay)
+          : null,
         // A shot can carry an entity the board was never cast with — agents
         // write shots one at a time and forget the board. Widen the cast on
         // load so the chips, the pickers and the prompts agree.
@@ -838,10 +855,16 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => ({
           if (firstClip) {
             restored.clip = firstClip;
           }
-          return restored;
+          return sanitizeShotModelRefs(restored);
         }),
         updatedAt: Date.now()
       };
+      if (merged.oneTake) {
+        next.oneTake = sanitizeOneTakeDirection(merged.oneTake);
+      }
+      if (merged.sceneClips) {
+        next.sceneClips = merged.sceneClips.map(sanitizeSceneClipDirection);
+      }
       const patch: Partial<StoryboardStoreState> = {
         boards: { ...state.boards, [id]: next }
       };
@@ -864,11 +887,20 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => ({
       const nextBoard = {
         ...board,
         id,
+        screenplay: board.screenplay
+          ? sanitizeScreenplayModelRefs(board.screenplay)
+          : null,
         updatedAt: Date.now(),
         // Merged shots keep the draft's order but can carry stale or
         // duplicate indices; renumber so shot N is always index N.
-        shots: renumberShots(board.shots)
+        shots: renumberShots(sanitizeShotsModelRefs(board.shots))
       };
+      if (board.oneTake) {
+        nextBoard.oneTake = sanitizeOneTakeDirection(board.oneTake);
+      }
+      if (board.sceneClips) {
+        nextBoard.sceneClips = board.sceneClips.map(sanitizeSceneClipDirection);
+      }
       const rebasedHistory = previous
         ? rebaseHistoryForMerge(state.history, id, (checkpoint) => {
             const [rebased] = rebaseDocumentSnapshots(
@@ -911,17 +943,18 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => ({
       };
     }),
 
-  setScreenplay: (boardId, screenplay) =>
+  setScreenplay: (boardId, rawScreenplay) =>
     set((state) => {
+      const screenplay = sanitizeScreenplayModelRefs(rawScreenplay);
       const prev = state.boards[boardId];
       const board = prev ?? emptyBoard(boardId);
       const currentShots = new Map(board.shots.map((shot) => [shot.id, shot]));
       const shots = screenplay.shots.map((shot) => {
         const current = currentShots.get(shot.id);
-        if (!current) return shot;
+        if (!current) return sanitizeShotModelRefs(shot);
         // A screenplay describes direction. Its media can predate renders
         // and version selections made on the live board while the agent ran.
-        return {
+        return sanitizeShotModelRefs({
           ...current,
           ...shot,
           keyframe: current.keyframe,
@@ -930,7 +963,7 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => ({
           clip_versions: current.clip_versions,
           covered_by: current.covered_by,
           status: current.status
-        };
+        });
       });
       const next: StoryboardBoard = {
         ...board,
@@ -1090,26 +1123,28 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => ({
       )
     ),
 
-  setOneTake: (boardId, oneTake) =>
-    set((state) =>
-      withBoard(
+  setOneTake: (boardId, rawOneTake) =>
+    set((state) => {
+      const oneTake = sanitizeOneTakeDirection(rawOneTake);
+      return withBoard(
         state,
         boardId,
         (b) => (isEqual(b.oneTake, oneTake) ? null : { ...b, oneTake }),
         // Typing in a section is one undo step, as for the brief.
         { coalesceKey: "oneTake" }
-      )
-    ),
+      );
+    }),
 
-  setSceneClip: (boardId, sceneClip) =>
-    set((state) =>
-      withBoard(state, boardId, (b) => {
+  setSceneClip: (boardId, rawSceneClip) =>
+    set((state) => {
+      const sceneClip = sanitizeSceneClipDirection(rawSceneClip);
+      return withBoard(state, boardId, (b) => {
         const next = upsertSceneClip(b.sceneClips ?? [], sceneClip);
         return isEqual(b.sceneClips ?? [], next)
           ? null
           : { ...b, sceneClips: next };
-      })
-    ),
+      });
+    }),
 
   removeSceneClip: (boardId, sceneClipId) =>
     set((state) =>
@@ -1123,12 +1158,13 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => ({
       )
     ),
 
-  setSceneClips: (boardId, sceneClips) =>
-    set((state) =>
-      withBoard(state, boardId, (b) =>
+  setSceneClips: (boardId, rawSceneClips) =>
+    set((state) => {
+      const sceneClips = rawSceneClips.map(sanitizeSceneClipDirection);
+      return withBoard(state, boardId, (b) =>
         isEqual(b.sceneClips ?? [], sceneClips) ? null : { ...b, sceneClips }
-      )
-    ),
+      );
+    }),
 
   setEntityIds: (boardId, entityIds) =>
     set((state) =>
@@ -1292,18 +1328,22 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => ({
       )
     ),
 
-  upsertShot: (boardId, shot) =>
-    set((state) =>
-      withBoard(state, boardId, (b) => {
-        const exists = b.shots.some((s) => s.id === shot.id);
+  upsertShot: (boardId, rawShot) =>
+    set((state) => {
+      const shot = sanitizeShotModelRefs(rawShot);
+      return withBoard(state, boardId, (b) => {
+        const existing = b.shots.find((s) => s.id === shot.id);
+        if (existing && isEqual(existing, shot)) {
+          return null;
+        }
         return {
           ...b,
-          shots: exists
+          shots: existing
             ? b.shots.map((s) => (s.id === shot.id ? shot : s))
             : [...b.shots, shot]
         };
-      })
-    ),
+      });
+    }),
 
   updateShot: (boardId, shotId, patch) =>
     set((state) =>
@@ -1740,13 +1780,13 @@ export const useStoryboardStore = create<StoryboardStoreState>((set, get) => ({
         if (at === -1) {
           return null;
         }
-        const copy: Shot = {
+        const copy: Shot = sanitizeShotModelRefs({
           ...b.shots[at],
           id,
           // The copy covers no script line, so the link fields go with the
           // original; an ERT read off a script line is now the user's own.
           duration_source: "manual"
-        };
+        });
         delete copy.script_line_ids;
         delete copy.script_text_snapshot;
         delete copy.covered_by;

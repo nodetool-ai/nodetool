@@ -297,4 +297,56 @@ describe("ProviderCard registry availability", () => {
 
     expect(screen.getByText("Connected")).toBeInTheDocument();
   });
+
+  it("renders a single Manage action per connected row instead of separate Test and Delete buttons", () => {
+    mockUseOAuthConnection.mockReturnValue(
+      oauthState({ label: "OpenAI", canDisconnect: true })
+    );
+
+    renderCard(oauthMeta, true);
+
+    const manageButton = screen.getByRole("button", { name: /^manage$/i });
+    expect(manageButton).toHaveClass("MuiButton-outlined");
+    expect(
+      screen.queryByRole("button", { name: /^test$/i })
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /delete openai api key/i })
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /sign in with openai/i })
+    ).toBeInTheDocument();
+  });
+
+  it("distinguishes API key connection from Codex OAuth sign-in and omits inline updated dates", () => {
+    mockUseOAuthConnection.mockReturnValue(
+      oauthState({ label: "OpenAI", canDisconnect: true })
+    );
+
+    render(
+      <ThemeProvider theme={mockTheme}>
+        <ProviderCard
+          secret={stub<SecretResponse>({
+            key: "OPENAI_API_KEY",
+            is_configured: true,
+            description: "",
+            user_id: null,
+            created_at: null,
+            updated_at: "2026-12-14T12:00:00Z"
+          })}
+          meta={{ ...oauthMeta, oauthProviderId: "codex" }}
+          onConnect={jest.fn()}
+          onManage={jest.fn()}
+          onDelete={jest.fn()}
+        />
+      </ThemeProvider>
+    );
+
+    expect(screen.getByText("API key connected")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /sign in with chatgpt/i })
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^manage$/i })).toBeInTheDocument();
+    expect(screen.queryByText(/^Updated /i)).not.toBeInTheDocument();
+  });
 });

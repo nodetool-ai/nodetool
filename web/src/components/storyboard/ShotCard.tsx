@@ -14,15 +14,10 @@
  * ({@link ShotEditPanel}).
  */
 
-import React, { memo, useCallback, useState } from "react";
+import React, { memo, useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import { useTheme } from "@mui/material/styles";
-import type {
-  BoardRenderContext,
-  ImageRef,
-  Shot,
-  VideoRef
-} from "@nodetool-ai/protocol";
+import type { BoardRenderContext, Shot } from "@nodetool-ai/protocol";
 import { isAspectRatio } from "@nodetool-ai/protocol";
 
 import ErrorBanner from "../support/ErrorBanner";
@@ -48,7 +43,6 @@ import {
 import { colorForType } from "../../config/data_types";
 import ShotDesignFrame from "./ShotDesignFrame";
 import ShotActions, { shotPreviewClip } from "./ShotActions";
-import ShotMediaViewer from "./ShotMediaViewer";
 import ShotStatusPill, { CLIP_COLOR, isShotGenerating } from "./ShotStatusPill";
 import {
   coveringOneTakeJob,
@@ -103,11 +97,13 @@ interface ShotCardProps {
   /** Fired on the card a drag was released on. */
   onDrop?: (shotId: string) => void;
   /**
-   * Opens this shot's editor. The board owns it, because it renders it under
-   * this card's row — the card cannot place a panel outside its own cell.
-   * Without it the card shows no edit affordances.
+   * Opens this shot's editor (on double-click, Enter, or Edit action).
    */
   onEdit?: (shotId: string, focus: "fields" | "dialogue") => void;
+  /**
+   * Plays the storyboard slideshow starting from this shot (on Space or ⋮ › Play).
+   */
+  onPlay?: (shotId: string) => void;
 }
 
 /** The thumbnail: a fixed 16:9 media area every card in the grid shares. */
@@ -120,6 +116,17 @@ const mediaSx = {
   "& img": {
     width: "100%",
     height: "100%",
+    objectFit: "cover"
+  }
+} as const;
+
+const clipWrapperSx = {
+  width: "100%",
+  height: "100%",
+  "& .video-player": {
+    borderRadius: 0
+  },
+  "& .video-player video": {
     objectFit: "cover"
   }
 } as const;
@@ -162,17 +169,14 @@ const ShotCardInner: React.FC<ShotCardProps> = ({
   onDragEnter,
   onDragEnd,
   onDrop,
-  onEdit
+  onEdit,
+  onPlay
 }) => {
   const theme = useTheme();
   const { t, i18n } = useTranslation();
   const shotRenderContext =
     typeof renderContext === "function" ? renderContext(shot) : renderContext;
   const boardAspectRatio = shotRenderContext?.aspect_ratio;
-  // The still or clip the fullscreen viewer shows; null when it is closed.
-  const [viewerMedia, setViewerMedia] = useState<ImageRef | VideoRef | null>(
-    null
-  );
 
   // Why the last still or clip failed. Kept on the shot's job state until the
   // next attempt registers, so the card can say more than "failed".
@@ -217,25 +221,48 @@ const ShotCardInner: React.FC<ShotCardProps> = ({
     number: shotNumber,
     title: shot.slug ?? t("screens4_15.storyboard.shotCard.untitledShot")
   });
-  // What the preview shows is what fullscreen opens: the clip once there is
-  // one, the selected still before that.
-  const previewMedia: ImageRef | VideoRef | null =
-    previewClip ?? shot.keyframe ?? null;
 
-  const handleOpenViewer = useCallback(
-    (event?: React.SyntheticEvent) => {
-      // The card itself selects on click; opening the viewer is its own action.
-      event?.stopPropagation();
-      if (previewMedia) {
-        setViewerMedia(previewMedia);
-      }
-    },
-    [previewMedia]
-  );
-  const handleCloseViewer = useCallback(() => setViewerMedia(null), []);
   const handleSelect = useCallback(() => {
     onSelect?.(shot.id);
   }, [onSelect, shot.id]);
+
+  const handleDoubleClick = useCallback(
+    (event: React.MouseEvent<HTMLDivElement>) => {
+      if (
+        event.target instanceof Element &&
+        event.target.closest("button, a, input, select, [role='menuitem']")
+      ) {
+        return;
+      }
+      onSelect?.(shot.id);
+      onEdit?.(shot.id, "fields");
+    },
+    [onSelect, onEdit, shot.id]
+  );
+
+  const handleKeyDown = useCallback(
+    (event: React.KeyboardEvent<HTMLDivElement>) => {
+      if (event.target !== event.currentTarget) {
+        return;
+      }
+      if (event.key === "Enter") {
+        event.preventDefault();
+        onSelect?.(shot.id);
+        onEdit?.(shot.id, "fields");
+        return;
+      }
+      if (event.key === " ") {
+        event.preventDefault();
+        onSelect?.(shot.id);
+        onPlay?.(shot.id);
+      }
+    },
+    [onSelect, onEdit, onPlay, shot.id]
+  );
+
+  const handlePlay = useCallback(() => {
+    onPlay?.(shot.id);
+  }, [onPlay, shot.id]);
 
   // A start that throws records its reason on the shot's job state, which is
   // the line this button sits under — so the rejection is already shown.
@@ -308,9 +335,10 @@ const ShotCardInner: React.FC<ShotCardProps> = ({
       padding="none"
       clickable={!!onSelect}
       onClick={handleSelect}
+      onDoubleClick={handleDoubleClick}
+      onKeyDown={handleKeyDown}
       className="shot-card"
       aria-label={shotName}
-      title={caption}
       aria-pressed={onSelect ? !!selected : undefined}
       data-shot-id={shot.id}
       data-focus-id={`storyboard-shot-${shot.id}`}
@@ -354,7 +382,6 @@ const ShotCardInner: React.FC<ShotCardProps> = ({
             ? boardAspectRatio.trim().replace(":", " / ")
             : mediaSx.aspectRatio
         }}
-        onDoubleClick={previewMedia ? handleOpenViewer : undefined}
       >
         {shot.graphics && shot.graphics.mode !== "none" ? (
           <ShotDesignFrame
@@ -369,7 +396,7 @@ const ShotCardInner: React.FC<ShotCardProps> = ({
             }
           />
         ) : previewClip ? (
-          <Box sx={{ width: "100%", height: "100%" }} onClick={swallowClick}>
+          <Box sx={clipWrapperSx} onClick={swallowClick}>
             <VideoPlayer
               locator={previewClip}
               poster={keyframeThumbUri ?? undefined}
@@ -430,10 +457,7 @@ const ShotCardInner: React.FC<ShotCardProps> = ({
           boardId={boardId}
           shot={shot}
           readOnly={readOnly}
-          showDragHandle={draggable}
-          onFullscreen={
-            previewMedia && !isGenerating ? handleOpenViewer : undefined
-          }
+          onPlay={onPlay ? handlePlay : undefined}
           onEdit={onEdit}
         />
         <ShotStatusPill
@@ -462,25 +486,31 @@ const ShotCardInner: React.FC<ShotCardProps> = ({
       </FlexColumn>
 
       <FlexColumn gap={SPACING.xs} sx={{ p: SPACING.lg, minWidth: 0 }}>
-        <FlexRow align="center" gap={SPACING.sm} wrap>
+        <FlexRow align="center" gap={SPACING.xs} wrap>
           <Caption color="secondary">
-            {caption ?? t("screens4_15.storyboard.shotCard.shotNumber", {
-              number: shotNumber
-            })}
+            {caption ??
+              t("screens4_15.storyboard.shotCard.shotNumber", {
+                number: shotNumber
+              })}
           </Caption>
           {durationSeconds != null && (
-            <Caption
-              color="secondary"
-              data-testid="shot-card-duration"
-              aria-label={t("screens4_15.storyboard.shotCard.duration", {
-                count: durationSeconds,
-                countLabel: new Intl.NumberFormat(
-                  i18n.resolvedLanguage ?? i18n.language
-                ).format(durationSeconds)
-              })}
-            >
-              {formatDuration(durationSeconds * 1000)}
-            </Caption>
+            <>
+              <Caption color="secondary" aria-hidden>
+                ·
+              </Caption>
+              <Caption
+                color="secondary"
+                data-testid="shot-card-duration"
+                aria-label={t("screens4_15.storyboard.shotCard.duration", {
+                  count: durationSeconds,
+                  countLabel: new Intl.NumberFormat(
+                    i18n.resolvedLanguage ?? i18n.language
+                  ).format(durationSeconds)
+                })}
+              >
+                {formatDuration(durationSeconds * 1000)}
+              </Caption>
+            </>
           )}
           {sceneClipTag && (
             <StatusPill
@@ -521,13 +551,6 @@ const ShotCardInner: React.FC<ShotCardProps> = ({
           {renderError ?? t("screens4_15.storyboard.shotCard.renderFailed")}
         </ErrorBanner>
       )}
-      <ShotMediaViewer
-        boardId={boardId}
-        media={viewerMedia}
-        readOnly={readOnly}
-        onEdit={onEdit}
-        onClose={handleCloseViewer}
-      />
     </Card>
   );
 };

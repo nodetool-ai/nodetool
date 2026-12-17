@@ -3,6 +3,7 @@ import { useShallow } from "zustand/react/shallow";
 
 import MediaChatComposer from "../chat/composer/MediaChatComposer";
 import useGlobalChatStore from "../../stores/GlobalChatStore";
+import useThreadModel from "../../hooks/chat/useThreadModel";
 import { useNodeStoreRef } from "../../contexts/NodeContext";
 import { useAutoAddGeneratedMediaToCanvas } from "../../hooks/handlers/useAutoAddGeneratedMediaToCanvas";
 import { buildUiContext } from "../../lib/chat/uiContext";
@@ -11,6 +12,18 @@ import type {
   ChatOutgoingMessage,
   MediaGenerationRequest
 } from "../../stores/MediaGenerationStore";
+
+/**
+ * System prompt guiding the workflow canvas assistant as a tool builder:
+ * help the user inspect, modify, expose inputs/outputs, and turn the open
+ * workflow into a reusable tool or app.
+ */
+export const WORKFLOW_TOOL_BUILDER_SYSTEM_PROMPT = `You are acting as a tool builder for the open NodeTool workflow.
+Help the user inspect and modify this workflow using the workflow graph tools:
+- Explain what the graph does in plain language when asked.
+- Wire clear input nodes (StringInput, ImageInput, VideoInput, AudioInput) and Output nodes so the workflow can be run again with new inputs.
+- Add, replace, or configure model and processing nodes cleanly, keeping connections valid.
+- When the user wants a reusable form or shareable tool, help organize inputs/outputs cleanly or build an app on top of this workflow.`;
 
 /**
  * Media composer for the workflow canvas. Reuses the chat `MediaChatComposer`
@@ -25,19 +38,17 @@ const CanvasMediaComposer: React.FC = () => {
     status,
     sendMessage,
     stopGeneration,
-    selectedModel,
-    setSelectedModel,
     currentThreadId
   } = useGlobalChatStore(
     useShallow((state) => ({
       currentThreadId: state.currentThreadId,
       status: state.status,
       sendMessage: state.sendMessage,
-      stopGeneration: state.stopGeneration,
-      selectedModel: state.selectedModel,
-      setSelectedModel: state.setSelectedModel
+      stopGeneration: state.stopGeneration
     }))
   );
+  const { model: selectedModel, setModel: setSelectedModel } =
+    useThreadModel(currentThreadId);
 
   // Drop each finished generation onto the canvas automatically.
   useAutoAddGeneratedMediaToCanvas();
@@ -92,6 +103,9 @@ const CanvasMediaComposer: React.FC = () => {
           ? mediaGeneration?.model ?? selectedModel?.id
           : selectedModel?.id,
         content,
+        system_prompt: isMedia
+          ? undefined
+          : WORKFLOW_TOOL_BUILDER_SYSTEM_PROMPT,
         ui_context: uiContext,
         // Intentionally no workflow_target: the canvas document is being
         // edited, not run as a chat-responder. Setting it routes the backend

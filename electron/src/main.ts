@@ -33,13 +33,25 @@ import {
 import { createWindow, forceQuit, handleActivation } from "./window";
 import { getMainWindow } from "./state";
 import { hardenWebContents } from "./windowSecurity";
-import { isQuittingForUpdate, setupAutoUpdater } from "./updater";
+import {
+  disableInstallOnQuitForShutdown,
+  installPendingOptInUpdateOnQuit,
+  isQuittingForUpdate,
+  resetQuitInstallLockForRecovery,
+  setBeforeUpdateQuitHandler,
+  setUpdateInstallFailedHandler,
+  setupAutoUpdater,
+  stopBundledInstallProcessesForUpdate,
+  type StopBundledProcessesResult,
+  willInstallOnQuit,
+} from "./updater";
 import { logMessage, closeLogStream } from "./logger";
 import {
   initializeBackendServer,
   stopServer,
   serverState,
   backendFailedDueToKeychain,
+  resetServerShutdownForRecovery,
 } from "./server";
 import { verifyApplicationPaths, isCondaEnvironmentInstalled } from "./python";
 import { emitBootMessage } from "./events";
@@ -61,13 +73,24 @@ import { IpcChannels } from "./types.d";
 import { updateSetting, readSettingsAsync } from "./settings";
 import { isElectronDevMode, getWebDevServerUrl } from "./devMode";
 import { configureCertificateTrust } from "./certificateTrust";
-import { disposeVstHost } from "./vstHost";
-import { disposeCloudWindow } from "./cloudWindowHost";
+import {
+  disposeVstHost,
+  disposeVstHostAsync,
+  resetVstHostShutdown,
+} from "./vstHost";
+import { isCloudWindowId } from "./cloudWindow";
+import {
+  disposeCloudWindow,
+  flushCloudWindowForQuit,
+  hasOpenCloudWindow,
+} from "./cloudWindowHost";
 import {
   disposeCloudAccount,
+  disposeCloudAccountAsync,
   getCloudAccount,
   handleCloudMediaScheme,
   registerCloudMediaScheme,
+  resetCloudAccountShutdown,
 } from "./cloudAccount";
 
 configureCertificateTrust();
@@ -109,6 +132,7 @@ async function initializeBackendServerWithKeychainRetry(): Promise<void> {
 }
 
 let isAppQuitting = false;
+let isClosingWindowsForShutdown = false;
 let mainWindow: BrowserWindow | null = null;
 let isShowingUnexpectedError = false;
 
@@ -511,8 +535,15 @@ app.on("ready", async () => {
 
   await Promise.all([settingsPromise, ipcPromise, mediaPromise]);
 
+  if (isAppQuitting) {
+    return;
+  }
+
   mainWindow = createWindow();
   mainWindow.on("ready-to-show", async () => {
+    if (isAppQuitting) {
+      return;
+    }
     mainWindow?.show();
     mainWindow?.focus();
     if (!isInitialized) {
@@ -524,41 +555,477 @@ app.on("ready", async () => {
         await Promise.all([buildMenu(), createTray()]);
       }
 
+      if (isAppQuitting) {
+        return;
+      }
       await initialize();
       // Start the account helper, so a sign-in or sign-out in the node
       // editor or the timeline shows here, and a pending end of a session
       // on the server is retried.
-      if (process.env.NODE_ENV !== "test") {
+      if (process.env.NODE_ENV !== "test" && !isAppQuitting) {
         getCloudAccount();
       }
     }
   });
 });
 
-/** Upper bound on how long quitting waits for the backend to exit. */
-const QUIT_SERVER_STOP_TIMEOUT_MS = 10000;
+/** Upper bound on stopping the backend server and helper processes during quit. */
+const QUIT_SERVER_STOP_TIMEOUT_MS = 10_000;
+/** Upper bound on waiting for a renderer's beforeunload/close response before aborting. */
+const WINDOW_CLOSE_TIMEOUT_MS = 5_000;
 
-app.on("before-quit", (event) => {
-  if (isAppQuitting) {
+let shutdownCompleted = false;
+let windowApprovalPromise: Promise<boolean> | null = null;
+let updateInstallWaitingForApproval = false;
+let servicesShutdownPromise: Promise<void> | null = null;
+let windowsSweepPromise: Promise<StopBundledProcessesResult> | null = null;
+let windowsSweepCompleted = false;
+let lastWindowsSweepResult: StopBundledProcessesResult | null = null;
+let finalShutdownPromise: Promise<void> | null = null;
+let explicitUpdateInstallRequested = false;
+let quitTriggered = false;
+
+function hasAnyOpenWindows(): boolean {
+  const openLocal =
+    BrowserWindow?.getAllWindows
+      ? BrowserWindow.getAllWindows().some((w) => !w.isDestroyed())
+      : false;
+  return openLocal || hasOpenCloudWindow();
+}
+
+function closeWindowRespectingBeforeUnload(
+  win: BrowserWindow,
+  mode: "update" | "quit",
+): Promise<boolean> {
+  if (win.isDestroyed()) {
+    return Promise.resolve(true);
+  }
+  return new Promise<boolean>((resolve) => {
+    let settled = false;
+    let timer: NodeJS.Timeout | undefined;
+    const contents = win.webContents;
+
+    const armTimer = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        finish(win.isDestroyed());
+      }, WINDOW_CLOSE_TIMEOUT_MS);
+      timer.unref?.();
+    };
+
+    const finish = (closed: boolean) => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      clearTimeout(timer);
+      win.removeListener?.("closed", onClosed);
+      contents?.removeListener?.("will-prevent-unload", onWillPreventUnload);
+      resolve(closed);
+    };
+
+    const onClosed = () => {
+      finish(true);
+    };
+
+    const onWillPreventUnload = (unloadEvent: Electron.Event) => {
+      // Pause timeout while modal confirmation dialog blocks the event loop so
+      // taking >5s to confirm cannot expire the timer before "closed" arrives.
+      clearTimeout(timer);
+      try {
+        if (win.isMinimized?.()) {
+          win.restore?.();
+        }
+        win.show?.();
+        win.focus?.();
+      } catch {
+        // Window may already be closing.
+      }
+      let choice = 1;
+      if (dialog.showMessageBoxSync) {
+        choice = dialog.showMessageBoxSync(win, {
+          type: "question",
+          title: "Unsaved Changes",
+          message: "You have unsaved changes or saves in progress.",
+          detail:
+            mode === "update"
+              ? "Save your work before restarting to install the update, or discard unsaved changes to restart now."
+              : "Save your work before quitting, or discard unsaved changes to quit now.",
+          buttons: [
+            mode === "update" ? "Discard and Restart" : "Discard and Quit",
+            "Cancel",
+          ],
+          defaultId: 1,
+          cancelId: 1,
+        });
+      }
+      if (choice === 0) {
+        unloadEvent.preventDefault();
+        armTimer();
+        return;
+      }
+      finish(false);
+    };
+
+    win.once?.("closed", onClosed);
+    contents?.once?.("will-prevent-unload", onWillPreventUnload);
+    armTimer();
+
+    try {
+      win.close();
+    } catch (error) {
+      logMessage(
+        `Error requesting window close before ${mode}: ${errorMessage(error)}`,
+        "warn",
+      );
+      finish(win.isDestroyed());
+      return;
+    }
+
+    if (win.isDestroyed()) {
+      finish(true);
+    }
+  });
+}
+
+async function closeOpenWindowsForShutdown(
+  mode: "update" | "quit",
+): Promise<boolean> {
+  isClosingWindowsForShutdown = true;
+  try {
+    const getOpenWindows =
+      BrowserWindow?.getAllWindows
+        ? () => BrowserWindow.getAllWindows().filter((w) => !w.isDestroyed())
+        : () => [];
+
+    const openWindows = getOpenWindows();
+    const localWindows = openWindows.filter(
+      (w) => !isCloudWindowId(w.webContents?.id),
+    );
+    const mainWin = getMainWindow();
+    // Ask the main editor window first so cancelling on unsaved work leaves
+    // auxiliary windows and the cloud window untouched.
+    localWindows.sort((a, b) => (a === mainWin ? -1 : b === mainWin ? 1 : 0));
+
+    for (const win of localWindows) {
+      const closed = await closeWindowRespectingBeforeUnload(win, mode);
+      if (!closed) {
+        return false;
+      }
+    }
+
+    // Flush cloud window drafts while the local backend is still running.
+    // Abort rather than destroying the cloud window if draft flushing times out.
+    if (hasOpenCloudWindow()) {
+      const cloudClosed = await flushCloudWindowForQuit({ abortOnTimeout: true });
+      if (!cloudClosed) {
+        return false;
+      }
+    }
+
+    const remaining = getOpenWindows();
+    if (remaining.length > 0) {
+      logMessage(
+        `Shutdown aborted: ${remaining.length} window(s) remained open after close attempt`,
+        "warn",
+      );
+      return false;
+    }
+
+    return true;
+  } finally {
+    isClosingWindowsForShutdown = false;
+  }
+}
+
+function requestWindowApprovalOnce(mode: "update" | "quit"): Promise<boolean> {
+  if (windowApprovalPromise) {
+    return windowApprovalPromise;
+  }
+  if (!hasAnyOpenWindows()) {
+    return Promise.resolve(true);
+  }
+  const promise = closeOpenWindowsForShutdown(mode).finally(() => {
+    if (windowApprovalPromise === promise) {
+      windowApprovalPromise = null;
+    }
+  });
+  windowApprovalPromise = promise;
+  return promise;
+}
+
+function stopServicesOnce(): Promise<void> {
+  if (servicesShutdownPromise) {
+    return servicesShutdownPromise;
+  }
+  servicesShutdownPromise = (async () => {
+    let timer: NodeJS.Timeout | undefined;
+    const timeout = new Promise<"timeout">((resolve) => {
+      timer = setTimeout(() => resolve("timeout"), QUIT_SERVER_STOP_TIMEOUT_MS);
+      timer.unref?.();
+    });
+    const stopWork = Promise.allSettled([
+      stopServer({ shutdown: true }),
+      disposeVstHostAsync({ shutdown: true }),
+      disposeCloudAccountAsync({ shutdown: true }),
+    ]).then(() => "done" as const);
+    try {
+      const outcome = await Promise.race([stopWork, timeout]);
+      if (outcome === "timeout") {
+        logMessage(
+          `Timed out waiting ${QUIT_SERVER_STOP_TIMEOUT_MS}ms for backend and helper processes to stop`,
+          "warn",
+        );
+      }
+    } finally {
+      clearTimeout(timer);
+    }
+  })();
+  return servicesShutdownPromise;
+}
+
+function runWindowsSweepOnce(): Promise<StopBundledProcessesResult> {
+  if (windowsSweepCompleted && lastWindowsSweepResult?.ok) {
+    return Promise.resolve(lastWindowsSweepResult);
+  }
+  if (windowsSweepPromise) {
+    return windowsSweepPromise;
+  }
+  const promise = stopBundledInstallProcessesForUpdate()
+    .then((rawResult) => {
+      const result: StopBundledProcessesResult = rawResult ?? {
+        ok: true,
+        remainingPids: [],
+      };
+      lastWindowsSweepResult = result;
+      if (result.ok) {
+        windowsSweepCompleted = true;
+      } else {
+        logMessage(
+          `Windows pre-update process cleanup reported issues` +
+            (result.remainingPids.length > 0
+              ? ` (remaining PIDs: ${result.remainingPids.join(", ")})`
+              : "") +
+            (result.error ? `: ${result.error}` : ""),
+          "warn",
+        );
+      }
+      return result;
+    })
+    .finally(() => {
+      if (windowsSweepPromise === promise) {
+        windowsSweepPromise = null;
+      }
+    });
+  windowsSweepPromise = promise;
+  return promise;
+}
+
+function beginShutdown(options: { explicitUpdateInstall: boolean }): Promise<void> {
+  isAppQuitting = true;
+  if (options.explicitUpdateInstall) {
+    explicitUpdateInstallRequested = true;
+  }
+
+  if (!finalShutdownPromise) {
+    finalShutdownPromise = (async () => {
+      if (hasOpenCloudWindow()) {
+        await flushCloudWindowForQuit({ abortOnTimeout: false });
+      }
+      // Dispose the cloud window manager before disposing CloudAccount so
+      // recovery after a failed update install binds a fresh manager to the
+      // replacement account instead of retaining the disposed one.
+      disposeCloudWindow();
+
+      // Phase 1: stop backend and helpers under their own bounded timeout.
+      await stopServicesOnce();
+
+      // Phase 2 (Windows only): decide Windows sweep AFTER services finish
+      // stopping, and give the sweep its own separate bounded interval.
+      if (process.platform === "win32") {
+        const shouldSweepWindows =
+          explicitUpdateInstallRequested || willInstallOnQuit();
+        if (shouldSweepWindows) {
+          const sweep = await runWindowsSweepOnce();
+          if (!sweep.ok && !explicitUpdateInstallRequested) {
+            disableInstallOnQuitForShutdown();
+          }
+        } else {
+          disableInstallOnQuitForShutdown();
+        }
+      }
+
+      shutdownCompleted = true;
+    })();
+  }
+
+  return finalShutdownPromise.then(async () => {
+    // If an explicit update install joined after normal shutdown skipped the
+    // Windows sweep (never attempted yet during this shutdown), run it now
+    // before NSIS starts. Never auto-retry a failed or timed-out sweep within
+    // the same shutdown.
+    if (
+      options.explicitUpdateInstall &&
+      process.platform === "win32" &&
+      lastWindowsSweepResult === null
+    ) {
+      shutdownCompleted = false;
+      const sweep = await runWindowsSweepOnce();
+      if (sweep.ok) {
+        shutdownCompleted = true;
+      }
+    }
+  });
+}
+
+async function recoverAfterUpdateInstallFailure(): Promise<void> {
+  logMessage("Recovering services after update install failure", "warn");
+  const hadStartedShutdown =
+    isAppQuitting || finalShutdownPromise !== null || shutdownCompleted;
+
+  isAppQuitting = false;
+  isClosingWindowsForShutdown = false;
+  shutdownCompleted = false;
+  windowApprovalPromise = null;
+  updateInstallWaitingForApproval = false;
+  servicesShutdownPromise = null;
+  windowsSweepPromise = null;
+  windowsSweepCompleted = false;
+  lastWindowsSweepResult = null;
+  finalShutdownPromise = null;
+  explicitUpdateInstallRequested = false;
+  quitTriggered = false;
+
+  resetServerShutdownForRecovery();
+  resetVstHostShutdown();
+  resetCloudAccountShutdown();
+  resetQuitInstallLockForRecovery();
+
+  if (!hadStartedShutdown) {
     return;
   }
-  isAppQuitting = true;
-  // Hold the quit until the backend has shut down, so it can finish writes
-  // and remove its pid file instead of being cut off mid-shutdown.
+
+  disposeCloudWindow();
+
+  try {
+    await initializeBackendServer();
+  } catch (error) {
+    logMessage(
+      `Failed to restart backend server after update install failure: ${errorMessage(error)}`,
+      "error",
+    );
+  }
+
+  if (process.env.NODE_ENV !== "test") {
+    const existing = getMainWindow();
+    if (!existing || existing.isDestroyed()) {
+      const restored = createWindow();
+      if (serverState.initialURL) {
+        loadIntoMainWindow(`${serverState.initialURL}/?nocache=${Date.now()}`);
+      }
+      restored.show();
+      restored.focus();
+    }
+  }
+}
+
+setBeforeUpdateQuitHandler(async () => {
+  if (windowApprovalPromise) {
+    updateInstallWaitingForApproval = true;
+    try {
+      const approved = await windowApprovalPromise;
+      if (!approved) {
+        logMessage("Update install aborted because an open window prevented closing");
+        return false;
+      }
+    } finally {
+      updateInstallWaitingForApproval = false;
+    }
+  } else if (!finalShutdownPromise && !shutdownCompleted) {
+    const windowsClosed = await requestWindowApprovalOnce("update");
+    if (!windowsClosed) {
+      logMessage("Update install aborted because an open window prevented closing");
+      return false;
+    }
+  }
+
+  if (!isQuittingForUpdate()) {
+    logMessage("Update install already aborted or failed during window close");
+    return false;
+  }
+
+  explicitUpdateInstallRequested = true;
+  await beginShutdown({ explicitUpdateInstall: true });
+
+  if (!isQuittingForUpdate()) {
+    logMessage("Update install failed while shutting down services");
+    return false;
+  }
+
+  if (process.platform === "win32" && !windowsSweepCompleted) {
+    shutdownCompleted = false;
+    const details = [
+      lastWindowsSweepResult?.remainingPids.length
+        ? `remaining PIDs: ${lastWindowsSweepResult.remainingPids.join(", ")}`
+        : "",
+      lastWindowsSweepResult?.error ?? "",
+    ]
+      .filter(Boolean)
+      .join("; ");
+    throw new Error(
+      `Windows pre-update process cleanup failed${details ? ` (${details})` : ""}`,
+    );
+  }
+
+  return true;
+});
+
+setUpdateInstallFailedHandler(recoverAfterUpdateInstallFailure);
+
+function finalizeNormalQuit(): void {
+  void beginShutdown({ explicitUpdateInstall: false }).finally(() => {
+    if (shutdownCompleted && !explicitUpdateInstallRequested && !quitTriggered) {
+      quitTriggered = true;
+      if (installPendingOptInUpdateOnQuit()) {
+        return;
+      }
+      app.quit();
+    }
+  });
+}
+
+app.on("before-quit", (event) => {
+  if (shutdownCompleted) {
+    return;
+  }
+  // Hold every quit event until window approval, backend, helpers, and any
+  // required Windows update cleanup have finished so unsaved work is preserved,
+  // the backend can flush writes and remove its pid file, and any Windows
+  // installer finds no locked files.
   event.preventDefault();
-  let timer: NodeJS.Timeout | undefined;
-  const timeout = new Promise<void>((resolve) => {
-    timer = setTimeout(resolve, QUIT_SERVER_STOP_TIMEOUT_MS);
-  });
-  void Promise.race([stopServer({ shutdown: true }), timeout]).finally(() => {
-    clearTimeout(timer);
-    app.quit();
-  });
+  if (finalShutdownPromise || windowApprovalPromise) {
+    return;
+  }
+  if (hasAnyOpenWindows()) {
+    void requestWindowApprovalOnce("quit").then((approved) => {
+      if (
+        !approved ||
+        updateInstallWaitingForApproval ||
+        explicitUpdateInstallRequested ||
+        finalShutdownPromise
+      ) {
+        return;
+      }
+      finalizeNormalQuit();
+    });
+    return;
+  }
+  finalizeNormalQuit();
 });
 
 app.on("window-all-closed", async () => {
   logMessage("All windows closed");
-  if (isQuittingForUpdate()) {
+  if (isQuittingForUpdate() || isClosingWindowsForShutdown) {
     return;
   }
 
@@ -631,12 +1098,12 @@ process.on(
 );
 
 app.on("will-quit", () => {
-  disposeVstHost();
+  disposeVstHost({ shutdown: true });
   disposeCloudWindow();
-  disposeCloudAccount();
+  disposeCloudAccount({ shutdown: true });
   globalShortcut.unregisterAll();
   cleanupTrayEvents();
   closeLogStream();
 });
 
-export { isAppQuitting };
+export { isAppQuitting, isClosingWindowsForShutdown };

@@ -79,6 +79,7 @@ jest.mock("../ShotActions", () => ({
   )
 }));
 
+// SAFETY: the empty array is typed as the shots the viewer test later pushes.
 const board = { shots: [] as Shot[] };
 
 // The gallery reads the board only for its shots.

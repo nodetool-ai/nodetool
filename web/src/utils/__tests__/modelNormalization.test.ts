@@ -3,7 +3,6 @@ import {
   normalizeModelMeta,
   applyAdvancedModelFilters,
   executionForDisplay,
-  executionLabelsByProvider,
   modelDownloadTargets,
   modelLabelFromId,
   type ModelSelectorModel
@@ -48,36 +47,6 @@ describe("modelNormalization", () => {
       expect(executionForDisplay({ execution: apiExecution }, true)).toEqual(
         apiExecution
       );
-    });
-
-    it("groups provider badges from execution facts instead of provider names", () => {
-      const labels = executionLabelsByProvider(
-        [
-          {
-            id: "ollama-model",
-            name: "Ollama model",
-            type: "language_model",
-            provider: "custom-provider-name",
-            execution: serverExecution
-          },
-          {
-            id: "api-model",
-            name: "API model",
-            type: "language_model",
-            provider: "another-custom-name",
-            execution: {
-              kind: "api",
-              state: "ready",
-              label: "API",
-              execution_site: "provider"
-            }
-          }
-        ],
-        true
-      );
-
-      expect([...labels.get("custom-provider-name")!]).toEqual(["Local"]);
-      expect([...labels.get("another-custom-name")!]).toEqual(["API"]);
     });
   });
 

@@ -17,7 +17,7 @@ import {
   type Stats
 } from "node:fs";
 import { mkdir, realpath } from "node:fs/promises";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, join, win32 } from "node:path";
 import { z } from "zod";
 import { isErrnoCode, isNonNullObject, isString, isThenable } from "./predicates.js";
 import {
@@ -1326,7 +1326,10 @@ export function buildWindowsLockSpawnSpec(
     "base64"
   );
   return {
-    command: "powershell.exe",
+    command: win32.join(
+      process.env.SystemRoot || process.env.WINDIR || "C:\\Windows",
+      "System32", "WindowsPowerShell", "v1.0", "powershell.exe"
+    ),
     args: ["-NoProfile", "-NonInteractive", "-EncodedCommand", encodedCommand],
     env: {
       ...process.env,

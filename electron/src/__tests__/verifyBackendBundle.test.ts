@@ -14,6 +14,14 @@ const SCRIPT = path.join(
   "verify-backend-bundle.mjs"
 );
 
+// NTFS does not expose POSIX executable bits. Stage the Windows binary there.
+const platform = process.platform === "win32" ? "win32" : "linux";
+const esbuildPackage = "@esbuild/" + platform + "-x64";
+function esbuildBinary(dir: string): string {
+  const name = platform === "win32" ? "esbuild.exe" : "bin/esbuild";
+  return path.join(dir, "_modules", esbuildPackage, name);
+}
+
 const SERVER_SOURCE = [
   'const kie = req("kie-manifest.json");',
   'const aki = load({ pkg: "@nodetool-ai/runtime", path: "providers/aki-manifest.json" });',
@@ -78,11 +86,11 @@ function writeValidBundle(dir: string): void {
     "x"
   );
   writeStagedPackage(dir, "esbuild", { version: "0.28.1" });
-  writeStagedPackage(dir, "@esbuild/linux-x64", { version: "0.28.1" });
+  writeStagedPackage(dir, esbuildPackage, { version: "0.28.1" });
   fs.mkdirSync(path.join(dir, "_modules", "esbuild", "lib"), { recursive: true });
   fs.writeFileSync(path.join(dir, "_modules", "esbuild", "lib", "main.js"), "module.exports = {};");
-  fs.mkdirSync(path.join(dir, "_modules", "@esbuild", "linux-x64", "bin"), { recursive: true });
-  fs.writeFileSync(path.join(dir, "_modules", "@esbuild", "linux-x64", "bin", "esbuild"), "x", { mode: 0o755 });
+  fs.mkdirSync(path.dirname(esbuildBinary(dir)), { recursive: true });
+  fs.writeFileSync(esbuildBinary(dir), "x", { mode: 0o755 });
   writeStagedPackage(dir, "sharp", { version: "0.35.3" });
   writeStagedPackage(dir, "@img/sharp-linux-x64", {
     version: "0.35.3",
@@ -268,7 +276,7 @@ function runVerify(dir: string) {
     encoding: "utf8",
     env: {
       ...process.env,
-      NODETOOL_BUNDLE_PLATFORM: "linux",
+      NODETOOL_BUNDLE_PLATFORM: platform,
       NODETOOL_BUNDLE_ARCH: "x64",
     },
   });
@@ -466,21 +474,25 @@ describe("verify-backend-bundle", () => {
   });
 
   it("rejects metadata-only esbuild packages", () => {
-    fs.rmSync(path.join(tempDir, "_modules", "@esbuild", "linux-x64", "bin"), { recursive: true });
+    fs.rmSync(esbuildBinary(tempDir));
     const result = runVerify(tempDir);
     expect(result.status).toBe(1);
     expect(result.output).toContain("esbuild");
   });
 
   it("rejects a mismatched esbuild platform package version", () => {
-    writeStagedPackage(tempDir, "@esbuild/linux-x64", { version: "0.27.0" });
+    writeStagedPackage(tempDir, esbuildPackage, { version: "0.27.0" });
     const result = runVerify(tempDir);
     expect(result.status).toBe(1);
     expect(result.output).toContain("version does not match esbuild");
   });
 
-  it("rejects a non-executable esbuild binary", () => {
-    fs.chmodSync(path.join(tempDir, "_modules", "@esbuild", "linux-x64", "bin", "esbuild"), 0o644);
+  it("rejects an esbuild binary that cannot run on the target", () => {
+    if (platform === "win32") {
+      fs.renameSync(esbuildBinary(tempDir), esbuildBinary(tempDir) + ".txt");
+    } else {
+      fs.chmodSync(esbuildBinary(tempDir), 0o644);
+    }
     expect(runVerify(tempDir).status).toBe(1);
   });
 

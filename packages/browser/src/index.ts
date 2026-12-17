@@ -65,6 +65,10 @@ export {
   type DetachFrame,
   type PingFrame,
   type PongFrame,
+  type HelloFrame,
+  type UpdateAvailableFrame,
+  type BridgeStatusRequestFrame,
+  type BridgeStatusFrame,
   type ErrorFrame,
   type AssetChunkFrame,
   type MediaChunkFrame,
@@ -79,16 +83,32 @@ export {
 } from "./extension/client.js";
 
 export {
+  clearUnresponsiveTabs,
   createExtensionPage,
+  type CreateExtensionPageOptions,
   type ExtensionPageHandle
 } from "./extension/page.js";
 
 export {
+  compareSemver,
   createSocketChannel,
+  detectExtensionVersionMismatch,
+  getBridgeStatus,
   isBridgeAvailable,
   listBridgeSockets,
-  BRIDGE_UNAVAILABLE_MESSAGE
+  notifyBridgeUpdate,
+  BRIDGE_UNAVAILABLE_MESSAGE,
+  type BridgeStatus,
+  type ExtensionBridgeTransport,
+  type ExtensionVersionMismatch
 } from "./extension/socket-channel.js";
+
+export {
+  ExtensionWsHub,
+  getRegisteredExtensionHub,
+  registerExtensionHub,
+  type ExtensionWsSocket
+} from "./extension/ws-hub.js";
 
 export { NativeHost, runNativeHost } from "./extension/native-host.js";
 export {

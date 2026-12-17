@@ -84,6 +84,19 @@ export function cloudWindowLocalCall(
   );
 }
 
+export function hasOpenCloudWindow(): boolean {
+  return shared?.hasOpenWindow() ?? false;
+}
+
+export async function flushCloudWindowForQuit(
+  options: { readonly abortOnTimeout?: boolean } = {},
+): Promise<boolean> {
+  if (!shared) {
+    return true;
+  }
+  return await shared.flushAndClose(options);
+}
+
 export function disposeCloudWindow(): void {
   shared?.dispose();
   shared = null;

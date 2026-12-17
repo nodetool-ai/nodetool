@@ -6,11 +6,24 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 
 import {
+  clearFailedThumbnailProbe,
   resetVideoThumbnailProbes,
+  useAudioThumbnail,
   useVideoThumbnail
 } from "../useVideoThumbnail";
 
 const extractVideoFrames = jest.fn();
+const ensureThumbnailMutate = jest.fn();
+
+jest.mock("../../trpc/client", () => ({
+  trpcClient: {
+    assets: {
+      ensureThumbnail: {
+        mutate: (...args: unknown[]) => ensureThumbnailMutate(...args)
+      }
+    }
+  }
+}));
 
 jest.mock("../../components/timeline/Tracks/clipThumbnails", () => {
   const thumbs = new Map<string, Array<{ time: number; dataUrl: string }>>();
@@ -60,6 +73,8 @@ describe("useVideoThumbnail", () => {
     resetVideoThumbnailProbes();
     FakeImage.instances = [];
     extractVideoFrames.mockReset();
+    ensureThumbnailMutate.mockReset();
+    ensureThumbnailMutate.mockResolvedValue({ status: "failed", thumb_url: null });
     extractVideoFrames.mockResolvedValue([
       { time: 1, dataUrl: "data:image/jpeg;base64,decoded" }
     ]);
@@ -113,5 +128,147 @@ describe("useVideoThumbnail", () => {
     act(() => FakeImage.instances[0].onerror?.());
 
     await waitFor(() => expect(result.current).toBeNull());
+  });
+
+  it("requests background repair on 404 and switches to the repaired URL once ready", async () => {
+    ensureThumbnailMutate.mockResolvedValue({
+      status: "ready",
+      thumb_url: "https://host/e_thumb.jpg?v=42"
+    });
+    const { result } = renderHook(() =>
+      useVideoThumbnail("https://host/e_thumb.jpg", "https://host/e.mp4", "asset-e")
+    );
+
+    act(() => FakeImage.instances[0].onerror?.());
+
+    await waitFor(() =>
+      expect(result.current).toBe("https://host/e_thumb.jpg?v=42")
+    );
+    expect(ensureThumbnailMutate).toHaveBeenCalledTimes(1);
+    expect(ensureThumbnailMutate).toHaveBeenCalledWith({ id: "asset-e" });
+  });
+
+  it("clears a cached failed probe when clearFailedThumbnailProbe is called", async () => {
+    const { result } = renderHook(() =>
+      useVideoThumbnail("https://host/f_thumb.jpg", "https://host/f.mp4")
+    );
+    act(() => FakeImage.instances[0].onerror?.());
+    await waitFor(() =>
+      expect(result.current).toBe("data:image/jpeg;base64,decoded")
+    );
+
+    act(() => clearFailedThumbnailProbe("https://host/f_thumb.jpg"));
+    expect(result.current).toBe("https://host/f_thumb.jpg");
+  });
+});
+
+describe("useAudioThumbnail", () => {
+  beforeEach(() => {
+    resetVideoThumbnailProbes();
+    FakeImage.instances = [];
+    ensureThumbnailMutate.mockReset();
+    ensureThumbnailMutate.mockResolvedValue({ status: "failed", thumb_url: null });
+    (globalThis as { Image: unknown }).Image = FakeImage;
+  });
+
+  it("paints the waveform thumbnail when it loads", () => {
+    const { result } = renderHook(() =>
+      useAudioThumbnail("https://host/a_thumb.jpg", "audio-1")
+    );
+    expect(result.current).toBe("https://host/a_thumb.jpg");
+    act(() => FakeImage.instances[0].onload?.());
+    expect(result.current).toBe("https://host/a_thumb.jpg");
+    expect(ensureThumbnailMutate).not.toHaveBeenCalled();
+  });
+
+  it("falls back to null on 404, requests background repair, and paints once ready", async () => {
+    ensureThumbnailMutate.mockResolvedValue({
+      status: "ready",
+      thumb_url: "https://host/audio_thumb.jpg?v=99"
+    });
+    const { result } = renderHook(() =>
+      useAudioThumbnail("https://host/audio_thumb.jpg", "audio-2")
+    );
+
+    act(() => FakeImage.instances[0].onerror?.());
+    await waitFor(() =>
+      expect(result.current).toBe("https://host/audio_thumb.jpg?v=99")
+    );
+    expect(ensureThumbnailMutate).toHaveBeenCalledTimes(1);
+    expect(ensureThumbnailMutate).toHaveBeenCalledWith({ id: "audio-2" });
+  });
+
+  it("returns null while missing when repair reports failed without looping", async () => {
+    ensureThumbnailMutate.mockResolvedValue({ status: "failed", thumb_url: null });
+    const { result } = renderHook(() =>
+      useAudioThumbnail("https://host/missing_audio_thumb.jpg", "audio-3")
+    );
+
+    act(() => FakeImage.instances[0].onerror?.());
+    await waitFor(() => expect(result.current).toBeNull());
+    expect(ensureThumbnailMutate).toHaveBeenCalledTimes(1);
+  });
+
+  it("triggers repair when thumb_url is null (cloud bucket miss) and paints once ready", async () => {
+    ensureThumbnailMutate.mockResolvedValue({
+      status: "ready",
+      thumb_url: "https://cdn.example/signed_audio_thumb.jpg"
+    });
+    const { result } = renderHook(() => useAudioThumbnail(null, "audio-4"));
+
+    await waitFor(() =>
+      expect(result.current).toBe("https://cdn.example/signed_audio_thumb.jpg")
+    );
+    expect(ensureThumbnailMutate).toHaveBeenCalledWith({ id: "audio-4" });
+  });
+
+  it("retries repair on remount after a transient network error", async () => {
+    ensureThumbnailMutate
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce({
+        status: "ready",
+        thumb_url: "https://host/retry_thumb.jpg?v=7"
+      });
+
+    const first = renderHook(() =>
+      useAudioThumbnail("https://host/retry_thumb.jpg", "audio-retry")
+    );
+    act(() => FakeImage.instances[0].onerror?.());
+    await waitFor(() => expect(ensureThumbnailMutate).toHaveBeenCalledTimes(1));
+    expect(first.result.current).toBeNull();
+    first.unmount();
+
+    const second = renderHook(() =>
+      useAudioThumbnail("https://host/retry_thumb.jpg", "audio-retry")
+    );
+    await waitFor(() =>
+      expect(second.result.current).toBe("https://host/retry_thumb.jpg?v=7")
+    );
+    expect(ensureThumbnailMutate).toHaveBeenCalledTimes(2);
+  });
+
+  it("retries repair on remount if unmounted mid-backoff poll", async () => {
+    ensureThumbnailMutate
+      .mockResolvedValueOnce({ status: "queued", thumb_url: null })
+      .mockResolvedValueOnce({
+        status: "ready",
+        thumb_url: "https://host/midpoll_thumb.jpg?v=8"
+      });
+
+    const first = renderHook(() =>
+      useAudioThumbnail("https://host/midpoll_thumb.jpg", "audio-midpoll")
+    );
+    act(() => FakeImage.instances[0].onerror?.());
+    await waitFor(() => expect(ensureThumbnailMutate).toHaveBeenCalledTimes(1));
+    // Unmount while the 1.5s backoff timer is pending.
+    first.unmount();
+
+    const second = renderHook(() =>
+      useAudioThumbnail("https://host/midpoll_thumb.jpg", "audio-midpoll")
+    );
+    await waitFor(() =>
+      expect(second.result.current).toBe("https://host/midpoll_thumb.jpg?v=8")
+    );
+    expect(ensureThumbnailMutate).toHaveBeenCalledTimes(2);
   });
 });

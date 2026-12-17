@@ -10,8 +10,12 @@
  * thread, then the generation rows the server recorded for that thread, then,
  * for a media thread from before Create sessions, the takes in its messages.
  */
-import { readAssetGenerationMetadata } from "@nodetool-ai/protocol";
+import {
+  isSystemEntityMetadata,
+  readAssetGenerationMetadata
+} from "@nodetool-ai/protocol";
 import type { Asset } from "../../stores/ApiTypes";
+import { LOOSE_PROJECT_ID } from "../../stores/WorkspaceTabsStore";
 import {
   mediaKindOf,
   type GenerationActivity,
@@ -142,6 +146,9 @@ const uploadItem = (asset: Asset, kind: CreateFeedItem["kind"]): CreateFeedItem 
 };
 
 const fromAsset = (asset: Asset, includeUploads = false): CreateFeedItem | null => {
+  if (isSystemEntityMetadata(asset.metadata)) {
+    return null;
+  }
   const kind = assetKind(asset.content_type);
   const { prompt, generation } = readAssetGenerationMetadata(asset.metadata);
   if (!kind) {
@@ -170,10 +177,33 @@ const fromAsset = (asset: Asset, includeUploads = false): CreateFeedItem | null 
 export interface CreateFeedOptions {
   /**
    * List images, clips and sounds that no generation made too, such as
-   * uploads. The prototype Home (`proto-simple`) shows all media this way.
+   * uploads. Home shows all media this way.
    */
   includeUploads?: boolean;
+  /**
+   * Restrict tracked generations to one project. Server-fetched assets are
+   * already scoped by `project_id` on `assets.list`.
+   */
+  projectId?: string;
 }
+
+/**
+ * Whether a tracked generation belongs to `projectId`. Personal also owns
+ * loose (`"default"`) generations, matching the server's `projectScopeCondition`.
+ */
+const matchesProject = (
+  generation: GenerationActivity,
+  projectId: string
+): boolean => {
+  const tag = generation.request?.project_id;
+  if (typeof tag !== "string" || tag.length === 0) {
+    return false;
+  }
+  if (tag === projectId) {
+    return true;
+  }
+  return projectId.startsWith("personal:") && tag === LOOSE_PROJECT_ID;
+};
 
 /**
  * Tracked generations plus older renders, newest first. An asset a tracked
@@ -182,10 +212,14 @@ export interface CreateFeedOptions {
 export const buildCreateFeed = (
   generations: readonly GenerationActivity[],
   assets: readonly Asset[],
-  { includeUploads = false }: CreateFeedOptions = {}
+  { includeUploads = false, projectId }: CreateFeedOptions = {}
 ): CreateFeedItem[] => {
   const tracked = generations
-    .filter((generation) => GRID_KINDS.has(generation.kind))
+    .filter(
+      (generation) =>
+        GRID_KINDS.has(generation.kind) &&
+        (!projectId || matchesProject(generation, projectId))
+    )
     .flatMap(fromGeneration);
   const seen = new Set(tracked.flatMap((item) => (item.assetId ? [item.assetId] : [])));
   const older = assets

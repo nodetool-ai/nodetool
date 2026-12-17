@@ -443,6 +443,16 @@ describe('Config', () => {
       expect(result.OBJECT_VAR).toBeUndefined();
     });
 
+    it('preserves Windows Path once and clears mixed-case Python markers', () => {
+      Object.defineProperty(process, 'platform', { value: 'win32' });
+      process.env = { Path: 'C:\\Windows\\System32', PythonHome: 'old', Virtual_Env: 'old' };
+      const result = getProcessEnv();
+      expect(result.PATH).toContain('C:\\Windows\\System32');
+      expect(Object.keys(result).filter(k => k.toUpperCase() === 'PATH')).toEqual(['PATH']);
+      expect(result.PythonHome).toBeUndefined();
+      expect(result.Virtual_Env).toBeUndefined();
+    });
+
     it('should remove inherited conda and virtualenv markers', () => {
       process.env.CONDA_PREFIX = '/active/conda/env';
       process.env.CONDA_DEFAULT_ENV = 'base';
@@ -471,10 +481,10 @@ describe('Config', () => {
       // npm lifecycle scripts run `sh -c node …`; a Finder-launched macOS app
       // has no node on PATH — nodetool-ai/nodetool#6090.
       const resources = fs.mkdtempSync(path.join(os.tmpdir(), 'nt-res-'));
+      mockReadSettings.mockReturnValue({ CONDA_ENV: path.join(resources, 'conda') });
       const runtimeDir = path.join(resources, 'backend', 'runtime');
       fs.mkdirSync(runtimeDir, { recursive: true });
-      fs.writeFileSync(path.join(runtimeDir, 'node'), '#!/bin/sh\n', { mode: 0o755 });
-      Object.defineProperty(process, 'platform', { value: 'linux' });
+      fs.writeFileSync(path.join(runtimeDir, process.platform === 'win32' ? 'node.exe' : 'node'), '#!/bin/sh\n', { mode: 0o755 });
       const originalPackaged = app.isPackaged;
       const originalResources = (process as any).resourcesPath;
       (app as any).isPackaged = true;

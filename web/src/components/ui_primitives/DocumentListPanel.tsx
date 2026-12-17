@@ -43,10 +43,17 @@ export interface DocumentListPanelProps<T extends DocumentListPanelDocument> {
   /** Extra match for the search box, e.g. a description. The name always matches. */
   matches?: (document: T, needle: string) => boolean;
   /**
+   * Optional single heading for all dated rows (e.g. "Your skills") instead of
+   * grouping them by date ("Today", "Yesterday", …).
+   */
+  datedGroupLabel?: string;
+  /**
    * Heading for rows whose `updatedAt` is not a date, such as shipped skills
    * that have no row. They sort after every dated row.
    */
   undatedGroupLabel?: string;
+  /** Focus the search box when the panel opens. Defaults to false so drawers do not draw a focus ring on open. */
+  autoFocusSearch?: boolean;
 }
 
 export function DocumentListPanel<T extends DocumentListPanelDocument>({
@@ -63,7 +70,9 @@ export function DocumentListPanel<T extends DocumentListPanelDocument>({
   onConfirmDelete,
   renderItem,
   matches,
-  undatedGroupLabel
+  datedGroupLabel,
+  undatedGroupLabel,
+  autoFocusSearch = false
 }: DocumentListPanelProps<T>) {
   const theme = useTheme();
   const { t } = useTranslation();
@@ -71,13 +80,11 @@ export function DocumentListPanel<T extends DocumentListPanelDocument>({
   const searchRef = useRef<HTMLInputElement>(null);
   const autoFocusEnabled = useAutoFocusEnabled();
 
-  // Focus the filter on open so users can immediately type to search — except
-  // on touch, where the virtual keyboard would cover the list.
   useEffect(() => {
-    if (autoFocusEnabled) {
+    if (autoFocusSearch && autoFocusEnabled) {
       searchRef.current?.focus();
     }
-  }, [autoFocusEnabled]);
+  }, [autoFocusSearch, autoFocusEnabled]);
 
   const rows = useMemo(() => {
     const all = documents ?? [];
@@ -112,12 +119,14 @@ export function DocumentListPanel<T extends DocumentListPanelDocument>({
     const undated = undatedGroupLabel ?? "";
     return sorted.map(({ item, updatedAt }) => {
       const group =
-        updatedAt === -Infinity ? undated : groupByDate(item.updatedAt, now);
+        updatedAt === -Infinity
+          ? undated
+          : (datedGroupLabel ?? groupByDate(item.updatedAt, now));
       const showHeader = group !== "" && group !== currentGroup;
       currentGroup = group;
       return { item, group, showHeader };
     });
-  }, [documents, filterValue, matches, undatedGroupLabel]);
+  }, [documents, filterValue, matches, datedGroupLabel, undatedGroupLabel]);
 
   return (
     <FlexColumn fullHeight fullWidth gap={0} css={listPanelStyles(theme)}>

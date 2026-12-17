@@ -42,6 +42,7 @@ export const mockGuidedStarting: { value: string | null } = { value: null };
 
 export const mockOpenMenu = {
   openTab: jest.fn(),
+  openPageTab: jest.fn(),
   addNotification: jest.fn(),
   createAsset: jest.fn(),
   createNew: jest.fn(),
@@ -64,6 +65,10 @@ jest.mock("../../hooks/storyboard/useStoryboards", () => ({
   useInstallExampleStoryboard: () => ({
     mutateAsync: mockOpenMenu.installExample
   })
+}));
+
+jest.mock("./openPageTab", () => ({
+  openPageTab: (key: string) => mockOpenMenu.openPageTab(key)
 }));
 
 jest.mock("./useGuidedFlowStarters", () => ({

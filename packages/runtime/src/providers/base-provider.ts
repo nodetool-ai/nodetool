@@ -807,6 +807,18 @@ export abstract class BaseProvider {
     return cost ?? 0;
   }
 
+  /** Record a direct USD spend (e.g. from provider-reported billing headers). */
+  protected recordDirectCost(model: string, usd: number): void {
+    if (!Number.isFinite(usd) || usd <= 0) return;
+    this._cost += usd;
+    setLastUsage({
+      inputTokens: 0,
+      outputTokens: 0,
+      cost: usd
+    });
+    log.debug("Direct cost tracked", { model, cost: usd, total: this._cost });
+  }
+
   /**
    * Why this provider's cost total is missing spend, when a price lookup
    * failed. Null when every tracked call was priced. A host writing a ledger

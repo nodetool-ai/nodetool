@@ -125,6 +125,14 @@ export const browserRestartSpec = spec(
       enum: ["local", "extension"],
       description:
         "Which browser to drive from now on. Omit to keep the current one."
+    },
+    url_match: {
+      type: "string",
+      description:
+        "Attach to a background Chrome tab whose URL contains this substring " +
+        "when transport is 'extension', without disturbing the user's active " +
+        "tab. When combined with url, opens a background tab at url only if " +
+        "no open tab matches."
     }
   },
   undefined,

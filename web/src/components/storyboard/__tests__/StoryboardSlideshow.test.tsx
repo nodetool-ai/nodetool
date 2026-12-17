@@ -51,7 +51,9 @@ const renderSlideshow = (
 beforeEach(() => {
   jest.useFakeTimers();
   board.scenes = [
+    // SAFETY: the slideshow reads only id and slugline of a scene.
     { id: "scene-a", slugline: "INT. KITCHEN" } as Scene,
+    // SAFETY: the slideshow reads only id and slugline of a scene.
     { id: "scene-b", slugline: "EXT. BEACH" } as Scene
   ];
   board.shots = [

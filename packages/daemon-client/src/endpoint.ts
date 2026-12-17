@@ -77,20 +77,42 @@ export function parseWindowsUserSid(output: string): string | null {
 
 let cachedWindowsSid: string | null = null;
 
+/**
+ * Resolve a Windows System32 executable by absolute path so Unix tools in PATH
+ * (such as Git Bash's `/usr/bin/whoami.exe`) cannot shadow the Windows binary.
+ */
+export function windowsSystem32Binary(
+  name: string,
+  env: Readonly<Record<string, string | undefined>> = process.env
+): string {
+  const root = (env.SystemRoot ?? env.WINDIR ?? "C:\\Windows").trim() || "C:\\Windows";
+  return win32Path.join(root, "System32", name);
+}
+
+/** Injectable execution options for `currentUserSid` tests. */
+export interface CurrentUserSidOptions {
+  readonly execFile?: (file: string, args: readonly string[]) => string;
+  readonly env?: Readonly<Record<string, string | undefined>>;
+}
+
 /** Current Windows user SID (cached for the process lifetime). Returns `""` on POSIX. */
-export function currentUserSid(platform: NodeJS.Platform = process.platform): string {
+export function currentUserSid(platform: NodeJS.Platform = process.platform, options?: CurrentUserSidOptions): string {
   if (platform !== "win32") {
     return "";
   }
-  if (cachedWindowsSid !== null) {
+  const useCache = options === undefined;
+  if (useCache && cachedWindowsSid !== null) {
     return cachedWindowsSid;
   }
+  const whoami = windowsSystem32Binary("whoami.exe", options?.env);
   let output: string;
   try {
-    output = execFileSync("whoami.exe", ["/user", "/fo", "csv", "/nh"], {
-      encoding: "utf8",
-      windowsHide: true
-    });
+    output = options?.execFile
+      ? options.execFile(whoami, ["/user", "/fo", "csv", "/nh"])
+      : execFileSync(whoami, ["/user", "/fo", "csv", "/nh"], {
+          encoding: "utf8",
+          windowsHide: true
+        });
   } catch (error) {
     throw new DaemonError(ClientErrorCode.offline, `cannot read the Windows user SID: ${(error as Error).message}`);
   }
@@ -98,7 +120,9 @@ export function currentUserSid(platform: NodeJS.Platform = process.platform): st
   if (sid === null) {
     throw new DaemonError(ClientErrorCode.offline, "whoami.exe did not return a Windows user SID");
   }
-  cachedWindowsSid = sid;
+  if (useCache) {
+    cachedWindowsSid = sid;
+  }
   return sid;
 }
 

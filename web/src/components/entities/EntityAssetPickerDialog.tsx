@@ -11,16 +11,18 @@
  * dead end here and had to find the Library first (UX research study 23).
  */
 
-import React, { memo, useCallback, useState } from "react";
+import React, { memo, useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useTheme } from "@mui/material/styles";
+import { isSystemEntityMetadata } from "@nodetool-ai/protocol";
 import {
   AutoGrid,
   BORDER_RADIUS,
   Caption,
   CloseButton,
   Dialog,
+  EditorButton,
   EmptyState,
   FlexRow,
   LoadingSpinner,
@@ -56,6 +58,29 @@ interface EntityAssetPickerDialogProps {
   readonly emptyDescription?: string;
 }
 
+const IMAGE_SEARCH_PAGE_SIZE = 200;
+const IMAGE_PICKER_PAGE_TARGET = 40;
+
+const throwIfAborted = (signal?: AbortSignal): void => {
+  if (!signal?.aborted) {
+    return;
+  }
+  if (signal.reason !== undefined) {
+    throw signal.reason;
+  }
+  const error = new Error("The operation was aborted.");
+  error.name = "AbortError";
+  throw error;
+};
+
+const isAbortError = (error: unknown, signal?: AbortSignal): boolean =>
+  Boolean(signal?.aborted) ||
+  (error instanceof Error && error.name === "AbortError");
+
+const isPickableImage = (asset: Asset): boolean =>
+  (asset.content_type ?? "").startsWith("image/") &&
+  !isSystemEntityMetadata(asset.metadata);
+
 const EntityAssetPickerDialogInternal: React.FC<
   EntityAssetPickerDialogProps
 > = ({
@@ -82,29 +107,155 @@ const EntityAssetPickerDialogInternal: React.FC<
   const fromPersonal = source === "personal" && personalProjectId !== null;
   const listedProjectId =
     fromPersonal && personalProjectId ? personalProjectId : pick.projectId;
-  const allowed = assetIds ? new Set(assetIds) : null;
-  const excluded = excludedAssetIds ? new Set(excludedAssetIds) : null;
-  const { data, isLoading } = useQuery({
-    queryKey: ["entity-asset-picker", listedProjectId],
-    queryFn: async (): Promise<Asset[]> => {
-      const result = await trpcClient.assets.search.query({
-        query: "",
-        page_size: 500,
-        project_id: listedProjectId
-      });
-      return (result.assets as Asset[]).filter((a) =>
-        (a.content_type ?? "").startsWith("image/")
-      );
+  const excludedKey = useMemo(
+    () => (excludedAssetIds ? [...excludedAssetIds].sort().join(",") : ""),
+    [excludedAssetIds]
+  );
+  const excluded = useMemo(
+    () => (excludedAssetIds ? new Set(excludedAssetIds) : null),
+    [excludedAssetIds]
+  );
+  const explicitIds = useMemo(
+    () =>
+      assetIds
+        ? Array.from(
+            new Set(
+              assetIds.filter(
+                (id) => id.trim() !== "" && (excluded === null || !excluded.has(id))
+              )
+            )
+          )
+        : null,
+    [assetIds, excluded]
+  );
+  const explicitKey = useMemo(
+    () => (explicitIds ? explicitIds.join(",") : null),
+    [explicitIds]
+  );
+
+  const explicitQuery = useQuery({
+    queryKey: ["entity-asset-picker", "explicit", explicitKey],
+    queryFn: async ({ signal }): Promise<Asset[]> => {
+      if (!explicitIds || explicitIds.length === 0) {
+        return [];
+      }
+      const resolved: Asset[] = [];
+      const seenIds = new Set<string>();
+      for (const id of explicitIds) {
+        throwIfAborted(signal);
+        try {
+          const asset = (await trpcClient.assets.get.query(
+            { id },
+            { signal }
+          )) as Asset;
+          throwIfAborted(signal);
+          if (
+            isPickableImage(asset) &&
+            !seenIds.has(asset.id) &&
+            (excluded === null || !excluded.has(asset.id))
+          ) {
+            seenIds.add(asset.id);
+            resolved.push(asset);
+          }
+        } catch (error) {
+          if (isAbortError(error, signal)) {
+            throw error;
+          }
+        }
+      }
+      return resolved;
     },
-    enabled: open,
+    enabled: open && explicitIds !== null,
     staleTime: 30_000
   });
 
-  const assets = data?.filter(
-    (asset) =>
-      (allowed === null || allowed.has(asset.id)) &&
-      (excluded === null || !excluded.has(asset.id))
-  );
+  const browseQuery = useInfiniteQuery({
+    queryKey: ["entity-asset-picker", listedProjectId, excludedKey],
+    initialPageParam: undefined as string | undefined,
+    queryFn: async ({
+      pageParam,
+      signal
+    }): Promise<{ assets: Asset[]; nextCursor: string | null }> => {
+      const collected: Asset[] = [];
+      const seenIds = new Set<string>();
+      const seenCursors = new Set<string>();
+      let cursor = pageParam;
+      if (cursor) {
+        seenCursors.add(cursor);
+      }
+
+      while (true) {
+        throwIfAborted(signal);
+        const input: Parameters<typeof trpcClient.assets.search.query>[0] = {
+          query: "",
+          content_type: "image/",
+          page_size: IMAGE_SEARCH_PAGE_SIZE,
+          project_id: listedProjectId
+        };
+        if (cursor) {
+          input.cursor = cursor;
+        }
+        const result = await trpcClient.assets.search.query(input, { signal });
+        throwIfAborted(signal);
+
+        for (const candidate of result.assets as Asset[]) {
+          if (
+            isPickableImage(candidate) &&
+            !seenIds.has(candidate.id) &&
+            (excluded === null || !excluded.has(candidate.id))
+          ) {
+            seenIds.add(candidate.id);
+            collected.push(candidate);
+          }
+        }
+
+        const nextCursor = result.next_cursor ?? null;
+        if (!nextCursor || seenCursors.has(nextCursor)) {
+          return { assets: collected, nextCursor: null };
+        }
+        if (collected.length >= IMAGE_PICKER_PAGE_TARGET) {
+          return { assets: collected, nextCursor };
+        }
+        seenCursors.add(nextCursor);
+        cursor = nextCursor;
+      }
+    },
+    getNextPageParam: (lastPage, allPages) => {
+      const next = lastPage.nextCursor ?? undefined;
+      if (!next) {
+        return undefined;
+      }
+      const priorCursors = new Set(
+        allPages.slice(0, -1).map((page) => page.nextCursor)
+      );
+      return priorCursors.has(next) ? undefined : next;
+    },
+    enabled: open && explicitIds === null,
+    staleTime: 30_000
+  });
+
+  const isLoading =
+    explicitIds !== null ? explicitQuery.isLoading : browseQuery.isLoading;
+
+  const assets = useMemo<Asset[] | undefined>(() => {
+    if (explicitIds !== null) {
+      return explicitQuery.data;
+    }
+    if (!browseQuery.data) {
+      return undefined;
+    }
+    const seen = new Set<string>();
+    const merged: Asset[] = [];
+    for (const page of browseQuery.data.pages) {
+      for (const asset of page.assets) {
+        if (!seen.has(asset.id)) {
+          seen.add(asset.id);
+          merged.push(asset);
+        }
+      }
+    }
+    return merged;
+  }, [explicitIds, explicitQuery.data, browseQuery.data]);
 
   const handlePick = async (assetId: string): Promise<void> => {
     setCopyError(null);
@@ -270,6 +421,18 @@ const EntityAssetPickerDialogInternal: React.FC<
               </button>
             ))}
           </AutoGrid>
+          {explicitIds === null && browseQuery.hasNextPage && (
+            <FlexRow justify="center" sx={{ pt: SPACING.md }}>
+              <EditorButton
+                variant="outlined"
+                onClick={() => void browseQuery.fetchNextPage()}
+                disabled={browseQuery.isFetchingNextPage}
+                data-testid="entity-asset-picker-load-more"
+              >
+                {t("batch2_14.progress.loadMore")}
+              </EditorButton>
+            </FlexRow>
+          )}
         </ScrollArea>
       )}
     </Dialog>

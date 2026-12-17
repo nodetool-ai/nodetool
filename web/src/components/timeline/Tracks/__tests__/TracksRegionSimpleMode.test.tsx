@@ -81,7 +81,7 @@ describe("TracksRegion in Simple mode", () => {
     expect(useTimelineUIStore.getState().activeTool).toBe("select");
   });
 
-  it("keeps every control outside Simple mode", () => {
+  it("keeps every control outside Simple mode without the removed sub-header", () => {
     renderRegion(false);
     const { video } = seedTracks();
     const picture = screen.getByTestId(`track-header-${video}`);
@@ -89,6 +89,8 @@ describe("TracksRegion in Simple mode", () => {
     fireEvent.contextMenu(picture);
     expect(screen.getByRole("menuitem", { name: "Delete track" })).toBeInTheDocument();
     expect(screen.getByTestId(`track-target-${video}`)).toBeInTheDocument();
-    expect(screen.getByTestId("tracks-header-add-track")).toBeInTheDocument();
+    // T4: duplicate add-track in the removed TRACKS sub-header is gone; track height lives in zoom group.
+    expect(screen.queryByTestId("tracks-header-add-track")).not.toBeInTheDocument();
+    expect(screen.getByTestId("track-height-button")).toBeInTheDocument();
   });
 });

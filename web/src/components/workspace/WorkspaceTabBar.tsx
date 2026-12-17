@@ -30,25 +30,27 @@ import AddOutlinedIcon from "@mui/icons-material/AddOutlined";
 import {
   BORDER_RADIUS,
   CONTROL,
+  EditorButton,
+  FONT_WEIGHT,
   focusRing,
   MOTION,
+  reducedMotion,
   SPACING,
+  Tooltip,
+  TYPOGRAPHY,
   getSpacingPx,
-  ICON_SIZE,
-  ToolbarIconButton
+  ICON_SIZE
 } from "../ui_primitives";
 import NotificationButton from "../panels/NotificationButton";
 import SettingsHeaderButton from "../panels/SettingsHeaderButton";
 import OpenMenu from "./OpenMenu";
 import { useNewTabMenuStore } from "../../stores/NewTabMenuStore";
 import WorkspaceTabItem from "./WorkspaceTabItem";
-import MobileDocumentSelector from "./MobileDocumentSelector";
 import { useMobileBackNavigation } from "./useMobileBackNavigation";
 import MobileRailLauncher from "../panels/MobileRailLauncher";
 import ProjectSelector from "../projects/ProjectSelector";
 import { ActivityIndicator } from "../timeline/ActivityIndicator";
-import { TYPE_COLOR, TYPE_GLYPH } from "./tabTypeIdentity";
-import { useOpenNewProjectTab } from "../../hooks/useProjects";
+import { tabDisplayTitle } from "./tabTypeIdentity";
 
 const styles = (theme: Theme) =>
   css({
@@ -230,47 +232,93 @@ const styles = (theme: Theme) =>
       }
     },
 
-    // Mobile: no left rail to clear. The bar stacks 48px rows so the global
-    // 44px touch-target minimum fits and every control keeps its text label
-    // (see the isMobile branch of WorkspaceTabBar).
+    // Mobile: no left rail to clear. One balanced 48px header row holds the
+    // Browse launcher on the left, the truncated active title cleanly aligned
+    // beside it, and a crisp 32px visual + pill (inside a 44px touch target)
+    // plus compact app actions on the right.
     "&.is-mobile": {
       height: "auto",
       flexDirection: "column",
       paddingLeft: 0,
       "& .mobile-row": {
         display: "flex",
-        alignItems: "stretch",
+        alignItems: "center",
+        gap: getSpacingPx(SPACING.xs),
         minWidth: 0,
         height: "48px",
-        "& + .mobile-row": {
-          borderTop: `1px solid ${theme.vars.palette.divider}`
-        }
+        padding: `0 ${getSpacingPx(SPACING.sm)}`
       },
-      "& .app-row .project-selector": {
+      "& .mobile-title-slot": {
         flex: 1,
         minWidth: 0,
-        maxWidth: "none"
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "flex-start",
+        gap: getSpacingPx(SPACING.xs),
+        padding: `0 ${getSpacingPx(SPACING.xs)}`
       },
-      "& .app-row .right-actions": {
-        gap: 0,
-        paddingRight: getSpacingPx(SPACING.xs),
-        "& .MuiIconButton-root": {
-          minWidth: CONTROL.height.xl,
-          width: CONTROL.height.xl,
-          height: CONTROL.height.xl
+      "& .mobile-title": {
+        ...TYPOGRAPHY.sans.label,
+        fontWeight: FONT_WEIGHT.semibold,
+        color: theme.vars.palette.text.primary,
+        overflow: "hidden",
+        textOverflow: "ellipsis",
+        whiteSpace: "nowrap",
+        minWidth: 0
+      },
+      "& .mobile-new-tab": {
+        WebkitAppRegion: "no-drag",
+        flexShrink: 0,
+        display: "inline-flex",
+        alignItems: "center",
+        justifyContent: "center",
+        width: `${CONTROL.height.xl}px`,
+        height: `${CONTROL.height.xl}px`,
+        padding: 0,
+        border: "none",
+        borderRadius: BORDER_RADIUS.md,
+        backgroundColor: "transparent",
+        cursor: "pointer",
+        "&:hover .mobile-new-tab-pill": {
+          backgroundColor: theme.vars.palette.primary.dark
         },
-        "& svg, & .MuiSvgIcon-root": {
-          width: "20px",
-          height: "20px"
+        "&:focus-visible": {
+          outline: "none",
+          "& .mobile-new-tab-pill": focusRing(theme)
         }
       },
-      "& .document-row .new-tab": {
-        borderRight: "none",
-        borderLeft: `1px solid ${theme.vars.palette.divider}`,
-        color: theme.vars.palette.primary.main,
-        padding: `0 ${getSpacingPx(SPACING.lg)}`,
-        "& .new-tab-caret": { display: "none" }
+      "& .mobile-new-tab-pill": {
+        display: "inline-flex",
+        alignItems: "center",
+        justifyContent: "center",
+        width: `${CONTROL.height.md}px`,
+        height: `${CONTROL.height.md}px`,
+        borderRadius: BORDER_RADIUS.md,
+        backgroundColor: theme.vars.palette.primary.main,
+        color: theme.vars.palette.primary.contrastText,
+        transition: `background-color ${MOTION.fast}`,
+        ...reducedMotion({ transition: MOTION.none }),
+        "& svg, & .MuiSvgIcon-root": {
+          width: `${ICON_SIZE.sm}px`,
+          height: `${ICON_SIZE.sm}px`,
+          fontSize: ICON_SIZE.sm
+        }
       },
+      "& .right-actions": {
+        gap: 0,
+        paddingRight: 0,
+        "& .MuiIconButton-root": {
+          minWidth: `${CONTROL.height.xl}px`,
+          width: `${CONTROL.height.xl}px`,
+          height: `${CONTROL.height.xl}px`,
+          borderRadius: BORDER_RADIUS.md
+        },
+        "& svg, & .MuiSvgIcon-root": {
+          width: `${ICON_SIZE.md}px`,
+          height: `${ICON_SIZE.md}px`,
+          fontSize: ICON_SIZE.md
+        }
+      }
     }
   });
 
@@ -280,7 +328,6 @@ const WorkspaceTabBar = React.memo(function WorkspaceTabBar() {
   const tabBarStyles = useMemo(() => styles(theme), [theme]);
   const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
   useMobileBackNavigation(isMobile);
-  const openProjectHome = useOpenNewProjectTab();
   const tabs = useWorkspaceTabsStore((state) => state.tabs);
   const activeTabId = useWorkspaceTabsStore((state) => state.activeTabId);
   const setActiveTab = useWorkspaceTabsStore((state) => state.setActiveTab);
@@ -437,25 +484,21 @@ const WorkspaceTabBar = React.memo(function WorkspaceTabBar() {
   );
 
   const handleCancelRename = useCallback(() => setEditingTabId(null), []);
-  const canRenameTab = useCallback((tab: WorkspaceTab) => tabCanRename(tab.type), []);
 
-  // Phones keep the labelled "+ New" button in the document row.
+  // Phones render a crisp 32px primary "+" pill inside a 44px touch target on
+  // the right of the single header row.
   const mobileNewTabButton = (
     <button
       ref={newTabButtonRef}
       type="button"
-      className="new-tab"
+      className="mobile-new-tab"
       aria-label={t("i18n-next51.tabBar.openOrCreateTab")}
       aria-haspopup="menu"
       aria-expanded={menuOpen}
       onClick={toggleMenu}
     >
-      <span className="new-tab-plus" aria-hidden>
-        +
-      </span>
-      <span className="new-tab-label">{t("i18n-next51.tabBar.new")}</span>
-      <span className="new-tab-caret" aria-hidden>
-        ▾
+      <span className="mobile-new-tab-pill" aria-hidden>
+        <AddOutlinedIcon aria-hidden />
       </span>
     </button>
   );
@@ -469,38 +512,30 @@ const WorkspaceTabBar = React.memo(function WorkspaceTabBar() {
   );
 
   if (isMobile) {
-    // Phones get two labelled rows instead of one strip of glyphs: the top
-    // row says where you are (menu, project, app status), the second says
-    // what you are looking at (current document, New). Document controls
-    // live in each document's own bar.
+    // Phones render one balanced header row: Browse on the left (which hosts
+    // project switching and navigation), the active title in the center, and
+    // "+" plus app actions on the right.
+    const mobileTitle = activeTab
+      ? tabDisplayTitle(activeTab, t)
+      : homeIsActive
+        ? t("pass3_32.projects.home.homeTab", "Home")
+        : "";
+
     return (
       <div css={tabBarStyles} className="workspace-tabbar is-mobile">
-        <div className="mobile-row app-row">
-          {/* The sheet this opens is mobile's one navigation surface:
-            document categories plus the More panel's app pages. */}
+        <div className="mobile-row">
           <MobileRailLauncher />
-          <ProjectSelector mobile />
+          <div className="mobile-title-slot">
+            <span className="mobile-title" title={mobileTitle}>
+              {mobileTitle}
+            </span>
+          </div>
           <div className="right-actions">
+            {mobileNewTabButton}
             <ActivityIndicator />
             <NotificationButton />
             <SettingsHeaderButton />
           </div>
-        </div>
-        <div className="mobile-row document-row">
-          <MobileDocumentSelector
-            tabs={visibleTabs}
-            activeTabId={activeTabId}
-            typeColor={TYPE_COLOR}
-            typeGlyph={TYPE_GLYPH}
-            homeIsActive={homeIsActive}
-            onActivate={setActiveTab}
-            onClose={handleClose}
-            onCloseAll={handleCloseAll}
-            onOpenHome={openProjectHome}
-            canRename={canRenameTab}
-            onRename={commitRename}
-          />
-          {mobileNewTabButton}
         </div>
         {openMenu}
       </div>
@@ -539,15 +574,43 @@ const WorkspaceTabBar = React.memo(function WorkspaceTabBar() {
           </Fragment>
         ))}
       </div>
-      <ToolbarIconButton
-        ref={newTabButtonRef}
-        className="new-tab-icon"
-        icon={<AddOutlinedIcon />}
-        tooltip={t("i18n-next51.tabBar.openOrCreateTab")}
-        aria-haspopup="menu"
-        aria-expanded={menuOpen}
-        onClick={toggleMenu}
-      />
+      <Tooltip title={t("i18n-next51.tabBar.openOrCreateTab")}>
+        <EditorButton
+          ref={newTabButtonRef}
+          variant="outlined"
+          color="inherit"
+          density="compact"
+          startIcon={<AddOutlinedIcon />}
+          className={`new-tab-icon${menuOpen ? " is-open" : ""}`}
+          aria-haspopup="menu"
+          aria-expanded={menuOpen}
+          onClick={toggleMenu}
+          sx={(theme) => ({
+            px: SPACING.md,
+            height: CONTROL.height.sm,
+            minHeight: CONTROL.height.sm,
+            borderRadius: BORDER_RADIUS.md,
+            borderColor: menuOpen
+              ? theme.vars.palette.primary.main
+              : theme.vars.palette.divider,
+            color: theme.vars.palette.text.primary,
+            backgroundColor: menuOpen
+              ? `rgba(${theme.vars.palette.primary.mainChannel} / 0.16)`
+              : theme.vars.palette.background.paper,
+            "&:hover": {
+              color: theme.vars.palette.text.primary,
+              borderColor: menuOpen
+                ? theme.vars.palette.primary.main
+                : theme.vars.palette.text.disabled,
+              backgroundColor: menuOpen
+                ? `rgba(${theme.vars.palette.primary.mainChannel} / 0.22)`
+                : theme.vars.palette.action.hover
+            }
+          })}
+        >
+          {t("portal.documentsPage.newDocument", "New")}
+        </EditorButton>
+      </Tooltip>
       <div className="tabbar-spacer" />
 
       {openMenu}

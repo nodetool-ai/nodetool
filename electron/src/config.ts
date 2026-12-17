@@ -8,7 +8,7 @@ import { readSettings, updateSetting } from "./settings";
 import { getSystemDataPath } from "./systemPaths";
 import { uvToolDirs } from "@nodetool-ai/runtime-install";
 import { isString } from "./typePredicates";
-import { applyRuntimeEnv, runtimeLocations } from "@nodetool-ai/config";
+import { applyRuntimeEnv, runtimeChildEnv, runtimeLocations } from "@nodetool-ai/config";
 
 // Base paths
 const srcPath: string = __dirname;
@@ -218,37 +218,12 @@ const resolveXdgCacheDir = (
 const getProcessEnv = (): ProcessEnv => {
   const condaPath: string = getCondaEnvPath();
 
-  // Sanitize base env to include only string values
-  const baseEnv: { [key: string]: string } = {};
-  for (const [key, value] of Object.entries(process.env)) {
-    if (isString(value)) {
-      baseEnv[key] = value;
-    }
-  }
+  const clearedKeys: string[] = [];
+  const baseEnv = runtimeChildEnv(process.env, process.platform, clearedKeys);
   if (baseEnv.NODETOOL_EXTRA_CA_CERTS) {
     baseEnv.NODE_EXTRA_CA_CERTS = baseEnv.NODETOOL_EXTRA_CA_CERTS;
   }
 
-  const envKeysToClear = [
-    "CONDA_PREFIX",
-    "CONDA_DEFAULT_ENV",
-    "CONDA_PROMPT_MODIFIER",
-    "CONDA_SHLVL",
-    "CONDA_EXE",
-    "CONDA_PYTHON_EXE",
-    "_CE_CONDA",
-    "_CE_M",
-    "VIRTUAL_ENV",
-    "PYTHONHOME",
-    "PYTHONPATH",
-    "UV_PYTHON",
-    "UV_PROJECT_ENVIRONMENT",
-  ] as const;
-
-  const clearedKeys = envKeysToClear.filter((key) => isString(baseEnv[key]));
-  for (const key of envKeysToClear) {
-    delete baseEnv[key];
-  }
   if (clearedKeys.length > 0) {
     logMessage(
       `Cleared inherited environment markers before launching bundled runtime: ${clearedKeys.join(", ")}`

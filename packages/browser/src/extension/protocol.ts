@@ -33,6 +33,8 @@ export interface CdpResultFrame {
   kind: "cdp_result";
   /** Echoes the {@link CdpCommandFrame.id} this responds to. */
   id: number;
+  /** Logical session key, echoing {@link CdpCommandFrame.sessionId} when set. */
+  sessionId?: string;
   /** CDP command result. Present when the command succeeded. */
   result?: Record<string, unknown>;
   /**
@@ -53,16 +55,25 @@ export interface CdpEventFrame {
   sessionId?: string;
 }
 
-/** Request the extension to attach the debugger to the active tab. host→ext. */
+/** Request the extension to attach the debugger to a tab. host→ext. */
 export interface AttachFrame {
   kind: "attach";
-  /** Logical session key the host uses to route frames. */
+  /** Logical session key the host uses to route frames concurrently across tabs. */
   sessionId?: string;
   /**
    * Prefer a tab whose URL contains this text (e.g. `dreamina.capcut.com`).
    * Without it the extension attaches the active tab.
    */
   urlMatch?: string;
+  /** Attach directly to this Chrome tab id when still open and debuggable. */
+  tabId?: number;
+  /** Skip these Chrome tab ids when searching for a tab matching `urlMatch`. */
+  excludeTabIds?: number[];
+  /**
+   * Open a new background tab at this URL when no unexcluded tab matches
+   * `urlMatch` (multi-session attaches only).
+   */
+  createUrl?: string;
 }
 
 /** Acknowledges a successful {@link AttachFrame}. ext→host. */
@@ -81,6 +92,8 @@ export interface DetachFrame {
   sessionId?: string;
   /** Optional human-readable reason (e.g. user closed the tab). */
   reason?: string;
+  /** Close the tab on detach when it was created by this session. */
+  closeTab?: boolean;
 }
 
 /** Heartbeat. host→ext. */
@@ -97,6 +110,40 @@ export interface PongFrame {
   ts: number;
 }
 
+/** Handshake sent by the extension on connect. ext→host. */
+export interface HelloFrame {
+  kind: "hello";
+  /** Extension manifest version, e.g. `"3.0.0"`. */
+  version: string;
+  /** Wire protocol revision supported by the extension (e.g. `2` for WebSocket). */
+  protocolVersion?: number;
+  /** Optional feature flags advertised by the extension (e.g. `["cdp", "multi-session"]`). */
+  capabilities?: string[];
+}
+
+/**
+ * Notifies the extension whether a newer bundled build is available on the host.
+ * `bundledVersion: null` clears any previously shown update badge/banner.
+ * host→ext.
+ */
+export interface UpdateAvailableFrame {
+  kind: "update_available";
+  /** Newer bundled version string (e.g. `"2.2.0"`), or `null` when up to date. */
+  bundledVersion: string | null;
+}
+
+/** Local bridge-status query answered directly by NativeHost. client→host. */
+export interface BridgeStatusRequestFrame {
+  kind: "bridge_status";
+}
+
+/** NativeHost's reply to {@link BridgeStatusRequestFrame}. host→client. */
+export interface BridgeStatusFrame {
+  kind: "bridge_status_result";
+  /** Connected extension version from `hello`, or `null` for legacy extensions. */
+  version: string | null;
+}
+
 /**
  * Fatal channel error. ext→host. The host rejects all pending commands and
  * surfaces a restart-needed error; this is not used for per-command failures
@@ -104,6 +151,8 @@ export interface PongFrame {
  */
 export interface ErrorFrame {
   kind: "error";
+  /** Logical session key when the error applies to a single multi-session tab. */
+  sessionId?: string;
   /** Human-readable description of the fatal condition. */
   message: string;
 }
@@ -163,7 +212,9 @@ export type ExtensionHostToExtFrame =
   | AttachFrame
   | DetachFrame
   | PingFrame
-  | AssetChunkFrame;
+  | AssetChunkFrame
+  | UpdateAvailableFrame
+  | BridgeStatusRequestFrame;
 
 /** Any frame sent ext→host. */
 export type ExtensionExtToHostFrame =
@@ -172,6 +223,8 @@ export type ExtensionExtToHostFrame =
   | AttachedFrame
   | DetachFrame
   | PongFrame
+  | HelloFrame
+  | BridgeStatusFrame
   | ErrorFrame
   | MediaChunkFrame
   | MediaEndFrame;

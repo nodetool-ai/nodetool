@@ -11,6 +11,9 @@
  * A setting that names a program the host starts is the operator's on every
  * shared server, also a self-hosted one with a remote identity provider
  * (`isServerEnvOnlySetting`). It is hidden and refused there too.
+ *
+ * Readers apply the same rule through `isOperatorOnlySetting`: a value a user
+ * saved before its group was hidden is never read back.
  */
 
 import {
@@ -49,18 +52,23 @@ export function refusedHostSettingKeys(
   keys: Iterable<string>,
   env: Record<string, string | undefined> = process.env
 ): string[] {
-  const cloud = isCloudProfileEnv(env);
-  const refused: string[] = [];
-  for (const key of keys) {
-    const def = settingDefinition(key);
-    if (
-      isServerEnvOnlySetting(key, env) ||
-      (cloud && def !== undefined && !isCloudSettingGroup(def.group))
-    ) {
-      refused.push(key);
-    }
-  }
-  return refused;
+  return [...keys].filter((key) => isOperatorOnlySetting(key, env));
+}
+
+/**
+ * True when `key` comes only from the operator's environment on this server:
+ * a host group on the cloud profile, or a host program path on any shared
+ * server. A user's saved value for such a key is neither stored nor read.
+ */
+export function isOperatorOnlySetting(
+  key: string,
+  env: Record<string, string | undefined> = process.env
+): boolean {
+  if (isServerEnvOnlySetting(key, env)) return true;
+  const def = settingDefinition(key);
+  return (
+    def !== undefined && isCloudProfileEnv(env) && !isCloudSettingGroup(def.group)
+  );
 }
 
 /** The message every writer returns for {@link refusedHostSettingKeys}. */

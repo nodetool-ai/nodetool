@@ -596,6 +596,7 @@ export interface AssetSearchResult {
   assets: AssetRow[];
   total: number;
   matchedFields?: Record<string, string>;
+  nextCursor?: string | null;
 }
 
 /** A soft-deleted document or project still inside its restore window. */
@@ -873,6 +874,7 @@ export interface ProcessingContextModelInterfaces {
     projectId?: string;
     contentType?: string;
     limit?: number;
+    cursor?: string | null;
   }) => Promise<AssetSearchResult>;
   getJob?: (args: {
     userId: string;

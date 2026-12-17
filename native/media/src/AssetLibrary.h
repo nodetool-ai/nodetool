@@ -99,7 +99,9 @@ signals:
   void changed();
   void dragRequested(QVariantMap asset);
 private:
+  struct ListPages;
   void list();
+  void listPage(std::shared_ptr<ListPages> state, const QString &cursor);
   bool filtered() const { return !search_.trimmed().isEmpty() || !type_.isEmpty() || !tag_.trimmed().isEmpty() || favorites_; }
   void filterChanged();
   void apply(QJsonArray assets, bool global); // json-boundary: asset rows

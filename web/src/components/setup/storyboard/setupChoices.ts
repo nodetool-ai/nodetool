@@ -1,5 +1,5 @@
 /**
- * The storyboard flow's choices, and the two results it reports (PRD § 7.7).
+ * The storyboard flow's choices and session-only state (PRD § 7.7).
  *
  * A choice that decides what the flow produces or what it costs is a field on
  * the board: how many shots the Director writes (`setupShotCount`) and what
@@ -8,10 +8,9 @@
  * caller reads the same values.
  *
  * What is held here instead is what neither the document nor the server has
- * any use for: the last shotlist import's report, which the look step shows
- * once and the creator dismisses, and the screenplay a rewrite replaced, which
- * is an undo for the button just pressed. Both are re-derivable or expendable,
- * and neither changes what the board renders.
+ * any use for: the screenplay a rewrite replaced (undo for the button just
+ * pressed) and the session's entity suggestions. Both are re-derivable or
+ * expendable, and neither changes what the board renders.
  */
 
 import { useCallback, useSyncExternalStore } from "react";
@@ -20,19 +19,12 @@ import { DEFAULT_SETUP_SHOT_COUNT } from "@nodetool-ai/protocol/api-schemas/stor
 
 import { useStoryboardStore } from "../../../stores/storyboard/StoryboardStore";
 import type { StoryboardBoard } from "../../../stores/storyboard/StoryboardStore";
-import type { ShotlistReportEntry } from "../../../lib/storyboard/parseShotlistCsv";
 import type { EntitySuggestion } from "./entitySuggestions";
 // The Director run records the fingerprint itself, so the comparison the genre
 // step makes and the value the run writes cannot drift apart.
 import { directionFingerprint } from "../../../hooks/storyboard/directionFingerprint";
 
 export { DEFAULT_SETUP_SHOT_COUNT, directionFingerprint };
-
-/** What a shotlist import wrote, and what it could not read (§ 7.7.8). */
-export interface ShotlistImportSummary {
-  shotCount: number;
-  entries: readonly ShotlistReportEntry[];
-}
 
 /** How many shots the Director is asked for on this board. */
 export function useSetupShotCount(boardId: string): number {
@@ -67,30 +59,6 @@ const subscribe = (listener: () => void): (() => void) => {
     listeners.delete(listener);
   };
 };
-
-const shotlistImports = new Map<string, ShotlistImportSummary>();
-
-export function setShotlistImport(
-  boardId: string,
-  summary: ShotlistImportSummary | null
-): void {
-  if (summary) {
-    shotlistImports.set(boardId, summary);
-  } else {
-    shotlistImports.delete(boardId);
-  }
-  announce();
-}
-
-/** The last shotlist import's report, until the creator dismisses it. */
-export function useShotlistImportSummary(
-  boardId: string
-): ShotlistImportSummary | undefined {
-  return useSyncExternalStore(
-    subscribe,
-    useCallback(() => shotlistImports.get(boardId), [boardId])
-  );
-}
 
 /**
  * The screenplay a re-direct replaced, so the review step can put it back
@@ -285,7 +253,6 @@ export function useEntityFindError(boardId: string): string | null {
 
 /** Drop a board's session reports — used by the suites between cases. */
 export function clearSetupReports(boardId: string): void {
-  shotlistImports.delete(boardId);
   previous.delete(boardId);
   entitySuggestions.delete(boardId);
   entityFinds.get(boardId)?.abort();

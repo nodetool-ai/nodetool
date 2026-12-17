@@ -76,6 +76,10 @@ QJsonObject ProductionReview::shotSummary(const QJsonObject& board, const QStrin
         result.insert("previousCostLabel", "Last render: $" + QString::number(storedCost.toDouble(), 'f', 2));
     }
     if (!script.isEmpty()) { result.insert("scriptUpdatedAt", script.value("updatedAt")); }
+    if (!plan.unresolvedEntityIds.isEmpty()) {
+        result.insert("unresolvedEntityIds", QJsonArray::fromStringList(plan.unresolvedEntityIds));
+        error = nt::aiassist::unresolvedCastMessage(plan.unresolvedEntityIds);
+    }
     return result;
 }
 bool ProductionReview::reviewShot(const QJsonObject& board, const QString& shotId, const QString& kind, const QJsonObject& model,
@@ -85,7 +89,17 @@ bool ProductionReview::reviewShot(const QJsonObject& board, const QString& shotI
     m_inputToken = fingerprint(reviewInput(board, shotId, kind, model, entityLibrary, script));
     const auto document = board.value("document").toObject();
     const auto scriptId = document.value("screenplay").toObject().value("script_id").toString();
-    const bool needsEntities = !document.value("entityIds").toArray().isEmpty() && entityLibrary.isEmpty();
+    const auto castIds = nt::aiassist::storyboardEntityIds(board, shotId);
+    QSet<QString> providedIds;
+    for (const auto& value : entityLibrary) {
+        const auto id = value.toObject().value("id").toString();
+        if (!id.isEmpty()) { providedIds.insert(id); }
+    }
+    QStringList missingCastIds;
+    for (const auto& id : castIds) {
+        if (!providedIds.contains(id)) { missingCastIds.append(id); }
+    }
+    const bool needsEntities = !missingCastIds.isEmpty();
     const bool needsScript = kind == "video" && !scriptId.isEmpty() && script.isEmpty();
     if (!needsEntities && !needsScript) {
         m_summary = shotSummary(board, shotId, kind, model, entityLibrary, script, m_error); m_token = fingerprint(m_summary); emit changed(); return m_error.isEmpty();
@@ -93,14 +107,47 @@ bool ProductionReview::reviewShot(const QJsonObject& board, const QString& shotI
     const auto target = nt::server::serverSaveTarget();
     if (!target && !m_call) { m_error = "Open a server timeline to review the shot's linked context."; emit changed(); return false; }
     const auto call = m_call; const auto serial = m_serial; const auto generation = m_generation; const auto timeline = m_timeline; const QPointer<ProductionReview> guard(this);
-    auto* worker = QThread::create([guard, timeline, serial, generation, target, call, board, shotId, kind, model, entityLibrary, script, scriptId, needsEntities, needsScript] {
+    auto* worker = QThread::create([guard, timeline, serial, generation, target, call, board, shotId, kind, model, entityLibrary, missingCastIds, script, scriptId, needsEntities, needsScript] {
         std::unique_ptr<nt::server::SessionRpcClient> server;
         if (target) { server = std::make_unique<nt::server::SessionRpcClient>(target->server, target->token); }
         const auto query = [&](const QString& name, const QJsonObject& input) { return call ? call(name, input) : server->query(name, input); };
         auto entities = entityLibrary; auto linkedScript = script; QString error;
         if (needsEntities) {
-            const auto response = query("assets.search", {{"query", ""}, {"page_size", 1000}, {"project_id", board.value("projectId").toString("default")}});
-            if (!response.ok()) { error = response.describe(); } else { entities = nt::aiassist::shotEntityLibrary(response.data.toObject().value("assets").toArray()); }
+            const auto isMissingAssetError = [](const nt::server::RpcResult& result) {
+                return result.error.code == u"NOT_FOUND" || result.error.code == u"FORBIDDEN" ||
+                       result.error.httpStatus == 404 || result.error.httpStatus == 403;
+            };
+            QJsonArray fetchedAssets;
+            if (!call && server) {
+                std::vector<std::pair<QString, QJsonObject>> batch;
+                batch.reserve(static_cast<std::size_t>(missingCastIds.size()));
+                for (const auto& entityId : missingCastIds) {
+                    batch.emplace_back(QStringLiteral("assets.get"), QJsonObject{{"id", entityId}});
+                }
+                for (const auto& response : server->queryAll(batch)) {
+                    if (response.ok()) {
+                        if (response.data.isObject()) { fetchedAssets.append(response.data.toObject()); }
+                    } else if (!isMissingAssetError(response)) {
+                        error = response.describe();
+                        break;
+                    }
+                }
+            } else {
+                for (const auto& entityId : missingCastIds) {
+                    const auto response = query("assets.get", {{"id", entityId}});
+                    if (response.ok()) {
+                        if (response.data.isObject()) { fetchedAssets.append(response.data.toObject()); }
+                    } else if (!isMissingAssetError(response)) {
+                        error = response.describe();
+                        break;
+                    }
+                }
+            }
+            if (error.isEmpty()) {
+                for (const auto& entry : nt::aiassist::shotEntityLibrary(fetchedAssets)) {
+                    entities.append(entry);
+                }
+            }
         }
         if (error.isEmpty() && needsScript) {
             const auto response = query("scripts.get", {{"id", scriptId}});

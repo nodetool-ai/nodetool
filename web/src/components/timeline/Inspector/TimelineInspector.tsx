@@ -7,8 +7,13 @@ import DeleteOutlineOutlinedIcon from "@mui/icons-material/DeleteOutlineOutlined
 import PermMediaOutlinedIcon from "@mui/icons-material/PermMediaOutlined";
 import ScheduleOutlinedIcon from "@mui/icons-material/ScheduleOutlined";
 import FolderOutlinedIcon from "@mui/icons-material/FolderOutlined";
+import LayersOutlinedIcon from "@mui/icons-material/LayersOutlined";
+import AnimationOutlinedIcon from "@mui/icons-material/AnimationOutlined";
+import PaletteOutlinedIcon from "@mui/icons-material/PaletteOutlined";
+import AutoFixHighOutlinedIcon from "@mui/icons-material/AutoFixHighOutlined";
+import MovieCreationOutlinedIcon from "@mui/icons-material/MovieCreationOutlined";
 
-import { DEFAULT_MODEL3D_STYLE, hasTimeRemap } from "@nodetool-ai/timeline";
+import { DEFAULT_MODEL3D_STYLE, hasTimeRemap, type TimelineClip } from "@nodetool-ai/timeline";
 import { useShallow } from "zustand/react/shallow";
 
 import { useTimelineUIStore } from "../../../stores/timeline/TimelineUIStore";
@@ -61,6 +66,16 @@ import { ClipTextStyleSection } from "./ClipTextStyleSection";
 import { ClipTransitionSection } from "./ClipTransitionSection";
 import { ClipVersionHistory } from "./ClipVersionHistory";
 import InspectorSearch from "./InspectorSearch";
+import {
+  ClipAiBody,
+  ClipColorBody,
+  ClipEffectControlsBody,
+  ClipMotionBody,
+  clipHasAiTools,
+  supportsColor,
+  supportsMotion
+} from "./TimelineClipPanels";
+import TimelineShotPanel, { isShotClip } from "../shot/TimelineShotPanel";
 
 // ── Styles ─────────────────────────────────────────────────────────────────
 
@@ -91,9 +106,143 @@ const NO_PARENT = "none";
 const clamp = (value: number, min: number, max: number) =>
   Math.min(max, Math.max(min, value));
 
+/**
+ * Consolidated clip sections (T2): embeds Effect Controls, Motion, Color, AI,
+ * and Shot inside the single Inspector pane so fixed layouts need no 7-tab
+ * right dock strip. Each section stays collapsed by default until opened.
+ */
+const ConsolidatedClipSections: React.FC<{ clip: TimelineClip }> = memo(
+  ({ clip }) => {
+    const { t } = useTranslation();
+    const [effectsOpen, setEffectsOpen] = usePersistedFold(
+      "inspector-effect-controls"
+    );
+    const [motionOpen, setMotionOpen] = usePersistedFold("inspector-motion");
+    const [colorOpen, setColorOpen] = usePersistedFold("inspector-color");
+    const [aiOpen, setAiOpen] = usePersistedFold("inspector-ai");
+    const [shotOpen, setShotOpen] = usePersistedFold("inspector-shot");
+
+    const showMotion = supportsMotion(clip);
+    const showColor = supportsColor(clip);
+    const showAi = clipHasAiTools(clip);
+    const showShot = isShotClip(clip);
+
+    return (
+      <>
+        <InspectorDivider />
+        <CollapsibleSection
+          title={
+            <InspectorSectionTitle
+              title={t("timelineRedesign.inspector.effectControls", {
+                defaultValue: "Effect Controls"
+              })}
+              icon={<LayersOutlinedIcon />}
+            />
+          }
+          open={effectsOpen}
+          onToggle={setEffectsOpen}
+          unmountOnExit
+        >
+          <FlexColumn gap={SPACING.xs} sx={{ minWidth: 0 }}>
+            <ClipEffectControlsBody clip={clip} />
+          </FlexColumn>
+        </CollapsibleSection>
+
+        {showMotion && (
+          <CollapsibleSection
+            title={
+              <InspectorSectionTitle
+                title={t("timelineRedesign.inspector.motion", {
+                  defaultValue: "Motion"
+                })}
+                icon={<AnimationOutlinedIcon />}
+              />
+            }
+            open={motionOpen}
+            onToggle={setMotionOpen}
+            unmountOnExit
+          >
+            <FlexColumn gap={SPACING.xs} sx={{ minWidth: 0 }}>
+              <ClipMotionBody clip={clip} />
+            </FlexColumn>
+          </CollapsibleSection>
+        )}
+
+        {showColor && (
+          <CollapsibleSection
+            title={
+              <InspectorSectionTitle
+                title={t("timelineRedesign.inspector.color", {
+                  defaultValue: "Color"
+                })}
+                icon={<PaletteOutlinedIcon />}
+              />
+            }
+            open={colorOpen}
+            onToggle={setColorOpen}
+            unmountOnExit
+          >
+            <FlexColumn gap={SPACING.xs} sx={{ minWidth: 0 }}>
+              <ClipColorBody clip={clip} />
+            </FlexColumn>
+          </CollapsibleSection>
+        )}
+
+        {showAi && (
+          <CollapsibleSection
+            title={
+              <InspectorSectionTitle
+                title={t("timelineRedesign.inspector.ai", {
+                  defaultValue: "AI"
+                })}
+                icon={<AutoFixHighOutlinedIcon />}
+              />
+            }
+            open={aiOpen}
+            onToggle={setAiOpen}
+            unmountOnExit
+          >
+            <FlexColumn
+              gap={SPACING.xs}
+              sx={{
+                minWidth: 0,
+                "& > *": { height: "auto", maxHeight: "none", overflow: "visible" }
+              }}
+            >
+              <ClipAiBody clip={clip} />
+            </FlexColumn>
+          </CollapsibleSection>
+        )}
+
+        {showShot && (
+          <CollapsibleSection
+            title={
+              <InspectorSectionTitle
+                title={t("timelineRedesign.inspector.shot", {
+                  defaultValue: "Shot"
+                })}
+                icon={<MovieCreationOutlinedIcon />}
+              />
+            }
+            open={shotOpen}
+            onToggle={setShotOpen}
+            unmountOnExit
+          >
+            <FlexColumn gap={SPACING.xs} sx={{ minWidth: 0 }}>
+              <TimelineShotPanel />
+            </FlexColumn>
+          </CollapsibleSection>
+        )}
+      </>
+    );
+  }
+);
+ConsolidatedClipSections.displayName = "ConsolidatedClipSections";
+
 // ── Component ──────────────────────────────────────────────────────────────
 
-const TimelineInspectorContent: React.FC = memo(() => {
+const TimelineInspectorContent: React.FC<{ consolidated?: boolean }> = memo(
+  ({ consolidated = false }) => {
   const { t } = useTranslation();
   const theme = useTheme();
 
@@ -381,6 +530,7 @@ const TimelineInspectorContent: React.FC = memo(() => {
         />
         <ClipGroupPanel clip={clip} onUngroup={handleUngroupChildren} />
         <ClipTransitionSection clip={clip} />
+        {consolidated && <ConsolidatedClipSections clip={clip} />}
       </Panel>
     );
   }
@@ -444,6 +594,7 @@ const TimelineInspectorContent: React.FC = memo(() => {
           </FlexColumn>
         </CollapsibleSection>
 
+        {consolidated && <ConsolidatedClipSections clip={clip} />}
       </Panel>
     );
   }
@@ -637,13 +788,25 @@ const TimelineInspectorContent: React.FC = memo(() => {
       {!isSounding && <ClipTransitionSection clip={clip} />}
 
       <ClipCompositionInfo clip={clip} />
+      {consolidated && <ConsolidatedClipSections clip={clip} />}
     </Panel>
   );
 });
 
 TimelineInspectorContent.displayName = "TimelineInspectorContent";
 
-export const TimelineInspector: React.FC = () => {
+export interface TimelineInspectorProps {
+  /**
+   * Embed Effect Controls, Motion, Color, AI, and Shot as collapsible sections
+   * inside the Inspector (used in fixed layouts; off in Custom dockable mode
+   * where those panels live in their own dock tabs).
+   */
+  consolidated?: boolean;
+}
+
+export const TimelineInspector: React.FC<TimelineInspectorProps> = ({
+  consolidated = false
+}) => {
   const contentRef = useRef<HTMLDivElement>(null);
   const selectedClipIds = useTimelineUIStore((state) => state.selectedClipIds);
   const selectedId =
@@ -659,7 +822,7 @@ export const TimelineInspector: React.FC = () => {
         gap={SPACING.none}
         sx={{ flex: 1, minHeight: 0 }}
       >
-        <TimelineInspectorContent />
+        <TimelineInspectorContent consolidated={consolidated} />
       </FlexColumn>
     </FlexColumn>
   );

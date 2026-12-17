@@ -824,7 +824,7 @@ export interface UiDocumentRef {
    * The document's id: `image_documents.id` for sketch, `timeline_sequences.id`
    * for timeline, `storyboards.id`, `scripts.id`, `js_scripts.id` for
    * `jsscript`, `workflows.id` for `workflow`, `applications.id` for
-   * `app`, `assets.id` for `svg`, `audio` and `document`, and the app run id (the app
+   * `app`, `assets.id` for `svg`, `audio`, `document` and `entity`, and the app run id (the app
    * instance, else the application) for `app_run`, a chat app being run.
    */
   id: string;
@@ -843,6 +843,7 @@ export type UiSurfaceType =
   | "svg"
   | "audio"
   | "document"
+  | "entity"
   | "chat"
   | "app_run";
 
@@ -866,6 +867,7 @@ export type ChatSource =
   | "svg_assistant"
   | "audio_assistant"
   | "document_assistant"
+  | "entity_assistant"
   | "app_run";
 
 export interface UiRunReference {

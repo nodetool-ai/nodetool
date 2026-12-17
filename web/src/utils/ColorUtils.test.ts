@@ -1,4 +1,4 @@
-import { hexToRgba, darkenHexColor } from "./ColorUtils";
+import { hexToRgba } from "./ColorUtils";
 
 describe("ColorUtils", () => {
   describe("hexToRgba", () => {
@@ -22,17 +22,6 @@ describe("ColorUtils", () => {
 
     it("handles short hex", () => {
       expect(hexToRgba("#f00", 1)).toMatch(/rgba\(255, 0, 0, 1\)/);
-    });
-  });
-
-  describe("darkenHexColor", () => {
-    it("darkens a color", () => {
-      const result = darkenHexColor("#ffffff", 10);
-      expect(result).not.toBe("#ffffff");
-    });
-
-    it("returns CSS variable unchanged", () => {
-      expect(darkenHexColor("var(--color)", 10)).toBe("var(--color)");
     });
   });
 });

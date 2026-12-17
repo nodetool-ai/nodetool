@@ -454,3 +454,60 @@ describe("showsToast", () => {
     expect(showsToast({ type: "error", alert: false })).toBe(false);
   });
 });
+
+describe("Chrome extension error notification linking", () => {
+  beforeEach(() => {
+    useNotificationStore.setState({
+      notifications: [],
+      lastDisplayedTimestamp: null
+    });
+  });
+
+  it("automatically adds a Browser extension settings action to Chrome extension errors", () => {
+    const { useSettingsPageStore } = jest.requireActual(
+      "../SettingsPageStore"
+    ) as typeof import("../SettingsPageStore");
+    useSettingsPageStore.setState({
+      section: "general",
+      anchor: null,
+      anchorRequestId: 0
+    });
+
+    act(() => {
+      useNotificationStore.getState().addNotification({
+        type: "error",
+        content:
+          "The NodeTool browser extension is not connected. Set it up in Settings → Integrations → Browser extension."
+      });
+    });
+
+    const [notification] = useNotificationStore.getState().notifications;
+    expect(notification.action?.label).toBe("Browser extension");
+    act(() => {
+      void notification.action?.onClick();
+    });
+    expect(useSettingsPageStore.getState()).toMatchObject({
+      section: "integrations",
+      anchor: "browser-extension"
+    });
+  });
+
+  it("preserves a caller-provided action and skips non-extension errors", () => {
+    const customAction = { label: "Retry", onClick: jest.fn() };
+    act(() => {
+      useNotificationStore.getState().addNotification({
+        type: "error",
+        content: "The NodeTool browser extension is not connected.",
+        action: customAction
+      });
+      useNotificationStore.getState().addNotification({
+        type: "error",
+        content: "401 Incorrect API key provided"
+      });
+    });
+
+    const [first, second] = useNotificationStore.getState().notifications;
+    expect(first.action).toBe(customAction);
+    expect(second.action).toBeUndefined();
+  });
+});

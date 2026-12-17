@@ -17,9 +17,10 @@
 
 import { spawn, type ChildProcessByStdio } from "node:child_process";
 import { EventEmitter } from "node:events";
+import { win32 as win32Path } from "node:path";
 import type { Readable, Writable } from "node:stream";
 
-import { isNamedPipePath } from "./endpoint.js";
+import { isNamedPipePath, windowsSystem32Binary } from "./endpoint.js";
 import { BACKLOG_FULL, ClientErrorCode, DaemonError, NOT_LISTENING } from "./errors.js";
 import { stopped } from "./launch.js";
 
@@ -192,8 +193,9 @@ public static class NodetoolVerifiedPipeBridge {
 `.trim();
 
 function defaultSpawnWindowsBridge(pipePath: string): WindowsPipeBridgeProcess {
+  const powershell = windowsSystem32Binary(win32Path.join("WindowsPowerShell", "v1.0", "powershell.exe"));
   return spawn(
-    "powershell.exe",
+    powershell,
     ["-NoProfile", "-NonInteractive", "-Command", WINDOWS_VERIFIED_PIPE_BRIDGE_PS],
     {
       windowsHide: true,

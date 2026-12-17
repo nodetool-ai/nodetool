@@ -497,7 +497,7 @@ describe("StoryboardBoard direct guard", () => {
     renderBoard(onDirect);
 
     // With shots on the board the form is folded behind the toolbar.
-    await user.click(screen.getByRole("button", { name: /Board settings/ }));
+    await user.click(screen.getByRole("button", { name: /Brief & style/ }));
     // The button relabels once shots exist.
     await user.click(screen.getByRole("button", { name: "Direct again" }));
 
@@ -615,17 +615,17 @@ describe("StoryboardBoard download", () => {
 });
 
 describe("StoryboardBoard toolbar", () => {
-  it("summarises the board and folds the form away once it has shots", async () => {
+  it("folds Brief & style away once the board has shots and omits the long summary line", async () => {
     mockShots = [makeShot("s1"), makeShot("s2")];
     const user = userEvent.setup();
     renderBoard(jest.fn());
 
     expect(screen.getByText("My film")).toBeInTheDocument();
-    expect(screen.getByText("2 shots")).toBeInTheDocument();
+    expect(screen.queryByText("2 shots")).not.toBeInTheDocument();
     // Folded: the screenplay fields are out of the DOM until asked for.
     expect(screen.queryByTestId("lang-model")).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: /Board settings/ }));
+    await user.click(screen.getByRole("button", { name: /Brief & style/ }));
     expect(await screen.findByTestId("lang-model")).toBeInTheDocument();
   });
 
@@ -634,34 +634,33 @@ describe("StoryboardBoard toolbar", () => {
     renderBoard(jest.fn());
 
     expect(screen.getByTestId("lang-model")).toBeInTheDocument();
-    expect(screen.getByText("0 shots")).toBeInTheDocument();
   });
 
-  it("closes board settings from the settings panel", async () => {
+  it("closes Brief & style from the settings panel", async () => {
     mockShots = [makeShot("s1")];
     const user = userEvent.setup();
     renderBoard(jest.fn());
 
-    await user.click(screen.getByRole("button", { name: /Board settings/ }));
+    await user.click(screen.getByRole("button", { name: /Brief & style/ }));
     await user.click(
-      screen.getByRole("button", { name: "Close board settings" })
+      screen.getByRole("button", { name: "Close brief & style" })
     );
 
     expect(
       screen.queryByRole("combobox", { name: "Still model" })
     ).not.toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "Board settings" })
+      screen.getByRole("button", { name: "Brief & style" })
     ).toHaveAttribute("aria-expanded", "false");
   });
 
-  it("does not put render model pickers in board settings", async () => {
+  it("does not put render model pickers in Brief & style", async () => {
     boardModels = { imageModel: null, videoModel: null };
     mockShots = [makeShot("s1")];
     const user = userEvent.setup();
     renderBoard(jest.fn());
 
-    await user.click(screen.getByRole("button", { name: /Board settings/ }));
+    await user.click(screen.getByRole("button", { name: /Brief & style/ }));
 
     expect(
       screen.queryByRole("button", { name: "Still model" })
@@ -669,19 +668,19 @@ describe("StoryboardBoard toolbar", () => {
     expect(screen.queryByText("Clip model")).not.toBeInTheDocument();
   });
 
-  it("renders the render actions on the toolbar", () => {
+  it("renders the render actions on the toolbar using natural counts", () => {
     mockShots = [makeShot("s1")];
     renderBoard(jest.fn());
 
     expect(
-      screen.getByRole("button", { name: "Render stills (1)" })
+      screen.getByRole("button", { name: "Render 1 still" })
     ).toBeEnabled();
     expect(
-      screen.getByRole("button", { name: "Render stills (1)" })
+      screen.getByRole("button", { name: "Render 1 still" })
     ).toHaveAttribute("aria-current", "step");
     // A clip renders from references, so it does not wait for the still.
     expect(
-      screen.getByRole("button", { name: "Render clips (1)" })
+      screen.getByRole("button", { name: "Render 1 clip" })
     ).toBeEnabled();
     expect(
       screen.getByRole("button", { name: "Create timeline" })
@@ -694,18 +693,18 @@ describe("StoryboardBoard toolbar", () => {
     const user = userEvent.setup();
     renderBoard(jest.fn());
 
-    // One column fills the width at any card size.
+    // One column fills the width without a card-size slider.
     expect(screen.queryByRole("slider")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Add shot" })).toBeEnabled();
+    expect(screen.getAllByRole("button", { name: "Add shot" })[0]).toBeEnabled();
     expect(screen.getByRole("button", { name: "Slideshow" })).toBeEnabled();
-    const settings = screen.getByRole("button", { name: "Board settings" });
+    const settings = screen.getByRole("button", { name: "Brief & style" });
     expect(settings).toHaveAttribute("aria-expanded", "false");
     // The buttons that spend money keep their labels.
     expect(
-      screen.getByRole("button", { name: "Render stills (1)" })
+      screen.getByRole("button", { name: "Render 1 still" })
     ).toBeEnabled();
     expect(
-      screen.getByRole("button", { name: "Render clips (1)" })
+      screen.getByRole("button", { name: "Render 1 clip" })
     ).toBeEnabled();
 
     await user.click(settings);
@@ -723,7 +722,7 @@ describe("StoryboardBoard toolbar", () => {
     renderBoard(jest.fn());
 
     expect(
-      screen.getByRole("button", { name: "Render clips (1)" })
+      screen.getByRole("button", { name: "Render 1 clip" })
     ).toHaveAttribute("aria-current", "step");
     expect(
       screen.getByRole("button", { name: "Render stills" })
@@ -741,13 +740,14 @@ describe("StoryboardBoard toolbar", () => {
         ...makeShot("s2"),
         status: "keyframe_ready",
         keyframe: { type: "image", asset_id: "still-2" },
+        // SAFETY: a partial coverage record: the board reads only shot_id and start_seconds.
         covered_by: { shot_id: "s1", start_seconds: 2 } as Shot["covered_by"]
       }
     ];
     renderBoard(jest.fn());
 
     expect(
-      screen.getByRole("button", { name: "Render clips (1)" })
+      screen.getByRole("button", { name: "Render 1 clip" })
     ).toBeInTheDocument();
   });
 
@@ -762,7 +762,7 @@ describe("StoryboardBoard toolbar", () => {
     renderBoard(jest.fn());
 
     expect(
-      screen.getByRole("button", { name: "Render clips (1)" })
+      screen.getByRole("button", { name: "Render 1 clip" })
     ).toHaveAttribute("aria-current", "step");
   });
 
@@ -771,7 +771,7 @@ describe("StoryboardBoard toolbar", () => {
     renderBoard(jest.fn());
 
     expect(
-      screen.getByRole("button", { name: "Render clips (1)" })
+      screen.getByRole("button", { name: "Render 1 clip" })
     ).toHaveAttribute("aria-current", "step");
     expect(
       screen.getByRole("button", { name: "Render stills" })
@@ -790,7 +790,7 @@ describe("StoryboardBoard toolbar", () => {
     renderBoard(jest.fn());
 
     expect(
-      screen.getByRole("button", { name: "Render clips (1)" })
+      screen.getByRole("button", { name: "Render 1 clip" })
     ).not.toHaveAttribute("aria-current");
   });
 
@@ -803,7 +803,7 @@ describe("StoryboardBoard toolbar", () => {
     expect(
       screen.queryByRole("button", { name: "Still model" })
     ).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Render stills (1)" }));
+    await user.click(screen.getByRole("button", { name: "Render 1 still" }));
     expect(
       screen.getByRole("dialog", { name: /Render stills/ })
     ).toBeInTheDocument();
@@ -823,13 +823,14 @@ describe("StoryboardBoard toolbar", () => {
     const user = userEvent.setup();
     renderBoard(jest.fn());
 
-    await user.click(screen.getByRole("button", { name: "Render stills (1)" }));
+    await user.click(screen.getByRole("button", { name: "Render 1 still" }));
     await user.click(screen.getByRole("button", { name: "Render stills" }));
 
     expect(mockGenerateKeyframe).toHaveBeenCalledWith(
       "board-1",
       mockShots[0],
       expect.objectContaining(
+        // SAFETY: the model object is passed to objectContaining as a plain record.
         boardModels.imageModel as Record<string, unknown>
       ),
       expect.any(String)
@@ -853,7 +854,7 @@ describe("StoryboardBoard toolbar", () => {
     const user = userEvent.setup();
     renderBoard(jest.fn());
 
-    await user.click(screen.getByRole("button", { name: "Render clips (2)" }));
+    await user.click(screen.getByRole("button", { name: "Render 2 clips" }));
     expect(
       screen.getByRole("dialog", { name: /Render clips/ })
     ).toBeInTheDocument();
@@ -893,7 +894,7 @@ describe("StoryboardBoard toolbar", () => {
     const user = userEvent.setup();
     renderBoard(jest.fn());
 
-    await user.click(screen.getByRole("button", { name: "Render clips (1)" }));
+    await user.click(screen.getByRole("button", { name: "Render 1 clip" }));
 
     expect(screen.getByRole("button", { name: "Render clips" })).toBeDisabled();
   });
@@ -920,7 +921,7 @@ describe("StoryboardBoard toolbar", () => {
     const user = userEvent.setup();
     renderBoard(jest.fn());
 
-    await user.click(screen.getByRole("button", { name: "Render clips (2)" }));
+    await user.click(screen.getByRole("button", { name: "Render 2 clips" }));
     await user.click(screen.getByRole("button", { name: "Render clips" }));
 
     expect(mockGenerateClip).toHaveBeenNthCalledWith(
@@ -939,7 +940,7 @@ describe("StoryboardBoard toolbar", () => {
     );
   });
 
-  it("updates the confirmation price when the batch model changes", async () => {
+  it("updates the confirmation price when the batch model changes while keeping the button label clean", async () => {
     mockShots = [makeShot("s1"), makeShot("s2")];
     mockImageSelection = {
       id: "fal-ai/flux/premium",
@@ -947,6 +948,7 @@ describe("StoryboardBoard toolbar", () => {
     };
     mockPrice.mockImplementation((model: unknown) => ({
       unit_price:
+        // SAFETY: the price lookup receives a model object that carries an id.
         (model as { id?: string }).id === "fal-ai/flux/premium" ? 1 : 0.01,
       billing_unit: "images",
       currency: "USD",
@@ -955,9 +957,7 @@ describe("StoryboardBoard toolbar", () => {
     const user = userEvent.setup();
     renderBoard(jest.fn());
 
-    await user.click(
-      screen.getByRole("button", { name: "Render stills (2) · ~$0.02" })
-    );
+    await user.click(screen.getByRole("button", { name: "Render 2 stills" }));
     await user.click(screen.getByRole("button", { name: "Still model" }));
 
     expect(
@@ -965,9 +965,7 @@ describe("StoryboardBoard toolbar", () => {
     ).toBeEnabled();
   });
 
-  it("puts each batch's price on its own button", () => {
-    // Two keyframe-mode shots await a still; only the one already holding a
-    // keyframe can be animated, so the two buttons quote different batches.
+  it("keeps inline cost off the toolbar buttons while pricing each batch in the confirm dialog", async () => {
     mockShots = [
       { ...makeShot("s1"), render_mode: "keyframe" },
       { ...makeShot("s2"), render_mode: "keyframe" },
@@ -990,14 +988,19 @@ describe("StoryboardBoard toolbar", () => {
       source: "bundle"
     }));
 
+    const user = userEvent.setup();
     renderBoard(jest.fn());
 
-    // The figure is the batch, not one shot — and each button quotes its own.
+    const stillsBtn = screen.getByRole("button", { name: "Render 2 stills" });
+    const clipsBtn = screen.getByRole("button", { name: "Render 1 clip" });
+    expect(stillsBtn).toBeEnabled();
+    expect(clipsBtn).toBeEnabled();
+    expect(stillsBtn.textContent).not.toContain("$");
+    expect(clipsBtn.textContent).not.toContain("$");
+
+    await user.click(stillsBtn);
     expect(
-      screen.getByRole("button", { name: "Render stills (2) · ~$0.02" })
-    ).toBeEnabled();
-    expect(
-      screen.getByRole("button", { name: "Render clips (1) · ~$0.50" })
+      screen.getByRole("button", { name: "Render stills · ~$0.02" })
     ).toBeEnabled();
 
     boardModels = { imageModel: null, videoModel: null };
@@ -1068,16 +1071,26 @@ describe("StoryboardBoard keyboard navigation", () => {
     expect(mockSelectShot).toHaveBeenLastCalledWith("board-1", "s1");
   });
 
-  it("selects a clicked card and opens the slideshow on it", async () => {
+  it("selects a clicked card without launching fullscreen slideshow, plays on Space, and opens edit on Enter", async () => {
     activeShot = "s1";
     renderBoard(jest.fn());
     expect(screen.queryByTestId("slideshow")).not.toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("button", { name: "s2" }));
     expect(mockSelectShot).toHaveBeenCalledWith("board-1", "s2");
+    expect(screen.queryByTestId("slideshow")).not.toBeInTheDocument();
+
+    const grid = screen.getByRole("group", { name: "Storyboard shots" });
+    fireEvent.keyDown(grid, { key: " " });
     expect(screen.getByTestId("slideshow")).toHaveAttribute(
       "data-start-shot-id",
-      "s2"
+      "s1"
+    );
+
+    fireEvent.keyDown(grid, { key: "Enter" });
+    expect(screen.getByTestId("shot-edit-panel")).toHaveAttribute(
+      "data-shot-id",
+      "s1"
     );
   });
 
@@ -1197,7 +1210,7 @@ describe("StoryboardBoard scene headers", () => {
     expect(screen.getByText("EXT. STREET — NIGHT")).toBeInTheDocument();
   });
 
-  it("captions every card with the derived Scene N | Shot N", () => {
+  it("captions every card with Shot N (without repeating the Scene header)", () => {
     mockScenes = [
       { type: "scene", id: "sc-a", slugline: "INT. FLAT — DAY" },
       { type: "scene", id: "sc-b", slugline: "EXT. STREET — NIGHT" }
@@ -1209,12 +1222,11 @@ describe("StoryboardBoard scene headers", () => {
     ];
     renderBoard(jest.fn());
 
-    // The board builds these in one pass; `displayNumber` is the definition.
     for (const shot of mockShots) {
-      const { scene, shot: n } = displayNumber(shot, mockShots);
+      const { shot: n } = displayNumber(shot, mockShots);
       expect(screen.getByRole("button", { name: shot.id })).toHaveAttribute(
         "data-caption",
-        `Scene ${scene} | Shot ${n}`
+        `Shot ${n}`
       );
     }
   });
@@ -1478,14 +1490,11 @@ describe("StoryboardBoard linked timeline", () => {
 });
 
 describe("StoryboardBoard selection", () => {
-  it("opens the inspector for the selected shot", () => {
+  it("does not mount the legacy ShotInspector bottom footer when a shot is selected", () => {
     mockShots = [makeShot("s1")];
-    renderBoard(jest.fn());
-    expect(screen.queryByTestId("shot-inspector")).not.toBeInTheDocument();
-
     activeShot = "s1";
     renderBoard(jest.fn());
-    expect(screen.getAllByTestId("shot-inspector").length).toBeGreaterThan(0);
+    expect(screen.queryByTestId("shot-inspector")).not.toBeInTheDocument();
     activeShot = null;
   });
 });
@@ -1606,9 +1615,31 @@ describe("StoryboardBoard quick search", () => {
     mockShots = [kettle, door];
   };
 
+  const expandSearch = async () => {
+    await userEvent.click(
+      screen.getByRole("button", { name: "Search shots by title or description" })
+    );
+  };
+
+  it("collapses search to an icon below 12 shots and auto-expands from 12 shots up", () => {
+    seedShots();
+    const { unmount } = renderBoard(jest.fn());
+    expect(
+      screen.queryByRole("textbox", { name: "Search shots by title or description" })
+    ).not.toBeInTheDocument();
+    unmount();
+
+    mockShots = Array.from({ length: 12 }, (_, idx) => makeShot(`s-${idx + 1}`));
+    renderBoard(jest.fn());
+    expect(
+      screen.getByRole("textbox", { name: "Search shots by title or description" })
+    ).toBeInTheDocument();
+  });
+
   it("shows only the shots that match and turns off reordering", async () => {
     seedShots();
     renderBoard(jest.fn());
+    await expandSearch();
 
     await userEvent.type(
       screen.getByRole("textbox", { name: "Search shots by title or description" }),
@@ -1626,6 +1657,7 @@ describe("StoryboardBoard quick search", () => {
   it("says so when nothing matches", async () => {
     seedShots();
     renderBoard(jest.fn());
+    await expandSearch();
 
     await userEvent.type(
       screen.getByRole("textbox", { name: "Search shots by title or description" }),
@@ -1640,6 +1672,7 @@ describe("StoryboardBoard quick search", () => {
     seedShots();
     mockSelectShot.mockClear();
     renderBoard(jest.fn());
+    await expandSearch();
 
     await userEvent.type(
       screen.getByRole("textbox", { name: "Search shots by title or description" }),
@@ -1673,26 +1706,64 @@ describe("StoryboardBoard in the document bar", () => {
       </ThemeProvider>
     );
 
-  it("moves the header into the bar", () => {
+  it("moves the header into the bar, hides Clips|Stills without clips, and drops duplicate Title in Brief & style", async () => {
     mockShots = [makeShot("s1")];
+    const user = userEvent.setup();
     renderInBar();
     const toolbar = screen.getByRole("toolbar", { name: "document bar" });
 
     expect(toolbar).toHaveTextContent("Saved");
     expect(
-      within(toolbar).getByRole("button", { name: /render stills/i })
+      within(toolbar).getByRole("button", { name: "Render 1 still" })
     ).toBeInTheDocument();
     expect(
       within(toolbar).getByRole("button", { name: "Render options" })
     ).toBeInTheDocument();
     expect(
-      within(toolbar).getByRole("button", { name: "Board settings" })
+      within(toolbar).getByRole("button", { name: "Brief & style" })
     ).toBeInTheDocument();
-    // The header rows are gone: no labelled Preview or Slideshow buttons.
+    expect(
+      within(toolbar).queryByRole("button", { name: "Clips" })
+    ).not.toBeInTheDocument();
+    // No persistent canvas timeline hint or duplicate second toolbar row.
+    expect(
+      screen.queryByText("Render media for shots before adding them to the timeline.")
+    ).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Slideshow" })).toBeNull();
+    expect(screen.getByTestId("add-shot-card")).toBeInTheDocument();
+
+    await user.click(within(toolbar).getByRole("button", { name: "Brief & style" }));
+    expect(screen.queryByLabelText("Title")).not.toBeInTheDocument();
   });
 
-  it("swaps the grid for the preview in Preview mode", async () => {
+  it("promotes the primary CTA to Create timeline or Open timeline once all shots are rendered", () => {
+    mockShots = [
+      {
+        ...makeShot("s1"),
+        status: "rendered",
+        keyframe: { type: "image", asset_id: "still-1" },
+        clip: { type: "video", asset_id: "clip-1" }
+      }
+    ];
+    const first = renderInBar();
+    const toolbar = screen.getByRole("toolbar", { name: "document bar" });
+    expect(
+      within(toolbar).getByRole("button", { name: "Create timeline" })
+    ).toBeEnabled();
+    expect(
+      within(toolbar).getByRole("button", { name: "Clips" })
+    ).toBeInTheDocument();
+    first.unmount();
+
+    mockTimelineId = "timeline-1";
+    renderInBar();
+    const toolbarLinked = screen.getByRole("toolbar", { name: "document bar" });
+    expect(
+      within(toolbarLinked).getByRole("button", { name: "Open timeline" })
+    ).toBeEnabled();
+  });
+
+  it("swaps the grid for the preview in Cut mode", async () => {
     mockShots = [
       {
         ...makeShot("s1"),
@@ -1704,7 +1775,7 @@ describe("StoryboardBoard in the document bar", () => {
     const grid = screen.getByRole("group", { name: /shots/i });
     expect(grid).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Preview" }));
+    await user.click(screen.getByRole("button", { name: "Cut" }));
 
     expect(await screen.findByTestId("storyboard-preview")).toBeInTheDocument();
     expect(screen.queryByRole("group", { name: /shots/i })).toBeNull();

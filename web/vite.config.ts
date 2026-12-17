@@ -3,6 +3,7 @@ import type { Plugin as EsbuildPlugin } from "esbuild";
 import react from "@vitejs/plugin-react";
 import svgr from "vite-plugin-svgr";
 import { execSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -30,6 +31,11 @@ const GIT_COMMIT_HASH =
   process.env.GIT_COMMIT_HASH ?? runGit("git rev-parse --short HEAD") ?? "unknown";
 const BUILD_NUMBER =
   process.env.BUILD_NUMBER ?? runGit("git rev-list --count HEAD") ?? "0";
+// The release workflow writes the tag's version into web/package.json before
+// it builds, so the app reports the version it shipped as.
+const APP_VERSION: string = JSON.parse(
+  readFileSync(resolve(configDir, "package.json"), "utf8")
+).version;
 
 // The in-browser workflow runner (web/src/lib/workflow/browserWorkflowRunner.ts)
 // lazily imports @nodetool-ai/workflow-runner + @nodetool-ai/base-nodes so a
@@ -314,6 +320,7 @@ export default defineConfig(async ({ mode }) => {
 
   return {
     define: {
+      __APP_VERSION__: JSON.stringify(APP_VERSION),
       __GIT_COMMIT_HASH__: JSON.stringify(GIT_COMMIT_HASH),
       __BUILD_NUMBER__: JSON.stringify(BUILD_NUMBER)
     },

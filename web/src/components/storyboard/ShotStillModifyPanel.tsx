@@ -21,19 +21,23 @@ import { useTranslation } from "react-i18next";
 import type { Shot, ShotModelRef } from "@nodetool-ai/protocol";
 import { entitiesForShot } from "@nodetool-ai/protocol";
 
+import ArrowDropDownIcon from "@mui/icons-material/ArrowDropDown";
 import {
   Box,
   Caption,
   Chip,
+  CloseButton,
   EditorButton,
+  EditorMenu,
   FlexColumn,
   FlexRow,
   FormField,
   LabeledSwitch,
+  MenuItemPrimitive,
   ResponsiveImage,
   SelectField,
   Slider,
-  TabGroup,
+  Text,
   TextArea,
   TextInput,
   ToggleGroup,
@@ -76,7 +80,9 @@ import { mediaRefFromAsset } from "../../utils/mediaRef";
 import { getErrorMessage } from "../../utils/errorHandling";
 import type { ImageModelValue } from "../../stores/ApiTypes";
 
-type ModifyTab = "edit" | "upscale" | "reframe" | "adjust";
+export type StillModifyMode = "edit" | "upscale" | "reframe" | "adjust";
+
+type ModifyTab = StillModifyMode;
 
 /**
  * The catalog task each model-backed change needs. A whole-image edit needs
@@ -170,14 +176,31 @@ const whenShotSettles = (shotId: string, done: () => void): void => {
 interface ShotStillModifyPanelProps {
   boardId: string;
   shot: Shot;
+  /** Controlled active edit mode (driven by ShotEditPanel's `Edit still ▾` menu). */
+  mode?: StillModifyMode;
+  onModeChange?: (mode: StillModifyMode) => void;
+  /** Optional close handler when opened from the `Edit still ▾` menu. */
+  onClose?: () => void;
 }
 
 const ShotStillModifyPanelInner: React.FC<ShotStillModifyPanelProps> = ({
   boardId,
-  shot
+  shot,
+  mode,
+  onModeChange,
+  onClose
 }) => {
   const { t, i18n } = useTranslation();
-  const [tab, setTab] = useState<ModifyTab>("edit");
+  const [internalTab, setInternalTab] = useState<ModifyTab>("edit");
+  const [modeMenuAnchor, setModeMenuAnchor] = useState<HTMLElement | null>(null);
+  const tab = mode ?? internalTab;
+  const setTab = useCallback(
+    (next: ModifyTab) => {
+      setInternalTab(next);
+      onModeChange?.(next);
+    },
+    [onModeChange]
+  );
   const [editModel, setEditModel] = useState<ImageModelValue | null>(
     () => rememberedFor("image_to_image") ?? rememberedFor("inpainting")
   );
@@ -460,33 +483,73 @@ const ShotStillModifyPanelInner: React.FC<ShotStillModifyPanelProps> = ({
     adjustment.contrast !== 100 ||
     adjustment.saturation !== 100;
 
+  const modeOptions: { value: ModifyTab; label: string }[] = [
+    {
+      value: "edit",
+      label: t("screens4_19.storyboard.shotStillModify.tabs.edit")
+    },
+    {
+      value: "upscale",
+      label: t("screens4_19.storyboard.shotStillModify.tabs.upscale")
+    },
+    {
+      value: "reframe",
+      label: t("screens4_19.storyboard.shotStillModify.tabs.reframe")
+    },
+    {
+      value: "adjust",
+      label: t("screens4_19.storyboard.shotStillModify.tabs.adjust")
+    }
+  ];
+  const currentModeLabel =
+    modeOptions.find((option) => option.value === tab)?.label ?? tab;
+
   return (
     <FlexColumn gap={SPACING.md} data-testid="shot-still-modify">
-      <TabGroup
-        tabs={[
-          {
-            value: "edit",
-            label: t("screens4_19.storyboard.shotStillModify.tabs.edit")
-          },
-          {
-            value: "upscale",
-            label: t("screens4_19.storyboard.shotStillModify.tabs.upscale")
-          },
-          {
-            value: "reframe",
-            label: t("screens4_19.storyboard.shotStillModify.tabs.reframe")
-          },
-          {
-            value: "adjust",
-            label: t("screens4_19.storyboard.shotStillModify.tabs.adjust")
-          }
-        ]}
-        value={tab}
-        onChange={(value) => setTab(value as ModifyTab)}
-        size="small"
-        fullWidth
-        aria-label={t("screens4_19.storyboard.shotStillModify.changeStill")}
-      />
+      <FlexRow align="center" justify="space-between" gap={SPACING.sm}>
+        <FlexRow align="center" gap={SPACING.sm}>
+          <Text size="small" weight={500}>
+            {currentModeLabel}
+          </Text>
+          <EditorButton
+            size="small"
+            variant="outlined"
+            endIcon={<ArrowDropDownIcon />}
+            aria-haspopup="menu"
+            aria-expanded={modeMenuAnchor !== null}
+            onClick={(event) => setModeMenuAnchor(event.currentTarget)}
+          >
+            {t("screens4_16.shotEditPanel.editStill", {
+              defaultValue: "Edit still"
+            })}
+          </EditorButton>
+          <EditorMenu
+            open={modeMenuAnchor !== null}
+            anchorEl={modeMenuAnchor}
+            onClose={() => setModeMenuAnchor(null)}
+          >
+            {modeOptions.map((option) => (
+              <MenuItemPrimitive
+                key={option.value}
+                label={option.label}
+                selected={option.value === tab}
+                onClick={() => {
+                  setModeMenuAnchor(null);
+                  setTab(option.value);
+                }}
+              />
+            ))}
+          </EditorMenu>
+        </FlexRow>
+        {onClose && (
+          <CloseButton
+            tooltip={t("screens4_16.shotEditPanel.closeEditStill", {
+              defaultValue: "Close still editor"
+            })}
+            onClick={onClose}
+          />
+        )}
+      </FlexRow>
 
       {tab === "edit" && (
         <FlexColumn gap={SPACING.md}>

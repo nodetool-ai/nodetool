@@ -15,6 +15,13 @@ export const assetGridStyles = (theme: Theme) => {
       overflow: "hidden",
       containerType: "inline-size"
     },
+    "&.asset-grid-compact-drawer": {
+      marginTop: 0,
+      flex: 1,
+      ".dropzone": {
+        maxHeight: "none"
+      }
+    },
 
     // DROPZONE
     // minHeight: 0 lets this flex child shrink to the remaining viewport.

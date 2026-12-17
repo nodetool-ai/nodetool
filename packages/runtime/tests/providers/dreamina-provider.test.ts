@@ -1044,4 +1044,121 @@ describe("DreaminaProvider", () => {
       await assertion;
     });
   });
+
+  describe("concurrent generation", () => {
+    it("coalesces cold config fetches, submits 4 concurrent images in parallel without mixing outputs, and isolates errors/aborts", async () => {
+      vi.useFakeTimers();
+      let configCalls = 0;
+      const jobs = new Map<string, { prompt: string; pollsRemaining: number }>();
+
+      setDreaminaPageRunner({
+        async evaluate(expression: string) {
+          if (expression.includes(LOGIN_CHECK)) return LOGGED_IN;
+          const request = JSON.parse(/const a = (\{.*?\});\n/s.exec(expression)![1]);
+          const url = new URL(request.url);
+          const body = JSON.parse(request.body);
+          if (url.pathname.endsWith("get_common_config")) {
+            configCalls += 1;
+            return { ret: "0", data: CONFIG };
+          }
+          if (url.pathname.endsWith("aigc_draft/generate")) {
+            const prompt = JSON.parse(body.draft_content).component_list[0].abilities.generate.core_param.prompt;
+            jobs.set(body.submit_id, { prompt, pollsRemaining: 2 });
+            return { ret: "0", data: {} };
+          }
+          const submitId = body.submit_ids[0] as string;
+          const job = jobs.get(submitId)!;
+          if (job.prompt === "fail-me") {
+            return { ret: "0", data: { [submitId]: { task: { status: 30 }, fail_code: "4001", fail_msg: "Rejected prompt" } } };
+          }
+          if (job.pollsRemaining > 0) {
+            job.pollsRemaining -= 1;
+            return { ret: "0", data: { [submitId]: { task: { status: 20 } } } };
+          }
+          return {
+            ret: "0",
+            data: {
+              [submitId]: {
+                task: { status: 50 },
+                item_list: [{ image: { large_images: [{ image_url: `https://example.com/${encodeURIComponent(job.prompt)}.png` }] } }]
+              }
+            }
+          };
+        }
+      });
+
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (input: string | URL) => {
+          const url = String(input);
+          const name = decodeURIComponent(url.slice(url.lastIndexOf("/") + 1, -4));
+          return new Response(new Uint8Array(Buffer.from(`DREAMINA:${name}`)));
+        })
+      );
+
+      const provider = new DreaminaProvider();
+      const abortController = new AbortController();
+
+      const p1 = provider.textToImage({ model: IMAGE_MODEL, prompt: "shot-a" });
+      const p2 = provider.textToImage({ model: IMAGE_MODEL, prompt: "fail-me" });
+      const p3 = provider.textToImage({ model: IMAGE_MODEL, prompt: "abort-me", signal: abortController.signal });
+      const p4 = provider.textToImage({ model: IMAGE_MODEL, prompt: "shot-d" });
+
+      setTimeout(() => abortController.abort(new Error("stop")), 1_000);
+
+      const settled = Promise.allSettled([p1, p2, p3, p4]);
+      await vi.advanceTimersByTimeAsync(20_000);
+      const outcomes = await settled;
+
+      expect(configCalls).toBe(1);
+      expect(jobs.size).toBe(4);
+      expect(outcomes[0]).toEqual({ status: "fulfilled", value: new Uint8Array(Buffer.from("DREAMINA:shot-a")) });
+      expect(outcomes[1].status).toBe("rejected");
+      expect((outcomes[1] as PromiseRejectedResult).reason.message).toMatch(/Rejected prompt/);
+      expect(outcomes[2].status).toBe("rejected");
+      expect((outcomes[2] as PromiseRejectedResult).reason.message).toMatch(/aborted/i);
+      expect(outcomes[3]).toEqual({ status: "fulfilled", value: new Uint8Array(Buffer.from("DREAMINA:shot-d")) });
+    });
+
+    it("cancels before paid submission and during a stalled history poll without waiting for request timeout", async () => {
+      vi.useFakeTimers();
+      let generateCalls = 0;
+      let releaseConfig!: () => void;
+      setDreaminaPageRunner({
+        async evaluate(expression: string) {
+          if (expression.includes(LOGIN_CHECK)) return LOGGED_IN;
+          const request = JSON.parse(/const a = (\{.*?\});\n/s.exec(expression)![1]);
+          const url = new URL(request.url);
+          if (url.pathname.endsWith("get_common_config")) {
+            await new Promise<void>((r) => { releaseConfig = r; });
+            return { ret: "0", data: CONFIG };
+          }
+          if (url.pathname.endsWith("aigc_draft/generate")) {
+            generateCalls += 1;
+            return { ret: "0", data: {} };
+          }
+          // Stall history poll forever.
+          return new Promise(() => undefined);
+        }
+      });
+
+      const provider = new DreaminaProvider();
+      const preCtrl = new AbortController();
+      const preAborted = provider.textToImage({ model: IMAGE_MODEL, prompt: "skip-submit", signal: preCtrl.signal });
+      await vi.waitFor(() => expect(releaseConfig).toBeDefined());
+      preCtrl.abort(new Error("stop before submit"));
+      releaseConfig();
+      await expect(preAborted).rejects.toThrow(/aborted/i);
+      expect(generateCalls).toBe(0);
+
+      // Now submit succeeds, then history poll stalls; abort rejects immediately without waiting 45s.
+      const pollCtrl = new AbortController();
+      const stalledPoll = provider.textToImage({ model: IMAGE_MODEL, prompt: "stall-poll", signal: pollCtrl.signal });
+      const pollAssertion = expect(stalledPoll).rejects.toThrow(/aborted/i);
+      await vi.advanceTimersByTimeAsync(2_600);
+      expect(generateCalls).toBe(1);
+      pollCtrl.abort(new Error("stop during stalled poll"));
+      await pollAssertion;
+    });
+  });
 });

@@ -1,0 +1,152 @@
+name: Release Native Apps
+
+# Build the native apps that ship outside the Electron desktop app and attach
+# them to their own GitHub release. Today that is the native timeline with its
+# NodeTool server inside (native-timeline-release.yml). The desktop Release
+# workflow (release.yaml) ships only the Electron app.
+#
+# Push a tag like `native-v0.8.23` to cut a native release. The version after
+# `native-v` names the downloads. Run the workflow manually on a branch, with
+# the version input, to keep the packages as workflow artifacts for 7 days
+# without publishing.
+#
+# Recovery: dispatch this workflow on the existing `native-v*` tag (or re-run
+# the failed jobs). It rebuilds the tag and uploads only the downloads the
+# release is missing. native-timeline-release.yml builds only the commit of its
+# own run, so a fix to the release itself ships under a new tag.
+
+on:
+  push:
+    tags: ["native-v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version without the leading v, for example 0.8.23. Required outside a native-v* tag, where it defaults to the tag's version.
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-native-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  preflight:
+    name: Resolve release metadata
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      tag: ${{ steps.meta.outputs.tag }}
+      publish: ${{ steps.meta.outputs.publish }}
+      prerelease: ${{ steps.meta.outputs.prerelease }}
+    steps:
+      - id: meta
+        name: Resolve release metadata
+        shell: bash
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          publish=false
+          if [[ "$GITHUB_REF" == refs/tags/native-v* ]]; then
+            version="${GITHUB_REF_NAME#native-v}"
+            if [[ -n "$INPUT_VERSION" && "${INPUT_VERSION#v}" != "$version" ]]; then
+              echo "The version input ${INPUT_VERSION} does not match the tag ${GITHUB_REF_NAME}." >&2
+              exit 1
+            fi
+            publish=true
+          else
+            version="${INPUT_VERSION#v}"
+            if [[ -z "$version" ]]; then
+              echo "A run outside a native-v* tag needs the version input." >&2
+              exit 1
+            fi
+          fi
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$ ]]; then
+            echo "'${version}' is not a semver version (X.Y.Z[-pre][+build])." >&2
+            exit 1
+          fi
+          prerelease=false
+          if [[ "$version" == *-* ]]; then prerelease=true; fi
+          {
+            echo "version=$version"
+            echo "tag=native-v$version"
+            echo "publish=$publish"
+            echo "prerelease=$prerelease"
+          } >> "$GITHUB_OUTPUT"
+
+  native-timeline:
+    name: Native timeline
+    needs: [preflight]
+    uses: ./.github/workflows/native-timeline-release.yml
+    # A called workflow's permissions are capped by the caller's; native-timeline-release.yml
+    # calls ci-image.yml (packages: write) and pulls the ci-native image (packages: read).
+    permissions:
+      contents: read
+      packages: write
+    with:
+      version: ${{ needs.preflight.outputs.version }}
+    secrets: inherit
+
+  publish:
+    name: Publish native release
+    needs: [preflight, native-timeline]
+    if: ${{ !cancelled() && needs.preflight.outputs.publish == 'true' && needs.native-timeline.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download verified Timeline artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: timeline-*
+          merge-multiple: true
+          path: native-assets
+
+      # The release is never marked Latest: the desktop app's updater reads
+      # latest.yml from the Latest release, which must stay the desktop one.
+      - name: Create the release and attach missing downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.preflight.outputs.tag }}
+          VERSION: ${{ needs.preflight.outputs.version }}
+          PRERELEASE: ${{ needs.preflight.outputs.prerelease }}
+        run: |
+          set -euo pipefail
+          assets=(
+            "nodetool-timeline-$VERSION-macos-arm64.zip"
+            "nodetool-timeline-$VERSION-windows-x64.zip"
+            "nodetool-timeline-$VERSION-linux-x64.AppImage"
+          )
+          for asset in "${assets[@]}"; do
+            test -s "native-assets/$asset" || { echo "::error::Missing native package $asset"; exit 1; }
+          done
+          if ! gh release view "$TAG" > /dev/null 2>&1; then
+            cat > "$RUNNER_TEMP/notes.md" <<EOF
+          NodeTool native apps $VERSION.
+
+          NodeTool Timeline, with its own NodeTool server inside:
+
+          - macOS (Apple Silicon): \`nodetool-timeline-$VERSION-macos-arm64.zip\`, signed and notarized
+          - Windows (x64): \`nodetool-timeline-$VERSION-windows-x64.zip\`
+          - Linux (x64): \`nodetool-timeline-$VERSION-linux-x64.AppImage\`
+
+          The NodeTool desktop app ships in the \`v*\` releases.
+          EOF
+            flags=(--verify-tag --latest=false --title "NodeTool native apps $VERSION" --notes-file "$RUNNER_TEMP/notes.md")
+            if [[ "$PRERELEASE" == true ]]; then flags+=(--prerelease); fi
+            gh release create "$TAG" "${flags[@]}"
+          fi
+          uploaded=$(gh release view "$TAG" --json assets --jq '.assets[] | select(.state == "uploaded") | .name')
+          pending=()
+          for asset in "${assets[@]}"; do
+            if ! grep -Fxq -- "$asset" <<< "$uploaded"; then
+              pending+=("native-assets/$asset")
+            fi
+          done
+          if (( ${#pending[@]} > 0 )); then
+            gh release upload "$TAG" "${pending[@]}"
+          fi

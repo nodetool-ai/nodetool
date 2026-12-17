@@ -142,8 +142,22 @@ test("another NodeTool server holding writer.lock is named with its process ID",
   expect(dialogOptions().detail).toContain("Stop the server with process ID 4321, then try again.");
 });
 
-test("a failure with no signal line keeps the generic error and shows no dialog", async () => {
-  backendPrints("Server startup failed: Error: boom");
+test.each([
+  ["Server startup failed: Error: boom\n    at main (server.js:12)", "Error: boom"],
+  ["18:35:36 | ERROR | nodetool.security.master-key | Could not open keychain\n18:35:36 | ERROR | nodetool.websocket.server | Database setup failed KeychainAccessError: missing keytar.node\n    at setup", "Database setup failed KeychainAccessError: missing keytar.node"],
+  ["TypeError: invalid setting password=example", "TypeError: invalid setting password=[REDACTED:credential]"]
+])("reports the server's own startup error: %s", async (output, reason) => {
+  backendPrints(output);
+  const server = load();
+  await expect(server.initializeBackendServer()).rejects.toThrow(reason);
+  expect(require("../events").emitServerError).toHaveBeenCalledWith(reason);
+  expect(require("../state").serverState.error).toBe(reason);
+  backendPrints("Loading modules...");
+  await expect(server.initializeBackendServer()).rejects.toThrow(DIED);
+});
+
+test("a failure without a server diagnostic keeps the watchdog error", async () => {
+  backendPrints("Loading modules...");
   const server = load();
 
   await expect(server.initializeBackendServer()).rejects.toThrow(DIED);
@@ -160,7 +174,7 @@ test("a signal from an earlier start does not name the holder of a later failure
   jest.mocked(electronMock.dialog.showMessageBox).mockClear();
 
   backendPrints("Server startup failed: Error: boom");
-  await expect(server.initializeBackendServer()).rejects.toThrow(DIED);
+  await expect(server.initializeBackendServer()).rejects.toThrow("Error: boom");
 
   expect(electronMock.dialog.showMessageBox).not.toHaveBeenCalled();
 });
@@ -190,6 +204,7 @@ test("bundled daemon resources pass NODETOOL_DAEMON_PATH and start cleanly witho
       return {
         start: jest.fn(async () => {
           opts.onOutput?.("Application startup complete.");
+          expect(require("../events").emitServerStarted).not.toHaveBeenCalled();
         }),
         stopGracefully: jest.fn()
       };
@@ -198,6 +213,7 @@ test("bundled daemon resources pass NODETOOL_DAEMON_PATH and start cleanly witho
     const server = load();
     await server.initializeBackendServer();
 
+    expect(require("../events").emitServerStarted).toHaveBeenCalledTimes(1);
     expect(capturedEnv?.NODETOOL_DAEMON_PATH).toBe(daemonExe);
     expect(electronMock.dialog.showMessageBox).not.toHaveBeenCalled();
     expect(electronMock.dialog.showErrorBox).not.toHaveBeenCalled();

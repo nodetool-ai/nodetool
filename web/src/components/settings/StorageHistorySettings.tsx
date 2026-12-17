@@ -4,12 +4,17 @@ import { useTranslation } from "react-i18next";
 import type { StorageRetentionPolicy } from "@nodetool-ai/protocol/api-schemas/settings.js";
 import { useStorageHistory } from "../../serverState/useStorageHistory";
 import { useNotificationStore } from "../../stores/NotificationStore";
-import { ConfirmDialog, LoadingSpinner } from "../ui_primitives";
 import {
   AlertBanner,
+  Caption,
+  Card,
+  ConfirmDialog,
   EditorButton,
+  FlexColumn,
   FlexRow,
+  GAP,
   LabeledSwitch,
+  LoadingSpinner,
   NumberField,
   SPACING,
   Text
@@ -121,7 +126,7 @@ export default function StorageHistorySettings() {
         });
       });
     },
-    [addNotification, history, policy]
+    [addNotification, history, policy, t]
   );
 
   const runConfirmedAction = useCallback(() => {
@@ -192,7 +197,13 @@ export default function StorageHistorySettings() {
   const isSqlite = status.dialect === "sqlite";
 
   return (
-    <>
+    <FlexColumn gap={GAP.comfortable}>
+      <Caption color="secondary">
+        {t(
+          "screens4_0.settings.storageHistory.intro",
+          "Autosave controls how often snapshots are created. The limits below control how long older snapshots, runs, and generation payloads are kept before cleanup removes them."
+        )}
+      </Caption>
       <div className="settings-item">
         <RetentionSetting
           label={t("screens4_0.settings.storageHistory.autosavesPerWorkflow.label")}
@@ -297,50 +308,54 @@ export default function StorageHistorySettings() {
           disabled={disabled}
         />
       </div>
-      <div className="settings-item">
-        <Text>
-          {t("screens4_0.settings.storageHistory.databaseSummary", {
-            databaseSize: formatBytes(status.databaseBytes, locale, t("screens4_0.settings.storageHistory.notAvailable")),
-            workflowVersions: status.workflowVersions,
-            runs: status.jobs,
-            runEvents: status.runEvents
-          })}
-        </Text>
-        <Text className="description">
-          {t("screens4_0.settings.storageHistory.cleanupStatus", {
-            count: cleanupCount,
-            unusedBytes: formatBytes(status.unusedBytes, locale, t("screens4_0.settings.storageHistory.notAvailable"))
-          })}
-        </Text>
-        <Text className="description">
-          {t("screens4_0.settings.storageHistory.redactionStatus", {
-            count: redactionCount,
-            total: status.predictionsWithPayload
-          })}
-        </Text>
-        <FlexRow gap={SPACING.md} wrap sx={{ marginTop: SPACING.md }}>
-          <EditorButton
-            variant="outlined"
-            onClick={() => setConfirmation("cleanup")}
-            disabled={disabled || pendingCount === 0}
-          >
-            {history.isCleaning
-              ? t("screens4_0.settings.storageHistory.cleaning")
-              : t("screens4_0.settings.storageHistory.cleanNow", { count: pendingCount })}
-          </EditorButton>
-          {isSqlite && (
+      <Card variant="outlined" padding="normal">
+        <FlexColumn gap={GAP.compact}>
+          <Text size="small" weight={500}>
+            {t("screens4_0.settings.storageHistory.databaseSummary", {
+              databaseSize: formatBytes(status.databaseBytes, locale, t("screens4_0.settings.storageHistory.notAvailable")),
+              workflowVersions: status.workflowVersions,
+              runs: status.jobs,
+              runEvents: status.runEvents
+            })}
+          </Text>
+          <Caption color="secondary">
+            {t("screens4_0.settings.storageHistory.cleanupStatus", {
+              count: cleanupCount,
+              unusedBytes: formatBytes(status.unusedBytes, locale, t("screens4_0.settings.storageHistory.notAvailable"))
+            })}
+          </Caption>
+          <Caption color="secondary">
+            {t("screens4_0.settings.storageHistory.redactionStatus", {
+              count: redactionCount,
+              total: status.predictionsWithPayload
+            })}
+          </Caption>
+          <FlexRow gap={SPACING.md} wrap sx={{ marginTop: SPACING.md }}>
             <EditorButton
               variant="outlined"
-              onClick={() => setConfirmation("compact")}
-              disabled={disabled}
+              color="inherit"
+              onClick={() => setConfirmation("cleanup")}
+              disabled={disabled || pendingCount === 0}
             >
-              {history.isCompacting
-                ? t("screens4_0.settings.storageHistory.compacting")
-                : t("screens4_0.settings.storageHistory.compactDatabase")}
+              {history.isCleaning
+                ? t("screens4_0.settings.storageHistory.cleaning")
+                : t("screens4_0.settings.storageHistory.cleanNow", { count: pendingCount })}
             </EditorButton>
-          )}
-        </FlexRow>
-      </div>
+            {isSqlite && (
+              <EditorButton
+                variant="outlined"
+                color="inherit"
+                onClick={() => setConfirmation("compact")}
+                disabled={disabled}
+              >
+                {history.isCompacting
+                  ? t("screens4_0.settings.storageHistory.compacting")
+                  : t("screens4_0.settings.storageHistory.compactDatabase")}
+              </EditorButton>
+            )}
+          </FlexRow>
+        </FlexColumn>
+      </Card>
       <ConfirmDialog
         open={confirmation !== null}
         onClose={() => setConfirmation(null)}
@@ -363,6 +378,6 @@ export default function StorageHistorySettings() {
           : t("screens4_0.settings.storageHistory.clean")}
         cancelText={t("screens4_0.settings.storageHistory.cancel")}
       />
-    </>
+    </FlexColumn>
   );
 }

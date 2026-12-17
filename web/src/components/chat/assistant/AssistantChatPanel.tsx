@@ -2,8 +2,13 @@
 import { css } from "@emotion/react";
 import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
-import { memo, useCallback, useEffect, useMemo, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+import { useTranslation } from "react-i18next";
+import ArrowForwardOutlinedIcon from "@mui/icons-material/ArrowForwardOutlined";
 import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
+import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
+import KeyRoundedIcon from "@mui/icons-material/KeyRounded";
 import {
   isModelSelected,
   type ChatSource,
@@ -12,18 +17,26 @@ import {
 } from "@nodetool-ai/protocol";
 
 import {
+  BORDER_RADIUS,
+  Box,
+  EditorButton,
   FlexColumn,
   LoadingSpinner,
+  MOTION,
   Text,
   SPACING,
+  focusRing,
   getSpacingPx
 } from "../../ui_primitives";
 import ChatView, { type ChatAutoSend } from "../containers/ChatView";
 import ChatPanelHeader from "../containers/ChatPanelHeader";
 import useGlobalChatStore from "../../../stores/GlobalChatStore";
 import { useChatDraftStore } from "../../../stores/ChatDraftStore";
+import { openProviderOnboarding } from "../../../stores/ProviderOnboardingStore";
 import { useChatViewThread } from "../../../hooks/chat/useChatViewThread";
+import { useLanguageModelProviders } from "../../../hooks/useProviders";
 import useThreadModel from "../../../hooks/chat/useThreadModel";
+import { isElectron, isLocalhost } from "../../../lib/env";
 import { useInStudio } from "../../../studio/StudioContext";
 import type { BuildUiContextOptions } from "../../../lib/chat/uiContext";
 
@@ -52,6 +65,16 @@ const styles = (_theme: Theme) =>
     }
   });
 
+export interface AssistantStarterPrompt {
+  readonly label: string;
+  readonly prompt: string;
+  /**
+   * `"send"` (default) sends immediately when a model is ready; `"draft"`
+   * prefills the composer so the user can review before sending.
+   */
+  readonly mode?: "send" | "draft";
+}
+
 interface AssistantChatPanelProps {
   chatSource: ChatSource;
   focused?: UiDocumentRef | null;
@@ -60,7 +83,18 @@ interface AssistantChatPanelProps {
   systemPrompt?: string;
   welcomeTitle: string;
   welcomeBody: string;
+  /** Skip the repeated big title in the empty welcome state when the header already names the panel. */
+  hideWelcomeTitle?: boolean;
   WelcomeIcon?: typeof AutoAwesomeIcon;
+  /** Optional quick-start prompt cards shown in the empty welcome state. */
+  starterPrompts?: readonly AssistantStarterPrompt[];
+  /** Optional title shown in the panel header. */
+  headerTitle?: ReactNode;
+  /**
+   * Optional host element (e.g. a mobile tab bar row) into which the header
+   * overflow menu is portaled instead of rendering a dedicated header strip.
+   */
+  compactHeaderHost?: HTMLElement | null;
   composerPlaceholder?: string;
   requireToolSupport?: boolean;
   onThreadId?: (threadId: string | null) => void;
@@ -93,7 +127,11 @@ const AssistantChatPanel = ({
   systemPrompt,
   welcomeTitle,
   welcomeBody,
+  hideWelcomeTitle = false,
   WelcomeIcon = AutoAwesomeIcon,
+  starterPrompts,
+  headerTitle,
+  compactHeaderHost,
   composerPlaceholder,
   requireToolSupport = true,
   onThreadId,
@@ -104,8 +142,29 @@ const AssistantChatPanel = ({
   autoSend
 }: AssistantChatPanelProps) => {
   const theme = useTheme();
+  const { t } = useTranslation();
   const cssStyles = useMemo(() => styles(theme), [theme]);
   const hideModelPicker = useInStudio();
+  const {
+    providers: languageModelProviders,
+    isLoading: providersLoading,
+    error: providersError
+  } = useLanguageModelProviders();
+  const noProvider =
+    !hideModelPicker &&
+    !providersLoading &&
+    !providersError &&
+    languageModelProviders.length === 0;
+
+  const handleConnectProvider = useCallback(() => {
+    openProviderOnboarding({
+      capability: "generate_message",
+      reason:
+        isElectron || isLocalhost
+          ? t("i18n-next23.chat.welcome.onboarding.localReason")
+          : t("i18n-next23.chat.welcome.onboarding.hostedReason")
+    });
+  }, [t]);
 
   const connect = useGlobalChatStore((state) => state.connect);
   const loadMessages = useGlobalChatStore((state) => state.loadMessages);
@@ -157,30 +216,65 @@ const AssistantChatPanel = ({
     });
   }, [connect, chatSource]);
 
+  const [clickedStarter, setClickedStarter] = useState<ChatAutoSend | null>(null);
+  const effectiveAutoSend = autoSend ?? clickedStarter;
+
   // No model to send with: once the wait is over, the prompt lands in the
   // composer of a new conversation so one click sends it.
   const modelReady = isModelSelected(model);
   useEffect(() => {
-    if (!autoSend || modelReady) {
+    if (!effectiveAutoSend || modelReady) {
       return undefined;
     }
     const timer = setTimeout(() => {
-      if (!autoSend.claim()) {
+      if (!effectiveAutoSend.claim()) {
         return;
       }
       void createThread()
-        .then((id) => useChatDraftStore.getState().setDraft(id, autoSend.prompt))
+        .then((id) =>
+          useChatDraftStore.getState().setDraft(id, effectiveAutoSend.prompt)
+        )
         .catch((err) => {
           console.error(`Failed to draft ${chatSource} prompt:`, err);
         });
     }, AUTO_SEND_MODEL_WAIT_MS);
     return () => clearTimeout(timer);
-  }, [autoSend, chatSource, createThread, modelReady]);
+  }, [effectiveAutoSend, chatSource, createThread, modelReady]);
 
   const chatStatus =
     runtime.status === "idle" || runtime.status === "stopping"
       ? "connected"
       : runtime.status;
+
+  const handleStarterClick = useCallback(
+    (starter: AssistantStarterPrompt) => {
+      const { prompt, mode = "send" } = starter;
+      if (mode === "send" && modelReady && chatStatus === "connected") {
+        let claimed = false;
+        setClickedStarter({
+          prompt,
+          claim: () => {
+            if (claimed) {
+              return false;
+            }
+            claimed = true;
+            return true;
+          }
+        });
+        return;
+      }
+      if (threadId) {
+        useChatDraftStore.getState().setDraft(threadId, prompt);
+        return;
+      }
+      void createThread()
+        .then((id) => useChatDraftStore.getState().setDraft(id, prompt))
+        .catch((err) => {
+          console.error(`Failed to draft ${chatSource} starter:`, err);
+        });
+    },
+    [chatSource, chatStatus, createThread, modelReady, threadId]
+  );
 
   const handleNewChat = useCallback(async () => {
     try {
@@ -213,34 +307,151 @@ const AssistantChatPanel = ({
   }, [documentEditMode, focused, getSelection]);
 
   const welcomePlaceholder = useMemo(
-    () => (
-      <FlexColumn
-        align="center"
-        justify="center"
-        fullHeight
-        padding={3}
-        sx={{ textAlign: "center" }}
-      >
-        <WelcomeIcon fontSize="large" sx={{ mb: 1.5, opacity: 0.5 }} />
-        <Text size="big" sx={{ mb: 1 }}>
-          {welcomeTitle}
-        </Text>
-        <Text size="small" color="secondary" sx={{ maxWidth: 280 }}>
-          {welcomeBody}
-        </Text>
-      </FlexColumn>
-    ),
-    [WelcomeIcon, welcomeTitle, welcomeBody]
+    () =>
+      noProvider ? (
+        <FlexColumn
+          align="center"
+          justify="center"
+          fullHeight
+          padding={SPACING.xl}
+          gap={SPACING.md}
+          sx={{ textAlign: "center" }}
+        >
+          <KeyRoundedIcon
+            fontSize="medium"
+            sx={{ color: theme.vars.palette.primary.main, opacity: 0.75 }}
+          />
+          <FlexColumn align="center" gap={SPACING.xs}>
+            <Text size="big" weight={600}>
+              {t("i18n-next23.chat.welcome.connectProviderTitle")}
+            </Text>
+            <Text size="small" color="secondary" sx={{ maxWidth: 280 }}>
+              {isElectron || isLocalhost
+                ? t("i18n-next23.chat.welcome.onboarding.localSubtitle")
+                : t("i18n-next23.chat.welcome.onboarding.hostedSubtitle")}
+            </Text>
+          </FlexColumn>
+          <EditorButton
+            variant="contained"
+            color="primary"
+            size="small"
+            startIcon={<KeyRoundedIcon />}
+            onClick={handleConnectProvider}
+          >
+            {t("i18n-next23.chat.welcome.connectProviderButton")}
+          </EditorButton>
+        </FlexColumn>
+      ) : (
+        <FlexColumn
+          align="center"
+          justify="center"
+          fullHeight
+          padding={SPACING.xl}
+          gap={SPACING.md}
+          sx={{ textAlign: "center" }}
+        >
+          <WelcomeIcon
+            fontSize={hideWelcomeTitle ? "medium" : "large"}
+            sx={{ opacity: 0.5 }}
+          />
+          <FlexColumn align="center" gap={SPACING.xs}>
+            {!hideWelcomeTitle && <Text size="big">{welcomeTitle}</Text>}
+            <Text size="small" color="secondary" sx={{ maxWidth: 280 }}>
+              {welcomeBody}
+            </Text>
+          </FlexColumn>
+          {starterPrompts && starterPrompts.length > 0 && (
+            <FlexColumn
+              gap={SPACING.sm}
+              sx={{
+                width: "100%",
+                maxWidth: 300,
+                mt: SPACING.sm
+              }}
+            >
+              {starterPrompts.map((starter) => {
+                const isDraft = starter.mode === "draft";
+                return (
+                  <Box
+                    key={starter.label}
+                    component="button"
+                    type="button"
+                    onClick={() => handleStarterClick(starter)}
+                    sx={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: SPACING.sm,
+                      width: "100%",
+                      px: SPACING.md,
+                      py: SPACING.sm,
+                      borderRadius: BORDER_RADIUS.md,
+                      border: `1px solid ${theme.vars.palette.divider}`,
+                      backgroundColor: theme.vars.palette.background.paper,
+                      color: theme.vars.palette.text.primary,
+                      textAlign: "left",
+                      cursor: "pointer",
+                      transition: `${MOTION.background}, ${MOTION.border}`,
+                      "&:hover": {
+                        backgroundColor: theme.vars.palette.action.hover,
+                        borderColor: theme.vars.palette.text.secondary
+                      },
+                      "&:focus-visible": focusRing(theme)
+                    }}
+                  >
+                    <Text size="small" weight={500}>
+                      {starter.label}
+                    </Text>
+                    <Box
+                      component="span"
+                      aria-hidden
+                      sx={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        color: theme.vars.palette.text.secondary,
+                        flexShrink: 0
+                      }}
+                    >
+                      {isDraft ? (
+                        <EditOutlinedIcon fontSize="small" />
+                      ) : (
+                        <ArrowForwardOutlinedIcon fontSize="small" />
+                      )}
+                    </Box>
+                  </Box>
+                );
+              })}
+            </FlexColumn>
+          )}
+        </FlexColumn>
+      ),
+    [
+      noProvider,
+      handleConnectProvider,
+      t,
+      WelcomeIcon,
+      welcomeTitle,
+      welcomeBody,
+      hideWelcomeTitle,
+      starterPrompts,
+      handleStarterClick,
+      theme
+    ]
+  );
+
+  const headerNode = (
+    <ChatPanelHeader
+      title={compactHeaderHost ? undefined : headerTitle}
+      onNewChat={handleNewChat}
+      onSelectThread={selectThread}
+      threadId={threadId}
+      extraActions={headerActions}
+    />
   );
 
   return (
     <div css={cssStyles}>
-      <ChatPanelHeader
-        onNewChat={handleNewChat}
-        onSelectThread={selectThread}
-        threadId={threadId}
-        extraActions={headerActions}
-      />
+      {compactHeaderHost ? createPortal(headerNode, compactHeaderHost) : headerNode}
       <div style={{ flex: 1, minHeight: 0 }}>
         <ChatView
           status={chatStatus}
@@ -273,7 +484,7 @@ const AssistantChatPanel = ({
           composerPlaceholder={composerPlaceholder}
           chatSource={chatSource}
           uiContext={uiContext}
-          autoSend={autoSend}
+          autoSend={effectiveAutoSend}
         />
       </div>
     </div>

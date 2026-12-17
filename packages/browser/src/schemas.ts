@@ -79,7 +79,8 @@ export type BrowserTransport = z.infer<typeof BrowserTransport>;
 
 export const BrowserRestartInput = z.object({
   url: z.string().optional(),
-  transport: BrowserTransport.optional()
+  transport: BrowserTransport.optional(),
+  url_match: z.string().optional()
 });
 export type BrowserRestartInput = z.infer<typeof BrowserRestartInput>;
 

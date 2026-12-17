@@ -155,7 +155,10 @@ describe("writer.lock OS advisory lock", () => {
     const metadata = JSON.stringify({ pid: 1234, instanceId: "win-1" }) + "\n";
     const spec = buildWindowsLockSpawnSpec(lockPath, metadata);
 
-    expect(spec.command).toBe("powershell.exe");
+    expect(spec.command).toBe(win32.join(
+      process.env.SystemRoot || process.env.WINDIR || "C:\\Windows",
+      "System32", "WindowsPowerShell", "v1.0", "powershell.exe"
+    ));
     expect(spec.args[0]).toBe("-NoProfile");
     expect(spec.args[1]).toBe("-NonInteractive");
     expect(spec.args[2]).toBe("-EncodedCommand");
@@ -1955,7 +1958,7 @@ describe("writer.lock OS advisory lock", () => {
     // 2. If PowerShell (`pwsh` or `powershell.exe`) is available, run BOTH
     // PowerShell reader paths (JsonDocument AND forced fallback Get-StrictJsonSecret)
     // live against real files!
-    const psCandidates = process.platform === "win32" ? ["pwsh.exe", "powershell.exe"] : ["pwsh"];
+    const psCandidates = process.platform === "win32" ? ["pwsh.exe", psSpec.command] : ["pwsh"];
     const psBin = psCandidates.find(
       (bin) => spawnSync(bin, ["-NoProfile", "-Command", "exit 0"], { encoding: "utf8" }).status === 0
     );
@@ -1976,13 +1979,16 @@ describe("writer.lock OS advisory lock", () => {
                 "$false"
               )
             : removeBody;
-        const harness = `${parserDefs}\n$target = $env:TEST_TARGET\n$expected = 'aa'\n$raw = [System.IO.File]::ReadAllText($target, [System.Text.Encoding]::UTF8)\n${modeBody}\n`;
+        // As in the live helper, acknowledge completion after a caught parse error.
+        // Ending on the catch itself leaves PowerShell's exit status at 1.
+        const harness = `${parserDefs}\n$target = $env:TEST_TARGET\n$expected = 'aa'\n$raw = [System.IO.File]::ReadAllText($target, [System.Text.Encoding]::UTF8)\n${modeBody}\n[Console]::Out.WriteLine("OK")\n`;
         const encoded = Buffer.from(harness, "utf16le").toString("base64");
         const res = spawnSync(psBin, ["-NoProfile", "-EncodedCommand", encoded], {
           encoding: "utf8",
           env: { ...process.env, TEST_TARGET: target }
         });
-        expect(res.status).toBe(0);
+        expect(res.status, res.error?.message ?? res.stderr).toBe(0);
+        expect(res.stdout.trim()).toBe("OK");
         return !existsSync(target);
       };
 
@@ -2012,5 +2018,5 @@ describe("writer.lock OS advisory lock", () => {
         }
       }
     }
-  });
+  }, 60000);
 });

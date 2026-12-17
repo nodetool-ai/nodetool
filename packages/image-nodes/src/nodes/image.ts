@@ -1642,6 +1642,30 @@ export class FitNode extends BaseNode {
 }
 
 /** Output handles TextToImageNode.process() emits. */
+/**
+ * Browser-safe check for whether an image model accepts `image_to_image`
+ * (mirrors `imageModelSupportsTask` in `@nodetool-ai/runtime` without pulling
+ * the Node-only runtime barrel into browser bundles).
+ */
+async function supportsImageToImageTask(
+  context: ProcessingContext,
+  providerId: string,
+  modelId: string,
+  declared?: readonly string[]
+): Promise<boolean> {
+  if (declared && declared.length > 0) {
+    return declared.includes("image_to_image");
+  }
+  try {
+    const provider = await context.getProvider(providerId);
+    const models = await provider.getAvailableImageModels();
+    const entry = models.find((candidate) => candidate.id === modelId);
+    return entry?.supportedTasks?.includes("image_to_image") ?? false;
+  } catch {
+    return false;
+  }
+}
+
 type TextToImageNodeOutputs = {
   output: ImageRef;
 };
@@ -1720,15 +1744,6 @@ export class TextToImageNode extends BaseNode {
   declare resolution: string;
 
   async process(context?: ProcessingContext): Promise<TextToImageNodeOutputs> {
-    // The Prompt composer writes entity and text-asset mentions as tokens.
-    // Expand them here, as ImageToImage does, or the model reads the literal
-    // `entity://<id>`.
-    const overrides = await mapPromptAssetsToInputs(
-      [{ name: "prompt", value: this.prompt }],
-      [],
-      context
-    );
-    const prompt = isString(overrides.prompt) ? overrides.prompt : this.prompt;
     const aspectRatio = this.aspect_ratio;
     const resolution = this.resolution;
     const { width, height } = resolveImageSize(resolution, aspectRatio);
@@ -1736,20 +1751,80 @@ export class TextToImageNode extends BaseNode {
     if (!hasProviderSupport(context, providerId, modelId)) {
       throw new Error("No provider available for text-to-image generation.");
     }
-    const output = (await context.runProviderPrediction({
-      provider: providerId,
-      capability: "text_to_image",
-      model: modelId,
-      params: {
-        prompt,
-        width,
-        height,
-        aspect_ratio: aspectRatio,
-        resolution,
-        negative_prompt: this.negative_prompt,
-        entities: await resolveEntities(this.entities, context)
-      }
-    })) as Uint8Array;
+    const entities = await resolveEntities(this.entities, context);
+    const canEdit = await supportsImageToImageTask(
+      context,
+      providerId,
+      modelId,
+      this.model?.supported_tasks
+    );
+
+    // The Prompt composer writes entity and asset mentions as tokens. When the
+    // selected model supports image_to_image, also extract inline image/entity
+    // mentions so their reference images route through image_to_image instead
+    // of falling back to text-only generation.
+    const overrides = await mapPromptAssetsToInputs(
+      [{ name: "prompt", value: this.prompt }],
+      canEdit
+        ? [
+            {
+              name: "image",
+              kind: "image",
+              list: true,
+              hasSource: false,
+              labelAt: (index) => `image ${index + 1}`
+            }
+          ]
+        : [],
+      context
+    );
+    const prompt = isString(overrides.prompt) ? overrides.prompt : this.prompt;
+    const mentionedRefs = Array.isArray(overrides.image)
+      ? (overrides.image as ImageRefLike[])
+      : overrides.image
+        ? [overrides.image as ImageRefLike]
+        : [];
+    const mentionedBytes = (
+      await Promise.all(mentionedRefs.map((img) => imageBytesAsync(img, context)))
+    ).filter((bytes) => bytes.length > 0);
+    const entityHasImage = entities.some(
+      (entity) =>
+        !!(entity as { image?: unknown }).image ||
+        (entity.reference_images?.length ?? 0) > 0
+    );
+
+    const output = (
+      canEdit && (mentionedBytes.length > 0 || entityHasImage)
+        ? await context.runProviderPrediction({
+            provider: providerId,
+            capability: "image_to_image",
+            model: modelId,
+            params: {
+              images: mentionedBytes,
+              prompt,
+              negative_prompt: this.negative_prompt,
+              entities,
+              target_width: width,
+              target_height: height,
+              aspect_ratio: aspectRatio,
+              resolution
+            }
+          })
+        : await context.runProviderPrediction({
+            provider: providerId,
+            capability: "text_to_image",
+            model: modelId,
+            params: {
+              prompt,
+              width,
+              height,
+              aspect_ratio: aspectRatio,
+              resolution,
+              negative_prompt: this.negative_prompt,
+              entities
+            }
+          })
+    ) as Uint8Array;
     const meta = await metadataFor(output);
     return {
       output: imageRef(output, {
@@ -1871,25 +1946,29 @@ export class ImageToImageNode extends BaseNode {
     let images = normalizeImageList(this.image);
     let prompt = this.prompt;
 
-    // Inline asset mentions (e.g. from the Prompt composer's @-mention) carry
-    // an `asset://<id>.<ext>` image reference in the prompt string. Text tasks
-    // expand these into image inputs; do the same here via the shared mapper —
-    // route the first referenced image into the transform input when none is
-    // wired in, and strip the mention out of the textual instruction.
+    // Inline asset and entity mentions (e.g. from the Prompt composer's
+    // @-mention) append after any wired images and take the next image number,
+    // matching ReferenceToVideo so multi-image providers receive every
+    // referenced image alongside the wired source(s).
+    const wiredCount = images.filter(imageRefHasSource).length;
     const overrides = await mapPromptAssetsToInputs(
       [{ name: "prompt", value: prompt }],
       [
         {
           name: "image",
           kind: "image",
-          hasSource: images.some(imageRefHasSource)
+          list: true,
+          hasSource: false,
+          labelAt: (index) => `image ${wiredCount + index + 1}`
         }
       ],
       context
     );
     if (isString(overrides.prompt)) prompt = overrides.prompt;
-    if (overrides.image && images.length === 0) {
-      images = [overrides.image as ImageRefLike];
+    if (Array.isArray(overrides.image)) {
+      images = [...images, ...(overrides.image as ImageRefLike[])];
+    } else if (overrides.image) {
+      images = [...images, overrides.image as ImageRefLike];
     }
 
     const bytesList = (

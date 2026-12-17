@@ -445,6 +445,27 @@ export interface McpProbeResult {
   elapsedMs: number;
 }
 
+const PROBE_TERMINATE_TIMEOUT_MS = 5_000;
+
+async function terminateProbeSession(
+  transport: StreamableHTTPClientTransport,
+  timeoutMs: number
+): Promise<void> {
+  if (!transport.sessionId) return;
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    await Promise.race([
+      transport.terminateSession().catch(() => undefined),
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, timeoutMs);
+        timer.unref?.();
+      })
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 /**
  * Start the server the way a harness would, complete the MCP handshake, and
  * list its tools. A stdio probe also warms the `npx` cache, so the harness's
@@ -457,6 +478,7 @@ export async function probeMcpLaunch(
   const started = Date.now();
   let stderr = "";
   let transport: Transport;
+  let httpTransport: StreamableHTTPClientTransport | undefined;
   if (launch.transport === "stdio") {
     const stdio = new StdioClientTransport({
       command: launch.command,
@@ -468,7 +490,8 @@ export async function probeMcpLaunch(
     });
     transport = stdio;
   } else {
-    transport = new StreamableHTTPClientTransport(new URL(launch.url));
+    httpTransport = new StreamableHTTPClientTransport(new URL(launch.url));
+    transport = httpTransport;
   }
   const client = new Client({ name: "nodetool-mcp-probe", version: "1.0.0" });
   try {
@@ -484,6 +507,12 @@ export async function probeMcpLaunch(
     const tail = stderr.trim().split("\n").slice(-5).join("\n");
     throw new Error(tail ? `${reason}\n${tail}` : reason);
   } finally {
-    await client.close();
+    if (httpTransport) {
+      await terminateProbeSession(
+        httpTransport,
+        Math.min(timeoutMs, PROBE_TERMINATE_TIMEOUT_MS)
+      );
+    }
+    await client.close().catch(() => undefined);
   }
 }

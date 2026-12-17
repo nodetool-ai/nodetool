@@ -29,6 +29,10 @@ import {
   Z_INDEX
 } from "../ui_primitives";
 
+const MOBILE_TOP_OFFSET = "56px";
+/** Clears the workspace tab bar and top header/Set up row on desktop. */
+const DESKTOP_TOP_OFFSET = "96px";
+
 const AnalyticsConsentPrompt: React.FC = () => {
   const { t } = useTranslation();
   const { client, consent } = useProductAnalytics();
@@ -37,9 +41,11 @@ const AnalyticsConsentPrompt: React.FC = () => {
     isConsentPromptRequested
   );
   const [open, setOpen] = useState(false);
+  const [answered, setAnswered] = useState(false);
 
   const due =
     requested &&
+    !answered &&
     client !== null &&
     consent?.productAnalytics === "unset" &&
     consent.promptedAt === null;
@@ -59,6 +65,7 @@ const AnalyticsConsentPrompt: React.FC = () => {
       } else {
         void client?.setConsent("productAnalytics", "denied");
       }
+      setAnswered(true);
       setOpen(false);
     },
     [client]
@@ -80,26 +87,33 @@ const AnalyticsConsentPrompt: React.FC = () => {
       padding="comfortable"
       sx={{
         position: "fixed",
-        // A phone has no room beside the card, so it spans the width.
+        // Anchored top-right below the tab bar and header actions so it never
+        // covers the floating Home composer's Generate button or lower-right
+        // actions in Settings and guided flows. On phones it spans full width.
         left: { xs: SPACING.lg, sm: "auto" },
         right: { xs: SPACING.lg, sm: SPACING.xl },
-        bottom: { xs: SPACING.lg, sm: SPACING.xl },
-        maxWidth: { sm: "24rem" },
+        top: { xs: MOBILE_TOP_OFFSET, sm: DESKTOP_TOP_OFFSET },
+        maxWidth: { sm: "22rem" },
         zIndex: Z_INDEX.toast
       }}
     >
       <FlexColumn gap={GAP.normal}>
-        <Text size="normal" weight={500}>
+        <Text size="small">
           {t("screen_shell.privacy.title")}
         </Text>
-        <Text size="small">
+        <Text size="small" weight={400}>
           {t("screen_shell.privacy.description")}{" "}
           <TextLink asButton onClick={handleDetails}>
             {t("screen_shell.privacy.details")}
           </TextLink>
         </Text>
         <FlexRow gap={GAP.normal} justify="flex-end">
-          <EditorButton size="small" variant="text" onClick={() => answer(false)}>
+          <EditorButton
+            size="small"
+            variant="text"
+            color="inherit"
+            onClick={() => answer(false)}
+          >
             {t("screen_shell.privacy.noThanks")}
           </EditorButton>
           <EditorButton size="small" variant="contained" onClick={() => answer(true)}>
