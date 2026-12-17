@@ -1,0 +1,414 @@
+{
+ "videos/models": [
+  {
+   "id": "meta/muse-video-2",
+   "canonical_slug": "meta/muse-video-2-20261216",
+   "hugging_face_id": null,
+   "name": "Meta: Muse Video 2",
+   "created": 1797460658,
+   "description": "Muse Video 2 is a video generation model from Meta that renders clips with synchronized audio. It is suited for short-form video, ads, and storyboards: it generates from text, reference...",
+   "supported_resolutions": [
+    "720p"
+   ],
+   "supported_qualities": null,
+   "supported_aspect_ratios": [
+    "16:9",
+    "9:16",
+    "1:1",
+    "4:3",
+    "3:4",
+    "21:9"
+   ],
+   "supported_sizes": null,
+   "supported_durations": [
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19,
+    20,
+    21,
+    22,
+    23,
+    24,
+    25,
+    26,
+    27,
+    28,
+    29,
+    30
+   ],
+   "supported_frame_images": [],
+   "supported_tasks": null,
+   "upscale_factor": null,
+   "creativity": null,
+   "generate_audio": true,
+   "seed": false,
+   "pricing_skus": {
+    "video_input_seconds": "0.08",
+    "video_output_seconds_720p": "0.08"
+   },
+   "allowed_passthrough_parameters": [],
+   "required_input_modalities": [
+    "text"
+   ],
+   "input_modalities": [
+    {
+     "type": "text"
+    },
+    {
+     "type": "image"
+    },
+    {
+     "type": "video"
+    },
+    {
+     "type": "audio"
+    }
+   ],
+   "output_modalities": [
+    {
+     "type": "video",
+     "supported_parameters": {
+      "resolution": {
+       "type": "enum",
+       "values": [
+        "720p"
+       ]
+      },
+      "aspect_ratio": {
+       "type": "enum",
+       "values": [
+        "16:9",
+        "9:16",
+        "1:1",
+        "4:3",
+        "3:4",
+        "21:9"
+       ]
+      },
+      "duration": {
+       "type": "enum",
+       "values": [
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24,
+        25,
+        26,
+        27,
+        28,
+        29,
+        30
+       ]
+      }
+     }
+    }
+   ]
+  }
+ ],
+ "images/models": [
+  {
+   "id": "meta/muse-image-2",
+   "name": "Meta: Muse Image 2",
+   "description": "Muse Image 2 is an image generation and editing model from Meta and the successor to Muse Image. It creates images from text prompts and edits existing images from plain-language...",
+   "created": 1797460676,
+   "architecture": {
+    "input_modalities": [
+     "text",
+     "image"
+    ],
+    "output_modalities": [
+     "image"
+    ]
+   },
+   "supported_parameters": {
+    "aspect_ratio": {
+     "type": "enum",
+     "values": [
+      "1:1",
+      "1:2",
+      "1:3",
+      "1:4",
+      "1:8",
+      "2:1",
+      "2:3",
+      "3:1",
+      "2.35:1",
+      "3:2",
+      "3:4",
+      "4:1",
+      "4:3",
+      "4:5",
+      "5:2",
+      "5:4",
+      "5:7",
+      "7:5",
+      "8:1",
+      "9:16",
+      "16:9",
+      "9:19.5",
+      "19.5:9",
+      "9:20",
+      "20:9",
+      "9:21",
+      "21:9"
+     ]
+    },
+    "output_format": {
+     "type": "enum",
+     "values": [
+      "png",
+      "jpeg",
+      "webp"
+     ]
+    },
+    "n": {
+     "type": "range",
+     "min": 1,
+     "max": 10
+    },
+    "input_references": {
+     "type": "range",
+     "min": 0,
+     "max": 10
+    }
+   },
+   "supports_streaming": false,
+   "input_modalities": [
+    {
+     "type": "text"
+    },
+    {
+     "type": "image",
+     "supported_inputs": {
+      "references": {
+       "type": "integer",
+       "min": 0,
+       "max": 10
+      }
+     }
+    }
+   ],
+   "output_modalities": [
+    {
+     "type": "image",
+     "supported_parameters": {
+      "aspect_ratio": {
+       "type": "enum",
+       "values": [
+        "1:1",
+        "1:2",
+        "1:3",
+        "1:4",
+        "1:8",
+        "2:1",
+        "2:3",
+        "3:1",
+        "2.35:1",
+        "3:2",
+        "3:4",
+        "4:1",
+        "4:3",
+        "4:5",
+        "5:2",
+        "5:4",
+        "5:7",
+        "7:5",
+        "8:1",
+        "9:16",
+        "16:9",
+        "9:19.5",
+        "19.5:9",
+        "9:20",
+        "20:9",
+        "9:21",
+        "21:9"
+       ]
+      },
+      "output_format": {
+       "type": "enum",
+       "values": [
+        "png",
+        "jpeg",
+        "webp"
+       ]
+      },
+      "n": {
+       "type": "integer",
+       "min": 1,
+       "max": 10
+      }
+     },
+     "streaming": false
+    }
+   ],
+   "endpoints": "/api/v1/images/models/meta/muse-image-2/endpoints"
+  },
+  {
+   "id": "meta/muse-image",
+   "name": "Meta: Muse Image",
+   "description": "Muse Image is an agentic image generation model from Meta that generates and edits images from text and reference images. Unlike single-pass image models, it reasons before it renders, breaking...",
+   "created": 1787764532,
+   "architecture": {
+    "input_modalities": [
+     "text",
+     "image"
+    ],
+    "output_modalities": [
+     "image"
+    ]
+   },
+   "supported_parameters": {
+    "aspect_ratio": {
+     "type": "enum",
+     "values": [
+      "1:1",
+      "1:2",
+      "1:3",
+      "1:4",
+      "1:8",
+      "2:1",
+      "2:3",
+      "3:1",
+      "2.35:1",
+      "3:2",
+      "3:4",
+      "4:1",
+      "4:3",
+      "4:5",
+      "5:2",
+      "5:4",
+      "5:7",
+      "7:5",
+      "8:1",
+      "9:16",
+      "16:9",
+      "9:19.5",
+      "19.5:9",
+      "9:20",
+      "20:9",
+      "9:21",
+      "21:9"
+     ]
+    },
+    "output_format": {
+     "type": "enum",
+     "values": [
+      "png",
+      "jpeg",
+      "webp"
+     ]
+    },
+    "n": {
+     "type": "range",
+     "min": 1,
+     "max": 10
+    },
+    "input_references": {
+     "type": "range",
+     "min": 0,
+     "max": 10
+    }
+   },
+   "supports_streaming": true,
+   "input_modalities": [
+    {
+     "type": "text"
+    },
+    {
+     "type": "image",
+     "supported_inputs": {
+      "references": {
+       "type": "integer",
+       "min": 0,
+       "max": 10
+      }
+     }
+    }
+   ],
+   "output_modalities": [
+    {
+     "type": "image",
+     "supported_parameters": {
+      "aspect_ratio": {
+       "type": "enum",
+       "values": [
+        "1:1",
+        "1:2",
+        "1:3",
+        "1:4",
+        "1:8",
+        "2:1",
+        "2:3",
+        "3:1",
+        "2.35:1",
+        "3:2",
+        "3:4",
+        "4:1",
+        "4:3",
+        "4:5",
+        "5:2",
+        "5:4",
+        "5:7",
+        "7:5",
+        "8:1",
+        "9:16",
+        "16:9",
+        "9:19.5",
+        "19.5:9",
+        "9:20",
+        "20:9",
+        "9:21",
+        "21:9"
+       ]
+      },
+      "output_format": {
+       "type": "enum",
+       "values": [
+        "png",
+        "jpeg",
+        "webp"
+       ]
+      },
+      "n": {
+       "type": "integer",
+       "min": 1,
+       "max": 10
+      }
+     },
+     "streaming": true
+    }
+   ],
+   "endpoints": "/api/v1/images/models/meta/muse-image/endpoints"
+  }
+ ]
+}
