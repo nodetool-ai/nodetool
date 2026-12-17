@@ -4,6 +4,7 @@
 import { PROJECT_GLYPH } from "../../projects/projectIdentity";
 import {
   PROJECT_HOME_GLYPH,
+  TYPE_COLOR,
   TYPE_GLYPH,
   tabDisplayTitle
 } from "../tabTypeIdentity";
@@ -25,6 +26,9 @@ describe("tabDisplayTitle", () => {
     expect(
       tabDisplayTitle({ type: "timeline", title: "The Next Tide" })
     ).toBe("The Next Tide");
+    expect(
+      tabDisplayTitle({ type: "entity", title: "Mara" })
+    ).toBe("Mara");
   });
 });
 
@@ -38,6 +42,39 @@ describe("tabDisplayTitle with a translation", () => {
     expect(
       tabDisplayTitle({ type: "page", ref: "models", title: "Model manager" }, translate)
     ).toBe("zh:i18n-next51.page.titles.models");
+    expect(
+      tabDisplayTitle({ type: "page", ref: "assets", title: "Library" }, translate)
+    ).toBe("zh:i18n-cont-panels-12.left.library");
+    expect(
+      tabDisplayTitle({ type: "page", ref: "assets", title: "Assets" }, translate)
+    ).toBe("zh:i18n-cont-panels-12.left.library");
+    expect(
+      tabDisplayTitle(
+        { type: "page", ref: "documents", title: "Documents" },
+        translate
+      )
+    ).toBe("zh:i18n-next51.page.titles.documents");
+    expect(
+      tabDisplayTitle({ type: "page", ref: "apps", title: "Apps" }, translate)
+    ).toBe("zh:i18n-next51.page.titles.apps");
+    expect(
+      tabDisplayTitle(
+        { type: "page", ref: "workflows", title: "Workflows" },
+        translate
+      )
+    ).toBe("zh:i18n-next51.page.titles.workflows");
+    expect(
+      tabDisplayTitle(
+        { type: "page", ref: "examples", title: "Examples" },
+        translate
+      )
+    ).toBe("zh:i18n-next51.page.titles.examples");
+    expect(
+      tabDisplayTitle(
+        { type: "page", ref: "examples", title: "Tools" },
+        translate
+      )
+    ).toBe("zh:i18n-next51.page.titles.examples");
   });
 
   it("translates the Home tab and an unnamed conversation", () => {
@@ -64,5 +101,10 @@ describe("TYPE_GLYPH", () => {
     expect(TYPE_GLYPH.project).toBe(PROJECT_HOME_GLYPH);
     expect(TYPE_GLYPH.project).not.toBe(PROJECT_GLYPH);
     expect(TYPE_GLYPH["project-list"]).toBe(PROJECT_GLYPH);
+  });
+
+  it("provides a glyph and color for reference tabs", () => {
+    expect(TYPE_GLYPH.entity).toBeTruthy();
+    expect(TYPE_COLOR.entity).toBeTruthy();
   });
 });

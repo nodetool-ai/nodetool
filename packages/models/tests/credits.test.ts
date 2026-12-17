@@ -200,10 +200,10 @@ describe("credits", () => {
   });
 
   it("refuses a model the operator did not whitelist, however full the balance", async () => {
-    process.env.NODETOOL_CREDIT_MODELS = "nodetool/flux-schnell";
+    process.env.NODETOOL_CREDIT_MODELS = "nodetool/seedream-flash";
     await grantCredits(USER, 100_000, "adjustment", "plenty");
 
-    const allowed = await checkCredits(USER, 0, ["nodetool/flux-schnell"]);
+    const allowed = await checkCredits(USER, 0, ["nodetool/seedream-flash"]);
     expect(allowed.allowed).toBe(true);
 
     const refused = await checkCredits(USER, 0, ["nodetool/seedream"]);
@@ -215,7 +215,7 @@ describe("credits", () => {
 
     // One bad model in a mixed run refuses the run.
     const mixed = await checkCredits(USER, 0, [
-      "nodetool/flux-schnell",
+      "nodetool/seedream-flash",
       "nodetool/seedream"
     ]);
     expect(mixed.allowed).toBe(false);
@@ -225,9 +225,9 @@ describe("credits", () => {
     expect(spendableModelIds()).toContain("nodetool/seedream");
 
     process.env.NODETOOL_CREDIT_MODELS =
-      "nodetool/flux-schnell, nodetool/kokoro";
+      "nodetool/seedream-flash, nodetool/kokoro";
     expect(spendableModelIds()).toEqual([
-      "nodetool/flux-schnell",
+      "nodetool/seedream-flash",
       "nodetool/kokoro"
     ]);
   });
@@ -235,7 +235,7 @@ describe("credits", () => {
   it("an empty balance refuses on credits, not on the model", async () => {
     await creditStatus(USER);
     await spend(FREE.monthlyCredits * USD_PER_CREDIT);
-    const decision = await checkCredits(USER, 0, ["nodetool/flux-schnell"]);
+    const decision = await checkCredits(USER, 0, ["nodetool/seedream-flash"]);
     expect(decision.allowed).toBe(false);
     if (!decision.allowed) {
       expect(decision.refusal).toBe("insufficient_credits");

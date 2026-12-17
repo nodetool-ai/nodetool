@@ -10,7 +10,11 @@ jest.mock("../../../lib/appNavigation", () => ({
 beforeEach(() => {
   mockNavigateTo.mockClear();
   useWorkspaceTabsStore.setState({ tabs: [], activeTabId: null });
-  useSettingsPageStore.setState({ section: "general" });
+  useSettingsPageStore.setState({
+    section: "general",
+    anchor: null,
+    anchorRequestId: 0
+  });
 });
 
 describe("openPageTab", () => {
@@ -32,19 +36,19 @@ describe("openPageTab", () => {
 });
 
 describe("openSettingsTab", () => {
-  it("defaults to the general section", () => {
+  it("defaults to Models & providers (providers)", () => {
     openSettingsTab();
 
-    expect(useSettingsPageStore.getState().section).toBe("general");
+    expect(useSettingsPageStore.getState().section).toBe("providers");
     expect(useWorkspaceTabsStore.getState().activeTabId).toBe(
       tabId("page", "settings")
     );
   });
 
   it("selects the requested section before opening the tab", () => {
-    openSettingsTab("providers");
+    openSettingsTab("general");
 
-    expect(useSettingsPageStore.getState().section).toBe("providers");
+    expect(useSettingsPageStore.getState().section).toBe("general");
   });
 
   it("focuses the existing tab rather than duplicating it", () => {
@@ -53,5 +57,24 @@ describe("openSettingsTab", () => {
 
     expect(useWorkspaceTabsStore.getState().tabs).toHaveLength(1);
     expect(useSettingsPageStore.getState().section).toBe("integrations");
+  });
+
+  it("routes legacy anchors to their canonical destination and increments anchorRequestId", () => {
+    openSettingsTab("integrations", "mcp-integration");
+
+    expect(useSettingsPageStore.getState().section).toBe("agents");
+    expect(useSettingsPageStore.getState().anchor).toBe("mcp-integration");
+    const firstId = useSettingsPageStore.getState().anchorRequestId;
+    expect(firstId).toBeGreaterThan(0);
+
+    openSettingsTab("integrations", "mcp-integration");
+    expect(useSettingsPageStore.getState().anchorRequestId).toBe(firstId + 1);
+
+    openSettingsTab("integrations", "browser-extension");
+    expect(useSettingsPageStore.getState().section).toBe("integrations");
+    expect(useSettingsPageStore.getState().anchor).toBe("browser-extension");
+
+    openSettingsTab("providers");
+    expect(useSettingsPageStore.getState().anchor).toBeNull();
   });
 });

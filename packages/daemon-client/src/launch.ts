@@ -58,9 +58,10 @@ function defaultResolvePackageDir(packageName: string): string | null {
  * The binary to start: the given path, then NODETOOL_DAEMON_PATH, then
  * `nodetool-daemon` beside this process's executable, then
  * `../Helpers/nodetool-daemon` of a macOS bundle, then the optional platform
- * package `@nodetool-ai/daemon-<platform>-<arch>`. Null: none exists. In a
- * sidecar the executable is the Node runtime, not the app, so the sidecar
- * must pass `daemonPath` or set NODETOOL_DAEMON_PATH.
+ * package `@nodetool-ai/daemon-<platform>-<arch>`, then an installed macOS
+ * `Nodetool.app` bundle (`/Applications` or `~/Applications`). Null: none
+ * exists. In a sidecar the executable is the Node runtime, not the app, so the
+ * sidecar must pass `daemonPath` or set NODETOOL_DAEMON_PATH.
  */
 export function daemonBinary(daemonPath?: string, options?: DaemonBinaryOptions): string | null {
   if (daemonPath) {
@@ -98,6 +99,18 @@ export function daemonBinary(daemonPath?: string, options?: DaemonBinaryOptions)
     const atRoot = pathOps.join(pkgDir, exe);
     if (exists(atRoot)) {
       return atRoot;
+    }
+  }
+  if (platform === "darwin") {
+    const systemApp = pathOps.join("/Applications/Nodetool.app/Contents/Resources/daemon", exe);
+    if (exists(systemApp)) {
+      return systemApp;
+    }
+    if (env.HOME) {
+      const userApp = pathOps.join(env.HOME, "Applications/Nodetool.app/Contents/Resources/daemon", exe);
+      if (exists(userApp)) {
+        return userApp;
+      }
     }
   }
   return null;

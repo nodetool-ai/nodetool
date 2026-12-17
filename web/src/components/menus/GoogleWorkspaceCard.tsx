@@ -17,8 +17,7 @@ import {
   FlexColumn,
   FlexRow,
   Text,
-  SPACING,
-  getSpacingPx
+  SPACING
 } from "../ui_primitives";
 
 interface GoogleTokensResponse {
@@ -95,17 +94,17 @@ const GoogleWorkspaceCard = () => {
   }
 
   return (
-    <Card sx={{ padding: getSpacingPx(SPACING.md) }}>
-      <FlexRow align="center" justify="space-between" gap={SPACING.md}>
-        <FlexRow align="center" gap={SPACING.md}>
+    <Card variant="outlined" padding="spacious" radius="lg">
+      <FlexRow align="center" justify="space-between" gap={SPACING.lg} wrap>
+        <FlexRow align="center" gap={SPACING.lg} sx={{ flex: 1, minWidth: 0 }}>
           <Box
             component="img"
             src={googleColorIcon}
             alt=""
-            sx={{ width: 24, height: 24 }}
+            sx={{ width: 24, height: 24, flexShrink: 0 }}
           />
-          <FlexColumn gap={SPACING.xs}>
-            <FlexRow align="center" gap={SPACING.sm}>
+          <FlexColumn gap={SPACING.xs} sx={{ minWidth: 0 }}>
+            <FlexRow align="center" gap={SPACING.sm} wrap>
               <Text>{t("screens4_4.googleWorkspace.title")}</Text>
               <Chip
                 label={isConnected ? t("screens4_4.googleWorkspace.connected") : t("screens4_4.googleWorkspace.notConnected")}
@@ -113,7 +112,7 @@ const GoogleWorkspaceCard = () => {
                 size="small"
               />
             </FlexRow>
-            <Caption>
+            <Caption size="small" sx={{ lineHeight: 1.5 }}>
               {isConnected
                 ? account
                   ? t("screens4_4.googleWorkspace.connectedServicesAccount", {
@@ -129,18 +128,22 @@ const GoogleWorkspaceCard = () => {
           <EditorButton
             density="compact"
             variant="text"
+            color="inherit"
             size="small"
             startIcon={<LinkOffIcon />}
             onClick={disconnect}
+            sx={{ flexShrink: 0, whiteSpace: "nowrap" }}
           >
             {t("screens4_4.googleWorkspace.disconnect")}
           </EditorButton>
         ) : (
           <EditorButton
             density="compact"
-            variant="text"
+            variant="outlined"
+            color="inherit"
             size="small"
             onClick={connect}
+            sx={{ flexShrink: 0, whiteSpace: "nowrap" }}
           >
             {t("screens4_4.googleWorkspace.connect")}
           </EditorButton>

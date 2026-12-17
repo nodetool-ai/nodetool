@@ -71,13 +71,14 @@ describe("StoryboardSetupHost", () => {
     expect(screen.getByText("no change control")).toBeInTheDocument();
   });
 
-  // The look step writes `done` before the stills are sent and the host
-  // opens the board after. The shell has no step for `done`, so the host
-  // covers that wait.
+  // Once setup writes `done` (including a resumed legacy `look` stage), the
+  // shell has no step for `done`, so the host shows a wait while opening the board.
   it("shows a wait, not a blank panel, once the flow is done", () => {
     mockStage = "done";
-    render(<StoryboardSetupHost boardId={BOARD_ID} onFinish={jest.fn()} />);
+    const onFinish = jest.fn();
+    render(<StoryboardSetupHost boardId={BOARD_ID} onFinish={onFinish} />);
 
     expect(screen.getByText("Opening your storyboard")).toBeInTheDocument();
+    expect(onFinish).toHaveBeenCalledTimes(1);
   });
 });

@@ -346,7 +346,13 @@ const listAssets: CapabilityExport = {
     const source = String(params["source"] ?? "user");
     const query = params["query"] as string | undefined;
     const contentType = params["content_type"] as string | undefined;
-    const limit = Number(params["limit"] ?? 100);
+    const rawLimit = Number(params["limit"] ?? 100);
+    const limit =
+      Number.isFinite(rawLimit) && rawLimit > 0 ? Math.floor(rawLimit) : 100;
+    const cursor =
+      isString(params["cursor"]) && params["cursor"].trim()
+        ? params["cursor"].trim()
+        : undefined;
     const userId = userIdOf(run.context);
 
     // Package assets are files shipped with a node package, not database rows;
@@ -373,14 +379,15 @@ const listAssets: CapabilityExport = {
         query,
         projectId,
         ...(contentType !== undefined && { contentType }),
-        limit
+        limit,
+        ...(cursor !== undefined && { cursor })
       });
       if (!result.ok) {
         return { error: result.error };
       }
       const response = {
         assets: result.assets.map(assetRecord),
-        next: null
+        next: result.nextCursor
       };
       if (result.truncated) {
         return {
@@ -402,7 +409,8 @@ const listAssets: CapabilityExport = {
     const listed = await listAssetsFn({
       userId,
       projectId,
-      query: listQuery
+      query: listQuery,
+      ...(cursor !== undefined && { cursor })
     });
     return { assets: listed.rows.map(assetRecord), next: listed.next };
   }
@@ -820,6 +828,8 @@ const readAsset: CapabilityExport = {
 
 const MAX_LIST_FALLBACK_PAGES = 50;
 const LIST_FALLBACK_PAGE_SIZE = 200;
+const SEARCH_PAGE_SIZE = 200;
+const MAX_SEARCH_PAGES = 50;
 
 function matchAssetQueryField(
   asset: AssetRow,
@@ -892,6 +902,7 @@ async function searchRunAssets(
     projectId: string;
     contentType?: string;
     limit: number;
+    cursor?: string | null;
   }
 ): Promise<
   | {
@@ -899,6 +910,7 @@ async function searchRunAssets(
       assets: AssetRow[];
       total: number;
       matchedFields: Record<string, string>;
+      nextCursor: string | null;
       truncated?: boolean;
       warning?: string;
     }
@@ -906,18 +918,80 @@ async function searchRunAssets(
 > {
   const searchAssetsFn = await resolveCapabilityMethod(run, "searchAssets");
   if (searchAssetsFn) {
-    const result = await searchAssetsFn({
-      userId,
-      query: opts.query,
-      projectId: opts.projectId,
-      ...(opts.contentType !== undefined && { contentType: opts.contentType }),
-      limit: opts.limit
-    });
+    const collected: AssetRow[] = [];
+    const matchedFields: Record<string, string> = {};
+    const seenIds = new Set<string>();
+    const seenCursors = new Set<string>();
+    let cursor: string | null = opts.cursor ?? null;
+    if (cursor) {
+      seenCursors.add(cursor);
+    }
+    let nextCursor: string | null = null;
+    let total = 0;
+    let pagesRead = 0;
+    let truncationReason: "cursor_cycle" | "page_cap" | null = null;
+    let repeatedCursor: string | null = null;
+
+    for (let page = 0; page < MAX_SEARCH_PAGES; page += 1) {
+      const remaining = Math.max(opts.limit - collected.length, 1);
+      const pageLimit = Math.min(remaining, SEARCH_PAGE_SIZE);
+      const result = await searchAssetsFn({
+        userId,
+        query: opts.query,
+        projectId: opts.projectId,
+        ...(opts.contentType !== undefined && { contentType: opts.contentType }),
+        limit: pageLimit,
+        ...(cursor !== null && { cursor })
+      });
+      pagesRead += 1;
+      total = result.total;
+      if (result.matchedFields) {
+        Object.assign(matchedFields, result.matchedFields);
+      }
+      for (const asset of result.assets) {
+        if (seenIds.has(asset.id)) continue;
+        seenIds.add(asset.id);
+        collected.push(asset);
+        if (collected.length >= opts.limit) break;
+      }
+      nextCursor = result.nextCursor ?? null;
+      if (collected.length >= opts.limit || !nextCursor) {
+        break;
+      }
+      if (seenCursors.has(nextCursor)) {
+        truncationReason = "cursor_cycle";
+        repeatedCursor = nextCursor;
+        nextCursor = null;
+        break;
+      }
+      if (page === MAX_SEARCH_PAGES - 1) {
+        truncationReason = "page_cap";
+        break;
+      }
+      seenCursors.add(nextCursor);
+      cursor = nextCursor;
+    }
+
+    const truncationFields =
+      truncationReason === "cursor_cycle"
+        ? {
+            truncated: true,
+            warning: `Asset search stopped at page ${pagesRead} (${collected.length} assets collected) because the store repeated cursor "${repeatedCursor}"; results may be incomplete.`
+          }
+        : truncationReason === "page_cap"
+          ? {
+              truncated: true,
+              warning: `Asset search stopped at the ${MAX_SEARCH_PAGES}-page cap (${collected.length} assets collected); continue with the returned cursor for remaining matches.`
+            }
+          : {};
+
     return {
       ok: true,
-      assets: result.assets,
-      total: result.total,
-      matchedFields: result.matchedFields ?? {}
+      assets: collected.slice(0, opts.limit),
+      total,
+      matchedFields,
+      nextCursor,
+      ...truncationFields
     };
   }
   const listAssetsFn = await resolveCapabilityMethod(run, "listAssets");
@@ -988,13 +1062,26 @@ async function searchRunAssets(
           }
         : {};
 
+  const parsedOffset =
+    typeof opts.cursor === "string" && /^\d+$/.test(opts.cursor.trim())
+      ? Number.parseInt(opts.cursor.trim(), 10)
+      : 0;
+  const offset =
+    Number.isSafeInteger(parsedOffset) && parsedOffset >= 0 ? parsedOffset : 0;
+
   const matchedFields: Record<string, string> = {};
   if (!opts.query) {
+    const pageRows = allRows.slice(offset, offset + opts.limit);
+    const nextCursor =
+      offset + pageRows.length < allRows.length
+        ? String(offset + pageRows.length)
+        : null;
     return {
       ok: true,
       total: allRows.length,
-      assets: allRows.slice(0, opts.limit),
+      assets: pageRows,
       matchedFields,
+      nextCursor,
       ...truncationFields
     };
   }
@@ -1013,11 +1100,17 @@ async function searchRunAssets(
       a.rank - b.rank ||
       (b.asset.created_at ?? "").localeCompare(a.asset.created_at ?? "")
   );
+  const pageScored = scored.slice(offset, offset + opts.limit);
+  const nextCursor =
+    offset + pageScored.length < scored.length
+      ? String(offset + pageScored.length)
+      : null;
   return {
     ok: true,
     total: scored.length,
-    assets: scored.slice(0, opts.limit).map((entry) => entry.asset),
+    assets: pageScored.map((entry) => entry.asset),
     matchedFields,
+    nextCursor,
     ...truncationFields
   };
 }

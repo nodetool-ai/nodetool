@@ -252,6 +252,29 @@ describe("GeminiVertexProvider endpoint", () => {
   });
 });
 
+describe("GeminiVertexProvider Lyria 4", () => {
+  it("lists Lyria 4 and sends its edits to the project's Interactions endpoint", async () => {
+    const fetchFn = fakeFetch(() =>
+      json({
+        status: "completed",
+        steps: [{ content: [{ type: "audio", data: "SUQz", mime_type: "audio/mpeg" }] }]
+      })
+    );
+    const p = provider(fetchFn);
+    const lyria = (await p.getAvailableMusicModels()).find((m) => m.id === "lyria-4");
+    expect(lyria?.supportedTasks).toContain("music_inpaint");
+
+    await p.musicInpaint(new Uint8Array([0x49, 0x44, 0x33, 4]), {
+      model: { id: "lyria-4", name: "Lyria 4", provider: "gemini_vertex" },
+      mode: "extract",
+      track: "vocals"
+    });
+    const [url, init] = apiCalls(fetchFn)[0];
+    expect(url).toMatch(/\/projects\/my-project\/locations\/global\/interactions$/);
+    expect(init.headers.Authorization).toBe("Bearer ya29.token");
+  });
+});
+
 describe("GeminiVertexProvider Veo", () => {
   afterEach(() => vi.useRealTimers());
 
@@ -327,6 +350,7 @@ describe("GeminiVertexProvider models", () => {
     for (const models of [
       await p.getAvailableImageModels(),
       await p.getAvailableVideoModels(),
+      await p.getAvailableMusicModels(),
       await p.getAvailableEmbeddingModels()
     ]) {
       expect(models.length).toBeGreaterThan(0);

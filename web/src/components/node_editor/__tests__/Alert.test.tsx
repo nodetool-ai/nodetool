@@ -90,6 +90,25 @@ describe("Alert", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("invokes the action button and closes the toast when clicked", async () => {
+    const onClick = jest.fn();
+    renderWithStore([
+      {
+        ...notification,
+        content: "The NodeTool browser extension is not connected.",
+        action: { label: "Browser extension", onClick }
+      }
+    ]);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Browser extension" }));
+    });
+    expect(onClick).toHaveBeenCalledTimes(1);
+    act(() => {
+      jest.advanceTimersByTime(300);
+    });
+    expect(mockRemoveNotification).toHaveBeenCalledWith("1");
+  });
+
   it("dismisses through the close button", () => {
     renderWithStore([notification]);
     fireEvent.click(screen.getByRole("button", { name: "Close" }));

@@ -1,4 +1,5 @@
 import { dialog, shell, app } from "electron";
+import { redactTraceText } from "@nodetool-ai/config/trace-redaction";
 import { DEFAULT_THREADPOOL_SIZE } from "@nodetool-ai/config/threadpool";
 import {
   findWriterLockBusySignal,
@@ -49,12 +50,20 @@ import { Watchdog } from "./watchdog";
 import { runExclusive } from "./exclusive";
 import { probeHttpOk, waitForHttpOk } from "./httpProbe";
 import { describeWriterLockBusy, showWriterLockBusyDialog } from "./writerLockBusy";
+import { getDefaultDbPath } from "@nodetool-ai/config/paths";
+import { readDaemonStatus, stopIdleDaemon, type DaemonTarget } from "./daemonControl";
 import { applyElectronDaemonEnv } from "./daemon";
 import {
   ensureActiveVaultDirs,
   getActiveVault,
   getActiveVaultEnv,
 } from "./vaults";
+
+let daemonTarget: DaemonTarget | null = null;
+
+export function getDaemonTarget(): DaemonTarget | null {
+  return daemonTarget;
+}
 
 let backendWatchdog: Watchdog | null = null;
 let shutdownRequested = false;
@@ -74,6 +83,21 @@ const BACKEND_STOP_TIMEOUT_MS = 8000;
  * keychain access.
  */
 let backendKeychainErrorSeen = false;
+let backendStartupError: string | undefined;
+
+/** A single output chunk can contain several log records followed by a stack trace. */
+function startupDiagnostic(output: string): string | undefined {
+  for (const line of output.split(/\r?\n/).reverse()) {
+    const text = line.trim();
+    const message = text.match(/^Server startup failed:\s*(.+)$/i)?.[1]
+      ?? text.match(/^\S+\s*\|\s*(?:ERROR|FATAL)\s*\|[^|]*\|\s*(.+)$/)?.[1]
+      ?? text.match(/^(?:[\w.]*Error|FATAL)(?: \[[^\]]+\])?: .+$/)?.[0];
+    if (message && message !== "Server startup failed") {
+      return redactTraceText(message).slice(0, 600);
+    }
+  }
+  return undefined;
+}
 
 export function backendFailedDueToKeychain(): boolean {
   return backendKeychainErrorSeen;
@@ -495,7 +519,12 @@ async function startServer(): Promise<void> {
     electronDir: path.join(__dirname, ".."),
     repoRoot: rootDir,
   });
+  daemonTarget = null;
   if (daemonResult.mode === "daemon" && daemonResult.daemonPath) {
+    daemonTarget = {
+      binary: daemonResult.daemonPath,
+      database: path.resolve(getDefaultDbPath(backendEnv))
+    };
     logMessage(`Local daemon binary configured: ${daemonResult.daemonPath}`);
   } else if (daemonResult.mode === "disabled") {
     logMessage(
@@ -527,7 +556,7 @@ async function startServer(): Promise<void> {
         pidFilePath: PID_FILE_PATH,
         healthUrl: `http://127.0.0.1:${selectedPort}/health`,
         gracefulStopTimeoutMs: BACKEND_STOP_TIMEOUT_MS,
-        onOutput: (line) => handleServerOutput(Buffer.from(line)),
+        onOutput: handleServerOutput,
         logOutput: false,
       }
     : {
@@ -548,7 +577,7 @@ async function startServer(): Promise<void> {
         pidFilePath: PID_FILE_PATH,
         healthUrl: `http://127.0.0.1:${selectedPort}/health`,
         gracefulStopTimeoutMs: BACKEND_STOP_TIMEOUT_MS,
-        onOutput: (line) => handleServerOutput(Buffer.from(line)),
+        onOutput: handleServerOutput,
         logOutput: false,
       };
 
@@ -580,10 +609,11 @@ async function startServer(): Promise<void> {
 /**
  * Handles server process output streams (stdout/stderr)
  * Processes server messages, handles error conditions, and emits relevant events
- * @param data - Buffer containing server output
  */
-function handleServerOutput(data: Buffer): void {
-  const output = data.toString().trim();
+function handleServerOutput(output: string): void {
+  if (serverState.status === "starting") {
+    backendStartupError = startupDiagnostic(output) ?? backendStartupError;
+  }
 
   if (output.includes("KeychainAccessError")) {
     backendKeychainErrorSeen = true;
@@ -613,10 +643,8 @@ function handleServerOutput(data: Buffer): void {
   }
 
   if (output.includes("Application startup complete.")) {
-    logMessage("Server startup complete");
+    // A log line can precede database readiness. Only the verified probe may open the app.
     emitBootMessage("Loading application...");
-    emitServerStarted();
-    emitServerStateChanged();
   }
   emitServerLog(output);
 }
@@ -646,6 +674,7 @@ async function initializeBackendServerNow(): Promise<void> {
   }
   logMessage("Initializing backend server");
   backendKeychainErrorSeen = false;
+  backendStartupError = undefined;
   backendWriterLockBusy = undefined;
   try {
     serverState.status = "starting";
@@ -857,9 +886,14 @@ async function initializeBackendServerNow(): Promise<void> {
       // A caller that shows the error, such as the splash's Retry, names the holder too.
       throw new Error(summary, { cause: error });
     }
-    const errMsg = errorMessage(error) || "Unknown server error";
+    const errMsg = backendStartupError ?? (errorMessage(error) || "Unknown server error");
     serverState.status = "error";
+    serverState.isStarted = false;
     serverState.error = errMsg;
+    if (backendStartupError) {
+      emitServerError(errMsg);
+      throw new Error(errMsg, { cause: error });
+    }
     emitServerError(`Critical error starting server: ${errMsg}`);
     throw error;
   }
@@ -874,6 +908,7 @@ async function waitForServer(timeout: number = 60000): Promise<void> {
   if (shutdownRequested) {
     return;
   }
+  const deadline = Date.now() + timeout;
   const readyUrl = getServerUrl("/ready");
   await waitForHttpOk(readyUrl, {
     timeoutMs: timeout,
@@ -886,13 +921,35 @@ async function waitForServer(timeout: number = 60000): Promise<void> {
   }
   logMessage(`Server endpoint is available at ${readyUrl}`);
   const port = serverState.serverPort ?? 7777;
-  if (!(await serverProvesItself(port))) {
-    throw new Error(
-      `The server on port ${port} did not prove it was started by this app`
-    );
+  let waitingForHealth = false;
+  while (!shutdownRequested && Date.now() < deadline) {
+    const probe = await probeServerProof(port, Math.min(3000, Math.max(1, deadline - Date.now())));
+    if (shutdownRequested) {
+      return;
+    }
+    if (probe.verified) {
+      setTrustedServerPort(port);
+      emitServerStarted();
+      emitServerStateChanged();
+      return;
+    }
+    if (!probe.initializing) {
+      throw new Error(
+        `The server on port ${port} did not prove it was started by this app`
+      );
+    }
+    if (!waitingForHealth) {
+      logMessage("Backend returned HTTP 503. Waiting for the database to become ready...");
+      waitingForHealth = true;
+    }
+    const remaining = deadline - Date.now();
+    if (remaining > 0) {
+      await new Promise((resolve) => setTimeout(resolve, Math.min(250, remaining)));
+    }
   }
-  setTrustedServerPort(port);
-  emitServerStarted();
+  if (!shutdownRequested) {
+    throw new Error(`Backend on port ${port} did not become healthy before the startup timeout`);
+  }
 }
 
 async function serverProvesItself(port: number): Promise<boolean> {
@@ -969,6 +1026,37 @@ function stopServer(options: { shutdown?: boolean } = {}): Promise<void> {
     return stopServerNow();
   }
   return runExclusive(BACKEND_LIFECYCLE_KEY, stopServerNow);
+}
+
+/** Restart through normal discovery so the backend supplies the vault and vector DB. */
+export function restartDaemon(target: DaemonTarget): Promise<void> {
+  return runExclusive(BACKEND_LIFECYCLE_KEY, async () => {
+    if (shutdownRequested || target !== daemonTarget) {
+      return;
+    }
+    const before = await readDaemonStatus(target);
+    if (before && (before.draining || before.clients.length > 1 ||
+        before.clients.some(name => name !== "nodetool-server"))) {
+      throw new Error("The daemon is busy. Close other NodeTool clients and retry.");
+    }
+    if (shutdownRequested) { return; }
+    await stopServerNow();
+    try {
+      if (before) {
+        await stopIdleDaemon(target, before.instanceId);
+      }
+    } finally {
+      if (!shutdownRequested) {
+        await initializeBackendServerNow();
+      }
+    }
+    if (shutdownRequested) { return; }
+    const after = await readDaemonStatus(target);
+    if (!after || after.draining || after.instanceId === before?.instanceId) {
+      throw new Error("Could not verify the replacement daemon. Check the daemon log.");
+    }
+    logMessage(`Restarted daemon v${after.version} (PID ${after.pid})`);
+  });
 }
 
 /** Stop the backend, give the OS a moment to release the port and database, then start it. */

@@ -186,7 +186,7 @@ const StoryboardSlideshowInner: React.FC<StoryboardSlideshowProps> = ({
   );
   const found = slides.findIndex((slide) => slide.shot.id === shotId);
   const index = found >= 0 ? found : 0;
-  const slide = slides[index] as Slide | undefined;
+  const slide: Slide | undefined = slides[index];
   const [autoplay, setAutoplay] = useState(true);
   // What the playing clip reported as its length, for the slide it belongs to.
   const [clipSeconds, setClipSeconds] = useState<{
@@ -237,6 +237,7 @@ const StoryboardSlideshowInner: React.FC<StoryboardSlideshowProps> = ({
       if (event.defaultPrevented || event.metaKey || event.ctrlKey) {
         return;
       }
+      // SAFETY: keydown on the document fires for DOM elements, never a bare EventTarget.
       const target = event.target as HTMLElement;
       // A focused video or slider uses the arrows to seek.
       if (target.closest("video, input, [role=slider]")) {
@@ -275,6 +276,7 @@ const StoryboardSlideshowInner: React.FC<StoryboardSlideshowProps> = ({
   const handleTouchStart = useCallback((event: React.TouchEvent) => {
     const touch = event.touches[0];
     // Dragging a video's seek bar is not a swipe.
+    // SAFETY: touchstart fires on DOM elements, never a bare EventTarget.
     const onControl = (event.target as HTMLElement).closest(
       "input, [role=slider]"
     );

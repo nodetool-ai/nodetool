@@ -268,13 +268,15 @@ async function enableTool(ctx: GeminiTabContext, icon: string): Promise<void> {
 /** Pick a video aspect ratio in the composer's aspect menu. */
 async function selectVideoAspect(ctx: GeminiTabContext, aspectRatio: "16:9" | "9:16"): Promise<void> {
   const icon = aspectRatio === "9:16" ? "crop_9_16" : "crop_16_9";
-  const state = await evaluate<"selected" | "opened">(ctx, `/*nt:aspect*/ (() => {
+  // Angular mounts the secondary video toolbar asynchronously after the Videos chip renders.
+  const state = await poll<"selected" | "opened" | true>(ctx, `/*nt:aspect*/ (() => {
     const button = [...document.querySelectorAll(${JSON.stringify(`${INPUT_AREA} button`)})].find((b) => b.querySelector('mat-icon[fonticon^="crop_"]'));
-    if (!button) throw new Error("The Gemini video composer has no aspect ratio menu");
+    if (!button) return null;
     if (button.querySelector(${JSON.stringify(`mat-icon[fonticon="${icon}"]`)})) return "selected";
     button.click();
     return "opened";
-  })()`);
+  })()`, MENU_TIMEOUT_MS);
+  if (!state) throw new Error("The Gemini video composer has no aspect ratio menu");
   if (state === "selected") return;
   const picked = await poll<boolean>(ctx, `/*nt:aspect-pick*/ (() => {
     const option = [...document.querySelectorAll(${JSON.stringify(`${OVERLAY} [role=menuitemradio]`)})].find((b) => b.querySelector(${JSON.stringify(`mat-icon[fonticon="${icon}"]`)}));
@@ -322,9 +324,9 @@ async function selectMode(ctx: GeminiTabContext, modeId: string): Promise<void> 
 }
 
 /**
- * Paste images into the composer, the way a clipboard paste would. The page
- * drops a paste that arrives before its uploader is ready, and the mode
- * button can appear before that. So paste again until the previews show.
+ * Attach images to the composer. Tries synthetic clipboard paste first, then
+ * falls back to Gemini's hidden `<input type="file">` on subsequent attempts
+ * if the background tab drops paste events.
  */
 async function attachImages(ctx: GeminiTabContext, images: Uint8Array[]): Promise<void> {
   if (images.length === 0) return;
@@ -346,17 +348,53 @@ async function attachImages(ctx: GeminiTabContext, images: Uint8Array[]): Promis
     composer.dispatchEvent(new ClipboardEvent("paste", { clipboardData: transfer, bubbles: true, cancelable: true }));
     return true;
   })()`;
+  const pickFile = `/*nt:attach*/ (() => {
+    const files = ${JSON.stringify(files)};
+    const inputs = [...document.querySelectorAll('input[type="file"][accept*="image"], input[type="file"]')];
+    const input =
+      inputs.find((i) => i.multiple && i.accept.includes("image")) ||
+      inputs.find((i) => i.accept.includes("image")) ||
+      inputs[0];
+    if (!input) return false;
+    const transfer = new DataTransfer();
+    for (const f of files) {
+      const binary = atob(window.__ntStage[f.id]);
+      transfer.items.add(new File([Uint8Array.from(binary, (c) => c.charCodeAt(0))], f.name, { type: f.type }));
+    }
+    input.files = transfer.files;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+    return true;
+  })()`;
   let attached = false;
-  for (let attempt = 1; !attached && attempt <= PASTE_ATTEMPTS; attempt++) {
-    await evaluate(ctx, paste);
-    attached = !!(await poll<boolean>(ctx, `/*nt:attached*/ document.querySelectorAll(${JSON.stringify(ATTACHMENT)}).length >= ${files.length}`, PASTE_TIMEOUT_MS));
+  try {
+    for (let attempt = 1; !attached && attempt <= PASTE_ATTEMPTS; attempt++) {
+      const useFileInput = attempt % 2 === 0;
+      if (useFileInput) {
+        const picked = await evaluate<boolean>(ctx, pickFile);
+        if (!picked) {
+          await evaluate(ctx, paste);
+        }
+      } else {
+        await evaluate(ctx, paste);
+      }
+      attached = !!(await poll<boolean>(ctx, `/*nt:attached*/ document.querySelectorAll(${JSON.stringify(ATTACHMENT)}).length >= ${files.length}`, PASTE_TIMEOUT_MS));
+    }
+  } finally {
+    try {
+      await ctx.slot.tab.evaluate(`/*nt:unstage*/ (() => { if (window.__ntStage) { for (const id of ${JSON.stringify(files.map((f) => f.id))}) delete window.__ntStage[id]; } return true; })()`);
+    } catch {
+      // Best-effort cleanup if the tab closed or detached.
+    }
   }
-  await evaluate(ctx, `/*nt:unstage*/ (() => { for (const id of ${JSON.stringify(files.map((f) => f.id))}) delete window.__ntStage[id]; return true; })()`);
-  if (!attached) throw new Error("Gemini did not take the pasted images: no attachment preview appeared");
+  if (!attached) throw new AttachFailedError("Gemini did not take the pasted images: no attachment preview appeared");
 }
 
 /** The send click started no request. The caller reloads the page and sends again. */
 class NotSentError extends Error {}
+
+/** Image attachment produced no preview. The caller reloads the page and retries once. */
+class AttachFailedError extends Error {}
 
 /**
  * Type the text and click send once. The click waits for the attachment
@@ -454,12 +492,17 @@ async function submitTurn(
     // A continued chat already has turns. The reply is the next one.
     const conversationId = await currentChatId(ctx);
     priorTurnId = conversationId ? parseChatTurn(await readChat(ctx, conversationId)).turnId : null;
-    await attachImages(ctx, images);
     try {
+      await attachImages(ctx, images);
       ctx.signal?.throwIfAborted();
       await submit(ctx, text, images.length);
       break;
     } catch (error) {
+      if (error instanceof AttachFailedError) {
+        if (attempt > 1) throw error;
+        log.warn("Gemini did not accept the attached images; reloading the page and retrying once");
+        continue;
+      }
       if (!(error instanceof NotSentError)) throw error;
       if (attempt > 1) throw new Error("Gemini did not send the message from the background tab. Show the Gemini tab once and try again");
       log.warn("Gemini did not send the message; reloading the page and retrying once");

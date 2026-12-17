@@ -12,13 +12,14 @@
  * The Create view opened before tabs had sessions has no thread, and always
  * shows every take.
  */
-import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useTheme } from "@mui/material/styles";
 import AutoAwesomeOutlinedIcon from "@mui/icons-material/AutoAwesomeOutlined";
 
-import { ContextMenuProvider } from "../../providers/ContextMenuProvider";
 import { useWorkflowManager } from "../../contexts/WorkflowManagerContext";
 import { useEditVideoAsset } from "../../hooks/useEditVideoAsset";
+import { useOnboardingStore } from "../../stores/OnboardingStore";
 import { useAssetStore } from "../../stores/AssetStore";
 import type { Asset } from "../../stores/ApiTypes";
 import { useNotificationStore } from "../../stores/NotificationStore";
@@ -30,11 +31,14 @@ import {
   type CreateKind,
   type CreateScope
 } from "../../stores/CreateViewStore";
+import { useAuth } from "../../stores/useAuth";
 import {
+  LOOSE_PROJECT_ID,
   creationProjectId,
   useWorkspaceTabsStore
 } from "../../stores/WorkspaceTabsStore";
 import ErrorBanner from "../support/ErrorBanner";
+import { openPageTab } from "../workspace/openPageTab";
 import {
   AutoGrid,
   BORDER_RADIUS,
@@ -43,32 +47,42 @@ import {
   FlexColumn,
   FlexRow,
   LoadingSpinner,
+  MOTION,
+  reducedMotion,
   ScrollArea,
   SHADOW,
   SPACING,
+  TextLink,
   ToggleGroup,
   ToggleOption,
+  TYPOGRAPHY,
   Z_INDEX
 } from "../ui_primitives";
+import CreateFeedViewer from "./CreateFeedViewer";
 import CreateGridItem, { type CreateGridItemActions } from "./CreateGridItem";
 import CreatePromptBar from "./CreatePromptBar";
-import { generationToWorkflowGraph, referenceFromItem, retakeRequest } from "./createActions";
+import {
+  applyTakeToPrompt,
+  canOpenAsWorkflow,
+  generationToWorkflowGraph,
+  referenceFromItem,
+  retakeRequest
+} from "./createActions";
 import type { CreateFeedItem } from "./createFeed";
 import { nameSessionAfterPrompt } from "./openCreateSession";
 import { submitCreateBatch } from "./submitCreateBatch";
 import { useCreateFeed } from "./useCreateFeed";
-import HomeStarters from "../../proto/HomeStarters";
+import HomeStarters from "../simple_mode/HomeStarters";
 import { noteFirstResult } from "../../lib/firstResult";
 
 // The viewer carries the asset editors and renderers, so it loads on first open.
-const AssetViewer = lazy(() => import("../assets/AssetViewer"));
 
 /** Narrowest tile before the grid drops a column. */
 const TILE_MIN_WIDTH = 200;
 /** Widest the floating prompt bar grows, in px. */
-const FLOATING_PROMPT_WIDTH = 820;
+const FLOATING_PROMPT_WIDTH = 720;
 /** Room left under the grid so its last row scrolls clear of the floating bar. */
-const FLOATING_PROMPT_CLEARANCE = "280px";
+const FLOATING_PROMPT_CLEARANCE = "240px";
 
 const errorText = (cause: unknown): string =>
   cause instanceof Error ? cause.message : String(cause);
@@ -84,14 +98,29 @@ interface CreateSurfaceProps {
    */
   mediaThreadKind?: CreateKind;
   /**
-   * Prototype (`proto-simple`) Home: the grid lists all media, uploads
+   * Home feed: the grid lists all media, uploads
    * included, and the prompt bar floats over its foot instead of heading it.
    */
   home?: boolean;
+  /** Active project name (kept for caller compatibility; top bar displays project context). */
+  projectName?: string;
+  /**
+   * Optional action rendered right-aligned on Home's filter row (or top-right
+   * when the filter row is hidden on an empty Home feed) until the user sees
+   * their first result (`OnboardingStore.firstResult`).
+   */
+  headerAction?: React.ReactNode;
 }
 
-const CreateSurface = ({ sessionId = null, projectId, mediaThreadKind, home = false }: CreateSurfaceProps) => {
+const CreateSurface = ({
+  sessionId = null,
+  projectId,
+  mediaThreadKind,
+  home = false,
+  headerAction
+}: CreateSurfaceProps) => {
   const { t } = useTranslation();
+  const theme = useTheme();
   const promptRef = useRef<HTMLTextAreaElement>(null);
   const draftId = sessionId ?? GLOBAL_CREATE_SESSION;
   useEffect(() => {
@@ -112,11 +141,45 @@ const CreateSurface = ({ sessionId = null, projectId, mediaThreadKind, home = fa
     (s) => createDraftOf(s, draftId).prompt.trim().length > 0
   );
   const setScope = useCreateViewStore((s) => s.setScope);
+  const workspaceProjectId = useWorkspaceTabsStore(
+    (s) => s.activeProjectId ?? s.personalProjectId
+  );
+  const authUserId = useAuth((s) => s.user?.id ?? null);
+  const activeProjectId =
+    workspaceProjectId && workspaceProjectId !== LOOSE_PROJECT_ID
+      ? workspaceProjectId
+      : authUserId
+        ? `personal:${authUserId}`
+        : LOOSE_PROJECT_ID;
+  const scopedProjectId =
+    projectId ??
+    (workspaceProjectId && workspaceProjectId !== LOOSE_PROJECT_ID
+      ? workspaceProjectId
+      : home
+        ? activeProjectId
+        : undefined);
+  const effectiveProjectId = projectId ?? scopedProjectId;
   const showsSession = sessionId !== null && scope === "session";
-  const feed = useCreateFeed(showsSession ? sessionId : null, { includeUploads: home });
+  // Both Home and Create's "All takes" merge generated takes with the project's
+  // Library assets so every result lands in one unified media feed.
+  const feed = useCreateFeed(showsSession ? sessionId : null, {
+    includeUploads: !showsSession,
+    projectId: scopedProjectId
+  });
+  const focusRequest = useCreateViewStore((s) => (home ? s.focusRequest : 0));
+  useEffect(() => {
+    if (home && focusRequest > 0) {
+      promptRef.current?.focus();
+    }
+  }, [home, focusRequest]);
   const floatingPrompt = home;
-  // Home only: show one kind of media, or all of it.
+  // Home only: show one kind of media, or all of it. Reset when switching projects.
   const [kindFilter, setKindFilter] = useState<CreateKind | "all">("all");
+  useEffect(() => {
+    if (home) {
+      setKindFilter("all");
+    }
+  }, [home, scopedProjectId]);
   const items = useMemo(
     () =>
       kindFilter === "all"
@@ -124,23 +187,29 @@ const CreateSurface = ({ sessionId = null, projectId, mediaThreadKind, home = fa
         : feed.items.filter((item) => item.kind === kindFilter),
     [feed.items, kindFilter]
   );
-  // A finished take in this tab is a first result, as a chat reply is: it
-  // retires Home's first-run starters (UX review, Home F1). Only this tab's
-  // own takes count, never the older library assets the "All takes" view lists.
+  // A finished take in this tab — or a freshly generated take on Home — is a
+  // first result: it retires Home's first-run starters (UX review, Home F1).
+  // Older library uploads (which carry no live `generation`) never trigger it.
   const hasFinishedTake =
-    showsSession && feed.items.some((item) => item.status === "generated");
+    (showsSession && feed.items.some((item) => item.status === "generated")) ||
+    (home &&
+      feed.items.some(
+        (item) => item.generation !== null && item.status === "generated"
+      ));
   useEffect(() => {
     if (hasFinishedTake) {
       noteFirstResult("create");
     }
   }, [hasFinishedTake]);
-  const requestTags = useMemo(
-    () =>
-      sessionId
-        ? { thread_id: sessionId, ...(projectId && { project_id: projectId }) }
-        : undefined,
-    [sessionId, projectId]
-  );
+  const requestTags = useMemo(() => {
+    if (!sessionId && !effectiveProjectId) {
+      return undefined;
+    }
+    return {
+      ...(sessionId && { thread_id: sessionId }),
+      ...(effectiveProjectId && { project_id: effectiveProjectId })
+    };
+  }, [sessionId, effectiveProjectId]);
   const addNotification = useNotificationStore((s) => s.addNotification);
   const createWorkflow = useWorkflowManager((s) => s.createNew);
   const openForegroundTab = useWorkspaceTabsStore((s) => s.openForegroundTab);
@@ -176,6 +245,55 @@ const CreateSurface = ({ sessionId = null, projectId, mediaThreadKind, home = fa
       onOpen: (item) => {
         void loadAsset(item).then((asset) => asset && setViewing(asset));
       },
+      onUse: (item) => {
+        if (item.request !== null) {
+          applyTakeToPrompt(item, draftId);
+        } else {
+          const reference = referenceFromItem(item, t);
+          if (reference) {
+            useCreateViewStore.getState().addReferences(draftId, [reference]);
+          } else if (item.prompt) {
+            useCreateViewStore.getState().setPrompt(draftId, item.prompt);
+          }
+        }
+        promptRef.current?.focus();
+      },
+      onEdit: (item) => {
+        if (canOpenAsWorkflow(item)) {
+          void (async () => {
+            try {
+              const targetProjectId = creationProjectId();
+              const workflow = await createWorkflow(targetProjectId, {
+                name: item.prompt?.slice(0, 60) || t("create_view.item.workflowName"),
+                graph: generationToWorkflowGraph(item)
+              });
+              openForegroundTab({
+                type: "workflow",
+                ref: workflow.id,
+                mode: "edit",
+                title: workflow.name,
+                projectId: targetProjectId
+              });
+            } catch (cause) {
+              fail(t("create_view.item.workflowFailed", { reason: errorText(cause) }));
+            }
+          })();
+          return;
+        }
+        if (item.kind === "video") {
+          void loadAsset(item).then((asset) => asset && editVideoAsset(asset));
+          return;
+        }
+        if (item.assetId && item.kind === "image") {
+          openForegroundTab({
+            type: "image",
+            ref: item.assetId,
+            mode: "edit",
+            title: item.prompt?.slice(0, 40) || t("create_view.item.sketchTitle"),
+            projectId: creationProjectId()
+          });
+        }
+      },
       onDownload: (item) => {
         const assetId = item.assetId;
         if (!assetId) {
@@ -202,7 +320,11 @@ const CreateSurface = ({ sessionId = null, projectId, mediaThreadKind, home = fa
         if (!request) {
           return;
         }
-        void submitCreateBatch([request]).then(({ error }) => {
+        const tagged =
+          effectiveProjectId && request.project_id === undefined
+            ? { ...request, project_id: effectiveProjectId }
+            : request;
+        void submitCreateBatch([tagged]).then(({ error }) => {
           if (error) {
             fail(t("create_view.retakeFailed", { reason: error.message }));
           }
@@ -282,7 +404,7 @@ const CreateSurface = ({ sessionId = null, projectId, mediaThreadKind, home = fa
         }
       }
     }),
-    [addNotification, createWorkflow, draftId, editVideoAsset, fail, loadAsset, openForegroundTab, t]
+    [addNotification, createWorkflow, draftId, editVideoAsset, effectiveProjectId, fail, loadAsset, openForegroundTab, t]
   );
 
   const handleClose = useCallback(() => setViewing(null), []);
@@ -323,6 +445,15 @@ const CreateSurface = ({ sessionId = null, projectId, mediaThreadKind, home = fa
     },
     [draftId]
   );
+  const handleOpenDocuments = useCallback(() => {
+    openPageTab("documents");
+  }, []);
+  const handleOpenExamples = useCallback(() => {
+    openPageTab("examples");
+  }, []);
+  const firstResult = useOnboardingStore((s) => s.firstResult);
+  const showHeaderAction = Boolean(headerAction && !firstResult);
+  const hasDesktopHeaderContent = feed.items.length > 0 || showHeaderAction;
   const showStarters = home && feed.items.length === 0 && !feed.loadingOlder;
 
   const promptBar = (
@@ -331,6 +462,7 @@ const CreateSurface = ({ sessionId = null, projectId, mediaThreadKind, home = fa
       sessionId={draftId}
       requestTags={requestTags}
       onSent={handleSent}
+      floating={floatingPrompt}
     />
   );
 
@@ -358,24 +490,99 @@ const CreateSurface = ({ sessionId = null, projectId, mediaThreadKind, home = fa
           </ToggleGroup>
         </FlexRow>
       )}
-      {home && feed.items.length > 0 && (
-        <FlexRow sx={{ px: SPACING.lg, pt: SPACING.lg }}>
-          <ToggleGroup
-            segmented
-            exclusive
-            size="small"
-            value={kindFilter}
-            onChange={handleKindFilter}
-            aria-label={t("simple_entry.filter.label")}
+      {home && (
+        <Box
+          className="create-home-header"
+          sx={(tTheme) => ({
+            display: "flex",
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "space-between",
+            flexWrap: "wrap",
+            gap: SPACING.md,
+            px: SPACING.lg,
+            pt: SPACING.lg,
+            ...(!hasDesktopHeaderContent && {
+              [tTheme.breakpoints.up("md")]: {
+                display: "none"
+              }
+            }),
+            [tTheme.breakpoints.down("sm")]: {
+              flexDirection: "column",
+              alignItems: "stretch",
+              gap: SPACING.sm
+            }
+          })}
+        >
+          {feed.items.length > 0 && (
+            <ToggleGroup
+              segmented
+              exclusive
+              size="small"
+              value={kindFilter}
+              onChange={handleKindFilter}
+              aria-label={t("simple_entry.filter.label")}
+              sx={(tTheme) => ({
+                [tTheme.breakpoints.down("sm")]: {
+                  width: "100%",
+                  "& .MuiToggleButton-root": { flex: 1 }
+                }
+              })}
+            >
+              <ToggleOption value="all">{t("simple_entry.filter.all")}</ToggleOption>
+              {CREATE_KINDS.map((kind) => (
+                <ToggleOption key={kind} value={kind}>
+                  {t(`simple_entry.filter.${kind}`)}
+                </ToggleOption>
+              ))}
+            </ToggleGroup>
+          )}
+          <FlexRow
+            align="center"
+            justify="space-between"
+            gap={SPACING.md}
+            sx={(tTheme) => ({
+              flex: 1,
+              minWidth: 0,
+              ...(!showHeaderAction && {
+                [tTheme.breakpoints.up("md")]: {
+                  display: "none"
+                }
+              }),
+              [tTheme.breakpoints.down("sm")]: {
+                flex: "none",
+                width: "100%"
+              }
+            })}
           >
-            <ToggleOption value="all">{t("simple_entry.filter.all")}</ToggleOption>
-            {CREATE_KINDS.map((kind) => (
-              <ToggleOption key={kind} value={kind}>
-                {t(`simple_entry.filter.${kind}`)}
-              </ToggleOption>
-            ))}
-          </ToggleGroup>
-        </FlexRow>
+            <Box
+              className="create-home-documents-link"
+              sx={(tTheme) => ({
+                display: "inline-flex",
+                alignItems: "center",
+                [tTheme.breakpoints.up("md")]: {
+                  display: "none"
+                }
+              })}
+            >
+              <TextLink
+                asButton
+                type="button"
+                onClick={handleOpenDocuments}
+                sx={{
+                  ...TYPOGRAPHY.sans.label,
+                  color: theme.vars.palette.c_link ?? theme.vars.palette.primary.main,
+                  whiteSpace: "nowrap"
+                }}
+              >
+                {t("pass3_32.projects.home.viewAllDocuments", "View all documents")} →
+              </TextLink>
+            </Box>
+            {showHeaderAction && (
+              <Box sx={{ ml: "auto", flexShrink: 0 }}>{headerAction}</Box>
+            )}
+          </FlexRow>
+        </Box>
       )}
       {feed.olderError && (
         <Box sx={{ px: SPACING.lg, pb: SPACING.sm }}>
@@ -398,7 +605,8 @@ const CreateSurface = ({ sessionId = null, projectId, mediaThreadKind, home = fa
           flex: 1,
           minHeight: 0,
           px: SPACING.lg,
-          pt: floatingPrompt ? SPACING.lg : 0,
+          // A phone already has the header gap above the grid.
+          pt: floatingPrompt ? { xs: SPACING.sm, sm: SPACING.lg } : 0,
           // On a phone the bar docks below the grid instead of over it.
           pb: floatingPrompt
             ? { xs: SPACING.lg, sm: FLOATING_PROMPT_CLEARANCE }
@@ -406,7 +614,7 @@ const CreateSurface = ({ sessionId = null, projectId, mediaThreadKind, home = fa
         }}
       >
         {showStarters ? (
-          <HomeStarters onPick={handleStarter} />
+          <HomeStarters onPick={handleStarter} onOpenExamples={handleOpenExamples} />
         ) : items.length === 0 ? (
           feed.loadingOlder ? (
             <LoadingSpinner />
@@ -449,44 +657,61 @@ const CreateSurface = ({ sessionId = null, projectId, mediaThreadKind, home = fa
         )}
       </ScrollArea>
       {floatingPrompt && (
-        <Box
-          className="create-floating-prompt"
-          sx={(theme) => ({
-            position: "absolute",
-            bottom: SPACING.xl,
-            left: "50%",
-            transform: "translateX(-50%)",
-            width: `min(${FLOATING_PROMPT_WIDTH}px, calc(100% - ${theme.spacing(SPACING.xl * 2)}))`,
-            zIndex: Z_INDEX.sticky,
-            bgcolor: "background.paper",
-            border: "1px solid",
-            borderColor: "divider",
-            borderRadius: BORDER_RADIUS.xl,
-            boxShadow: SHADOW(theme).lg,
-            "&:focus-within": { borderColor: "primary.main" },
-            // A phone has no room to float the bar over the grid: it docks
-            // at the foot, full width, and the grid scrolls above it.
-            [theme.breakpoints.down("sm")]: {
-              position: "static",
-              transform: "none",
-              width: "100%",
-              border: "none",
-              borderTop: "1px solid",
-              borderTopColor: "divider",
-              borderRadius: 0,
-              boxShadow: "none"
-            }
-          })}
-        >
-          {promptBar}
-        </Box>
+        <>
+          <Box
+            aria-hidden="true"
+            className="create-floating-fade"
+            sx={(tTheme) => ({
+              position: "absolute",
+              left: 0,
+              right: 0,
+              bottom: 0,
+              height: "112px",
+              pointerEvents: "none",
+              zIndex: Z_INDEX.sticky - 1,
+              background: `linear-gradient(to bottom, transparent 0%, ${tTheme.vars.palette.background.default} 88%)`,
+              [tTheme.breakpoints.down("sm")]: {
+                display: "none"
+              }
+            })}
+          />
+          <Box
+            className="create-floating-prompt"
+            sx={(tTheme) => ({
+              position: "absolute",
+              bottom: tTheme.spacing(SPACING.xl),
+              left: "50%",
+              transform: "translateX(-50%)",
+              width: `min(${FLOATING_PROMPT_WIDTH}px, calc(100% - ${tTheme.spacing(SPACING.xl * 2)}))`,
+              zIndex: Z_INDEX.sticky,
+              bgcolor: "background.paper",
+              border: "1px solid",
+              borderColor: "divider",
+              borderRadius: BORDER_RADIUS.xl,
+              boxShadow: SHADOW(tTheme).lg,
+              transition: MOTION.border,
+              ...reducedMotion({ transition: MOTION.none }),
+              "&:focus-within": { borderColor: "primary.main" },
+              // A phone has no room to float the bar over the grid: it docks
+              // at the foot, full width, and the grid scrolls above it.
+              [tTheme.breakpoints.down("sm")]: {
+                position: "static",
+                transform: "none",
+                width: "100%",
+                border: "none",
+                borderTop: "1px solid",
+                borderTopColor: "divider",
+                borderRadius: 0,
+                boxShadow: "none"
+              }
+            })}
+          >
+            {promptBar}
+          </Box>
+        </>
       )}
       {viewing && (
-        <ContextMenuProvider active={false}>
-          <Suspense fallback={null}>
-            <AssetViewer asset={viewing} open onClose={handleClose} />
-          </Suspense>
-        </ContextMenuProvider>
+        <CreateFeedViewer items={items} asset={viewing} onClose={handleClose} />
       )}
     </FlexColumn>
   );

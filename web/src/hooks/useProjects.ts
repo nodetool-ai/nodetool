@@ -188,6 +188,7 @@ type RestorableTabType = Exclude<
   | "create"
   | "guided-flow"
   | "example-app"
+  | "entity"
 >;
 
 const isRestorableType = (

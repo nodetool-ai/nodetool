@@ -6,12 +6,14 @@
  * the same way until the user chooses to see them.
  */
 
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { ThemeProvider } from "@mui/material/styles";
 
 import NodeLibrary from "../NodeLibrary";
 import mockTheme from "../../../__mocks__/themeMock";
 import useMetadataStore from "../../../stores/MetadataStore";
+import { useFavoriteNodesStore } from "../../../stores/FavoriteNodesStore";
+import { useRecentNodesStore } from "../../../stores/RecentNodesStore";
 import {
   defaultSettings,
   useSettingsStore
@@ -21,6 +23,17 @@ import type { NodeMetadata } from "../../../stores/ApiTypes";
 jest.mock("../NodeInfo", () => ({
   __esModule: true,
   default: () => null
+}));
+
+jest.mock("../SearchResultsPanel", () => ({
+  __esModule: true,
+  default: ({ searchNodes }: { searchNodes: NodeMetadata[] }) => (
+    <div data-testid="search-results-panel">
+      {searchNodes.map((n) => (
+        <div key={n.node_type}>{n.title}</div>
+      ))}
+    </div>
+  )
 }));
 
 jest.mock("../../../hooks/useSecrets", () => ({
@@ -52,6 +65,11 @@ const makeNode = (nodeType: string, hidden = false): NodeMetadata =>
     hidden
   }) as unknown as NodeMetadata;
 
+const categoryAllTab = () =>
+  within(
+    screen.getByRole("tablist", { name: "Node categories" })
+  ).getByRole("tab", { name: /All/ });
+
 describe("NodeLibrary counts", () => {
   beforeEach(() => {
     const nodes = [
@@ -68,9 +86,55 @@ describe("NodeLibrary counts", () => {
   it("does not count hidden nodes in the All rail count", () => {
     renderLibrary();
 
-    const allTab = screen.getByRole("tab", { name: /All/ });
+    const allTab = categoryAllTab();
     expect(allTab).toHaveTextContent("3");
     expect(allTab).not.toHaveTextContent("4");
+  });
+});
+
+describe("NodeLibrary view sub-tabs (All / Favorites / Recent)", () => {
+  beforeEach(() => {
+    const nodes = [
+      makeNode("nodetool.text.Concat"),
+      makeNode("nodetool.text.Split")
+    ];
+    useMetadataStore.setState({
+      metadata: Object.fromEntries(nodes.map((n) => [n.node_type, n]))
+    });
+    act(() => {
+      useFavoriteNodesStore.setState({
+        favorites: [{ nodeType: "nodetool.text.Concat", timestamp: 1 }]
+      });
+      useRecentNodesStore.setState({
+        recentNodes: [
+          {
+            nodeType: "nodetool.text.Split",
+            timestamp: 1
+          }
+        ]
+      });
+    });
+  });
+
+  it("switches between All, Favorites, and Recent sub-tabs inside Nodes", () => {
+    renderLibrary();
+
+    const viewTabs = screen.getByRole("tablist", { name: "Node views" });
+    expect(within(viewTabs).getByRole("tab", { name: /^All$/ })).toHaveAttribute(
+      "aria-selected",
+      "true"
+    );
+
+    fireEvent.click(within(viewTabs).getByRole("tab", { name: /Favorites/ }));
+    expect(screen.getByText("Concat")).toBeInTheDocument();
+
+    fireEvent.click(within(viewTabs).getByRole("tab", { name: /Recent/ }));
+    expect(screen.getByText("Split")).toBeInTheDocument();
+
+    fireEvent.click(within(viewTabs).getByRole("tab", { name: /^All$/ }));
+    expect(
+      screen.getByRole("tablist", { name: "Node categories" })
+    ).toBeInTheDocument();
   });
 });
 
@@ -93,7 +157,7 @@ describe("NodeLibrary nodes that need a missing API key", () => {
   it("leaves out nodes whose provider key is not set", () => {
     renderLibrary();
 
-    expect(screen.getByRole("tab", { name: /All/ })).toHaveTextContent("2");
+    expect(categoryAllTab()).toHaveTextContent("2");
     expect(
       screen.getByText("2 nodes need an API key you have not added.")
     ).toBeInTheDocument();
@@ -103,11 +167,11 @@ describe("NodeLibrary nodes that need a missing API key", () => {
     renderLibrary();
 
     fireEvent.click(screen.getByRole("button", { name: "Show them" }));
-    expect(screen.getByRole("tab", { name: /All/ })).toHaveTextContent("4");
+    expect(categoryAllTab()).toHaveTextContent("4");
     expect(useSettingsStore.getState().settings.showNodesWithoutKey).toBe(true);
 
     fireEvent.click(screen.getByRole("button", { name: "Hide them" }));
-    expect(screen.getByRole("tab", { name: /All/ })).toHaveTextContent("2");
+    expect(categoryAllTab()).toHaveTextContent("2");
   });
 });
 
@@ -144,7 +208,7 @@ describe("NodeLibrary provider filter", () => {
     expect(
       screen.getByRole("button", { name: "Filter by provider: Kie" })
     ).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: /All/ })).toHaveTextContent("1");
+    expect(categoryAllTab()).toHaveTextContent("1");
 
     fireEvent.click(
       screen.getByRole("button", { name: "Filter by provider: Kie" })
@@ -152,6 +216,6 @@ describe("NodeLibrary provider filter", () => {
     fireEvent.click(
       screen.getByRole("menuitemradio", { name: /All providers/ })
     );
-    expect(screen.getByRole("tab", { name: /All/ })).toHaveTextContent("4");
+    expect(categoryAllTab()).toHaveTextContent("4");
   });
 });

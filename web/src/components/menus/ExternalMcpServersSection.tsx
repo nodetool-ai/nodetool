@@ -5,7 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTheme } from "@mui/material/styles";
 import AddIcon from "@mui/icons-material/AddOutlined";
 import DeleteIcon from "@mui/icons-material/DeleteOutline";
-import ExtensionIcon from "@mui/icons-material/Extension";
+import ExtensionOutlinedIcon from "@mui/icons-material/ExtensionOutlined";
 import {
   MCP_SERVER_ID_PATTERN,
   MCP_TOOL_PREFIX,
@@ -22,8 +22,10 @@ import {
   EmptyState,
   FlexColumn,
   FlexRow,
+  ICON_SIZE,
   LabeledSwitch,
   MOTION,
+  reducedMotion,
   SPACING,
   SelectField,
   Text,
@@ -184,36 +186,36 @@ const ServerRow = memo(function ServerRow({
   return (
     <Card
       variant="outlined"
-      padding="compact"
+      padding="normal"
       sx={{
         display: "flex",
         flexDirection: { xs: "column", sm: "row" },
         alignItems: { xs: "stretch", sm: "center" },
-        gap: theme.spacing(3),
+        gap: SPACING.lg,
         borderRadius: BORDER_RADIUS.lg,
         border: `1px solid ${theme.vars.palette.divider}`,
         transition: MOTION.border,
-        opacity: server.enabled ? 1 : 0.6,
-        "&:hover": { borderColor: theme.vars.palette.divider }
+        ...reducedMotion({ transition: MOTION.none })
       }}
     >
-      <FlexRow align="center" gap={3} sx={{ flex: 1, minWidth: 0 }}>
+      <FlexRow align="center" gap={SPACING.lg} sx={{ flex: 1, minWidth: 0 }}>
         <FlexRow
           align="center"
           justify="center"
           sx={{
-            width: 48,
-            height: 48,
-            minWidth: 48,
+            width: 44,
+            height: 44,
+            minWidth: 44,
             borderRadius: BORDER_RADIUS.lg,
-            backgroundColor: theme.vars.palette.background.default
+            backgroundColor: theme.vars.palette.background.default,
+            color: theme.vars.palette.text.secondary
           }}
         >
-          <ExtensionIcon sx={{ fontSize: 24, opacity: 0.7 }} />
+          <ExtensionOutlinedIcon sx={{ fontSize: ICON_SIZE.lg }} />
         </FlexRow>
-        <FlexColumn sx={{ flex: 1, minWidth: 0, gap: theme.spacing(0.5) }}>
-          <FlexRow align="center" gap={0.5}>
-            <Text size="small" weight={600}>
+        <FlexColumn gap={SPACING.micro} sx={{ flex: 1, minWidth: 0 }}>
+          <FlexRow align="center" gap={SPACING.xs} wrap>
+            <Text size="small" weight={600} color={server.enabled ? "primary" : "secondary"}>
               {server.name}
             </Text>
             <Chip label={t.type} compact variant="outlined" />
@@ -221,51 +223,61 @@ const ServerRow = memo(function ServerRow({
               <Chip label={translate("screens4_3.externalMcp.disabled")} compact variant="outlined" />
             )}
           </FlexRow>
-          <Caption sx={{ opacity: 0.55, wordBreak: "break-all" }}>
+          <Caption color="secondary" sx={{ wordBreak: "break-all" }}>
             {summary}
           </Caption>
-          <Caption size="smaller" sx={{ opacity: 0.45 }}>
-            {translate("screens4_3.externalMcp.toolNameHelp", { toolName: `${MCP_TOOL_PREFIX}${server.id}_<tool>` })}
+          <Caption color="muted">
+            {translate("screens4_3.externalMcp.toolNameHelp", {
+              toolName: `${MCP_TOOL_PREFIX}${server.id}_<tool>`
+            })}
           </Caption>
           {probe && (
             <Caption
-              size="smaller"
               color={probe.ok ? "success" : "error"}
               sx={{ lineHeight: 1.5 }}
             >
               {probe.ok
                 ? probe.tools.length === 0
                   ? translate("screens4_3.externalMcp.connectedNoTools")
-                  : translate("screens4_3.externalMcp.toolsFound", { count: probe.tools.length, formattedCount: new Intl.NumberFormat(i18n.language).format(probe.tools.length), tools: probe.tools
-                      .map((tool) => tool.name)
-                      .join(", ") })
+                  : translate("screens4_3.externalMcp.toolsFound", {
+                      count: probe.tools.length,
+                      formattedCount: new Intl.NumberFormat(i18n.language).format(
+                        probe.tools.length
+                      ),
+                      tools: probe.tools.map((tool) => tool.name).join(", ")
+                    })
                 : (probe.error ?? translate("screens4_3.externalMcp.couldNotConnect"))}
             </Caption>
           )}
         </FlexColumn>
       </FlexRow>
 
-      <FlexRow align="center" gap={0.5} sx={{ flexWrap: "wrap" }}>
+      <FlexRow align="center" gap={SPACING.xs} wrap sx={{ flexShrink: 0 }}>
         <EditorButton
           density="compact"
           variant="text"
+          color="inherit"
           size="small"
           onClick={handleProbe}
-          disabled={probing}
+          loading={probing}
         >
-          {probing ? translate("screens4_3.externalMcp.connecting") : translate("screens4_3.customProviders.test")}
+          {translate("screens4_3.customProviders.test")}
         </EditorButton>
         <EditorButton
           density="compact"
           variant="text"
+          color="inherit"
           size="small"
           onClick={handleToggle}
         >
-          {server.enabled ? translate("screens4_3.externalMcp.disable") : translate("screens4_3.externalMcp.enable")}
+          {server.enabled
+            ? translate("screens4_3.externalMcp.disable")
+            : translate("screens4_3.externalMcp.enable")}
         </EditorButton>
         <EditorButton
           density="compact"
           variant="outlined"
+          color="inherit"
           size="small"
           onClick={handleEdit}
         >
@@ -445,24 +457,30 @@ export const ExternalMcpServersSection = memo(
     const handleCancelDelete = useCallback(() => setPendingDelete(null), []);
 
     return (
-      <div className="settings-section" style={{ marginTop: theme.spacing(SPACING.xl) }}>
-        <FlexRow
-          align="center"
-          justify="space-between"
-          sx={{ marginBottom: theme.spacing(3) }}
+      <FlexColumn gap={SPACING.lg} className="settings-section external-mcp-section">
+        <Text
+          component="h2"
+          size="big"
+          id="external-mcp-servers"
+          className="settings-heading"
         >
-          <FlexColumn gap={0.5}>
-            <Text size="big">{t("screens4_3.externalMcp.heading")}</Text>
-            <Caption sx={{ opacity: 0.55 }}>
-              {t("screens4_3.externalMcp.description")}
-            </Caption>
-          </FlexColumn>
+          {t("screens4_3.externalMcp.heading")}
+        </Text>
+        <FlexRow
+          align="flex-start"
+          justify="space-between"
+          gap={SPACING.lg}
+          wrap
+        >
+          <Caption color="secondary" sx={{ flex: 1, minWidth: 0 }}>
+            {t("screens4_3.externalMcp.description")}
+          </Caption>
           <EditorButton
-            density="compact"
             variant="outlined"
-            size="small"
+            color="inherit"
             startIcon={<AddIcon />}
             onClick={handleAdd}
+            sx={{ flexShrink: 0, whiteSpace: "nowrap" }}
           >
             {t("screens4_3.externalMcp.addServer")}
           </EditorButton>
@@ -475,7 +493,7 @@ export const ExternalMcpServersSection = memo(
             description={t("screens4_3.externalMcp.emptyDescription")}
           />
         ) : (
-          <FlexColumn sx={{ gap: theme.spacing(2) }}>
+          <FlexColumn gap={SPACING.md}>
             {servers.map((server) => (
               <ServerRow
                 key={server.id}
@@ -634,7 +652,7 @@ export const ExternalMcpServersSection = memo(
           onConfirm={confirmDelete}
           onClose={handleCancelDelete}
         />
-      </div>
+      </FlexColumn>
     );
   }
 );

@@ -409,18 +409,42 @@ export function rowMethodsWithWriters(
       return entityFromRow(await row("asset", id));
     },
     async listEntities({ projectId, kind, tags, nameContains, limit }) {
+      const maxResults = limit !== undefined ? Math.max(limit, 0) : undefined;
+      if (maxResults === 0) return [];
       const wanted = nameContains ? norm(nameContains) : "";
-      const page = await list("asset", scoped("asset", projectId, { content_type: "image", page_size: 1000 }));
-      const matched = page.rows
-        .map(entityFromRow)
-        .filter((entity): entity is Entity => entity !== null)
-        .filter(
-          (entity) =>
-            (!kind || entity.kind === kind) &&
-            (!wanted || norm(entity.name).includes(wanted)) &&
-            (!tags?.length || tags.every((tag) => (entity.tags ?? []).includes(tag)))
+      const matched: Entity[] = [];
+      const seenCursors = new Set<string>();
+      const seenIds = new Set<string>();
+      let cursor: string | null = null;
+
+      for (;;) {
+        const page = await list(
+          "asset",
+          scoped("asset", projectId, { content_type: "image", page_size: 1000 }),
+          cursor
         );
-      return limit !== undefined ? matched.slice(0, Math.max(limit, 0)) : matched;
+        for (const asset of page.rows) {
+          const entity = entityFromRow(asset);
+          if (!entity) continue;
+          if (seenIds.has(entity.id)) continue;
+          seenIds.add(entity.id);
+          if (kind && entity.kind !== kind) continue;
+          if (wanted && !norm(entity.name).includes(wanted)) continue;
+          if (tags?.length && !tags.every((tag) => (entity.tags ?? []).includes(tag))) {
+            continue;
+          }
+          matched.push(entity);
+          if (maxResults !== undefined && matched.length >= maxResults) {
+            return matched;
+          }
+        }
+        if (!page.next || seenCursors.has(page.next)) {
+          break;
+        }
+        seenCursors.add(page.next);
+        cursor = page.next;
+      }
+      return matched;
     },
     upsertEntity: genericOps.upsertEntity,
     updateEntity: genericOps.updateEntity,

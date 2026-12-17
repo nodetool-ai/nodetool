@@ -62,6 +62,7 @@ import { useStoryboardStore } from "../../../stores/storyboard/StoryboardStore";
 const BOARD = "board-entities";
 
 const entity = (id: string, name: string): Entity =>
+  // SAFETY: the field reads only id, name, kind, descriptor and reference_images.
   ({
     id,
     name,
@@ -78,6 +79,7 @@ const seed = (entityIds: string[], shotEntityIds?: string[]) => {
   const store = useStoryboardStore.getState();
   store.ensureBoard(BOARD);
   store.setEntityIds(BOARD, entityIds);
+  // SAFETY: the field reads only the shot's id and entity links.
   store.upsertShot(BOARD, {
     type: "shot",
     id: "shot-1",

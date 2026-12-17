@@ -181,6 +181,7 @@ const ChromeExtensionStep: React.FC = () => {
               <FlexColumn gap={SPACING.sm} align="flex-start">
                 {host.error && (
                   <ErrorBanner
+                    hideExtensionLink
                     report={{
                       source: "operation-failure",
                       summary: t("i18n-next7.chromeExtension.registrationFailed"),
@@ -245,6 +246,7 @@ const ChromeExtensionStep: React.FC = () => {
             <FlexRow gap={SPACING.lg} wrap>
               <ExternalLink href="https://chatgpt.com" size="small">chatgpt.com</ExternalLink>
               <ExternalLink href="https://gemini.google.com" size="small">gemini.google.com</ExternalLink>
+              <ExternalLink href="https://flow.google.com" size="small">flow.google.com</ExternalLink>
             </FlexRow>
           </SetupStep>
         </FlexColumn>

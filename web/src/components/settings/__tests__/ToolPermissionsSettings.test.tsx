@@ -106,4 +106,85 @@ describe("ToolPermissionsSettings", () => {
     expect(await screen.findByText("Generate image")).toBeInTheDocument();
     expect(screen.queryByText("Execute code")).not.toBeInTheDocument();
   });
+
+  it("strips inline markdown backticks from tool descriptions", async () => {
+    list.mockResolvedValue({
+      groups: [
+        {
+          id: "code",
+          title: "Code",
+          tools: [
+            {
+              name: "execute_code",
+              description: "Run `nodetool` inside `workspace` safely.",
+              category: "execute",
+              rule: "ask"
+            }
+          ]
+        }
+      ]
+    });
+    renderSettings();
+    expect(
+      await screen.findByText("Run nodetool inside workspace safely.")
+    ).toBeInTheDocument();
+  });
+
+  it("collapses extra groups when more than three exist and supports expand all", async () => {
+    list.mockResolvedValue({
+      groups: [
+        {
+          id: "g1",
+          title: "Group one",
+          tools: [
+            { name: "tool_one", description: "First tool.", category: "execute", rule: "ask" }
+          ]
+        },
+        {
+          id: "g2",
+          title: "Group two",
+          tools: [
+            {
+              name: "tool_two",
+              description: "Second tool.",
+              category: "execute",
+              rule: "always_allow"
+            }
+          ]
+        },
+        {
+          id: "g3",
+          title: "Group three",
+          tools: [
+            { name: "tool_three", description: "Third tool.", category: "execute", rule: "ask" }
+          ]
+        },
+        {
+          id: "g4",
+          title: "Group four",
+          tools: [
+            { name: "tool_four", description: "Fourth tool.", category: "execute", rule: "ask" }
+          ]
+        }
+      ]
+    });
+    const user = userEvent.setup();
+    renderSettings();
+
+    expect(await screen.findByText("Group four")).toBeInTheDocument();
+    // First two groups open by default; groups 3 and 4 start collapsed.
+    expect(screen.getByRole("group", { name: "Tool one" })).toBeVisible();
+    expect(screen.getByRole("group", { name: "Tool two" })).toBeVisible();
+    expect(
+      screen.queryByRole("group", { name: "Tool three" })
+    ).not.toBeInTheDocument();
+
+    const expandAll = screen.getByRole("button", { name: /expand all/i });
+    await user.click(expandAll);
+    expect(screen.getByRole("group", { name: "Tool three" })).toBeVisible();
+    expect(screen.getByRole("group", { name: "Tool four" })).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: /collapse all/i })
+    ).toBeInTheDocument();
+  });
 });

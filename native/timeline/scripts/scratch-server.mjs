@@ -66,7 +66,7 @@ export function createScratchSession({ work, repo, assertInWork, log = () => {},
       PORT: String(port),
       NODE_OPTIONS: `--conditions=nodetool-dev ${instancePreloadOption()}`,
       [INSTANCE_ENV]: instance,
-      PATH: `${path.join(work, "fake-bin")}${path.delimiter}${env.PATH}`,
+      PATH: [path.join(work, "fake-bin"), process.env.PATH].filter(Boolean).join(path.delimiter),
       ...extra
     };
   }

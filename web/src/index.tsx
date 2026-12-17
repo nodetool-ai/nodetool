@@ -173,6 +173,9 @@ const WorkspaceShell = React.lazy(
 );
 // Studio — the beginner-facing agentic-video shell (see docs/agentic-video-product.md)
 const StudioHome = React.lazy(() => import("./studio/StudioHome"));
+const StudioLibraryPage = React.lazy(
+  () => import("./studio/StudioLibraryPage")
+);
 const StudioStoryboardPage = React.lazy(
   () => import("./studio/StudioStoryboardPage")
 );
@@ -530,6 +533,7 @@ function getRoutes() {
     ...(
       [
         { path: "/studio", el: <StudioHome /> },
+        { path: "/studio/library", el: <StudioLibraryPage /> },
         { path: "/studio/storyboard/:boardId", el: <StudioStoryboardPage /> },
         { path: "/studio/script/:scriptId", el: <StudioScriptPage /> },
         { path: "/studio/timeline/:sequenceId", el: <StudioTimelinePage /> },

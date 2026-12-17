@@ -300,8 +300,10 @@ describe("production shutdown and update-install lifecycle (R1–R6, R8, R22)", 
     return { promise, resolve, reject };
   }
 
+  type AppEventHandler = (...args: unknown[]) => void | Promise<void>;
+
   interface IsolatedMainHarness {
-    appHandlers: Record<string, EventHandler>;
+    appHandlers: Record<string, AppEventHandler>;
     beforeUpdateQuit: () => Promise<boolean | void>;
     onUpdateInstallFailed: () => Promise<void> | void;
     mocks: {
@@ -370,7 +372,7 @@ describe("production shutdown and update-install lifecycle (R1–R6, R8, R22)", 
     Object.defineProperty(process, "platform", { value: platform, configurable: true });
     process.env.NODE_ENV = "test";
 
-    const appHandlers: Record<string, EventHandler> = {};
+    const appHandlers: Record<string, AppEventHandler> = {};
     let capturedBeforeUpdateQuit: (() => Promise<boolean | void>) | null = null;
     let capturedOnInstallFailed: (() => Promise<void> | void) | null = null;
 
@@ -390,7 +392,7 @@ describe("production shutdown and update-install lifecycle (R1–R6, R8, R22)", 
 
     appQuit.mockReset();
     jest.mocked(electronMock.app.on).mockImplementation(
-      (event: string, handler: EventHandler) => {
+      (event: string, handler: AppEventHandler) => {
         appHandlers[event] = handler;
         return electronMock.app;
       },

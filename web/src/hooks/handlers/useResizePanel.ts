@@ -1,7 +1,7 @@
 import { useCallback, useRef } from "react";
 import { LeftPanelView, usePanelStore } from "../../stores/PanelStore";
 import { useShallow } from "zustand/react/shallow";
-const DEFAULT_PANEL_SIZE = 400;
+const DEFAULT_PANEL_SIZE = 372;
 const MIN_DRAG_SIZE = 60;
 const MIN_PANEL_SIZE = 160;
 const MAX_PANEL_SIZE = 800;

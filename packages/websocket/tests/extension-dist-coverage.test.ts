@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { unzipSync, strFromU8 } from "fflate";
 import {
+  compareSemver,
   resolveExtensionDist,
   zipExtensionDist
 } from "../src/lib/extension-dist.js";
@@ -43,6 +44,17 @@ describe("resolveExtensionDist", () => {
     const info = resolveExtensionDist();
     expect(info.exists).toBe(true);
     expect(info.path).toBe(dir);
+    expect(info.version).toBe("1.0");
+  });
+
+  it("returns null version when manifest.json has invalid JSON or omits version", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "nt-ext-noversion-"));
+    fs.writeFileSync(path.join(dir, "manifest.json"), JSON.stringify({ name: "ext" }), "utf8");
+    process.env[ENV_KEY] = dir;
+    expect(resolveExtensionDist()).toEqual({ path: dir, exists: true, version: null });
+
+    fs.writeFileSync(path.join(dir, "manifest.json"), "{broken", "utf8");
+    expect(resolveExtensionDist()).toEqual({ path: dir, exists: true, version: null });
   });
 
   it("reports not-found when the env dir has no manifest.json", () => {
@@ -101,5 +113,17 @@ describe("zipExtensionDist", () => {
     ]);
     expect(strFromU8(unzipped["manifest.json"])).toContain('"name":"ext"');
     expect(strFromU8(unzipped["icons/icon.png"])).toBe("PNGDATA");
+  });
+});
+
+describe("compareSemver", () => {
+  it("orders dotted semver versions numerically", () => {
+    expect(compareSemver("2.0.9", "2.1.0")).toBe(-1);
+    expect(compareSemver("2.1.0", "2.1.0")).toBe(0);
+    expect(compareSemver("2.2.0", "2.1.0")).toBe(1);
+    expect(compareSemver("2.10.0", "2.2.0")).toBe(1);
+    expect(compareSemver("1.0", "2.1.0")).toBe(-1);
+    expect(compareSemver("v2.1.0", "2.1.0")).toBe(0);
+    expect(compareSemver("2.1.0-beta.1", "2.1.0")).toBe(-1);
   });
 });

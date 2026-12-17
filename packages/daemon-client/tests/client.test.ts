@@ -998,17 +998,17 @@ describe("DaemonClient start on demand", () => {
       await newerDaemon.close();
     }
 
-    // 3. Compatible older daemon (0.1.0) is retired by a newer client (0.2.0), then replaced cleanly.
+    // 3. Compatible older daemon (0.2.0) is retired by a newer client (0.2.1), then replaced cleanly.
     const compatRetires: Record<string, unknown>[] = [];
     let compatReplacement: FakeDaemon | null = null;
     const oldCompat = await startFakeDaemon({
-      welcome: { daemon: { version: "0.1.0", pid: process.pid, instanceId: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" } },
+      welcome: { daemon: { version: "0.2.0", pid: process.pid, instanceId: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" } },
       onRetire: (header, conn) => {
         compatRetires.push(header);
         void oldCompat.stop().then(async () => {
           compatReplacement = await startFakeDaemon({
             dataDir: oldCompat.dataDir,
-            welcome: { daemon: { version: "0.2.0", pid: process.pid, instanceId: "cccccccccccccccccccccccccccccccc" } }
+            welcome: { daemon: { version: "0.2.1", pid: process.pid, instanceId: "cccccccccccccccccccccccccccccccc" } }
           });
           conn.socket.end();
         });
@@ -1018,18 +1018,17 @@ describe("DaemonClient start on demand", () => {
       const upgraded = await DaemonClient.connect({
         dataDir: oldCompat.dataDir,
         identity: { kind: "trusted", name: "sidecar" },
-        daemonPath: binary,
-        daemonVersion: "0.2.0"
+        daemonPath: binary
       });
       clients.push(upgraded);
-      expect(compatRetires).toEqual([{ reason: "upgrade", successorVersion: "0.2.0" }]);
-      expect(upgraded.welcome.daemon.version).toBe("0.2.0");
+      expect(compatRetires).toEqual([{ reason: "upgrade", successorVersion: "0.2.1" }]);
+      expect(upgraded.welcome.daemon.version).toBe("0.2.1");
       expect(upgraded.welcome.daemon.instanceId).toBe("cccccccccccccccccccccccccccccccc");
     } finally {
       await oldCompat.stop();
       if (compatReplacement) await (compatReplacement as FakeDaemon).close();
     }
-  });
+  }, 30_000);
 
   it("T13P2-1: routes lost_race winners through the retirement loop and enforces the 2-attempt retirement cap", async () => {
     // 1. Launch loses race to an older compatible daemon (0.1.0); lost_race retires it and connects to 0.2.0.

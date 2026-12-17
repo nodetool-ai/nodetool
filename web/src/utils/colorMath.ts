@@ -492,23 +492,6 @@ export function mix(
   };
 }
 
-/**
- * Multiply HSL saturation by a factor — chroma `.set("hsl.s", "*factor")`.
- * Like chroma, the scaled saturation is NOT clamped to 1 before the HSL→RGB
- * conversion; an over-saturated value flows through hsl2rgb and the resulting
- * RGB channels are clipped to 0..255 on output (chroma's clip_rgb). Negative
- * saturation is guarded to 0 (only reachable with a negative factor).
- */
-export function setHslSaturationMultiplier(
-  color: string | Color,
-  factor: number
-): Color {
-  const c = toColor(color);
-  const [h, s, l] = rgb2hsl(c);
-  const newS = Math.max(0, s * factor);
-  return hsl2color(h, newS, l, c.a);
-}
-
 /** WCAG relative luminance (sRGB linearization). */
 export function luminance(color: string | Color): number {
   const c = toColor(color);

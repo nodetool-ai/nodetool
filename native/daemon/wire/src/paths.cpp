@@ -194,6 +194,12 @@ Result<fs::path> userRuntimeDir() {
 #endif
 }
 
+Result<fs::path> resolveUserRuntimeDir(const fs::path& knownFolder, const fs::path& fallbackLocalAppData) {
+    if (!knownFolder.empty()) return endpointDir(knownFolder);
+    if (!fallbackLocalAppData.empty()) return endpointDir(fallbackLocalAppData);
+    return Error{Errc::Internal, "the local application data folder is unknown", {}};
+}
+
 Result<fs::path> socketPath(const fs::path& runtime, std::string_view key) {
     auto path = endpointDir(runtime) / (std::string(key) + ".sock");
     if (path.native().size() > kMaxSocketPathBytes) {

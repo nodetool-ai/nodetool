@@ -39,6 +39,8 @@ import {
   type GenerationLookupStatus
 } from "../lib/websocket/lookupGenerations";
 import { rpcRequest } from "../lib/websocket/rpcRequest";
+import { useNotificationStore } from "../stores/NotificationStore";
+import { isChromeExtensionError } from "../lib/chromeExtensionProvider";
 import { isObjectLike, isString } from "../utils/typePredicates";
 
 /** How long before the first lookup of a request whose reply may be lost. */
@@ -293,10 +295,19 @@ const handleMessage = (message: WebSocketMessage): void => {
   liveRequests.delete(id);
   const error = readRecord(message.error);
   if (Object.keys(error).length > 0) {
+    const errorMessage = readString(error.message);
     useGenerationActivityStore.getState().settle(id, {
       status: "failed",
-      error: readString(error.message)
+      error: errorMessage
     });
+    if (errorMessage && isChromeExtensionError(errorMessage)) {
+      useNotificationStore.getState().addNotification({
+        type: "error",
+        content: errorMessage,
+        alert: true,
+        dedupeKey: "chrome-extension-error"
+      });
+    }
     return;
   }
   const result = readRecord(message.result);

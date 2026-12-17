@@ -107,7 +107,10 @@ function isEligibleUpdateWindow(w: BrowserWindow): boolean {
 }
 
 function broadcastUpdateState(): void {
-  for (const w of BrowserWindow?.getAllWindows?.() ?? []) {
+  if (!BrowserWindow?.getAllWindows) {
+    return;
+  }
+  for (const w of BrowserWindow.getAllWindows()) {
     if (!isEligibleUpdateWindow(w)) {
       continue;
     }
@@ -187,11 +190,19 @@ function isCancellationError(err: unknown): boolean {
 }
 
 function extractErrorCode(err: unknown): string | undefined {
-  return isObjectLike(err) && isString(err.code) ? err.code : undefined;
+  if (isObjectLike(err) && "code" in err) {
+    const code = err.code;
+    return isString(code) ? code : undefined;
+  }
+  return undefined;
 }
 
 function extractStatusCode(err: unknown): number | undefined {
-  return isObjectLike(err) && isNumber(err.statusCode) ? err.statusCode : undefined;
+  if (isObjectLike(err) && "statusCode" in err) {
+    const status = err.statusCode;
+    return isNumber(status) ? status : undefined;
+  }
+  return undefined;
 }
 
 const NETWORK_ERROR_CODES = new Set([
@@ -1216,16 +1227,18 @@ function parseWindowsCleanupOutput(stdout: string): {
 
   for (const candidate of candidates) {
     try {
-      const record: unknown = JSON.parse(candidate);
-      if (!isObjectLike(record) || Array.isArray(record)) {
+      const parsed: unknown = JSON.parse(candidate);
+      if (!isObjectLike(parsed) || Array.isArray(parsed)) {
         continue;
       }
+      const record = parsed as Record<string, unknown>;
       if (!("remainingPids" in record) || !("errors" in record)) {
         continue;
       }
       const validPidsField =
         Array.isArray(record.remainingPids) ||
-        Number.isInteger(record.remainingPids);
+        (isNumber(record.remainingPids) &&
+          Number.isInteger(record.remainingPids));
       const validErrorsField =
         Array.isArray(record.errors) || isString(record.errors);
       if (!validPidsField || !validErrorsField) {
@@ -1465,8 +1478,8 @@ async function stopBundledInstallProcessesForUpdate(
           if (timedOut) {
             return;
           }
-          const stdoutStr = String(stdout ?? "");
-          const stderrStr = String(stderr ?? "").trim();
+          const stdoutStr = isString(stdout) ? stdout : String(stdout ?? "");
+          const stderrStr = isString(stderr) ? stderr.trim() : String(stderr ?? "").trim();
           const parsed = parseWindowsCleanupOutput(stdoutStr);
 
           if (err) {

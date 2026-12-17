@@ -4,7 +4,8 @@
  * Resolution order for getSecret():
  * 1. Forced env priority keys -> environment variable. A program path the
  *    host starts (`hostPath: "executable"` in the setting catalog) is read
- *    only from the environment on a shared server.
+ *    only from the environment on a shared server, and so is every setting
+ *    in a cloud-hidden group on the cloud profile (`isOperatorOnlySetting`).
  * 2. Local cache
  * 3. Database (encrypted Secret model) -- if userId provided
  * 4. Environment variable, unless `mayUseServerCredential` withholds it
@@ -21,11 +22,8 @@
  * New secrets must be created via the TS endpoints for TS runtime access.
  */
 
-import {
-  createLogger,
-  isServerEnvOnlySetting,
-  mayUseServerCredential
-} from "@nodetool-ai/config";
+import { createLogger, mayUseServerCredential } from "@nodetool-ai/config";
+import { isOperatorOnlySetting } from "./host-settings.js";
 import { Secret } from "./secret.js";
 import { Setting } from "./setting.js";
 import { resolveCodexAccessToken } from "./codex-token.js";
@@ -175,8 +173,10 @@ async function resolveSecret(
     }
   }
 
-  // A program the host starts is the operator's to name on a shared server.
-  if (isServerEnvOnlySetting(key)) {
+  // A program the host starts is the operator's to name on a shared server,
+  // and a host group (a local service address, a folder) is the operator's on
+  // the cloud profile. A value a user saved for one is never read.
+  if (isOperatorOnlySetting(key)) {
     const envVal = process.env[key];
     if (envVal !== undefined && envVal.length > 0) {
       return materialize(envVal, userId);
@@ -273,7 +273,7 @@ export async function hasSecret(
   if (process.env[key] !== undefined && mayUseServerCredential(key)) {
     return true;
   }
-  if (isServerEnvOnlySetting(key)) {
+  if (isOperatorOnlySetting(key)) {
     return false;
   }
 
@@ -355,7 +355,7 @@ export async function credentialSource(
   if (FORCE_ENV_PRIORITY.has(key) && process.env[key] !== undefined) {
     return "server";
   }
-  if (isServerEnvOnlySetting(key)) {
+  if (isOperatorOnlySetting(key)) {
     return "server";
   }
   const secret = await Secret.find(userId, key);

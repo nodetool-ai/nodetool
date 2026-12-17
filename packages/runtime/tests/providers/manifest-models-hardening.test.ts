@@ -720,7 +720,8 @@ describe("inferVideoTasks", () => {
     ["super-resolution", ["upscale_video"]],
     ["seedvr", ["upscale_video"]],
     ["flashvsr", ["upscale_video"]],
-    ["wan-vision-enhancer", ["upscale_video"]]
+    ["wan-vision-enhancer", ["upscale_video"]],
+    ["meta/muse-video-2/continue-video", ["extend_video"]]
   ];
   for (const [frag, expected] of cases) {
     it(`"${frag}" → ${expected.join("+")}`, () => {

@@ -66,7 +66,7 @@ export const NODETOOL_MODELS: readonly NodetoolModelDef[] = [
     name: "NodeTool Director",
     kind: "language",
     blurb: "Writes and directs. Not user-selectable.",
-    delegate: { provider: "anthropic", model: "claude-sonnet-5" }
+    delegate: { provider: "gemini", model: "gemini-4-neon-preview" }
   },
   {
     id: "nodetool/free",
@@ -76,80 +76,135 @@ export const NODETOOL_MODELS: readonly NodetoolModelDef[] = [
     delegate: { provider: "openrouter", model: "openrouter/free" }
   },
   {
-    id: "nodetool/flux-schnell",
-    name: "Fast",
+    id: "nodetool/nano-banana-lite",
+    name: "Nano Banana Lite",
     kind: "image",
-    blurb: "Cheapest stills, seconds per shot. Text prompts only.",
-    tasks: ["text_to_image"],
-    delegate: { provider: "fal_ai", model: "fal-ai/flux-1/schnell" }
+    blurb: "Fastest Nano Banana stills, good for quick exploration.",
+    tasks: ["text_to_image", "image_to_image", "image_edit"],
+    delegate: { provider: "gemini", model: "gemini-3.1-flash-lite-image" },
+    editDelegate: { provider: "gemini", model: "gemini-3.1-flash-lite-image" }
   },
   {
     id: "nodetool/nano-banana",
-    name: "Balanced",
+    name: "Nano Banana",
     kind: "image",
-    blurb: "Sharper stills, and it can work from your reference images.",
+    blurb: "Balanced stills, and it can work from your reference images.",
     tasks: ["text_to_image", "image_to_image", "image_edit"],
-    delegate: { provider: "fal_ai", model: "fal-ai/nano-banana" },
-    editDelegate: { provider: "fal_ai", model: "fal-ai/nano-banana/edit" }
+    delegate: { provider: "gemini", model: "gemini-3.1-flash-image" },
+    editDelegate: { provider: "gemini", model: "gemini-3.1-flash-image" }
+  },
+  {
+    id: "nodetool/nano-banana-pro",
+    name: "Nano Banana Pro",
+    kind: "image",
+    blurb: "Highest-detail Nano Banana stills with reference support.",
+    tasks: ["text_to_image", "image_to_image", "image_edit"],
+    delegate: { provider: "gemini", model: "gemini-3-pro-image" },
+    editDelegate: { provider: "gemini", model: "gemini-3-pro-image" }
+  },
+  {
+    id: "nodetool/seedream-flash",
+    name: "Seedream 5.0 Flash",
+    kind: "image",
+    blurb: "Fast Seedream 5.0 stills for quick iteration.",
+    tasks: ["text_to_image", "image_to_image", "image_edit"],
+    delegate: {
+      provider: "comfy_cloud",
+      model: "byteplus/seedream-5-0-flash-260915"
+    },
+    editDelegate: {
+      provider: "comfy_cloud",
+      model: "byteplus/seedream-5-0-flash-260915"
+    }
   },
   {
     id: "nodetool/seedream",
-    name: "Detailed",
+    name: "Seedream 4.5",
     kind: "image",
-    blurb: "Most detail per still, and the slowest of the three.",
+    blurb: "Detailed stills with strong lighting and composition.",
     tasks: ["text_to_image", "image_to_image", "image_edit"],
     delegate: {
-      provider: "fal_ai",
-      model: "fal-ai/bytedance/seedream/v4/text-to-image"
+      provider: "comfy_cloud",
+      model: "byteplus/seedream-4-5-251128"
     },
     editDelegate: {
-      provider: "fal_ai",
-      model: "fal-ai/bytedance/seedream/v4/edit"
+      provider: "comfy_cloud",
+      model: "byteplus/seedream-4-5-251128"
     }
   },
   {
-    id: "nodetool/hailuo-fast",
-    name: "Fast",
-    kind: "video",
-    blurb: "Cheapest clips, good for blocking out a cut.",
-    tasks: ["image_to_video", "text_to_video"],
+    id: "nodetool/seedream-pro",
+    name: "Seedream 5.0 Pro",
+    kind: "image",
+    blurb: "Flagship Seedream stills with maximum detail.",
+    tasks: ["text_to_image", "image_to_image", "image_edit"],
     delegate: {
-      provider: "fal_ai",
-      model: "fal-ai/minimax/hailuo-02-fast/image-to-video"
+      provider: "comfy_cloud",
+      model: "byteplus/seedream-5-0-pro-260628"
     },
-    textDelegate: {
-      provider: "fal_ai",
-      model: "fal-ai/minimax/hailuo-02/pro/text-to-video"
+    editDelegate: {
+      provider: "comfy_cloud",
+      model: "byteplus/seedream-5-0-pro-260628"
     }
   },
   {
-    id: "nodetool/kling-turbo",
-    name: "Balanced",
+    id: "nodetool/seedance-mini",
+    name: "Seedance 2.0 Preview",
     kind: "video",
-    blurb: "Steadier motion at half the price of the best tier.",
-    tasks: ["image_to_video", "text_to_video"],
+    blurb: "Fastest Seedance preview clips for quick blocking.",
+    tasks: ["image_to_video", "text_to_video", "reference_to_video"],
     delegate: {
-      provider: "fal_ai",
-      model: "fal-ai/kling-video/v2.5-turbo/standard/image-to-video"
+      provider: "comfy_cloud",
+      model: "byteplus/dreamina-seedance-2-0-mini"
     },
     textDelegate: {
-      provider: "fal_ai",
-      model: "fal-ai/kling-video/v3/turbo/standard/text-to-video"
+      provider: "comfy_cloud",
+      model: "byteplus/dreamina-seedance-2-0-mini"
     }
   },
   {
-    id: "nodetool/kling-standard",
-    name: "Best",
+    id: "nodetool/seedance-fast",
+    name: "Seedance 2.0 Fast",
     kind: "video",
-    blurb: "Most faithful motion, for the shots that carry the film.",
-    tasks: ["image_to_video", "text_to_video"],
+    blurb: "Faster clips, good for blocking out a cut.",
+    tasks: ["image_to_video", "text_to_video", "reference_to_video"],
     delegate: {
-      provider: "fal_ai",
-      model: "fal-ai/kling-video/o1/standard/image-to-video"
+      provider: "comfy_cloud",
+      model: "byteplus/dreamina-seedance-2-0-fast-260128"
     },
     textDelegate: {
-      provider: "fal_ai",
-      model: "fal-ai/kling-video/o3/standard/text-to-video"
+      provider: "comfy_cloud",
+      model: "byteplus/dreamina-seedance-2-0-fast-260128"
+    }
+  },
+  {
+    id: "nodetool/seedance-2",
+    name: "Seedance 2.0",
+    kind: "video",
+    blurb: "High-quality Seedance 2.0 motion with reference support.",
+    tasks: ["image_to_video", "text_to_video", "reference_to_video"],
+    delegate: {
+      provider: "comfy_cloud",
+      model: "byteplus/dreamina-seedance-2-0-260128"
+    },
+    textDelegate: {
+      provider: "comfy_cloud",
+      model: "byteplus/dreamina-seedance-2-0-260128"
+    }
+  },
+  {
+    id: "nodetool/seedance",
+    name: "Seedance 2.5",
+    kind: "video",
+    blurb: "Flagship motion and reference fidelity.",
+    tasks: ["image_to_video", "text_to_video", "reference_to_video"],
+    delegate: {
+      provider: "comfy_cloud",
+      model: "byteplus/dreamina-seedance-2-5-260628"
+    },
+    textDelegate: {
+      provider: "comfy_cloud",
+      model: "byteplus/dreamina-seedance-2-5-260628"
     }
   },
   {
@@ -158,7 +213,7 @@ export const NODETOOL_MODELS: readonly NodetoolModelDef[] = [
     kind: "tts",
     blurb: "Eight voices for reading a script aloud.",
     tasks: ["text_to_speech"],
-    delegate: { provider: "fal_ai", model: "fal-ai/kokoro" },
+    delegate: { provider: "gemini", model: "gemini-2.5-flash-preview-tts" },
     voices: [
       { id: "af_heart", name: "Ada — warm, female" },
       { id: "af_nova", name: "Nova — bright, female" },

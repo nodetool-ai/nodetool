@@ -236,4 +236,31 @@ describe("useAssetSearch", () => {
     });
     expect(result.current.searchError).toBeNull();
   });
+
+  it("retains pagination cursor and total_count and resets when project scope changes", () => {
+    const { result, rerender } = renderHook(() => useAssetSearch());
+
+    act(() => {
+      result.current.setGlobalSearchPagination({
+        query: "fox",
+        nextCursor: "cursor-2",
+        totalCount: 250
+      });
+    });
+
+    expect(result.current.pagination).toEqual(
+      expect.objectContaining({
+        query: "fox",
+        scopeKey: "project-a",
+        nextCursor: "cursor-2",
+        totalCount: 250
+      })
+    );
+
+    mockProjectId = "project-b";
+    rerender();
+
+    expect(result.current.pagination.nextCursor).toBeNull();
+    expect(result.current.pagination.totalCount).toBeNull();
+  });
 });

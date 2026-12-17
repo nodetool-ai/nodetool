@@ -187,6 +187,35 @@ describe("dispatch", () => {
     });
   });
 
+  it("forwards browser_restart transport, url_match, and url to browserRestart", async () => {
+    results.set("browserRestart", {
+      url: "https://flow.google.com/",
+      transport: "extension"
+    });
+
+    await expect(
+      call("browser_restart", {
+        transport: "extension",
+        url_match: "flow.google.com",
+        url: "https://flow.google.com/"
+      })
+    ).resolves.toEqual({
+      url: "https://flow.google.com/",
+      transport: "extension"
+    });
+
+    expect(calls).toEqual([
+      {
+        name: "browserRestart",
+        params: {
+          transport: "extension",
+          url_match: "flow.google.com",
+          url: "https://flow.google.com/"
+        }
+      }
+    ]);
+  });
+
   it("answers browser_status from the action layer", async () => {
     results.set("browserStatus", {
       transport: "extension",

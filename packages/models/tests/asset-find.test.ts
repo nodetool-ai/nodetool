@@ -360,6 +360,44 @@ describe("Asset.searchAssetsGlobal", () => {
     ]);
     pathInfoSpy.mockRestore();
   });
+
+  it("paginates matching assets that share the exact same created_at timestamp", async () => {
+    const sharedTs = "2026-04-01T12:00:00.000Z";
+    await Asset.create<Asset>({
+      id: "same-ts-1",
+      user_id: "u1",
+      name: "equal-time-1.png",
+      content_type: "image/png",
+      created_at: sharedTs
+    });
+    await Asset.create<Asset>({
+      id: "same-ts-2",
+      user_id: "u1",
+      name: "equal-time-2.png",
+      content_type: "image/png",
+      created_at: sharedTs
+    });
+    await Asset.create<Asset>({
+      id: "same-ts-3",
+      user_id: "u1",
+      name: "equal-time-3.png",
+      content_type: "image/png",
+      created_at: sharedTs
+    });
+
+    const [page1, cursor1] = await Asset.searchAssetsGlobal("u1", "equal-time", {
+      limit: 2
+    });
+    expect(page1.map((asset) => asset.id)).toEqual(["same-ts-3", "same-ts-2"]);
+    expect(cursor1).toBe("same-ts-2");
+
+    const [page2, cursor2] = await Asset.searchAssetsGlobal("u1", "equal-time", {
+      limit: 2,
+      cursor: cursor1
+    });
+    expect(page2.map((asset) => asset.id)).toEqual(["same-ts-1"]);
+    expect(cursor2).toBe("");
+  });
 });
 
 describe("Asset.getAssetPathInfo", () => {
@@ -501,6 +539,55 @@ describe("Asset.getAssetsRecursive", () => {
     const subChildren = sub!.children as Record<string, unknown>[];
     expect(subChildren).toHaveLength(1);
     expect(subChildren[0].name).toBe("file2.txt");
+  });
+
+  it("walks every pagination page of folder children without truncating", async () => {
+    const folder = await Asset.create<Asset>({
+      user_id: "u1",
+      name: "Paged Root",
+      content_type: "folder"
+    });
+    const sub = await Asset.create<Asset>({
+      user_id: "u1",
+      name: "Paged Sub",
+      content_type: "folder",
+      parent_id: folder.id
+    });
+    for (let i = 0; i < 3; i += 1) {
+      await Asset.create<Asset>({
+        user_id: "u1",
+        name: `root-file-${i}.txt`,
+        content_type: "text/plain",
+        parent_id: folder.id
+      });
+      await Asset.create<Asset>({
+        user_id: "u1",
+        name: `sub-file-${i}.txt`,
+        content_type: "text/plain",
+        parent_id: sub.id
+      });
+    }
+
+    const paginateSpy = vi.spyOn(Asset, "paginate");
+    try {
+      const result = await Asset.getAssetsRecursive("u1", folder.id, undefined, {
+        pageSize: 2
+      });
+      const rootChildren = result.assets[0]!.children as Record<string, unknown>[];
+      expect(rootChildren).toHaveLength(4);
+      const subNode = rootChildren.find((c) => c.id === sub.id);
+      expect(subNode).toBeDefined();
+      expect((subNode!.children as Record<string, unknown>[]).map((c) => c.name).sort()).toEqual([
+        "sub-file-0.txt",
+        "sub-file-1.txt",
+        "sub-file-2.txt"
+      ]);
+      expect(
+        paginateSpy.mock.calls.some(([, opts]) => Boolean(opts?.startKey))
+      ).toBe(true);
+    } finally {
+      paginateSpy.mockRestore();
+    }
   });
 });
 

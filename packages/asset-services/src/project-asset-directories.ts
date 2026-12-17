@@ -23,6 +23,7 @@ import {
   directoryFolderId,
   directoryName,
   folderNameAsDirectory,
+  isSystemEntityMetadata,
   isWithinDirectory,
   joinDirectory,
   parentDirectory,
@@ -113,7 +114,9 @@ export async function loadProjectDirectoryIndex(
   for (const row of rows) {
     if (row.content_type === "folder") {
       folders.push({ row, path: resolver.pathOfFolder(row) });
-    } else {
+    } else if (!isSystemEntityMetadata(row.metadata)) {
+      // Shipped style presets are metadata-only entity rows with no stored bytes;
+      // they belong in References / style pickers, not in the media library.
       assets.push(row);
     }
   }

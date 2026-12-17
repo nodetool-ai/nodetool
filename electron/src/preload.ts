@@ -73,6 +73,27 @@ function readCloudWindowOrigin(): CloudWindowOrigin | null {
 
 const cloudWindowOrigin = readCloudWindowOrigin();
 
+/** Update settings, hidden in the isolated cloud window. */
+const updateSettingsApi = cloudWindowOrigin
+  ? undefined
+  : {
+      /** Get auto-updates setting (opt-in, default is false) */
+      getAutoUpdates: () =>
+        ipcRenderer.invoke(IpcChannels.SETTINGS_GET_AUTO_UPDATES),
+
+      /** Set auto-updates setting (opt-in) */
+      setAutoUpdates: (enabled: boolean) =>
+        ipcRenderer.invoke(IpcChannels.SETTINGS_SET_AUTO_UPDATES, enabled),
+
+      /** Get the selected desktop update channel */
+      getUpdateChannel: () =>
+        ipcRenderer.invoke(IpcChannels.SETTINGS_GET_UPDATE_CHANNEL),
+
+      /** Set the selected desktop update channel */
+      setUpdateChannel: (channel: "latest" | "nightly") =>
+        ipcRenderer.invoke(IpcChannels.SETTINGS_SET_UPDATE_CHANNEL, channel),
+    };
+
 // ============================================================================
 // Event Handler Factory
 // ============================================================================
@@ -501,25 +522,6 @@ const updatesApi = {
   restartAndInstall: (): Promise<AppUpdateIpcResult<void>> =>
     ipcRenderer.invoke(IpcChannels.INSTALL_UPDATE),
 };
-
-const settingsApi: Window["api"]["settings"] = {
-  getCloseBehavior: () => ipcRenderer.invoke(IpcChannels.SETTINGS_GET_CLOSE_BEHAVIOR),
-  setCloseBehavior: (action) =>
-    ipcRenderer.invoke(IpcChannels.SETTINGS_SET_CLOSE_BEHAVIOR, action),
-  getSystemInfo: () => ipcRenderer.invoke(IpcChannels.GET_SYSTEM_INFO),
-  openSettings: () => ipcRenderer.invoke(IpcChannels.SHOW_SETTINGS),
-};
-
-if (!cloudWindowOrigin) {
-  settingsApi.getAutoUpdates = () =>
-    ipcRenderer.invoke(IpcChannels.SETTINGS_GET_AUTO_UPDATES);
-  settingsApi.setAutoUpdates = (enabled) =>
-    ipcRenderer.invoke(IpcChannels.SETTINGS_SET_AUTO_UPDATES, enabled);
-  settingsApi.getUpdateChannel = () =>
-    ipcRenderer.invoke(IpcChannels.SETTINGS_GET_UPDATE_CHANNEL);
-  settingsApi.setUpdateChannel = (channel) =>
-    ipcRenderer.invoke(IpcChannels.SETTINGS_SET_UPDATE_CHANNEL, channel);
-}
 
 const api = {
   // Platform information (exposed as static value)
@@ -1069,7 +1071,29 @@ const api = {
       }),
   },
 
-  settings: settingsApi,
+  // ============================================================================
+  // settings: Application settings
+  // ============================================================================
+  settings: {
+    /** Get the window close behavior setting (Windows only) */
+    getCloseBehavior: () =>
+      ipcRenderer.invoke(IpcChannels.SETTINGS_GET_CLOSE_BEHAVIOR),
+
+    /** Set the window close behavior setting (Windows only) */
+    setCloseBehavior: (action: "ask" | "quit" | "background") =>
+      ipcRenderer.invoke(IpcChannels.SETTINGS_SET_CLOSE_BEHAVIOR, action),
+
+    /** Get system information for about dialog */
+    getSystemInfo: () => ipcRenderer.invoke(IpcChannels.GET_SYSTEM_INFO),
+
+    getAutoUpdates: updateSettingsApi?.getAutoUpdates,
+    setAutoUpdates: updateSettingsApi?.setAutoUpdates,
+    getUpdateChannel: updateSettingsApi?.getUpdateChannel,
+    setUpdateChannel: updateSettingsApi?.setUpdateChannel,
+
+    /** Open the settings window */
+    openSettings: () => ipcRenderer.invoke(IpcChannels.SHOW_SETTINGS),
+  },
 
   // ============================================================================
   // dialog: Native file/folder dialogs

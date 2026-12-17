@@ -12,8 +12,9 @@
  * Running an arbitrary ComfyUI graph on Comfy Cloud stays with the `lib.comfy`
  * nodes; the same key authenticates partner API nodes inside those graphs.
  *
- * Billing: the Router reports credits per run in `X-Comfy-Credits-Used`; this
- * provider does not convert them into a dollar cost record.
+ * Billing: the Router reports credits per run in `X-Comfy-Credits-Used`, which
+ * this provider converts into USD (`1 / 211` USD per Comfy credit) via
+ * `recordDirectCost`.
  *
  * API keys: https://platform.comfy.org
  */
@@ -752,15 +753,30 @@ export class ComfyCloudProvider extends BaseProvider {
     return b.body;
   }
 
+  private async runRouter(
+    modelId: string,
+    body: Record<string, unknown>,
+    outputKind: "image" | "video" | "audio",
+    options?: { signal?: AbortSignal; timeoutSeconds?: number | null }
+  ) {
+    const result = await this.getRouter().run(modelId, body, outputKind, {
+      signal: options?.signal,
+      timeoutSeconds: options?.timeoutSeconds ?? undefined
+    });
+    const credits = result.creditsUsed ? Number(result.creditsUsed) : NaN;
+    if (Number.isFinite(credits) && credits > 0) {
+      // Comfy Cloud bills 211 credits per $1.00 USD.
+      this.recordDirectCost(modelId, credits / 211);
+    }
+    return result;
+  }
+
   private async runVideo(
     modelId: string,
     body: Record<string, unknown>,
     params: { signal?: AbortSignal; timeoutSeconds?: number | null }
   ): Promise<Uint8Array> {
-    const result = await this.getRouter().run(modelId, body, "video", {
-      signal: params.signal,
-      timeoutSeconds: params.timeoutSeconds ?? undefined
-    });
+    const result = await this.runRouter(modelId, body, "video", params);
     return result.bytes;
   }
 
@@ -987,7 +1003,7 @@ export class ComfyCloudProvider extends BaseProvider {
     this.setImageSize(b, modelId, params.width, params.height, params.aspectRatio);
     b.setFirst(QUALITY_FIELDS, params.quality);
     this.applyPreset(b, modelId, { task: "text_to_image", images: [], prompt: params.prompt });
-    const result = await this.getRouter().run(modelId, this.finish(b, modelId), "image", {
+    const result = await this.runRouter(modelId, this.finish(b, modelId), "image", {
       signal: params.signal
     });
     return result.bytes;
@@ -1012,7 +1028,7 @@ export class ComfyCloudProvider extends BaseProvider {
     ) {
       throw new Error(`Comfy model ${modelId} takes no input image`);
     }
-    const result = await this.getRouter().run(modelId, this.finish(b, modelId), "image", {
+    const result = await this.runRouter(modelId, this.finish(b, modelId), "image", {
       signal: params.signal
     });
     return result.bytes;
@@ -1041,7 +1057,7 @@ export class ComfyCloudProvider extends BaseProvider {
       task: "text_to_video", images: [], prompt: params.prompt, resolution: params.resolution,
       aspectRatio: params.aspectRatio, durationSeconds: params.durationSeconds
     });
-    const result = await this.getRouter().run(modelId, this.finish(b, modelId), "video", {
+    const result = await this.runRouter(modelId, this.finish(b, modelId), "video", {
       signal: params.signal,
       timeoutSeconds: params.timeoutSeconds
     });
@@ -1099,7 +1115,7 @@ export class ComfyCloudProvider extends BaseProvider {
       throw new Error(`Comfy model ${modelId} takes no end frame`);
     }
     if (ADAPTIVE_RATIO_WITH_FRAMES.has(modelId) && b.isSet("ratio")) b.put("ratio", "adaptive");
-    const result = await this.getRouter().run(modelId, this.finish(b, modelId), "video", {
+    const result = await this.runRouter(modelId, this.finish(b, modelId), "video", {
       signal: params.signal,
       timeoutSeconds: params.timeoutSeconds
     });
@@ -1144,7 +1160,7 @@ export class ComfyCloudProvider extends BaseProvider {
       if (videos.length > 0 && !b.attachMedia(VIDEO_FIELDS, videos, "video")) refuse("reference videos");
       if (audios.length > 0 && !b.attachMedia(REFERENCE_AUDIO_FIELDS, audios, "audio")) refuse("reference audio");
     }
-    const result = await this.getRouter().run(modelId, this.finish(b, modelId), "video", {
+    const result = await this.runRouter(modelId, this.finish(b, modelId), "video", {
       signal: params.signal,
       timeoutSeconds: params.timeoutSeconds
     });
@@ -1204,7 +1220,7 @@ export class ComfyCloudProvider extends BaseProvider {
         throw new Error(`Comfy model ${modelId} takes no reference images`);
       }
     }
-    const result = await this.getRouter().run(modelId, this.finish(b, modelId), "video", {
+    const result = await this.runRouter(modelId, this.finish(b, modelId), "video", {
       signal: params.signal
     });
     return result.bytes;
@@ -1244,7 +1260,7 @@ export class ComfyCloudProvider extends BaseProvider {
       throw new Error(`Comfy model ${modelId} takes no reference audio`);
     }
     this.applyPreset(b, modelId, { task: "text_to_speech", images: [] });
-    const result = await this.getRouter().run(modelId, this.finish(b, modelId), "audio", {
+    const result = await this.runRouter(modelId, this.finish(b, modelId), "audio", {
       signal: args.signal
     });
     return { data: result.bytes, mimeType: result.mimeType };

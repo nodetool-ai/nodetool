@@ -1,64 +1,47 @@
 import React from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import { ThemeProvider } from "@mui/material/styles";
 
 import mockTheme from "../../../__mocks__/themeMock";
+import type { Asset } from "../../../stores/ApiTypes";
 import { useAssetGridStore } from "../../../stores/AssetGridStore";
+import { useSettingsStore } from "../../../stores/SettingsStore";
+import { useWorkspaceTabsStore } from "../../../stores/WorkspaceTabsStore";
 
-const assetStoreState = {
-  load: jest.fn().mockResolvedValue({ assets: [], next: null }),
-  update: jest.fn(),
-  delete: jest.fn(),
-  get: jest
-    .fn()
-    .mockResolvedValue({
-      id: "user-1",
-      name: "Home",
-      content_type: "folder",
-      user_id: "user-1"
-    })
-};
+const mockRecursiveQuery = jest.fn();
+const mockListQuery = jest.fn();
+let mockCurrentWorkflowId: string | null = "workflow-a";
 
-jest.mock("../../../stores/AssetStore", () => ({
-  useAssetStore: Object.assign(
-    <T,>(selector: (state: typeof assetStoreState) => T) =>
-      selector(assetStoreState),
-    { getState: () => assetStoreState }
-  )
+jest.mock("../../../trpc/client", () => ({
+  trpcClient: {
+    assets: {
+      recursive: { query: (...args: unknown[]) => mockRecursiveQuery(...args) },
+      list: { query: (...args: unknown[]) => mockListQuery(...args) }
+    }
+  }
 }));
-jest.mock("../../../stores/SettingsStore", () => ({
-  useSettingsStore: <T,>(
-    selector: (state: { settings: { assetsOrder: string } }) => T
-  ) => selector({ settings: { assetsOrder: "name" } })
+
+jest.mock("../../../contexts/WorkflowManagerContext", () => ({
+  useWorkflowManager: <T,>(
+    selector: (state: { currentWorkflowId: string | null }) => T
+  ) => selector({ currentWorkflowId: mockCurrentWorkflowId })
 }));
-jest.mock("../../../stores/WorkspaceTabsStore", () => ({
-  LOOSE_PROJECT_ID: "default",
-  useWorkspaceTabsStore: <T,>(
-    selector: (state: { activeProjectId: string; personalProjectId: null }) => T
-  ) => selector({ activeProjectId: "project-a", personalProjectId: null })
-}));
+
 jest.mock("../../../stores/NotificationStore", () => ({
   useNotificationStore: <T,>(
     selector: (state: { addNotification: jest.Mock }) => T
   ) => selector({ addNotification: jest.fn() })
 }));
+
 jest.mock("../../../stores/useAuth", () => ({
   __esModule: true,
   default: <T,>(selector: (state: { user: { id: string } }) => T) =>
     selector({ user: { id: "user-1" } })
 }));
-jest.mock("../../../trpc/client", () => ({
-  trpcClient: {
-    assets: {
-      list: { query: jest.fn().mockResolvedValue({ assets: [], next: null }) }
-    }
-  }
-}));
-jest.mock("../../../contexts/WorkflowManagerContext", () => ({
-  useWorkflowManager: <T,>(
-    selector: (state: { currentWorkflowId: string }) => T
-  ) => selector({ currentWorkflowId: "workflow-a" })
+
+jest.mock("../../../lib/websocket/openProjectSignal", () => ({
+  useOpenProjectConnection: jest.fn()
 }));
 
 jest.mock("../AssetActionsMenu", () => ({
@@ -81,13 +64,23 @@ jest.mock("../AssetUploadOverlay", () => ({
   __esModule: true,
   default: () => null
 }));
+jest.mock("../AssetImportDialog", () => ({
+  __esModule: true,
+  default: () => null
+}));
 jest.mock("../ImageCompareDialog", () => ({
   __esModule: true,
   default: () => null
 }));
-jest.mock("../panels/AssetFilesPanel", () => ({
+jest.mock("../TransformWithWorkflowDialog", () => ({
   __esModule: true,
   default: () => null
+}));
+jest.mock("../AssetItem", () => ({
+  __esModule: true,
+  default: ({ asset }: { asset: Asset }) => (
+    <div data-testid="asset-tile">{asset.name}</div>
+  )
 }));
 jest.mock("../../context_menus/AssetItemContextMenu", () => ({
   __esModule: true,
@@ -110,8 +103,9 @@ jest.mock("../../../serverState/useAssetUpload", () => ({
 }));
 jest.mock("../../../stores/ContextMenuStore", () => ({
   __esModule: true,
-  default: <T,>(selector: (state: { openMenuType: null }) => T) =>
-    selector({ openMenuType: null })
+  default: <T,>(
+    selector: (state: { openMenuType: null; openContextMenu: jest.Mock }) => T
+  ) => selector({ openMenuType: null, openContextMenu: jest.fn() })
 }));
 jest.mock("../../../stores/KeyPressedStore", () => ({
   useKeyPressedStore: <T,>(
@@ -125,27 +119,173 @@ jest.mock("../hooks/useClickOutsideDeselect", () => ({
   __esModule: true,
   default: jest.fn()
 }));
+jest.mock("@tanstack/react-virtual", () => ({
+  useVirtualizer: ({ count }: { count: number }) => ({
+    getTotalSize: () => count * 100,
+    getVirtualItems: () =>
+      Array.from({ length: count }, (_, index) => ({
+        key: index,
+        index,
+        start: index * 100,
+        size: 100
+      })),
+    measure: jest.fn()
+  })
+}));
 
 import AssetGrid from "../AssetGrid";
 
+const makeAsset = (
+  id: string,
+  name: string,
+  contentType: string,
+  workflowId: string | null
+): Asset => ({
+  id,
+  name,
+  content_type: contentType,
+  user_id: "user-1",
+  parent_id: "user-1",
+  workflow_id: workflowId,
+  size: 2048,
+  created_at: "2026-12-14T00:00:00Z",
+  get_url: `/assets/${id}`,
+  thumb_url: null,
+  duration: null,
+  metadata: null
+});
+
 describe("AssetGrid project initialization", () => {
-  it("retains the active workflow filter when the asset explorer mounts", async () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockCurrentWorkflowId = "workflow-a";
+    useWorkspaceTabsStore.setState({
+      activeProjectId: "project-a",
+      personalProjectId: null,
+      tabs: [
+        {
+          id: "workflow:workflow-a",
+          type: "workflow",
+          ref: "workflow-a",
+          mode: "edit",
+          title: "Workflow A",
+          projectId: "project-a"
+        }
+      ],
+      activeTabId: "workflow:workflow-a"
+    });
     useAssetGridStore.setState({
       scopeProjectId: null,
-      workflowFilter: null
+      projectFilter: null,
+      typeFilter: "all",
+      sizeFilter: "all",
+      assetSearchTerm: null,
+      favoritesOnly: false,
+      modelFilter: null,
+      viewMode: "grid",
+      selectedAssetIds: [],
+      selectedAssets: [],
+      isGlobalSearchActive: false,
+      isGlobalSearchMode: false,
+      globalSearchResults: []
     });
+    useSettingsStore.setState((state) => ({
+      ...state,
+      settings: {
+        ...state.settings,
+        assetsOrder: "name",
+        assetItemSize: 2
+      }
+    }));
+  });
+
+  it("renders project assets created outside the open workflow and preserves them when changing workflows", async () => {
+    const projectAAssets = [
+      makeAsset("a-upload", "uploaded-still.png", "image/png", null),
+      makeAsset("a-other-wf", "other-workflow-render.png", "image/png", "workflow-other")
+    ];
+    const projectBAssets = [
+      makeAsset("b-upload", "project-b-still.png", "image/png", null)
+    ];
+
+    mockRecursiveQuery.mockImplementation(
+      async (input: { id: string; project_id?: string }) => {
+        if (input.project_id === "project-a") {
+          return { assets: projectAAssets, next: null };
+        }
+        if (input.project_id === "project-b") {
+          return { assets: projectBAssets, next: null };
+        }
+        return { assets: [], next: null };
+      }
+    );
+
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } }
     });
-    render(
+
+    const view = render(
       <QueryClientProvider client={queryClient}>
         <ThemeProvider theme={mockTheme}>
           <AssetGrid />
         </ThemeProvider>
       </QueryClientProvider>
     );
-    await waitFor(() =>
-      expect(useAssetGridStore.getState().workflowFilter).toBe("workflow-a")
+
+    // Assets from Project A created outside workflow-a are rendered.
+    expect(await screen.findByText("uploaded-still.png")).toBeInTheDocument();
+    expect(screen.getByText("other-workflow-render.png")).toBeInTheDocument();
+    expect(screen.queryByText("project-b-still.png")).not.toBeInTheDocument();
+
+    expect(mockRecursiveQuery).toHaveBeenCalledWith({
+      id: "user-1",
+      project_id: "project-a",
+      page_size: 200
+    });
+    expect(mockListQuery).not.toHaveBeenCalled();
+
+    // Switching the open workflow does not narrow or hide project assets.
+    mockCurrentWorkflowId = "workflow-b";
+    act(() => {
+      useWorkspaceTabsStore.setState({
+        tabs: [
+          {
+            id: "workflow:workflow-b",
+            type: "workflow",
+            ref: "workflow-b",
+            mode: "edit",
+            title: "Workflow B",
+            projectId: "project-a"
+          }
+        ],
+        activeTabId: "workflow:workflow-b"
+      });
+    });
+    view.rerender(
+      <QueryClientProvider client={queryClient}>
+        <ThemeProvider theme={mockTheme}>
+          <AssetGrid />
+        </ThemeProvider>
+      </QueryClientProvider>
     );
+
+    expect(screen.getByText("uploaded-still.png")).toBeInTheDocument();
+    expect(screen.getByText("other-workflow-render.png")).toBeInTheDocument();
+    expect(mockListQuery).not.toHaveBeenCalled();
+
+    // Switching active project loads Project B's assets and removes Project A's.
+    act(() => {
+      useWorkspaceTabsStore.setState({ activeProjectId: "project-b" });
+    });
+
+    expect(await screen.findByText("project-b-still.png")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.queryByText("uploaded-still.png")).not.toBeInTheDocument();
+    });
+    expect(mockRecursiveQuery).toHaveBeenCalledWith({
+      id: "user-1",
+      project_id: "project-b",
+      page_size: 200
+    });
   });
 });

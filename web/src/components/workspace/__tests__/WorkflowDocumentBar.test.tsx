@@ -5,6 +5,7 @@ import mockTheme from "../../../__mocks__/themeMock";
 import WorkflowDocumentBar from "../WorkflowDocumentBar";
 import { useSettingsStore } from "../../../stores/SettingsStore";
 import { useMiniMapStore } from "../../../stores/MiniMapStore";
+import { usePanelStore } from "../../../stores/PanelStore";
 import { useRightPanelStore } from "../../../stores/RightPanelStore";
 
 const undo = jest.fn();
@@ -28,6 +29,13 @@ interface ManagerStateMock {
   getWorkflow: () => void;
   saveWorkflow: () => void;
 }
+
+jest.mock("../../workflows/WorkflowForm", () => ({
+  __esModule: true,
+  default: ({ workflow }: { workflow: { name: string } }) => (
+    <div data-testid="workflow-settings-form">{workflow.name}</div>
+  )
+}));
 
 jest.mock("../WorkspaceDocumentBar", () => ({
   __esModule: true,
@@ -65,7 +73,11 @@ jest.mock("../../../contexts/WorkflowManagerContext", () => ({
   useWorkflowManager: <T,>(selector: (s: ManagerStateMock) => T) =>
     selector({
       workflowSaveStates: saveStates,
-      getWorkflow: jest.fn(),
+      getWorkflow: jest.fn(() => ({
+        id: "wf-1",
+        name: "Flow",
+        graph: { nodes: [], edges: [] }
+      })),
       saveWorkflow: jest.fn()
     })
 }));
@@ -186,4 +198,36 @@ it("holds the app and the exports in ⋮", async () => {
   }
   await userEvent.click(within(menu).getByText("Convert to JS script"));
   expect(convertToJsScript).toHaveBeenCalled();
+});
+
+it("anchors Workflow settings in the workflow toolbar popover", async () => {
+  renderBar();
+  const settingsBtn = screen.getByRole("button", { name: "Workflow settings" });
+  expect(settingsBtn).toBeInTheDocument();
+
+  await userEvent.click(settingsBtn);
+  expect(screen.getByTestId("workflow-settings-form")).toHaveTextContent(
+    "Flow"
+  );
+});
+
+it("offsets the workflow bar to clear an open left drawer on desktop", () => {
+  act(() => {
+    usePanelStore.getState().setVisibility(true);
+    usePanelStore.getState().setActiveView("files");
+    usePanelStore.getState().setSize(372);
+  });
+  const { container } = renderBar();
+  const wrapper = container.firstElementChild as HTMLElement;
+  expect(wrapper.style.paddingLeft).toBe("300px");
+
+  // Nodes drawer uses its wider 380px minimum so the bar clears it cleanly.
+  act(() => {
+    usePanelStore.getState().setActiveView("nodes");
+  });
+  expect(wrapper.style.paddingLeft).toBe("380px");
+
+  act(() => {
+    usePanelStore.getState().setVisibility(false);
+  });
 });

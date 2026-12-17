@@ -7,7 +7,11 @@ import { FakeProvider } from "../src/providers/fake-provider.js";
 import type {
   EntityReference,
   ImageToImageParams,
-  TextToImageParams
+  ImageToVideoParams,
+  ReferenceToVideoInputs,
+  ReferenceToVideoParams,
+  TextToImageParams,
+  TextToVideoParams
 } from "../src/providers/types.js";
 
 const model = { id: "m", name: "m", provider: "fake" };
@@ -88,16 +92,69 @@ describe("applyEntityReferences", () => {
     );
   });
 
-  it("does not touch the image list on imageToVideo (text-only)", () => {
+  it("keeps the start frame unchanged on imageToVideo and appends entity images to params.references", () => {
     const frame = new Uint8Array([7]);
-    const args = applyEntityReferences("imageToVideo", [
+    const existingRef = { name: "Existing", image: new Uint8Array([4, 5]) };
+    const params: ImageToVideoParams = {
+      model,
+      prompt: "pan left",
+      references: [existingRef],
+      entities: [marta, harbor]
+    };
+    const [outFrame, outParams] = applyEntityReferences("imageToVideo", [
       frame,
-      { model, prompt: "pan left", entities: [harbor] }
+      params
+    ]) as [Uint8Array, ImageToVideoParams];
+    expect(outFrame).toBe(frame);
+    expect(outParams.prompt).toContain("Consistency references:");
+    expect(outParams.prompt).toContain("- Harbor: foggy industrial harbor at night");
+    expect(outParams.references).toEqual([
+      existingRef,
+      { name: "Harbor", image: harborImage }
     ]);
-    expect(args[0]).toEqual(frame);
-    expect((args[1] as { prompt: string }).prompt).toContain(
-      "Consistency references:"
+    expect(outParams.entities).toBeUndefined();
+    expect(params.references).toEqual([existingRef]);
+  });
+
+  it("appends entity images to params.references on textToVideo", () => {
+    const params: TextToVideoParams = {
+      model,
+      prompt: "rainy docks",
+      entities: [marta, harbor]
+    };
+    const [outParams] = applyEntityReferences("textToVideo", [params]) as [
+      TextToVideoParams
+    ];
+    expect(outParams.prompt).toContain("Consistency references:");
+    expect(outParams.references).toEqual([
+      { name: "Harbor", image: harborImage }
+    ]);
+    expect(outParams.entities).toBeUndefined();
+    expect(params.references).toBeUndefined();
+  });
+
+  it("appends entity images to inputs.images on referenceToVideo and attributes their position", () => {
+    const wired = new Uint8Array([9]);
+    const inputs: ReferenceToVideoInputs = { images: [wired], videos: [] };
+    const params: ReferenceToVideoParams = {
+      model,
+      prompt: "orbit around Harbor",
+      entities: [marta, harbor]
+    };
+    const [outInputs, outParams] = applyEntityReferences("referenceToVideo", [
+      inputs,
+      params
+    ]) as [ReferenceToVideoInputs, ReferenceToVideoParams];
+    expect(outInputs.images).toEqual([wired, harborImage]);
+    expect(outInputs.videos).toEqual([]);
+    expect(outParams.prompt).toBe(
+      "orbit around Harbor\n\nConsistency references:\n" +
+        "- Marta: red-haired detective in a beige trench coat\n" +
+        "- Image 2 (Harbor): foggy industrial harbor at night"
     );
+    expect(outParams.references).toBeUndefined();
+    expect(outParams.entities).toBeUndefined();
+    expect(inputs.images).toEqual([wired]);
   });
 
   it("adds Entity images to video edit reference inputs without changing the source", () => {

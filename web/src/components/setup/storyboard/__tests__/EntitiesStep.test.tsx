@@ -426,7 +426,7 @@ it("draws a reference with the text-to-image variant of an editing-only still mo
   await user.click(screen.getByRole("button", { name: "Find references" }));
   expect(
     await screen.findByText(
-      "FLUX.2 Flex — Edit only edits images, so references use FLUX.2 Flex — Text to Image. Stills in the Look step keep FLUX.2 Flex — Edit."
+      "FLUX.2 Flex — Edit only edits images, so references use FLUX.2 Flex — Text to Image. Stills on the board keep FLUX.2 Flex — Edit."
     )
   ).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Create The Lantern" }));
@@ -823,7 +823,7 @@ it("fills in the screenplay model a shotlist import skipped", async () => {
 });
 
 it("says the library failed to load rather than that it is empty", async () => {
-  searchAssets.mockRejectedValueOnce(new Error("The server is unreachable."));
+  searchAssets.mockRejectedValue(new Error("The server is unreachable."));
   const user = userEvent.setup();
   renderStep();
 
@@ -833,6 +833,7 @@ it("says the library failed to load rather than that it is empty", async () => {
   expect(screen.queryByText("No references yet")).toBeNull();
   expect(screen.getByRole("button", { name: "Report" })).toBeInTheDocument();
 
+  searchAssets.mockResolvedValue({ assets: entityAssets });
   await user.click(screen.getByRole("button", { name: "Try again" }));
   expect(
     await screen.findByRole("checkbox", { name: "Mara · Character" })

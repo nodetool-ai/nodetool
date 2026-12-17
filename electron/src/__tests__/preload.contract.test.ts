@@ -281,6 +281,8 @@ describe("preload contract", () => {
     ]);
     const removeListener = jest.mocked(electronMock.ipcRenderer.removeListener);
     removeListener.mockClear();
+    expect(unsubState).toEqual(expect.any(Function));
+    expect(unsubAvailable).toEqual(expect.any(Function));
     unsubState();
     unsubAvailable();
     expect(removeListener.mock.calls).toEqual(jest.mocked(electronMock.ipcRenderer.on).mock.calls);

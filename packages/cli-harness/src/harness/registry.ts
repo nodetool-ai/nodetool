@@ -2279,6 +2279,7 @@ export const SURFACES: SurfaceEntry[] = [
     paths: [
       "chrome-extension/",
       "packages/browser/",
+      "packages/websocket/src/lib/extension-bridge.ts",
       "packages/agents/src/capabilities/browser.ts",
       "packages/agents/src/capabilities/browser.specs.ts"
     ]
@@ -3111,6 +3112,7 @@ export const SURFACES: SurfaceEntry[] = [
       "demo/scripts/vibe-track.ts",
       "demo/scripts/build-pattern-cast-media.mjs",
       "demo/scripts/record-comfy-challenge.mjs",
+      "demo/scripts/record-new-design-showcase.mjs",
       "demo/webpack-stubs/"
     ]
   },

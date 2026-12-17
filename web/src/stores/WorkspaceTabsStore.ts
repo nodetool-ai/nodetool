@@ -57,6 +57,9 @@ export type WorkspaceTabType =
   // The surface a project is started from. One per workspace — `ref` is the
   // constant below, and the tab closes once the project it described exists.
   | "project-new"
+  // Reusable reference (character, location, style, prop). `ref` is the
+  // entity's asset id.
+  | "entity"
   // A Create tab: a prompt bar over a grid of image, video and audio takes.
   // `ref` is the Create session's thread id (kind "create"), filed in a
   // project like a chat. The Create view opened before sessions existed has
@@ -149,7 +152,7 @@ export interface OpenTabInput {
   instanceId?: string;
   selectedRunId?: string;
   /**
-   * Apps, games, and timelines default to "view". Other new tabs default
+   * Apps and games default to "view". Other new tabs (including timelines) default
    * to "edit". Explicit modes override these defaults.
    */
   mode?: WorkspaceTabMode;
@@ -473,7 +476,7 @@ export const useWorkspaceTabsStore = create<WorkspaceTabsState>()(
         { type, ref, mode, title, projectId, setupTarget, instanceId, selectedRunId }: OpenTabInput,
         foreground = false
       ): string => {
-        mode ??= type === "application" || type === "game" || type === "timeline"
+        mode ??= type === "application" || type === "game"
           ? "view" : undefined;
         if (type === "application" && instanceId) { mode = "view"; }
         const id = tabId(type, ref, instanceId);
@@ -949,6 +952,7 @@ export const useWorkspaceTabsStore = create<WorkspaceTabsState>()(
                   documents === undefined
                     ? owned.get(savedTabId)
                     : owned.get(savedTabId)?.type === "guided-flow" ||
+                        owned.get(savedTabId)?.type === "entity" ||
                         available.has(savedTabId) ||
                         (owned.get(savedTabId)?.type === "application" &&
                           available.has(tabId("application", owned.get(savedTabId)?.ref ?? "")))

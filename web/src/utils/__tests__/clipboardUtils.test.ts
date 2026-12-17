@@ -1,7 +1,6 @@
 import {
   getClipboardType,
   isClipboardSupported,
-  getClipboardSupportMessage,
   copyAssetToClipboard
 } from "../clipboardUtils";
 
@@ -98,43 +97,6 @@ describe("clipboardUtils", () => {
       expect(isClipboardSupported("application/pdf")).toBe(false);
       expect(isClipboardSupported("application/zip")).toBe(false);
       expect(isClipboardSupported("")).toBe(false);
-    });
-  });
-
-  describe("getClipboardSupportMessage", () => {
-    it("provides message for image types", () => {
-      const message = getClipboardSupportMessage("image/png");
-      expect(message).toContain("Image");
-      expect(message).toContain("image editor");
-    });
-
-    it("provides message for HTML types", () => {
-      const message = getClipboardSupportMessage("application/html");
-      expect(message).toContain("HTML");
-      expect(message).toContain("editors");
-    });
-
-    it("provides message for text types", () => {
-      const message = getClipboardSupportMessage("text/plain");
-      expect(message).toContain("Text");
-      expect(message).toContain("pasted anywhere");
-    });
-
-    it("provides specific message for video types", () => {
-      const message = getClipboardSupportMessage("video/mp4");
-      expect(message).toContain("Media URL");
-      expect(message).toContain("metadata");
-    });
-
-    it("provides specific message for audio types", () => {
-      const message = getClipboardSupportMessage("audio/mp3");
-      expect(message).toContain("Media URL");
-      expect(message).toContain("metadata");
-    });
-
-    it("provides message for unsupported types", () => {
-      const message = getClipboardSupportMessage("application/pdf");
-      expect(message).toContain("cannot be copied");
     });
   });
 

@@ -186,7 +186,9 @@ for a provider that a pack registers.
 List the providers you can use now: a provider whose key is set in the
 environment or the local secret store, a provider that an installed pack
 registers (`transformers_js`, `whisper_cpp`), and `claude_agent_sdk` when the
-`claude` CLI is found on `CLAUDE_CLI_PATH`, `PATH` or `~/.local/bin`.
+`claude` CLI is found. The lookup uses `CLAUDE_CLI_PATH` if set (and stops there),
+then `CLAUDE_CODE_EXECPATH` (the binary of the Claude Code session that started
+the CLI), then `PATH`, `~/.local/bin` and `~/.claude/local`.
 `nodetool models providers` prints the same list. `--all` also lists the
 providers that are not usable yet, with the credential each one needs.
 The output is JSON with `id`, `name`, `requires`, `usable` and `source`.
@@ -3221,14 +3223,14 @@ silently polling. Design notes: [telegram-bot-design.md](telegram-bot-design.md)
 
 ### `nodetool extension`
 
-Set up and check the bridge between NodeTool and the [Chrome extension](chrome-extension.md). The bridge needs no server: Chrome starts the native messaging host when the extension connects, and local clients reach it over a unix socket.
+Set up and check the bridge between NodeTool and the [Chrome extension](chrome-extension.md). The current extension connects to the local server over a WebSocket. Both subcommands below concern the older native messaging host, which Chrome started when an older extension build connected and local clients reached over a unix socket. The current extension does not use it.
 
 **Subcommands:** `install`, `status`
 
 Neither subcommand takes options.
 
 - `install` registers the native messaging host with Chrome, Chromium, Brave, Edge and Arc. It prints the wrapper path, each manifest it registered, and the extension ID.
-- `status` prints `connected` or `not connected`, followed by one `socket: <path>` line for each bridge socket it finds. It exits with code 1 when the extension is not connected.
+- `status` prints `connected` or `not connected`, then `transport`, `connectedVersion` and `bundledVersion` lines, a version-mismatch warning when the versions differ, and one `socket: <path>` line for each bridge socket it finds. It exits with code 1 when the extension is not connected. It sees a WebSocket extension only from inside the server process, so a separate CLI run reports `not connected` for one. Check the extension popup instead.
 
 ```bash
 # Register the native host, then load or reload the extension in chrome://extensions

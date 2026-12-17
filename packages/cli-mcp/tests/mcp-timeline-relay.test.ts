@@ -11,10 +11,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   findRelay,
   readNativeRelayEntry,
-  readTimelineEntry,
   relayCandidates,
-  removeTimelineEntry,
-  writeTimelineEntry
+  removeNativeRelayEntry,
+  writeNativeRelayEntry
 } from "../src/commands/timeline-relay.js";
 
 const probeMcpLaunch = vi.hoisted(() => vi.fn());
@@ -124,16 +123,16 @@ describe("entry writers", () => {
       JSON.stringify({ mcpServers: { nodetool: { command: "nodetool-mcp" } } })
     );
     for (const client of ["claude", "codex", "opencode", "antigravity"] as const) {
-      const path = writeTimelineEntry(client, relay, home);
+      const path = writeNativeRelayEntry("timeline", client, relay, home);
       expect(path.startsWith(home)).toBe(true);
-      expect(readTimelineEntry(client, home)).toEqual({
+      expect(readNativeRelayEntry("timeline", client, home)).toEqual({
         transport: "stdio",
         command: relay,
         args: ["--app", "timeline"]
       });
-      expect(removeTimelineEntry(client, home)).toBe(true);
-      expect(readTimelineEntry(client, home)).toBeNull();
-      expect(removeTimelineEntry(client, home)).toBe(false);
+      expect(removeNativeRelayEntry("timeline", client, home)).toBe(true);
+      expect(readNativeRelayEntry("timeline", client, home)).toBeNull();
+      expect(removeNativeRelayEntry("timeline", client, home)).toBe(false);
     }
     const claude = JSON.parse(readFileSync(join(home, ".claude.json"), "utf8"));
     expect(claude.mcpServers.nodetool).toEqual({ command: "nodetool-mcp" });
@@ -178,7 +177,7 @@ describe("nodetool-mcp install --timeline", () => {
       args: ["--app", "timeline"]
     });
     expect(await run(["uninstall", "--timeline", "--claude"])).toBeUndefined();
-    expect(readTimelineEntry("claude", home)).toBeNull();
+    expect(readNativeRelayEntry("timeline", "claude", home)).toBeNull();
   });
 });
 
@@ -235,7 +234,7 @@ describe("nodetool-mcp install --node-editor", () => {
     });
     expect(await run(["uninstall", "--node-editor", "--claude"])).toBeUndefined();
     expect(readNativeRelayEntry("node-editor", "claude", home)).toBeNull();
-    expect(readTimelineEntry("claude", home)).not.toBeNull();
+    expect(readNativeRelayEntry("timeline", "claude", home)).not.toBeNull();
   });
 
   it("rejects --timeline and --node-editor together", async () => {

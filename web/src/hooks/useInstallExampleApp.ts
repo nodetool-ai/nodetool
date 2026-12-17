@@ -13,6 +13,7 @@ import {
   type ExampleAppSummary,
   type InstalledExampleApp
 } from "../utils/exampleApps";
+import { primaryWorkflowIdOf } from "./useEditToolWorkflow";
 
 type InstallTarget = Pick<ExampleAppSummary, "slug" | "name">;
 
@@ -46,13 +47,24 @@ export const useInstallExampleApp = (): UseMutationResult<
     onSuccess: async ({ projectId, created }) => {
       await queryClient.invalidateQueries({ queryKey: ["applications"] });
       await queryClient.invalidateQueries({ queryKey: ["workflows"] });
-      openTab({
-        type: "application",
-        ref: created.id,
-        mode: "view",
-        title: created.name,
-        projectId
-      });
+      const workflowId = primaryWorkflowIdOf(created.document);
+      if (workflowId) {
+        openTab({
+          type: "workflow",
+          ref: workflowId,
+          mode: "edit",
+          title: created.name,
+          projectId
+        });
+      } else {
+        openTab({
+          type: "application",
+          ref: created.id,
+          mode: "edit",
+          title: created.name,
+          projectId
+        });
+      }
       addNotification({
         type: "success",
         alert: true,
