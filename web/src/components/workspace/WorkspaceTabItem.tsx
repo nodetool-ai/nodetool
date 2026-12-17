@@ -22,7 +22,6 @@ import {
   Tooltip
 } from "../ui_primitives";
 import { tabDisplayTitle } from "./tabTypeIdentity";
-import { useSimpleMode } from "../../hooks/useSimpleMode";
 
 // Tabs are scanned, not studied — the title has to land while the pointer is
 // still moving. Well under the 700ms chrome default, and the native `title`
@@ -140,8 +139,7 @@ const WorkspaceTabItem = ({
     [isEditing]
   );
 
-  const simple = useSimpleMode();
-  const displayTitle = tabDisplayTitle(tab, t, simple);
+  const displayTitle = tabDisplayTitle(tab, t);
 
   const handleTabKeyDown = useCallback(
     (event: React.KeyboardEvent<HTMLDivElement>) => {

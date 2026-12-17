@@ -13,7 +13,7 @@ import {
   TextFieldProps as MuiTextFieldProps,
 } from "@mui/material";
 import { useTheme } from "@mui/material/styles";
-import { BORDER_RADIUS, CONTROL, TYPOGRAPHY } from "./tokens";
+import { BORDER_RADIUS, CONTROL, TYPOGRAPHY, sxEntries } from "./tokens";
 import { Label } from "./Label";
 import { useFormFieldContext } from "./formFieldContext";
 import { useFieldDensity } from "./fieldDensity";
@@ -125,11 +125,13 @@ export const TextInput = memo(
           ref={ref}
           className={className}
           style={style}
-          sx={{
-            display: "block",
-            width: fullWidth ? "100%" : undefined,
-            ...sx,
-          }}
+          sx={[
+            {
+              display: "block",
+              width: fullWidth ? "100%" : undefined,
+            },
+            ...sxEntries(sx),
+          ]}
         >
           {showLabel && (
             <Label
@@ -165,6 +167,13 @@ export const TextInput = memo(
                 : dense
                   ? TYPOGRAPHY.sans.label
                   : { fontSize: theme.fontSizeNormal || "15px" },
+              // Opaque secondary-text placeholders meet WCAG AA contrast on both
+              // dark and light field surfaces (MUI's default opacity: 0.42 drops
+              // light-theme placeholders to ~2.6:1).
+              "& .MuiInputBase-input::placeholder": {
+                color: theme.vars.palette.text.secondary,
+                opacity: 1,
+              },
               // Fields read as fields: the outlined root (single-line and
               // multiline) gets the same constant field background the editor
               // controls use. Filled/standard variants keep MUI's own surface

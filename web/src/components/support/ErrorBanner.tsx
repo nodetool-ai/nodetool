@@ -10,8 +10,13 @@
 import { memo, type MouseEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { SxProps, Theme } from "@mui/material/styles";
+import ExtensionOutlinedIcon from "@mui/icons-material/ExtensionOutlined";
 import ReportBugButton from "./ReportBugButton";
 import { AlertBanner, CloseButton, EditorButton, FlexRow, GAP } from "../ui_primitives";
+import {
+  isChromeExtensionError,
+  openBrowserExtensionSettings
+} from "../../lib/chromeExtensionProvider";
 import type { BugReportContext } from "../../utils/bugReportBundle";
 
 interface ErrorBannerProps {
@@ -27,6 +32,8 @@ interface ErrorBannerProps {
   actions?: ReactNode;
   /** Shows a close control that clears the failure. */
   onDismiss?: () => void;
+  /** Suppresses the automatic Browser extension settings button (e.g. when already on that page). */
+  hideExtensionLink?: boolean;
   /** Reduced padding, for inspectors, rows and menus. Defaults to true. */
   compact?: boolean;
   sx?: SxProps<Theme>;
@@ -42,12 +49,17 @@ const ErrorBanner = ({
   retryLabel,
   actions,
   onDismiss,
+  hideExtensionLink = false,
   compact = true,
   sx,
   className,
   "data-testid": testId
 }: ErrorBannerProps) => {
   const { t } = useTranslation();
+  const showExtensionLink =
+    !hideExtensionLink &&
+    (isChromeExtensionError(report.errorText) ||
+      (typeof children === "string" && isChromeExtensionError(children)));
   return (
     <AlertBanner
       severity="error"
@@ -59,6 +71,17 @@ const ErrorBanner = ({
       action={
         <FlexRow gap={GAP.tight} align="center">
           {actions}
+          {showExtensionLink && (
+            <EditorButton
+              size="small"
+              variant="outlined"
+              color="inherit"
+              startIcon={<ExtensionOutlinedIcon />}
+              onClick={openBrowserExtensionSettings}
+            >
+              {t("screens4_6.settings.sidebar.items.browserExtension")}
+            </EditorButton>
+          )}
           {onRetry && (
             <EditorButton size="small" variant="text" onClick={onRetry}>
               {retryLabel ?? t("screens4_9.support.tryAgain")}

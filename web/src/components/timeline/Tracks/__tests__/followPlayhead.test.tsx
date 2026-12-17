@@ -1,6 +1,6 @@
 /**
  * Follow playhead: the page-scroll rule, and the lanes paging during playback
- * only while the toolbar toggle is on.
+ * only while the View menu toggle is on.
  *
  * Store state is seeded AFTER render so `getState()` routes to the mounted
  * provider's instance.
@@ -68,8 +68,9 @@ describe("TracksRegion follow playhead", () => {
   it("pages the lanes during playback while Follow is on", () => {
     renderRegion();
     const el = sizeScrollArea();
-    expect(screen.getByRole("button", { name: "Follow" })).toHaveAttribute(
-      "aria-pressed",
+    fireEvent.click(screen.getByTestId("timeline-view-menu"));
+    expect(screen.getByRole("menuitemcheckbox", { name: "Follow" })).toHaveAttribute(
+      "aria-checked",
       "true"
     );
     playTo(9_600);
@@ -89,7 +90,8 @@ describe("TracksRegion follow playhead", () => {
   it("leaves the lanes alone after Follow is turned off", () => {
     renderRegion();
     const el = sizeScrollArea();
-    fireEvent.click(screen.getByRole("button", { name: "Follow" }));
+    fireEvent.click(screen.getByTestId("timeline-view-menu"));
+    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Follow" }));
     expect(useTimelineUIStore.getState().followPlayhead).toBe(false);
     playTo(9_600);
     expect(el.scrollLeft).toBe(0);

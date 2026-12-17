@@ -10,6 +10,14 @@ import { tabHasMatches } from "../settingsSearch";
 import type { AppUpdateIpcResult, AppUpdateState } from "../../../window";
 
 let mockIsElectron = false;
+let mockRemoteSettings: Array<{
+  package_name: string;
+  env_var: string;
+  group: string;
+  description: string;
+  is_secret: boolean;
+}> = [];
+let mockRemoteSettingGroups: Array<{ id: string; label: string }> = [];
 
 jest.mock("../../../lib/env", () => ({
   isLocalhost: true,
@@ -27,8 +35,43 @@ jest.mock("../../../lib/cloud/cloudWindow", () => ({
 
 jest.mock("../RemoteSettingsMenu", () => ({
   __esModule: true,
-  default: () => <div>remote settings</div>,
-  getDisplayedSettingGroups: () => []
+  default: ({
+    only,
+    exclude
+  }: {
+    only?: ReadonlyArray<string>;
+    exclude?: ReadonlyArray<string>;
+  }) => {
+    const groups = mockRemoteSettingGroups.filter((group) => {
+      if (only) {
+        return only.includes(group.id);
+      }
+      if (exclude) {
+        return !exclude.includes(group.id);
+      }
+      return true;
+    });
+    return (
+      <div>
+        {groups.map((group) => (
+          <div key={group.id} className="settings-section">
+            <h2 id={group.id} className="settings-heading">
+              {group.label}
+            </h2>
+          </div>
+        ))}
+        remote settings
+      </div>
+    );
+  },
+  getDisplayedSettingGroups: (
+    _settings: unknown[],
+    exclude: ReadonlyArray<string> = []
+  ) => mockRemoteSettingGroups.filter((group) => !exclude.includes(group.id))
+}));
+jest.mock("../../workers/WorkersPanel", () => ({
+  __esModule: true,
+  default: () => <div>workers panel</div>
 }));
 jest.mock("../FoldersSettingsMenu", () => ({
   __esModule: true,
@@ -36,13 +79,48 @@ jest.mock("../FoldersSettingsMenu", () => ({
 }));
 jest.mock("../AboutMenu", () => ({
   __esModule: true,
-  default: () => <div>about menu</div>
+  default: () => (
+    <div>
+      <h3 id="application" className="settings-heading">
+        Application
+      </h3>
+      <h3 id="operating-system" className="settings-heading">
+        Operating system
+      </h3>
+      <h3 id="links" className="settings-heading">
+        Links
+      </h3>
+    </div>
+  )
 }));
 jest.mock("../APIKeysTab", () => ({
-  APIKeysTabContent: ({ searchTerm }: { searchTerm?: string }) => (
-    <div>providers {searchTerm}</div>
+  APIKeysTabContent: ({
+    searchTerm,
+    activeAnchor
+  }: {
+    searchTerm?: string;
+    activeAnchor?: string | null;
+  }) => (
+    <div>
+      <h2 id="connected-providers" className="settings-heading">
+        Connected providers
+      </h2>
+      <h2 id="default-models" className="settings-heading">
+        Default models
+      </h2>
+      providers {searchTerm} {activeAnchor ?? ""}
+    </div>
   ),
   SecurityNotice: () => null
+}));
+jest.mock("../CustomProvidersSection", () => ({
+  CustomProvidersSection: () => (
+    <div className="settings-section">
+      <h2 id="custom-providers" className="settings-heading">
+        Custom endpoints
+      </h2>
+    </div>
+  )
 }));
 jest.mock("../DefaultModelsMenu", () => ({
   __esModule: true,
@@ -50,15 +128,32 @@ jest.mock("../DefaultModelsMenu", () => ({
 }));
 jest.mock("../MCPSettingsMenu", () => ({
   __esModule: true,
-  default: () => <div>mcp settings</div>
+  default: () => (
+    <div>
+      <h3 id="agent-access" className="settings-heading">
+        Agent access
+      </h3>
+      <h3 id="external-mcp-servers" className="settings-heading">
+        External MCP servers
+      </h3>
+      mcp settings
+    </div>
+  )
+}));
+jest.mock("../../settings/ToolPermissionsSettings", () => ({
+  __esModule: true,
+  default: () => (
+    <div className="settings-section">
+      <h2 id="tool-permissions" className="settings-heading">
+        Tool permissions
+      </h2>
+      tool permissions
+    </div>
+  )
 }));
 jest.mock("../BrowserExtensionSettingsMenu", () => ({
   __esModule: true,
   default: () => <div>browser extension</div>
-}));
-jest.mock("../VaultsSettings", () => ({
-  __esModule: true,
-  default: () => null
 }));
 jest.mock("../../settings/ConnectedAccountsSettings", () => ({
   __esModule: true,
@@ -80,7 +175,7 @@ jest.mock("../../../stores/useAuth", () => ({
 jest.mock("../../../stores/RemoteSettingStore", () => ({
   __esModule: true,
   default: (selector: (state: { settings: unknown[] }) => unknown) =>
-    selector({ settings: [] })
+    selector({ settings: mockRemoteSettings })
 }));
 jest.mock("../../../stores/SecretsStore", () => ({
   __esModule: true,
@@ -91,8 +186,9 @@ jest.mock("../../../stores/SecretsStore", () => ({
   )
 }));
 jest.mock("../../../stores/NotificationStore", () => ({
-  useNotificationStore: (selector: (state: { addNotification: jest.Mock }) => unknown) =>
-    selector({ addNotification: jest.fn() })
+  useNotificationStore: (
+    selector: (state: { addNotification: jest.Mock }) => unknown
+  ) => selector({ addNotification: jest.fn() })
 }));
 
 const mockSetMode = jest.fn();
@@ -121,38 +217,102 @@ const renderSettings = () =>
 describe("SettingsPage", () => {
   beforeEach(() => {
     mockIsElectron = false;
-    useSettingsPageStore.setState({ section: "general" });
+    mockRemoteSettings = [];
+    mockRemoteSettingGroups = [];
+    useSettingsPageStore.setState({
+      section: "general",
+      anchor: null,
+      anchorRequestId: 0
+    });
     useBugReportStore.getState().close();
-    class FakeIntersectionObserver {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    }
-    global.IntersectionObserver =
-      FakeIntersectionObserver as unknown as typeof IntersectionObserver;
   });
 
-  it("puts one search field in the header", () => {
+  it("renders unified left navigation rail in priority order, separates Developer destinations, and hides Account & access when inapplicable", () => {
+    useSettingsPageStore.setState({ section: "providers" });
     renderSettings();
+    const sidebar = screen.getByRole("navigation", {
+      name: "Settings sections"
+    });
+    const destinationButtons = Array.from(
+      sidebar.querySelectorAll<HTMLButtonElement>(".settings-nav-destination")
+    );
+    expect(destinationButtons.map((btn) => btn.textContent)).toEqual([
+      "Models & providers",
+      "General",
+      "Connections & services",
+      "Privacy",
+      "About & updates",
+      "Agents & tools"
+    ]);
+    const developerGroup = within(sidebar).getByRole("group", {
+      name: "Developer"
+    });
     expect(
-      screen.getByRole("textbox", { name: "Search settings" })
+      within(developerGroup).getByRole("button", { name: "Agents & tools" })
+    ).toBeInTheDocument();
+    // Models & providers has nested anchors in the rail.
+    expect(
+      within(sidebar).getByRole("button", { name: "Connected providers" })
+    ).toBeInTheDocument();
+    expect(
+      within(sidebar).getByRole("button", { name: "Default models" })
+    ).toBeInTheDocument();
+  });
+
+  it("places search inside the Settings rail without a separate top header bar and groups Advanced", async () => {
+    const user = userEvent.setup();
+    useSettingsPageStore.setState({ section: "providers" });
+    const { container } = renderSettings();
+    expect(container.querySelector(".settings-page-header")).toBeNull();
+    const rail = container.querySelector(".settings-rail") as HTMLElement;
+    expect(rail).not.toBeNull();
+    expect(
+      within(rail).getByRole("textbox", { name: "Search settings" })
     ).toBeInTheDocument();
     expect(
       screen.queryByPlaceholderText("Search providers")
     ).not.toBeInTheDocument();
+
+    // Custom endpoints stays grouped under Advanced in the rail until opened.
+    const sidebar = screen.getByRole("navigation", {
+      name: "Settings sections"
+    });
+    expect(
+      within(sidebar).queryByRole("button", { name: "Custom endpoints" })
+    ).not.toBeInTheDocument();
+    const advancedBtn = within(sidebar).getByRole("button", {
+      name: "Advanced"
+    });
+    await user.click(advancedBtn);
+    expect(
+      within(sidebar).getByRole("button", { name: "Custom endpoints" })
+    ).toBeInTheDocument();
   });
 
-  it("keeps the query when switching tabs", async () => {
+  it("keeps the query when switching destinations and resets scrollTop to 0", async () => {
     const user = userEvent.setup();
-    renderSettings();
+    const { container } = renderSettings();
+    const scrollHost = container.querySelector(
+      ".settings-content"
+    ) as HTMLDivElement;
+    const scrollTo = jest.fn();
+    scrollHost.scrollTo = scrollTo;
+
+    const sidebar = screen.getByRole("navigation", {
+      name: "Settings sections"
+    });
     const search = screen.getByRole("textbox", { name: "Search settings" });
     await user.type(search, "openai");
-    await user.click(screen.getByRole("tab", { name: "Models & providers" }));
+    await user.click(
+      within(sidebar).getByRole("button", { name: "Models & providers" })
+    );
+
     expect(search).toHaveValue("openai");
-    expect(screen.getByText("providers openai")).toBeInTheDocument();
+    expect(screen.getByText(/providers openai/)).toBeInTheDocument();
+    expect(scrollTo).toHaveBeenCalledWith({ top: 0, behavior: "auto" });
   });
 
-  it("points to Providers when a provider name is typed on General", async () => {
+  it("points to Models & providers when a provider name is typed on General", async () => {
     const user = userEvent.setup();
     renderSettings();
     await user.type(
@@ -161,7 +321,9 @@ describe("SettingsPage", () => {
     );
     expect(screen.getByText("No matches in General.")).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "Models & providers" })
+      within(screen.getByRole("status")).getByRole("button", {
+        name: "Models & providers"
+      })
     ).toBeInTheDocument();
   });
 
@@ -201,21 +363,36 @@ describe("SettingsPage", () => {
     expect(useSettingsStore.getState().settings.themeContrast).toBe("soft");
   });
 
+  it("promotes Autosave controls out of Advanced on General", () => {
+    renderSettings();
+    expect(screen.getByText("Enable autosave")).toBeVisible();
+    expect(
+      screen.getByRole("combobox", { name: "Autosave interval (minutes)" })
+    ).toBeVisible();
+  });
+
   it("finds the text size setting by searching for font size", async () => {
     const user = userEvent.setup();
     renderSettings();
-    await user.type(screen.getByRole("textbox", { name: /search/i }), "font size");
+    await user.type(
+      screen.getByRole("textbox", { name: /search/i }),
+      "font size"
+    );
     expect(screen.getByRole("combobox", { name: "Text size" })).toBeVisible();
   });
 
-  it("lists only sections that match the search in the sidebar", async () => {
+  it("lists only sections that match the search in the sidebar and auto-expands General Advanced on match", async () => {
     // jsdom has no layout, so model CSS-hidden sections via checkVisibility.
     const original = HTMLElement.prototype.checkVisibility;
     HTMLElement.prototype.checkVisibility = function checkVisibility(
       this: HTMLElement
     ) {
       const section = this.closest(".settings-section");
-      return !section || section.querySelector(".settings-item") !== null;
+      return (
+        !section ||
+        section.classList.contains("settings-section--custom") ||
+        section.querySelector(".settings-item") !== null
+      );
     };
     try {
       const user = userEvent.setup();
@@ -224,8 +401,14 @@ describe("SettingsPage", () => {
         name: "Settings sections"
       });
       expect(
-        within(sidebar).getByRole("button", { name: "Execution" })
+        within(sidebar).getByRole("button", { name: "Storage & history" })
       ).toBeInTheDocument();
+      expect(
+        within(sidebar).getByRole("button", { name: "Advanced" })
+      ).toBeInTheDocument();
+      expect(
+        within(sidebar).queryByRole("button", { name: "Execution" })
+      ).not.toBeInTheDocument();
 
       await user.type(
         screen.getByRole("textbox", { name: "Search settings" }),
@@ -243,31 +426,222 @@ describe("SettingsPage", () => {
         screen.getByRole("textbox", { name: "Search settings" })
       );
       expect(
-        within(sidebar).getByRole("button", { name: "Execution" })
+        within(sidebar).getByRole("button", { name: "Advanced" })
       ).toBeInTheDocument();
+      expect(
+        within(sidebar).queryByRole("button", { name: "Execution" })
+      ).not.toBeInTheDocument();
     } finally {
       HTMLElement.prototype.checkVisibility = original;
     }
   });
 
-  it("checks for desktop updates and installs ready updates from Settings", async () => {
+  it("collapses General Advanced by default and auto-expands it on search match", async () => {
+    const user = userEvent.setup();
+    const { container } = renderSettings();
+
+    const generalPanel = container.querySelector(
+      "#settings-tabpanel-general"
+    ) as HTMLElement;
+    expect(generalPanel.querySelector("#storage-history")).not.toBeNull();
+    expect(
+      generalPanel.querySelector(".settings-advanced #storage-history")
+    ).toBeNull();
+    expect(
+      generalPanel.querySelector(".settings-advanced #editor")
+    ).not.toBeNull();
+    expect(
+      generalPanel.querySelector(".settings-advanced #canvas-navigation")
+    ).not.toBeNull();
+    expect(
+      generalPanel.querySelector(".settings-advanced #execution")
+    ).not.toBeNull();
+
+    const advancedToggle = within(generalPanel).getByRole("button", {
+      name: "Advanced"
+    });
+    expect(advancedToggle).toHaveAttribute("aria-expanded", "false");
+
+    const sidebar = screen.getByRole("navigation", {
+      name: "Settings sections"
+    });
+    expect(
+      within(sidebar).getByRole("button", { name: "Storage & history" })
+    ).toBeInTheDocument();
+    expect(
+      within(sidebar).queryByRole("button", { name: "Editor" })
+    ).not.toBeInTheDocument();
+
+    // Searching a primary setting keeps Advanced collapsed; searching an Advanced setting auto-expands it.
+    const search = screen.getByRole("textbox", { name: "Search settings" });
+    await user.type(search, "theme");
+    expect(advancedToggle).toHaveAttribute("aria-expanded", "false");
+
+    await user.clear(search);
+    await user.type(search, "webcodecs");
+    expect(advancedToggle).toHaveAttribute("aria-expanded", "true");
+    expect(
+      screen.getByText("Decode timeline preview with WebCodecs")
+    ).toBeVisible();
+
+    await user.clear(search);
+    expect(advancedToggle).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("collapses Integrations Advanced (including Rented GPUs) by default and auto-expands on search match", async () => {
+    const user = userEvent.setup();
+    mockRemoteSettingGroups = [
+      { id: "search-provider", label: "Search provider" },
+      { id: "observability", label: "Observability" },
+      { id: "data-and-storage", label: "Data & storage" },
+      { id: "other", label: "Other" }
+    ];
+    mockRemoteSettings = [
+      {
+        package_name: "nodetool",
+        env_var: "CUSTOM_METRICS_TOKEN",
+        group: "Observability",
+        description: "Custom telemetry sink",
+        is_secret: false
+      }
+    ];
+    useSettingsPageStore.setState({ section: "integrations" });
+    const { container } = renderSettings();
+
+    const panel = container.querySelector(
+      "#settings-tabpanel-integrations"
+    ) as HTMLElement;
+    // User-facing connections stay up front; infrastructure groups live inside Advanced.
+    expect(panel.querySelector("#connected-accounts")).not.toBeNull();
+    expect(panel.querySelector("#browser-extension")).not.toBeNull();
+    expect(panel.querySelector("#folders")).not.toBeNull();
+    expect(panel.querySelector(".settings-advanced #folders")).toBeNull();
+    expect(
+      panel.querySelector(".settings-advanced #rented-gpus")
+    ).not.toBeNull();
+    expect(
+      panel.querySelector(".settings-advanced #observability")
+    ).not.toBeNull();
+    expect(
+      panel.querySelector(".settings-advanced #data-and-storage")
+    ).not.toBeNull();
+    expect(panel.querySelector(".settings-advanced #other")).not.toBeNull();
+
+    const advancedToggle = within(panel).getByRole("button", {
+      name: "Advanced"
+    });
+    expect(advancedToggle).toHaveAttribute("aria-expanded", "false");
+
+    const sidebar = screen.getByRole("navigation", {
+      name: "Settings sections"
+    });
+    expect(
+      within(sidebar).getByRole("button", { name: "Folders" })
+    ).toBeInTheDocument();
+    expect(
+      within(sidebar).queryByRole("button", { name: "Rented GPUs" })
+    ).not.toBeInTheDocument();
+
+    // Searching a primary integration keeps Advanced collapsed.
+    const search = screen.getByRole("textbox", { name: "Search settings" });
+    await user.type(search, "folders");
+    expect(advancedToggle).toHaveAttribute("aria-expanded", "false");
+
+    // Searching Rented GPUs auto-expands Advanced.
+    await user.clear(search);
+    await user.type(search, "runpod");
+    expect(advancedToggle).toHaveAttribute("aria-expanded", "true");
+
+    // Searching a dynamic remote setting inside Observability auto-expands Advanced.
+    await user.clear(search);
+    await user.type(search, "custom_metrics_token");
+    expect(advancedToggle).toHaveAttribute("aria-expanded", "true");
+
+    await user.clear(search);
+    expect(advancedToggle).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("auto-expands General and Integrations Advanced on deep-link anchors", () => {
+    mockRemoteSettingGroups = [
+      { id: "observability", label: "Observability" }
+    ];
+    useSettingsPageStore.getState().navigateTo("general", "execution");
+    const { container } = renderSettings();
+
+    const generalPanel = container.querySelector(
+      "#settings-tabpanel-general"
+    ) as HTMLElement;
+    expect(
+      within(generalPanel).getByRole("button", { name: "Advanced" })
+    ).toHaveAttribute("aria-expanded", "true");
+    const sidebar = screen.getByRole("navigation", {
+      name: "Settings sections"
+    });
+    expect(
+      within(sidebar).getByRole("button", { name: "Execution" })
+    ).toBeInTheDocument();
+
+    // Deep-link into Integrations > Advanced (Rented GPUs).
+    act(() => {
+      useSettingsPageStore.getState().navigateTo("integrations", "rented-gpus");
+    });
+    const integrationsPanel = container.querySelector(
+      "#settings-tabpanel-integrations"
+    ) as HTMLElement;
+    expect(
+      within(integrationsPanel).getByRole("button", { name: "Advanced" })
+    ).toHaveAttribute("aria-expanded", "true");
+    expect(
+      within(sidebar).getByRole("button", { name: "Rented GPUs" })
+    ).toBeInTheDocument();
+  });
+
+  it("shows zero dead About links in browser mode", () => {
+    useSettingsPageStore.setState({ section: "about" });
+    renderSettings();
+    const sidebar = screen.getByRole("navigation", {
+      name: "Settings sections"
+    });
+    expect(
+      within(sidebar).getByRole("button", { name: "Application" })
+    ).toBeInTheDocument();
+    expect(
+      within(sidebar).getByRole("button", { name: "Operating system" })
+    ).toBeInTheDocument();
+    expect(
+      within(sidebar).getByRole("button", { name: "Links" })
+    ).toBeInTheDocument();
+    expect(
+      within(sidebar).queryByRole("button", { name: "Features & versions" })
+    ).not.toBeInTheDocument();
+    expect(
+      within(sidebar).queryByRole("button", { name: "Installation paths" })
+    ).not.toBeInTheDocument();
+    // Browser mode About intro does not promise desktop app updates.
+    expect(screen.queryByText(/update the desktop app/i)).not.toBeInTheDocument();
+    expect(
+      screen.getByText(/copy system details for support/i)
+    ).toBeInTheDocument();
+  });
+
+  it("checks for desktop updates and installs ready updates from About & updates", async () => {
     const user = userEvent.setup();
     mockIsElectron = true;
+    useSettingsPageStore.setState({ section: "about" });
     const originalApi = window.api;
-    const checkForUpdates = jest.fn<
-      Promise<AppUpdateIpcResult<AppUpdateState>>,
-      []
-    >().mockResolvedValue({
-      ok: true,
-      data: {
-        status: "up-to-date",
-        revision: 2,
-        requestId: 1,
-        currentVersion: "0.8.21",
-        channel: "latest",
-        manualCheck: true
-      }
-    });
+    const checkForUpdates = jest
+      .fn<Promise<AppUpdateIpcResult<AppUpdateState>>, []>()
+      .mockResolvedValue({
+        ok: true,
+        data: {
+          status: "up-to-date",
+          revision: 2,
+          requestId: 1,
+          currentVersion: "0.8.21",
+          channel: "latest",
+          manualCheck: true
+        }
+      });
     const restartAndInstall = jest
       .fn<Promise<AppUpdateIpcResult<void>>, []>()
       .mockResolvedValue({ ok: true, data: undefined });
@@ -348,9 +722,10 @@ describe("SettingsPage", () => {
     }
   });
 
-  it("matches check for updates and software update in Settings search on General and from other tabs (R18)", async () => {
+  it("matches check for updates and software update in Settings search on About & updates and from other destinations (R18)", async () => {
     const user = userEvent.setup();
     mockIsElectron = true;
+    useSettingsPageStore.setState({ section: "about" });
     const originalApi = window.api;
     window.api = {
       ...originalApi,
@@ -381,12 +756,12 @@ describe("SettingsPage", () => {
     } as unknown as Window["api"];
 
     expect(
-      tabHasMatches("general", "check for updates", {
+      tabHasMatches("about", "check for updates", {
         includeDesktopUpdates: true
       })
     ).toBe(true);
     expect(
-      tabHasMatches("general", "software update", {
+      tabHasMatches("about", "software update", {
         includeDesktopUpdates: true
       })
     ).toBe(true);
@@ -397,7 +772,7 @@ describe("SettingsPage", () => {
 
       await user.type(search, "check for updates");
       expect(
-        screen.queryByText("No matches in General.")
+        screen.queryByText("No matches in About & updates.")
       ).not.toBeInTheDocument();
       expect(
         await screen.findByRole("button", { name: "Check for updates" })
@@ -406,20 +781,27 @@ describe("SettingsPage", () => {
       await user.clear(search);
       await user.type(search, "software update");
       expect(
-        screen.queryByText("No matches in General.")
+        screen.queryByText("No matches in About & updates.")
       ).not.toBeInTheDocument();
       expect(screen.getByText("Software update")).toBeVisible();
 
-      // From another tab, General is offered as a matching destination.
-      await user.click(screen.getByRole("tab", { name: "About" }));
+      // From another destination, About & updates is offered as a matching destination.
+      const sidebar = screen.getByRole("navigation", {
+        name: "Settings sections"
+      });
+      await user.click(within(sidebar).getByRole("button", { name: "General" }));
       expect(
-        screen.getByRole("button", { name: "General" })
+        within(screen.getByRole("status")).getByRole("button", {
+          name: "About & updates"
+        })
       ).toBeInTheDocument();
 
       await user.clear(search);
       await user.type(search, "check for updates");
       expect(
-        screen.getByRole("button", { name: "General" })
+        within(screen.getByRole("status")).getByRole("button", {
+          name: "About & updates"
+        })
       ).toBeInTheDocument();
     } finally {
       window.api = originalApi;
@@ -429,6 +811,7 @@ describe("SettingsPage", () => {
   it("shows localized categorized errors with Retry, Download, and Report in Settings without raw state.error (R20)", async () => {
     const user = userEvent.setup();
     mockIsElectron = true;
+    useSettingsPageStore.setState({ section: "about" });
     const originalApi = window.api;
     const consoleErrorSpy = jest
       .spyOn(console, "error")
@@ -513,6 +896,7 @@ describe("SettingsPage", () => {
   it("hides desktop update settings and controls in cloud windows even if preload exposes methods (R16, N6)", async () => {
     const user = userEvent.setup();
     mockIsElectron = true;
+    useSettingsPageStore.setState({ section: "about" });
     const originalApi = window.api;
     const getAutoUpdates = jest.fn().mockResolvedValue(true);
     const getUpdateChannel = jest.fn().mockResolvedValue("latest");
@@ -550,21 +934,28 @@ describe("SettingsPage", () => {
       expect(getUpdateChannel).not.toHaveBeenCalled();
       expect(getState).not.toHaveBeenCalled();
 
-      // Search in cloud windows must not advertise General for unavailable update rows.
+      // Search in cloud windows must not advertise About & updates for unavailable update rows.
       const search = screen.getByRole("textbox", { name: "Search settings" });
       await user.type(search, "software update");
-      expect(screen.getByText("No matches in General.")).toBeInTheDocument();
-
-      await user.click(screen.getByRole("tab", { name: "About" }));
       expect(
-        screen.queryByRole("button", { name: "General" })
+        screen.getByText("No matches in About & updates.")
+      ).toBeInTheDocument();
+
+      const sidebar = screen.getByRole("navigation", {
+        name: "Settings sections"
+      });
+      await user.click(within(sidebar).getByRole("button", { name: "General" }));
+      expect(
+        within(screen.getByRole("status")).queryByRole("button", {
+          name: "About & updates"
+        })
       ).not.toBeInTheDocument();
     } finally {
       window.api = originalApi;
     }
   });
 
-  it("does not advertise General for desktop update searches in browser sessions (N6)", async () => {
+  it("does not advertise About & updates for desktop update searches in browser sessions (N6)", async () => {
     const user = userEvent.setup();
     mockIsElectron = false;
 
@@ -572,16 +963,198 @@ describe("SettingsPage", () => {
     const search = screen.getByRole("textbox", { name: "Search settings" });
     await user.type(search, "software update");
     expect(screen.getByText("No matches in General.")).toBeInTheDocument();
-
-    await user.click(screen.getByRole("tab", { name: "About" }));
     expect(
-      screen.queryByRole("button", { name: "General" })
+      within(screen.getByRole("status")).queryByRole("button", {
+        name: "About & updates"
+      })
     ).not.toBeInTheDocument();
 
     await user.clear(search);
     await user.type(search, "check for updates");
     expect(
-      screen.queryByRole("button", { name: "General" })
+      within(screen.getByRole("status")).queryByRole("button", {
+        name: "About & updates"
+      })
     ).not.toBeInTheDocument();
+  });
+
+  it("hides Account & access when desktop bridges are absent on localhost", () => {
+    mockIsElectron = true;
+    const originalApi = window.api;
+    window.api = {} as unknown as Window["api"];
+    try {
+      renderSettings();
+      const sidebar = screen.getByRole("navigation", {
+        name: "Settings sections"
+      });
+      expect(
+        within(sidebar).queryByRole("button", { name: "Account & access" })
+      ).not.toBeInTheDocument();
+    } finally {
+      window.api = originalApi;
+    }
+  });
+
+  it("renders Vaults and Cloud account under Account & access when desktop bridges exist", async () => {
+    mockIsElectron = true;
+    useSettingsPageStore.setState({ section: "account" });
+    const originalApi = window.api;
+    window.api = {
+      ...originalApi,
+      vaults: {
+        list: jest.fn().mockResolvedValue({
+          vaults: [{ id: "default", name: "Default" }],
+          activeVaultId: "default"
+        }),
+        create: jest.fn(),
+        switch: jest.fn(),
+        rename: jest.fn(),
+        delete: jest.fn()
+      },
+      cloudAccount: {
+        state: jest.fn().mockResolvedValue({
+          available: true,
+          state: "signedOut",
+          displayName: "",
+          accountId: "",
+          serverOrigin: "https://api.nodetool.ai",
+          serverEndPending: false,
+          cloudAvailable: true,
+          keychainAvailable: true,
+          message: ""
+        }),
+        signIn: jest.fn(),
+        cancelSignIn: jest.fn(),
+        signOut: jest.fn(),
+        onChange: jest.fn(() => () => {})
+      }
+    } as unknown as Window["api"];
+    try {
+      const { container } = renderSettings();
+      const sidebar = screen.getByRole("navigation", {
+        name: "Settings sections"
+      });
+      expect(
+        within(sidebar).getByRole("button", { name: "Account & access" })
+      ).toHaveAttribute("aria-current", "page");
+      expect(
+        within(sidebar).getByRole("button", { name: "Vaults" })
+      ).toBeInTheDocument();
+      expect(
+        within(sidebar).getByRole("button", { name: "Cloud account" })
+      ).toBeInTheDocument();
+
+      const vaultsHeading = container.querySelector("#vaults");
+      const cloudHeading = container.querySelector("#cloud-account");
+      expect(vaultsHeading).toBeInTheDocument();
+      expect(cloudHeading).toBeInTheDocument();
+      await screen.findByText("Default");
+      await screen.findByRole("button", { name: "Sign in" });
+    } finally {
+      window.api = originalApi;
+    }
+  });
+
+  it("scrolls directly to MCP integration on Agents & tools via rail click and legacy deep-link anchor", async () => {
+    const user = userEvent.setup();
+    const rafSpy = jest
+      .spyOn(window, "requestAnimationFrame")
+      .mockImplementation((cb: FrameRequestCallback) => {
+        cb(0);
+        return 1;
+      });
+    const scrollTo = jest.fn();
+    const rectSpy = jest
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockImplementation(function (this: HTMLElement) {
+        if (this.classList.contains("settings-content")) {
+          return {
+            top: 100,
+            bottom: 700,
+            left: 0,
+            right: 800,
+            width: 800,
+            height: 600,
+            x: 0,
+            y: 100,
+            toJSON: () => ({})
+          };
+        }
+        if (this.id === "mcp-integration") {
+          return {
+            top: 1820,
+            bottom: 1850,
+            left: 0,
+            right: 800,
+            width: 800,
+            height: 30,
+            x: 0,
+            y: 1820,
+            toJSON: () => ({})
+          };
+        }
+        return {
+          top: 0,
+          bottom: 0,
+          left: 0,
+          right: 0,
+          width: 0,
+          height: 0,
+          x: 0,
+          y: 0,
+          toJSON: () => ({})
+        };
+      });
+
+    try {
+      useSettingsPageStore.getState().navigateTo("agents");
+      const { container } = renderSettings();
+      const scrollHost = container.querySelector(
+        ".settings-content"
+      ) as HTMLDivElement;
+      const mcpHeading = container.querySelector(
+        "#mcp-integration"
+      ) as HTMLElement;
+      expect(scrollHost).not.toBeNull();
+      expect(mcpHeading).not.toBeNull();
+
+      scrollHost.scrollTo = scrollTo;
+
+      const sidebar = screen.getByRole("navigation", {
+        name: "Settings sections"
+      });
+      const mcpButton = within(sidebar).getByRole("button", {
+        name: "MCP integration"
+      });
+      await user.click(mcpButton);
+
+      expect(scrollTo).toHaveBeenCalledWith({ top: 1700, behavior: "auto" });
+      expect(mcpButton).toHaveClass("active");
+
+      // Legacy deep-link ("integrations", "mcp-integration") routes to agents,
+      // clears stale search, and scrolls straight to #mcp-integration.
+      scrollTo.mockClear();
+      await user.click(within(sidebar).getByRole("button", { name: "General" }));
+      await user.type(
+        screen.getByRole("textbox", { name: "Search settings" }),
+        "openai"
+      );
+      scrollTo.mockClear();
+      act(() => {
+        useSettingsPageStore
+          .getState()
+          .navigateTo("integrations", "mcp-integration");
+      });
+
+      expect(useSettingsPageStore.getState().section).toBe("agents");
+      expect(
+        screen.getByRole("textbox", { name: "Search settings" })
+      ).toHaveValue("");
+      expect(scrollTo).toHaveBeenCalledWith({ top: 1700, behavior: "auto" });
+      expect(useSettingsPageStore.getState().anchor).toBeNull();
+    } finally {
+      rectSpy.mockRestore();
+      rafSpy.mockRestore();
+    }
   });
 });

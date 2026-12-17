@@ -11,17 +11,20 @@ import {
   MenuItemPrimitive,
   SaveStatus,
   ToolbarIconButton,
-  UndoRedoButtons,
-  AssistantToggle
+  Tooltip,
+  UndoRedoButtons
 } from "../ui_primitives";
 import type { SaveStatusValue } from "../ui_primitives";
+import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
 import CodeIcon from "@mui/icons-material/Code";
 import FileDownloadIcon from "@mui/icons-material/FileDownload";
 import FolderZipOutlinedIcon from "@mui/icons-material/FolderZipOutlined";
+import HistoryOutlinedIcon from "@mui/icons-material/HistoryOutlined";
+import KeyboardOutlinedIcon from "@mui/icons-material/KeyboardOutlined";
 import MoreVertIcon from "@mui/icons-material/MoreVert";
 import PermMediaOutlinedIcon from "@mui/icons-material/PermMediaOutlined";
 import MovieCreationOutlinedIcon from "@mui/icons-material/MovieCreationOutlined";
-import TuneIcon from "@mui/icons-material/Tune";
+import TuneOutlinedIcon from "@mui/icons-material/TuneOutlined";
 import AspectRatioOutlinedIcon from "@mui/icons-material/AspectRatioOutlined";
 import VideoLibraryOutlinedIcon from "@mui/icons-material/VideoLibraryOutlined";
 import SubjectIcon from "@mui/icons-material/Subject";
@@ -66,12 +69,17 @@ export interface TimelineDocumentBarProps {
   /** Shows or hides the right panel. Omit where there is none (phones). */
   onToggleSidePanel?: () => void;
   sidePanelVisible?: boolean;
-  /** Shows or hides Simple mode's assistant column. Omit where there is none. */
+  /** Shows or hides the assistant pane. Omit where there is none. */
   onToggleAssistant?: () => void;
   assistantVisible?: boolean;
+  /** Phone panels bottom-sheet trigger (replaces BottomStatusBar's mobile button). */
+  onOpenPanels?: () => void;
+  panelsHasSelection?: boolean;
   onExportVideo?: () => void;
   isExporting?: boolean;
+  onOpenVersionHistory?: () => void;
   onOpenSettings?: () => void;
+  onOpenShortcuts?: () => void;
   onAdaptFormat?: () => void;
   onSaveToAssets?: (anchorEl: HTMLElement) => void;
   onExportBundle?: () => void;
@@ -142,10 +150,14 @@ export const TimelineDocumentBar: React.FC<TimelineDocumentBarProps> = memo(
     onToggleSidePanel,
     sidePanelVisible = true,
     onToggleAssistant,
-    assistantVisible = true,
+    assistantVisible = false,
+    onOpenPanels,
+    panelsHasSelection = false,
     onExportVideo,
     isExporting = false,
+    onOpenVersionHistory,
     onOpenSettings,
+    onOpenShortcuts,
     onAdaptFormat,
     onSaveToAssets,
     onExportBundle,
@@ -175,10 +187,12 @@ export const TimelineDocumentBar: React.FC<TimelineDocumentBarProps> = memo(
     );
     const showCode = hasCode && !!onOpenCode;
     const dawInMenu = !workspaceMenu && !!onSetDawMode;
-    const modeInMenu = !modeControls && !!onSetEditorMode;
+    const modeInMenu = !modeControls && !workspaceMenu && !!onSetEditorMode;
     const hasOtherOverflowActions =
       dawInMenu ||
+      !!onOpenVersionHistory ||
       !!onOpenSettings ||
+      !!onOpenShortcuts ||
       !!onAdaptFormat ||
       !!onSaveToAssets ||
       !!onExportBundle ||
@@ -193,7 +207,8 @@ export const TimelineDocumentBar: React.FC<TimelineDocumentBarProps> = memo(
       workspaceMenu ||
       onToggleTranscript ||
       onToggleSidePanel ||
-      onToggleAssistant ? (
+      onToggleAssistant ||
+      onOpenPanels ? (
         <>
           {modeControls}
           {workspaceMenu}
@@ -216,11 +231,44 @@ export const TimelineDocumentBar: React.FC<TimelineDocumentBarProps> = memo(
             </ToolbarIconButton>
           )}
           {onToggleAssistant && (
-            <AssistantToggle
-              open={assistantVisible}
-              onToggle={onToggleAssistant}
-              data-testid="timeline-assistant-toggle"
-            />
+            <Tooltip
+              title={
+                assistantVisible
+                  ? t("i18n-next103.documentBar.hideAssistant")
+                  : t("i18n-next103.documentBar.showAssistant")
+              }
+            >
+              <EditorButton
+                size="small"
+                variant="text"
+                startIcon={<AutoAwesomeIcon />}
+                onClick={onToggleAssistant}
+                aria-pressed={assistantVisible}
+                data-testid="timeline-assistant-toggle"
+                sx={{
+                  color: assistantVisible ? "primary.main" : "text.secondary",
+                  bgcolor: assistantVisible ? "action.selected" : "transparent",
+                  "&:hover": {
+                    color: assistantVisible ? "primary.main" : "text.primary",
+                    bgcolor: assistantVisible ? "action.selected" : "action.hover"
+                  }
+                }}
+              >
+                {t("i18n-next103.documentBar.assistant", {
+                  defaultValue: "Assistant"
+                })}
+              </EditorButton>
+            </Tooltip>
+          )}
+          {onOpenPanels && (
+            <ToolbarIconButton
+              onClick={onOpenPanels}
+              tooltip={t("i18n-next25.timeline.panels")}
+              aria-label={t("i18n-next25.timeline.openPanels")}
+              sx={{ color: panelsHasSelection ? "primary.main" : undefined }}
+            >
+              <TuneOutlinedIcon fontSize="small" />
+            </ToolbarIconButton>
           )}
         </>
       ) : undefined;
@@ -290,11 +338,28 @@ export const TimelineDocumentBar: React.FC<TimelineDocumentBarProps> = memo(
                     onClick={runFromMenu(() => onSetDawMode(true))}
                   />
                 ]}
+                {onOpenVersionHistory && (
+                  <MenuItemPrimitive
+                    icon={<HistoryOutlinedIcon fontSize="small" />}
+                    label={t("timelineRedesign.layout.versionHistory", {
+                      defaultValue: "Version history"
+                    })}
+                    onClick={runFromMenu(onOpenVersionHistory)}
+                  />
+                )}
                 {onOpenSettings && (
                   <MenuItemPrimitive
-                    icon={<TuneIcon fontSize="small" />}
+                    icon={<TuneOutlinedIcon fontSize="small" />}
                     label={t("i18n-next6.topBar.projectSettings")}
                     onClick={runFromMenu(onOpenSettings)}
+                  />
+                )}
+                {onOpenShortcuts && (
+                  <MenuItemPrimitive
+                    icon={<KeyboardOutlinedIcon fontSize="small" />}
+                    label={t("i18n-next73.tracks.keyboardShortcuts")}
+                    shortcut="?"
+                    onClick={runFromMenu(onOpenShortcuts)}
                   />
                 )}
                 {onAdaptFormat && (

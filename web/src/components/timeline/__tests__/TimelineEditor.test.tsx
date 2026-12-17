@@ -10,7 +10,7 @@ import React from "react";
 import { act, render, screen, fireEvent, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ThemeProvider } from "@mui/material/styles";
-import { makeSequence } from "@nodetool-ai/timeline";
+import { makeClip, makeSequence } from "@nodetool-ai/timeline";
 import mockTheme from "../../../__mocks__/themeMock";
 import { TimelineEditor } from "../TimelineEditor";
 import { useTimelineStore } from "../../../stores/timeline/TimelineStore";
@@ -28,6 +28,12 @@ import {
   timelineEditorModeKey,
   useTimelineEditorModeStore
 } from "../../../stores/timeline/TimelineEditorMode";
+import {
+  useTimelineFixedLayoutStore
+} from "../../../stores/timeline/TimelineFixedLayoutStore";
+import { createDockLayoutStore } from "../../../stores/dock/DockLayoutStore";
+import { timelineDockLayoutModel } from "../../../stores/timeline/TimelineDockLayout";
+import { browserDockLayoutStorage } from "../../../stores/dock/browserDockLayoutStores";
 import { useTimelineLayoutStore } from "../../../stores/timeline/TimelineLayoutStore";
 
 // ── Router mocks ────────────────────────────────────────────────────────────
@@ -184,8 +190,9 @@ const renderEditor = () =>
 
 beforeEach(() => {
   jest.clearAllMocks();
-  // These shell tests cover Expert mode's dock; Simple mode has its own block.
   localStorage.clear();
+  useTimelineFixedLayoutStore.setState({ layouts: {}, sizes: {} });
+  useTimelineLayoutStore.setState({ dawMode: false });
   useTimelineEditorModeStore.setState({
     modes: { [timelineEditorModeKey(null)]: "expert" }
   });
@@ -334,7 +341,7 @@ describe("TimelineEditor", () => {
     });
   });
 
-  describe("loaded state", () => {
+  describe("loaded state — fixed Edit shell (T1, T2, T4, T9)", () => {
     const sequence = makeSequence({
       id: "seq-1",
       name: "My Sequence"
@@ -349,42 +356,184 @@ describe("TimelineEditor", () => {
       });
     });
 
-    it("renders all five regions", () => {
+    it("renders the chrome-free fixed shell by default with no dock strips, no status bar, and closed side panes", () => {
       renderEditor();
 
+      expect(screen.getByTestId("timeline-fixed-shell")).toBeInTheDocument();
       expect(screen.getByText("Preview")).toBeInTheDocument();
-      // "Inspector" appears both as an inspector tab and as the panel header
-      // eyebrow, so target the tab specifically.
-      expect(
-        screen.getByRole("tab", { name: "Inspector" })
-      ).toBeInTheDocument();
-      expect(
-        screen.getByRole("tab", { name: "Inspector" }).querySelector("svg")
-      ).toHaveClass("MuiSvgIcon-fontSizeSmall");
       expect(screen.getByText("Tracks")).toBeInTheDocument();
+      expect(document.querySelector("[data-dock-region]")).not.toBeInTheDocument();
+      expect(screen.queryByTestId("timeline-right-pane")).not.toBeInTheDocument();
+      expect(screen.queryByTestId("timeline-left-pane")).not.toBeInTheDocument();
+      expect(screen.queryByText(/^(Local|Cloud)$/)).not.toBeInTheDocument();
+      expect(screen.getByTestId("timeline-layout-menu")).toHaveTextContent("Edit");
     });
 
-    it("hosts the program monitor in the dock's viewport region and the tracks in its bottom region", () => {
+    it("opens the right pane on Inspector when a clip is selected and closes it when deselected (T2)", () => {
       renderEditor();
+      expect(screen.queryByTestId("timeline-right-pane")).not.toBeInTheDocument();
 
+      act(() => {
+        useTimelineStore.getState().addTrack("video", "V1");
+        const trackId = useTimelineStore.getState().tracks[0]?.id ?? "t1";
+        useTimelineStore.getState().addClips([
+          makeClip({ id: "c1", trackId, name: "Shot 1", startMs: 0, durationMs: 2000 })
+        ]);
+        useTimelineUIStore.getState().setSelection(["c1"]);
+      });
+
+      expect(screen.getByTestId("timeline-right-pane")).toBeInTheDocument();
+      expect(screen.getByRole("tab", { name: "Inspector" })).toHaveAttribute("aria-selected", "true");
+      expect(screen.getByRole("tab", { name: "Assistant" })).toBeInTheDocument();
+
+      act(() => {
+        useTimelineUIStore.getState().clearSelection();
+      });
+      expect(screen.queryByTestId("timeline-right-pane")).not.toBeInTheDocument();
+    });
+
+    it("toggles the labeled Assistant button in the doc bar (T8)", async () => {
+      renderEditor();
+      const toggle = screen.getByTestId("timeline-assistant-toggle");
+      expect(toggle).toHaveTextContent("Assistant");
+      expect(toggle).toHaveAttribute("aria-pressed", "false");
+
+      await userEvent.click(toggle);
+      expect(screen.getByTestId("timeline-right-pane")).toBeInTheDocument();
+      expect(screen.getByTestId("assistant-panel")).toBeInTheDocument();
+      expect(toggle).toHaveAttribute("aria-pressed", "true");
+
+      await userEvent.click(toggle);
+      expect(screen.queryByTestId("timeline-right-pane")).not.toBeInTheDocument();
+      expect(toggle).toHaveAttribute("aria-pressed", "false");
+    });
+
+    it("opens Version history from the ⋮ menu (T2)", async () => {
+      renderEditor();
+      await userEvent.click(
+        screen.getByRole("button", { name: "More timeline actions" })
+      );
+      await userEvent.click(await screen.findByText("Version history"));
+      expect(await screen.findByTestId("history-panel")).toBeInTheDocument();
+    });
+
+    it("shows Source beside Preview only when an asset is selected in the active explorer", () => {
+      renderEditor();
+      act(() => usePanelStore.getState().setActiveView("library"));
+      expect(screen.queryByTestId("source-panel")).not.toBeInTheDocument();
+
+      act(() =>
+        assetStoreApi.getState().setSelectedAssets([
+          { id: "asset-1", name: "Beach", content_type: "video/mp4" } as Asset
+        ])
+      );
+      expect(screen.getByTestId("source-panel")).toBeInTheDocument();
+
+      act(() => usePanelStore.getState().setActiveView("workflows"));
+      expect(screen.queryByTestId("source-panel")).not.toBeInTheDocument();
+
+      // Legacy "assets" view resolves to the consolidated Library store.
+      act(() => usePanelStore.getState().setActiveView("assets"));
+      expect(screen.getByTestId("source-panel")).toBeInTheDocument();
+      act(() => assetsStoreApi.getState().handleDeselectAssets());
+      expect(screen.queryByTestId("source-panel")).not.toBeInTheDocument();
+      act(() =>
+        assetsStoreApi.getState().setSelectedAssets([
+          { id: "asset-2", name: "Lake", content_type: "video/mp4" } as Asset
+        ])
+      );
+      expect(screen.getByTestId("source-panel")).toBeInTheDocument();
+    });
+
+    it("renders the hairline resize separator with ARIA attributes and keyboard resize", () => {
+      renderEditor();
+      const separator = screen.getByRole("separator", {
+        name: "Resize tracks panel"
+      });
+      expect(separator).toHaveAttribute("aria-orientation", "horizontal");
+      const before = Number(separator.getAttribute("aria-valuenow"));
+      fireEvent.keyDown(separator, { key: "ArrowUp" });
+      expect(Number(separator.getAttribute("aria-valuenow"))).toBeGreaterThan(before);
+      fireEvent.keyDown(separator, { key: "ArrowDown" });
+      expect(Number(separator.getAttribute("aria-valuenow"))).toBe(before);
+    });
+
+    it("caps preview at ~45% height at 1280x720 so tracks get ~55% height (T9)", () => {
+      const originalObserver = globalThis.ResizeObserver;
+      class LaptopObserver {
+        constructor(private readonly callback: ResizeObserverCallback) {}
+        observe(target: Element): void {
+          Object.defineProperty(target, "clientHeight", {
+            configurable: true,
+            value: 640
+          });
+          this.callback(
+            [{ target, contentRect: { width: 1280, height: 640 } } as unknown as ResizeObserverEntry],
+            this as unknown as ResizeObserver
+          );
+        }
+        unobserve(): void {}
+        disconnect(): void {}
+      }
+      globalThis.ResizeObserver = LaptopObserver as unknown as typeof ResizeObserver;
+      try {
+        renderEditor();
+        const tracks = screen.getByTestId("tracks-region");
+        // 55% of 640px editor column = 352px tracks (leaving 288px = 45% preview).
+        expect(tracks).toHaveStyle({ height: "352px" });
+      } finally {
+        globalThis.ResizeObserver = originalObserver;
+      }
+    });
+
+    it("keeps keyboard focus on the clip when a double-click opens Inspector", async () => {
+      renderEditor();
+      const clip = screen.getByTestId("mock-clip");
+      clip.focus();
+      act(() => {
+        useTimelineUIStore.getState().setPanelTab("inspector");
+      });
+      await act(async () => {
+        await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
+      });
+      expect(clip).toHaveFocus();
+      expect(screen.getByTestId("timeline-right-pane")).toBeInTheDocument();
+    });
+
+    it("mounts DockCanvas only when Custom (dockable) is explicitly chosen (T1)", async () => {
+      renderEditor();
+      expect(document.querySelector("[data-dock-region]")).not.toBeInTheDocument();
+
+      await userEvent.click(screen.getByTestId("timeline-layout-menu"));
+      await userEvent.click(
+        await screen.findByRole("menuitem", { name: "Custom (dockable)" })
+      );
+
+      expect(screen.getByTestId("timeline-layout-menu")).toHaveTextContent("Custom");
       const viewport = document.querySelector("[data-dock-region='viewport']");
       const bottom = document.querySelector("[data-dock-region='bottom']");
       expect(viewport).toContainElement(screen.getByTestId("preview-area"));
       expect(bottom).toContainElement(screen.getByTestId("tracks-region"));
+      expect(screen.getByRole("tab", { name: "Inspector" })).toBeInTheDocument();
+      expect(screen.getByRole("tab", { name: "Assistant" })).toBeInTheDocument();
     });
 
-    it("offers an Assistant tab alongside the Inspector", () => {
+    it("opens in Custom (dockable) automatically when a customized dock layout exists in storage (T1 migration)", () => {
+      useTimelineEditorModeStore.setState({ modes: {} });
+      const dock = createDockLayoutStore(
+        timelineDockLayoutModel,
+        { anonymous: true },
+        browserDockLayoutStorage
+      );
+      dock.getState().dispatch({ type: "resize", region: "left", size: 420 });
+
       renderEditor();
-
-      expect(
-        screen.getByRole("tab", { name: "Inspector" })
-      ).toBeInTheDocument();
-      expect(
-        screen.getByRole("tab", { name: "Assistant" })
-      ).toBeInTheDocument();
+      expect(document.querySelector("[data-dock-region='viewport']")).toBeInTheDocument();
+      expect(screen.getByTestId("timeline-layout-menu")).toHaveTextContent("Custom");
     });
 
-    it("shows Instruments only while the sequence has a MIDI track", async () => {
+    it("shows Instruments tab in Custom dock only while the sequence has a MIDI track", async () => {
+      useTimelineFixedLayoutStore.getState().setLayout(null, "custom");
       renderEditor();
       expect(screen.queryByRole("tab", { name: "Instruments" })).not.toBeInTheDocument();
 
@@ -394,143 +543,6 @@ describe("TimelineEditor", () => {
       act(() => useTimelineStore.setState({ tracks: [] }));
       expect(screen.queryByRole("tab", { name: "Instruments" })).not.toBeInTheDocument();
       expect(screen.getByRole("tab", { name: "Inspector" })).toHaveAttribute("aria-selected", "true");
-      expect(useTimelineUIStore.getState().panelTab).toBe("inspector");
-    });
-
-    it("shows Source only for a selection in the active asset explorer", () => {
-      renderEditor();
-      act(() => usePanelStore.getState().setActiveView("library"));
-      expect(screen.queryByRole("tab", { name: "Source" })).not.toBeInTheDocument();
-
-      act(() => assetStoreApi.getState().setSelectedAssets([
-        { id: "asset-1", name: "Beach", content_type: "video/mp4" } as Asset
-      ]));
-      expect(screen.getByRole("tab", { name: "Source" })).toBeInTheDocument();
-
-      act(() => usePanelStore.getState().setActiveView("workflows"));
-      expect(screen.queryByRole("tab", { name: "Source" })).not.toBeInTheDocument();
-
-      act(() => usePanelStore.getState().setActiveView("assets"));
-      expect(screen.queryByRole("tab", { name: "Source" })).not.toBeInTheDocument();
-      act(() => assetsStoreApi.getState().setSelectedAssets([
-        { id: "asset-2", name: "Lake", content_type: "video/mp4" } as Asset
-      ]));
-      expect(screen.getByRole("tab", { name: "Source" })).toBeInTheDocument();
-    });
-
-    it("renders the resize separator with correct ARIA attributes", () => {
-      renderEditor();
-
-      const separator = screen.getByRole("separator", {
-        name: "Resize Timeline bottom dock panels"
-      });
-      expect(separator).toHaveAttribute("aria-orientation", "horizontal");
-      expect(separator).toHaveAttribute("aria-valuenow");
-      expect(separator).toHaveAttribute("aria-valuemin");
-      expect(separator).toHaveAttribute("aria-valuemax");
-      expect(separator).toHaveAttribute("tabindex", "0");
-    });
-
-    it("keeps keyboard focus on the clip when a double-click opens the Inspector, so Delete still reaches the timeline", async () => {
-      renderEditor();
-      const clip = screen.getByTestId("mock-clip");
-      clip.focus();
-      act(() => {
-        useTimelineUIStore.getState().setPanelTab("inspector");
-      });
-      // The dock moves focus a frame after it opens a panel, so wait one.
-      await act(async () => {
-        await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
-      });
-      expect(clip).toHaveFocus();
-      // The tab strip would close the Inspector on Delete and swallow the key.
-      const handled = fireEvent.keyDown(clip, { key: "Delete" });
-      expect(handled).toBe(true);
-      expect(screen.getByRole("tab", { name: /Inspector/ })).toBeInTheDocument();
-    });
-
-    it("mounts a dock panel when its workspace first shows it, not before", async () => {
-      renderEditor();
-      expect(screen.queryByTestId("assistant-panel")).not.toBeInTheDocument();
-      expect(screen.queryByTestId("history-panel")).not.toBeInTheDocument();
-      await userEvent.click(screen.getByRole("button", { name: /Video editing/ }));
-      // The Layouts section lists the layouts before the Panels section.
-      await userEvent.click((await screen.findAllByRole("menuitem", { name: "Assistant" }))[0]);
-      expect(await screen.findByTestId("assistant-panel")).toBeInTheDocument();
-    });
-
-    describe("with a measured dock", () => {
-      const originalObserver = globalThis.ResizeObserver;
-      beforeEach(() => {
-        // jsdom lays nothing out, which would clamp the bottom region to its minimum.
-        class MeasuredObserver {
-          constructor(private readonly callback: ResizeObserverCallback) {}
-          observe(): void {
-            this.callback(
-              [{ contentRect: { width: 1600, height: 1000 } } as unknown as ResizeObserverEntry],
-              this as unknown as ResizeObserver
-            );
-          }
-          unobserve(): void {}
-          disconnect(): void {}
-        }
-        globalThis.ResizeObserver = MeasuredObserver as unknown as typeof ResizeObserver;
-      });
-      afterEach(() => {
-        globalThis.ResizeObserver = originalObserver;
-      });
-
-      it("grows the timeline panel with ArrowUp keyboard press", () => {
-        renderEditor();
-
-        const separator = screen.getByRole("separator", {
-          name: "Resize Timeline bottom dock panels"
-        });
-        const initialHeight = Number(separator.getAttribute("aria-valuenow"));
-
-        fireEvent.keyDown(separator, { key: "ArrowUp" });
-
-        const newHeight = Number(separator.getAttribute("aria-valuenow"));
-        expect(newHeight).toBeGreaterThan(initialHeight);
-      });
-
-      it("shrinks the timeline panel with ArrowDown keyboard press", () => {
-        renderEditor();
-
-        const separator = screen.getByRole("separator", {
-          name: "Resize Timeline bottom dock panels"
-        });
-        const initialHeight = Number(separator.getAttribute("aria-valuenow"));
-
-        fireEvent.keyDown(separator, { key: "ArrowDown" });
-
-        const newHeight = Number(separator.getAttribute("aria-valuenow"));
-        expect(newHeight).toBeLessThan(initialHeight);
-      });
-
-      it("stops growing the timeline panel at its cap on ArrowUp", () => {
-        (useTimeline as jest.Mock).mockReturnValue({
-          data: sequence,
-          isLoading: false,
-          isError: false,
-          refetch: mockRefetch
-        });
-
-        renderEditor();
-
-        const separator = screen.getByRole("separator", {
-          name: "Resize Timeline bottom dock panels"
-        });
-        const max = Number(separator.getAttribute("aria-valuemax"));
-
-        // Press many times to hit the ceiling
-        for (let i = 0; i < 100; i++) {
-          fireEvent.keyDown(separator, { key: "ArrowUp" });
-        }
-
-        const finalHeight = Number(separator.getAttribute("aria-valuenow"));
-        expect(finalHeight).toBeLessThanOrEqual(max);
-      });
     });
 
     it("waits for pending edits to save before exporting the project archive", async () => {
@@ -613,9 +625,12 @@ describe("TimelineEditor", () => {
     });
   });
 
-  describe("Simple mode", () => {
+  describe("Simple layout (T3)", () => {
     beforeEach(() => {
+      localStorage.clear();
+      useTimelineFixedLayoutStore.setState({ layouts: {}, sizes: {} });
       useTimelineEditorModeStore.setState({ modes: {} });
+      useTimelineLayoutStore.setState({ dawMode: false });
       useTimelineStore.setState({ width: 1920, height: 1080, fps: 30 });
       (useTimeline as jest.Mock).mockReturnValue({
         data: makeSequence({ id: "seq-1", name: "Under the Bed" }),
@@ -625,26 +640,39 @@ describe("TimelineEditor", () => {
       });
     });
 
-    it("is the default: preview over tracks and Export, no format chips, dock or status bar", () => {
+    it("is the default: preview over tracks, Export, closed right pane, no dock or status bar", () => {
       renderEditor();
 
       expect(screen.getByTestId("preview-area")).toBeInTheDocument();
       expect(screen.getByTestId("tracks-region")).toBeInTheDocument();
       expect(document.querySelector("[data-dock-region]")).not.toBeInTheDocument();
-      expect(screen.queryByRole("tab")).not.toBeInTheDocument();
+      expect(screen.queryByTestId("timeline-right-pane")).not.toBeInTheDocument();
       expect(screen.queryByText(/^(Local|Cloud)$/)).not.toBeInTheDocument();
-      expect(screen.queryByTestId("timeline-simple-canvas-size")).not.toBeInTheDocument();
-      expect(screen.queryByTestId("timeline-simple-fps")).not.toBeInTheDocument();
+      expect(screen.getByTestId("timeline-layout-menu")).toHaveTextContent("Simple");
       expect(screen.getByRole("button", { name: /Export/ })).toBeInTheDocument();
     });
 
-    it("docks the assistant at the right edge, with a toggle in the bar", async () => {
+    it("keeps Assistant closed by default and opens Inspector on clip selection in Simple layout (T3)", async () => {
       renderEditor();
-      const column = screen.getByTestId("assistant-side-dock");
-      expect(column).toContainElement(screen.getByTestId("assistant-panel"));
-      expect(column.parentElement?.lastElementChild).toBe(column);
-
       const toggle = screen.getByTestId("timeline-assistant-toggle");
+      expect(toggle).toHaveAttribute("aria-pressed", "false");
+      expect(screen.queryByTestId("assistant-panel")).not.toBeInTheDocument();
+
+      // Selecting a clip opens the shared right pane on Inspector.
+      act(() => {
+        useTimelineStore.getState().addTrack("video", "V1");
+        const trackId = useTimelineStore.getState().tracks[0]?.id ?? "t1";
+        useTimelineStore.getState().addClips([
+          makeClip({ id: "c-simple", trackId, name: "Intro", startMs: 0, durationMs: 1500 })
+        ]);
+        useTimelineUIStore.getState().setSelection(["c-simple"]);
+      });
+      expect(screen.getByTestId("timeline-right-pane")).toBeInTheDocument();
+      expect(screen.getByRole("tab", { name: "Inspector" })).toHaveAttribute("aria-selected", "true");
+
+      // Clicking Assistant switches to Assistant, clicking again closes it.
+      await userEvent.click(toggle);
+      expect(screen.getByTestId("assistant-panel")).toBeInTheDocument();
       expect(toggle).toHaveAttribute("aria-pressed", "true");
       await userEvent.click(toggle);
       expect(screen.queryByTestId("assistant-panel")).not.toBeInTheDocument();
@@ -660,23 +688,18 @@ describe("TimelineEditor", () => {
       expect(await screen.findByRole("dialog")).toBeInTheDocument();
     });
 
-    it("leaves DAW mode, which only Expert mode has", () => {
-      useTimelineLayoutStore.setState({ dawMode: true });
+    it("switches between Simple and Edit through the unified Layout menu and persists it", async () => {
       renderEditor();
-      expect(useTimelineLayoutStore.getState().dawMode).toBe(false);
-      expect(screen.getByTestId("preview-area")).toBeInTheDocument();
-    });
+      await userEvent.click(screen.getByTestId("timeline-layout-menu"));
+      await userEvent.click(await screen.findByRole("menuitem", { name: "Edit" }));
 
-    it("switches to Expert mode and remembers it", async () => {
-      renderEditor();
-      await userEvent.click(screen.getByRole("button", { name: "Expert" }));
-
-      expect(screen.getByRole("tab", { name: "Inspector" })).toBeInTheDocument();
-      expect(screen.getByText(/^(Local|Cloud)$/)).toBeInTheDocument();
+      expect(screen.getByTestId("timeline-layout-menu")).toHaveTextContent("Edit");
+      expect(document.querySelector("[data-dock-region]")).not.toBeInTheDocument();
       expect(localStorage.getItem(timelineEditorModeKey(null))).toBe("expert");
 
-      await userEvent.click(screen.getByRole("button", { name: "Simple" }));
-      expect(screen.queryByRole("tab", { name: "Inspector" })).not.toBeInTheDocument();
+      await userEvent.click(screen.getByTestId("timeline-layout-menu"));
+      await userEvent.click(await screen.findByRole("menuitem", { name: "Simple" }));
+      expect(screen.getByTestId("timeline-layout-menu")).toHaveTextContent("Simple");
       expect(localStorage.getItem(timelineEditorModeKey(null))).toBe("simple");
     });
   });

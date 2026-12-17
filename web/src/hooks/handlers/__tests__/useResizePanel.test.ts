@@ -18,7 +18,7 @@ describe("useResizePanel", () => {
   it("returns initial state from store", () => {
     const { result } = renderHook(() => useResizePanel());
 
-    expect(result.current.size).toBe(500);
+    expect(result.current.size).toBe(372);
     expect(result.current.isVisible).toBe(false);
     expect(result.current.isDragging).toBe(false);
     expect(result.current.ref).toBeDefined();

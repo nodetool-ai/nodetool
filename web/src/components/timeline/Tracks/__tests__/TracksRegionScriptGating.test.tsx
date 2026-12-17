@@ -5,6 +5,7 @@
  */
 
 import { act, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { ThemeProvider } from "@mui/material/styles";
 
 import mockTheme from "../../../../__mocks__/themeMock";
@@ -22,7 +23,7 @@ const renderRegion = () =>
   );
 
 describe("TracksRegion script gating", () => {
-  it("hides ScriptLane and header when scriptEnabled is false", () => {
+  it("hides ScriptLane and header when scriptEnabled is false", async () => {
     renderRegion();
     act(() => {
       useTimelineStore.getState().setScriptEnabled(false);
@@ -30,13 +31,14 @@ describe("TracksRegion script gating", () => {
 
     expect(screen.queryByTestId("script-lane")).toBeNull();
     expect(screen.queryByLabelText("Script lane")).toBeNull();
-    // The toggle offers to add the script.
-    expect(screen.getByTestId("script-toggle-button")).toHaveTextContent(
-      /add script/i
-    );
+    // T6: Script toggle now lives in the View dropdown.
+    await userEvent.click(screen.getByTestId("timeline-view-menu"));
+    expect(
+      await screen.findByRole("menuitemcheckbox", { name: /add script/i })
+    ).toBeInTheDocument();
   });
 
-  it("shows ScriptLane and header when scriptEnabled is true", () => {
+  it("shows ScriptLane and header when scriptEnabled is true", async () => {
     renderRegion();
     act(() => {
       useTimelineStore.getState().setScriptEnabled(true);
@@ -44,8 +46,9 @@ describe("TracksRegion script gating", () => {
 
     expect(screen.getByTestId("script-lane")).toBeInTheDocument();
     expect(screen.getByLabelText("Script lane")).toBeInTheDocument();
-    expect(screen.getByTestId("script-toggle-button")).toHaveTextContent(
-      /remove script/i
-    );
+    await userEvent.click(screen.getByTestId("timeline-view-menu"));
+    expect(
+      await screen.findByRole("menuitemcheckbox", { name: /remove script/i })
+    ).toBeInTheDocument();
   });
 });

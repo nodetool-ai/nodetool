@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { Command } from "commander";
 
 const readLibraryPassage = vi.fn();
+const searchLibrary = vi.fn();
 
 vi.mock("@nodetool-ai/search-services", () => ({
   DEFAULT_LOCAL_EMBEDDING: { provider: "transformers_js", model: "m" },
@@ -15,6 +16,7 @@ vi.mock("@nodetool-ai/search-services", () => ({
   EMBED_JOB_PREFIX: "embed-",
   IN_PROCESS_EMBEDDING_PROVIDERS: new Set<string>(),
   readLibraryPassage,
+  searchLibrary,
   setLibraryEmbedder: vi.fn(),
   stopLibraryIndexWrites: vi.fn()
 }));
@@ -47,6 +49,7 @@ async function run(
 
 afterEach(() => {
   readLibraryPassage.mockReset();
+  searchLibrary.mockReset();
   process.exitCode = undefined;
 });
 
@@ -83,5 +86,92 @@ describe("search read --json", () => {
     });
     const { exitCode } = await run(["search", "read", "x", "--json"]);
     expect(exitCode).toBeUndefined();
+  });
+});
+
+describe("search query pagination (F19)", () => {
+  it("fetches successive pages when --limit exceeds 200 and preserves nextCursor", async () => {
+    const makeHit = (i: number) => ({
+      resourceType: "asset",
+      resourceId: `a-${i}`,
+      kind: "image",
+      title: `img-${i}.png`,
+      matches: [{ snippet: `match ${i}` }]
+    });
+    searchLibrary
+      .mockResolvedValueOnce({
+        hits: Array.from({ length: 200 }, (_, i) => makeHit(i)),
+        total: 320,
+        nextCursor: "200",
+        index: { mode: "keyword" }
+      })
+      .mockResolvedValueOnce({
+        hits: Array.from({ length: 50 }, (_, i) => makeHit(200 + i)),
+        total: 320,
+        nextCursor: "250",
+        index: { mode: "keyword" }
+      });
+
+    const { stdout, exitCode } = await run([
+      "search",
+      "query",
+      "sunset",
+      "--limit",
+      "250",
+      "--json"
+    ]);
+    expect(exitCode).toBeUndefined();
+    const parsed = JSON.parse(stdout) as {
+      hits: Array<{ resourceId: string }>;
+      total: number;
+      nextCursor: string | null;
+    };
+    expect(parsed.hits).toHaveLength(250);
+    expect(parsed.hits[0]?.resourceId).toBe("a-0");
+    expect(parsed.hits[249]?.resourceId).toBe("a-249");
+    expect(parsed.nextCursor).toBe("250");
+    expect(searchLibrary).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({ query: "sunset", limit: 200 })
+    );
+    expect(searchLibrary).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({ query: "sunset", limit: 50, cursor: "200" })
+    );
+  });
+
+  it("forwards --cursor to searchLibrary", async () => {
+    searchLibrary.mockResolvedValueOnce({
+      hits: [
+        {
+          resourceType: "asset",
+          resourceId: "a-200",
+          kind: "image",
+          title: "img-200.png",
+          matches: []
+        }
+      ],
+      total: 201,
+      nextCursor: null,
+      index: { mode: "keyword" }
+    });
+
+    const { stdout } = await run([
+      "search",
+      "query",
+      "sunset",
+      "--limit",
+      "10",
+      "--cursor",
+      "200",
+      "--json"
+    ]);
+    expect(searchLibrary).toHaveBeenCalledWith(
+      expect.objectContaining({ query: "sunset", limit: 10, cursor: "200" })
+    );
+    expect(JSON.parse(stdout)).toMatchObject({
+      hits: [{ resourceId: "a-200" }],
+      nextCursor: null
+    });
   });
 });

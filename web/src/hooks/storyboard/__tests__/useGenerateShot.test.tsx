@@ -281,7 +281,14 @@ it("reuses the model remembered on a shot when regenerating", async () => {
   });
 });
 
-it("rejects a remembered clip model that is no longer in the catalog", async () => {
+it("rejects a remembered clip model that is no longer in the catalog and offers an actionable fix", async () => {
+  const { useNotificationStore } = await import("../../../stores/NotificationStore");
+  const { useProviderOnboardingStore } = await import(
+    "../../../stores/ProviderOnboardingStore"
+  );
+  useNotificationStore.setState({ notifications: [] });
+  useProviderOnboardingStore.getState().dismiss();
+
   const unavailable: Shot = {
     ...shot,
     render_mode: "direct",
@@ -294,10 +301,42 @@ it("rejects a remembered clip model that is no longer in the catalog", async () 
   useStoryboardStore.getState().upsertShot(BOARD, unavailable);
   const { result } = renderHook(() => useGenerateShot());
 
+  // With zero video models configured, offers "Connect a provider" opening video onboarding.
   await expect(
     act(() => result.current.generateClip(BOARD, unavailable))
   ).rejects.toThrow("is no longer available");
   expect(send).not.toHaveBeenCalled();
+  expect(useNotificationStore.getState().notifications).toHaveLength(1);
+  const connectNotice = useNotificationStore.getState().notifications[0];
+  expect(connectNotice?.action?.label).toBe("Connect a provider");
+  act(() => {
+    connectNotice?.action?.onClick();
+  });
+  expect(useProviderOnboardingStore.getState().open).toBe(true);
+  expect(useProviderOnboardingStore.getState().capability).toBe("text_to_video");
+  useProviderOnboardingStore.getState().dismiss();
+
+  // With other video models available, offers "Choose model" and clears the stale clip_model.
+  mockVideoModels.push({
+    id: "atlas/current",
+    provider: "atlascloud",
+    supported_tasks: ["text_to_video"]
+  });
+  const { result: withModels } = renderHook(() => useGenerateShot());
+  await expect(
+    act(() => withModels.current.generateClip(BOARD, unavailable))
+  ).rejects.toThrow("is no longer available");
+  const chooseNotice = useNotificationStore.getState().notifications.at(-1);
+  expect(chooseNotice?.action?.label).toBe("Choose model");
+  act(() => {
+    chooseNotice?.action?.onClick();
+  });
+  expect(
+    useStoryboardStore
+      .getState()
+      .getBoard(BOARD)
+      ?.shots.find((candidate) => candidate.id === unavailable.id)?.clip_model
+  ).toBeUndefined();
 });
 
 it("starts exactly one generation for concurrent generateKeyframe calls", async () => {

@@ -205,14 +205,64 @@ private slots:
         QCOMPARE(lib.imageUrls().value("a").toString(), f.server.base().resolved(QUrl("/thumb")).toString());
         QCOMPARE(lib.imageUrls().value("outside").toString(), f.server.base().resolved(QUrl("/outside")).toString());
         QVERIFY(f.gets > 0);
-        QCOMPARE(f.searches.last().value("page_size").toInt(), 1000);
+        QCOMPARE(f.searches.last().value("page_size").toInt(), 200);
+        QCOMPARE(f.searches.last().value("kind").toString(), QString("entity"));
+        QVERIFY(!f.searches.last().contains("content_type"));
         QCOMPARE(f.searches.last().value("project_id").toString(), QString("p"));
         lib.loadImages();
         QTRY_VERIFY(!lib.imagesLoading());
         QCOMPARE(lib.images().size(), 1);
         QCOMPARE(lib.images().first().toMap().value("isEntity").toBool(), true);
         QCOMPARE(lib.images().first().toMap().value("url"), lib.imageUrls().value("a"));
-        QCOMPARE(f.searches.last().value("page_size").toInt(), 500);
+        QCOMPARE(f.searches.last().value("page_size").toInt(), 200);
+        QCOMPARE(f.searches.last().value("content_type").toString(), QString("image"));
+        QVERIFY(!f.searches.last().contains("kind"));
+    }
+    void paginatesEntitiesAndImagesSeparately() {
+        TestHttpServer server;
+        QList<QJsonObject> requests;
+        server.setJson([&requests](const QByteArray& path, const QUrl& url) {
+            if (path != "/trpc/assets.search") return answer(QJsonObject{});
+            const auto input = QJsonDocument::fromJson(QUrlQuery(url).queryItemValue("input", QUrl::FullyDecoded).toUtf8()).object();
+            requests.append(input);
+            const auto cursor = input.value("cursor").toString();
+            if (input.value("kind").toString() == "entity") {
+                if (cursor.isEmpty()) {
+                    const QJsonObject e1{{"id", "e1"}, {"name", "Hero"}, {"content_type", "image/png"},
+                        {"metadata", QJsonObject{{"nodetool_entity", QJsonObject{{"kind", "character"}, {"name", "Hero"}, {"descriptor", "Red coat"}}}}}};
+                    return answer(QJsonObject{{"assets", QJsonArray{e1}}, {"next_cursor", "c2"}});
+                }
+                const QJsonObject e1Dup{{"id", "e1"}, {"name", "Hero"}, {"content_type", "image/png"},
+                    {"metadata", QJsonObject{{"nodetool_entity", QJsonObject{{"kind", "character"}, {"name", "Hero"}, {"descriptor", "Red coat"}}}}}};
+                const QJsonObject e2{{"id", "e2"}, {"name", "Town"}, {"content_type", "image/png"},
+                    {"metadata", QJsonObject{{"nodetool_entity", QJsonObject{{"kind", "location"}, {"name", "Town"}, {"descriptor", "Stone square"}}}}}};
+                return answer(QJsonObject{{"assets", QJsonArray{e1Dup, e2}}, {"next_cursor", QJsonValue::Null}});
+            }
+            if (input.value("content_type").toString() == "image") {
+                if (cursor.isEmpty()) {
+                    return answer(QJsonObject{{"assets", QJsonArray{QJsonObject{{"id", "img1"}, {"name", "One.png"}, {"content_type", "image/png"}}}}, {"next_cursor", "img-c2"}});
+                }
+                return answer(QJsonObject{{"assets", QJsonArray{QJsonObject{{"id", "img2"}, {"name", "Two.png"}, {"content_type", "image/png"}}}}, {"next_cursor", QJsonValue::Null}});
+            }
+            return failure("BAD_REQUEST", "missing entity or image filter");
+        });
+        EntityLibrary lib;
+        lib.setProjectId("proj");
+        lib.configure(server.base());
+        QTRY_VERIFY(!lib.loading() && lib.entities().size() == 2);
+        QVERIFY(lib.error().isEmpty());
+        QCOMPARE(lib.entities().at(0).toMap().value("id").toString(), QString("e1"));
+        QCOMPARE(lib.entities().at(1).toMap().value("id").toString(), QString("e2"));
+        lib.loadImages();
+        QTRY_VERIFY(!lib.imagesLoading() && lib.images().size() == 2);
+        QVERIFY(lib.imagesError().isEmpty());
+        QCOMPARE(lib.images().at(0).toMap().value("id").toString(), QString("img1"));
+        QCOMPARE(lib.images().at(1).toMap().value("id").toString(), QString("img2"));
+        QCOMPARE(requests.size(), 4);
+        QCOMPARE(requests.at(0).value("kind").toString(), QString("entity"));
+        QCOMPARE(requests.at(1).value("cursor").toString(), QString("c2"));
+        QCOMPARE(requests.at(2).value("content_type").toString(), QString("image"));
+        QCOMPARE(requests.at(3).value("cursor").toString(), QString("img-c2"));
     }
     void createAndRemove() {
         Fake f;

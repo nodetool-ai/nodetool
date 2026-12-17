@@ -418,6 +418,8 @@ export type {
   MediaThumbnailAsset,
   MediaThumbnailKind
 } from "./MediaThumbnail";
+export { HoverVideoPreview } from "./HoverVideoPreview";
+export type { HoverVideoPreviewProps } from "./HoverVideoPreview";
 
 // Phase 3 - Additional primitives
 

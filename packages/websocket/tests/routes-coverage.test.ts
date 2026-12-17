@@ -42,7 +42,8 @@ const mocks = vi.hoisted(() => ({
   // @nodetool-ai/models Workflow.paginate for the /names route
   paginate: vi.fn(),
   // extension router deps
-  isBridgeAvailable: vi.fn(),
+  getBridgeStatus: vi.fn(),
+  notifyBridgeUpdate: vi.fn(),
   isNativeHostInstalled: vi.fn(),
   installNativeHost: vi.fn(),
   resolveExtensionDist: vi.fn()
@@ -84,14 +85,23 @@ vi.mock("../src/http-api.js", () => ({
 vi.mock("@nodetool-ai/models", () => ({
   Workflow: { paginate: mocks.paginate }
 }));
-vi.mock("@nodetool-ai/browser", () => ({
-  isBridgeAvailable: mocks.isBridgeAvailable,
-  isNativeHostInstalled: mocks.isNativeHostInstalled,
-  installNativeHost: mocks.installNativeHost
-}));
-vi.mock("../src/lib/extension-dist.js", () => ({
-  resolveExtensionDist: mocks.resolveExtensionDist
-}));
+vi.mock("@nodetool-ai/browser", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@nodetool-ai/browser")>();
+  return {
+    ...actual,
+    getBridgeStatus: mocks.getBridgeStatus,
+    notifyBridgeUpdate: mocks.notifyBridgeUpdate,
+    isNativeHostInstalled: mocks.isNativeHostInstalled,
+    installNativeHost: mocks.installNativeHost
+  };
+});
+vi.mock("../src/lib/extension-dist.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../src/lib/extension-dist.js")>();
+  return {
+    ...actual,
+    resolveExtensionDist: mocks.resolveExtensionDist
+  };
+});
 
 import collectionsRoutes from "../src/routes/collections.js";
 import filesRoutes from "../src/routes/files.js";
@@ -123,7 +133,13 @@ let app: FastifyInstance | undefined;
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.isBridgeAvailable.mockResolvedValue(true);
+  mocks.getBridgeStatus.mockResolvedValue({
+    connected: true,
+    version: "3.0.0",
+    hostSupportsVersion: true,
+    transport: "websocket"
+  });
+  mocks.notifyBridgeUpdate.mockResolvedValue(true);
   // Sensible defaults; individual tests override.
   mocks.getUserId.mockReturnValue("user-1");
   mocks.createStorageHandler.mockReturnValue(mocks.storageHandler);
@@ -417,12 +433,18 @@ describe("workflows routes", () => {
 describe("extension tRPC router", () => {
   const createCaller = createCallerFactory(extensionRouter);
 
-  it("reports connection status and dist info", async () => {
-    mocks.isBridgeAvailable.mockResolvedValue(true);
+  it("reports connection status and dist info when up to date", async () => {
+    mocks.getBridgeStatus.mockResolvedValue({
+      connected: true,
+      version: "3.0.0",
+      hostSupportsVersion: true,
+      transport: "websocket"
+    });
     mocks.isNativeHostInstalled.mockReturnValue(true);
     mocks.resolveExtensionDist.mockReturnValue({
       path: "/build/ext",
-      exists: true
+      exists: true,
+      version: "3.0.0"
     });
     const caller = createCaller({ userId: "u1" } as never);
     const res = await caller.status();
@@ -430,22 +452,121 @@ describe("extension tRPC router", () => {
       connected: true,
       hostInstalled: true,
       distPath: "/build/ext",
-      distExists: true
+      distExists: true,
+      connectedVersion: "3.0.0",
+      bundledVersion: "3.0.0",
+      updateAvailable: false,
+      versionMismatch: null,
+      transport: "websocket"
     });
+    expect(mocks.notifyBridgeUpdate).toHaveBeenCalledWith(null);
+  });
+
+  it("distinguishes outdated, legacy, ahead, and host_outdated extension mismatches", async () => {
+    mocks.isNativeHostInstalled.mockReturnValue(true);
+    mocks.resolveExtensionDist.mockReturnValue({
+      path: "/build/ext",
+      exists: true,
+      version: "3.0.0"
+    });
+    const caller = createCaller({ userId: "u1" } as never);
+
+    mocks.getBridgeStatus.mockResolvedValue({
+      connected: true,
+      version: "2.2.0",
+      hostSupportsVersion: true,
+      transport: "native"
+    });
+    const outdated = await caller.status();
+    expect(outdated.versionMismatch).toBe("outdated");
+    expect(outdated.updateAvailable).toBe(true);
+    expect(outdated.transport).toBe("native");
+    expect(outdated.connectedVersion).toBe("2.2.0");
+    expect(outdated.bundledVersion).toBe("3.0.0");
+    expect(mocks.notifyBridgeUpdate).toHaveBeenLastCalledWith("3.0.0");
+
+    mocks.getBridgeStatus.mockResolvedValue({
+      connected: true,
+      version: null,
+      hostSupportsVersion: true,
+      transport: "native"
+    });
+    const legacy = await caller.status();
+    expect(legacy.versionMismatch).toBe("legacy");
+    expect(legacy.updateAvailable).toBe(true);
+    expect(legacy.connectedVersion).toBeNull();
+    expect(mocks.notifyBridgeUpdate).toHaveBeenLastCalledWith("3.0.0");
+
+    mocks.getBridgeStatus.mockResolvedValue({
+      connected: true,
+      version: "3.1.0",
+      hostSupportsVersion: true,
+      transport: "websocket"
+    });
+    const ahead = await caller.status();
+    expect(ahead.versionMismatch).toBe("ahead");
+    expect(ahead.updateAvailable).toBe(false);
+    expect(mocks.notifyBridgeUpdate).toHaveBeenLastCalledWith(null);
+
+    mocks.notifyBridgeUpdate.mockClear();
+    mocks.getBridgeStatus.mockResolvedValue({
+      connected: true,
+      version: null,
+      hostSupportsVersion: false,
+      transport: "native"
+    });
+    const hostOutdated = await caller.status();
+    expect(hostOutdated.versionMismatch).toBe("host_outdated");
+    expect(hostOutdated.updateAvailable).toBe(true);
+    expect(hostOutdated.connectedVersion).toBeNull();
+    expect(mocks.notifyBridgeUpdate).not.toHaveBeenCalled();
   });
 
   it("reflects a disconnected extension and missing build", async () => {
-    mocks.isBridgeAvailable.mockResolvedValue(false);
+    mocks.getBridgeStatus.mockResolvedValue({
+      connected: false,
+      version: null,
+      hostSupportsVersion: false,
+      transport: null
+    });
     mocks.isNativeHostInstalled.mockReturnValue(false);
-    mocks.resolveExtensionDist.mockReturnValue({ path: "", exists: false });
+    mocks.resolveExtensionDist.mockReturnValue({
+      path: "",
+      exists: false,
+      version: null
+    });
     const caller = createCaller({ userId: "u1" } as never);
     const res = await caller.status();
     expect(res).toEqual({
       connected: false,
       hostInstalled: false,
       distPath: "",
-      distExists: false
+      distExists: false,
+      connectedVersion: null,
+      bundledVersion: null,
+      updateAvailable: false,
+      versionMismatch: null,
+      transport: null
     });
+    expect(mocks.notifyBridgeUpdate).not.toHaveBeenCalled();
+  });
+
+  it("returns local pairInfo and refuses pairInfo on the cloud profile", async () => {
+    vi.stubEnv("NODETOOL_EXTENSION_TOKEN", "pair-test-token-123");
+    try {
+      const caller = createCaller({ userId: "u1" } as never);
+      const info = await caller.pairInfo();
+      expect(info.token).toBe("pair-test-token-123");
+      expect(info.wsUrl).toMatch(/^ws:\/\/127\.0\.0\.1:\d+\/ws\/extension$/);
+      expect(info.extensionId).toMatch(/^[a-p]{32}$/);
+      expect(info.pairUrl).toContain("/api/extension/pair#");
+      expect(info.pairUrl).toContain("token=pair-test-token-123");
+
+      vi.stubEnv("NODETOOL_NODE_PROFILE", "cloud");
+      await expect(caller.pairInfo()).rejects.toThrow(/local NodeTool server/i);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("refuses an unauthenticated caller", async () => {

@@ -1853,7 +1853,8 @@
       "setUpInSettings": "الإعداد في الإعدادات",
       "credentialsRejected": "توقف التشغيل لأن {{provider}} رفض بيانات الاعتماد. أعد توصيله للمتابعة.",
       "credentialsRejectedUnknown": "توقف التشغيل لأن الموفر رفض بيانات الاعتماد. أعد توصيله للمتابعة.",
-      "stepPromptNone": "قم بتوصيل أحد هؤلاء الموفرين لتشغيل هذه الخطوة."
+      "stepPromptNone": "قم بتوصيل أحد هؤلاء الموفرين لتشغيل هذه الخطوة.",
+      "billingAndSecurity": "تتم فوترة استخدام API مباشرةً عبر مزود الخدمة. تُشفَّر المفاتيح وتُدار في الإعدادات."
     }
   },
   "batch2_8": {},
@@ -2305,7 +2306,8 @@
       "singular": "مهارة",
       "plural": "المهارات",
       "panelError": "فشل تحميل لوحة المهارات",
-      "emptyDescription": "قم بإنشاء مهارة من قائمة مساحة العمل الجديدة."
+      "emptyDescription": "قم بإنشاء مهارة من قائمة مساحة العمل الجديدة.",
+      "yourSkills": "مهاراتك"
     },
     "login": {
       "cloudAlpha": "سحابة ألفا",
@@ -2688,7 +2690,15 @@
         "title": "النماذج المحلية",
         "description": "قم بتنزيل وإدارة النماذج التي تعمل على هذا الكمبيوتر.",
         "open": "فتح النماذج المحلية"
-      }
+      },
+      "connectedProvidersHelp": "تتيح مفاتيح API وتسجيلات الدخول استخدام نماذج المزود عبر الدردشة وسير العمل والإنشاء. اختر النماذج التي تُملأ تلقائيًا في العقد الجديدة ضمن النماذج الافتراضية.",
+      "onThisComputerHelp": "شغّل النماذج على جهازك المحلي أو استخدم علامات تبويب Chrome المسجّل دخولك إليها دون دفع تكاليف مفاتيح API.",
+      "providerCatalogHelp": "اربط مزودي السحابة بمفتاح API أو بتسجيل الدخول إلى الحساب. المفاتيح مشفّرة ولا تُحفظ أبدًا داخل ملفات سير العمل.",
+      "apiKeyConnected": "تم ربط مفتاح API",
+      "signInForCodex": "تسجيل الدخول لـ Codex",
+      "testConnection": "اختبار الاتصال",
+      "removeKey": "إزالة المفتاح",
+      "signInWithChatGpt": "تسجيل الدخول باستخدام ChatGPT"
     },
     "customProviders": {
       "addEndpoint": "أضف نقطة النهاية",
@@ -2751,7 +2761,8 @@
       "videoCount_many": "{{formattedCount}} نموذج فيديو",
       "videoModels": "نماذج الفيديو",
       "videoModelsHelp": "تم اكتشافه من قائمة النماذج. أضف المعرفات التي يفتقدها الاختبار. تذهب المكالمات إلى /videos.",
-      "videoModelsPlaceholder": "اختياري، e.g. kling-v2، veo-3"
+      "videoModelsPlaceholder": "اختياري، e.g. kling-v2، veo-3",
+      "endpointHelper": "أدخل عنوان URL كاملًا يتضمن مسار إصدار API (عادةً /v1). تُشفَّر نقاط النهاية ومفاتيح API وتُحفظ في حسابك."
     },
     "numberSetting": {
       "rangeHint": "النطاق {{min}} – {{max}}، الافتراضي {{defaultValue}}."
@@ -3360,7 +3371,11 @@
         "viewClipFullscreen": "مشاهدة المقطع {{number}} بملء الشاشة",
         "viewFullscreen": "عرض ملء الشاشة",
         "viewStillFullscreen": "عرض ثابت {{number}} بملء الشاشة",
-        "viewTakes": "يستغرق العرض"
+        "viewTakes": "يستغرق العرض",
+        "takeActions": "إجراءات اللقطة",
+        "takeActionsNumbered": "إجراءات اللقطة {{number}}",
+        "setAsCurrent": "تعيين كالحالية",
+        "openAsWorkflow": "فتح كسير عمل"
       },
       "shotInspector": {
         "appearsIn": "يظهر في",
@@ -6979,7 +6994,9 @@
           "lead": "NodeTool مفتوح المصدر.",
           "star": "نجمة على GitHub",
           "discord": "انضم إلى Discord"
-        }
+        },
+        "projectScopeEyebrow": "{{project}} · الرئيسية",
+        "viewAllDocuments": "عرض كل المستندات"
       }
     }
   },
@@ -8275,12 +8292,12 @@
       "copyAllSystemInfo": "انسخ جميع معلومات النظام",
       "links": "روابط",
       "githubRepository": "GitHub مستودع",
-      "forum": "NodeTool المنتدى",
       "website": "موقع الكتروني",
       "privacyPolicy": "سياسة الخصوصية",
       "termsOfUse": "شروط الاستخدام",
       "copyValue": "نسخة {{label}}",
-      "discord": "Discord المجتمع"
+      "discord": "Discord المجتمع",
+      "copySystemDetails": "نسخ تفاصيل النظام"
     },
     "agentAccess": {
       "noExpiry": "لا انتهاء الصلاحية",
@@ -8324,7 +8341,9 @@
       "createTokenError": "لا يمكن إنشاء token: {{error}}",
       "tokenRevoked": "Token ملغى",
       "clientDisconnected": "تم قطع اتصال العميل",
-      "disconnectClientError": "لا يمكن فصل العميل: {{error}}"
+      "disconnectClientError": "لا يمكن فصل العميل: {{error}}",
+      "tokenHint": "امنح كل عميل أو جهاز اسمًا مميزًا حتى تتمكن من إلغاء رمز واحد دون فصل البقية.",
+      "revokeWarning": "إلغاء الرمز يقطع الاتصال فورًا عن أي عميل يستخدمه."
     },
     "browserExtension": {
       "description": "يتيح ملحق المتصفح Nodetool للمتصفح المباشر Agent التحكم في تسجيل الدخول الخاص بك Chrome، وأتمتة مواقع إنشاء الوسائط، وحفظ النتائج كأصول، وتحميل الأصول إلى الصفحات. Chrome لا يمكن تثبيته لك، لذا قم بتحميله بدون فك الحزمة مرة واحدة باستخدام الخطوات أدناه.",
@@ -8338,7 +8357,10 @@
         "3": "افتح chrome://الامتدادات في Chrome التي تستخدمها للمواقع المستهدفة.",
         "4": "تمكين \"وضع المطور\" (أعلى اليمين).",
         "5": "انقر فوق \"تحميل غير مضغوط\" وحدد مجلد الامتداد.",
-        "6": "افتح موقعًا للتشغيل الآلي، وانقر على الامتداد Nodetool، ثم اضغط على \"إرفاق بهذا tab\"."
+        "6": "افتح موقعًا للتشغيل الآلي، وانقر على الامتداد Nodetool، ثم اضغط على \"إرفاق بهذا tab\".",
+        "downloadOrReveal": "نزّل الامتداد وفك ضغطه، أو استخدم «كشف مجلد البناء» ضمن تفاصيل المطور أدناه.",
+        "downloadOrCopyPath": "نزّل الامتداد وفك ضغطه، أو انسخ مسار البناء المحلي ضمن تفاصيل المطور أدناه.",
+        "downloadOnly": "نزّل الامتداد وفك ضغطه."
       },
       "registrationFailed": "فشل تسجيل جسر المتصفح",
       "connecting": "جارٍ الاتصال…",
@@ -8349,7 +8371,60 @@
       "buildPath": "بناء المسار",
       "copyExtensionsUrl": "انسخ chrome://extensions",
       "copied": "منقول {{item}}",
-      "copyError": "لا يمكن النسخ {{item}}"
+      "copyError": "لا يمكن النسخ {{item}}",
+      "connectedDescription": "يتيح امتداد متصفح NodeTool لوكيل المتصفح المباشر التحكم في علامات تبويب Chrome المسجّل دخولك إليها، وحفظ النتائج كأصول، ورفع الأصول إلى الصفحات.",
+      "connectedHint": "متصل بـ Chrome. انقر على امتداد NodeTool في أي علامة تبويب لإرفاقها.",
+      "setupStepsHeading": "خطوات الإعداد وإعادة التثبيت",
+      "developerDetails": "تفاصيل المطور",
+      "connectedHintWithVersion": "متصل بـ Chrome (v{{version}}). انقر على امتداد NodeTool في أي علامة تبويب لإرفاقها.",
+      "updateAvailable": "تحديث متاح",
+      "updateAvailableHint": "الامتداد v{{current}} متصل · الإصدار v{{latest}} متاح",
+      "updateAvailableLegacyHint": "امتداد قديم متصل · الإصدار v{{latest}} متاح",
+      "updateAvailableGenericHint": "يتوفر إصدار أحدث من امتداد NodeTool.",
+      "updateSteps": {
+        "downloadOrReveal": "نزّل الامتداد المحدّث وفك ضغطه، أو استخدم «كشف مجلد البناء» ضمن تفاصيل المطور أدناه.",
+        "downloadOrCopyPath": "نزّل الامتداد المحدّث وفك ضغطه، أو انسخ مسار البناء المحلي ضمن تفاصيل المطور أدناه.",
+        "downloadOnly": "نزّل الامتداد المحدّث وفك ضغطه.",
+        "openExtensions": "افتح chrome://extensions في Chrome.",
+        "reloadOrReplace": "انقر على أيقونة إعادة التحميل في امتداد NodeTool إذا استبدلت المجلد في مكانه، أو أزل الإدخال القديم وانقر على «تحميل غير مضغوط» لتحديد المجلد الجديد."
+      },
+      "versionMismatch": "عدم تطابق الإصدار",
+      "reconnectRequired": "يلزم إعادة الاتصال",
+      "aheadHint": "الامتداد v{{current}} أحدث من إصدار NodeTool هذا (v{{latest}})",
+      "aheadGenericHint": "الامتداد المتصل أحدث من إصدار NodeTool هذا.",
+      "hostOutdatedHint": "يشغّل جسر المتصفح عملية مضيف أقدم",
+      "hostOutdatedSteps": {
+        "reconnect": "انقر على «الاتصال بـ Chrome» أدناه لتحديث تسجيل جسر المتصفح في NodeTool.",
+        "reload": "انقر على أيقونة إعادة التحميل في امتداد NodeTool ليعيد Chrome تشغيل الجسر المحدّث.",
+        "upgradeOrRepair": "حدّث إلى الامتداد المضمّن (أو استخدم «إصلاح الجسر الأصلي» ضمن تفاصيل المطور أدناه).",
+        "reloadAndConnect": "انقر على أيقونة إعادة التحميل في امتداد NodeTool، ثم انقر على «ربط الامتداد» أدناه."
+      },
+      "aheadSteps": {
+        "choose": "حدّث NodeTool ليطابق امتداد Chrome، أو حمّل الامتداد المضمّن مع إصدار NodeTool هذا أدناه.",
+        "replace": "أزل إدخال الامتداد الأحدث وانقر على «تحميل غير مضغوط» لتحديد المجلد المطابق."
+      },
+      "wsDescription": "يتيح امتداد متصفح NodeTool لوكيل المتصفح المباشر التحكم في علامات تبويب Chrome المسجّل دخولك إليها لتوليد الوسائط وحفظ النتائج كأصول ورفع الأصول إلى الصفحات. ثبّت الامتداد مرة واحدة ثم انقر على «ربط الامتداد».",
+      "wsInstallHint": "ثبّت الامتداد في Chrome، ثم انقر على «ربط الامتداد» أدناه.",
+      "connectExtension": "ربط الامتداد",
+      "pairedSuccess": "تم ربط امتداد Chrome.",
+      "pairPageOpened": "تم فتح Chrome لإكمال ربط الامتداد.",
+      "pairFailed": "تعذّر إقران امتداد المتصفح",
+      "wsSteps": {
+        "installOrReveal": "نزّل الامتداد وفك ضغطه (أو افتح المجلد المضمّن ضمن تفاصيل المطور)، ثم حمّله غير مضغوط في chrome://extensions مع تفعيل وضع المطور.",
+        "installOrCopyPath": "نزّل الامتداد وفك ضغطه (أو انسخ مسار البناء المحلي ضمن تفاصيل المطور)، ثم حمّله غير مضغوط في chrome://extensions مع تفعيل وضع المطور.",
+        "installOnly": "نزّل الامتداد وفك ضغطه، ثم حمّله غير مضغوط في chrome://extensions مع تفعيل وضع المطور.",
+        "connect": "انقر على «ربط الامتداد» أدناه لإقران Chrome بخادم NodeTool هذا بنقرة واحدة.",
+        "attach": "افتح موقعًا لأتمتته، وانقر على امتداد NodeTool، وأرفق علامة تبويب عند الحاجة.",
+        "pairAfterUpgrade": "انقر على «ربط الامتداد» أدناه بعد إعادة التحميل للإقران عبر الجسر المحلي المباشر."
+      },
+      "manualPairingHeading": "الإقران اليدوي",
+      "manualPairingHint": "الصق هذه القيم في نافذة الامتداد ضمن إعدادات الاتصال إذا تعذّر على الإقران بنقرة واحدة الوصول إلى Chrome.",
+      "serverUrlLabel": "عنوان الخادم",
+      "copyServerUrl": "نسخ عنوان الخادم",
+      "pairingTokenLabel": "رمز الإقران",
+      "copyPairingToken": "نسخ رمز الإقران",
+      "legacyBridgeHint": "جسر المراسلة الأصلي القديم (مطلوب فقط للامتدادات الأقدم من 3.0).",
+      "repairNativeBridge": "إصلاح الجسر الأصلي"
     },
     "apiKeys": {
       "unavailable": "غير متاح",
@@ -8771,7 +8846,13 @@
         },
         "playTitle": "مقطع معروض",
         "playLabel": "مقطع المشهد",
-        "downloadClip": "تحميل المقطع"
+        "downloadClip": "تحميل المقطع",
+        "countSummary_one": "مقطع مشهد واحد ({{count}})",
+        "countSummary_other": "{{count}} مقطع مشهد",
+        "countSummary_zero": "{{count}} مقطع مشهد",
+        "countSummary_two": "مقطعا مشهد ({{count}})",
+        "countSummary_few": "{{count}} مقاطع مشهد",
+        "countSummary_many": "{{count}} مقطع مشهد"
       }
     }
   },
@@ -8840,7 +8921,10 @@
         "lastFrameFailed": "لا يمكن استخدام الإطار الأخير من اللقطة {{number}}. {{error}}",
         "deleteTitle": "هل تريد حذف اللقطة؟",
         "delete": "حذف",
-        "deleteDescription": "قم بإزالة \"{{shot}}\" من اللوحة. تبقى الصور الثابتة والمقاطع التي تم إنشاؤها في مكتبة الأصول الخاصة بك."
+        "deleteDescription": "قم بإزالة \"{{shot}}\" من اللوحة. تبقى الصور الثابتة والمقاطع التي تم إنشاؤها في مكتبة الأصول الخاصة بك.",
+        "generateStill": "توليد صورة ثابتة",
+        "generateStillTooltip": "توليد صورة ثابتة واختيار نموذجها",
+        "generateStillPricedTooltip": "توليد صورة ثابتة واختيار نموذجها · حوالي {{cost}}"
       }
     }
   },
@@ -8889,7 +8973,11 @@
         "duplicateShot": "لقطة مكررة",
         "moveEarlier": "التحرك في وقت سابق",
         "moveLater": "التحرك في وقت لاحق",
-        "deleteShot": "حذف اللقطة"
+        "deleteShot": "حذف اللقطة",
+        "editShot": "تحرير اللقطة",
+        "play": "تشغيل",
+        "uploadStill": "رفع صورة ثابتة",
+        "openAsWorkflow": "فتح كسير عمل"
       },
       "shotInsertPoint": {
         "insert": "أدخل طلقة",
@@ -9298,7 +9386,69 @@
       "backToEntities": "العودة إلى المراجع",
       "entitiesLabel": "المراجع",
       "librarySubtitle": "شخصيات ومواقع وأنماط ودعائم قابلة لإعادة الاستخدام",
-      "retakeImage": "توليد جديد"
+      "retakeImage": "توليد جديد",
+      "projectScopeEyebrow": "{{project}} · مراجع المشروع",
+      "description": "الوصف (اختياري)",
+      "descriptionHelp": "ملاحظات إنتاجية أو خلفية لفريقك. لا تُدرج في مطالبات التوليد.",
+      "palette": "لوحة الألوان",
+      "paletteHelp": "الألوان الأساسية التي تحدد الطابع البصري لهذا المرجع.",
+      "paletteEmpty": "لم تُضف ألوان بعد.",
+      "paletteHexPlaceholder": "#3b82f6",
+      "paletteNamePlaceholder": "اسم اللون (اختياري)",
+      "paletteAdd": "إضافة لون",
+      "paletteRemove": "إزالة اللون {{color}}",
+      "loraAttached": "LoRA مرفق",
+      "menuHeading": "المرجع",
+      "showAssistant": "إظهار المساعد",
+      "hideAssistant": "إخفاء المساعد",
+      "resizeAssistant": "تغيير حجم مساعد المرجع",
+      "tabReference": "المرجع",
+      "tabAssistant": "المساعد",
+      "assistant": {
+        "welcomeTitle": "مساعد المرجع",
+        "welcomeBody": "افحص هذه الصورة المرجعية، أو حسّن وصف المطالبة، أو استخرج لوحة الألوان والوسوم، أو ولّد تنويعًا جديدًا.",
+        "composerPlaceholder": "اطلب تحسين هذا المرجع أو توليد مظهر جديد…",
+        "starters": {
+          "describeLabel": "وصف هذه الصورة",
+          "describePrompt": "افحص هذه الصورة المرجعية بدقة وصف تفاصيلها البصرية الأساسية حتى أتمكن من استخدامها لتوليدات متسقة.",
+          "refineLabel": "تحسين وصف المطالبة",
+          "refinePrompt": "راجع هذه الصورة المرجعية والوصف الحالي، ثم حدّث وصف المطالبة ليكون حيويًا وموجزًا ومتسقًا عبر اللقطات.",
+          "variationLabel": "توليد تنويع جديد",
+          "variationPrompt": "ولّد تنويعًا جديدًا محسّنًا لهذه الصورة المرجعية مع الحفاظ على الهوية الأساسية نفسها، ثم حدّث هذا المرجع لاستخدامه.",
+          "paletteLabel": "استخراج لوحة الألوان والوسوم",
+          "palettePrompt": "حلّل هذه الصورة المرجعية وحدّث عينات لوحة ألوانها ووسومها الوصفية.",
+          "refineDescriptionLabel": "تحسين وصف المطالبة",
+          "refineDescriptionPrompt": "راجع هذه الصورة المرجعية ووصف المطالبة الحالي، ثم اقترح وصف مطالبة محدّثًا يكون حيويًا وموجزًا ومتسقًا عبر اللقطات.",
+          "replaceImageLabel": "توليد واستبدال الصورة",
+          "applyPaletteLabel": "استخراج وتطبيق لوحة الألوان والوسوم"
+        },
+        "welcomeSummary": "افحص هذه الصورة المرجعية، أو حسّن وصف المطالبة، أو طبّق لوحة الألوان والوسوم، أو ولّد صورة بديلة.",
+        "composerPlaceholderMobile": "اسأل عن هذا المرجع…",
+        "welcomePromptFor": "اسأل أي شيء عن {{name}}، أو ابدأ بـ:",
+        "welcomePromptDefault": "اسأل أي شيء عن هذا المرجع، أو ابدأ بـ:"
+      },
+      "imageActionLibrary": "المكتبة",
+      "imageActionLibraryTooltip": "اختر صورة من مكتبتك",
+      "imageActionUpload": "رفع",
+      "imageActionUploadTooltip": "رفع صورة من جهاز الكمبيوتر",
+      "imageActionGenerate": "توليد",
+      "imageActionGenerateTooltip": "توليد صورة مرجعية جديدة",
+      "promptDescription": "وصف المطالبة",
+      "productionNotes": "ملاحظات الإنتاج",
+      "productionNotesHelp": "ملاحظات داخلية أو خلفية لفريقك. لا تُرسل إلى مطالبات التوليد.",
+      "addProductionNotes": "إضافة ملاحظات إنتاج",
+      "voice": "الصوت (اختياري)",
+      "voicePlaceholder": "اختر صوتًا أو أدخل معرّفًا مخصصًا",
+      "tagsLabel": "الوسوم",
+      "tagsPlaceholder": "أضف وسمًا واضغط Enter…",
+      "tagsAddMore": "إضافة وسم…",
+      "palettePickColor": "اختر لونًا",
+      "namePlaceholder": "اسم المرجع",
+      "renameReference": "إعادة تسمية {{name}}",
+      "changeKind": "نوع المرجع",
+      "nameRequired": "الاسم مطلوب",
+      "voiceCustomTag": "مخصص",
+      "addTag": "إضافة وسم"
     }
   },
   "screens4_23": {
@@ -9573,7 +9723,9 @@
       },
       "placeholders": {
         "useChatModel": "استخدم نموذج الدردشة"
-      }
+      },
+      "sectionDescription": "اختر النموذج الذي يُملأ تلقائيًا في العقد الجديدة لكل مهمة. يمكنك مسح الافتراضي في أي وقت للعودة إلى الإعداد الاحتياطي للتطبيق.",
+      "configureLabel": "اختيار النماذج الافتراضية"
     },
     "externalMcp": {
       "disabled": "معطل",
@@ -9644,7 +9796,20 @@
       "ollamaModels": "Ollama نماذج",
       "customGroup": "مخصص {{groupName}}",
       "saveButton": "حفظ إعدادات المجلد",
-      "empty": "لا توجد إعدادات مجلد متاحة أو محددة في مجموعة \"المجلدات\"."
+      "empty": "لا توجد إعدادات مجلد متاحة أو محددة في مجموعة \"المجلدات\".",
+      "intro": "اختر المكان الذي يخزّن فيه NodeTool المشاريع والنماذج المحلية والخطوط والأدوات المساعدة على هذا الكمبيوتر.",
+      "customPaths": "المسارات والحدود المخصصة",
+      "saveLabel": "حفظ إعدادات المجلدات",
+      "fields": {
+        "fontPath": "مجلد الخطوط",
+        "blenderPath": "مسار ملف تشغيل Blender",
+        "modelFolders": "مجلدات النماذج المحلية الإضافية",
+        "projectsDir": "مجلد المشاريع",
+        "vectorstoreDbPath": "مسار قاعدة بيانات المتجهات",
+        "usersFile": "ملف سجل المستخدمين",
+        "externalAssetThreshold": "حد ربط الواردات الكبيرة (بايت)",
+        "videoProxyMinSize": "الحد الأدنى لحجم بروكسي معاينة الفيديو (بكسل)"
+      }
     }
   },
   "screens4_4": {
@@ -10010,7 +10175,29 @@
       "discard": "تجاهل",
       "saving": "جارٍ الحفظ…",
       "saveChanges": "حفظ التغييرات",
-      "empty": "لا توجد إعدادات متاحة"
+      "empty": "لا توجد إعدادات متاحة",
+      "enumOn": "مفعّل",
+      "enumOff": "متوقف",
+      "defaultOption": "افتراضي (تلقائي)",
+      "sectionIntros": {
+        "local-model-servers": "اضبط العناوين وخيارات التشغيل لخوادم النماذج التي تعمل على هذا الكمبيوتر أو شبكتك المحلية.",
+        "library-search": "ابحث في أصولك المحفوظة ومطالباتك ومستندات مشاريعك بالمعنى وكذلك باسم الملف.",
+        "provider-options": "نقاط نهاية إقليمية اختيارية وإشارات توجيه لمزودي نماذج سحابية محددين.",
+        "observability": "أرسل تتبعات تشغيل سير العمل إلى أدوات مراقبة خارجية للتصحيح والتدقيق.",
+        "data-and-storage": "اضبط اتصالات اختيارية بقواعد بيانات خارجية وتخزين خلفي.",
+        "other": "خيارات إعداد خادم إضافية مسجّلة عبر الحزم المثبّتة."
+      },
+      "fields": {
+        "searchSemantic": "البحث الدلالي",
+        "searchEmbeddingProvider": "مزود التضمين",
+        "searchEmbeddingModel": "نموذج التضمين",
+        "searchExcludedProjects": "المشاريع المستبعدة",
+        "searchDailySpendLimit": "حد الإنفاق اليومي (USD)",
+        "searchCaptionModel": "نموذج وصف الصور",
+        "searchTranscriptModel": "نموذج تفريغ الصوت والفيديو",
+        "searchImageEmbeddingModel": "نموذج تضمين الصور"
+      },
+      "advancedModelSettings": "إعدادات النماذج المتقدمة"
     }
   },
   "screens4_6": {
@@ -10068,7 +10255,13 @@
           "description": "يقوم بتشغيل بحث الويب من خلال الرمز Claude CLI الموجود على هذا الجهاز، ضمن اشتراكك Claude. لا حاجة لمفتاح: قم بتسجيل الدخول عن طريق تشغيل claude مرة واحدة.",
           "keyLink": "إعداد كود Claude"
         }
-      }
+      },
+      "webSearchTitle": "البحث على الويب",
+      "intro": "اختر خدمة البحث على الويب التي يستخدمها الوكلاء وعقد البحث لجلب معلومات حية عبر الإنترنت. هذا منفصل عن بحث المكتبة أدناه.",
+      "noKeyNeeded": "جاهز، لا حاجة لمفتاح API",
+      "ready": "تم إعداد بيانات الاعتماد",
+      "notConfigured": "غير مُعَدّ",
+      "optionalHint": "اختياري. أضف بيانات الاعتماد أدناه لاستخدام البحث الحي على الويب مع هذا المزود."
     },
     "serverNumberSetting": {
       "saveError": "لا يمكن حفظ {{label}}: {{error}}",
@@ -10084,7 +10277,11 @@
         "providers": "النماذج ومقدمي الخدمات",
         "integrations": "التكامل",
         "privacy": "الخصوصية",
-        "about": "حول"
+        "about": "حول",
+        "agents": "الوكلاء والأدوات",
+        "connections": "الاتصالات والخدمات",
+        "account": "الحساب والوصول",
+        "aboutUpdates": "حول والتحديثات"
       },
       "docs": {
         "modelsAndProviders": "النماذج ومقدمي الخدمات",
@@ -10102,7 +10299,9 @@
         "canvasNavigation": "مساحة الرسم والتنقل",
         "autosave": "الحفظ التلقائي وتاريخ الإصدار",
         "notifications": "الإخطارات",
-        "advanced": "متقدم"
+        "advanced": "متقدم",
+        "windowBehavior": "سلوك النافذة",
+        "storageHistory": "التخزين والسجل"
       },
       "options": {
         "stable": "مستقر",
@@ -10160,7 +10359,25 @@
           "whatIsCollected": "ما يتم جمعه",
           "diagnostics": "التشخيص",
           "recentEvents": "الأحداث الأخيرة",
-          "rentedGpus": "وحدات معالجة الرسومات المستأجرة"
+          "rentedGpus": "وحدات معالجة الرسومات المستأجرة",
+          "connectedProviders": "المزودون المتصلون",
+          "onThisComputer": "على هذا الكمبيوتر",
+          "providerCatalog": "دليل المزودين",
+          "customProviders": "نقاط نهاية مخصصة",
+          "toolPermissions": "أذونات الأدوات",
+          "agentAccess": "وصول الوكلاء",
+          "externalMcpServers": "خوادم MCP خارجية",
+          "librarySearch": "بحث المكتبة",
+          "cloudAccount": "الحساب السحابي",
+          "signedInDevices": "الأجهزة المسجّل دخولها",
+          "windowBehavior": "سلوك النافذة",
+          "storageHistory": "التخزين والسجل",
+          "application": "التطبيق",
+          "operatingSystem": "نظام التشغيل",
+          "installationPaths": "مسارات التثبيت",
+          "features": "الميزات والإصدارات",
+          "links": "الروابط",
+          "marketingEmails": "الرسائل التسويقية"
         }
       },
       "editor": {
@@ -10338,6 +10555,16 @@
         "saveAutoUpdates": "فشل في حفظ تفضيلات التحديث التلقائي.",
         "saveUpdateChannel": "فشل في حفظ تفضيلات قناة التحديث.",
         "copyToken": "فشل نسخ token إلى الحافظة"
+      },
+      "intros": {
+        "providers": "اربط مزودًا أو استخدم نموذجًا على هذا الكمبيوتر. اختر النماذج التي يستخدمها NodeTool افتراضيًا.",
+        "general": "اختر مظهر NodeTool وطريقة إشعارك وحفظ عملك.",
+        "agents": "اختر ما يمكن للوكلاء فعله واربط الأدوات التي تعمل مع NodeTool.",
+        "integrations": "اربط الحسابات وأعدّ البحث واختر مكان تنفيذ العمل.",
+        "account": "أدِر حساب NodeTool والخزائن والأجهزة المسجّل دخولها.",
+        "privacy": "اختر ما تشاركه مع NodeTool وراجع النشاط الأخير.",
+        "about": "تحقق من إصدارك أو حدّث تطبيق سطح المكتب أو اعثر على تفاصيل النظام للدعم.",
+        "aboutBrowser": "تحقق من إصدارك أو انسخ تفاصيل النظام للدعم أو افتح روابط NodeTool."
       }
     }
   },
@@ -10362,7 +10589,8 @@
       "removeDialogTitle": "هل ترغب في إزالة المخزن؟",
       "removeDialogContent": "ستتم إزالة \"{{name}}\" من القائمة. ستبقى ملفات قاعدة البيانات الخاصة به على القرص ويمكن إعادة إضافتها أو حذفها يدويًا.",
       "remove": "إزالة",
-      "cancel": "إلغاء"
+      "cancel": "إلغاء",
+      "switchImpact": "تخزّن كل خزينة سير عملها وأصول مكتبتها وإعداداتها الخاصة على القرص. يترك تبديل الخزائن الملفات في الخزائن الأخرى دون مساس، ويعيد تشغيل الخادم المحلي، ويعيد تحميل النافذة."
     }
   },
   "screens4_8": {
@@ -10505,7 +10733,8 @@
         "manageProfiles": "إدارة الملفات الشخصية",
         "startWorker": "ابدأ العامل",
         "reconcile": "التوفيق",
-        "stopAll": "وقف كل شيء"
+        "stopAll": "وقف كل شيء",
+        "moreWorkerActions": "مزيد من إجراءات العامل"
       },
       "orphanWarning": {
         "title_one": "{{count}} ربما لا يزال العامل اليتيم يقوم بإصدار الفواتير - قم بإيقافه في وحدة تحكم المزود الخاص بك",
@@ -10980,7 +11209,13 @@
         "takes": "يأخذ"
       },
       "title": "مشهد {{scene}}، لقطة {{shot}}",
-      "untitledEntity": "مرجع بلا عنوان"
+      "untitledEntity": "مرجع بلا عنوان",
+      "closeEditor": "إغلاق محرر اللقطة",
+      "generateStill": "توليد صورة ثابتة",
+      "editStill": "تحرير الصورة الثابتة",
+      "closeEditStill": "إغلاق محرر الصورة الثابتة",
+      "iterate": "التطوير على المقطع…",
+      "deleteShot": "حذف اللقطة"
     },
     "shotEditTable": {
       "camera": {
@@ -11086,7 +11321,9 @@
       "sound": {
         "label": "الصوت",
         "placeholder": "وصف الصوت أو الأجواء"
-      }
+      },
+      "moreDirection": "+ مزيد من الإخراج",
+      "cameraDetails": "تفاصيل الكاميرا"
     },
     "shotEditViewer": {
       "clip": "مقطع",
@@ -11120,7 +11357,10 @@
       "still": "لا يزال",
       "stillAlt": "لا يزال لاطلاق النار {{shot}}",
       "stillName": "طلقة {{shot}}",
-      "versionPosition": "النسخة {{current}} من {{total}}"
+      "versionPosition": "النسخة {{current}} من {{total}}",
+      "noClip": "لم يُصيَّر أي مقطع بعد.",
+      "zoomMenu": "التكبير",
+      "stageActions": "إجراءات المنصة"
     }
   },
   "i18n-cont-game-06": {
@@ -11465,7 +11705,8 @@
         "sendStartCommand": "لبدء الربط.",
         "copyLinkCode": "انسخ رمز الرابط",
         "waitingForConfirmation": "في انتظار {{provider}} لتأكيد الارتباط…",
-        "cancel": "إلغاء"
+        "cancel": "إلغاء",
+        "intro": "اربط حسابات المراسلة لتتمكن من الدردشة مع وكلاء NodeTool وبدء التشغيلات من خارج التطبيق."
       },
       "integrationLink": {
         "checkingLink": "جارٍ التحقق من الرابط…",
@@ -11540,7 +11781,8 @@
         "confirmCleanupDescription": "هل ترغب في إزالة {{cleanupCount}} من السجلات منتهية الصلاحية ومسح الحمولات المخزنة من التنبؤات {{redactionCount}}؟",
         "compact": "مدمج",
         "clean": "تنظيف",
-        "cancel": "إلغاء"
+        "cancel": "إلغاء",
+        "intro": "يتحكم الحفظ التلقائي في وتيرة إنشاء اللقطات. وتتحكم الحدود أدناه في مدة الاحتفاظ باللقطات والتشغيلات وحمولات التوليد القديمة قبل أن يزيلها التنظيف."
       }
     }
   },
@@ -11635,7 +11877,42 @@
       "shotCountOption_6": "6 طلقة",
       "shotCountOption_8": "8 طلقة",
       "shotCountOption_10": "10 طلقة",
-      "shotCountOption_12": "12 طلقة"
+      "shotCountOption_12": "12 طلقة",
+      "briefAndStyle": "الملخص والنمط",
+      "closeBriefAndStyle": "إغلاق الملخص والنمط",
+      "closeSearch": "إغلاق البحث",
+      "renderStillsCount_one": "تصيير صورة ثابتة واحدة ({{count}})",
+      "renderStillsCount_other": "تصيير {{count}} صورة ثابتة",
+      "renderClipsCount_one": "تصيير مقطع واحد ({{count}})",
+      "renderClipsCount_other": "تصيير {{count}} مقطع",
+      "renderStillsCount_zero": "تصيير {{count}} صورة ثابتة",
+      "renderStillsCount_two": "تصيير صورتين ثابتتين ({{count}})",
+      "renderStillsCount_few": "تصيير {{count}} صور ثابتة",
+      "renderStillsCount_many": "تصيير {{count}} صورة ثابتة",
+      "renderClipsCount_zero": "تصيير {{count}} مقطع",
+      "renderClipsCount_two": "تصيير مقطعين ({{count}})",
+      "renderClipsCount_few": "تصيير {{count}} مقاطع",
+      "renderClipsCount_many": "تصيير {{count}} مقطعًا"
+    },
+    "storyboard": {
+      "errors": {
+        "chooseModelAction": "اختيار نموذج",
+        "connectProviderAction": "ربط مزود",
+        "rememberedClipModelUnavailable": "نموذج المقطع المحفوظ {{model}} لم يعد متاحًا. اختر نموذجًا آخر.",
+        "missingKeyframe": "لا تحتوي اللقطة على إطار مفتاحي للتحريك. ولّد صورة ثابتة أولًا، أو اضبط وضع التصيير على مباشر.",
+        "missingStillAsset": "لا تملك الصورة الثابتة للقطة أصلًا مخزّنًا للتحريك. ولّد صورة ثابتة أولًا.",
+        "missingReferenceImage": "يتطلب وضع المرجع صورة مرجعية واحدة محلولة على الأقل.",
+        "unsupportedClipTask": "اختر نموذج مقطع يدعم {{task}} لهذه اللقطة.",
+        "missingClipToRevise": "لا تحتوي اللقطة على مقطع لمراجعته — ولّد واحدًا أولًا.",
+        "missingRevisionInstruction": "مطلوب تعليمة مراجعة.",
+        "missingClipAsset": "لا يملك مقطع اللقطة أصلًا مخزّنًا لمراجعته. أعد تصييره.",
+        "missingVideoModelToRevise": "اختر نموذج فيديو قبل مراجعة هذه اللقطة.",
+        "unsupportedVideoToVideo": "اختر نموذج مقطع يدعم تحويل الفيديو إلى فيديو لهذه اللقطة.",
+        "invalidShotDuration": "يتطلب تحرير الفيديو مدة لقطة موجبة قابلة للتشغيل.",
+        "firstShotAlreadyRendering": "اللقطة الأولى قيد التصيير بالفعل. انتظر حتى تنتهي.",
+        "failedRecordUnavailable": "سجل التصيير الفاشل لم يعد متاحًا.",
+        "failedShotMissing": "اللقطة المرتبطة بهذا التصيير الفاشل لم تعد موجودة."
+      }
     }
   },
   "i18n-cont-panels-12": {
@@ -11708,6 +11985,19 @@
         "library": "تصفح الأصول في المشروع الحالي.",
         "more": "افتح لوحات workflow الإضافية والمحرر والمطور.",
         "files": "تصفح الملفات الموجودة في مجلد المشروع."
+      },
+      "workspaceNavigation": "التنقل في مساحة العمل",
+      "thisProject": "هذا المشروع",
+      "libraryScope": "نطاق المكتبة",
+      "backToMore": "العودة إلى المزيد",
+      "backToBrowse": "العودة إلى التصفح",
+      "mobile": {
+        "projectSection": "المشروع",
+        "activeProject": "نشط",
+        "inProject": "في {{name}}",
+        "currentProject": "المشروع الحالي",
+        "home": "الرئيسية",
+        "switchProject": "تبديل"
       }
     },
     "queue": {
@@ -14030,7 +14320,24 @@
       "step3": "افتح chrome://extensions، وقم بتشغيل وضع المطور، وانقر فوق Load unpacked واختر هذا المجلد.",
       "copyAddress": "انسخ العنوان",
       "extensionAddressHelp": "Chrome لا يفتح هذا العنوان من رابط، لذا قم بلصقه في شريط العناوين. إذا كان NodeTool موجودًا بالفعل في القائمة، فانقر فوق زر إعادة التحميل الخاص به بدلاً من ذلك.",
-      "step4": "قم بتسجيل الدخول إلى ChatGPT وGemini في Chrome واحتفظ بعلامات التبويب هذه مفتوحة."
+      "step4": "قم بتسجيل الدخول إلى ChatGPT وGemini في Chrome واحتفظ بعلامات التبويب هذه مفتوحة.",
+      "updateExtension": "تحديث الامتداد",
+      "updateAvailable": "يتوفر تحديث للامتداد",
+      "updateAvailableWithVersions": "يتوفر تحديث للامتداد (v{{current}} → v{{latest}})",
+      "updateAvailableToVersion": "يتوفر تحديث للامتداد (v{{latest}})",
+      "reconnectExtension": "إعادة ربط الامتداد",
+      "aheadWithVersions": "الامتداد v{{current}} أحدث من إصدار NodeTool هذا (v{{latest}})",
+      "aheadGeneric": "الامتداد المتصل أحدث من إصدار NodeTool هذا",
+      "hostOutdated": "يحتاج جسر المتصفح إلى إعادة الاتصال بعد تحديث NodeTool",
+      "notice": {
+        "outdatedWithVersions": "يتوفر تحديث لامتداد Chrome (v{{current}} → v{{latest}}). أعد تحميل الامتداد في Chrome لتبقى مزودات المتصفح متزامنة.",
+        "outdatedGeneric": "يتوفر إصدار أحدث من امتداد NodeTool لمتصفح Chrome.",
+        "legacyWithVersion": "امتداد Chrome المتصل هو إصدار قديم (الإصدار v{{latest}} متاح). حدّثه من الإعدادات ← امتداد المتصفح.",
+        "legacyGeneric": "امتداد Chrome المتصل هو إصدار قديم. حدّثه من الإعدادات ← امتداد المتصفح.",
+        "aheadWithVersions": "امتداد Chrome v{{current}} أحدث من إصدار NodeTool هذا (v{{latest}}). حدّث NodeTool أو حمّل الامتداد المضمّن المطابق.",
+        "aheadGeneric": "امتداد Chrome المتصل أحدث من إصدار NodeTool هذا.",
+        "hostOutdated": "يشغّل جسر متصفح NodeTool عملية مضيف أقدم. انقر على «الاتصال بـ Chrome» في إعدادات امتداد المتصفح ثم أعد تحميل الامتداد."
+      }
     },
     "groupNode": {
       "defaultTitle": "المجموعة",
@@ -14304,7 +14611,8 @@
       "video": "فيديو",
       "data": "البيانات",
       "utility": "فائدة"
-    }
+    },
+    "viewModeLabel": "طرق عرض العقد"
   },
   "missingKeyNodes": {
     "hidden_one": "{{count}} node يحتاج إلى مفتاح API لم تقم بإضافته.",
@@ -15398,7 +15706,7 @@
       "group": {
         "workflow-tools": "Workflow أداة",
         "agent-tools": "Agent أداة",
-        "simple-hidden": "لوحات"
+        "project": "المشروع"
       },
       "category": {
         "favorites": {
@@ -16594,11 +16902,6 @@
       "newFolderName": "اسم المجلد الجديد",
       "newFolder": "مجلد جديد...",
       "createError": "لا يمكن إنشاء المجلد: {{error}}"
-    },
-    "workflowTree": {
-      "workflows": "Workflows",
-      "searchPlaceholder": "بحث workflows",
-      "noWorkflows": "رقم workflows"
     }
   },
   "i18n-next42-assets-grid": {
@@ -16610,7 +16913,8 @@
       "retry": "أعد المحاولة",
       "clearSelection": "مسح التحديد",
       "resizeFolderPane": "تغيير حجم جزء المجلدات",
-      "showAllTypes": "إظهار جميع الأنواع"
+      "showAllTypes": "إظهار جميع الأنواع",
+      "moreOptions": "مزيد من خيارات المكتبة"
     },
     "selection": {
       "selected_one": "{{count}} تم تحديد العنصر",
@@ -16639,10 +16943,6 @@
         "favorites": {
           "title": "لا يوجد مفضلة بعد",
           "description": "قم بتمييز أحد الأصول بنجمة للعثور عليه هنا."
-        },
-        "workflow": {
-          "title": "لا توجد مخرجات من هذا workflow حتى الآن",
-          "description": "قم بتشغيل workflow لإنشاء الأصول، أو قم بإسقاط الملفات هنا لإضافة المدخلات."
         },
         "folder": {
           "title": "لا توجد أصول حتى الآن",
@@ -16694,13 +16994,18 @@
       "allAssets": "بحث في جميع الأصول",
       "currentFolder": "البحث في المجلد الحالي",
       "switchToLocal": "التبديل إلى البحث المحلي",
-      "switchToGlobal": "التبديل إلى البحث العالمي"
+      "switchToGlobal": "التبديل إلى البحث العالمي",
+      "compactPlaceholder": "بحث"
     },
     "filters": {
       "ariaLabel": "التصفية حسب نوع الملف",
       "allTypes": "جميع الأنواع",
       "collapseAll": "طي الكل",
-      "expandAll": "قم بتوسيع الكل"
+      "expandAll": "قم بتوسيع الكل",
+      "typeAll": "النوع: الكل ({{count}})",
+      "typeSelected": "{{type}} ({{count}})",
+      "clearType": "مسح",
+      "typeTrigger": "النوع"
     }
   },
   "i18n-next44-fablesynth-controls": {
@@ -17631,7 +17936,10 @@
         "effects": "التأثيرات",
         "lipsync": "ليبسينك",
         "admin": "المشرف",
-        "scenes": "مشاهد"
+        "scenes": "مشاهد",
+        "apps": "التطبيقات",
+        "workflows": "سير العمل",
+        "documents": "المستندات"
       }
     },
     "script": {
@@ -18151,7 +18459,8 @@
       "openLeftPanel": "افتح اللوحة اليسرى",
       "inspector": "مفتش",
       "inspectorPanel": "لوحة المفتش",
-      "resizeInspectorPanel": "تغيير حجم لوحة المفتش"
+      "resizeInspectorPanel": "تغيير حجم لوحة المفتش",
+      "browse": "تصفح"
     },
     "jobs": {
       "duration": {
@@ -20118,7 +20427,8 @@
       "extendSeconds_zero": "+{{count}} ثانية",
       "extendSeconds_two": "+{{count}} ثانية",
       "extendSeconds_few": "+{{count}} ثانية",
-      "extendSeconds_many": "+{{count}} ثانية"
+      "extendSeconds_many": "+{{count}} ثانية",
+      "attachFilesAndReferences": "إرفاق ملفات أو مراجع…"
     },
     "message": {
       "addToCanvas": "أضف إلى القماش",
@@ -21965,7 +22275,8 @@
     "signInChatGpt": "سجل دخولك بـ ChatGPT",
     "signingIn": "في انتظار تسجيل الدخول…",
     "signInFirst": "قم بتسجيل الدخول إلى {{agent}} على هذا الكمبيوتر للدردشة معه هنا.",
-    "connectHint": "يتيح لهم إنشاء workflows وإنشاء الوسائط وتحرير مشاريعك في NodeTool من المحطة الطرفية الخاصة بهم."
+    "connectHint": "يتيح لهم إنشاء workflows وإنشاء الوسائط وتحرير مشاريعك في NodeTool من المحطة الطرفية الخاصة بهم.",
+    "menuLabel": "استخدام NodeTool من Claude Code أو Codex"
   },
   "timelineClipPanels": {
     "noClip": "لم يتم تحديد أي مقطع",
@@ -22003,7 +22314,18 @@
     "ask": "اسأل",
     "saveFailed": "لا يمكن حفظ هذا الإذن.",
     "loadFailed": "تعذر تحميل قائمة الأدوات.",
-    "noMatches": "لا توجد أدوات تطابق بحثك."
+    "noMatches": "لا توجد أدوات تطابق بحثك.",
+    "expandAll": "توسيع الكل",
+    "collapseAll": "طي الكل",
+    "toolCount_one": "أداة واحدة ({{count}})",
+    "toolCount_other": "{{count}} أداة",
+    "allAsk": "اسأل في كل مرة",
+    "allAllowed": "الكل مسموح",
+    "allowedCount": "{{count}} مسموح",
+    "toolCount_zero": "{{count}} أداة",
+    "toolCount_two": "أداتان ({{count}})",
+    "toolCount_few": "{{count}} أدوات",
+    "toolCount_many": "{{count}} أداة"
   },
   "projectFolder": {
     "name": "مجلد المشروع",
@@ -22138,7 +22460,8 @@
       "nodeEditor": "Node محرر",
       "timeline": "الجدول الزمني",
       "desktop": "تطبيق سطح المكتب"
-    }
+    },
+    "currentDeviceNote": "تعرض هذه القائمة جلسات تطبيق سطح المكتب لا تسجيلات المتصفح. إنهاء جلسة هذا الكمبيوتر يسجّل الخروج من كل تطبيق سطح مكتب لـ NodeTool يعمل عليه."
   },
   "storyboardText": {
     "mode": "نص",
@@ -23027,7 +23350,16 @@
       "turnOff": "قم بإيقاف تشغيل البحث بالمعنى",
       "embedAgain": "تضمين مرة أخرى",
       "rebuild": "إعادة بناء الفهرس",
-      "providerHint": "لاستخدام نموذج الموفر، قم بتعيين الموفر والنموذج أعلاه. المقاطع المرسلة إلى ذلك المزود: {{count}}"
+      "providerHint": "لاستخدام نموذج الموفر، قم بتعيين الموفر والنموذج أعلاه. المقاطع المرسلة إلى ذلك المزود: {{count}}",
+      "builtInLocalModel": "نموذج محلي مدمج",
+      "builtInLocalImageModel": "نموذج صور محلي مدمج",
+      "indexedPassages": "{{count}} مقطع في الفهرس.",
+      "passagesSentToProvider": "المقاطع المرسلة إلى هذا المزود: {{count}}",
+      "providerSetupHint": "لاستخدام نموذج مزود بدلًا من ذلك، حدد المزود والنموذج أعلاه.",
+      "summaryKeyword": "البحث بالكلمات المفتاحية نشط · {{total}} عنصر مفهرس",
+      "summaryKeywordPartial": "البحث بالكلمات المفتاحية نشط · {{ready}} من {{total}} عنصر مفهرس",
+      "summarySemantic": "البحث بالمعنى نشط ({{model}}) · {{total}} عنصر مفهرس",
+      "summarySemanticPartial": "البحث بالمعنى نشط ({{model}}) · {{ready}} من {{total}} عنصر مفهرس"
     }
   },
   "blockout3d": {
@@ -23399,7 +23731,8 @@
       "creatingReferences_zero": "إنشاء {{count}} مراجع",
       "creatingReferences_two": "إنشاء {{count}} مراجع",
       "creatingReferences_few": "إنشاء {{count}} مراجع",
-      "creatingReferences_many": "إنشاء {{count}} مرجعا"
+      "creatingReferences_many": "إنشاء {{count}} مرجعا",
+      "openStoryboard": "فتح لوحة القصة"
     },
     "video": {
       "draft": "قم بصياغة الإيقاعات",
@@ -23640,14 +23973,28 @@
       "imageSecondary": "وصف ذلك. انها تهبط في وسائل الإعلام الخاصة بك.",
       "referenceLabel": "مرجع",
       "referenceSecondary": "شخصية أو مكان أو أسلوب أو دعامة لإعادة استخدامها.",
-      "sceneLabel": "المشهد",
-      "sceneSecondary": "لقطات على السبورة، مقطوعة على جدول زمني.",
       "toolLabel": "أداة",
       "toolSecondary": "نموذج يمكن لأي شخص استخدامه. تحرير يظهر workflow.",
       "blankLabel": "وثيقة فارغة",
       "blankSecondary": "Workflow، دردشة، نص، رسم، SVG، جدول زمني، نص، 3D والمزيد",
-      "moreLabel": "المزيد من المبتدئين",
-      "moreSecondary": "فيديو، سكريبت، كلام، workflow، لعبة، مزامنة الشفاه والمؤثرات."
+      "timelineLabel": "جدول زمني جديد",
+      "timelineSecondary": "رتّب المقاطع والصوت وقصّها بالتسلسل.",
+      "storyboardLabel": "لوحة قصة جديدة",
+      "storyboardSecondary": "خطّط اللقطات على اللوحة قبل القص.",
+      "workflowLabel": "سير عمل",
+      "workflowSecondary": "اربط عقد الذكاء الاصطناعي والوسائط على لوحة.",
+      "chatLabel": "دردشة",
+      "chatSecondary": "اطرح أسئلة أو ابنِ مع مساعد.",
+      "mediaLabel": "صورة أو فيديو أو صوت",
+      "mediaSecondary": "ولّد الوسائط أو حوّلها مباشرةً",
+      "timelineTitle": "جدول زمني",
+      "storyboardTitle": "لوحة قصة",
+      "appLabel": "تطبيق",
+      "appSecondary": "شاشة بسيطة يمكن لأي شخص تشغيلها.",
+      "startFromExample": "البدء من مثال",
+      "newGame": "لعبة جديدة",
+      "gameLabel": "لعبة",
+      "gameSecondary": "ابنِ لعبة ثنائية أو ثلاثية الأبعاد واختبر لعبها."
     },
     "modes": {
       "use": "استخدم",
@@ -23660,9 +24007,10 @@
     "scenes": {
       "title": "مشاهد",
       "subtitle": "لقطات على السبورة، مقطوعة على جدول زمني. مشهد واحد، وجهتا نظر.",
-      "new": "مشهد جديد",
       "emptyTitle": "لا توجد مشاهد بعد",
-      "emptyDescription": "مشهد يحمل لقطاتك. قم بتخطيطها على السبورة، ثم قم بقصها على جدول زمني."
+      "emptyDescription": "مشهد يحمل لقطاتك. قم بتخطيطها على السبورة، ثم قم بقصها على جدول زمني.",
+      "newTimeline": "جدول زمني جديد",
+      "newStoryboard": "لوحة قصة جديدة"
     },
     "filter": {
       "label": "عرض",
@@ -23680,7 +24028,8 @@
       "product": "زجاجة عطر زجاجية على حجر أسود مبلل، لقطة منتج في الاستوديو",
       "drone": "لقطة طائرة بدون طيار ترتفع فوق غابة صنوبر ضبابية عند شروق الشمس",
       "rain": "أمطار في أحد شوارع مدينة نيون ليلاً، دفع بطيء للكاميرا",
-      "theme": "نغمة بيانو هادئة مع أوتار ناعمة، 30 ثانية"
+      "theme": "نغمة بيانو هادئة مع أوتار ناعمة، 30 ثانية",
+      "openExample": "أو افتح مثالًا جاهزًا"
     },
     "take": {
       "edit": "تحرير"
@@ -23690,14 +24039,170 @@
       "location": "المواقع",
       "style": "الأنماط",
       "prop": "الدعائم"
+    }
+  },
+  "portal": {
+    "appsPage": {
+      "title": "التطبيقات",
+      "subtitle": "افتح تطبيقاتك الخاصة أو ابدأ من تطبيق مثال جاهز.",
+      "scopeLabel": "تصفية التطبيقات",
+      "scopeAll": "الكل",
+      "scopeMine": "تطبيقاتي",
+      "scopeExamples": "أمثلة",
+      "myAppsTitle": "تطبيقاتي",
+      "examplesTitle": "تطبيقات أمثلة",
+      "emptyMineTitle": "لا توجد تطبيقات بعد",
+      "emptyMineDescription": "أنشئ تطبيقًا لتحويل سير العمل إلى أداة مركّزة لفريقك.",
+      "operationCount_one": "إجراء واحد ({{count}})",
+      "operationCount_other": "{{count}} إجراء",
+      "createFailed": "تعذّر إنشاء التطبيق.",
+      "exampleBadge": "مثال",
+      "operationCount_zero": "{{count}} إجراء",
+      "operationCount_two": "إجراءان ({{count}})",
+      "operationCount_few": "{{count}} إجراءات",
+      "operationCount_many": "{{count}} إجراءً"
     },
-    "setting": {
-      "label": "وضع بسيط",
-      "description": "يعرض الصفحة الرئيسية الوسائط الخاصة بك بشريط واحد prompt، ويحتفظ الشريط بالوسائط والمراجع والمشاهد والأدوات والملفات. كل شيء آخر يبقى ضمن المزيد و+ جديد."
+    "workflowsPage": {
+      "title": "سير العمل",
+      "subtitle": "افتح سير عملك الخاص أو ابدأ من مثال جاهز.",
+      "searchPlaceholder": "ابحث في سير العمل بالاسم أو الوسم",
+      "searchLabel": "البحث في سير العمل",
+      "scopeLabel": "تصفية سير العمل",
+      "scopeAll": "الكل",
+      "scopeMine": "سير عملي",
+      "scopeExamples": "أمثلة",
+      "myWorkflowsTitle": "سير عملي",
+      "examplesTitle": "أمثلة سير العمل",
+      "count_one": "سير عمل واحد ({{count}})",
+      "count_other": "{{count}} سير عمل",
+      "nodeCount_one": "عقدة واحدة ({{count}})",
+      "nodeCount_other": "{{count}} عقدة",
+      "loading": "جارٍ تحميل سير العمل",
+      "loadErrorTitle": "تعذّر تحميل سير العمل",
+      "emptyMineTitle": "لا يوجد سير عمل بعد",
+      "emptyMineDescription": "أنشئ سير عمل لربط النماذج والمطالبات والأدوات على لوحة.",
+      "noSearchResultsTitle": "لا يوجد سير عمل يطابق بحثك",
+      "createFailed": "تعذّر إنشاء سير العمل.",
+      "untitled": "سير عمل بدون عنوان",
+      "exampleBadge": "مثال",
+      "count_zero": "{{count}} سير عمل",
+      "count_two": "سيرا عمل ({{count}})",
+      "count_few": "{{count}} مسارات عمل",
+      "count_many": "{{count}} سير عمل",
+      "nodeCount_zero": "{{count}} عقدة",
+      "nodeCount_two": "عقدتان ({{count}})",
+      "nodeCount_few": "{{count}} عقد",
+      "nodeCount_many": "{{count}} عقدة"
     },
-    "leave": {
-      "label": "مساحة عمل كاملة",
-      "notice": "الوضع البسيط معطل. أعد تشغيله مرة أخرى ضمن الإعدادات > المظهر."
+    "documentsPage": {
+      "eyebrow": "{{project}} · مستندات المشروع",
+      "title": "المستندات",
+      "subtitle": "لوحات القصص والجداول الزمنية وسير العمل والتطبيقات والسكربتات والرسومات والنماذج ثلاثية الأبعاد والألعاب في {{project}}.",
+      "startFromExample": "البدء من مثال",
+      "newDocument": "جديد",
+      "searchPlaceholder": "البحث في المستندات",
+      "filterLabel": "مرشحات أنواع المستندات",
+      "filters": {
+        "all": "الكل",
+        "storyboards": "لوحات القصص",
+        "timelines": "الجداول الزمنية",
+        "workflows": "سير العمل",
+        "apps": "التطبيقات",
+        "sketches": "الرسومات",
+        "text": "نصوص",
+        "model3d": "3D",
+        "games": "الألعاب",
+        "scripts": "السكربتات"
+      },
+      "types": {
+        "storyboard": "لوحة قصة",
+        "timeline": "جدول زمني",
+        "workflow": "سير عمل",
+        "application": "تطبيق",
+        "sketch": "رسم",
+        "svg": "SVG",
+        "text": "نص",
+        "script": "سيناريو",
+        "jsscript": "سكربت JS",
+        "model3d": "نموذج 3D",
+        "game": "لعبة"
+      },
+      "summaries": {
+        "storyboard": "لوحة قصة للمشهد",
+        "timeline": "جدول زمني للفيديو",
+        "workflow": "سير عمل بالعقد",
+        "application": "تطبيق مصغّر",
+        "sketch": "رسم بطبقات",
+        "svg": "رسم متجهي",
+        "text": "مستند نصي",
+        "script": "نص التعليق الصوتي",
+        "jsscript": "سكربت JavaScript",
+        "model3d": "نموذج ثلاثي الأبعاد",
+        "game": "لعبة قابلة للتشغيل"
+      },
+      "loadFailed": "تعذّر تحميل مستندات المشروع",
+      "loading": "جارٍ تحميل المستندات…",
+      "emptyTitle": "لا توجد مستندات في {{project}} بعد",
+      "emptyDescription": "أنشئ مستندًا جديدًا أو ابدأ من مثال جاهز.",
+      "noMatchesTitle": "لا توجد مستندات مطابقة في {{project}}",
+      "noMatchesDescription": "جرّب بحثًا مختلفًا أو امسح المرشحات النشطة.",
+      "clearFilters": "مسح المرشحات",
+      "listLabel": "مستندات المشروع",
+      "updated": "آخر تحديث {{time}}",
+      "open": "فتح",
+      "sortedByUpdated": "مرتّب حسب آخر تحديث",
+      "sort": {
+        "updated": "آخر تحديث",
+        "name": "الاسم أ–ي",
+        "type": "النوع",
+        "ariaLabel": "ترتيب المستندات: {{sort}}"
+      },
+      "view": {
+        "ariaLabel": "وضع العرض",
+        "grid": "عرض الشبكة",
+        "list": "عرض القائمة"
+      }
+    }
+  },
+  "timelineRedesign": {
+    "layout": {
+      "simple": "بسيط",
+      "edit": "تحرير",
+      "script": "سيناريو",
+      "audio": "صوت",
+      "custom": "مخصص",
+      "customDockable": "مخصص (قابل للإرساء)",
+      "saveLayoutAs": "حفظ التخطيط باسم…",
+      "resetLayout": "إعادة تعيين التخطيط",
+      "resizeLeftPane": "تغيير حجم اللوحة اليسرى",
+      "resizeRightPane": "تغيير حجم اللوحة اليمنى",
+      "closePanel": "إغلاق اللوحة",
+      "versionHistory": "سجل الإصدارات"
+    },
+    "preview": {
+      "moreOptions": "خيارات المعاينة",
+      "stepFrameHint": "←/→ انتقال بإطار",
+      "volume": "مستوى الصوت"
+    },
+    "toolbar": {
+      "moreTools": "مزيد من الأدوات",
+      "view": "عرض",
+      "barsRuler": "مسطرة الموازير",
+      "trackHeight": "ارتفاع المسار"
+    },
+    "trackHeader": {
+      "moreActions": "إجراءات المسار",
+      "targetTrack": "المسار الهدف",
+      "syncLock": "قفل المزامنة",
+      "effectsChain": "سلسلة المؤثرات",
+      "automation": "الأتمتة"
+    },
+    "inspector": {
+      "effectControls": "عناصر تحكم المؤثرات",
+      "motion": "الحركة",
+      "color": "اللون",
+      "ai": "الذكاء الاصطناعي",
+      "shot": "اللقطة"
     }
   }
 }

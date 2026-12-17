@@ -47,6 +47,48 @@ describe("surfaceServerTools", () => {
       expect(allowed?.has(name), name).toBe(false);
     }
   });
+
+  it("scopes entity_assistant to registered reference, asset, image-gen, model, and search tools", () => {
+    const allowed = surfaceServerTools("entity_assistant");
+    expect(allowed?.size).toBeGreaterThan(0);
+    const unknown = [...(allowed ?? [])].filter((name) => !capabilitySpec(name));
+    expect(unknown).toEqual([]);
+
+    for (const included of [
+      "list_entities",
+      "get_entity",
+      "create_entity",
+      "update_entity",
+      "delete_entity",
+      "apply_entities",
+      "view_image",
+      "list_assets",
+      "get_asset",
+      "generate_image",
+      "edit_image",
+      "critique_image",
+      "find_model",
+      "search"
+    ]) {
+      expect(allowed?.has(included), included).toBe(true);
+    }
+
+    for (const excluded of [
+      "render_timeline",
+      "edit_timeline",
+      "edit_native_game",
+      "create_workflow",
+      "run_workflow",
+      "edit_storyboard",
+      "edit_sketch",
+      "edit_script",
+      "create_app",
+      "browser"
+    ]) {
+      expect(capabilitySpec(excluded), excluded).toBeDefined();
+      expect(allowed?.has(excluded), excluded).toBe(false);
+    }
+  });
 });
 
 describe("createCapabilityRun allowedNames", () => {

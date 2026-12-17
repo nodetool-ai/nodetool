@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { appRouter } from "../src/trpc/router.js";
 import { createCallerFactory } from "../src/trpc/index.js";
 import type { Context } from "../src/trpc/context.js";
+import { serverModelInterfaces } from "../src/session/model-interfaces.js";
 
 // Mock @nodetool-ai/models — router orchestrates Asset static + instance methods.
 vi.mock("@nodetool-ai/models", async (orig) => {
@@ -552,6 +553,91 @@ describe("assets router", () => {
         caller.assets.recursive({ id: "root", page_size: 2, cursor: "nope" })
       ).rejects.toMatchObject({ code: "BAD_REQUEST" });
     });
+
+    it("walks every Asset.paginate page and does not truncate past 10,000 root assets", async () => {
+      const total = 10_001;
+      const firstBatch = Array.from({ length: 10_000 }, (_, i) =>
+        makeAsset({
+          id: `asset-${String(i).padStart(5, "0")}`,
+          parent_id: "root",
+          created_at: `2026-01-01T00:00:00.${String(i % 1000).padStart(3, "0")}Z`
+        })
+      );
+      const secondBatch = [
+        makeAsset({
+          id: "asset-10000",
+          parent_id: "root",
+          created_at: "2025-12-31T23:59:59.000Z"
+        })
+      ];
+      (Asset.paginate as ReturnType<typeof vi.fn>).mockImplementation(
+        async (_userId: string, opts?: { startKey?: string }) => {
+          if (!opts?.startKey) return [firstBatch, "cursor-page-2"];
+          if (opts.startKey === "cursor-page-2") return [secondBatch, ""];
+          return [[], ""];
+        }
+      );
+
+      const caller = createCaller(makeCtx());
+      const collected: string[] = [];
+      let cursor: string | undefined;
+      for (;;) {
+        const page = await caller.assets.recursive({
+          id: "root",
+          page_size: 5_000,
+          cursor
+        });
+        collected.push(...page.assets.map((asset) => asset.id));
+        if (!page.next) break;
+        cursor = page.next;
+      }
+
+      expect(collected).toHaveLength(total);
+      expect(new Set(collected).size).toBe(total);
+      expect(collected).toContain("asset-10000");
+    });
+  });
+
+  describe("listFolderAssets pagination", () => {
+    it("walks all Asset.paginate pages for folders and nested subfolders", async () => {
+      const rootFolder = makeAsset({ id: "dir-root", content_type: "folder" });
+      const subFolder = makeAsset({
+        id: "dir-sub",
+        parent_id: "dir-root",
+        content_type: "folder"
+      });
+      const f1 = makeAsset({ id: "f1", name: "charlie.png", parent_id: "dir-root" });
+      const f2 = makeAsset({ id: "f2", name: "alpha.png", parent_id: "dir-root" });
+      const f3 = makeAsset({ id: "f3", name: "bravo.png", parent_id: "dir-sub" });
+      const f4 = makeAsset({ id: "f4", name: "delta.png", parent_id: "dir-sub" });
+
+      (Asset.find as ReturnType<typeof vi.fn>).mockResolvedValue(rootFolder);
+      (Asset.paginate as ReturnType<typeof vi.fn>).mockImplementation(
+        async (_userId: string, opts?: { parentId?: string; startKey?: string }) => {
+          if (opts?.parentId === "dir-root") {
+            if (!opts.startKey) return [[f1], "root-p2"];
+            if (opts.startKey === "root-p2") return [[f2, subFolder], ""];
+          }
+          if (opts?.parentId === "dir-sub") {
+            if (!opts.startKey) return [[f3], "sub-p2"];
+            if (opts.startKey === "sub-p2") return [[f4], ""];
+          }
+          return [[], ""];
+        }
+      );
+
+      const ifaces = serverModelInterfaces();
+      const listed = await ifaces.listFolderAssets!({
+        userId: "user-1",
+        folderId: "dir-root"
+      });
+      expect(listed).toEqual([
+        { id: "f2", content_type: "image/png", name: "alpha.png" },
+        { id: "f3", content_type: "image/png", name: "bravo.png" },
+        { id: "f1", content_type: "image/png", name: "charlie.png" },
+        { id: "f4", content_type: "image/png", name: "delta.png" }
+      ]);
+    });
   });
 
   // ── search ──────────────────────────────────────────────────────
@@ -589,7 +675,7 @@ describe("assets router", () => {
       expect(result.is_global_search).toBe(true);
     });
 
-    it("forwards content_type, page_size, cursor, project and workflow", async () => {
+    it("forwards content_type, page_size, cursor, project, workflow and kind", async () => {
       searchMock().mockResolvedValue(found([]));
 
       const caller = createCaller(makeCtx());
@@ -599,7 +685,8 @@ describe("assets router", () => {
         page_size: 24,
         cursor: "24",
         project_id: "project-a",
-        workflow_id: "wf-1"
+        workflow_id: "wf-1",
+        kind: "entity"
       });
 
       expect(searchAssets).toHaveBeenCalledWith("user-1", "cat", {
@@ -607,9 +694,21 @@ describe("assets router", () => {
         limit: 24,
         cursor: "24",
         projectId: "project-a",
-        workflowId: "wf-1"
+        workflowId: "wf-1",
+        kinds: ["entity"]
       });
       expect(result.is_global_search).toBe(false);
+    });
+
+    it("rejects an invalid kind at the tRPC input boundary", async () => {
+      const caller = createCaller(makeCtx());
+      await expect(
+        caller.assets.search({
+          query: "",
+          kind: "not-a-valid-kind" as never
+        })
+      ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+      expect(searchAssets).not.toHaveBeenCalled();
     });
 
     it("claims loose rows for Personal before a search scoped to Personal", async () => {

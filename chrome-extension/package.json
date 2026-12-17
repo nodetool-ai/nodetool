@@ -1,9 +1,9 @@
 {
   "name": "nodetool-chrome-extension",
-  "version": "2.1.0",
+  "version": "3.0.1",
   "private": true,
   "type": "module",
-  "description": "Nodetool Chrome extension (MV3): a side-panel chat UI for a Nodetool server, plus a thin CDP relay between the user's logged-in Chrome and that server's live browser agent.",
+  "description": "Nodetool Chrome extension (MV3): a lightweight direct-WebSocket CDP relay connecting Chrome to a local Nodetool server.",
   "scripts": {
     "build": "vite build",
     "dev": "vite build --watch",
@@ -11,19 +11,8 @@
     "typecheck": "node ../scripts/run-tsc.mjs --noEmit",
     "clean": "rm -rf dist"
   },
-  "dependencies": {
-    "@tanstack/react-query": "5.101.0",
-    "msgpackr": "1.12.1",
-    "react": "19.2.7",
-    "react-dom": "19.2.7",
-    "react-markdown": "9.1.0",
-    "remark-gfm": "4.0.1"
-  },
   "devDependencies": {
     "@types/chrome": "0.0.287",
-    "@types/react": "19.2.17",
-    "@types/react-dom": "19.2.3",
-    "@vitejs/plugin-react": "4.7.0",
     "@typescript/native": "npm:typescript@7.0.2",
     "vite": "7.3.7",
     "vitest": "4.1.12"

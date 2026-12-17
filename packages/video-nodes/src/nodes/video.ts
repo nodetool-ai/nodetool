@@ -812,7 +812,17 @@ export class ReferenceToVideoNode extends BaseNode {
         if (bytes.length > 0) referenceImages.push(bytes);
       }
     }
-    if (referenceImages.length === 0 && referenceVideos.length === 0) {
+    const entities = await resolveEntities(this.entities, context);
+    const entityHasImage = entities.some(
+      (entity) =>
+        !!(entity as { image?: unknown }).image ||
+        (entity.reference_images?.length ?? 0) > 0
+    );
+    if (
+      referenceImages.length === 0 &&
+      referenceVideos.length === 0 &&
+      !entityHasImage
+    ) {
       throw new Error("Reference To Video requires at least one reference image or video.");
     }
     const { providerId, modelId } = modelConfig(this.serialize());
@@ -833,7 +843,7 @@ export class ReferenceToVideoNode extends BaseNode {
           ),
           use_reference_video_audio: this.use_reference_video_audio,
           negative_prompt: this.negative_prompt,
-          entities: await resolveEntities(this.entities, context),
+          entities,
           duration_seconds: Number(this.duration ?? 0) || undefined,
           aspect_ratio: this.aspect_ratio,
           resolution: this.resolution,

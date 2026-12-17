@@ -16,6 +16,7 @@ import { countCloudDrafts, type DraftCounts } from "../../lib/cloud/waitingDraft
 import {
   AlertBanner,
   Caption,
+  Card,
   EditorButton,
   FlexColumn,
   FlexRow,
@@ -130,60 +131,91 @@ const CloudAccountSettings: React.FC = () => {
 
   return (
     <div className="settings-section">
-      <Text size="big" id="cloud-account" className="settings-heading">
+      <Text component="h2" size="big" id="cloud-account" className="settings-heading">
         {t("cloudAccount.title")}
       </Text>
-      <FlexColumn gap={SPACING.lg}>
-        <Text className="description">{t("cloudAccount.description")}</Text>
+      <div className="settings-item">
+        <FlexColumn gap={SPACING.xl}>
+          <Text className="description">{t("cloudAccount.description")}</Text>
 
-        {account && !account.available && (
-          <AlertBanner severity="info">{t("cloudAccount.unavailable")}</AlertBanner>
-        )}
-        {account && account.available && !account.cloudAvailable && (
-          <AlertBanner severity="info">
-            {account.message || t("cloudAccount.cloudOff")}
-          </AlertBanner>
-        )}
-        {account && account.available && !account.keychainAvailable && (
-          <AlertBanner severity="warning">{t("cloudAccount.noKeychain")}</AlertBanner>
-        )}
+          {account && !account.available && (
+            <AlertBanner severity="info">{t("cloudAccount.unavailable")}</AlertBanner>
+          )}
+          {account && account.available && !account.cloudAvailable && (
+            <AlertBanner severity="info">
+              {account.message || t("cloudAccount.cloudOff")}
+            </AlertBanner>
+          )}
+          {account && account.available && !account.keychainAvailable && (
+            <AlertBanner severity="warning">{t("cloudAccount.noKeychain")}</AlertBanner>
+          )}
 
-        {account && account.available && (
-          <FlexColumn gap={SPACING.xs}>
-            <Text>{status}</Text>
-            {account.serverOrigin && (
-              <Caption>
-                {t("cloudAccount.server", { server: account.serverOrigin })}
-              </Caption>
-            )}
-            {account.cloudAvailable &&
-              account.state !== "signedIn" &&
-              account.message && <Caption>{account.message}</Caption>}
-          </FlexColumn>
-        )}
+          {account && account.available && (
+            <Card variant="outlined" padding="spacious" radius="lg">
+              <FlexColumn gap={SPACING.lg}>
+                <FlexRow align="center" justify="space-between" gap={SPACING.lg} wrap>
+                  <FlexColumn gap={SPACING.xs} sx={{ flex: 1, minWidth: 0 }}>
+                    <Text>{status}</Text>
+                    {account.serverOrigin && (
+                      <Caption size="small" color="secondary">
+                        {t("cloudAccount.server", { server: account.serverOrigin })}
+                      </Caption>
+                    )}
+                    {account.cloudAvailable &&
+                      account.state !== "signedIn" &&
+                      account.message && (
+                        <Caption size="small" color="secondary">
+                          {account.message}
+                        </Caption>
+                      )}
+                  </FlexColumn>
 
-        {canUse && (
-          <FlexRow gap={SPACING.sm} align="center">
-            {account.state === "signedOut" && (
-              <EditorButton variant="contained" onClick={handleSignIn}>
-                {t("cloudAccount.signIn")}
-              </EditorButton>
-            )}
-            {account.state === "signingIn" && (
-              <EditorButton variant="outlined" onClick={handleCancel}>
-                {t("cloudAccount.cancel")}
-              </EditorButton>
-            )}
-            {account.state === "signedIn" && (
-              <EditorButton variant="outlined" onClick={() => void handleSignOut()}>
-                {t("cloudAccount.signOut")}
-              </EditorButton>
-            )}
-          </FlexRow>
-        )}
-        {canUse && account.state === "signedIn" && (
-          <Caption>{t("cloudAccount.signOutNote")}</Caption>
-        )}
+                  {canUse && (
+                    <FlexRow gap={SPACING.md} align="center" sx={{ flexShrink: 0 }}>
+                      {account.state === "signedOut" && (
+                        <EditorButton
+                          variant="contained"
+                          size="small"
+                          onClick={handleSignIn}
+                          sx={{ whiteSpace: "nowrap" }}
+                        >
+                          {t("cloudAccount.signIn")}
+                        </EditorButton>
+                      )}
+                      {account.state === "signingIn" && (
+                        <EditorButton
+                          variant="outlined"
+                          color="inherit"
+                          size="small"
+                          onClick={handleCancel}
+                          sx={{ whiteSpace: "nowrap" }}
+                        >
+                          {t("cloudAccount.cancel")}
+                        </EditorButton>
+                      )}
+                      {account.state === "signedIn" && (
+                        <EditorButton
+                          variant="outlined"
+                          color="inherit"
+                          size="small"
+                          onClick={() => void handleSignOut()}
+                          sx={{ whiteSpace: "nowrap" }}
+                        >
+                          {t("cloudAccount.signOut")}
+                        </EditorButton>
+                      )}
+                    </FlexRow>
+                  )}
+                </FlexRow>
+
+                {canUse && account.state === "signedIn" && (
+                  <Caption size="small" color="secondary" sx={{ lineHeight: 1.5 }}>
+                    {t("cloudAccount.signOutNote")}
+                  </Caption>
+                )}
+              </FlexColumn>
+            </Card>
+          )}
 
         {account && signOutCounts !== undefined && (
           <CloudSignOutDialog
@@ -205,7 +237,8 @@ const CloudAccountSettings: React.FC = () => {
             {error}
           </ErrorBanner>
         )}
-      </FlexColumn>
+        </FlexColumn>
+      </div>
     </div>
   );
 };

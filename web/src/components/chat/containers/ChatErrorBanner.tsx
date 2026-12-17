@@ -13,6 +13,7 @@
  */
 import { memo, useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
+import ExtensionOutlinedIcon from "@mui/icons-material/ExtensionOutlined";
 
 import {
   latestRecentFailure,
@@ -31,6 +32,10 @@ import {
   Text
 } from "../../ui_primitives";
 import { useAlternativeLanguageModel } from "../../../hooks/useAlternativeLanguageModel";
+import {
+  isChromeExtensionError,
+  openBrowserExtensionSettings
+} from "../../../lib/chromeExtensionProvider";
 import {
   REPEAT_FAILURE_THRESHOLD,
   providerBillingUrl,
@@ -126,9 +131,23 @@ const ChatErrorBanner = ({
       : summary.provider ??
         (model ? `${model.provider}/${model.id}` : t("providerFailure.genericTarget"));
 
+  const isExtensionFailure = isChromeExtensionError(error);
+
   const retryButton = onRetry && !repeated && (
     <EditorButton density="compact" onClick={onRetry}>
       {t("i18n-next11.chat.retry")}
+    </EditorButton>
+  );
+
+  const extensionButton = isExtensionFailure && (
+    <EditorButton
+      density="compact"
+      variant="outlined"
+      color="inherit"
+      startIcon={<ExtensionOutlinedIcon />}
+      onClick={openBrowserExtensionSettings}
+    >
+      {t("screens4_6.settings.sidebar.items.browserExtension")}
     </EditorButton>
   );
 
@@ -148,6 +167,7 @@ const ChatErrorBanner = ({
           >
             {error}
           </Text>
+          {extensionButton}
           <ProviderFailureReportButton errorText={error} />
           {retryButton}
         </FlexRow>
@@ -193,6 +213,7 @@ const ChatErrorBanner = ({
               {t("providerFailure.openKeys")}
             </EditorButton>
           )}
+          {extensionButton}
           {billingUrl && (
             <EditorButton density="compact" onClick={handleOpenBilling}>
               {summary.category === "quota"

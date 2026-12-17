@@ -5,6 +5,7 @@
 #include <QVariantList>
 #include <QtQmlIntegration/qqmlintegration.h>
 #include <memory>
+#include <stop_token>
 
 // UI thread only. Background entity fetches post back through m_receiver.
 class EntityReferenceController : public QObject {
@@ -43,4 +44,6 @@ private:
     quint64 m_revision = 0;
     // Shared with detached reload workers via weak_ptr so UI dispatch synchronizes with destruction.
     std::shared_ptr<nodetool::qt::Receiver> m_receiver;
+    // Shared with worker threads so reconfigure/reload/destructor cancels in-flight pagination.
+    std::shared_ptr<std::stop_source> m_workStop;
 };

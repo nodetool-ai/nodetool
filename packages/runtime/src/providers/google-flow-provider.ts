@@ -92,6 +92,16 @@ const VIDEO_TIMEOUT_MS = 15 * 60_000;
 const DOWNLOAD_TIMEOUT_MS = 180_000;
 const MISSING_TILE_GRACE_MS = 15_000;
 const MAX_POLL_FAILURES = 5;
+const PICKER_SETTLE_INTERVAL_MS = 150;
+const PICKER_SETTLE_MAX_READS = 3;
+const PICKER_RETRY_SELECTION_MS = 2_000;
+const UPLOAD_INPUT_WAIT_MS = 200;
+const BOX_IMAGES_SELECTOR = `${PROMPT_BOX} img, flow-ingredient-bar img`;
+const REFERENCE_CHIP_SELECTOR = "flow-ingredient-bar flow-ingredient-chip.reference-ingredient-chip";
+const INLINE_CHIP_SELECTOR =
+  'img, [contenteditable="false"], [data-media-id], [data-testid*="ingredient"], flow-ingredient-chip, mat-chip';
+const BLOCKING_DIALOG_KEYWORDS =
+  "rights to use|terms of service|privacy|verify you|captcha|sign in|log in|agree and continue|consent|policy violation|not available|upgrade";
 const MAX_REFERENCE_IMAGES = 10;
 /** Default maximum concurrent Flow tabs (matches Storyboard batch concurrency). */
 export const MAX_CONCURRENT_IMAGE_TABS = DEFAULT_MAX_CONCURRENT_TABS;
@@ -228,9 +238,19 @@ interface BlockingState {
  * Inspect the page for a visible reCAPTCHA challenge or blocking modal dialog.
  * Never interacts with or attempts to solve a challenge: throws immediately so
  * the user can complete it directly in Chrome.
+ *
+ * When `allowMediaPicker` is true (while Flow's own ingredient/frame picker is
+ * intentionally open), ignores Flow's own media picker overlay even if Angular
+ * renders it with `role="dialog"` or inside `mat-dialog-container`, while still
+ * aborting on any confirmation, rights, consent, sign-in, or CAPTCHA modal.
  */
-async function assertNoBlockingChallenge(ctx: FlowTabContext): Promise<void> {
+async function assertNoBlockingChallenge(
+  ctx: FlowTabContext,
+  options?: { allowMediaPicker?: boolean }
+): Promise<void> {
+  const allowMediaPicker = Boolean(options?.allowMediaPicker);
   const state = await evaluate<BlockingState>(ctx, `/*nt:flow:check-block*/ (() => {
+    const blockingRe = new RegExp(${JSON.stringify(BLOCKING_DIALOG_KEYWORDS)}, "i");
     const captchaFrame = [...document.querySelectorAll('iframe[src*="recaptcha"]')].find((f) => {
       const src = f.getAttribute("src") || "";
       if (!src.includes("bframe")) return false;
@@ -241,13 +261,25 @@ async function assertNoBlockingChallenge(ctx: FlowTabContext): Promise<void> {
     const dialog = [...document.querySelectorAll('[role="dialog"], mat-dialog-container')].find((el) => {
       const rect = el.getBoundingClientRect();
       const style = window.getComputedStyle(el);
-      return rect.width > 20 && rect.height > 20 && style.visibility !== "hidden" && style.display !== "none" && Number(style.opacity || "1") > 0.2;
+      if (!(rect.width > 20 && rect.height > 20 && style.visibility !== "hidden" && style.display !== "none" && Number(style.opacity || "1") > 0.2)) {
+        return false;
+      }
+      if (${JSON.stringify(allowMediaPicker)}) {
+        const text = (el.innerText || el.textContent || "").trim();
+        const isPickerOverlay =
+          [...el.querySelectorAll("button")].some((b) => /upload media|add to prompt/i.test(b.innerText || b.textContent || "")) ||
+          Boolean(el.querySelector('input[type="file"]'));
+        if (isPickerOverlay && !blockingRe.test(text)) {
+          return false;
+        }
+      }
+      return true;
     });
     const snackbar = document.querySelector(".mat-mdc-snack-bar-container, [role=alert]");
-    const snackText = snackbar ? (snackbar.innerText || "").trim() : "";
+    const snackText = snackbar ? (snackbar.innerText || snackbar.textContent || "").trim() : "";
     return {
       captcha: Boolean(captchaFrame),
-      dialog: dialog ? (dialog.innerText || "").trim().slice(0, 300) : null,
+      dialog: dialog ? (dialog.innerText || dialog.textContent || "").trim().slice(0, 300) : null,
       snackbar: snackText ? snackText.slice(0, 300) : null
     };
   })()`);
@@ -263,22 +295,170 @@ async function assertNoBlockingChallenge(ctx: FlowTabContext): Promise<void> {
   }
 }
 
-/** Issue a trusted CDP click on the center of `selector`, falling back to `.click()` in tests without `clickAt`. */
-async function trustedClick(ctx: FlowTabContext, selector: string, label: string): Promise<void> {
-  const rect = await evaluate<{ x: number; y: number } | null>(ctx, `/*nt:flow:rect*/ (() => {
-    const el = document.querySelector(${JSON.stringify(selector)});
-    if (!el) return null;
-    const b = el.getBoundingClientRect();
-    if (b.width <= 0 || b.height <= 0) return null;
-    return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
-  })()`);
-  if (!rect) {
-    throw new Error(`Google Flow ${label} was not visible (${selector})`);
+let submitFocusTail: Promise<void> = Promise.resolve();
+
+/**
+ * Serialize only the brief foreground-focus + trusted submit click section across
+ * concurrent Flow tabs so Tab B never steals focus during Tab A's settle window.
+ */
+async function withSubmitFocusLock<T>(
+  signal: AbortSignal | undefined,
+  fn: () => Promise<T>
+): Promise<T> {
+  signal?.throwIfAborted();
+  const prev = submitFocusTail;
+  let release!: () => void;
+  submitFocusTail = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+
+  let acquired = false;
+  try {
+    if (signal) {
+      let onAbort: (() => void) | undefined;
+      try {
+        await Promise.race([
+          prev,
+          new Promise<never>((_, reject) => {
+            onAbort = () => reject(signal.reason ?? new Error("Aborted"));
+            signal.addEventListener("abort", onAbort, { once: true });
+          })
+        ]);
+      } finally {
+        if (onAbort) signal.removeEventListener("abort", onAbort);
+      }
+      signal.throwIfAborted();
+    } else {
+      await prev;
+    }
+    acquired = true;
+    return await fn();
+  } finally {
+    if (acquired) {
+      release();
+    } else {
+      void prev.finally(release);
+    }
   }
+}
+
+/**
+ * Issue a trusted CDP click on the center of `selector`.
+ *
+ * Tries `clickAt` directly first with zero focus/tab-switch (active tabs in
+ * unfocused/occluded Chrome windows still accept trusted CDP input). Only if
+ * Chrome dropped the event (inactive background tab) does it activate the tab
+ * via `bringToFront` and retry `clickAt`, falling back to `el.click()` only if
+ * the second attempt still did not deliver a click.
+ */
+export async function trustedClick(
+  ctx: FlowTabContext,
+  selector: string,
+  label: string
+): Promise<void> {
   const activeTab = ctx.slot.tab;
+
+  const tryClickAtOnce = async (allowSyntheticFallback: boolean): Promise<boolean> => {
+    const rect = await evaluate<{ x: number; y: number } | null>(ctx, `/*nt:flow:rect*/ (() => {
+      for (const lp of document.querySelectorAll("flow-loading-page.loading-page-fade-out")) {
+        const animationName = getComputedStyle(lp).animationName || "";
+        const event =
+          typeof AnimationEvent === "function"
+            ? new AnimationEvent("animationend", { animationName, bubbles: true })
+            : new Event("animationend", { bubbles: true });
+        lp.dispatchEvent(event);
+        if (lp.isConnected) {
+          lp.style.pointerEvents = "none";
+        }
+      }
+      const el = document.querySelector(${JSON.stringify(selector)});
+      if (!el) return null;
+      const b = el.getBoundingClientRect();
+      if (b.width <= 0 || b.height <= 0) return null;
+      const prev = window.__ntTrustedClick;
+      if (prev && typeof prev.cleanup === "function") prev.cleanup();
+      const tracker = { delivered: false, el, cleanup: () => {} };
+      const onClick = () => {
+        tracker.delivered = true;
+      };
+      el.addEventListener("click", onClick, { capture: true, once: true });
+      tracker.cleanup = () => {
+        el.removeEventListener("click", onClick, true);
+      };
+      window.__ntTrustedClick = tracker;
+      return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+    })()`);
+    if (!rect) {
+      throw new Error(`Google Flow ${label} was not visible (${selector})`);
+    }
+    let cleanedUp = false;
+    try {
+      await activeTab.clickAt!(rect.x, rect.y, ctx.signal);
+      const delivered = await evaluate<boolean>(ctx, `/*nt:flow:click-fallback*/ (() => {
+        const tracker = window.__ntTrustedClick;
+        delete window.__ntTrustedClick;
+        if (!tracker) return false;
+        if (typeof tracker.cleanup === "function") tracker.cleanup();
+        if (tracker.delivered) return true;
+        if (${JSON.stringify(allowSyntheticFallback)} && tracker.el && tracker.el.isConnected) {
+          tracker.el.click();
+          return true;
+        }
+        return false;
+      })()`);
+      cleanedUp = true;
+      return delivered;
+    } finally {
+      if (!cleanedUp) {
+        try {
+          await activeTab.evaluate(`/*nt:flow:click-fallback*/ (() => {
+            const tracker = window.__ntTrustedClick;
+            delete window.__ntTrustedClick;
+            if (tracker && typeof tracker.cleanup === "function") tracker.cleanup();
+            return false;
+          })()`);
+        } catch {
+          // Best-effort cleanup if the tab closed or detached.
+        }
+      }
+    }
+  };
+
   if (activeTab.clickAt) {
-    await activeTab.clickAt(rect.x, rect.y, ctx.signal);
+    await withSubmitFocusLock(ctx.signal, async () => {
+      // Attempt 1: zero focus, zero tab switch.
+      const delivered = await tryClickAtOnce(!activeTab.bringToFront);
+      if (delivered || !activeTab.bringToFront) {
+        return;
+      }
+      // Attempt 2: tab was inactive (tab.active === false) so Chrome dropped clickAt;
+      // activate only the tab inside Chrome and retry clickAt, falling back to el.click() if still dropped.
+      await activeTab.bringToFront(ctx.signal);
+      await sleep(150, ctx.signal);
+      await tryClickAtOnce(true);
+    });
   } else {
+    const rect = await evaluate<{ x: number; y: number } | null>(ctx, `/*nt:flow:rect*/ (() => {
+      for (const lp of document.querySelectorAll("flow-loading-page.loading-page-fade-out")) {
+        const animationName = getComputedStyle(lp).animationName || "";
+        const event =
+          typeof AnimationEvent === "function"
+            ? new AnimationEvent("animationend", { animationName, bubbles: true })
+            : new Event("animationend", { bubbles: true });
+        lp.dispatchEvent(event);
+        if (lp.isConnected) {
+          lp.style.pointerEvents = "none";
+        }
+      }
+      const el = document.querySelector(${JSON.stringify(selector)});
+      if (!el) return null;
+      const b = el.getBoundingClientRect();
+      if (b.width <= 0 || b.height <= 0) return null;
+      return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+    })()`);
+    if (!rect) {
+      throw new Error(`Google Flow ${label} was not visible (${selector})`);
+    }
     await evaluate(ctx, `/*nt:flow:fallback-click*/ (() => {
       const el = document.querySelector(${JSON.stringify(selector)});
       if (el) el.click();
@@ -308,6 +488,7 @@ interface FlowPageStatus {
   firstProjectHref: string | null;
   projectHrefs?: string[];
   hasNewProjectButton: boolean;
+  hasProjectsTab?: boolean;
 }
 
 const PROJECT_PATH_RE = /^\/project\/([^/?#]+)/;
@@ -320,8 +501,15 @@ function readFlowPageStatus(ctx: FlowTabContext): Promise<FlowPageStatus> {
     );
     const projectLinks = [...document.querySelectorAll('a[aria-label="Open project"]')];
     const projectHrefs = projectLinks.map((a) => a.href).filter(Boolean);
-    const newBtn = [...document.querySelectorAll("button")].find((b) =>
-      b.querySelector("mat-icon")?.textContent?.trim() === "add" && /new project/i.test(b.innerText || "")
+    const newBtn =
+      document.querySelector("button.projects-grid-new-project-button") ||
+      [...document.querySelectorAll("button")].find((b) =>
+        b.querySelector("mat-icon")?.textContent?.trim() === "add" && /new project/i.test(b.innerText || "")
+      );
+    const projectsTab = [...document.querySelectorAll('button[role="tab"]')].find((b) =>
+      b.getAttribute("aria-selected") !== "true" &&
+      (b.querySelector("mat-icon")?.textContent?.trim() === "grid_view" ||
+        /\\bprojects\\b/i.test(b.innerText || b.textContent || ""))
     );
     return {
       href: location.href,
@@ -329,7 +517,8 @@ function readFlowPageStatus(ctx: FlowTabContext): Promise<FlowPageStatus> {
       signedIn,
       firstProjectHref: projectHrefs[0] ?? null,
       projectHrefs,
-      hasNewProjectButton: Boolean(newBtn)
+      hasNewProjectButton: Boolean(newBtn),
+      hasProjectsTab: Boolean(projectsTab)
     };
   })()`);
 }
@@ -381,86 +570,161 @@ async function ensureProjectComposerReady(ctx: FlowTabContext): Promise<void> {
       }
     }
 
-    const candidateHrefs =
-      status.projectHrefs && status.projectHrefs.length > 0
-        ? status.projectHrefs
-        : status.firstProjectHref
-          ? [status.firstProjectHref]
-          : [];
-    const unclaimedHref = candidateHrefs.find((href) => {
-      const candidateId = projectIdOf(href);
-      return candidateId !== null && !otherClaimed.has(candidateId);
-    });
+    const pickUnclaimedHref = (pageStatus: FlowPageStatus): string | undefined => {
+      const candidateHrefs =
+        pageStatus.projectHrefs && pageStatus.projectHrefs.length > 0
+          ? pageStatus.projectHrefs
+          : pageStatus.firstProjectHref
+            ? [pageStatus.firstProjectHref]
+            : [];
+      return candidateHrefs.find((href) => {
+        const candidateId = projectIdOf(href);
+        return candidateId !== null && !otherClaimed.has(candidateId);
+      });
+    };
 
-    const navigateAndVerifyProject = async (href: string): Promise<string> => {
-      await ctx.slot.tab.navigate(href, ctx.signal);
-      const after = await readFlowPageStatus(ctx);
-      if (!after.signedIn) {
-        throw new Error(
-          `Google Flow is not signed in. Open ${BASE_URL} in Chrome, sign in, and try again`
-        );
+    let unclaimedHref = pickUnclaimedHref(status);
+
+    // Newly opened Flow tabs expose window.WIZ_global_data in SSR HTML (signedIn: true)
+    // before Angular hydrates <flow-home-page>. Poll for home UI or project redirect first.
+    if (!unclaimedHref && !status.hasNewProjectButton && !status.hasProjectsTab) {
+      const hydrated = await poll<boolean>(
+        ctx,
+        `/*nt:flow:home-ready*/ Boolean(
+          /^\\/project\\/([^/?#]+)/.test(location.pathname) ||
+          document.querySelector('a[aria-label="Open project"]') ||
+          document.querySelector("button.projects-grid-new-project-button") ||
+          [...document.querySelectorAll("button")].find((b) =>
+            b.querySelector("mat-icon")?.textContent?.trim() === "add" && /new project/i.test(b.innerText || "")
+          ) ||
+          [...document.querySelectorAll('button[role="tab"]')].find((b) =>
+            b.getAttribute("aria-selected") !== "true" &&
+            (b.querySelector("mat-icon")?.textContent?.trim() === "grid_view" ||
+              /\\bprojects\\b/i.test(b.innerText || b.textContent || ""))
+          )
+        )`,
+        READY_TIMEOUT_MS
+      );
+      if (hydrated) {
+        status = await readFlowPageStatus(ctx);
+        if (!status.signedIn) {
+          throw new Error(
+            `Google Flow is not signed in. Open ${BASE_URL} in Chrome, sign in, and try again`
+          );
+        }
+        assignedProjectId = projectIdOf(status.pathname);
+        unclaimedHref = pickUnclaimedHref(status);
       }
-      const actualId = projectIdOf(after.pathname);
-      if (!actualId || otherClaimed.has(actualId)) {
+    }
+
+    if (assignedProjectId && !otherClaimed.has(assignedProjectId)) {
+      // Flow redirected straight into an isolated project during hydration.
+    } else {
+      if (!unclaimedHref && !status.hasNewProjectButton && status.hasProjectsTab) {
+        const clickedProjectsTab = await evaluate<boolean>(ctx, `/*nt:flow:projects-tab*/ (() => {
+          const tab = [...document.querySelectorAll('button[role="tab"]')].find((b) =>
+            b.getAttribute("aria-selected") !== "true" &&
+            (b.querySelector("mat-icon")?.textContent?.trim() === "grid_view" ||
+              /\\bprojects\\b/i.test(b.innerText || b.textContent || ""))
+          );
+          if (!tab) return false;
+          tab.click();
+          return true;
+        })()`);
+        if (clickedProjectsTab) {
+          await poll<boolean>(
+            ctx,
+            `/*nt:flow:projects-ready*/ Boolean(
+              document.querySelector('a[aria-label="Open project"]') ||
+              document.querySelector("button.projects-grid-new-project-button") ||
+              [...document.querySelectorAll("button")].find((b) =>
+                b.querySelector("mat-icon")?.textContent?.trim() === "add" && /new project/i.test(b.innerText || "")
+              )
+            )`,
+            READY_TIMEOUT_MS
+          );
+          status = await readFlowPageStatus(ctx);
+          if (!status.signedIn) {
+            throw new Error(
+              `Google Flow is not signed in. Open ${BASE_URL} in Chrome, sign in, and try again`
+            );
+          }
+          unclaimedHref = pickUnclaimedHref(status);
+        }
+      }
+
+      const navigateAndVerifyProject = async (href: string): Promise<string> => {
+        await ctx.slot.tab.navigate(href, ctx.signal);
+        const after = await readFlowPageStatus(ctx);
+        if (!after.signedIn) {
+          throw new Error(
+            `Google Flow is not signed in. Open ${BASE_URL} in Chrome, sign in, and try again`
+          );
+        }
+        const actualId = projectIdOf(after.pathname);
+        if (!actualId || otherClaimed.has(actualId)) {
+          throw new Error(
+            "Could not open an isolated Google Flow project for concurrent generation. Open another project at https://flow.google.com and try again"
+          );
+        }
+        return actualId;
+      };
+
+      const createFreshProject = async (): Promise<string> => {
+        await evaluate(ctx, `/*nt:flow:new-project*/ (() => {
+          const btn =
+            document.querySelector("button.projects-grid-new-project-button") ||
+            [...document.querySelectorAll("button")].find((b) =>
+              b.querySelector("mat-icon")?.textContent?.trim() === "add" && /new project/i.test(b.innerText || "")
+            );
+          if (btn) btn.click();
+          return Boolean(btn);
+        })()`);
+        const entered = await poll<string | boolean>(
+          ctx,
+          `/*nt:flow:project-url*/ (() => {
+            const m = /^\\/project\\/([^/?#]+)/.exec(location.pathname);
+            const taken = new Set(${JSON.stringify([...otherClaimed])});
+            return m && !taken.has(m[1]) ? location.pathname : null;
+          })()`,
+          READY_TIMEOUT_MS
+        );
+        if (!entered) {
+          throw new Error(
+            "Could not open a Google Flow project. Open a project at https://flow.google.com and try again"
+          );
+        }
+        const enteredId = typeof entered === "string" ? projectIdOf(entered) : null;
+        if (enteredId && !otherClaimed.has(enteredId)) {
+          return enteredId;
+        }
+        const afterStatus = await readFlowPageStatus(ctx);
+        const actualId = projectIdOf(afterStatus.pathname);
+        if (actualId && !otherClaimed.has(actualId)) {
+          return actualId;
+        }
         throw new Error(
           "Could not open an isolated Google Flow project for concurrent generation. Open another project at https://flow.google.com and try again"
         );
-      }
-      return actualId;
-    };
+      };
 
-    const createFreshProject = async (): Promise<string> => {
-      await evaluate(ctx, `/*nt:flow:new-project*/ (() => {
-        const btn = [...document.querySelectorAll("button")].find((b) =>
-          b.querySelector("mat-icon")?.textContent?.trim() === "add" && /new project/i.test(b.innerText || "")
-        );
-        if (btn) btn.click();
-        return Boolean(btn);
-      })()`);
-      const entered = await poll<string | boolean>(
-        ctx,
-        `/*nt:flow:project-url*/ (() => {
-          const m = /^\\/project\\/([^/?#]+)/.exec(location.pathname);
-          const taken = new Set(${JSON.stringify([...otherClaimed])});
-          return m && !taken.has(m[1]) ? location.pathname : null;
-        })()`,
-        READY_TIMEOUT_MS
-      );
-      if (!entered) {
-        throw new Error(
-          "Could not open a Google Flow project. Open a project at https://flow.google.com and try again"
-        );
-      }
-      const enteredId = typeof entered === "string" ? projectIdOf(entered) : null;
-      if (enteredId && !otherClaimed.has(enteredId)) {
-        return enteredId;
-      }
-      const afterStatus = await readFlowPageStatus(ctx);
-      const actualId = projectIdOf(afterStatus.pathname);
-      if (actualId && !otherClaimed.has(actualId)) {
-        return actualId;
-      }
-      throw new Error(
-        "Could not open an isolated Google Flow project for concurrent generation. Open another project at https://flow.google.com and try again"
-      );
-    };
-
-    if (otherClaimed.size === 0) {
-      if (unclaimedHref) {
-        assignedProjectId = await navigateAndVerifyProject(unclaimedHref);
+      if (otherClaimed.size === 0) {
+        if (unclaimedHref) {
+          assignedProjectId = await navigateAndVerifyProject(unclaimedHref);
+        } else if (status.hasNewProjectButton) {
+          assignedProjectId = await createFreshProject();
+        } else {
+          throw new Error("Open a project in your https://flow.google.com Chrome tab and try again");
+        }
       } else if (status.hasNewProjectButton) {
         assignedProjectId = await createFreshProject();
+      } else if (unclaimedHref) {
+        assignedProjectId = await navigateAndVerifyProject(unclaimedHref);
       } else {
-        throw new Error("Open a project in your https://flow.google.com Chrome tab and try again");
+        throw new Error(
+          "Could not open an isolated Google Flow project for concurrent generation. Create another project at https://flow.google.com and try again"
+        );
       }
-    } else if (status.hasNewProjectButton) {
-      assignedProjectId = await createFreshProject();
-    } else if (unclaimedHref) {
-      assignedProjectId = await navigateAndVerifyProject(unclaimedHref);
-    } else {
-      throw new Error(
-        "Could not open an isolated Google Flow project for concurrent generation. Create another project at https://flow.google.com and try again"
-      );
     }
   }
 
@@ -509,11 +773,19 @@ async function ensureProjectComposerReady(ctx: FlowTabContext): Promise<void> {
 
   // Ensure the "All media" view is active so newly created image/video tiles appear in the grid.
   await evaluate(ctx, `/*nt:flow:all-media*/ (() => {
-    const item = [...document.querySelectorAll("mat-sidenav button")].find(
-      (b) => b.querySelector("mat-icon")?.textContent?.trim() === "dashboard"
-    );
-    if (item) item.click();
-    return Boolean(item);
+    const item =
+      document.querySelector('button[aria-label="All media"]') ||
+      [...document.querySelectorAll("flow-media-filter-bar button")].find(
+        (b) => b.querySelector("mat-icon")?.textContent?.trim() === "dashboard"
+      ) ||
+      [...document.querySelectorAll("mat-sidenav button")].find(
+        (b) => b.querySelector("mat-icon")?.textContent?.trim() === "dashboard"
+      );
+    if (!item) return false;
+    if (item.getAttribute("aria-pressed") !== "true") {
+      item.click();
+    }
+    return true;
   })()`);
   await sleep(250, ctx.signal);
 }
@@ -827,7 +1099,7 @@ async function configureVideoSettings(
   await closeOverlays(ctx);
 }
 
-/** Clear any leftover attached chips or frames from the prompt box before attaching new inputs. */
+/** Clear any leftover attached chips, frames, and stale prompt text before attaching new inputs. */
 async function clearComposerAttachments(ctx: FlowTabContext): Promise<void> {
   await evaluate(ctx, `/*nt:flow:clear-attachments*/ (() => {
     const box = document.querySelector(${JSON.stringify(PROMPT_BOX)});
@@ -839,114 +1111,383 @@ async function clearComposerAttachments(ctx: FlowTabContext): Promise<void> {
       return icon === "close" || icon === "cancel" || icon === "delete" || aria.includes("remove") || aria.includes("clear");
     });
     for (const b of removeButtons) b.click();
+    const pm = document.querySelector(${JSON.stringify(COMPOSER)});
+    if (pm) {
+      pm.focus();
+      if (typeof document.execCommand === "function") {
+        document.execCommand("selectAll", false);
+        document.execCommand("delete", false);
+      }
+    }
     return removeButtons.length;
   })()`);
   await sleep(250, ctx.signal);
 }
 
 /**
+ * Snapshot overlay thumbnail URLs after waiting briefly for lazy-loaded
+ * existing project tiles to finish rendering so they are not mistaken for
+ * the freshly uploaded image.
+ */
+async function snapshotSettledOverlayImages(ctx: FlowTabContext): Promise<string[]> {
+  let prev: string[] = [];
+  for (let i = 0; i < PICKER_SETTLE_MAX_READS; i += 1) {
+    const current = await evaluate<string[]>(
+      ctx,
+      `/*nt:flow:picker-before*/ [...document.querySelectorAll(".cdk-overlay-container img")].map((i) => i.src).filter(Boolean)`
+    );
+    if (i > 0 && current.length === prev.length && current.every((src, idx) => src === prev[idx])) {
+      return current;
+    }
+    prev = current;
+    if (i + 1 < PICKER_SETTLE_MAX_READS) {
+      await sleep(PICKER_SETTLE_INTERVAL_MS, ctx.signal);
+    }
+  }
+  return prev;
+}
+
+function readComposerAttachmentCount(ctx: FlowTabContext): Promise<number> {
+  return evaluate<number>(
+    ctx,
+    `/*nt:flow:box-imgs*/ Math.max(document.querySelectorAll(${JSON.stringify(BOX_IMAGES_SELECTOR)}).length, document.querySelectorAll(${JSON.stringify(REFERENCE_CHIP_SELECTOR)}).length)`
+  );
+}
+
+interface FailedUploadTilesSnapshot {
+  count: number;
+  texts: string[];
+}
+
+function readFailedUploadTiles(ctx: FlowTabContext): Promise<FailedUploadTilesSnapshot> {
+  return evaluate<FailedUploadTilesSnapshot>(ctx, `/*nt:flow:upload-failed*/ (() => {
+    const texts = [];
+    for (const t of document.querySelectorAll("flow-tile-container")) {
+      if (t.querySelector("flow-pending-tile")) continue;
+      if (t.querySelector('img[src*="/asb/"]')) continue;
+      const errIcon = [...t.querySelectorAll("mat-icon")].find((i) =>
+        /^(warning|error|report)$/i.test(i.textContent?.trim() || "")
+      );
+      if (!errIcon) continue;
+      const text = (t.innerText || t.textContent || "").trim().replace(/\\s+/g, " ").slice(0, 200);
+      texts.push(text || "Upload rejected by Google Flow");
+    }
+    return { count: texts.length, texts };
+  })()`);
+}
+
+/**
  * Upload one image through an open Flow media picker (`Start` frame, `End` frame,
  * or `Add ingredients`) by intercepting the transient `<input type="file">.click()`
- * so no native OS file dialog opens.
+ * (synchronously or asynchronously) or reusing a picker-owned file input so no
+ * native OS file dialog opens.
  */
 async function uploadImageInOpenPicker(
   ctx: FlowTabContext,
   bytes: Uint8Array,
   filenamePrefix: string,
-  expectedBoxImagesAfter: number
+  expectedBoxImagesAfter: number,
+  reopenPicker?: () => Promise<boolean>
 ): Promise<void> {
   const mime = detectImageMime(bytes);
   const ext = extForImageMime(mime);
-  const filename = `${filenamePrefix}.${ext}`;
+  const uploadStem = `${filenamePrefix}-${Date.now().toString(36)}`;
+  const filename = `${uploadStem}.${ext}`;
   const stageId = await stageBytesInTab(ctx.slot.tab, bytes, ctx.signal);
 
-  const beforeOverlayImgs = await evaluate<string[]>(
-    ctx,
-    `/*nt:flow:picker-before*/ [...document.querySelectorAll(".cdk-overlay-container img")].map((i) => i.src)`
-  );
+  const beforeOverlayImgs = await snapshotSettledOverlayImages(ctx);
+  const beforeFailed = await readFailedUploadTiles(ctx);
 
-  const triggered = await evaluate<{ ok: boolean; reason?: string }>(ctx, `/*nt:flow:upload-trigger*/ (() => {
-    let captured = null;
-    const origClick = HTMLInputElement.prototype.click;
-    HTMLInputElement.prototype.click = function () {
-      if (this.type === "file") {
-        captured = this;
-        return;
-      }
-      return origClick.apply(this, arguments);
-    };
-    try {
-      const btn = [...document.querySelectorAll(".cdk-overlay-container button")].find(
-        (b) => /upload media/i.test(b.innerText || "")
-      );
-      if (!btn) return { ok: false, reason: "no Upload media button in picker" };
-      btn.click();
-      if (!captured) return { ok: false, reason: "Upload media did not open a file input" };
+  const attachToInputJs = `
+    const attach = (input, st) => {
       const binary = atob(window.__ntStage[${JSON.stringify(stageId)}]);
       const data = Uint8Array.from(binary, (c) => c.charCodeAt(0));
       const dt = new DataTransfer();
       dt.items.add(new File([data], ${JSON.stringify(filename)}, { type: ${JSON.stringify(mime)} }));
-      captured.files = dt.files;
-      captured.dispatchEvent(new Event("change", { bubbles: true }));
-      return { ok: true };
-    } finally {
-      HTMLInputElement.prototype.click = origClick;
+      input.files = dt.files;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+      if (st && typeof st.origClick === "function") {
+        HTMLInputElement.prototype.click = st.origClick;
+      }
+      delete window.__ntUploadState;
       if (window.__ntStage) delete window.__ntStage[${JSON.stringify(stageId)}];
+      return { ok: true };
+    };
+  `;
+
+  let triggered: { ok: boolean; pending?: boolean; reason?: string } = {
+    ok: false,
+    reason: "Upload media did not open a file input"
+  };
+  let needsCleanup = true;
+  try {
+    triggered = await evaluate<{ ok: boolean; pending?: boolean; reason?: string }>(
+      ctx,
+      `/*nt:flow:upload-trigger*/ (async () => {
+        const origClick = HTMLInputElement.prototype.click;
+        const existingInputs = new Set([...document.querySelectorAll('input[type="file"]')]);
+        const st = { origClick, existingInputs, captured: null };
+        window.__ntUploadState = st;
+        HTMLInputElement.prototype.click = function () {
+          if (this.type === "file") {
+            st.captured = this;
+            return;
+          }
+          return origClick.apply(this, arguments);
+        };
+        const cleanup = () => {
+          HTMLInputElement.prototype.click = origClick;
+          delete window.__ntUploadState;
+          if (window.__ntStage) delete window.__ntStage[${JSON.stringify(stageId)}];
+        };
+        try {
+          const btn = [...document.querySelectorAll(".cdk-overlay-container button")].find(
+            (b) => /upload media/i.test(b.innerText || b.textContent || "")
+          );
+          if (!btn) {
+            cleanup();
+            return { ok: false, reason: "no Upload media button in picker" };
+          }
+          btn.click();
+          if (!st.captured) {
+            await Promise.resolve();
+          }
+          const input =
+            st.captured ||
+            [...document.querySelectorAll('input[type="file"]')].find(
+              (el) => !existingInputs.has(el)
+            ) ||
+            null;
+          if (!input) {
+            return { ok: false, pending: true };
+          }
+          ${attachToInputJs}
+          return attach(input, st);
+        } catch (err) {
+          cleanup();
+          throw err;
+        }
+      })()`
+    );
+    if (!triggered.pending) {
+      needsCleanup = false;
     }
-  })()`);
+
+    if (triggered.pending) {
+      const pollFileInput = (
+        allowFallback: boolean
+      ): Promise<{ ok: boolean; pending?: boolean; reason?: string }> =>
+        evaluate<{ ok: boolean; pending?: boolean; reason?: string }>(
+          ctx,
+          `/*nt:flow:upload-poll*/ (() => {
+            const st = window.__ntUploadState;
+            const existingInputs = st && st.existingInputs ? st.existingInputs : new Set();
+            let input =
+              (st && st.captured) ||
+              [...document.querySelectorAll('input[type="file"]')].find(
+                (el) => !existingInputs.has(el)
+              ) ||
+              null;
+            if (!input && ${JSON.stringify(allowFallback)}) {
+              const ov = document.querySelector(${JSON.stringify(OVERLAY)});
+              const box = document.querySelector(${JSON.stringify(PROMPT_BOX)});
+              input =
+                (ov ? ov.querySelector('input[type="file"]') : null) ||
+                (box ? box.querySelector('input[type="file"]') : null) ||
+                document.querySelector('body > input[type="file"]');
+            }
+            if (!input) {
+              return ${
+                allowFallback
+                  ? '{ ok: false, reason: "Upload media did not open a file input" }'
+                  : "{ ok: false, pending: true }"
+              };
+            }
+            ${attachToInputJs}
+            return attach(input, st);
+          })()`
+        );
+
+      const waitDeadline = Date.now() + UPLOAD_INPUT_WAIT_MS;
+      while (triggered.pending && Date.now() < waitDeadline) {
+        await sleep(50, ctx.signal);
+        triggered = await pollFileInput(false);
+        if (!triggered.pending) {
+          needsCleanup = false;
+          break;
+        }
+      }
+      if (triggered.pending) {
+        triggered = await pollFileInput(true);
+        if (triggered.ok) {
+          needsCleanup = false;
+        }
+      }
+    }
+  } finally {
+    if (needsCleanup) {
+      try {
+        await ctx.slot.tab.evaluate(
+          `/*nt:flow:upload-cleanup*/ (() => {
+            const st = window.__ntUploadState;
+            if (st && typeof st.origClick === "function") {
+              HTMLInputElement.prototype.click = st.origClick;
+            }
+            delete window.__ntUploadState;
+            if (window.__ntStage) delete window.__ntStage[${JSON.stringify(stageId)}];
+            return true;
+          })()`
+        );
+      } catch {
+        // Best-effort cleanup; ignore if the tab closed or detached.
+      }
+    }
+  }
 
   if (!triggered.ok) {
     await closeOverlays(ctx);
     throw new Error(`Google Flow could not attach ${filename}: ${triggered.reason ?? "unknown error"}`);
   }
 
-  // Wait for either: (a) blocking confirmation dialog (e.g. "Rights to use this image"),
-  // (b) Flow auto-attaching the image directly to the prompt box, or
-  // (c) the uploaded asset appearing in the picker so we can click it to attach.
-  const deadline = Date.now() + UPLOAD_TIMEOUT_MS;
+  // Wait for either: (a) blocking confirmation dialog (e.g. "Rights to use this image")
+  // or a new failed grid tile, (b) Flow auto-attaching the image directly to the
+  // prompt box, or (c) the newly uploaded asset finishing in the picker so we can
+  // click it to attach (matching button.asset-item even without an <img> thumbnail,
+  // and never clicking a stale pre-selected asset or premature "Add to prompt").
+  const startedAt = Date.now();
+  const deadline = startedAt + UPLOAD_TIMEOUT_MS;
   let selectedFromOverlay = false;
+  let selectedWithoutImg = false;
+  let selectedAt = 0;
   let clickedAddButton = false;
+  let refreshedPicker = false;
+  const triedKeys: string[] = [];
+
   while (Date.now() < deadline) {
     await sleep(400, ctx.signal);
-    await assertNoBlockingChallenge(ctx);
+    await assertNoBlockingChallenge(ctx, { allowMediaPicker: true });
 
-    const boxImages = await evaluate<number>(
-      ctx,
-      `/*nt:flow:box-imgs*/ document.querySelectorAll(${JSON.stringify(`${PROMPT_BOX} img`)}).length`
-    );
+    const currentFailed = await readFailedUploadTiles(ctx);
+    if (currentFailed.count > beforeFailed.count) {
+      const remainingBaseline = [...beforeFailed.texts];
+      let failureText: string | null = null;
+      for (const text of currentFailed.texts) {
+        const idx = remainingBaseline.indexOf(text);
+        if (idx >= 0) {
+          remainingBaseline.splice(idx, 1);
+        } else {
+          failureText = text;
+          break;
+        }
+      }
+      await closeOverlays(ctx);
+      throw new Error(
+        `Google Flow upload failed: ${failureText ?? currentFailed.texts[0] ?? "Upload rejected by Google Flow"}`
+      );
+    }
+
+    const boxImages = await readComposerAttachmentCount(ctx);
     if (boxImages >= expectedBoxImagesAfter) {
       await closeOverlays(ctx);
       return;
     }
 
-    if (!selectedFromOverlay) {
-      const result = await evaluate<{ selected: boolean; added: boolean } | boolean>(ctx, `/*nt:flow:pick-uploaded*/ (() => {
+    const allowRetryFresh =
+      selectedFromOverlay && Date.now() - selectedAt >= PICKER_RETRY_SELECTION_MS;
+
+    if (allowRetryFresh && selectedWithoutImg && !refreshedPicker && reopenPicker) {
+      refreshedPicker = true;
+      await closeOverlays(ctx);
+      const reopened = await reopenPicker();
+      if (reopened) {
+        triedKeys.length = 0;
+        selectedFromOverlay = false;
+        selectedWithoutImg = false;
+        clickedAddButton = false;
+        continue;
+      }
+    }
+
+    if (!selectedFromOverlay || allowRetryFresh) {
+      const result = await evaluate<
+        { selected: boolean; added: boolean; key?: string | null; src?: string | null; hadImg?: boolean } | boolean
+      >(ctx, `/*nt:flow:pick-uploaded*/ (() => {
         const before = new Set(${JSON.stringify(beforeOverlayImgs)});
+        const tried = new Set(${JSON.stringify(triedKeys)});
+        const wantedName = ${JSON.stringify(filename.toLowerCase())};
+        const wantedStem = ${JSON.stringify(uploadStem.toLowerCase())};
         const ov = document.querySelector(${JSON.stringify(OVERLAY)});
-        if (!ov) return { selected: false, added: false };
-        const fresh = [...ov.querySelectorAll("img")].find((i) => i.src && !before.has(i.src));
-        if (!fresh) return { selected: false, added: false };
-        const clickable = fresh.closest('button, [role="option"], [role="button"]') || fresh;
-        clickable.click();
-        const addBtn = [...ov.querySelectorAll("button")].find((b) => /add to prompt/i.test(b.innerText || ""));
-        const canAdd = Boolean(addBtn && !addBtn.disabled && addBtn.getAttribute("aria-disabled") !== "true");
-        if (canAdd) addBtn.click();
-        return { selected: true, added: canAdd };
+        if (!ov) return { selected: false, added: false, key: null, hadImg: false };
+        const isEnabled = (el) =>
+          Boolean(el && !el.disabled && el.getAttribute("aria-disabled") !== "true");
+        const normalizeText = (el) =>
+          (el.innerText || el.textContent || "").trim().replace(/\\s+/g, " ");
+        const matchesUploadName = (text) => {
+          const lower = text.toLowerCase();
+          return lower.includes(wantedName) || lower.includes(wantedStem);
+        };
+
+        const items = [...ov.querySelectorAll('button.asset-item, [role="option"]')];
+        const stillUploading = items.some((el) => {
+          const text = normalizeText(el);
+          return matchesUploadName(text) && /\\buploading\\b/i.test(text);
+        });
+        if (stillUploading) {
+          return { selected: false, added: false, key: null, hadImg: false };
+        }
+
+        for (const opt of items) {
+          if (!isEnabled(opt)) continue;
+          const text = normalizeText(opt);
+          if (!matchesUploadName(text)) continue;
+          if (/\\buploading\\b/i.test(text)) continue;
+          const optImg = opt.querySelector("img");
+          const imgSrc = optImg && optImg.src && optImg.complete !== false ? optImg.src : null;
+          const key = imgSrc || text.toLowerCase();
+          if (!key || tried.has(key)) continue;
+          opt.click();
+          return { selected: true, added: false, key, hadImg: Boolean(imgSrc) };
+        }
+
+        // Flow's named asset rows refresh thumbnail URLs asynchronously (ANqvLO... -> AEOJRH...),
+        // so never fall back to arbitrary !before.has(src) when named rows exist.
+        const hasNamedItems = items.some((el) => normalizeText(el).length > 0);
+        if (hasNamedItems) {
+          return { selected: false, added: false, key: null, hadImg: false };
+        }
+
+        const imgs = [...ov.querySelectorAll("img")].filter((i) => i.src && i.complete !== false);
+        const freshImg = imgs.find((i) => !before.has(i.src) && !tried.has(i.src));
+        if (freshImg) {
+          const clickable = freshImg.closest('button, [role="option"], [role="button"]') || freshImg;
+          clickable.click();
+          return { selected: true, added: false, key: freshImg.src, hadImg: true };
+        }
+        return { selected: false, added: false, key: null, hadImg: false };
       })()`);
       if (typeof result === "boolean") {
         if (result) {
           selectedFromOverlay = true;
+          selectedWithoutImg = false;
+          selectedAt = Date.now();
           clickedAddButton = true;
         }
       } else if (result?.selected) {
         selectedFromOverlay = true;
+        selectedWithoutImg = result.hadImg === false;
+        selectedAt = Date.now();
         clickedAddButton = result.added;
+        const key = result.key ?? result.src ?? null;
+        if (key && !triedKeys.includes(key)) {
+          triedKeys.push(key);
+        }
       }
     } else if (!clickedAddButton) {
       const added = await evaluate<boolean>(ctx, `/*nt:flow:add-to-prompt*/ (() => {
         const ov = document.querySelector(${JSON.stringify(OVERLAY)});
         if (!ov) return false;
-        const addBtn = [...ov.querySelectorAll("button")].find((b) => /add to prompt/i.test(b.innerText || ""));
+        const addBtn = [...ov.querySelectorAll("button")].find((b) => /add to prompt/i.test(b.innerText || b.textContent || ""));
         if (!addBtn || addBtn.disabled || addBtn.getAttribute("aria-disabled") === "true") return false;
         addBtn.click();
         return true;
@@ -967,10 +1508,23 @@ async function attachIngredientImages(
   if (images.length > MAX_REFERENCE_IMAGES) {
     throw new Error(`Google Flow takes at most ${MAX_REFERENCE_IMAGES} reference images, not ${images.length}`);
   }
-  let attached = await evaluate<number>(
-    ctx,
-    `/*nt:flow:box-imgs*/ document.querySelectorAll(${JSON.stringify(`${PROMPT_BOX} img`)}).length`
-  );
+  const openIngredientsPicker = async (): Promise<boolean> => {
+    const opened = await evaluate<boolean>(ctx, `/*nt:flow:ingredients-open*/ (() => {
+      const btn = document.querySelector(${JSON.stringify(ADD_INGREDIENTS_BUTTON)});
+      if (!btn) return false;
+      btn.click();
+      return true;
+    })()`);
+    if (!opened) return false;
+    const ready = await poll<boolean>(
+      ctx,
+      `/*nt:flow:ingredients-ready*/ [...document.querySelectorAll(".cdk-overlay-container button")].some((b) => /upload media/i.test(b.innerText || b.textContent || ""))`,
+      OVERLAY_TIMEOUT_MS
+    );
+    return Boolean(ready);
+  };
+
+  let attached = await readComposerAttachmentCount(ctx);
   for (const [index, bytes] of images.entries()) {
     const opened = await evaluate<boolean>(ctx, `/*nt:flow:ingredients-open*/ (() => {
       const btn = document.querySelector(${JSON.stringify(ADD_INGREDIENTS_BUTTON)});
@@ -983,7 +1537,7 @@ async function attachIngredientImages(
     }
     const ready = await poll<boolean>(
       ctx,
-      `/*nt:flow:ingredients-ready*/ [...document.querySelectorAll(".cdk-overlay-container button")].some((b) => /upload media/i.test(b.innerText || ""))`,
+      `/*nt:flow:ingredients-ready*/ [...document.querySelectorAll(".cdk-overlay-container button")].some((b) => /upload media/i.test(b.innerText || b.textContent || ""))`,
       OVERLAY_TIMEOUT_MS
     );
     if (!ready) {
@@ -991,7 +1545,13 @@ async function attachIngredientImages(
       throw new Error("Google Flow ingredients picker did not open");
     }
     attached += 1;
-    await uploadImageInOpenPicker(ctx, bytes, `reference-${index + 1}`, attached);
+    await uploadImageInOpenPicker(
+      ctx,
+      bytes,
+      `reference-${index + 1}`,
+      attached,
+      openIngredientsPicker
+    );
   }
 }
 
@@ -1014,7 +1574,7 @@ async function attachVideoFrames(
     }
     const ready = await poll<boolean>(
       ctx,
-      `/*nt:flow:frame-picker*/ [...document.querySelectorAll(".cdk-overlay-container button")].some((b) => /upload media/i.test(b.innerText || ""))`,
+      `/*nt:flow:frame-picker*/ [...document.querySelectorAll(".cdk-overlay-container button")].some((b) => /upload media/i.test(b.innerText || b.textContent || ""))`,
       OVERLAY_TIMEOUT_MS
     );
     if (!ready) {
@@ -1023,10 +1583,7 @@ async function attachVideoFrames(
     }
   };
 
-  let attached = await evaluate<number>(
-    ctx,
-    `/*nt:flow:box-imgs*/ document.querySelectorAll(${JSON.stringify(`${PROMPT_BOX} img`)}).length`
-  );
+  let attached = await readComposerAttachmentCount(ctx);
   await openChip(0, "Start");
   attached += 1;
   await uploadImageInOpenPicker(ctx, startImage, "start-frame", attached);
@@ -1159,21 +1716,75 @@ async function readGridBaseline(ctx: FlowTabContext, timeoutMs: number): Promise
   };
 }
 
-/** Type `prompt` into Flow's ProseMirror composer and click Start generation with a trusted CDP click. */
+/**
+ * Type `prompt` into Flow's ProseMirror composer without deleting inline
+ * ingredient chips (F1), then click Start generation with a trusted CDP click.
+ */
 async function submitPrompt(
   ctx: FlowTabContext,
   prompt: string,
   beforePendingCount: number,
   beforeTileCount: number
 ): Promise<void> {
+  const hasPromptText = Boolean(prompt.trim());
   await evaluate(ctx, `/*nt:flow:type*/ (() => {
     const pm = document.querySelector(${JSON.stringify(COMPOSER)});
     if (!pm) throw new Error("Google Flow prompt box disappeared");
     pm.focus();
-    document.execCommand("selectAll", false);
-    document.execCommand("delete", false);
-    if (${JSON.stringify(prompt)}) {
-      document.execCommand("insertText", false, ${JSON.stringify(prompt)});
+    const chipSel = ${JSON.stringify(INLINE_CHIP_SELECTOR)};
+    const hasInlineChips = Boolean(pm.querySelector(chipSel));
+    const textToInsert = ${JSON.stringify(prompt)};
+    if (hasInlineChips) {
+      // Preserve attached inline ingredient chips: remove only standalone text
+      // nodes outside chip elements, then collapse caret after the chips.
+      const walker = document.createTreeWalker(pm, NodeFilter.SHOW_TEXT);
+      const staleTextNodes = [];
+      let current = walker.nextNode();
+      while (current) {
+        const parentEl = current.parentElement;
+        if (!parentEl || !parentEl.closest(chipSel)) {
+          staleTextNodes.push(current);
+        }
+        current = walker.nextNode();
+      }
+      for (const node of staleTextNodes) {
+        if (node.parentNode) node.parentNode.removeChild(node);
+      }
+      const sel = window.getSelection ? window.getSelection() : null;
+      if (sel && document.createRange) {
+        const range = document.createRange();
+        const target = pm.lastElementChild && pm.lastElementChild.tagName === "P" ? pm.lastElementChild : pm;
+        range.selectNodeContents(target);
+        range.collapse(false);
+        sel.removeAllRanges();
+        sel.addRange(range);
+      }
+      if (textToInsert) {
+        const inserted =
+          typeof document.execCommand === "function" &&
+          document.execCommand("insertText", false, ${JSON.stringify(prompt)});
+        if (!inserted) {
+          const target = pm.lastElementChild && pm.lastElementChild.tagName === "P" ? pm.lastElementChild : pm;
+          target.appendChild(document.createTextNode(textToInsert));
+          pm.dispatchEvent(new Event("input", { bubbles: true }));
+        }
+      }
+    } else {
+      if (typeof document.execCommand === "function") {
+        document.execCommand("selectAll", false);
+        document.execCommand("delete", false);
+      } else {
+        pm.textContent = "";
+      }
+      if (textToInsert) {
+        const inserted =
+          typeof document.execCommand === "function" &&
+          document.execCommand("insertText", false, ${JSON.stringify(prompt)});
+        if (!inserted) {
+          pm.textContent = textToInsert;
+          pm.dispatchEvent(new Event("input", { bubbles: true }));
+        }
+      }
     }
     return true;
   })()`);
@@ -1198,14 +1809,16 @@ async function submitPrompt(
     `/*nt:flow:started*/ (() => {
       const pending = document.querySelectorAll("flow-pending-tile").length;
       const tiles = document.querySelectorAll("flow-tile-container").length;
-      const pmText = (document.querySelector(${JSON.stringify(COMPOSER)})?.innerText || "").trim();
+      const pmEl = document.querySelector(${JSON.stringify(COMPOSER)});
+      const pmText = (pmEl?.innerText || pmEl?.textContent || "").trim();
       const captcha = [...document.querySelectorAll('iframe[src*="recaptcha"]')].some((f) => {
         const src = f.getAttribute("src") || "";
         const r = f.getBoundingClientRect();
         return src.includes("bframe") && r.width > 20 && r.height > 20;
       });
-      const snack = Boolean((document.querySelector(".mat-mdc-snack-bar-container, [role=alert]")?.innerText || "").trim());
-      return pending > ${beforePendingCount} || tiles > ${beforeTileCount} || pmText.length === 0 || captcha || snack;
+      const snackEl = document.querySelector(".mat-mdc-snack-bar-container, [role=alert]");
+      const snack = Boolean((snackEl?.innerText || snackEl?.textContent || "").trim());
+      return pending > ${beforePendingCount} || tiles > ${beforeTileCount} || (${JSON.stringify(hasPromptText)} && pmText.length === 0) || captcha || snack;
     })()`,
     SUBMIT_START_TIMEOUT_MS
   );
@@ -1411,6 +2024,25 @@ export class GoogleFlowProvider extends BaseProvider {
     image: Uint8Array,
     params: ImageToVideoParams
   ): Promise<Uint8Array> {
+    const refs = (params.references ?? [])
+      .map((r) => r.image)
+      .filter((b) => b.length > 0);
+    if (refs.length > 0) {
+      const ingredientImages =
+        params.endImage && params.endImage.length > 0
+          ? [image, params.endImage, ...refs]
+          : [image, ...refs];
+      return this.runVideoGeneration(params.model.id, params.prompt ?? "", {
+        subMode: "ingredients",
+        ingredientImages,
+        aspectRatio: params.aspectRatio,
+        resolution: params.resolution,
+        durationSeconds: params.durationSeconds,
+        negativePrompt: params.negativePrompt,
+        timeoutSeconds: params.timeoutSeconds,
+        signal: params.signal
+      });
+    }
     return this.runVideoGeneration(params.model.id, params.prompt ?? "", {
       subMode: "frames",
       startImage: image,

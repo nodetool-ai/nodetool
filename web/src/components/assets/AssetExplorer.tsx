@@ -11,7 +11,8 @@ import {
   FlexColumn,
   LoadingSpinner,
   PageLayout,
-  ICON_SIZE
+  ICON_SIZE,
+  SPACING_PX
 } from "../ui_primitives";
 import useAssets from "../../serverState/useAssets";
 import { ContextMenuProvider } from "../../providers/ContextMenuProvider";
@@ -85,10 +86,9 @@ const AssetExplorer: React.FC = memo(() => {
           <ContextMenuProvider>
             <AssetGrid
               maxItemSize={10}
-              itemSpacing={2}
+              itemSpacing={SPACING_PX.micro}
               isHorizontal={true}
               isFullscreenAssets={true}
-              sortedAssets={folderFiles}
             />
           </ContextMenuProvider>
         )}

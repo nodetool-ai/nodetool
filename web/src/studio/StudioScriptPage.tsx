@@ -137,7 +137,11 @@ const StudioScriptPage = () => {
   }
 
   return (
-    <StudioShell title={title || t("screen_remaining.studio.untitledScript")} actions={createVideo}>
+    <StudioShell
+      title={title || t("screen_remaining.studio.untitledScript")}
+      surfaceLabel={t("screen_remaining.studio.script")}
+      actions={createVideo}
+    >
       {/* The button's tooltip is out of reach for keyboard and touch, so a
           failed Create video says why here. */}
       {assembleError ? (

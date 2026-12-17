@@ -11,6 +11,7 @@
 
 import { useMemo } from "react";
 import { useQueries } from "@tanstack/react-query";
+import type { ImageRef } from "@nodetool-ai/protocol";
 
 import { trpcClient } from "../trpc/client";
 import { useStoryboards } from "../hooks/storyboard/useStoryboards";
@@ -27,9 +28,13 @@ import {
 /** How many documents deep the home feed resolves links for. */
 const LINK_LOOKUP_LIMIT = 24;
 
+interface DocumentDetail extends StudioDocumentLinks {
+  preview?: ImageRef | null;
+}
+
 const fetchLinks = async (
   document: StudioDocument
-): Promise<StudioDocumentLinks> => {
+): Promise<DocumentDetail> => {
   if (document.kind === "script") {
     const script = await trpcClient.scripts.get.query({ id: document.id });
     return {
@@ -41,14 +46,21 @@ const fetchLinks = async (
   // The screenplay is a passthrough zod object, so its `script_id` arrives
   // as widely as the schema allows; only a string is a link.
   const scriptId = board.document.screenplay?.script_id;
+  const firstKeyframe =
+    (board.document.shots ?? []).find(
+      (shot) => shot.keyframe && typeof shot.keyframe === "object"
+    )?.keyframe ?? null;
   return {
     scriptId: typeof scriptId === "string" ? scriptId : null,
-    timelineId: board.timelineId ?? null
+    timelineId: board.timelineId ?? null,
+    preview: (firstKeyframe as ImageRef | null) ?? null
   };
 };
 
 interface UseStudioProjectsResult {
   projects: StudioProject[];
+  /** First storyboard keyframe found for a project, keyed by `project.key`. */
+  previewByProjectKey: Record<string, ImageRef>;
   loading: boolean;
 }
 
@@ -65,7 +77,8 @@ export const useStudioProjects = (): UseStudioProjectsResult => {
         kind: "storyboard" as const,
         id: s.id,
         name: s.name,
-        updatedAt: s.updatedAt
+        updatedAt: s.updatedAt,
+        shotCount: s.shotCount
       })),
       ...(scripts.data ?? []).map((s) => ({
         kind: "script" as const,
@@ -108,13 +121,20 @@ export const useStudioProjects = (): UseStudioProjectsResult => {
     }))
   });
 
-  const links = useMemo(() => {
+  const { links, previewByDocKey } = useMemo(() => {
     const map: Record<string, StudioDocumentLinks> = {};
+    const previews: Record<string, ImageRef> = {};
     linked.forEach((document, index) => {
       const data = linkQueries[index]?.data;
-      if (data) map[studioDocumentKey(document)] = data;
+      if (data) {
+        const key = studioDocumentKey(document);
+        map[key] = data;
+        if (data.preview) {
+          previews[key] = data.preview;
+        }
+      }
     });
-    return map;
+    return { links: map, previewByDocKey: previews };
   }, [linked, linkQueries]);
 
   const projects = useMemo(
@@ -122,8 +142,23 @@ export const useStudioProjects = (): UseStudioProjectsResult => {
     [documents, links]
   );
 
+  const previewByProjectKey = useMemo(() => {
+    const map: Record<string, ImageRef> = {};
+    for (const project of projects) {
+      for (const doc of project.documents) {
+        const preview = previewByDocKey[studioDocumentKey(doc)];
+        if (preview) {
+          map[project.key] = preview;
+          break;
+        }
+      }
+    }
+    return map;
+  }, [previewByDocKey, projects]);
+
   return {
     projects,
+    previewByProjectKey,
     loading: storyboards.isLoading || scripts.isLoading || timelines.isLoading
   };
 };

@@ -5,15 +5,145 @@
 #include <QJsonObject>   // json-boundary: tRPC wire values and QMimeData JSON I/O
 #include <QMimeData>
 #include <QPointer>
+#include <QSet>
 #include <QTimer>
+#include <algorithm>
 #include <functional>
+#include <mutex>
 #include <optional>
 #include <stop_token>
+#include <utility>
 #include "../host/EditorHost.h"
 #include "../host/HostCall.h"
 #include "../host/RowJson.h"
 
 namespace nodetool::node_editor {
+namespace {
+// Shared between the async Rows::listPage forward chain and the completion stop callback
+// so cancellation reaches whichever page operation is currently in flight.
+struct LocalLibrarySearch {
+  std::shared_ptr<nodetool::rows::Rows> rows;
+  nodetool::Completion<QJsonValue> completion;
+  QJsonObject baseQuery; // json-boundary: list query
+  QString needle;
+  QStringList tags;
+  QSet<QString> seenCursors;
+  QSet<QString> seenIds;
+  // Guards activeCancel across worker completion threads and caller stop-token threads.
+  std::mutex mutex;
+  std::function<void()> activeCancel;
+  std::optional<std::stop_callback<std::function<void()>>> stopCb;
+};
+
+bool matchesLocalLibraryAsset(const QJsonObject &asset, const LocalLibrarySearch &state) { // json-boundary: asset row
+  if (!state.needle.isEmpty() && !asset.value(QLatin1String("name")).toString().contains(state.needle, Qt::CaseInsensitive)) {
+    return false;
+  }
+  if (!state.tags.isEmpty()) {
+    const auto ownTags = asset.value(QLatin1String("metadata")).toObject().value(QLatin1String("tags")).toVariant().toStringList();
+    for (const auto &tag : state.tags) {
+      if (!ownTags.contains(tag, Qt::CaseInsensitive)) { return false; }
+    }
+  }
+  return true;
+}
+
+void fetchLocalLibrarySearchPage(const std::shared_ptr<LocalLibrarySearch> &state, const QString &cursor) {
+  if (state->completion.stopToken().stop_requested()) {
+    state->completion.complete(nodetool::Error{nodetool::Errc::Cancelled, "cancelled", {}});
+    return;
+  }
+  QJsonObject listQuery = state->baseQuery; // json-boundary: list query
+  if (!cursor.isEmpty()) { listQuery.insert(QStringLiteral("cursor"), cursor); }
+  nodetool::rows::ListOptions options;
+  options.rawQueryJson = QJsonDocument(listQuery).toJson(QJsonDocument::Compact).toStdString(); // json-boundary: list query
+  auto pageOp = state->rows->listPage(nodetool::rows::Kind::Asset, std::move(options))
+                    .forward([state](nodetool::Result<nodetool::rows::RowPage> page) mutable {
+                      {
+                        std::lock_guard lock(state->mutex);
+                        state->activeCancel = {};
+                      }
+                      if (!page) { state->completion.complete(page.error()); return; }
+                      auto assets = rowjson::assets(page.value());
+                      if (!assets) { state->completion.complete(assets.error()); return; }
+                      QJsonArray matched; // json-boundary: asset rows
+                      for (const auto &entry : assets.value()) {
+                        const auto asset = entry.toObject();
+                        const auto id = asset.value(QLatin1String("id")).toString();
+                        if (!id.isEmpty() && state->seenIds.contains(id)) { continue; }
+                        if (!matchesLocalLibraryAsset(asset, *state)) { continue; }
+                        if (!id.isEmpty()) { state->seenIds.insert(id); }
+                        matched.append(asset);
+                      }
+                      QString nextCursor = page.value().hasMore
+                                               ? QString::fromStdString(page.value().nextCursor)
+                                               : QString();
+                      if (!nextCursor.isEmpty() && state->seenCursors.contains(nextCursor)) {
+                        nextCursor.clear();
+                      }
+                      if (matched.isEmpty() && !nextCursor.isEmpty() && !state->completion.stopToken().stop_requested()) {
+                        state->seenCursors.insert(nextCursor);
+                        fetchLocalLibrarySearchPage(state, nextCursor);
+                        return;
+                      }
+                      state->completion.complete(QJsonValue(QJsonObject{
+                          {QStringLiteral("assets"), matched},
+                          {QStringLiteral("next_cursor"), nextCursor.isEmpty() ? QJsonValue::Null : QJsonValue(nextCursor)}
+                      })); // json-boundary: asset rows
+                    });
+  {
+    std::lock_guard lock(state->mutex);
+    state->activeCancel = [pageOp] {
+      if (auto live = pageOp.lock()) { live->cancel(false); }
+    };
+  }
+  if (state->completion.stopToken().stop_requested()) {
+    std::function<void()> cancelNow;
+    {
+      std::lock_guard lock(state->mutex);
+      cancelNow = std::exchange(state->activeCancel, {});
+    }
+    if (cancelNow) { cancelNow(); }
+  }
+}
+
+nodetool::Op<QJsonValue> localLibrarySearch(std::shared_ptr<nodetool::rows::Rows> rows, const QJsonObject &input) { // json-boundary: tRPC query input
+  auto state = std::make_shared<LocalLibrarySearch>();
+  state->rows = std::move(rows);
+  state->needle = input.value(QLatin1String("query")).toString().trimmed();
+  for (const auto &tag : input.value(QLatin1String("tags")).toArray()) {
+    const auto trimmed = tag.toString().trimmed();
+    if (!trimmed.isEmpty()) { state->tags.append(trimmed); }
+  }
+  QJsonObject baseQuery{{"page_size", std::max(1, input.value(QLatin1String("page_size")).toInt(200))}}; // json-boundary: list query
+  if (!input.value(QLatin1String("project_id")).toString().isEmpty()) {
+    baseQuery.insert(QStringLiteral("project_id"), input.value(QLatin1String("project_id")));
+  }
+  if (!input.value(QLatin1String("content_type")).toString().isEmpty()) {
+    baseQuery.insert(QStringLiteral("content_type"), input.value(QLatin1String("content_type")));
+  }
+  if (input.value(QLatin1String("favorite")).toBool()) {
+    baseQuery.insert(QStringLiteral("favorite"), true);
+  }
+  state->baseQuery = std::move(baseQuery);
+  const QString initialCursor = input.value(QLatin1String("cursor")).toString();
+  if (!initialCursor.isEmpty()) { state->seenCursors.insert(initialCursor); }
+  auto op = state->completion.operation();
+  std::weak_ptr<LocalLibrarySearch> weakState = state;
+  state->stopCb.emplace(state->completion.stopToken(), std::function<void()>([weakState] {
+    if (auto live = weakState.lock()) {
+      std::function<void()> cancelNow;
+      {
+        std::lock_guard lock(live->mutex);
+        cancelNow = std::exchange(live->activeCancel, {});
+      }
+      if (cancelNow) { cancelNow(); }
+    }
+  }));
+  fetchLocalLibrarySearchPage(state, initialCursor);
+  return op;
+}
+} // namespace
 void setLibraryHost(LibraryBrowser &library, const std::shared_ptr<EditorHost> &host) {
   if (!host) {
     library.setBaseUrl({});
@@ -31,24 +161,7 @@ void setLibraryHost(LibraryBrowser &library, const std::shared_ptr<EditorHost> &
       if (method == "GET" && name == QLatin1String("assets.search")) {
         auto rows = live->rows();
         if (!rows) { return rowjson::failedOp<QJsonValue>(nodetool::Error{nodetool::Errc::Unsupported, "rows unavailable", {}}); }
-        QJsonObject listQuery{{"page_size", input.value("page_size").toInt(1000)}}; // json-boundary: list query
-        if (!input.value("project_id").toString().isEmpty()) { listQuery.insert("project_id", input.value("project_id")); }
-        nodetool::rows::ListOptions options;
-        options.rawQueryJson = QJsonDocument(listQuery).toJson(QJsonDocument::Compact).toStdString(); // json-boundary: list query
-        nodetool::Completion<QJsonValue> completion;
-        auto op = completion.operation();
-        auto stopList = std::make_shared<std::optional<std::stop_callback<std::function<void()>>>>();
-        auto pageOp = rows->listPage(nodetool::rows::Kind::Asset, std::move(options))
-                          .forward([completion, stopList](nodetool::Result<nodetool::rows::RowPage> page) mutable {
-                            if (!page) { completion.complete(page.error()); return; }
-                            auto assets = rowjson::assets(page.value());
-                            if (!assets) { completion.complete(assets.error()); return; }
-                            completion.complete(QJsonValue(QJsonObject{{"assets", assets.value()}})); // json-boundary: asset rows
-                          });
-        stopList->emplace(completion.stopToken(), std::function<void()>([pageOp] {
-          if (auto state = pageOp.lock()) { state->cancel(false); }
-        }));
-        return op;
+        return localLibrarySearch(std::move(rows), input);
       }
       if (hasDaemon(live)) {
         if (method == "REST" && name == QLatin1String("/api/assets")) {

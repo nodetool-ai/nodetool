@@ -1,19 +1,20 @@
 /** @jsxImportSource @emotion/react */
 /**
- * Plan & credits: the Studio account page. Balance and usage from
- * `trpc.credits.status`, plan switching via `credits.setPlan`, and a
- * prototype top-up (`credits.topup` — no payment provider behind it yet, and
- * the button says so).
+ * Studio Account (`/studio/account`): balance, plan selection, full workspace
+ * switch, and desktop app download in a two-column card grid.
  */
 
 import { useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { useTheme } from "@mui/material/styles";
-import BoltRoundedIcon from "@mui/icons-material/BoltRounded";
+import DownloadRoundedIcon from "@mui/icons-material/DownloadRounded";
+import OpenInNewRoundedIcon from "@mui/icons-material/OpenInNewRounded";
 import {
   AlertBanner,
+  BORDER_RADIUS,
+  Box,
   Card,
-  Chip,
   EditorButton,
   FlexColumn,
   FlexRow,
@@ -27,9 +28,49 @@ import StudioShell from "./StudioShell";
 
 const TOPUP_CREDITS = 1_000;
 
+const Eyebrow = ({ children }: { children: React.ReactNode }) => (
+  <Text
+    size="smaller"
+    color="secondary"
+    sx={{
+      fontFamily: "var(--font-mono)",
+      letterSpacing: "0.08em",
+      textTransform: "uppercase"
+    }}
+  >
+    {children}
+  </Text>
+);
+
+const KvRow = ({
+  left,
+  right
+}: {
+  left: React.ReactNode;
+  right: React.ReactNode;
+}) => {
+  const theme = useTheme();
+  return (
+    <FlexRow
+      align="center"
+      justify="space-between"
+      gap={SPACING.md}
+      sx={{
+        pt: SPACING.sm,
+        borderTop: `1px solid ${theme.vars.palette.divider}`,
+        minHeight: 40
+      }}
+    >
+      <Box sx={{ minWidth: 0, flex: 1 }}>{left}</Box>
+      <Box sx={{ flexShrink: 0 }}>{right}</Box>
+    </FlexRow>
+  );
+};
+
 const StudioAccountPage = () => {
   const { t, i18n } = useTranslation();
   const theme = useTheme();
+  const navigate = useNavigate();
   const { status, loading, unavailable, refetch } = useStudioCredits();
   const utils = trpc.useUtils();
   const [error, setError] = useState<string | null>(null);
@@ -44,135 +85,279 @@ const StudioAccountPage = () => {
   const setPlan = trpc.credits.setPlan.useMutation(onSettled);
   const topup = trpc.credits.topup.useMutation(onSettled);
 
+  const numberFormatter = new Intl.NumberFormat(i18n.language);
+
   return (
-    <StudioShell title={t("screen_remaining.studio.accountTitle")}>
+    <StudioShell showBack={false}>
       <FlexColumn
-        align="center"
-        gap={SPACING.xl}
-        sx={{ flex: 1, minHeight: 0, overflowY: "auto", p: SPACING.xl }}
+        sx={{
+          flex: 1,
+          minHeight: 0,
+          overflowY: "auto",
+          px: SPACING.lg,
+          py: SPACING.xl
+        }}
       >
-        {loading && <LoadingSpinner />}
-        {unavailable && (
-          <AlertBanner severity="warning">
-            {t("screen_remaining.studio.balanceUnknown")} {" "}
-            <EditorButton size="small" onClick={refetch}>
-              {t("screen_remaining.studio.retry")}
-            </EditorButton>
-          </AlertBanner>
-        )}
-        {error && (
-          <AlertBanner severity="error" onClose={() => setError(null)}>
-            {error}
-          </AlertBanner>
-        )}
-        {status && (
-          <>
+        <FlexColumn
+          gap={SPACING.lg}
+          sx={{ width: "100%", maxWidth: 960, mx: "auto" }}
+        >
+          <Text size="big" weight={600}>
+            Account
+          </Text>
+
+          {loading && <LoadingSpinner />}
+          {unavailable && (
+            <AlertBanner severity="warning">
+              {t("screen_remaining.studio.balanceUnknown")}{" "}
+              <EditorButton size="small" onClick={refetch}>
+                {t("screen_remaining.studio.retry")}
+              </EditorButton>
+            </AlertBanner>
+          )}
+          {error && (
+            <AlertBanner severity="error" onClose={() => setError(null)}>
+              {error}
+            </AlertBanner>
+          )}
+
+          <Box
+            sx={{
+              display: "grid",
+              gridTemplateColumns: { xs: "1fr", sm: "1fr 1fr" },
+              gap: SPACING.md
+            }}
+          >
+            {/* Balance card */}
+            {status && (
+              <Card
+                variant="outlined"
+                padding="comfortable"
+                sx={{
+                  borderRadius: BORDER_RADIUS.lg,
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: SPACING.md
+                }}
+              >
+                <Eyebrow>Balance</Eyebrow>
+                <Text
+                  size="big"
+                  weight={600}
+                  sx={{ fontVariantNumeric: "tabular-nums" }}
+                >
+                  {`${numberFormatter.format(status.balanceCredits)} credits`}
+                </Text>
+
+                <KvRow
+                  left={
+                    <Text size="small">
+                      Included this period ({status.periodKey})
+                    </Text>
+                  }
+                  right={
+                    <Text
+                      size="small"
+                      sx={{ fontVariantNumeric: "tabular-nums" }}
+                    >
+                      {numberFormatter.format(status.grantedCredits)}
+                    </Text>
+                  }
+                />
+
+                <KvRow
+                  left={<Text size="small">Used this period</Text>}
+                  right={
+                    <Text
+                      size="small"
+                      sx={{ fontVariantNumeric: "tabular-nums" }}
+                    >
+                      {numberFormatter.format(status.spentCredits)}
+                    </Text>
+                  }
+                />
+
+                {status.testTopupEnabled && (
+                  <FlexRow align="center" gap={SPACING.sm} wrap>
+                    <Text size="small" weight={500}>
+                      Add credit
+                    </Text>
+                    <EditorButton
+                      size="small"
+                      variant="contained"
+                      loading={topup.isPending}
+                      onClick={() => topup.mutate({ credits: TOPUP_CREDITS })}
+                    >
+                      {topup.isPending
+                        ? t("screen_remaining.studio.adding")
+                        : t("screen_remaining.studio.addCredits", {
+                            count: TOPUP_CREDITS
+                          })}
+                    </EditorButton>
+                  </FlexRow>
+                )}
+
+                <Text size="smaller" color="secondary">
+                  Credits cover all Studio text, image, video, and voice
+                  generations at published model rates.
+                </Text>
+              </Card>
+            )}
+
+            {/* Plan card */}
+            {status && (
+              <Card
+                variant="outlined"
+                padding="comfortable"
+                sx={{
+                  borderRadius: BORDER_RADIUS.lg,
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: SPACING.md
+                }}
+              >
+                <Eyebrow>Plan</Eyebrow>
+                <Text size="big" weight={600}>
+                  {status.plan.name}
+                </Text>
+
+                {status.plans.map((plan) => {
+                  const current = plan.id === status.plan.id;
+                  const priceLabel =
+                    plan.priceUsdPerMonth === 0
+                      ? null
+                      : t("i18n-next99.studio.account.pricePerMonth", {
+                          price: plan.priceUsdPerMonth
+                        });
+                  return (
+                    <KvRow
+                      key={plan.id}
+                      left={
+                        <FlexColumn gap={0.25}>
+                          <Text size="small" weight={500}>
+                            {plan.name}
+                            {priceLabel ? ` · ${priceLabel}` : ""}
+                          </Text>
+                          <Text size="smaller" color="secondary">
+                            {plan.blurb}
+                          </Text>
+                        </FlexColumn>
+                      }
+                      right={
+                        current ? (
+                          <Text
+                            size="small"
+                            sx={{ color: theme.vars.palette.success.main }}
+                          >
+                            {t("screen_remaining.studio.current")}
+                          </Text>
+                        ) : (
+                          <EditorButton
+                            size="small"
+                            variant={
+                              plan.priceUsdPerMonth === 0 ? "text" : "outlined"
+                            }
+                            color="inherit"
+                            disabled={setPlan.isPending}
+                            loading={
+                              setPlan.isPending &&
+                              setPlan.variables?.planId === plan.id
+                            }
+                            onClick={() => setPlan.mutate({ planId: plan.id })}
+                            sx={
+                              plan.priceUsdPerMonth === 0
+                                ? undefined
+                                : {
+                                    borderColor: theme.vars.palette.divider,
+                                    color: theme.vars.palette.text.primary
+                                  }
+                            }
+                          >
+                            {plan.priceUsdPerMonth === 0 ? "Switch" : "Choose"}
+                          </EditorButton>
+                        )
+                      }
+                    />
+                  );
+                })}
+              </Card>
+            )}
+
+            {/* Full workspace */}
             <Card
               variant="outlined"
               padding="comfortable"
-              sx={{ width: "100%", maxWidth: 880 }}
+              sx={{
+                borderRadius: BORDER_RADIUS.lg,
+                display: "flex",
+                flexDirection: "column",
+                gap: SPACING.md,
+                gridColumn: "1 / -1"
+              }}
             >
-              <FlexRow align="center" gap={SPACING.lg} wrap>
-                <BoltRoundedIcon />
-                <FlexColumn sx={{ flex: 1, minWidth: 200 }}>
-                  <Text size="giant" weight={600}>
-                {t("screen_remaining.studio.creditsCount", { count: status.balanceCredits })}
-                  </Text>
-                  <Text size="small" color="secondary">
-                    {t("i18n-next99.studio.account.balanceSummary", {
-                      plan: status.plan.name,
-                      spent: status.spentCredits,
-                      granted: status.grantedCredits,
-                      period: status.periodKey
-                    })}
-                  </Text>
-                </FlexColumn>
-                {status.testTopupEnabled && (
-                  <EditorButton
-                    variant="outlined"
-                    loading={topup.isPending}
-                    onClick={() => topup.mutate({ credits: TOPUP_CREDITS })}
-                  >
-                    {topup.isPending
-                      ? t("screen_remaining.studio.adding")
-                      : t("screen_remaining.studio.addCredits", { count: TOPUP_CREDITS })}
-                  </EditorButton>
-                )}
+              <Eyebrow>Full workspace</Eyebrow>
+              <FlexRow align="center" gap={SPACING.md} wrap>
+                <Text size="small" sx={{ flex: "1 1 240px" }}>
+                  Workflows, apps, games, model choice, logs and every editor in
+                  tabs.
+                </Text>
+                <EditorButton
+                  size="small"
+                  variant="outlined"
+                  color="inherit"
+                  startIcon={<OpenInNewRoundedIcon />}
+                  onClick={() => navigate("/workspace")}
+                  sx={{
+                    borderColor: theme.vars.palette.divider,
+                    color: theme.vars.palette.text.primary
+                  }}
+                >
+                  Open the full workspace
+                </EditorButton>
               </FlexRow>
-              <Text size="smaller" color="secondary" sx={{ mt: SPACING.md }}>
-                {t("screen_remaining.studio.creditMeterNotice")}
-              </Text>
             </Card>
 
-            <FlexColumn gap={SPACING.sm} sx={{ width: "100%", maxWidth: 880 }}>
-              <Text size="small" weight={600} color="secondary">
-                {t("screen_remaining.studio.plans")}
-              </Text>
-              <FlexRow gap={SPACING.lg} wrap>
-                {status.plans.map((plan) => {
-                  const current = plan.id === status.plan.id;
-                  return (
-                    <Card
-                      key={plan.id}
-                      variant="outlined"
-                      padding="comfortable"
-                      sx={{
-                        flex: 1,
-                        minWidth: 220,
-                        borderColor: current
-                          ? theme.vars.palette.primary.main
-                          : undefined
-                      }}
-                    >
-                      <FlexColumn gap={SPACING.md} align="flex-start">
-                        <FlexRow
-                          align="center"
-                          gap={SPACING.sm}
-                          justify="space-between"
-                          fullWidth
-                        >
-                          <Text size="big" weight={600}>
-                            {plan.name}
-                          </Text>
-                          {current && <Chip compact label={t("screen_remaining.studio.current")} />}
-                        </FlexRow>
-                        <Text size="normal">
-                          {t("i18n-next99.studio.account.monthlyCredits", {
-                            count: plan.monthlyCredits,
-                            formattedCount: new Intl.NumberFormat(
-                              i18n.language
-                            ).format(plan.monthlyCredits)
-                          })}
-                        </Text>
-                        <Text size="small" color="secondary">
-                          {plan.priceUsdPerMonth === 0
-                            ? t("screen_remaining.studio.free")
-                            : t("i18n-next99.studio.account.pricePerMonth", {
-                                price: plan.priceUsdPerMonth
-                              })}
-                        </Text>
-                        <Text size="small" color="secondary">
-                          {plan.blurb}
-                        </Text>
-                        <EditorButton
-                          variant={current ? "outlined" : "contained"}
-                          disabled={current || setPlan.isPending}
-                          loading={setPlan.isPending && setPlan.variables?.planId === plan.id}
-                          onClick={() => setPlan.mutate({ planId: plan.id })}
-                        >
-                          {current ? t("screen_remaining.studio.selected") : t("screen_remaining.studio.switchTo", { plan: plan.name })}
-                        </EditorButton>
-                      </FlexColumn>
-                    </Card>
-                  );
-                })}
+            {/* Desktop app */}
+            <Card
+              variant="outlined"
+              padding="comfortable"
+              sx={{
+                borderRadius: BORDER_RADIUS.lg,
+                display: "flex",
+                flexDirection: "column",
+                gap: SPACING.md,
+                gridColumn: "1 / -1"
+              }}
+            >
+              <Eyebrow>Desktop app</Eyebrow>
+              <FlexRow align="center" gap={SPACING.md} wrap>
+                <Text size="small" sx={{ flex: "1 1 240px" }}>
+                  NodeTool for desktop is free and open source. Run local models
+                  with your files on your machine.
+                </Text>
+                <EditorButton
+                  size="small"
+                  variant="outlined"
+                  color="inherit"
+                  startIcon={<DownloadRoundedIcon />}
+                  onClick={() =>
+                    window.open(
+                      "https://nodetool.ai",
+                      "_blank",
+                      "noopener,noreferrer"
+                    )
+                  }
+                  sx={{
+                    borderColor: theme.vars.palette.divider,
+                    color: theme.vars.palette.text.primary
+                  }}
+                >
+                  Get NodeTool for desktop
+                </EditorButton>
               </FlexRow>
-              <Text size="smaller" color="secondary">
-                {t("screen_remaining.studio.planChanges")}
-              </Text>
-            </FlexColumn>
-          </>
-        )}
+            </Card>
+          </Box>
+        </FlexColumn>
       </FlexColumn>
     </StudioShell>
   );
