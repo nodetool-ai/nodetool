@@ -14,7 +14,7 @@ jest.mock("../../trpc/client", () => ({
   } }
 }));
 jest.mock("../../lib/websocket/GlobalWebSocketManager", () => ({
-  globalWebSocketManager: { subscribeEvent: jest.fn(), ensureConnection: jest.fn().mockResolvedValue(undefined) }
+  globalWebSocketManager: { subscribeEvent: jest.fn(), isConnectionOpen: jest.fn(() => false), send: jest.fn().mockResolvedValue(undefined), ensureConnection: jest.fn().mockResolvedValue(undefined) }
 }));
 
 type Listener = (message: WebSocketMessage) => void;

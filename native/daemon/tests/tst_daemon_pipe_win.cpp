@@ -292,16 +292,31 @@ void twoSpellings() {
     fs::remove_all(dir);
 }
 
-// A save writes the project file through the ported `folders` capability,
-// which takes and releases the folder lock.
+// A file-bearing rows.write publishes the project file through the ported `folders`
+// capability, which takes and releases the Windows folder lock.
 void projectFileSave() {
     const Fixture f = makeFixture("pipe-folders");
     auto client = connect(f.database);
-    const Reply first = okValue(save(*client, f.timeline(), f.updatedAt(), "first"), "save");
-    require(first.result.at("afterCommit").empty(), "the save has no afterCommit record: " + first.result.at("afterCommit").dump());
+    const auto saveWithFile = [&](const std::string& base, const std::string& label) -> Reply {
+        const auto staged = okValue(
+            client->call("assets.stage", {{"projectId", f.users.at("1").at("projectId")},
+                                          {"name", label + ".json"},
+                                          {"contentType", "application/json"}}).wait(),
+            "assets.stage").result;
+        {
+            std::ofstream out(staged.at("path").get<std::string>(), std::ios::binary | std::ios::trunc);
+            out << Json{{"label", label}}.dump();
+            require(out.good(), "write staged file");
+        }
+        const std::string mut = hex32();
+        Json body = Json::parse(saveWriteBody(f.timeline(), base, label, mut));
+        body["files"] = Json::array({{{"publish", timelineFile(f).string()}, {"staged", staged.at("handle")}}});
+        return okValue(client->call("rows.write", {{"mutationId", mut}}, bytes(body.dump())).wait(), "rows.write with file");
+    };
+    const Reply first = saveWithFile(f.updatedAt(), "first");
     require(fs::exists(timelineFile(f)) && readFile(timelineFile(f)).find("first") != std::string::npos, "the project file holds the save");
-    const Reply second = okValue(save(*client, f.timeline(), updatedAtOf(first), "second"), "save");
-    require(second.result.at("afterCommit").empty(), "the second save takes the folder lock again: " + second.result.at("afterCommit").dump());
+    const Reply second = saveWithFile(updatedAtOf(first), "second");
+    (void)second;
     require(readFile(timelineFile(f)).find("second") != std::string::npos, "the project file holds the second save");
     close(client);
     finish(f);

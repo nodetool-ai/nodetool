@@ -208,6 +208,7 @@ implement is answered with `{"error": "Unknown command"}`.
 | [`get_status`](#get_status) | Report active runs |
 | [`set_mode`](#set_mode) | Choose binary or text frames |
 | [`set_local_paths`](#set_local_paths) | Add local file paths to asset reads and run outputs |
+| [`watch_run_trace`](#watch_run_trace) | Receive `run_trace` frames for one run |
 | [`clear_models`](#clear_models) | Unload cached models |
 | [`set_open_project`](#set_open_project) | Name the project this connection has open |
 | [`chat_message`](#chat_message), [`resume_chat`](#resume_chat), [`list_chat_turns`](#list_chat_turns), [`set_permission_mode`](#set_permission_mode) | Chat turns, see [Chat API](chat-api.md) |
@@ -415,6 +416,22 @@ value gets `{ "error": "mode must be binary or text" }`.
 
 ```json
 { "command": "set_mode", "data": { "mode": "text" } }
+```
+
+### `watch_run_trace`
+
+Ask for `run_trace` frames of one run. A connection that never sends this
+command receives frames for every run of its user. After the first
+`watch_run_trace`, it receives frames only for watched runs. Send
+`enabled: false` to stop watching a run. The watch ends with the connection,
+so send it again after a reconnect.
+
+```json
+{ "command": "watch_run_trace", "data": { "run_id": "<run id>", "enabled": true } }
+```
+
+```json
+{ "message": "Watching run trace" }
 ```
 
 ### `set_local_paths`
