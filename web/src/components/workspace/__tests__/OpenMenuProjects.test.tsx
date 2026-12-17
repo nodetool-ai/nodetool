@@ -54,7 +54,6 @@ jest.mock("../../../stores/WorkspaceTabsStore", () => ({
 }));
 
 import OpenMenu from "../OpenMenu";
-import { useSettingsStore } from "../../../stores/SettingsStore";
 
 const onClose = jest.fn();
 const renderMenu = () =>
@@ -66,7 +65,6 @@ const renderMenu = () =>
 
 beforeEach(() => {
   jest.clearAllMocks();
-  useSettingsStore.getState().setWorkbenchLayout(true);
 });
 
 describe("OpenMenu projects", () => {
@@ -77,9 +75,13 @@ describe("OpenMenu projects", () => {
 
   it("creates a workflow from the root menu and a blank document from the submenu", async () => {
     renderMenu();
+    await userEvent.click(screen.getByText("More formats"));
     await userEvent.click(screen.getByText("Workflow"));
     expect(createWorkflow).toHaveBeenCalled();
 
+    if (!screen.queryByText("Blank document")) {
+      await userEvent.click(screen.getByText("More formats"));
+    }
     await userEvent.click(screen.getByText("Blank document"));
     await userEvent.click(screen.getByText("New document"));
     expect(createDocument).toHaveBeenCalled();

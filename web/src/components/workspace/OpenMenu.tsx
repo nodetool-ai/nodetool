@@ -23,7 +23,6 @@ import {
 import { openPageTab } from "./openPageTab";
 import { useGuidedFlowStarters } from "./useGuidedFlowStarters";
 import useOnboardingStore from "../../stores/OnboardingStore";
-import { useSettingsStore } from "../../stores/SettingsStore";
 
 interface RootStarterCopy {
   labelKey: string;
@@ -155,9 +154,6 @@ export const menuMaxHeight = (anchorEl: HTMLElement | null): string => {
  */
 const OpenMenu = ({ anchorEl, open, onClose }: OpenMenuProps) => {
   const { t } = useTranslation();
-  const workbenchLayout = useSettingsStore(
-    (state) => state.settings.workbenchLayout
-  );
   const [view, setView] = useState<MenuView>("root");
   const [showMoreFormats, setShowMoreFormats] = useState(false);
 
@@ -186,10 +182,9 @@ const OpenMenu = ({ anchorEl, open, onClose }: OpenMenuProps) => {
     () =>
       entries.filter(
         (entry) =>
-          !PROMOTED_BLANK_KEYS.has(entry.key) &&
-          (workbenchLayout || entry.key !== "image")
+          !PROMOTED_BLANK_KEYS.has(entry.key) && entry.key !== "image"
       ),
-    [entries, workbenchLayout]
+    [entries]
   );
 
   // Switching views swaps the rows under the focused one. Put focus back on
@@ -287,17 +282,10 @@ const OpenMenu = ({ anchorEl, open, onClose }: OpenMenuProps) => {
       key="blank-submenu"
       label={t("simple_entry.newMenu.blankLabel", "Blank document")}
       icon={<DescriptionOutlinedIcon fontSize="small" />}
-      secondary={
-        workbenchLayout
-          ? t(
-              "simple_entry.newMenu.blankTypesSecondary",
-              "Sketch, text, 3D model, script"
-            )
-          : t(
-              "simple_entry.newMenu.blankTypesCompactSecondary",
-              "Text, 3D model, script, skill"
-            )
-      }
+      secondary={t(
+        "simple_entry.newMenu.blankTypesCompactSecondary",
+        "Text, 3D model, script, skill"
+      )}
       hasSubmenu
       onClick={() => setView("blank")}
       disabled={busy}
@@ -316,28 +304,6 @@ const OpenMenu = ({ anchorEl, open, onClose }: OpenMenuProps) => {
   );
 
   const buildRootItems = (): ReactNode[] => {
-    if (workbenchLayout) {
-      return [
-        ...renderGuidedStarter("image"),
-        ...renderGuidedStarter("entity"),
-        ...renderCatalogStarter("video", "timeline", "timeline"),
-        ...renderGuidedStarter("storyboard"),
-        ...renderCatalogStarter(
-          "workflow",
-          "workflow",
-          "workflow",
-          <AccountTreeOutlinedIcon fontSize="small" />
-        ),
-        ...renderGuidedStarter("app"),
-        ...renderGuidedStarter("game"),
-        ...renderCatalogStarter("chat", "chat", "chat"),
-        <Divider key="blank-divider" />,
-        blankSubmenuRow,
-        <Divider key="examples-divider" />,
-        examplesRow
-      ];
-    }
-
     const items: ReactNode[] = [
       ...renderGuidedStarter("image"),
       ...renderCatalogStarter("chat", "chat", "chat"),

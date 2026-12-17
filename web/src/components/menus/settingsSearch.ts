@@ -140,8 +140,7 @@ const APPEARANCE_KEYWORDS = [
   "appearance theme dark light mode colors contrast readability",
   "appearance theme contrast soft dim dimmed brightness background colors readability eye strain",
   "appearance text size font size zoom larger smaller bigger readability accessibility",
-  "appearance time format 12h 24h",
-  "workbench layout tabs bottom panel logs nodes simple edit mode"
+  "appearance time format 12h 24h"
 ];
 
 const AGENTS_KEYWORDS = [

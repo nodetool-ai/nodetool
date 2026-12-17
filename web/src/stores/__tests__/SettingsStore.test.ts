@@ -383,26 +383,24 @@ describe("SettingsStore", () => {
       expect(defaultAutosaveSettings.keepAutosaveVersionsDays).toBe(7);
     });
 
-    test("workbenchLayout defaults to false for fresh installs and can be toggled", () => {
-      expect(useSettingsStore.getState().settings.workbenchLayout).toBe(false);
-      useSettingsStore.getState().setWorkbenchLayout(true);
-      expect(useSettingsStore.getState().settings.workbenchLayout).toBe(true);
-    });
-
-    test("existing persisted settings without workbenchLayout preserve workbenchLayout = true", async () => {
+    test("drops the retired workbenchLayout setting from persisted installs", async () => {
       localStorage.setItem(
         "settings-storage",
         JSON.stringify({
-          state: { settings: { timeFormat: "24h" } },
+          state: { settings: { timeFormat: "24h", workbenchLayout: true } },
           version: 0
         })
       );
-      let restored = false;
+      let restored: Record<string, unknown> = {};
       await jest.isolateModulesAsync(async () => {
         const fresh = await import("../SettingsStore");
-        restored = fresh.useSettingsStore.getState().settings.workbenchLayout;
+        restored = fresh.useSettingsStore.getState().settings as unknown as Record<
+          string,
+          unknown
+        >;
       });
-      expect(restored).toBe(true);
+      expect(restored.timeFormat).toBe("24h");
+      expect("workbenchLayout" in restored).toBe(false);
     });
   });
 });

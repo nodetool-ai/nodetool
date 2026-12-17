@@ -37,12 +37,11 @@ describe("tabHasMatches", () => {
     expect(tabHasMatches("general", "openai")).toBe(false);
   });
 
-  it("routes editor, canvas, autosave, and workbench terms to General", () => {
+  it("routes editor, canvas, and autosave terms to General", () => {
     expect(tabHasMatches("general", "snap")).toBe(true);
     expect(tabHasMatches("general", "autosave")).toBe(true);
-    expect(tabHasMatches("general", "workbench")).toBe(true);
     expect(tabHasMatches("providers", "autosave")).toBe(false);
-    expect(otherMatchingTabs("providers", "workbench")).toEqual(["general"]);
+    expect(otherMatchingTabs("providers", "autosave")).toEqual(["general"]);
   });
 
   it("routes MCP and tool permissions to Agents & tools", () => {
@@ -141,7 +140,6 @@ describe("advanced section search matching", () => {
     expect(matchesGeneralAdvancedSearch("theme")).toBe(false);
     expect(matchesGeneralAdvancedSearch("autosave")).toBe(false);
     expect(matchesGeneralAdvancedSearch("storage")).toBe(false);
-    expect(matchesGeneralAdvancedSearch("workbench")).toBe(false);
 
     expect(matchesGeneralAdvancedSearch("grid snap")).toBe(true);
     expect(matchesGeneralAdvancedSearch("execution")).toBe(true);
