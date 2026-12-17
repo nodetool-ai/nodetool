@@ -223,7 +223,7 @@ private slots:
     } else {
      data = QJsonObject{
          {"assets", QJsonArray{
-             QJsonObject{{"id", "e1"}, {"name", "One"}, {"metadata", QJsonObject{{"nodetool_entity", QJsonObject{{"kind", "character"}, {"name", "One"}, {"descriptor", "Hero"}}}}}}},
+             QJsonObject{{"id", "e1"}, {"name", "One"}, {"metadata", QJsonObject{{"nodetool_entity", QJsonObject{{"kind", "character"}, {"name", "One"}, {"descriptor", "Hero"}}}}}},
              QJsonObject{{"id", "e2"}, {"name", "Two"}, {"metadata", QJsonObject{{"nodetool_entity", QJsonObject{{"kind", "style"}, {"name", "Two"}, {"descriptor", "Ink"}}}}}}
          }},
          {"next_cursor", QJsonValue::Null}

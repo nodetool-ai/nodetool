@@ -345,15 +345,48 @@ inline Json status(Client& client) { return okValue(client.call("daemon.status")
 
 // One SQL statement on the database, outside the daemon. Test setup only.
 inline void sql(const fs::path& database, const std::string& statement) {
-    sqlite3* db = nullptr;
-    require(sqlite3_open(database.string().c_str(), &db) == SQLITE_OK, "sqlite open");
-    (void)sqlite3_busy_timeout(db, 5000);
-    char* message = nullptr;
-    const int rc = sqlite3_exec(db, statement.c_str(), nullptr, nullptr, &message);
-    const std::string why = message != nullptr ? message : "";
-    sqlite3_free(message);
-    (void)sqlite3_close(db);
-    require(rc == SQLITE_OK, "sql failed: " + statement + ": " + why);
+    // Retry transient SQLITE_IOERR / SQLITE_BUSY / SQLITE_LOCKED while a crashing
+    // daemon finishes unmapping -wal/-shm on Windows (matching sqlText below).
+    const auto deadline = Clock::now() + milliseconds(5000);
+    int lastRc = SQLITE_OK;
+    int lastExt = SQLITE_OK;
+    std::string lastErr;
+    while (true) {
+        sqlite3* db = nullptr;
+        const int openRc =
+            sqlite3_open_v2(database.string().c_str(), &db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, nullptr);
+        if (openRc != SQLITE_OK) {
+            lastRc = openRc;
+            lastExt = db != nullptr ? sqlite3_extended_errcode(db) : openRc;
+            lastErr = db != nullptr ? sqlite3_errmsg(db) : "sqlite open failed";
+            if (db != nullptr) (void)sqlite3_close(db);
+            const int primary = lastRc & 0xFF;
+            if ((primary == SQLITE_IOERR || primary == SQLITE_BUSY || primary == SQLITE_LOCKED) &&
+                Clock::now() < deadline) {
+                std::this_thread::sleep_for(milliseconds(25));
+                continue;
+            }
+            require(false, "sqlite open (" + std::to_string(lastExt) + "): " + lastErr);
+        }
+        (void)sqlite3_busy_timeout(db, 5000);
+        char* message = nullptr;
+        const int rc = sqlite3_exec(db, statement.c_str(), nullptr, nullptr, &message);
+        const std::string why = message != nullptr ? message : "";
+        sqlite3_free(message);
+        const int ext = rc == SQLITE_OK ? SQLITE_OK : sqlite3_extended_errcode(db);
+        (void)sqlite3_close(db);
+        if (rc == SQLITE_OK) return;
+        lastRc = rc;
+        lastExt = ext;
+        lastErr = why;
+        const int primary = lastRc & 0xFF;
+        if ((primary == SQLITE_IOERR || primary == SQLITE_BUSY || primary == SQLITE_LOCKED) &&
+            Clock::now() < deadline) {
+            std::this_thread::sleep_for(milliseconds(25));
+            continue;
+        }
+        require(false, "sql failed (" + std::to_string(lastExt) + "): " + statement + ": " + lastErr);
+    }
 }
 
 // The first column of the first row, or "" for NULL and for no row.
